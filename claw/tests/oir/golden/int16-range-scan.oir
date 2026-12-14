@@ -55,7 +55,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
     %t15 = call contains(0_Int16, %t14) : Int32
     call println(%t15) : Unit
     var ordinary_small_count: Int32 = 0
-    range_scan_init item: Int16 from inferred : Range[Int16]
+    scan_init item: Int16 from inferred : Range[Int16]
     goto scan_header_0
   block scan_header_0:
     scan item: Int16 over inferred -> scan_body_1, scan_exit_2
@@ -68,7 +68,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
     call println(ordinary_small_count) : Unit
     %t17 = neg 1_Int16 : Int16
     %t18 = range_inclusive %t17, 1_Int16 : Range[Int16]
-    range_scan_init item: Int16, index: USize from %t18 : Range[Int16]
+    scan_init item: Int16, index: USize from %t18 : Range[Int16]
     goto scan_header_3
   block scan_header_3:
     scan item: Int16, index: USize over %t18 -> scan_body_4, scan_exit_5
@@ -79,7 +79,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
   block scan_exit_5:
     call println("empty-exclusive") : Unit
     %t19 = range_exclusive 5_Int16, 5_Int16 : Range[Int16]
-    range_scan_init item: Int16 from %t19 : Range[Int16]
+    scan_init item: Int16 from %t19 : Range[Int16]
     goto scan_header_6
   block scan_header_6:
     scan item: Int16 over %t19 -> scan_body_7, scan_exit_8
@@ -89,7 +89,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
   block scan_exit_8:
     call println("empty-reversed") : Unit
     %t20 = range_inclusive 5_Int16, 4_Int16 : Range[Int16]
-    range_scan_init item: Int16 from %t20 : Range[Int16]
+    scan_init item: Int16 from %t20 : Range[Int16]
     goto scan_header_9
   block scan_header_9:
     scan item: Int16 over %t20 -> scan_body_10, scan_exit_11
@@ -99,7 +99,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
   block scan_exit_11:
     call println("equal-inclusive") : Unit
     %t21 = range_inclusive 7_Int16, 7_Int16 : Range[Int16]
-    range_scan_init item: Int16 from %t21 : Range[Int16]
+    scan_init item: Int16 from %t21 : Range[Int16]
     goto scan_header_12
   block scan_header_12:
     scan item: Int16 over %t21 -> scan_body_13, scan_exit_14
@@ -120,7 +120,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
     goto if_join_17
   block if_join_17:
     var ordinary_full_count: Int32 = 0
-    range_scan_init item: Int16 from whole : Range[Int16]
+    scan_init item: Int16 from whole : Range[Int16]
     goto scan_header_18
   block scan_header_18:
     scan item: Int16 over whole -> scan_body_19, scan_exit_20
@@ -148,7 +148,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
   block scan_exit_20:
     call println(ordinary_full_count) : Unit
     var indexed_full_count: Int32 = 0
-    range_scan_init item: Int16, index: USize from whole : Range[Int16]
+    scan_init item: Int16, index: USize from whole : Range[Int16]
     goto scan_header_26
   block scan_header_26:
     scan item: Int16, index: USize over whole -> scan_body_27, scan_exit_28

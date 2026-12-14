@@ -125,7 +125,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
     %t42 = field nested_unsigned.1 : Int32
     call println(%t42) : Unit
     var signed_low_count: Int32 = 0
-    range_scan_init item: Int128 from signed_low : Range[Int128]
+    scan_init item: Int128 from signed_low : Range[Int128]
     goto scan_header_0
   block scan_header_0:
     scan item: Int128 over signed_low -> scan_body_1, scan_exit_2
@@ -136,7 +136,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_2:
     call println(signed_low_count) : Unit
     var signed_high_count: Int32 = 0
-    range_scan_init item: Int128, index: USize from signed_high : Range[Int128]
+    scan_init item: Int128, index: USize from signed_high : Range[Int128]
     goto scan_header_3
   block scan_header_3:
     scan item: Int128, index: USize over signed_high -> scan_body_4, scan_exit_5
@@ -153,7 +153,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_5:
     call println(signed_high_count) : Unit
     var signed_singleton_count: Int32 = 0
-    range_scan_init item: Int128 from signed_singleton : Range[Int128]
+    scan_init item: Int128 from signed_singleton : Range[Int128]
     goto scan_header_8
   block scan_header_8:
     scan item: Int128 over signed_singleton -> scan_body_9, scan_exit_10
@@ -164,7 +164,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_10:
     call println(signed_singleton_count) : Unit
     var unsigned_low_count: Int32 = 0
-    range_scan_init item: UInt128 from unsigned_low : Range[UInt128]
+    scan_init item: UInt128 from unsigned_low : Range[UInt128]
     goto scan_header_11
   block scan_header_11:
     scan item: UInt128 over unsigned_low -> scan_body_12, scan_exit_13
@@ -175,7 +175,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_13:
     call println(unsigned_low_count) : Unit
     var unsigned_high_count: Int32 = 0
-    range_scan_init item: UInt128, index: USize from unsigned_high : Range[UInt128]
+    scan_init item: UInt128, index: USize from unsigned_high : Range[UInt128]
     goto scan_header_14
   block scan_header_14:
     scan item: UInt128, index: USize over unsigned_high -> scan_body_15, scan_exit_16
@@ -192,7 +192,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_16:
     call println(unsigned_high_count) : Unit
     var unsigned_singleton_count: Int32 = 0
-    range_scan_init item: UInt128 from unsigned_singleton : Range[UInt128]
+    scan_init item: UInt128 from unsigned_singleton : Range[UInt128]
     goto scan_header_19
   block scan_header_19:
     scan item: UInt128 over unsigned_singleton -> scan_body_20, scan_exit_21
@@ -203,7 +203,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_21:
     call println(unsigned_singleton_count) : Unit
     var unsigned_high_bit_count: Int32 = 0
-    range_scan_init item: UInt128 from unsigned_high_bit_range : Range[UInt128]
+    scan_init item: UInt128 from unsigned_high_bit_range : Range[UInt128]
     goto scan_header_22
   block scan_header_22:
     scan item: UInt128 over unsigned_high_bit_range -> scan_body_23, scan_exit_24

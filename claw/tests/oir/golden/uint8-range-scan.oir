@@ -12,7 +12,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=uint8-range-scan:
     %t0 = range_inclusive 0, 255_UInt8 : Range[UInt8]
     val whole: Range[UInt8] = %t0
     %t1 = range_inclusive 0, 255_UInt8 : Range[UInt8]
-    range_scan_init item: UInt8 from %t1 : Range[UInt8]
+    scan_init item: UInt8 from %t1 : Range[UInt8]
     goto scan_header_0
   block scan_header_0:
     scan item: UInt8 over %t1 -> scan_body_1, scan_exit_2
@@ -20,7 +20,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=uint8-range-scan:
     call println(item) : Unit
     goto scan_header_0
   block scan_exit_2:
-    range_scan_init item: UInt8, index: USize from whole : Range[UInt8]
+    scan_init item: UInt8, index: USize from whole : Range[UInt8]
     goto scan_header_3
   block scan_header_3:
     scan item: UInt8, index: USize over whole -> scan_body_4, scan_exit_5

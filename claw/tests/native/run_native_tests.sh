@@ -76,6 +76,7 @@ wide_range_output="$ARTIFACT_DIR/revise_wide_integer_ranges.exe"
 int128_range_output="$ARTIFACT_DIR/revise_int128_uint128_ranges.exe"
 wide_range_tuple_output="$ARTIFACT_DIR/revise_wide_range_tuple_layout.exe"
 wide_unsigned_print_output="$ARTIFACT_DIR/revise_wide_unsigned_print.exe"
+print_wide_integers_output="$ARTIFACT_DIR/revise_print_wide_integers.exe"
 int8_print_output="$ARTIFACT_DIR/revise_int8_print.exe"
 int16_print_output="$ARTIFACT_DIR/revise_int16_print.exe"
 uint8_print_output="$ARTIFACT_DIR/revise_uint8_print.exe"
@@ -123,6 +124,7 @@ rm -f "$single_output" "${single_output%.exe}.ll" \
       "$int128_range_output" "${int128_range_output%.exe}.ll" \
       "$wide_range_tuple_output" "${wide_range_tuple_output%.exe}.ll" \
       "$wide_unsigned_print_output" "${wide_unsigned_print_output%.exe}.ll" \
+      "$print_wide_integers_output" "${print_wide_integers_output%.exe}.ll" \
       "$int8_print_output" "${int8_print_output%.exe}.ll" \
       "$uint8_print_output" "${uint8_print_output%.exe}.ll" \
       "$range_scan_output" "${range_scan_output%.exe}.ll" \
@@ -155,7 +157,7 @@ rm -f "$single_output" "${single_output%.exe}.ll" \
       "$int32_min_output" "${int32_min_output%.exe}.ll"
 
 echo "[build/pass] test_native/revise_single_file.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_single_file.cat" "$single_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_single_file.cat" "$single_output" >/dev/null
 expect_generated_ll "$single_output"
 single_stdout="$(normalize_stdout "$single_output")"
 if [[ "$single_stdout" != "3" ]]; then
@@ -164,7 +166,7 @@ if [[ "$single_stdout" != "3" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_implicit_return.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_implicit_return.cat" "$implicit_return_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_implicit_return.cat" "$implicit_return_output" >/dev/null
 expect_generated_ll "$implicit_return_output"
 implicit_return_stdout="$(normalize_stdout "$implicit_return_output")"
 if [[ "$implicit_return_stdout" != "42" ]]; then
@@ -173,7 +175,7 @@ if [[ "$implicit_return_stdout" != "42" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_discarded_anchor_temporary.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_discarded_anchor_temporary.cat" "$discarded_anchor_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_discarded_anchor_temporary.cat" "$discarded_anchor_output" >/dev/null
 expect_generated_ll "$discarded_anchor_output"
 discarded_anchor_stdout="$(normalize_stdout "$discarded_anchor_output")"
 expected_discarded_anchor_stdout=$'payload-once\nfinished'
@@ -183,7 +185,7 @@ if [[ "$discarded_anchor_stdout" != "$expected_discarded_anchor_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_discarded_binary_anchor_temporary.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_discarded_binary_anchor_temporary.cat" "$discarded_binary_anchor_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_discarded_binary_anchor_temporary.cat" "$discarded_binary_anchor_output" >/dev/null
 expect_generated_ll "$discarded_binary_anchor_output"
 discarded_binary_anchor_stdout="$(normalize_stdout "$discarded_binary_anchor_output")"
 expected_discarded_binary_anchor_stdout=$'left-once\nright-once\nmethod-once\nif-once\npick-once\nfinished'
@@ -193,7 +195,7 @@ if [[ "$discarded_binary_anchor_stdout" != "$expected_discarded_binary_anchor_st
 fi
 
 echo "[build/pass] test_native/revise_tuples.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_tuples.cat" "$tuples_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_tuples.cat" "$tuples_output" >/dev/null
 expect_generated_ll "$tuples_output"
 tuples_stdout="$(normalize_stdout "$tuples_output")"
 expected_tuples_stdout=$'42\n42\n42\n42\n42\n42\n42\nfloat-ok'
@@ -204,7 +206,7 @@ if [[ "$tuples_stdout" != "$expected_tuples_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_tuple_destructuring.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_tuple_destructuring.cat" "$tuple_destructuring_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_tuple_destructuring.cat" "$tuple_destructuring_output" >/dev/null
 expect_generated_ll "$tuple_destructuring_output"
 tuple_destructuring_stdout="$(normalize_stdout "$tuple_destructuring_output")"
 expected_tuple_destructuring_stdout=$'1\n2\n3\n5\n6\n6\n7\n7'
@@ -215,7 +217,7 @@ if [[ "$tuple_destructuring_stdout" != "$expected_tuple_destructuring_stdout" ]]
 fi
 
 echo "[build/pass] test_native/revise_tuple_nested_destructuring.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_tuple_nested_destructuring.cat" "$tuple_nested_destructuring_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_tuple_nested_destructuring.cat" "$tuple_nested_destructuring_output" >/dev/null
 expect_generated_ll "$tuple_nested_destructuring_output"
 tuple_nested_destructuring_stdout="$(normalize_stdout "$tuple_nested_destructuring_output")"
 expected_tuple_nested_destructuring_stdout=$'nested-factory\n1\n2\n3\n6\n5\n6\n7\n6\n8\n9\n8\n2\n3\n4\n2\n1'
@@ -226,7 +228,7 @@ if [[ "$tuple_nested_destructuring_stdout" != "$expected_tuple_nested_destructur
 fi
 
 echo "[build/pass] test_native/revise_tuple_owned_destructuring.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_tuple_owned_destructuring.cat" "$tuple_owned_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_tuple_owned_destructuring.cat" "$tuple_owned_output" >/dev/null
 expect_generated_ll "$tuple_owned_output"
 tuple_owned_stdout="$(normalize_stdout "$tuple_owned_output")"
 expected_tuple_owned_stdout=$'factory\n11\n22\nafter-multi-wildcard\nfactory\n11\n22\n11\n22\nfactory\n11\n22\n22\n22\nfactory\n11\n22\n11\n0\n31\n32\n32\n41\n42\n43\nfactory\n11\n22\n22'
@@ -237,7 +239,7 @@ if [[ "$tuple_owned_stdout" != "$expected_tuple_owned_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_tuple_pick.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_tuple_pick.cat" "$tuple_pick_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_tuple_pick.cat" "$tuple_pick_output" >/dev/null
 expect_generated_ll "$tuple_pick_output"
 tuple_pick_stdout="$(normalize_stdout "$tuple_pick_output")"
 expected_tuple_pick_stdout=$'selector-once\n18\nselector-once\n19\n0\n7'
@@ -248,7 +250,7 @@ if [[ "$tuple_pick_stdout" != "$expected_tuple_pick_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_int32_range.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int32_range.cat" "$range_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int32_range.cat" "$range_output" >/dev/null
 expect_generated_ll "$range_output"
 range_stdout="$(normalize_stdout "$range_output")"
 expected_range_stdout=$'10\n1\n1\n1\n1\nstart\nend\n0\n1\n1\n0\n1\n1\n0\n0\n0\n0\n1\n1\n1\n0\n1'
@@ -259,7 +261,7 @@ if [[ "$range_stdout" != "$expected_range_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_uint8_range.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_uint8_range.cat" "$uint8_range_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_uint8_range.cat" "$uint8_range_output" >/dev/null
 expect_generated_ll "$uint8_range_output"
 uint8_range_ll="${uint8_range_output%.exe}.ll"
 if ! grep -q 'icmp uge i8' "$uint8_range_ll" ||
@@ -279,7 +281,7 @@ if [[ "$uint8_range_stdout" != "$expected_uint8_range_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_int8_range.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int8_range.cat" "$int8_range_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int8_range.cat" "$int8_range_output" >/dev/null
 expect_generated_ll "$int8_range_output"
 int8_range_ll="${int8_range_output%.exe}.ll"
 if ! grep -q 'icmp sge i8' "$int8_range_ll" ||
@@ -301,7 +303,7 @@ if [[ "$int8_range_stdout" != "$expected_int8_range_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_int16_range.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int16_range.cat" "$int16_range_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int16_range.cat" "$int16_range_output" >/dev/null
 expect_generated_ll "$int16_range_output"
 int16_range_ll="${int16_range_output%.exe}.ll"
 if ! grep -q 'icmp sge i16' "$int16_range_ll" ||
@@ -323,7 +325,7 @@ if [[ "$int16_range_stdout" != "$expected_int16_range_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_wide_integer_ranges.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_wide_integer_ranges.cat" "$wide_range_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_wide_integer_ranges.cat" "$wide_range_output" >/dev/null
 expect_generated_ll "$wide_range_output"
 wide_range_ll="${wide_range_output%.exe}.ll"
 if ! grep -q 'icmp sge i64' "$wide_range_ll" ||
@@ -348,7 +350,7 @@ if [[ "$wide_range_stdout" != "$expected_wide_range_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_int128_uint128_ranges.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int128_uint128_ranges.cat" "$int128_range_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int128_uint128_ranges.cat" "$int128_range_output" >/dev/null
 expect_generated_ll "$int128_range_output"
 int128_range_ll="${int128_range_output%.exe}.ll"
 if ! grep -q 'icmp sge i128' "$int128_range_ll" ||
@@ -392,7 +394,7 @@ assert_stored_range_layout unsigned64 64 8
 assert_stored_range_layout usize 64 8
 wide_range_tuple_ll="${wide_range_tuple_output%.exe}.ll"
 echo "[build/pass] test_native/revise_wide_range_tuple_layout.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_wide_range_tuple_layout.cat" "$wide_range_tuple_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_wide_range_tuple_layout.cat" "$wide_range_tuple_output" >/dev/null
 expect_generated_ll "$wide_range_tuple_output"
 assert_stored_nested_range_layout() {
   local binding="$1"
@@ -417,7 +419,7 @@ if ! cmp -s "$wide_range_tuple_expected" "$wide_range_tuple_stdout"; then
 fi
 
 echo "[build/pass] test_native/revise_wide_unsigned_print.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_wide_unsigned_print.cat" "$wide_unsigned_print_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_wide_unsigned_print.cat" "$wide_unsigned_print_output" >/dev/null
 expect_generated_ll "$wide_unsigned_print_output"
 wide_unsigned_print_stdout="$CWD_TEST_DIR/revise_wide_unsigned_print.stdout"
 wide_unsigned_print_expected="$CWD_TEST_DIR/revise_wide_unsigned_print.expected"
@@ -429,8 +431,21 @@ if ! cmp -s "$wide_unsigned_print_expected" "$wide_unsigned_print_stdout"; then
   exit 1
 fi
 
+echo "[build/pass] test_native/revise_print_wide_integers.cat"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_print_wide_integers.cat" "$print_wide_integers_output" >/dev/null
+expect_generated_ll "$print_wide_integers_output"
+print_wide_integers_stdout="$CWD_TEST_DIR/revise_print_wide_integers.stdout"
+print_wide_integers_expected="$CWD_TEST_DIR/revise_print_wide_integers.expected"
+printf -- '-12345678901234567890|170141183460469231731687303715884105727\n0|340282366920938463463374607431768211455\n-1\n170141183460469231731687303715884105728\n' > "$print_wide_integers_expected"
+normalize_stdout "$print_wide_integers_output" > "$print_wide_integers_stdout"
+if ! cmp -s "$print_wide_integers_expected" "$print_wide_integers_stdout"; then
+  echo "Int128/UInt128 print native output did not match the exact boundary bytes" >&2
+  od -An -tx1c "$print_wide_integers_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] test_native/revise_uint8_print.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_uint8_print.cat" "$uint8_print_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_uint8_print.cat" "$uint8_print_output" >/dev/null
 expect_generated_ll "$uint8_print_output"
 uint8_print_stdout="$CWD_TEST_DIR/revise_uint8_print.stdout"
 uint8_print_expected="$CWD_TEST_DIR/revise_uint8_print.expected"
@@ -443,7 +458,7 @@ if ! cmp -s "$uint8_print_expected" "$uint8_print_stdout"; then
 fi
 
 echo "[build/pass] test_native/revise_int8_print.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int8_print.cat" "$int8_print_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int8_print.cat" "$int8_print_output" >/dev/null
 expect_generated_ll "$int8_print_output"
 int8_print_stdout="$CWD_TEST_DIR/revise_int8_print.stdout"
 int8_print_expected="$CWD_TEST_DIR/revise_int8_print.expected"
@@ -456,7 +471,7 @@ if ! cmp -s "$int8_print_expected" "$int8_print_stdout"; then
 fi
 
 echo "[build/pass] test_native/revise_int16_print.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int16_print.cat" "$int16_print_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int16_print.cat" "$int16_print_output" >/dev/null
 expect_generated_ll "$int16_print_output"
 int16_print_stdout="$CWD_TEST_DIR/revise_int16_print.stdout"
 int16_print_expected="$CWD_TEST_DIR/revise_int16_print.expected"
@@ -469,7 +484,7 @@ if ! cmp -s "$int16_print_expected" "$int16_print_stdout"; then
 fi
 
 echo "[build/pass] test_native/revise_char_range.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_char_range.cat" "$char_range_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_char_range.cat" "$char_range_output" >/dev/null
 expect_generated_ll "$char_range_output"
 char_range_ll="${char_range_output%.exe}.ll"
 if ! grep -q '55295' "$char_range_ll" || ! grep -q 'i32 57344' "$char_range_ll" || ! grep -q 'add i64' "$char_range_ll"; then
@@ -485,7 +500,7 @@ if [[ "$char_range_stdout" != "$expected_char_range_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_int32_range_scan.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int32_range_scan.cat" "$range_scan_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int32_range_scan.cat" "$range_scan_output" >/dev/null
 expect_generated_ll "$range_scan_output"
 range_scan_ll="${range_scan_output%.exe}.ll"
 if ! grep -q 'icmp sle i32' "$range_scan_ll" || ! grep -q 'add i64' "$range_scan_ll"; then
@@ -501,7 +516,7 @@ if [[ "$range_scan_stdout" != "$expected_range_scan_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_int32_range_scan_shadowing.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int32_range_scan_shadowing.cat" "$range_scan_shadow_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int32_range_scan_shadowing.cat" "$range_scan_shadow_output" >/dev/null
 expect_generated_ll "$range_scan_shadow_output"
 range_scan_shadow_stdout="$(timeout 10s "$range_scan_shadow_output" | tr -d '\r')"
 expected_range_scan_shadow_stdout=$'shadow\n20\n0\n7\n1\n0\n7\n2\n1\n20\n0\n21\n1\n7\n1\n0\n7\n2\n1\n21\n1'
@@ -512,7 +527,7 @@ if [[ "$range_scan_shadow_stdout" != "$expected_range_scan_shadow_stdout" ]]; th
 fi
 
 echo "[build/pass] test_native/revise_local_shadowing_binding_identity.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_local_shadowing_binding_identity.cat" "$local_shadowing_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_local_shadowing_binding_identity.cat" "$local_shadowing_output" >/dev/null
 expect_generated_ll "$local_shadowing_output"
 local_shadowing_stdout="$(timeout 10s "$local_shadowing_output" | tr -d '\r')"
 expected_local_shadowing_stdout=$'8\n3\n8\n99\n70\n110\n7\n5\n99\n1\n2\n88\n99'
@@ -523,7 +538,7 @@ if [[ "$local_shadowing_stdout" != "$expected_local_shadowing_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_builtin_member_receiver_shadowing.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_builtin_member_receiver_shadowing.cat" "$builtin_receiver_shadowing_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_builtin_member_receiver_shadowing.cat" "$builtin_receiver_shadowing_output" >/dev/null
 expect_generated_ll "$builtin_receiver_shadowing_output"
 builtin_receiver_shadowing_stdout="$(timeout 10s "$builtin_receiver_shadowing_output" | tr -d '\r')"
 expected_builtin_receiver_shadowing_stdout=$'20\n99'
@@ -532,7 +547,7 @@ if [[ "$builtin_receiver_shadowing_stdout" != "$expected_builtin_receiver_shadow
   exit 1
 fi
 echo "[build/pass] test_native/revise_str_bounds_shadowing.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_str_bounds_shadowing.cat" "$str_bounds_shadowing_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_str_bounds_shadowing.cat" "$str_bounds_shadowing_output" >/dev/null
 expect_generated_ll "$str_bounds_shadowing_output"
 str_bounds_shadowing_stdout="$(timeout 10s "$str_bounds_shadowing_output" | tr -d '\r')"
 expected_str_bounds_shadowing_stdout=$'89\n89\n89\nY'
@@ -541,7 +556,7 @@ if [[ "$str_bounds_shadowing_stdout" != "$expected_str_bounds_shadowing_stdout" 
   exit 1
 fi
 echo "[build/pass] test_native/revise_try_result_shadowing.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_try_result_shadowing.cat" "$try_result_shadowing_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_try_result_shadowing.cat" "$try_result_shadowing_output" >/dev/null
 expect_generated_ll "$try_result_shadowing_output"
 try_result_shadowing_stdout="$(timeout 10s "$try_result_shadowing_output" | tr -d '\r')"
 expected_try_result_shadowing_stdout=$'7\n99\ninner\n0'
@@ -551,7 +566,7 @@ if [[ "$try_result_shadowing_stdout" != "$expected_try_result_shadowing_stdout" 
 fi
 
 echo "[build/pass] test_native/revise_pick_payload_shadowing.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_pick_payload_shadowing.cat" "$pick_payload_shadowing_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_pick_payload_shadowing.cat" "$pick_payload_shadowing_output" >/dev/null
 expect_generated_ll "$pick_payload_shadowing_output"
 pick_payload_shadowing_stdout="$(timeout 10s "$pick_payload_shadowing_output" | tr -d '\r')"
 expected_pick_payload_shadowing_stdout=$'7\n99\n8\n99\n12\n99\n14\n99'
@@ -561,7 +576,7 @@ if [[ "$pick_payload_shadowing_stdout" != "$expected_pick_payload_shadowing_stdo
 fi
 
 echo "[build/pass] test_native/revise_pick_anchor_payload_shadowing.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_pick_anchor_payload_shadowing.cat" "$pick_anchor_payload_shadowing_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_pick_anchor_payload_shadowing.cat" "$pick_anchor_payload_shadowing_output" >/dev/null
 expect_generated_ll "$pick_anchor_payload_shadowing_output"
 pick_anchor_payload_shadowing_stdout="$(timeout 10s "$pick_anchor_payload_shadowing_output" | tr -d '\r')"
 expected_pick_anchor_payload_shadowing_stdout=$'inner\nouter\ninner\nouter'
@@ -572,7 +587,7 @@ fi
 
 echo "[build/fail] mixed Char and Int32 range bounds are rejected before producing a native binary"
 rm -f "$range_reject_output" "${range_reject_output%.exe}.ll"
-if range_reject_diagnostic="$("$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_bad_range_mixed_bounds.cat" "$range_reject_output" 2>&1)"; then
+if range_reject_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_bad_range_mixed_bounds.cat" "$range_reject_output" 2>&1)"; then
   echo "mixed Char and Int32 range unexpectedly built a native executable" >&2
   exit 1
 fi
@@ -588,7 +603,7 @@ fi
 
 echo "[build/fail] indexed scan over Str is rejected before producing a native binary"
 rm -f "$indexed_scan_reject_output" "${indexed_scan_reject_output%.exe}.ll"
-if indexed_scan_reject_diagnostic="$("$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_bad_indexed_scan_str.cat" "$indexed_scan_reject_output" 2>&1)"; then
+if indexed_scan_reject_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_bad_indexed_scan_str.cat" "$indexed_scan_reject_output" 2>&1)"; then
   echo "indexed scan over Str unexpectedly built a native executable" >&2
   exit 1
 fi
@@ -604,7 +619,7 @@ fi
 
 echo "[build/fail] fixed-array byte-size overflow is rejected before native or LLVM output"
 fixed_array_overflow_output="$CWD_TEST_DIR/revise_bad_fixed_array_size_overflow.exe"
-if fixed_array_overflow_diagnostic="$("$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_bad_fixed_array_size_overflow.cat" \
+if fixed_array_overflow_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_bad_fixed_array_size_overflow.cat" \
   "$fixed_array_overflow_output" 2>&1)"; then
   echo "overflowing fixed array unexpectedly built a native executable" >&2
   exit 1
@@ -620,7 +635,7 @@ if [[ -e "$fixed_array_overflow_output" || -e "${fixed_array_overflow_output%.ex
 fi
 
 echo "[build/pass] test_native/revise_numeric_literals.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_numeric_literals.cat" "$numeric_literals_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_numeric_literals.cat" "$numeric_literals_output" >/dev/null
 expect_generated_ll "$numeric_literals_output"
 numeric_literals_stdout="$(normalize_stdout "$numeric_literals_output")"
 if [[ "$numeric_literals_stdout" != "127" ]]; then
@@ -629,7 +644,7 @@ if [[ "$numeric_literals_stdout" != "127" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_integer_radix_literals.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_integer_radix_literals.cat" "$radix_literals_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_integer_radix_literals.cat" "$radix_literals_output" >/dev/null
 expect_generated_ll "$radix_literals_output"
 radix_literals_ll="${radix_literals_output%.exe}.ll"
 if ! grep -Fq 'store i32 43981,' "$radix_literals_ll" ||
@@ -650,7 +665,7 @@ if [[ "$radix_literals_stdout" != "$expected_radix_literals_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_builtin_type_case.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_builtin_type_case.cat" "$builtin_type_case_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_builtin_type_case.cat" "$builtin_type_case_output" >/dev/null
 expect_generated_ll "$builtin_type_case_output"
 builtin_type_case_stdout="$(normalize_stdout "$builtin_type_case_output")"
 expected_builtin_type_case_stdout=$'hex-f-separator-ok\nhex-alpha-separator-ok\nint-lower-suffix-ok\nint-mixed-suffix-ok\nint-upper-suffix-ok\nint-alias-ok\nuint-alias-ok\nfloat-lower-suffix-ok\nfloat-mixed-suffix-ok\nfloat-upper-suffix-ok\nfloat-alias-ok\nhex-float-suffix-ok\narray-context-ok'
@@ -661,7 +676,7 @@ if [[ "$builtin_type_case_stdout" != "$expected_builtin_type_case_stdout" ]]; th
 fi
 
 echo "[build/pass] test_frontend/revise_choice_resolution.cat"
-"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_choice_resolution.cat" "$choice_resolution_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_choice_resolution.cat" "$choice_resolution_output" >/dev/null
 expect_generated_ll "$choice_resolution_output"
 choice_resolution_stdout="$(normalize_stdout "$choice_resolution_output")"
 if [[ "$choice_resolution_stdout" != $'42\n42' ]]; then
@@ -670,7 +685,7 @@ if [[ "$choice_resolution_stdout" != $'42\n42' ]]; then
 fi
 
 echo "[build/pass] test_native/revise_workspace"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_workspace" "$workspace_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_workspace" "$workspace_output" >/dev/null
 expect_generated_ll "$workspace_output"
 workspace_stdout="$(normalize_stdout "$workspace_output")"
 if [[ "$workspace_stdout" != "36" ]]; then
@@ -679,7 +694,7 @@ if [[ "$workspace_stdout" != "36" ]]; then
 fi
 
 echo "[build/pass] test_frontend/revise_maybe.cat"
-"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_maybe.cat" "$maybe_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_maybe.cat" "$maybe_output" >/dev/null
 expect_generated_ll "$maybe_output"
 maybe_stdout="$(normalize_stdout "$maybe_output")"
 expected_maybe_stdout=$'42\n0\nC@\nworld'
@@ -690,7 +705,7 @@ if [[ "$maybe_stdout" != "$expected_maybe_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_scope_refs.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_scope_refs.cat" "$scope_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_scope_refs.cat" "$scope_output" >/dev/null
 expect_generated_ll "$scope_output"
 scope_stdout="$(normalize_stdout "$scope_output")"
 if [[ "$scope_stdout" != "scope" ]]; then
@@ -699,7 +714,7 @@ if [[ "$scope_stdout" != "scope" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_anchor.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_anchor.cat" "$anchor_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_anchor.cat" "$anchor_output" >/dev/null
 expect_generated_ll "$anchor_output"
 anchor_stdout="$(normalize_stdout "$anchor_output")"
 if [[ "$anchor_stdout" != "anchor" ]]; then
@@ -709,7 +724,7 @@ fi
 
 echo "[build/fail] nested Anchor payload is rejected before native output"
 nested_anchor_payload_output="$CWD_TEST_DIR/revise_bad_anchor_nested_payload.exe"
-if nested_anchor_payload_diagnostic="$("$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_bad_anchor_nested_payload.cat" "$nested_anchor_payload_output" 2>&1)"; then
+if nested_anchor_payload_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_bad_anchor_nested_payload.cat" "$nested_anchor_payload_output" 2>&1)"; then
   echo "nested Anchor payload unexpectedly built successfully" >&2
   exit 1
 fi
@@ -725,7 +740,7 @@ fi
 
 echo "[build/fail] generic Shape specialization rejects nested Anchor without native output"
 nested_anchor_shape_output="$CWD_TEST_DIR/revise_bad_anchor_nested_shape_specialization.exe"
-if nested_anchor_shape_diagnostic="$("$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_bad_anchor_nested_shape_specialization.cat" "$nested_anchor_shape_output" 2>&1)"; then
+if nested_anchor_shape_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_bad_anchor_nested_shape_specialization.cat" "$nested_anchor_shape_output" 2>&1)"; then
   echo "nested AnchorBox specialization unexpectedly built successfully" >&2
   exit 1
 fi
@@ -741,7 +756,7 @@ fi
 
 echo "[build/fail] Anchor.new rejects nested Anchor inside inferred Shape payload"
 nested_anchor_shape_payload_output="$CWD_TEST_DIR/revise_bad_anchor_nested_shape_payload.exe"
-if nested_anchor_shape_payload_diagnostic="$("$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_bad_anchor_nested_shape_payload.cat" "$nested_anchor_shape_payload_output" 2>&1)"; then
+if nested_anchor_shape_payload_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_bad_anchor_nested_shape_payload.cat" "$nested_anchor_shape_payload_output" 2>&1)"; then
   echo "Anchor.new with nested Anchor inside a Shape payload unexpectedly built successfully" >&2
   exit 1
 fi
@@ -757,11 +772,11 @@ fi
 
 echo "[build/pass] valid AnchorBox[Str] and Anchor[Int32] specialization"
 anchor_box_output="$CWD_TEST_DIR/revise_anchor_box_specialization.exe"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_anchor_box_specialization.cat" "$anchor_box_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_anchor_box_specialization.cat" "$anchor_box_output" >/dev/null
 "$anchor_box_output"
 
 echo "[build/pass] test_native/revise_anchor_choice.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_anchor_choice.cat" "$anchor_choice_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_anchor_choice.cat" "$anchor_choice_output" >/dev/null
 expect_generated_ll "$anchor_choice_output"
 anchor_choice_stdout="$(normalize_stdout "$anchor_choice_output")"
 expected_anchor_choice_stdout=$'choice\nnone'
@@ -772,7 +787,7 @@ if [[ "$anchor_choice_stdout" != "$expected_anchor_choice_stdout" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_view_shape_scope.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_view_shape_scope.cat" "$view_shape_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_view_shape_scope.cat" "$view_shape_output" >/dev/null
 expect_generated_ll "$view_shape_output"
 view_shape_stdout="$(normalize_stdout "$view_shape_output")"
 if [[ "$view_shape_stdout" != "hello" ]]; then
@@ -781,7 +796,7 @@ if [[ "$view_shape_stdout" != "hello" ]]; then
 fi
 
 echo "[build/pass] test_frontend/revise_scoped_type_propagation.cat"
-"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_scoped_type_propagation.cat" "$scoped_type_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_scoped_type_propagation.cat" "$scoped_type_output" >/dev/null
 expect_generated_ll "$scoped_type_output"
 scoped_type_stdout="$(normalize_stdout "$scoped_type_output")"
 if [[ "$scoped_type_stdout" != "alpha" ]]; then
@@ -790,7 +805,7 @@ if [[ "$scoped_type_stdout" != "alpha" ]]; then
 fi
 
 echo "[build/pass] test_frontend/revise_scoped_workspace"
-"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_scoped_workspace" "$scoped_workspace_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_scoped_workspace" "$scoped_workspace_output" >/dev/null
 expect_generated_ll "$scoped_workspace_output"
 scoped_workspace_stdout="$(normalize_stdout "$scoped_workspace_output")"
 if [[ "$scoped_workspace_stdout" != "workspace" ]]; then
@@ -799,7 +814,7 @@ if [[ "$scoped_workspace_stdout" != "workspace" ]]; then
 fi
 
 echo "[build/pass] test_frontend/revise_nested_scoped_generic.cat"
-"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_nested_scoped_generic.cat" "$nested_scoped_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_nested_scoped_generic.cat" "$nested_scoped_output" >/dev/null
 expect_generated_ll "$nested_scoped_output"
 nested_scoped_stdout="$(normalize_stdout "$nested_scoped_output")"
 if [[ "$nested_scoped_stdout" != "alpha" ]]; then
@@ -808,7 +823,7 @@ if [[ "$nested_scoped_stdout" != "alpha" ]]; then
 fi
 
 echo "[build/pass] test_frontend/revise_nested_scoped_workspace"
-"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_nested_scoped_workspace" "$nested_scoped_workspace_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_nested_scoped_workspace" "$nested_scoped_workspace_output" >/dev/null
 expect_generated_ll "$nested_scoped_workspace_output"
 nested_scoped_workspace_stdout="$(normalize_stdout "$nested_scoped_workspace_output")"
 if [[ "$nested_scoped_workspace_stdout" != "workspace" ]]; then
@@ -819,7 +834,7 @@ fi
 echo "[build/pass] test_native/revise_builtin_methods.cat"
 builtin_methods_output="$ARTIFACT_DIR/revise_builtin_methods.exe"
 rm -f "$builtin_methods_output"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_builtin_methods.cat" "$builtin_methods_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_builtin_methods.cat" "$builtin_methods_output" >/dev/null
 expect_generated_ll "$builtin_methods_output"
 "$builtin_methods_output" >/dev/null 2>&1 || exit_code="$?"
 exit_code="${exit_code:-0}"
@@ -831,7 +846,7 @@ fi
 echo "[build/pass] test_frontend/revise_str_search_methods.cat"
 str_search_output="$ARTIFACT_DIR/revise_str_search_methods.exe"
 rm -f "$str_search_output" "${str_search_output%.exe}.ll"
-"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_str_search_methods.cat" "$str_search_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_str_search_methods.cat" "$str_search_output" >/dev/null
 expect_generated_ll "$str_search_output"
 str_search_stdout="$(normalize_stdout "$str_search_output")"
 if [[ "$str_search_stdout" != "str-search-ok" ]]; then
@@ -842,7 +857,7 @@ fi
 echo "[build/pass] test_native/revise_implements.cat"
 implements_output="$ARTIFACT_DIR/revise_implements.exe"
 rm -f "$implements_output" "${implements_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_implements.cat" "$implements_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_implements.cat" "$implements_output" >/dev/null
 expect_generated_ll "$implements_output"
 implements_stdout="$(normalize_stdout "$implements_output")"
 if [[ "$implements_stdout" != "localhost" ]]; then
@@ -853,7 +868,7 @@ fi
 echo "[build/pass] test_native/revise_implements_advanced.cat"
 implements_adv_output="$ARTIFACT_DIR/revise_implements_advanced.exe"
 rm -f "$implements_adv_output" "${implements_adv_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_implements_advanced.cat" "$implements_adv_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_implements_advanced.cat" "$implements_adv_output" >/dev/null
 expect_generated_ll "$implements_adv_output"
 implements_adv_stdout="$(normalize_stdout "$implements_adv_output")"
 if [[ "$implements_adv_stdout" != "24" ]]; then
@@ -864,7 +879,7 @@ fi
 echo "[build/pass] test_native/revise_static.cat"
 static_output="$ARTIFACT_DIR/revise_static.exe"
 rm -f "$static_output" "${static_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_static.cat" "$static_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_static.cat" "$static_output" >/dev/null
 expect_generated_ll "$static_output"
 static_stdout="$(normalize_stdout "$static_output")"
 if [[ "$static_stdout" != $'1.0.0\n1.0.0\nstable\ntrue' ]]; then
@@ -875,7 +890,7 @@ fi
 echo "[build/pass] test_native/revise_contract.cat"
 contract_output="$ARTIFACT_DIR/revise_contract.exe"
 rm -f "$contract_output" "${contract_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_contract.cat" "$contract_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_contract.cat" "$contract_output" >/dev/null
 expect_generated_ll "$contract_output"
 contract_stdout="$(normalize_stdout "$contract_output")"
 if [[ "$contract_stdout" != $'30\n40' ]]; then
@@ -886,7 +901,7 @@ fi
 echo "[build/pass] test_native/revise_arena.cat"
 arena_output="$ARTIFACT_DIR/revise_arena.exe"
 rm -f "$arena_output" "${arena_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_arena.cat" "$arena_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_arena.cat" "$arena_output" >/dev/null
 expect_generated_ll "$arena_output"
 arena_stdout="$(normalize_stdout "$arena_output")"
 if [[ "$arena_stdout" != $'100\n200\n300' ]]; then
@@ -894,10 +909,43 @@ if [[ "$arena_stdout" != $'100\n200\n300' ]]; then
   exit 1
 fi
 
+echo "[build/pass] test_native/revise_arena_heap.cat"
+arena_heap_output="$ARTIFACT_DIR/revise_arena_heap.exe"
+rm -f "$arena_heap_output" "${arena_heap_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_arena_heap.cat" "$arena_heap_output" >/dev/null
+expect_generated_ll "$arena_heap_output"
+arena_heap_stdout="$(normalize_stdout "$arena_heap_output")"
+if [[ "$arena_heap_stdout" != $'100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n10\n20\n30\n123\ntrue\n65\n3.5\n1\n170141183460469231731687303715884105727\n1000\n199990000\narena-heap-ok' ]]; then
+  echo "revised arena heap native output was unexpected: $arena_heap_stdout" >&2
+  exit 1
+fi
+# Leak proof: every Arena (including the shape-field one) is freed.
+arena_heap_sanitized="$CWD_TEST_DIR/revise_arena_heap_sanitized"
+if printf 'int main(void) { return 0; }\n' | clang -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/arena_heap_sanitizer_probe" >/dev/null 2>&1; then
+  echo "[asan/ubsan/lsan/pass] arena heap ownership cleanup"
+  clang -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
+    "${arena_heap_output%.exe}.ll" "$CLAW_DIR/runtime/native_runtime.c" -o "$arena_heap_sanitized"
+  ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+  UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+  LSAN_OPTIONS=exitcode=23 \
+    "$arena_heap_sanitized" > "$CWD_TEST_DIR/revise_arena_heap_sanitized.out"
+  arena_heap_sanitized_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_arena_heap_sanitized.out")"
+  if [[ "$arena_heap_sanitized_stdout" != "$arena_heap_stdout" ]]; then
+    echo "sanitized arena heap output was unexpected:" >&2
+    printf '%s\n' "$arena_heap_sanitized_stdout" >&2
+    exit 1
+  fi
+elif [[ "${OS:-}" == "Windows_NT" || "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
+  echo "[asan/ubsan/lsan/skip] sanitizer runtimes are unavailable on Windows"
+else
+  echo "sanitizer runtimes are required for arena heap on this platform" >&2
+  exit 1
+fi
+
 echo "[build/pass] test_native/revise_operator_overload.cat"
 op_output="$ARTIFACT_DIR/revise_operator_overload.exe"
 rm -f "$op_output" "${op_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_operator_overload.cat" "$op_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_operator_overload.cat" "$op_output" >/dev/null
 expect_generated_ll "$op_output"
 op_stdout="$(normalize_stdout "$op_output")"
 if [[ "$op_stdout" != $'15\n35\nfalse\ntrue\n17\n38' ]]; then
@@ -908,7 +956,7 @@ fi
 echo "[build/pass] test_native/revise_operator_groups_ab.cat"
 operator_groups_output="$ARTIFACT_DIR/revise_operator_groups_ab.exe"
 rm -f "$operator_groups_output" "${operator_groups_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_operator_groups_ab.cat" "$operator_groups_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_operator_groups_ab.cat" "$operator_groups_output" >/dev/null
 expect_generated_ll "$operator_groups_output"
 operator_groups_stdout="$(normalize_stdout "$operator_groups_output")"
 if [[ "$operator_groups_stdout" != $'-2\n-2\n5\n4\n14\ntrue\n5\ntrue\n99\n99\ntrue\nfalse\ntrue\nfalse\ntrue' ]]; then
@@ -917,7 +965,7 @@ if [[ "$operator_groups_stdout" != $'-2\n-2\n5\n4\n14\ntrue\n5\ntrue\n99\n99\ntr
 fi
 
 echo "[build/pass] test_native/revise_operator_short_circuit_ownership.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_operator_short_circuit_ownership.cat" "$short_circuit_ownership_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_operator_short_circuit_ownership.cat" "$short_circuit_ownership_output" >/dev/null
 expect_generated_ll "$short_circuit_ownership_output"
 short_circuit_ownership_stdout="$(normalize_stdout "$short_circuit_ownership_output")"
 if [[ "$short_circuit_ownership_stdout" != "held" ]]; then
@@ -926,7 +974,7 @@ if [[ "$short_circuit_ownership_stdout" != "held" ]]; then
 fi
 
 echo "[build/pass] test_native/revise_float64_unary_negation.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_float64_unary_negation.cat" "$float_unary_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_float64_unary_negation.cat" "$float_unary_output" >/dev/null
 expect_generated_ll "$float_unary_output"
 if ! grep -q 'fneg double' "${float_unary_output%.exe}.ll" || ! grep -q 'fneg float' "${float_unary_output%.exe}.ll"; then
   echo "Float32/Float64 unary-minus LLVM IR did not contain fneg for both types" >&2
@@ -939,7 +987,7 @@ if [[ "$float_unary_stdout" != $'1\n-0\n0\n-0\n0' ]]; then
 fi
 
 echo "[build/pass] test_native/revise_int32_min_literal.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_int32_min_literal.cat" "$int32_min_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int32_min_literal.cat" "$int32_min_output" >/dev/null
 expect_generated_ll "$int32_min_output"
 int32_min_stdout="$(normalize_stdout "$int32_min_output")"
 if [[ "$int32_min_stdout" != "-2147483648" ]]; then
@@ -952,7 +1000,7 @@ echo "[build/pass] compiler locates bundled runtime outside repository working d
   cd -- "$CWD_TEST_DIR"
   # Keep the working directory outside the repo; keep output paths on the stable artifact tree.
   cwd_independent_output="$ARTIFACT_DIR/revise_cwd_independent.exe"
-  "$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_single_file.cat" "$cwd_independent_output" >/dev/null
+  "$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_single_file.cat" "$cwd_independent_output" >/dev/null
   expect_generated_ll "$cwd_independent_output"
   cwd_independent_stdout="$(normalize_stdout "$cwd_independent_output")"
   if [[ "$cwd_independent_stdout" != "3" ]]; then
@@ -962,7 +1010,7 @@ echo "[build/pass] compiler locates bundled runtime outside repository working d
 )
 
 echo "[build/pass] test_native/revise_exit_code.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_exit_code.cat" "$exit_code_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_exit_code.cat" "$exit_code_output" >/dev/null
 expect_generated_ll "$exit_code_output"
 "$exit_code_output" >/dev/null 2>&1 || exit_code="$?"
 exit_code="${exit_code:-0}"
@@ -1028,7 +1076,7 @@ fi
 echo "[build/pass] test_native/revise_operator_str_index_read.cat"
 str_index_output="$ARTIFACT_DIR/revise_operator_str_index_read.exe"
 rm -f "$str_index_output" "${str_index_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_operator_str_index_read.cat" "$str_index_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_operator_str_index_read.cat" "$str_index_output" >/dev/null
 expect_generated_ll "$str_index_output"
 str_index_ll="${str_index_output%.exe}.ll"
 if ! grep -q 'load i8' "$str_index_ll"; then
@@ -1048,7 +1096,7 @@ fi
 echo "[build/pass] test_native/revise_if_pick_values.cat"
 if_pick_values_output="$ARTIFACT_DIR/revise_if_pick_values.exe"
 rm -f "$if_pick_values_output" "${if_pick_values_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_if_pick_values.cat" "$if_pick_values_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_if_pick_values.cat" "$if_pick_values_output" >/dev/null
 expect_generated_ll "$if_pick_values_output"
 if_pick_values_stdout="$(normalize_stdout "$if_pick_values_output")"
 expected_if_pick_values_stdout=$'11\n22\n33\n44\n55\n77\n101\n202\n303\n404\n505\n606\n0\n-1\ninner\nouter'
@@ -1060,7 +1108,7 @@ fi
 echo "[build/pass] test_native/revise_inline_value_composition.cat"
 inline_value_composition_output="$ARTIFACT_DIR/revise_inline_value_composition.exe"
 rm -f "$inline_value_composition_output" "${inline_value_composition_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_inline_value_composition.cat" "$inline_value_composition_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_inline_value_composition.cat" "$inline_value_composition_output" >/dev/null
 expect_generated_ll "$inline_value_composition_output"
 if grep -Eq 'println\.void|void \(void\)' "${inline_value_composition_output%.exe}.ll"; then
   echo "inline value composition emitted a malformed void println declaration or call" >&2
@@ -1112,7 +1160,7 @@ fi
 echo "[build/pass] test_native/revise_string_temporary_cleanup.cat"
 string_temporary_output="$ARTIFACT_DIR/revise_string_temporary_cleanup.exe"
 rm -f "$string_temporary_output" "${string_temporary_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_string_temporary_cleanup.cat" "$string_temporary_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_string_temporary_cleanup.cat" "$string_temporary_output" >/dev/null
 expect_generated_ll "$string_temporary_output"
 string_temporary_stdout="$(normalize_stdout "$string_temporary_output")"
 expected_string_temporary_stdout=$'3\n5\ntemporary\nborrowed\n8\n97\nretained\nretained'
@@ -1196,7 +1244,7 @@ fi
 echo "[build/pass] test_native/revise_try_contract.cat"
 try_contract_output="$ARTIFACT_DIR/revise_try_contract.exe"
 rm -f "$try_contract_output" "${try_contract_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_try_contract.cat" "$try_contract_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_try_contract.cat" "$try_contract_output" >/dev/null
 expect_generated_ll "$try_contract_output"
 try_contract_stdout="$(normalize_stdout "$try_contract_output")"
 expected_try_contract_stdout=$'37\nstep-failed\n-1\n37\nstep-failed\n41'
@@ -1208,7 +1256,7 @@ fi
 echo "[build/pass] test_native/revise_try_owned_result.cat"
 try_owned_result_output="$ARTIFACT_DIR/revise_try_owned_result.exe"
 rm -f "$try_owned_result_output" "${try_owned_result_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_try_owned_result.cat" "$try_owned_result_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_try_owned_result.cat" "$try_owned_result_output" >/dev/null
 expect_generated_ll "$try_owned_result_output"
 try_owned_result_stdout="$(normalize_stdout "$try_owned_result_output")"
 expected_try_owned_result_stdout=$'temporary-ok\nno-anchor\nowned\nno-anchor\nowned\nouter\nno-anchor'
@@ -1307,7 +1355,7 @@ char_output="$ARTIFACT_DIR/revise_char_literals.exe"
 char_ll="${char_output%.exe}.ll"
 rm -f "$char_output" "$char_ll"
 echo "[build/pass] test_native/revise_char_literals.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_char_literals.cat" "$char_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_char_literals.cat" "$char_output" >/dev/null
 expect_generated_ll "$char_output"
 for codepoint in 233 128512 55295 57344 1114111; do
   if ! grep -Eq "i32[[:space:]]+$codepoint([^0-9]|$)" "$char_ll"; then
@@ -1341,7 +1389,7 @@ string_escape_output="$ARTIFACT_DIR/revise_string_escapes.exe"
 string_escape_ll="${string_escape_output%.exe}.ll"
 rm -f "$string_escape_output" "$string_escape_ll"
 echo "[build/pass] test_native/revise_string_escapes.cat"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_string_escapes.cat" "$string_escape_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_string_escapes.cat" "$string_escape_output" >/dev/null
 expect_generated_ll "$string_escape_output"
 "$string_escape_output" > "$CWD_TEST_DIR/revise_string_escapes.out"
 python3 - "$CWD_TEST_DIR/revise_string_escapes.out" "$string_escape_ll" <<'PY'
@@ -1370,7 +1418,7 @@ fi
 echo "[build/pass] Str range-view indexing and safe get"
 str_range_views_output="$ARTIFACT_DIR/revise_str_range_views.exe"
 rm -f "$str_range_views_output" "${str_range_views_output%.exe}.ll"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_str_range_views.cat" "$str_range_views_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_str_range_views.cat" "$str_range_views_output" >/dev/null
 expect_generated_ll "$str_range_views_output"
 str_range_views_stdout="$(normalize_stdout "$str_range_views_output")"
 expected_str_range_views_stdout=$'A\nA\né\né\né\né\n\n\nAéB\nA\néB\n\nnone\nnone\nnone\nnone\nnone\nnone\nA'
@@ -1397,7 +1445,7 @@ run_expect_str_range_defect() {
   local stem="${fixture%.cat}"
   local output="$ARTIFACT_DIR/${stem}.exe"
   rm -f "$output" "${output%.exe}.ll"
-  "$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/$fixture" "$output" >/dev/null
+  "$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/$fixture" "$output" >/dev/null
   expect_generated_ll "$output"
   if "$output" >/dev/null 2>&1; then
     echo "expected direct Str range defect for $fixture, but execution succeeded" >&2
@@ -1433,7 +1481,7 @@ fixed_array_output="$ARTIFACT_DIR/revise_fixed_array.exe"
 fixed_array_ll="${fixed_array_output%.exe}.ll"
 rm -f "$fixed_array_output" "$fixed_array_ll"
 echo "[build/pass] fixed Array[Int32,N] inference, annotation, indexing, and scans"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_fixed_array.cat" "$fixed_array_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_fixed_array.cat" "$fixed_array_output" >/dev/null
 expect_generated_ll "$fixed_array_output"
 fixed_array_stdout="$(normalize_stdout "$fixed_array_output")"
 expected_fixed_array_stdout=$'1\n2\n3\n10\n20\n30\n10\narray-once\nindex-once\n8\n10\n20\n30\n0\n10\n1\n20\n2\n30\narray-once\n7\n8\n9'
@@ -1446,7 +1494,7 @@ fi
 fixed_array_oob_output="$ARTIFACT_DIR/revise_fixed_array_oob.exe"
 rm -f "$fixed_array_oob_output" "${fixed_array_oob_output%.exe}.ll"
 echo "[defect/pass] fixed Array indexing traps when index equals length"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_fixed_array_oob.cat" "$fixed_array_oob_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_fixed_array_oob.cat" "$fixed_array_oob_output" >/dev/null
 expect_generated_ll "$fixed_array_oob_output"
 if "$fixed_array_oob_output" >/dev/null 2>&1; then
   echo "expected fixed-array index==len defect, but execution succeeded" >&2
@@ -1474,7 +1522,7 @@ fi
 fixed_array_large_output="$ARTIFACT_DIR/revise_fixed_array_large.exe"
 rm -f "$fixed_array_large_output" "${fixed_array_large_output%.exe}.ll"
 echo "[build/pass] fixed Array[Int32,5] indirect return and parameter ABI"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_fixed_array_large.cat" "$fixed_array_large_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_fixed_array_large.cat" "$fixed_array_large_output" >/dev/null
 expect_generated_ll "$fixed_array_large_output"
 fixed_array_large_stdout="$(normalize_stdout "$fixed_array_large_output")"
 if [[ "$fixed_array_large_stdout" != "15" ]]; then
@@ -1486,7 +1534,7 @@ uint8_fixed_array_output="$ARTIFACT_DIR/revise_fixed_array_uint8.exe"
 uint8_fixed_array_ll="${uint8_fixed_array_output%.exe}.ll"
 rm -f "$uint8_fixed_array_output" "$uint8_fixed_array_ll"
 echo "[build/pass] fixed Array[UInt8,N] literals, indexing, parameters, returns, and scans"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_fixed_array_uint8.cat" "$uint8_fixed_array_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_fixed_array_uint8.cat" "$uint8_fixed_array_output" >/dev/null
 expect_generated_ll "$uint8_fixed_array_output"
 uint8_fixed_array_stdout="$(normalize_stdout "$uint8_fixed_array_output")"
 expected_uint8_fixed_array_stdout=$'0\n128\n255\n255\narray-once\nindex-once\n255\n0\n128\n255\n0\n0\n1\n128\n2\n255\narray-once\n0\n7\n1\n128\n2\n255\n255'
@@ -1499,7 +1547,7 @@ fi
 uint8_fixed_array_oob_output="$ARTIFACT_DIR/revise_fixed_array_uint8_oob.exe"
 rm -f "$uint8_fixed_array_oob_output" "${uint8_fixed_array_oob_output%.exe}.ll"
 echo "[defect/pass] UInt8 fixed Array indexing traps when index equals length"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_fixed_array_uint8_oob.cat" "$uint8_fixed_array_oob_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_fixed_array_uint8_oob.cat" "$uint8_fixed_array_oob_output" >/dev/null
 expect_generated_ll "$uint8_fixed_array_oob_output"
 if "$uint8_fixed_array_oob_output" >/dev/null 2>&1; then
   echo "expected UInt8 fixed-array index==len defect, but execution succeeded" >&2
@@ -1529,7 +1577,7 @@ string_owner_output="$ARTIFACT_DIR/revise_string_owner.exe"
 string_owner_ll="${string_owner_output%.exe}.ll"
 rm -f "$string_owner_output" "$string_owner_ll"
 echo "[build/pass] Str/String aliases, owned moves/returns/parameters, clone, UTF-8 view"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_string_owner.cat" "$string_owner_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_string_owner.cat" "$string_owner_output" >/dev/null
 expect_generated_ll "$string_owner_output"
 string_owner_stdout="$(normalize_stdout "$string_owner_output")"
 expected_string_owner_stdout=$'static literal\nstatic literal\nstatic literal\nstatic literal\nstatic literal\nowned return\nowned return\nowned return\né'
@@ -1576,7 +1624,7 @@ fi
 branch_escape_bad_output="$CWD_TEST_DIR/revise_bad_str_branch_local_escape.exe"
 rm -f "$branch_escape_bad_output" "${branch_escape_bad_output%.exe}.ll"
 echo "[build/fail] branch-local Str view escape must not emit native artifacts"
-if "$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_bad_str_branch_local_escape.cat" "$branch_escape_bad_output" >"$CWD_TEST_DIR/revise_bad_str_branch_local_escape.build.log" 2>&1; then
+if "$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_bad_str_branch_local_escape.cat" "$branch_escape_bad_output" >"$CWD_TEST_DIR/revise_bad_str_branch_local_escape.build.log" 2>&1; then
   echo "branch-local Str escape unexpectedly built" >&2
   exit 1
 fi
@@ -1589,7 +1637,7 @@ branch_escape_output="$ARTIFACT_DIR/revise_str_branch_escape_safe.exe"
 branch_escape_ll="${branch_escape_output%.exe}.ll"
 rm -f "$branch_escape_output" "$branch_escape_ll"
 echo "[build/pass] safe Str branches, ref parameters, nested literals, and owned String results"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_str_branch_escape_safe.cat" "$branch_escape_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_str_branch_escape_safe.cat" "$branch_escape_output" >/dev/null
 expect_generated_ll "$branch_escape_output"
 expected_branch_escape_stdout=$'outer owner\nouter owner\nstatic second\nouter owner\nnested true\nliteral safe\nowned true\nowned false\nouter owner'
 branch_escape_stdout="$(normalize_stdout "$branch_escape_output")"
@@ -1621,7 +1669,7 @@ else
 fi
 static_str_return_output="$ARTIFACT_DIR/revise_static_str_return.exe"
 static_str_return_ll="${static_str_return_output%.exe}.ll"
-"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_static_str_return.cat" "$static_str_return_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$FRONTEND_FIXTURE_DIR/revise_static_str_return.cat" "$static_str_return_output" >/dev/null
 expect_generated_ll "$static_str_return_output"
 if [[ "$(normalize_stdout "$static_str_return_output")" != "static-view" ]] ||
    grep -q 'call ptr @"claw.runtime.string.alloc"' "$static_str_return_ll"; then
@@ -1630,7 +1678,7 @@ if [[ "$(normalize_stdout "$static_str_return_output")" != "static-view" ]] ||
 fi
 
 string_shadowed_owner_output="$ARTIFACT_DIR/revise_string_shadowed_owner.exe"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_string_shadowed_owner.cat" "$string_shadowed_owner_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_string_shadowed_owner.cat" "$string_shadowed_owner_output" >/dev/null
 expect_generated_ll "$string_shadowed_owner_output"
 if [[ "$(normalize_stdout "$string_shadowed_owner_output")" != $'inner\nouter' ]]; then
   echo "same-name nested String owner/view scopes produced unexpected output" >&2
@@ -1641,7 +1689,7 @@ fi
 string_utf8_oob_output="$ARTIFACT_DIR/revise_string_view_utf8_defect.exe"
 rm -f "$string_utf8_oob_output" "${string_utf8_oob_output%.exe}.ll"
 echo "[defect/pass] String.as_str() keeps UTF-8 boundary checks"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_string_view_utf8_defect.cat" "$string_utf8_oob_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_string_view_utf8_defect.cat" "$string_utf8_oob_output" >/dev/null
 expect_generated_ll "$string_utf8_oob_output"
 if "$string_utf8_oob_output" >/dev/null 2>&1; then
   echo "expected String-derived Str range ending inside a UTF-8 code point to trap" >&2
@@ -1653,7 +1701,7 @@ string_shape_drop_output="$ARTIFACT_DIR/revise_string_shape_drop.exe"
 string_shape_drop_ll="${string_shape_drop_output%.exe}.ll"
 rm -f "$string_shape_drop_output" "$string_shape_drop_ll"
 echo "[build/pass] recursive drop and overwrite for String inside nested shapes"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_string_shape_drop.cat" "$string_shape_drop_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_string_shape_drop.cat" "$string_shape_drop_output" >/dev/null
 expect_generated_ll "$string_shape_drop_output"
 string_shape_drop_stdout="$(normalize_stdout "$string_shape_drop_output")"
 if [[ "$string_shape_drop_stdout" != "after" ]]; then
@@ -1665,7 +1713,7 @@ string_choice_drop_output="$ARTIFACT_DIR/revise_string_choice_drop.exe"
 string_choice_drop_ll="${string_choice_drop_output%.exe}.ll"
 rm -f "$string_choice_drop_output" "$string_choice_drop_ll"
 echo "[build/pass] recursive drop for String payload in generic choices"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_string_choice_drop.cat" "$string_choice_drop_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_string_choice_drop.cat" "$string_choice_drop_output" >/dev/null
 expect_generated_ll "$string_choice_drop_output"
 string_choice_drop_stdout="$(normalize_stdout "$string_choice_drop_output")"
 if [[ "$string_choice_drop_stdout" != "drop-ok" ]]; then
@@ -1692,7 +1740,7 @@ if printf 'int main(void) { return 0; }\n' | clang -fsanitize=address,undefined,
     else
       drop_fixture="$NATIVE_FIXTURE_DIR/${string_drop_case}.cat"
     fi
-    "$CLAW_EXE" build "$drop_fixture" "$drop_output" >/dev/null
+    "$CLAW_EXE" build --native-backend=clang "$drop_fixture" "$drop_output" >/dev/null
     expect_generated_ll "$drop_output"
     if [[ "$string_drop_case" == "revise_static" ]]; then
       static_alloc_calls="$(grep -c 'call ptr @"claw.runtime.string.alloc"' "$drop_ll" || true)"
@@ -1730,7 +1778,7 @@ fixed_array_assignment_output="$ARTIFACT_DIR/revise_fixed_array_index_assignment
 fixed_array_assignment_ll="${fixed_array_assignment_output%.exe}.ll"
 rm -f "$fixed_array_assignment_output" "$fixed_array_assignment_ll"
 echo "[build/pass] fixed Array indexed assignment, readback, and index-before-RHS order"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_fixed_array_index_assignment.cat" "$fixed_array_assignment_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_fixed_array_index_assignment.cat" "$fixed_array_assignment_output" >/dev/null
 expect_generated_ll "$fixed_array_assignment_output"
 fixed_array_assignment_stdout="$(normalize_stdout "$fixed_array_assignment_output")"
 expected_fixed_array_assignment_stdout=$'index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254'
@@ -1743,7 +1791,7 @@ fi
 fixed_array_assignment_oob_output="$ARTIFACT_DIR/revise_fixed_array_index_assignment_oob.exe"
 rm -f "$fixed_array_assignment_oob_output" "${fixed_array_assignment_oob_output%.exe}.ll"
 echo "[defect/pass] dynamic fixed Array indexed store traps before GEP/store when index equals length"
-"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_fixed_array_index_assignment_oob.cat" "$fixed_array_assignment_oob_output" >/dev/null
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_fixed_array_index_assignment_oob.cat" "$fixed_array_assignment_oob_output" >/dev/null
 expect_generated_ll "$fixed_array_assignment_oob_output"
 if "$fixed_array_assignment_oob_output" >/dev/null 2>&1; then
   echo "expected dynamic fixed-array store index==len defect, but execution succeeded" >&2

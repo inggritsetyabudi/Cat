@@ -25,7 +25,7 @@ run_negative() {
     [[ "$(grep -Foc "$diag" "$log" || true)" == 1 && "$(grep -Ec '^error\[' "$log" || true)" == 1 ]] || { echo "non-exact diagnostic for $name/$mode" >&2; cat "$log" >&2; exit 1; }
   done
   local out="$ARTIFACT_DIR/$name.exe"; rm -f "$out" "${out%.exe}.ll"
-  if "$CLAW_EXE" build "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1; then echo "build unexpectedly accepted $name" >&2; exit 1; fi
+  if "$CLAW_EXE" build --native-backend=clang "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1; then echo "build unexpectedly accepted $name" >&2; exit 1; fi
   build_errors="$(grep -Ec '^error: ' "$RUN_DIR/$name.build.log" || true)"
   build_failure="$(grep -Foc "error: build failed for \`$name\`" "$RUN_DIR/$name.build.log" || true)"
   [[ "$(grep -Foc "$diag" "$RUN_DIR/$name.build.log" || true)" == 1 && "$build_errors" == 2 && "$build_failure" == 1 ]] || { echo "non-exact diagnostic for $name/build" >&2; cat "$RUN_DIR/$name.build.log" >&2; exit 1; }
@@ -62,7 +62,7 @@ for name in "${!EXPECTED[@]}"; do
   src="$FIXTURE_DIR/$name.cat"; out="$ARTIFACT_DIR/$name.exe"; ll="${out%.exe}.ll"
   [[ -f "$src" ]] || { echo "missing positive fixture: $src" >&2; exit 1; }
   for mode in check oir llvm; do "$CLAW_EXE" "$mode" "$src" >"$RUN_DIR/$name.$mode.log" 2>&1; done
-  rm -f "$out" "$ll"; "$CLAW_EXE" build "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1
+  rm -f "$out" "$ll"; "$CLAW_EXE" build --native-backend=clang "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1
   [[ -x "$out" && -s "$ll" ]] || { echo "positive build artifacts missing: $name" >&2; exit 1; }
   actual="$($out | normalize)"; [[ "$actual" == "${EXPECTED[$name]}" ]] || { echo "stdout mismatch: $name" >&2; printf '%s\n' "$actual" >&2; exit 1; }
   echo "[check/oir/llvm/build/run/pass] $name"

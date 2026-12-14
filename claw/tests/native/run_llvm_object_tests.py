@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Integration checks for the opt-in transitional LLVM object native backend."""
+"""Integration checks for the explicit transitional LLVM object backend and product default."""
 from __future__ import annotations
 
 import argparse
@@ -34,7 +34,7 @@ CASES = {
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser()
     p.add_argument("--compiler", required=True, type=Path)
-    p.add_argument("--baseline", type=Path, help="legacy compiler used for the no-backend default check")
+    p.add_argument("--baseline", type=Path, help="legacy compiler used for the explicit-clang differential check")
     p.add_argument("--artifacts", required=True, type=Path)
     p.add_argument("--disabled-compiler", type=Path)
     return p
@@ -186,7 +186,7 @@ def main() -> int:
                 build_object(runner, claw, source, output, release=release)
                 execute(runner, output, expected, f"{mode}/{name}")
 
-        # Public alias is equivalent to build for the opt-in backend.
+        # Public alias is equivalent to build for the explicit backend.
         alias_output = artifacts / "llvm-object-alias.exe"
         build_object(runner, claw, CASES["simple"][0], alias_output, alias="build-native")
         execute(runner, alias_output, CASES["simple"][1], "build-native")
@@ -199,22 +199,24 @@ def main() -> int:
         assert legacy.is_file() and legacy.with_suffix(".ll").is_file() and not object_path(legacy).exists()
         execute(runner, legacy, CASES["simple"][1], "explicit clang")
 
-        # No backend flag preserves the default legacy behavior; it must not opt in.
-        default = artifacts / "legacy-default.exe"
+        # No backend flag is the product default (llvm-direct-lld): it
+        # emits the direct object and needs no external clang.
+        default = artifacts / "product-default.exe"
         remove_outputs(default)
         result = runner.run([claw, "build", CASES["simple"][0], default])
         assert result.returncode == 0, f"default backend failed: {result.stdout}{result.stderr}"
-        assert default.is_file() and default.with_suffix(".ll").is_file() and not object_path(default).exists()
+        assert_artifacts(default)
         execute(runner, default, CASES["simple"][1], "default backend")
 
-        # If supplied, the immutable legacy compiler is only a no-flag differential check.
+        # If supplied, the immutable legacy compiler is only an
+        # explicit-clang differential check.
         if args.baseline:
-            baseline_default = artifacts / "baseline-default.exe"
+            baseline_default = artifacts / "baseline-legacy.exe"
             remove_outputs(baseline_default)
-            result = runner.run([baseline, "build", CASES["simple"][0], baseline_default])
-            assert result.returncode == 0, f"baseline default backend failed: {result.stdout}{result.stderr}"
+            result = runner.run([baseline, "build", "--native-backend=clang", CASES["simple"][0], baseline_default])
+            assert result.returncode == 0, f"baseline legacy backend failed: {result.stdout}{result.stderr}"
             assert baseline_default.is_file() and baseline_default.with_suffix(".ll").is_file() and not object_path(baseline_default).exists()
-            execute(runner, baseline_default, CASES["simple"][1], "baseline default backend")
+            execute(runner, baseline_default, CASES["simple"][1], "baseline legacy backend")
 
         # Unknown backend and a compiler built without the option must fail, never fall back.
         unknown = artifacts / "unknown.exe"
@@ -233,7 +235,18 @@ def main() -> int:
                 [disabled, "build", "--native-backend=llvm-object", CASES["simple"][0], disabled_output],
                 disabled_output,
                 "disabled LLVM backend",
-                diagnostic=("LLVM object backend is not enabled", "No fallback was attempted"),
+                diagnostic=("without LLVM", "No fallback", "--native-backend=clang"),
+            )
+            # The no-LLVM variant also rejects the product default
+            # instead of silently falling back to clang.
+            disabled_default = artifacts / "disabled-default.exe"
+            assert_rejected(
+                runner,
+                [disabled, "build", CASES["simple"][0], disabled_default],
+                disabled_default,
+                "disabled default backend",
+                diagnostic=("llvm-direct-lld", "without LLVM", "No fallback",
+                            "--native-backend=clang"),
             )
         else:
             runner.records.append({"case": "disabled compiler", "skipped": True, "reason": "--disabled-compiler not supplied"})
@@ -261,7 +274,8 @@ def main() -> int:
         invocations = [json.loads(line) for line in spy_log.read_text(encoding="utf-8").splitlines() if line.strip()]
         assert len(invocations) == 1, f"expected one external runtime/link step, got: {invocations}"
         flat = [item for invocation in invocations for item in invocation]
-        assert any(item.endswith("native_runtime.c") for item in flat), f"runtime source was not passed to clang: {invocations}"
+        assert any(".claw-runtime-staging" in item and item.endswith(".o") for item in flat), f"runtime IR object was not passed to clang: {invocations}"
+        assert not any(item.endswith("native_runtime.c") for item in flat), f"C runtime source must not be compiled on the LLVM path: {invocations}"
         assert "--target=x86_64-unknown-linux-gnu" in flat, f"clang target was not explicit: {invocations}"
         assert str(object_path(spaced_output)) in flat, f"linker did not receive the current object's argv: {invocations}"
         assert not any(item.endswith(".ll") for item in flat), f"linker unexpectedly received LLVM IR: {invocations}"
@@ -278,10 +292,12 @@ def main() -> int:
         failure_env["PATH"] = str(failure_dir) + os.pathsep + failure_env.get("PATH", "")
         failed_output = artifacts / "link-failed.exe"
         remove_outputs(failed_output)
+        failed_output.write_bytes(b"sentinel-prior-executable\n")
         failed = runner.run([claw, "build", "--native-backend=llvm-object", CASES["simple"][0], failed_output], env=failure_env)
         assert failed.returncode != 0 and "forced-link-failure" in failed.stderr
         assert "exited with status 91" in failed.stderr and "Finished native" not in failed.stderr
-        assert not failed_output.exists(), "link failure produced an executable"
+        assert failed_output.read_bytes() == b"sentinel-prior-executable\n", \
+            "link failure truncated or replaced the prior executable"
         assert failed_output.with_suffix(".ll").is_file() and object_path(failed_output).is_file()
     finally:
         runner.save()

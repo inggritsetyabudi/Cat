@@ -22,7 +22,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=int8-range-scan::
     call println(1) : Unit
     goto if_join_1
   block if_join_1:
-    range_scan_init item: Int8 from inferred : Range[Int8]
+    scan_init item: Int8 from inferred : Range[Int8]
     goto scan_header_2
   block scan_header_2:
     scan item: Int8 over inferred -> scan_body_3, scan_exit_4
@@ -30,7 +30,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=int8-range-scan::
     call println(item) : Unit
     goto scan_header_2
   block scan_exit_4:
-    range_scan_init item: Int8, index: USize from annotated : Range[Int8]
+    scan_init item: Int8, index: USize from annotated : Range[Int8]
     goto scan_header_5
   block scan_header_5:
     scan item: Int8, index: USize over annotated -> scan_body_6, scan_exit_7

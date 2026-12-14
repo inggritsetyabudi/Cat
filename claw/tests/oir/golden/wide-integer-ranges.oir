@@ -119,7 +119,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     %t22 = call contains_usize(0_USize, usize) : Int32
     call println(%t22) : Unit
     var signed_count: Int32 = 0
-    range_scan_init item: Int64 from signed : Range[Int64]
+    scan_init item: Int64 from signed : Range[Int64]
     goto scan_header_0
   block scan_header_0:
     scan item: Int64 over signed -> scan_body_1, scan_exit_2
@@ -135,7 +135,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_0
   block scan_exit_2:
     call println(signed_count) : Unit
-    range_scan_init item: Int64, index: USize from signed : Range[Int64]
+    scan_init item: Int64, index: USize from signed : Range[Int64]
     goto scan_header_5
   block scan_header_5:
     scan item: Int64, index: USize over signed -> scan_body_6, scan_exit_7
@@ -149,7 +149,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_5
   block scan_exit_7:
     var u16_count: Int32 = 0
-    range_scan_init item: UInt16 from unsigned16_narrow : Range[UInt16]
+    scan_init item: UInt16 from unsigned16_narrow : Range[UInt16]
     goto scan_header_10
   block scan_header_10:
     scan item: UInt16 over unsigned16_narrow -> scan_body_11, scan_exit_12
@@ -165,7 +165,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_10
   block scan_exit_12:
     call println(u16_count) : Unit
-    range_scan_init item: UInt16, index: USize from unsigned16_narrow : Range[UInt16]
+    scan_init item: UInt16, index: USize from unsigned16_narrow : Range[UInt16]
     goto scan_header_15
   block scan_header_15:
     scan item: UInt16, index: USize over unsigned16_narrow -> scan_body_16, scan_exit_17
@@ -179,7 +179,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_15
   block scan_exit_17:
     var u32_count: Int32 = 0
-    range_scan_init item: UInt32 from unsigned32_narrow : Range[UInt32]
+    scan_init item: UInt32 from unsigned32_narrow : Range[UInt32]
     goto scan_header_20
   block scan_header_20:
     scan item: UInt32 over unsigned32_narrow -> scan_body_21, scan_exit_22
@@ -195,7 +195,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_20
   block scan_exit_22:
     call println(u32_count) : Unit
-    range_scan_init item: UInt32, index: USize from unsigned32_narrow : Range[UInt32]
+    scan_init item: UInt32, index: USize from unsigned32_narrow : Range[UInt32]
     goto scan_header_25
   block scan_header_25:
     scan item: UInt32, index: USize over unsigned32_narrow -> scan_body_26, scan_exit_27
@@ -209,7 +209,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_25
   block scan_exit_27:
     var u64_count: Int32 = 0
-    range_scan_init item: UInt64 from unsigned64_narrow : Range[UInt64]
+    scan_init item: UInt64 from unsigned64_narrow : Range[UInt64]
     goto scan_header_30
   block scan_header_30:
     scan item: UInt64 over unsigned64_narrow -> scan_body_31, scan_exit_32
@@ -225,7 +225,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_30
   block scan_exit_32:
     call println(u64_count) : Unit
-    range_scan_init item: UInt64, index: USize from unsigned64_narrow : Range[UInt64]
+    scan_init item: UInt64, index: USize from unsigned64_narrow : Range[UInt64]
     goto scan_header_35
   block scan_header_35:
     scan item: UInt64, index: USize over unsigned64_narrow -> scan_body_36, scan_exit_37
@@ -239,7 +239,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_35
   block scan_exit_37:
     var usize_count: Int32 = 0
-    range_scan_init item: USize from usize_narrow : Range[USize]
+    scan_init item: USize from usize_narrow : Range[USize]
     goto scan_header_40
   block scan_header_40:
     scan item: USize over usize_narrow -> scan_body_41, scan_exit_42
@@ -255,7 +255,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     goto scan_header_40
   block scan_exit_42:
     call println(usize_count) : Unit
-    range_scan_init item: USize, index: USize from usize_narrow : Range[USize]
+    scan_init item: USize, index: USize from usize_narrow : Range[USize]
     goto scan_header_45
   block scan_header_45:
     scan item: USize, index: USize over usize_narrow -> scan_body_46, scan_exit_47

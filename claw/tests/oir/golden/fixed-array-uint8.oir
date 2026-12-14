@@ -21,6 +21,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=fixed-array-uint8
     val annotated: Array[UInt8, 3] = %t1
     %t2 = index inferred[1_USize] : UInt8
     call println(%t2) : Unit
+    scan_init item: UInt8, index: USize from annotated : Array[UInt8, 3]
     goto scan_header_0
   block scan_header_0:
     scan item: UInt8, index: USize over annotated -> scan_body_1, scan_exit_2

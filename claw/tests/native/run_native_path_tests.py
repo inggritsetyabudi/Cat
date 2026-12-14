@@ -60,7 +60,7 @@ def remove_target(path: Path) -> None:
 
 def assert_build(compiler_path: Path, command: str, source: Path, output: Path, cwd: Path) -> None:
     remove_target(output)
-    result = run([compiler_path, command, source, output], cwd=cwd)
+    result = run([compiler_path, command, "--native-backend=clang", source, output], cwd=cwd)
     if result.returncode:
         raise AssertionError(f"{command} failed ({result.returncode}):\n{result.stdout}")
     ll = output.with_suffix(".ll")
@@ -74,7 +74,7 @@ def assert_build(compiler_path: Path, command: str, source: Path, output: Path, 
 
 def assert_default_build(compiler_path: Path, command: str, source: Path, output: Path, cwd: Path) -> None:
     remove_target(output)
-    result = run([compiler_path, command, source], cwd=cwd)
+    result = run([compiler_path, command, "--native-backend=clang", source], cwd=cwd)
     if result.returncode:
         raise AssertionError(f"{command} default output failed ({result.returncode}):\n{result.stdout}")
     if not output.is_file() or not output.with_suffix(".ll").is_file():
@@ -124,7 +124,7 @@ def main() -> None:
             shutil.copy2(control_output, ARTIFACTS / "control.exe")
             shutil.copy2(control_output.with_suffix(".ll"), ARTIFACTS / "control.ll")
 
-    print("[native-path/pass] spaced input/output/compiler/runtime, build aliases, and no-space control")
+    print("[native-path/pass] spaced input/output/compiler/runtime (explicit legacy), build aliases, and no-space control")
 
 
 if __name__ == "__main__":

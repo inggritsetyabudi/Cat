@@ -11,7 +11,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=char-range-scan::
   block entry:
     %t0 = range_inclusive 97, 99 : Range[Char]
     val letters: Range[Char] = %t0
-    range_scan_init item: Char from letters : Range[Char]
+    scan_init item: Char from letters : Range[Char]
     goto scan_header_0
   block scan_header_0:
     scan item: Char over letters -> scan_body_1, scan_exit_2
@@ -19,7 +19,7 @@ oir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=char-range-scan::
     call println(item) : Unit
     goto scan_header_0
   block scan_exit_2:
-    range_scan_init item: Char, index: USize from letters : Range[Char]
+    scan_init item: Char, index: USize from letters : Range[Char]
     goto scan_header_3
   block scan_header_3:
     scan item: Char, index: USize over letters -> scan_body_4, scan_exit_5
