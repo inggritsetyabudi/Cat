@@ -11,7 +11,17 @@ See the [build guide](./BUILDING.md) for broader build notes, the [CLI reference
 - A built `claw` executable.
 - A working tree whose fixture files have not been rewritten with incompatible line endings.
 
-CMake requires version 3.20 or newer. The CI jobs use Release builds and a clean `claw/build-ci` directory. Tests are shell-driven and should be invoked from the repository root.
+CMake requires version 3.20 or newer. CI builds the **explicit no-LLVM variant** (`-DCLAW_WITHOUT_LLVM=ON`, Release and sanitizers), the product LLVM backend with the exact 23.1.3 SDK (official release tarball, pinned SHA-256) running the full product ctest, and the product backend under ASan/UBSan/LSan. The product build is the CMake default and additionally needs `-DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config` on GNU/Linux x86_64; its backend evidence is the ctest suite:
+
+```bash
+cmake -S claw -B claw/build-product -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
+  -DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config
+cmake --build claw/build-product --parallel 4
+ctest --test-dir claw/build-product --output-on-failure
+```
+
+The product ctest suites cover the product default (`claw build` with no flag = `llvm-direct-lld`, spy-empty PATH including the Arena heap fixtures, explicit legacy rerun), the explicit `llvm-object`/`llvm-direct` paths, and the direct sweep (`run_direct_sweep.py`: every top-level native fixture, llvm-direct vs the llvm-object reference, mismatch must stay 0 and no rejection is allowed). The no-LLVM build registers its own ctest executing the default/`llvm-*` rejection with sentinels, so it is never silently skipped. The frontend runner prints its counted case total. Language/legacy suites in `run_all_tests.sh` that build arbitrary fixtures (including Arena) or exercise the clang spawn contract pin `--native-backend=clang` explicitly, so they stay valid on both the product compiler and the no-LLVM variant. Tests are shell-driven and should be invoked from the repository root.
 
 ## CI-equivalent builds
 
@@ -23,7 +33,8 @@ sudo apt-get install --yes --no-install-recommends clang cmake ninja-build
 rm -rf claw/build-ci
 cmake -S claw -B claw/build-ci -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CXX_COMPILER=clang++
+  -DCMAKE_CXX_COMPILER=clang++ \
+  -DCLAW_WITHOUT_LLVM=ON
 cmake --build claw/build-ci --target claw --parallel 4
 export CLAW_EXE="$PWD/claw/build-ci/claw"
 ```
@@ -57,7 +68,8 @@ git config --local core.autocrlf input
 rm -rf claw/build-ci
 cmake -S claw -B claw/build-ci -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CXX_COMPILER=clang++
+  -DCMAKE_CXX_COMPILER=clang++ \
+  -DCLAW_WITHOUT_LLVM=ON
 cmake --build claw/build-ci --target claw --parallel 4
 export CLAW_EXE="$(cygpath -u "$PWD")/claw/build-ci/claw.exe"
 printf 'Using compiler: %s\n' "$CLAW_EXE"
@@ -138,7 +150,7 @@ Test artifacts are intentional evidence, not disposable build noise:
 - Native tests create and retain `.ll` and `.exe` files under `claw/tests/native/artifacts/`. Use the executable and its captured output to distinguish code-generation failures from runtime failures.
 - The compiler build bundles `runtime/native_runtime.c` beside the executable through the CMake post-build command. A missing runtime copy can indicate an incomplete or stale build directory.
 
-Do not delete artifacts as part of a normal test run or hide them in a documentation change. If a clean rerun is required, remove only the relevant artifact directory, rerun the test, and mention that cleanup in the report. Build directories such as `claw/build-ci` are local/generated and should not be committed.
+Artifacts are workflow evidence on disk, not tracked files: the artifact directories are gitignored and suites rewrite them every run, so a suite run never dirties the tree. Do not delete artifacts as part of a normal test run or hide them in a documentation change. If a clean rerun is required, remove only the relevant artifact directory, rerun the test, and mention that cleanup in the report. Build directories such as `claw/build-ci` are local/generated and should not be committed.
 
 For a failing test, record:
 

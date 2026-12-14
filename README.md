@@ -35,15 +35,15 @@ fn main() -> Int32 {
 
 ## Build and run
 
-The commands below run from the repository root using a C++20-capable Clang, CMake 3.20 or newer, Ninja, and Bash. Native program compilation also needs `clang` on `PATH` and the bundled C runtime. See [Building Claw](docs/BUILDING.md) for Linux dependencies, Windows MSYS2 UCRT64 setup, and troubleshooting.
+The commands below run from the repository root using a C++20-capable Clang, CMake 3.20 or newer, Ninja, and Bash. The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK and `claw build` defaults to `llvm-direct-lld` with no external `clang`; `-DCLAW_WITHOUT_LLVM=ON` is the explicit legacy-only variant. See [Building Claw](docs/BUILDING.md) for Linux dependencies, Windows MSYS2 UCRT64 setup, and troubleshooting.
 
 ```bash
-cmake -S claw -B claw/build-ci -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
-cmake --build claw/build-ci --target claw --parallel 4
+cmake -S claw -B claw/build-product -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
+  -DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config
+cmake --build claw/build-product --target claw --parallel 4
 
-# Linux; use claw.exe instead on Windows UCRT64.
-export CLAW_EXE="$PWD/claw/build-ci/claw"
+export CLAW_EXE="$PWD/claw/build-product/claw"
 "$CLAW_EXE" check /path/to/hello.cat
 "$CLAW_EXE" build /path/to/hello.cat ./hello.exe
 ./hello.exe
@@ -114,7 +114,7 @@ The active CI matrix builds Release Claw with Clang on **Linux** and **Windows M
 
 Implemented slices include revised syntax, workspace checks, typed errors, tested ownership and scoped-type paths, LLVM/native compilation, integer and character ranges, selected fixed arrays, string escapes, and documentation comments. The [implementation status](docs/STATUS.md) records the boundaries and points to evidence.
 
-Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena remains pending/experimental**; this documentation does not promote it to a supported feature. The borrowed `Str` / owned `String` foundation from PR #21 is present on main `e7789c6`; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](cat-northstar/FEATURE-STATUS.md), not a claim of full string-library acceptance.
+Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena's heap profile is experimental** (plain payloads only, ratified 2026-12-14; see `docs/STATUS.md`); this documentation does not promote it to a supported feature, and the fixed-pool profile remains staged. The borrowed `Str` / owned `String` foundation from PR #21 is present on main `e7789c6`; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](cat-northstar/FEATURE-STATUS.md), not a claim of full string-library acceptance.
 
 ## Documentation
 

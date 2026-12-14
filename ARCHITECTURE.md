@@ -40,13 +40,13 @@ flowchart TD
     I --> J
 ```
 
-The stages are implemented in [`claw/src/`](./claw/src). The command driver is [`claw/src/driver/main.cpp`](./claw/src/driver/main.cpp); it owns command dispatch, project validation, diagnostics, and orchestration. The native link boundary is [`claw/src/driver/native_build.cpp`](./claw/src/driver/native_build.cpp).
+The stages are implemented in [`claw/src/`](./claw/src). The command driver is [`claw/src/driver/main.cpp`](./claw/src/driver/main.cpp) with helpers in `claw/src/driver/driver_output.cpp`, `driver_paths.cpp`, `driver_entry.cpp`, and `driver_cli.cpp` (shared declarations in `driver_internal.h`); it owns command dispatch, project validation, diagnostics, and orchestration. The native link boundary is [`claw/src/driver/native_build.cpp`](./claw/src/driver/native_build.cpp).
 
 ## Frontend and workspace ownership
 
 ### Input and workspace loading
 
-[`claw/src/workspace/`](./claw/src/workspace/) resolves a file or workspace path, parses `claw.toml` when present, discovers the root `main.cat`, and constructs the loaded project and module graph. The current workspace contract is deliberately explicit:
+[`claw/src/workspace/`](./claw/src/workspace/) (loader sources in `workspace/workspace_helpers.cpp`, `workspace_paths.cpp`, `workspace_realm.cpp`, `workspace_exports.cpp`, `workspace_imports.cpp`, and `workspace_load.cpp`; shared declarations in `workspace/workspace_internal.h`) resolves a file or workspace path, parses `claw.toml` when present, discovers the root `main.cat`, and constructs the loaded project and module graph. The current workspace contract is deliberately explicit:
 
 - the root `main.cat` is the entry module;
 - exactly one valid `fn main` is required in the entry unit;
@@ -63,13 +63,13 @@ This is a file/module graph, not a separate `modules.cat` manifest model. The lo
 
 ### Semantic analysis
 
-[`claw/src/analysis/sema.cpp`](./claw/src/analysis/sema.cpp), together with [`types.cpp`](./claw/src/analysis/types.cpp), [`choice_utils.cpp`](./claw/src/analysis/choice_utils.cpp), [`builtin_methods.cpp`](./claw/src/analysis/builtin_methods.cpp), and [`numeric_literals.cpp`](./claw/src/analysis/numeric_literals.cpp), resolves names and types and validates language rules. This includes nominal identity across modules, visibility, generic arguments, choice/pattern rules, `Result`/`Maybe` handling, `try` constraints, must-use checks, shape restrictions, and the currently supported builtin methods. Diagnostics are structured in [`claw/src/diagnostics/`](./claw/src/diagnostics/).
+[`claw/src/analysis/sema/`](./claw/src/analysis/sema/), together with [`claw/src/analysis/types/`](./claw/src/analysis/types/), [`choice_utils.cpp`](./claw/src/analysis/choice_utils.cpp), [`builtin_methods.cpp`](./claw/src/analysis/builtin_methods.cpp), and [`numeric_literals.cpp`](./claw/src/analysis/numeric_literals.cpp), resolves names and types and validates language rules. This includes nominal identity across modules, visibility, generic arguments, choice/pattern rules, `Result`/`Maybe` handling, `try` constraints, must-use checks, shape restrictions, and the currently supported builtin methods. Diagnostics are structured in [`claw/src/diagnostics/`](./claw/src/diagnostics/).
 
 Semantic analysis is instantiated per loaded unit, with imported bindings and target information supplied by the driver. It is therefore not a single global AST pass: workspace loading establishes the graph and each unit's analyzer validates its local source against that graph.
 
 ## Ownership and borrowing analysis
 
-Ownership analysis is implemented by [`claw/src/analysis/ownership.h`](./claw/src/analysis/ownership.h) and [`ownership.cpp`](./claw/src/analysis/ownership.cpp). The checker tracks binding identity and ownership-sensitive uses, including moves, drops, returned values, `Result`/`try` consumption, path-based field overlap, mutable borrowing, and escape diagnostics for the supported subset. [`scope.h`](./claw/src/analysis/scope.h) and [`scope.cpp`](./claw/src/analysis/scope.cpp) carry scope/view-shape information used by scoped references.
+Ownership analysis is implemented by [`claw/src/analysis/ownership.h`](./claw/src/analysis/ownership.h) and [`claw/src/analysis/ownership/`](./claw/src/analysis/ownership/). The checker tracks binding identity and ownership-sensitive uses, including moves, drops, returned values, `Result`/`try` consumption, path-based field overlap, mutable borrowing, and escape diagnostics for the supported subset. [`scope.h`](./claw/src/analysis/scope.h) and [`scope.cpp`](./claw/src/analysis/scope.cpp) carry scope/view-shape information used by scoped references.
 
 The user-facing model aims for explicit ownership with implicit lifetimes, no GC, and explicit unsafe boundaries. The implementation should be read as a bounded checker, not as proof that every ownership scenario is covered. Current validated paths include `ref`, `ref mut`, scoped references, local borrowed aggregates (`view shape[s]`), tested direct scoped types and nested forms such as `Box[Name[s]]`, `Anchor.new(value)`, and relevant negative tests. Generic shape literals in nested scoped forms require an expected concrete type; general lifetime inference is not implemented. `Arena` remains design direction rather than a fully implemented ownership facility.
 
@@ -80,10 +80,10 @@ The code and test layout intentionally distinguish semantic analysis from owners
 The IR layers are explicit and inspectable:
 
 - **AIR (Analyzed IR):** [`claw/src/ir/air.h`](./claw/src/ir/air.h) and `air.cpp` print a representation close to the analyzed AST. It is useful for frontend/semantic inspection.
-- **OIR (Ownership/operation-oriented IR):** [`claw/src/ir/oir.h`](./claw/src/ir/oir.h) and `oir.cpp` represent typed operations such as bindings, stores, returns, drops, branches, scans, picks, `try`, choice construction, and calls. OIR carries binding keys and ownership-relevant operations used by later stages.
-- **LIR (lowered/backend IR):** [`claw/src/ir/lir.h`](./claw/src/ir/lir.h) and `lir.cpp` provide backend-facing basic blocks, calls, control flow, layouts, linkage, safety tags, and ABI metadata. The OIR formatter and golden tests make this lowering inspectable.
+- **OIR (Ownership/operation-oriented IR):** [`claw/src/ir/oir.h`](./claw/src/ir/oir.h) and [`claw/src/ir/oir/`](./claw/src/ir/oir/) represent typed operations such as bindings, stores, returns, drops, branches, scans, picks, `try`, choice construction, and calls. OIR carries binding keys and ownership-relevant operations used by later stages.
+- **LIR (lowered/backend IR):** [`claw/src/ir/lir.h`](./claw/src/ir/lir.h) and the `claw/src/ir/lir/` sources (`lir_helpers.cpp`, `lir_calls.cpp`, `lir_lower.cpp`, `lir_format.cpp`, `lir_program.cpp`; shared declarations in `lir_internal.h`) provide backend-facing basic blocks, calls, control flow, layouts, linkage, safety tags, and ABI metadata. The OIR formatter and golden tests make this lowering inspectable.
 
-[`claw/src/codegen/`](./claw/src/codegen/) lowers the backend representation to LLVM IR. The implementation is split between LLVM orchestration, type/layout lowering, values, control flow, and emission. The compiler emits textual LLVM IR; `claw llvm` exposes that artifact directly and native builds preserve the generated `.ll` file beside the requested output when linking fails.
+[`claw/src/codegen/`](./claw/src/codegen/) lowers the backend representation to LLVM IR. The implementation is split between LLVM orchestration (`llvm_emit.cpp`), type/layout lowering (`llvm_types.cpp`), values (`llvm_values.cpp`), control flow (`llvm_control.cpp`), and emission (`llvm_emit_calls.cpp`, `llvm_emit_memory.cpp`, `llvm_emit_function.cpp`; shared declarations in `llvm_internal.h`). The compiler emits textual LLVM IR; `claw llvm` exposes that artifact directly and native builds preserve the generated `.ll` file beside the requested output when linking fails.
 
 ## Runtime and ABI boundary
 
@@ -97,9 +97,9 @@ This is an internal compiler ABI for the generated code, not a promise of a stab
 
 The project is built as a C++20 CMake target. [`claw/CMakeLists.txt`](./claw/CMakeLists.txt) builds the `claw_frontend` library from frontend, analysis, IR, codegen, workspace, and diagnostics sources, then links the `claw` executable with `Threads::Threads`. The current [CI matrix](./.github/workflows/ci.yml) uses Clang, CMake, and Ninja on Linux and Windows MSYS2 UCRT64. See [Building](./docs/BUILDING.md) for both workflows.
 
-For `claw build`, the driver performs input resolution, project loading, entry validation, semantic checks, ownership checks, native LLVM emission, and then invokes `clang -O2 -std=c11` with the generated `.ll` and the located `native_runtime.c`. The current driver has one native optimized profile; it does not expose a debug/unoptimized profile or profile-selection flag. The output path defaults according to the project and receives an `.exe` extension when no extension is supplied.
+For `claw build`, the driver performs input resolution, project loading, entry validation, semantic checks, ownership checks, and LIR lowering, then builds with the product default backend `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`; GNU/Linux x86_64). `--native-backend=clang` is the explicit legacy path invoking `clang` with the generated `.ll` and the located `native_runtime.c`; `llvm-object`/`llvm-direct` are explicit transitional paths. Plain `claw build` selects the debug/unoptimized native profile and `--release` the optimized profile; neither is complete PRD debug/release language semantics. The output path defaults according to the project and receives an `.exe` extension when no extension is supplied.
 
-The compiler itself does not embed a general-purpose LLVM library API in this repository; it emits LLVM text and delegates final compilation/linking to the `clang` executable found on `PATH`. Toolchain availability and target behavior therefore remain environment-dependent.
+The product build links the exact LLVM 23.1.3 SDK into the compiler (CMake default; `-DCLAW_WITHOUT_LLVM=ON` is the explicit legacy-only variant whose default/`llvm-*` builds are rejected with a diagnostic, never a silent clang fallback). Admission boundaries are rejected before artifacts are overwritten, naming the explicit legacy rerun; the experimental Arena heap profile (plain payloads only) is inside the admission.
 
 ## Tests and evidence
 

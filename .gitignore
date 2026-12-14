@@ -12,3 +12,5 @@ claw/tests/native/build
 claw/build-native-tests
 claw/tests/integration/artifacts/
 __pycache__/
+claw/tests/native/artifacts/
+claw/tests/backend/artifacts/

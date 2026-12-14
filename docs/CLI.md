@@ -6,7 +6,7 @@ Claw exposes a small command interface. The commands below reflect the [current 
 
 ```text
 claw <command> <file.cat|workspace-directory|claw.toml> [output]
-claw build [--release] <input> [output]
+claw build [--release] [--native-backend=<backend>] <input> [output]
 claw doc <source.cat>
 ```
 
@@ -22,7 +22,7 @@ Use the optional output argument only with `build`. `doc` explicitly rejects an 
 | `oir` | Run ownership checks and lower to OIR | Ownership-aware IR on stdout |
 | `lir` | Lower through OIR into backend-facing LIR | LIR on stdout |
 | `llvm` | Lower through LIR and emit LLVM IR | LLVM IR on stdout; does not link an executable |
-| `build` | Validate entry, check ownership, lower LLVM IR, invoke host `clang` with the native runtime | Native executable, sibling `.ll` artifact, progress and success path on stderr; stdout empty |
+| `build` | Validate entry, check ownership, lower through LIR, and build natively with the default `llvm-direct-lld` backend (direct LLVM module construction, IR runtime, in-process LLD; no external `clang`) | Native executable, sibling `.ll` and `.cat.o` artifacts, progress and success path on stderr; stdout empty |
 | `doc` | Parse one regular `.cat` file only; render documented shared top-level declarations | Deterministic UTF-8 Markdown on stdout |
 
 Aliases are `emit-air`, `emit-oir`, `emit-lir`, `emit-llvm`, and `build-native`. They select the corresponding command above.
@@ -51,15 +51,25 @@ The examples assume you have created the referenced source files/workspace. Pass
 
 Without an output argument, Claw writes `build/<name>.exe` under the package root. `<name>` comes from the manifest project name when available, otherwise the entry file stem; unsupported filename characters are sanitized. An explicit output without an extension receives `.exe`. The extension is a naming convention, not cross-compilation: Linux builds remain Linux binaries.
 
-A sibling `.ll` file is written before linking and retained after success or linker failure. Output parent directories are created as needed. The compiler finds the bundled `runtime/native_runtime.c` relative to its executable and invokes `clang` from `PATH` with `-O0 -std=c11` by default or `-O2 -std=c11` when `--release` is specified, LLVM IR, and that runtime source. Keep the runtime bundle with the compiler. See [Building](BUILDING.md#runtime-packaging).
+On the LLVM backends a sibling `.ll` file (verified IR) and `.cat.o` object are retained after success or link failure; the legacy `clang` path retains only the `.ll`. An admission rejection writes neither and does not create the output directory. Output parent directories are created as needed once emission begins. Artifacts are published through unique staging files renamed over the destination: a symlinked destination is replaced rather than written through, hardlinks are broken rather than mutated, a prior executable's permission bits are preserved (owner-execute added if absent, never widened to group/other), and a failed link leaves the prior executable byte-identical on every backend. Giving `--native-backend=` (or `--release`) more than once is an error, never silent last-wins.
 
-For the existing GNU/Linux x86_64/aarch64 and Windows x64 host mappings, the IR emitter and native driver share one target triple; Clang receives that exact triple through `--target=` for both IR and runtime C. This binds the declared native target instead of depending on Clang's default vendor spelling. It does not suppress diagnostics, expose cross-compilation, or establish other toolchains/platforms as supported. Apple deployment-target and other fallback-host policies are unchanged; the tested matrix remains Ubuntu x86_64 and Windows UCRT64.
+Native backends (`--native-backend=`):
+
+- `llvm-direct-lld` — **the product default** when no flag is given. LIR is constructed directly into an LLVM module, the runtime is emitted by Claw itself as LLVM IR, and LLD links in-process. No external `clang` or linker is invoked. It admits only its proven subset; a program outside that boundary (for example an unlowered builtin such as `Str.find_byte`) is rejected; the experimental Arena heap profile (plain payloads only) is admitted before any artifact is overwritten, with a diagnostic naming the boundary. There is no silent fallback.
+- `clang` — the explicit legacy path: textual LLVM IR plus the bundled `runtime/native_runtime.c`, compiled and linked by `clang` from `PATH` (`-O0 -std=c11`, or `-O2 -std=c11` with `--release`). Keep the runtime bundle with the compiler for this path. See [Building](BUILDING.md#runtime-packaging).
+- `llvm-object` and `llvm-direct` — explicit transitional paths (object emission / direct module construction, still linked by external `clang`).
+
+The direct admission boundary verifies declared shape/choice layouts against the natural layout, CFG initialization/ownership state (double drop, use-after-drop, uninitialized use), mutability/address rules for stores, and finite size/depth caps on types; malformed LIR rejects with a named diagnostic instead of reaching the builder. The safe foreign contract boundary is `abi = "c"` with Int32/Int64/UInt32/UInt64/USize/Float32/Float64 scalars only. Span index/store/scan are admitted at the LIR level, but the language has no Span construction path yet, so Span execution through `main` is unproven and pinned by a rejection fixture.
+
+A compiler built as the explicit no-LLVM variant (`-DCLAW_WITHOUT_LLVM=ON`, see [Building](BUILDING.md)) rejects the default and every `llvm-*` backend with a diagnostic naming that variant; only `--native-backend=clang` builds natively there. It never falls back silently.
+
+The product default backend currently targets GNU/Linux x86_64 only. On the legacy path, for the existing GNU/Linux x86_64/aarch64 and Windows x64 host mappings, the IR emitter and native driver share one target triple; Clang receives that exact triple through `--target=` for both IR and runtime C. This binds the declared native target instead of depending on Clang's default vendor spelling. It does not suppress diagnostics, expose cross-compilation, or establish other toolchains/platforms as supported. Apple deployment-target and other fallback-host policies are unchanged; the tested matrix remains Ubuntu x86_64 and Windows UCRT64.
 
 CMake's `Debug`/`Release` controls how Claw itself is built. Independently, plain `claw build` selects the native debug/unoptimized optimization profile and `claw build --release` selects optimized code. `--release` is a build-only flag; it may appear before or after input/output arguments. These are optimization profiles: PRD debug overflow checks, complete debug metadata, and other unaccepted language-level profile behavior are not implied. No general user-selectable linker flags are exposed.
 
 ## Compact build progress
 
-`build` writes progress, warnings, errors, and its final summary to stderr; stdout remains empty. The six stages are Resolving (input/package/module loading), Checking (semantics/types and entry validation), Ownership (ownership/borrow checking), Lowering (OIR/LIR), Emitting (LLVM code generation), and Linking (native Clang invocation).
+`build` writes progress, warnings, errors, and its final summary to stderr; stdout remains empty. The six stages are Resolving (input/package/module loading), Checking (semantics/types and entry validation), Ownership (ownership/borrow checking), Lowering (OIR/LIR), Emitting (LLVM code generation), and Linking (in-process LLD on the default backend; native Clang invocation on the legacy path).
 
 ```text
 [///:::::::::::::::::] 1/6 Checking hello::main
@@ -103,6 +113,6 @@ Only documented shared functions, shapes, and choices are rendered, in source or
 
 ## Diagnostics and exit status
 
-Compiler diagnostics carry a stage, source path/span, and message; warnings are non-fatal. Successful commands return `0`. Invalid usage, unresolved input, compilation rejection, and caught native-build failures return `1`. The native driver reports whether `clang` failed to launch, exited unsuccessfully, or was terminated on POSIX, but Claw's own CLI still returns its failure status rather than promising transparent child exit-code propagation.
+Compiler diagnostics carry a stage, source path/span, and message; warnings are non-fatal. Successful commands return `0`. Invalid usage, unresolved input, compilation rejection, and caught native-build failures return `1`. On the legacy path the native driver reports whether `clang` failed to launch, exited unsuccessfully, or was terminated on POSIX, but Claw's own CLI still returns its failure status rather than promising transparent child exit-code propagation. Default-backend admission and link failures are reported as Claw diagnostics with the same failure status.
 
 A `doc` parse success or an `air` result is not equivalent to `check` success. Likewise, `check` success is not native-backend certification. To demonstrate end-to-end support, include LLVM/native tests and execution evidence as described in [Testing](TESTING.md).

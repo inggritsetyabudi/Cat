@@ -109,7 +109,9 @@ Do not remove the intentional test artifacts behavior:
 - backend tests keep `.ll` files in `claw/tests/backend/artifacts/`
 - native tests keep `.ll` and `.exe` files in `claw/tests/native/artifacts/`
 
-These are part of the workflow for inspection and debugging.
+These are part of the workflow for inspection and debugging. They are
+generated outputs, gitignored and untracked (nothing compares against a
+committed copy); suites rewrite them every run.
 
 ## Documentation Discipline
 

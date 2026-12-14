@@ -23,18 +23,10 @@ static void claw_write_bytes(const unsigned char* ptr, int64_t len) {
     fwrite(ptr, 1, (size_t)len, stdout);
 }
 
-static void claw_write_i128(__int128 value) {
-    if (value == 0) {
+static void claw_write_u128(unsigned __int128 magnitude) {
+    if (magnitude == 0) {
         fputc('0', stdout);
         return;
-    }
-
-    unsigned __int128 magnitude = 0;
-    if (value < 0) {
-        fputc('-', stdout);
-        magnitude = (unsigned __int128)(-(value + 1)) + 1;
-    } else {
-        magnitude = (unsigned __int128)value;
     }
 
     char buffer[48];
@@ -45,6 +37,15 @@ static void claw_write_i128(__int128 value) {
     }
     while (count > 0) {
         fputc(buffer[--count], stdout);
+    }
+}
+
+static void claw_write_i128(__int128 value) {
+    if (value < 0) {
+        fputc('-', stdout);
+        claw_write_u128((unsigned __int128)(-(value + 1)) + 1);
+    } else {
+        claw_write_u128((unsigned __int128)value);
     }
 }
 
@@ -73,6 +74,7 @@ void* claw_runtime_anchor_alloc(int64_t size) {
     void* ptr = malloc(request);
     if (ptr == NULL) {
         fputs("fatal: Anchor allocation failed\n", stderr);
+        fflush(stderr);
         abort();
     }
     return ptr;
@@ -85,12 +87,14 @@ void claw_runtime_anchor_free(void* ptr) {
 void* claw_runtime_string_alloc(int64_t capacity) {
     if (capacity < 0 || (uint64_t)capacity > (uint64_t)SIZE_MAX) {
         fputs("fatal: String capacity is outside the platform allocation range\n", stderr);
+        fflush(stderr);
         abort();
     }
     const size_t request = capacity == 0 ? 1u : (size_t)capacity;
     void* ptr = malloc(request);
     if (ptr == NULL) {
         fputs("fatal: String allocation failed\n", stderr);
+        fflush(stderr);
         abort();
     }
     return ptr;
@@ -100,6 +104,7 @@ void claw_runtime_string_copy(void* destination, const unsigned char* source, in
     if (length > 0) {
         if (destination == NULL || source == NULL || (uint64_t)length > (uint64_t)SIZE_MAX) {
             fputs("fatal: invalid String copy range\n", stderr);
+            fflush(stderr);
             abort();
         }
         memcpy(destination, source, (size_t)length);
@@ -126,6 +131,7 @@ static claw_arena* claw_arena_allocate_block(size_t min_size) {
     claw_arena* block = (claw_arena*)malloc(sizeof(claw_arena) + request);
     if (!block) {
         fputs("fatal: Arena memory allocation failed\n", stderr);
+        fflush(stderr);
         abort();
     }
     block->start = (unsigned char*)(block + 1);
@@ -222,6 +228,7 @@ void claw_runtime_print_i64(int64_t value) __asm__(CLAW_RT_ASM(claw.runtime.prin
 void claw_runtime_print_u64(uint64_t value) __asm__(CLAW_RT_ASM(claw.runtime.print.u64));
 void claw_runtime_print_usize(uint64_t value) __asm__(CLAW_RT_ASM(claw.runtime.print.usize));
 void claw_runtime_print_i128(__int128 value) __asm__(CLAW_RT_ASM(claw.runtime.print.i128));
+void claw_runtime_print_u128(unsigned __int128 value) __asm__(CLAW_RT_ASM(claw.runtime.print.u128));
 void claw_runtime_print_float(float value) __asm__(CLAW_RT_ASM(claw.runtime.print.float));
 void claw_runtime_print_double(double value) __asm__(CLAW_RT_ASM(claw.runtime.print.double));
 void claw_runtime_print_ptr(void* value) __asm__(CLAW_RT_ASM(claw.runtime.print.ptr));
@@ -239,6 +246,7 @@ void claw_runtime_println_i64(int64_t value) __asm__(CLAW_RT_ASM(claw.runtime.pr
 void claw_runtime_println_u64(uint64_t value) __asm__(CLAW_RT_ASM(claw.runtime.println.u64));
 void claw_runtime_println_usize(uint64_t value) __asm__(CLAW_RT_ASM(claw.runtime.println.usize));
 void claw_runtime_println_i128(__int128 value) __asm__(CLAW_RT_ASM(claw.runtime.println.i128));
+void claw_runtime_println_u128(unsigned __int128 value) __asm__(CLAW_RT_ASM(claw.runtime.println.u128));
 void claw_runtime_println_float(float value) __asm__(CLAW_RT_ASM(claw.runtime.println.float));
 void claw_runtime_println_double(double value) __asm__(CLAW_RT_ASM(claw.runtime.println.double));
 void claw_runtime_println_ptr(void* value) __asm__(CLAW_RT_ASM(claw.runtime.println.ptr));
@@ -301,6 +309,11 @@ void claw_runtime_print_i64(int64_t value) {
 
 void claw_runtime_print_i128(__int128 value) {
     claw_write_i128(value);
+    claw_finish_print(false);
+}
+
+void claw_runtime_print_u128(unsigned __int128 value) {
+    claw_write_u128(value);
     claw_finish_print(false);
 }
 
@@ -381,6 +394,11 @@ void claw_runtime_println_i64(int64_t value) {
 
 void claw_runtime_println_i128(__int128 value) {
     claw_write_i128(value);
+    claw_finish_print(true);
+}
+
+void claw_runtime_println_u128(unsigned __int128 value) {
+    claw_write_u128(value);
     claw_finish_print(true);
 }
 
