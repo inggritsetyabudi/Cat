@@ -2,10 +2,27 @@
 
 namespace claw::codegen {
 
-void LlvmEmitter::emitRangeScanInit(
-    const LirRangeScanInitInst& value,
+void LlvmEmitter::emitScanInit(
+    const LirScanInitInst& value,
     FunctionState& state,
     std::vector<std::string>& lines) {
+    const std::string iterableBase =
+        canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(value.iterable.type)));
+    if (iterableBase != "Range") {
+        // Array/Span/Str scans reset their index on every entry; the item
+        // and visible-index slots are rewritten before the body reads them.
+        IteratorState& iterState = ensureIteratorState(
+            value.stateKey,
+            value.itemName,
+            value.indexName,
+            value.itemType,
+            state);
+        lines.push_back("  store i64 0, ptr " + iterState.indexSlot + ", align 8");
+        if (!iterState.visibleIndexSlot.empty()) {
+            lines.push_back("  store i64 0, ptr " + iterState.visibleIndexSlot + ", align 8");
+        }
+        return;
+    }
     IteratorState& iterState = ensureRangeIteratorState(
         value.stateKey,
         value.itemName,

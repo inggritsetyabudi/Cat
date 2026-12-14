@@ -1,0 +1,126 @@
+#include "codegen/direct/admission_internal.h"
+
+#include <cctype>
+#include <optional>
+#include <stdexcept>
+#include <utility>
+
+namespace claw::codegen::direct {
+
+using namespace claw::frontend;
+using namespace admission_detail;
+
+namespace admission_detail {
+
+[[noreturn]] void reject_admission(const std::string& detail) {
+    throw std::runtime_error("LLVM direct admission rejected: " + detail);
+}
+
+std::string trim_text(std::string_view text) {
+    std::size_t start = 0;
+    while (start < text.size() && std::isspace(static_cast<unsigned char>(text[start])) != 0) {
+        ++start;
+    }
+    std::size_t end = text.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
+        --end;
+    }
+    return std::string(text.substr(start, end - start));
+}
+
+std::string type_base_name(std::string_view type_text) {
+    // Normalize first so ref[s] / ref[borrow] fold to the plain ref form.
+    std::string trimmed = normalize_direct_type(type_text);
+    for (const std::string_view prefix : {"ref mut ", "ref ", "look ", "edit "}) {
+        if (trimmed.rfind(prefix, 0) == 0) {
+            trimmed = trim_text(std::string_view(trimmed).substr(prefix.size()));
+            break;
+        }
+    }
+    const std::size_t bracket = trimmed.find('[');
+    if (bracket != std::string::npos) {
+        trimmed = trim_text(std::string_view(trimmed).substr(0, bracket));
+    }
+    return trimmed;
+}
+
+bool starts_with(std::string_view text, std::string_view prefix) {
+    return text.size() >= prefix.size() && text.substr(0, prefix.size()) == prefix;
+}
+
+std::string tail_segment(std::string_view text) {
+    const std::size_t pos = text.rfind('.');
+    return pos == std::string_view::npos ? std::string(text) : std::string(text.substr(pos + 1));
+}
+
+DirectTypeInfo require_admitted_type(
+    const FunctionContext& context, std::string_view type_text, const std::string& role) {
+    if (auto resolved = resolve_direct_type(context.program, type_text);
+        resolved.has_value()) {
+        return *resolved;
+    }
+    const std::string base = type_base_name(type_text);
+    std::string detail = context.where() + ": " + role + " type '" + std::string(type_text) +
+        "' is outside the direct admission";
+    if (context.program.shapes_by_name.contains(base)) {
+        detail += " (references shape declaration '" + base + "')";
+    } else if (context.program.choices_by_name.contains(base)) {
+        detail += " (references choice declaration '" + base + "')";
+    }
+    reject_admission(detail + ".");
+}
+
+bool is_literal_type_name(std::string_view type_text) {
+    return type_text == "integer literal" || type_text == "float literal";
+}
+
+void register_definition(
+    FunctionContext& context, const std::string& identity, Definition definition,
+    const std::string& role) {
+    if (identity.empty()) {
+        reject_admission(context.where() + ": " + role + " has an empty binding identity.");
+    }
+    if (!context.definitions.emplace(identity, std::move(definition)).second) {
+        reject_admission(context.where() + ": duplicate binding identity '" + identity +
+            "' for " + role + ".");
+    }
+}
+
+
+bool definition_dominates_use(const FunctionContext& context, const Definition& definition) {
+    if (definition.inline_try_binding) {
+        return definition.block_index == context.block_index &&
+            definition.inst_index < context.inst_index;
+    }
+    const bool same_block_before = definition.block_index == context.block_index &&
+        (definition.kind == Definition::Kind::Binding
+             ? definition.inst_index <= context.inst_index
+             : definition.inst_index < context.inst_index);
+    const bool dominated = context.reachable_blocks[context.block_index] &&
+        context.reachable_blocks[definition.block_index] &&
+        context.dominators[context.block_index].contains(definition.block_index) &&
+        (definition.block_index != context.block_index || same_block_before);
+    return dominated || same_block_before;
+}
+
+std::optional<Definition> lookup_definition(
+    FunctionContext& context, const std::string& identity) {
+    if (const auto found = context.definitions.find(identity);
+        found != context.definitions.end() && context.defined_so_far.contains(identity)) {
+        return found->second;
+    }
+    std::optional<Definition> candidate;
+    for (const auto& [name, definition] : context.binding_definitions) {
+        if (name != identity || !definition_dominates_use(context, definition)) {
+            continue;
+        }
+        if (candidate.has_value()) {
+            return std::nullopt;
+        }
+        candidate = definition;
+    }
+    return candidate;
+}
+
+} // namespace admission_detail
+} // namespace claw::codegen::direct

@@ -95,6 +95,7 @@ void LlvmEmitter::materializeChoiceBinding(
                 : binding.bindingNames[i];
         state.namedValues[bindingKey] = loadedValue;
         state.namedAddresses.erase(bindingKey);
+        state.spillAddresses.erase(bindingKey);
         state.valueTypes[bindingKey] = caseIt->payloadTypes[i];
     }
 }
@@ -424,20 +425,30 @@ std::string LlvmEmitter::ensureAddress(
         return *existing;
     }
 
+    const std::string& valueKey = value.bindingKey.empty() ? value.text : value.bindingKey;
+    const bool cacheable = !valueKey.empty() && !isStringLiteral(value.text) &&
+        value.text != "true" && value.text != "false" && !isIntegerLiteral(value.text);
+    const std::string operand = ensureValue(value, state, lines);
+    if (cacheable) {
+        if (const auto found = state.spillAddresses.find(valueKey);
+            found != state.spillAddresses.end() &&
+            found->second.blockLabel == state.currentBlockLabel &&
+            found->second.operand == operand) {
+            return found->second.address;
+        }
+    }
     const std::string tempAddr = state.temp("addr");
     const std::string valueType = llvmType(value.type);
     const auto layout = abiLayoutForType(value.type);
     const size_t align = layout.has_value() ? layout->align : 1;
     const std::string allocation = "  " + tempAddr + " = alloca " + valueType + ", align " + std::to_string(align);
     state.entryAllocas.push_back(allocation);
-    const std::string operand = ensureValue(value, state, lines);
     lines.push_back("  store " + valueType + " " + operand + ", ptr " + tempAddr + ", align " + std::to_string(align));
 
-    const std::string& valueKey = value.bindingKey.empty() ? value.text : value.bindingKey;
-    if (!valueKey.empty() && !isStringLiteral(value.text) && value.text != "true" && value.text != "false" && !isIntegerLiteral(value.text)) {
-        state.namedAddresses[valueKey] = tempAddr;
-        state.namedValues.erase(valueKey);
-        state.params.erase(valueKey);
+    if (cacheable) {
+        // Never erase the SSA value: a sibling branch must spill it again
+        // on its own path instead of loading this block's spill.
+        state.spillAddresses[valueKey] = {tempAddr, state.currentBlockLabel, operand};
     }
     return tempAddr;
 }

@@ -427,6 +427,16 @@ struct FunctionState {
     std::unordered_map<std::string, std::string> params;
     std::unordered_map<std::string, std::string> namedValues;
     std::unordered_map<std::string, std::string> namedAddresses;
+    // Spill addresses are path-sensitive: the spill store executes in one
+    // block, so a cached spill is only reusable from that same block and
+    // for the same SSA operand. Stable addresses stay in namedAddresses.
+    struct SpillAddress {
+        std::string address;
+        std::string blockLabel;
+        std::string operand;
+    };
+    std::unordered_map<std::string, SpillAddress> spillAddresses;
+    std::string currentBlockLabel;
     std::unordered_map<std::string, std::string> valueTypes;
     std::unordered_set<std::string> allocatedLocalNames;
     std::optional<std::string> returnSlot;
@@ -568,8 +578,8 @@ private:
         std::string_view currentBlockLabel,
         FunctionState& state,
         std::vector<std::string>& lines);
-    void emitRangeScanInit(
-        const LirRangeScanInitInst& value,
+    void emitScanInit(
+        const LirScanInitInst& value,
         FunctionState& state,
         std::vector<std::string>& lines);
     void constructChoiceValueAtAddress(

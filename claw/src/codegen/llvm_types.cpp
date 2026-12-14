@@ -234,7 +234,11 @@ std::string LlvmEmitter::emitStaticGlobals() {
 }
 
 const StringConstantInfo& LlvmEmitter::internString(std::string_view literal) {
-    const std::string key(literal);
+    // Keyed by decoded bytes: static Str values and string literals share
+    // the quoted-literal representation, and different byte contents can
+    // never collide on a spelling-based key.
+    const std::string decoded = decodeStringLiteral(literal);
+    const std::string& key = decoded;
     const auto it = stringPool.find(key);
     if (it != stringPool.end()) {
         return it->second;
@@ -242,7 +246,6 @@ const StringConstantInfo& LlvmEmitter::internString(std::string_view literal) {
 
     StringConstantInfo info;
     info.globalName = "@.str." + std::to_string(stringPool.size());
-    const std::string decoded = decodeStringLiteral(literal);
     info.length = decoded.size();
     info.arrayType = "[" + std::to_string(info.length + 1) + " x i8]";
     stringPool.emplace(key, info);
@@ -294,7 +297,7 @@ std::string LlvmEmitter::emitStringGlobals() {
                             [&](const LirIterNextInst& value) {
                                 collectLiteral(value.iterable);
                             },
-                            [&](const LirRangeScanInitInst& value) {
+                            [&](const LirScanInitInst& value) {
                                 collectLiteral(value.iterable);
                             },
                             [&](const LirBranchInst& value) {
@@ -338,8 +341,7 @@ std::string LlvmEmitter::emitStringGlobals() {
         }
     }
 
-    for (const auto& [literal, info] : stringPool) {
-        const std::string decoded = decodeStringLiteral(literal);
+    for (const auto& [decoded, info] : stringPool) {
         if (!first) {
             out << "\n";
         }
@@ -364,7 +366,8 @@ void LlvmEmitter::addExternalDecl(const std::string& decl) {
 
 bool LlvmEmitter::usesRuntimePointerAbi(const std::string& argType) const {
     const std::string llvmArgType = llvmType(argType);
-    return llvmArgType == "%claw.slice" || llvmArgType == "%claw.buffer" || llvmArgType == "i128";
+    // i128 passes by value, matching the C runtime __int128 parameter.
+    return llvmArgType == "%claw.slice" || llvmArgType == "%claw.buffer";
 }
 
 std::string LlvmEmitter::llvmRuntimeParamType(const std::string& argType) const {
@@ -387,6 +390,8 @@ std::string LlvmEmitter::runtimeSymbol(std::string_view callee, const std::strin
         suffix = "u64";
     } else if ((callee == "print" || callee == "println") && argType == "USize") {
         suffix = "usize";
+    } else if ((callee == "print" || callee == "println") && argType == "UInt128") {
+        suffix = "u128";
     } else if (llvmArgType == "%claw.slice") {
         suffix = "slice";
     } else if (llvmArgType == "%claw.buffer") {
