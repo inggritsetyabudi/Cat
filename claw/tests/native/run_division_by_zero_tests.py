@@ -87,7 +87,7 @@ def emit(claw, stem, text=None, path=None):
 def build(claw, stem, text):
     path = source(stem, text)
     output = ARTIFACTS / (stem + ".exe")
-    result = run([claw, "build", path, output])
+    result = run([claw, "build", "--native-backend=clang", path, output])
     if result.returncode or not output.is_file() or not output.with_suffix(".ll").is_file():
         fail("native build rejected " + stem, result)
     return output

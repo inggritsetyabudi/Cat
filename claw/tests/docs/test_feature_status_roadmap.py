@@ -64,7 +64,7 @@ class TestRoadmapInventory(unittest.TestCase):
     def test_counts_reconcile_and_ratified_owners_are_not_promoted(self):
         counts = {label: sum(c[3] == label for c in self.row_map.values())
                   for label in ('[diterima compiler]', '[diputuskan]', '[diusulkan]')}
-        self.assertEqual(counts['[diterima compiler]'], 54)
+        self.assertEqual(counts['[diterima compiler]'], 55)
         self.assertEqual(counts['[diputuskan]'], 295)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

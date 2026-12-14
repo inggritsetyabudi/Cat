@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val owned = String.from("hello")
+    println(owned.has_capacity(8))
+    return 0
+}

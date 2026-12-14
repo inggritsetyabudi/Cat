@@ -1,0 +1,13 @@
+fn main() -> Int32 {
+    print(-12345678901234567890_Int128)
+    print("|")
+    println(170141183460469231731687303715884105727_Int128)
+    print(0_UInt128)
+    print("|")
+    println(0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_UInt128)
+    val signed: Int128 = -1_Int128
+    println(signed)
+    val unsigned: UInt128 = 170141183460469231731687303715884105728_UInt128
+    println(unsigned)
+    return 0
+}

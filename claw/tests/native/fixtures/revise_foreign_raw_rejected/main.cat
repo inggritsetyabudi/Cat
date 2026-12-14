@@ -1,0 +1,7 @@
+import libc.{ abs }
+
+fn main() {
+    raw {
+        println(abs(0 - 7))
+    }
+}

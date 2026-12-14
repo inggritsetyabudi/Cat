@@ -1,0 +1,15 @@
+fn main() {
+    val a: Float64 = 0e9999_Float64
+    val b: Float32 = 0e-9999_Float32
+    val c: Float64 = 1e2_Float64
+    val d: Float64 = 0.0e9999_Float64
+    val e: Float32 = -0e9999_Float32
+    val f: Float64 = 25e-1_Float64
+    if a == 0.0_Float64 and b == 0.0_Float32 and c == 100.0_Float64 and d == 0.0_Float64 and e == 0.0_Float32 and f == 2.5_Float64 {
+        println("float-zero-exponent-ok")
+    } else {
+        println("float-zero-exponent-fail")
+    }
+    println(c)
+    println(f)
+}

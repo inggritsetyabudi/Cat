@@ -1,0 +1,7 @@
+fn main() {
+    var x: Int32 = 1
+    scope s {
+        val r: ref mut[s] Int32 = ref mut[s] x
+        println(r)
+    }
+}

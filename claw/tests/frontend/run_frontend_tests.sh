@@ -22,7 +22,11 @@ if [[ ! -x "$CLAW_EXE" ]]; then
   exit 1
 fi
 
+FRONTEND_CASES=0
+count_case() { FRONTEND_CASES=$((FRONTEND_CASES + 1)); }
+
 run_check_pass() {
+  count_case
   local label="$1"
   local path="$2"
   echo "[check/pass] $label"
@@ -30,6 +34,7 @@ run_check_pass() {
 }
 
 run_check_warning() {
+  count_case
   local label="$1"
   local path="$2"
   local expect="$3"
@@ -47,6 +52,7 @@ run_check_warning() {
 }
 
 run_validate_pass() {
+  count_case
   local label="$1"
   local path="$2"
   echo "[validate/pass] $label"
@@ -54,6 +60,7 @@ run_validate_pass() {
 }
 
 run_check_fail() {
+  count_case
   local label="$1"
   local path="$2"
   local expect="$3"
@@ -71,6 +78,7 @@ run_check_fail() {
 }
 
 run_validate_fail() {
+  count_case
   local label="$1"
   local path="$2"
   local expect="$3"
@@ -88,6 +96,7 @@ run_validate_fail() {
 }
 
 run_air_fail() {
+  count_case
   local label="$1"
   local path="$2"
   local expect="$3"
@@ -508,6 +517,25 @@ run_check_pass "test_native/revise_static.cat" "$SCRIPT_DIR/../native/fixtures/r
 run_check_fail "test_frontend/revise_bad_static.cat" "$FIXTURE_DIR/revise_bad_static.cat" "error[parse]"
 run_check_pass "test_native/revise_contract.cat" "$SCRIPT_DIR/../native/fixtures/revise_contract.cat"
 run_check_pass "test_native/revise_arena.cat" "$SCRIPT_DIR/../native/fixtures/revise_arena.cat"
+run_check_pass "test_native/revise_arena_heap.cat" "$SCRIPT_DIR/../native/fixtures/revise_arena_heap.cat"
+# Arena heap profile (experimental): plain payloads only, no temporary
+# receiver, no discarded Arena, reset is a statement. Self-reference
+# stays rejected (separate Setya decision).
+arena_rejected_dir="$SCRIPT_DIR/../native/fixtures/arena_rejected"
+run_check_fail "arena/reset_live" "$arena_rejected_dir/reset_live.cat" "Cannot create ref mut view of \`arena\` while \`arena\` is still borrowed"
+run_check_fail "arena/escape" "$arena_rejected_dir/escape.cat" "Returned ref value must come from one of the function's ref parameters"
+run_check_fail "arena/move_borrowed" "$arena_rejected_dir/move_borrowed.cat" "Cannot move \`arena\` while \`arena\` is still borrowed"
+run_check_fail "arena/payload_string" "$arena_rejected_dir/payload_string.cat" "Arena.alloc(...) requires a plain payload"
+run_check_fail "arena/payload_shape_string" "$arena_rejected_dir/payload_shape_string.cat" "Arena.alloc(...) requires a plain payload"
+run_check_fail "arena/payload_anchor" "$arena_rejected_dir/payload_anchor.cat" "Arena.alloc(...) requires a plain payload"
+run_check_fail "arena/payload_arena" "$arena_rejected_dir/payload_arena.cat" "Arena.alloc(...) requires a plain payload"
+run_check_fail "arena/payload_str" "$arena_rejected_dir/payload_str.cat" "Arena.alloc(...) requires a plain payload"
+run_check_fail "arena/payload_ref" "$arena_rejected_dir/payload_ref.cat" "Arena.alloc(...) requires a plain payload"
+run_check_fail "arena/temporary_alloc" "$arena_rejected_dir/temporary_alloc.cat" "Arena.alloc receiver must be a named Arena binding or field, not a temporary"
+run_check_fail "arena/temporary_reset" "$arena_rejected_dir/temporary_reset.cat" "Arena.reset receiver must be a named Arena binding or field, not a temporary"
+run_check_fail "arena/discard_new" "$arena_rejected_dir/discard_new.cat" "Cannot discard owned temporary of type \`Arena\`"
+run_check_fail "arena/reset_value" "$arena_rejected_dir/reset_value.cat" "Arena.reset(...) is a statement, not a value"
+run_check_fail "arena/self_ref" "$arena_rejected_dir/self_ref.cat" "cannot store a borrowed view inside its payload"
 run_check_pass "test_native/revise_operator_overload.cat" "$SCRIPT_DIR/../native/fixtures/revise_operator_overload.cat"
 operator_groups_fixture="$SCRIPT_DIR/../native/fixtures/revise_operator_groups_ab.cat"
 run_check_pass "test_native/revise_operator_groups_ab.cat" "$operator_groups_fixture"
@@ -1018,3 +1046,4 @@ if command -v script >/dev/null 2>&1; then
     exit 1
   fi
 fi
+echo "[frontend/pass] $FRONTEND_CASES counted cases"

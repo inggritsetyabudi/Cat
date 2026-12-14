@@ -53,7 +53,7 @@ def main() -> None:
     for path in (output, ll):
         path.unlink(missing_ok=True)
     require_success(run([claw, "check", str(FIXTURE)]), "positive semantic check")
-    require_success(run([claw, "build", str(FIXTURE), str(output)]), "positive native build")
+    require_success(run([claw, "build", "--native-backend=clang", str(FIXTURE), str(output)]), "positive native build")
     assert output.is_file() and ll.is_file(), "native build omitted expected artifacts"
     native = run([str(output)])
     require_success(native, "positive native execution")
@@ -83,7 +83,7 @@ def main() -> None:
     for path in (paths_output, paths_ll):
         path.unlink(missing_ok=True)
     require_success(run([claw, "check", str(paths_fixture)]), "literal paths semantic check")
-    require_success(run([claw, "build", str(paths_fixture), str(paths_output)]), "literal paths build")
+    require_success(run([claw, "build", "--native-backend=clang", str(paths_fixture), str(paths_output)]), "literal paths build")
     paths_native = run([str(paths_output)])
     require_success(paths_native, "static/tuple/carrier/assignment native execution")
     assert paths_native.stdout == "", paths_native.stdout

@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Integration checks for the default llvm-direct-lld native backend.
+
+The backend must build admitted fixtures with a runtime object emitted
+from IR by Claw itself and in-process LLD: PATH contains only spy wrappers for external compiler
+and linker tools, and any spy invocation fails the test. Link failure and
+admission rejection must leave a prior executable byte-identical.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+FIXTURES = HERE / "fixtures"
+
+# Representative admitted fixtures: scalar, ownership, iteration, builtin,
+# foreign-safe contract, and wide-integer print through the IR runtime.
+CASES = {
+    "single-file": (FIXTURES / "revise_single_file.cat", "3\n"),
+    "tuples": (FIXTURES / "revise_tuples.cat",
+               "42\n42\n42\n42\n42\n42\n42\nfloat-ok\n"),
+    "string-owner": (
+        FIXTURES / "revise_string_owner.cat",
+        "static literal\nstatic literal\nstatic literal\nstatic literal\n"
+        "static literal\nowned return\nowned return\nowned return\n\u00e9\n"),
+    "try-contract": (FIXTURES / "revise_try_contract.cat",
+                     "37\nstep-failed\n-1\n37\nstep-failed\n41\n"),
+    "scan-reentry": (FIXTURES / "revise_scan_reentry.cat",
+                     "97\n98\n10\n20\n30\n0\n7\n1\n8\n97\n98\n10\n20\n30\n0\n7\n1\n8\n"
+                     "15\n16\n120\n121\n25\n26\n120\n121\n"),
+    "builtin-string-span": (
+        FIXTURES / "revise_builtin_string_span.cat",
+        "5\nfalse\n5\n0\ntrue\n1\n17\ntrue\ntrue\ntrue\ntrue\nfalse\n"),
+    "foreign-safe-contract": (
+        FIXTURES / "revise_foreign_safe_contract" / "main.cat",
+        "42\n123456789\ntrue\nfalse\n65\n7\n"),
+    "print-wide-integers": (
+        FIXTURES / "revise_print_wide_integers.cat",
+        "-12345678901234567890|170141183460469231731687303715884105727\n"
+        "0|340282366920938463463374607431768211455\n-1\n"
+        "170141183460469231731687303715884105728\n"),
+    # Cheap-REJECTED slice representatives through LLD + IR runtime.
+    "duplicate-binding-branches": (
+        FIXTURES / "revise_duplicate_binding_branches.cat",
+        "even\nodd\neven\n20\n10\nyes\n1\nno\n2\n"),
+    "float-zero-exponent": (
+        FIXTURES / "revise_float_zero_exponent.cat",
+        "float-zero-exponent-ok\n100\n2.5\n"),
+    "ref-scalar-borrow": (
+        FIXTURES / "revise_ref_scalar_borrow.cat",
+        "41\n41\n41\n41\n123456789\n3.5\ntrue\n65\n41\n"),
+    # View + ref[s] slice representatives through LLD + IR runtime.
+    "view-shape": (FIXTURES / "revise_view_shape_scope.cat", "hello\n"),
+    "scope-refs": (FIXTURES / "revise_scope_refs.cat", "scope\n"),
+    "view-refs-edge": (
+        FIXTURES / "revise_view_refs_edge.cat",
+        "alpha\n5\nfalse\ntrue\n41\n7\n8\n10\nalpha\n41\nalpha\n"
+        "beta\nalpha\nalpha\nafter\n"),
+    # Arena heap slice (experimental) through LLD + IR runtime.
+    "arena": (FIXTURES / "revise_arena.cat", "100\n200\n300\n"),
+    "arena-heap": (
+        FIXTURES / "revise_arena_heap.cat",
+        "100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"
+        "10\n20\n30\n123\ntrue\n65\n3.5\n1\n"
+        "170141183460469231731687303715884105727\n"
+        "1000\n199990000\narena-heap-ok\n"),
+}
+RELEASE_CASES = ("single-file", "string-owner", "foreign-safe-contract", "arena-heap")
+SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
+             "lld", "as", "ar", "ranlib", "objcopy")
+
+
+class Failure(Exception):
+    pass
+
+
+class Runner:
+    def __init__(self, artifacts: Path) -> None:
+        self.artifacts = artifacts
+        self.artifacts.mkdir(parents=True, exist_ok=True)
+        self.spy_dir = artifacts / "spy-bin"
+        self.spy_dir.mkdir(exist_ok=True)
+        self.spy_log = artifacts / "spy-invocations.log"
+        self.spy_log.write_text("")
+        for tool in SPY_TOOLS:
+            spy = self.spy_dir / tool
+            spy.write_text(
+                "#!/bin/sh\n"
+                f"echo \"{tool} $*\" >> \"{self.spy_log}\"\n"
+                "echo 'spy: external tool invocation is forbidden' >&2\n"
+                "exit 99\n")
+            spy.chmod(0o755)
+        self.env = dict(os.environ)
+        # PATH without any real compiler/linker: only the spies resolve.
+        self.env["PATH"] = str(self.spy_dir)
+        self.results: dict[str, Any] = {"cases": {}, "sentinels": {}}
+
+    def run(self, args: list[object], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(a) for a in args], env=self.env,
+                              text=True, capture_output=True, timeout=120, **kwargs)
+
+    def check_spy(self, where: str) -> None:
+        invoked = self.spy_log.read_text()
+        if invoked:
+            raise Failure(f"external tool invoked during {where}:\n{invoked}")
+
+    def build(self, claw: Path, source: Path, output: Path,
+              release: bool = False) -> subprocess.CompletedProcess[str]:
+        args: list[object] = [claw, "build", "--native-backend=llvm-direct-lld"]
+        if release:
+            args.append("--release")
+        args += [source, output]
+        return self.run(args)
+
+
+def check_elf(runner: Runner, binary: Path) -> None:
+    readelf = shutil.which("readelf")
+    if readelf is None:
+        runner.results["elf"] = "readelf unavailable; interpreter/NEEDED unchecked"
+        return
+    out = subprocess.run([readelf, "-l", "-d", str(binary)],
+                         text=True, capture_output=True, timeout=30)
+    if out.returncode != 0:
+        raise Failure(f"readelf failed for {binary}: {out.stderr}")
+    if "Requesting program interpreter: /lib64/ld-linux-x86-64.so.2" not in out.stdout:
+        raise Failure(f"unexpected interpreter for {binary}:\n{out.stdout}")
+    if "Shared library: [libc.so.6]" not in out.stdout:
+        raise Failure(f"libc.so.6 NEEDED missing for {binary}:\n{out.stdout}")
+    runner.results["elf"] = "interpreter /lib64/ld-linux-x86-64.so.2, NEEDED libc.so.6"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--compiler", required=True, type=Path)
+    parser.add_argument("--artifacts", required=True, type=Path)
+    args = parser.parse_args()
+    claw = args.compiler.resolve()
+    runner = Runner(args.artifacts.resolve())
+    try:
+        for name, (source, expected) in CASES.items():
+            for mode in ("debug", "release") if name in RELEASE_CASES else ("debug",):
+                output = runner.artifacts / f"lld-{mode}-{name}.exe"
+                result = runner.build(claw, source, output, release=mode == "release")
+                runner.check_spy(f"{mode}/{name} build")
+                if result.returncode != 0:
+                    raise Failure(f"{mode}/{name} build failed:\n{result.stdout}{result.stderr}")
+                run = runner.run([output])
+                if run.returncode != 0 or run.stdout != expected or run.stderr:
+                    raise Failure(
+                        f"{mode}/{name} run mismatch: rc={run.returncode} "
+                        f"stdout={run.stdout!r} expected={expected!r} stderr={run.stderr!r}")
+                runner.results["cases"][f"{mode}/{name}"] = "exact"
+        check_elf(runner, runner.artifacts / "lld-debug-single-file.exe")
+
+        # Product default: no --native-backend flag is llvm-direct-lld.
+        # PATH holds only spies, so any external clang/linker use fails.
+        for name in ("single-file", "string-owner", "foreign-safe-contract",
+                     "view-refs-edge", "arena", "arena-heap"):
+            source, expected = CASES[name]
+            output = runner.artifacts / f"default-{name}.exe"
+            result = runner.run([claw, "build", source, output])
+            runner.check_spy(f"default/{name} build")
+            if result.returncode != 0:
+                raise Failure(f"default/{name} build failed:\n{result.stdout}{result.stderr}")
+            if not Path(str(output) + ".cat.o").is_file():
+                raise Failure(f"default/{name} omitted the direct object artifact")
+            run = runner.run([output])
+            if run.returncode != 0 or run.stdout != expected or run.stderr:
+                raise Failure(f"default/{name} run mismatch: rc={run.returncode} "
+                              f"stdout={run.stdout!r} expected={expected!r}")
+            runner.results["cases"][f"default/{name}"] = "exact"
+
+        # Usage names the product default and the explicit legacy path.
+        usage = runner.run([claw])
+        if "default: llvm-direct-lld" not in usage.stdout + usage.stderr:
+            raise Failure(f"usage does not name the default backend:\n{usage.stdout}{usage.stderr}")
+        if "--native-backend=clang" not in usage.stdout + usage.stderr:
+            raise Failure("usage does not name the explicit legacy backend")
+
+        # The explicit legacy path still builds Arena exactly.
+        if shutil.which("clang") is None:
+            raise Failure("clang is required for the explicit legacy Arena check")
+        legacy = runner.artifacts / "legacy-arena.exe"
+        result = subprocess.run(
+            [str(claw), "build", "--native-backend=clang",
+             str(FIXTURES / "revise_arena.cat"), str(legacy)],
+            text=True, capture_output=True, timeout=120)
+        if result.returncode != 0:
+            raise Failure(f"explicit legacy Arena build failed:\n{result.stdout}{result.stderr}")
+        run = runner.run([legacy])
+        if run.returncode != 0 or run.stdout != "100\n200\n300\n" or run.stderr:
+            raise Failure(f"legacy Arena run mismatch: rc={run.returncode} stdout={run.stdout!r}")
+        runner.results["cases"]["legacy-explicit/arena"] = "exact"
+
+        # Link failure sentinel: a safe foreign contract naming a symbol no
+        # library provides must fail in LLD, name the symbol, and leave the
+        # prior executable byte-identical.
+        missing = runner.artifacts / "missing-symbol"
+        missing.mkdir(exist_ok=True)
+        (missing / "claw.toml").write_text(
+            '[project]\nname = "missing_symbol"\nversion = "0.1.0"\nedition = "2025"\n\n'
+            '[dependencies]\nlibc = { version = "0.1.0", abi = "c", '
+            'claw_missing_symbol_xyz = "safe fn claw_missing_symbol_xyz(value: Int32) -> Int32" }\n')
+        (missing / "main.cat").write_text(
+            "import libc.{ claw_missing_symbol_xyz }\n\n"
+            "fn main() {\n    println(claw_missing_symbol_xyz(1))\n}\n")
+        sentinel = runner.artifacts / "lld-link-failure.exe"
+        sentinel.write_bytes(b"sentinel-executable-bytes")
+        result = runner.build(claw, missing / "main.cat", sentinel)
+        runner.check_spy("link-failure build")
+        if result.returncode == 0:
+            raise Failure("missing-symbol build unexpectedly succeeded")
+        if sentinel.read_bytes() != b"sentinel-executable-bytes":
+            raise Failure("link failure overwrote the prior executable")
+        if "claw_missing_symbol_xyz" not in result.stdout + result.stderr:
+            raise Failure(f"link diagnostic does not name the symbol:\n{result.stdout}{result.stderr}")
+        runner.results["sentinels"]["link-failure"] = "prior executable byte-identical"
+
+        # Admission rejection sentinel: raw foreign stays rejected before
+        # any artifact is written, with no external tool involved.
+        rejected = runner.artifacts / "lld-rejected.exe"
+        rejected_sentinels = {rejected: b"sentinel-executable-bytes",
+                              rejected.with_suffix(".ll"): b"sentinel-ll-bytes",
+                              Path(str(rejected) + ".cat.o"): b"sentinel-object-bytes"}
+        for path, data in rejected_sentinels.items():
+            path.write_bytes(data)
+        result = runner.build(
+            claw, FIXTURES / "revise_foreign_raw_rejected" / "main.cat", rejected)
+        runner.check_spy("rejected build")
+        if result.returncode == 0:
+            raise Failure("raw foreign fixture unexpectedly succeeded via llvm-direct-lld")
+        if "carries a raw region, outside the direct admission" not in \
+                result.stdout + result.stderr:
+            raise Failure("admission rejection diagnostic not pinned:\n"
+                          f"{result.stdout}{result.stderr}")
+        for path, data in rejected_sentinels.items():
+            if path.read_bytes() != data:
+                raise Failure(f"admission rejection overwrote prior artifact {path}")
+        runner.results["sentinels"]["admission-rejection"] = "prior artifacts byte-identical"
+
+        # Staging is unique: a pre-existing user file with the old
+        # predictable staging name survives, a symlinked .ll is replaced
+        # rather than followed, and a prior 0600 executable keeps its mode.
+        guarded = runner.artifacts / "guarded.exe"
+        user_staging = Path(str(guarded) + ".claw-link-staging")
+        user_staging.write_bytes(b"user file, do not delete\n")
+        victim = runner.artifacts / "victim.txt"
+        victim.write_bytes(b"victim\n")
+        guarded.with_suffix(".ll").unlink(missing_ok=True)
+        guarded.with_suffix(".ll").symlink_to(victim)
+        guarded.write_bytes(b"prior\n")
+        guarded.chmod(0o600)
+        source, expected = CASES["single-file"]
+        result = runner.run([claw, "build", source, guarded])
+        runner.check_spy("guarded build")
+        if result.returncode != 0:
+            raise Failure(f"guarded build failed:\n{result.stdout}{result.stderr}")
+        if user_staging.read_bytes() != b"user file, do not delete\n":
+            raise Failure("build deleted a pre-existing staging-named user file")
+        if victim.read_bytes() != b"victim\n":
+            raise Failure("build wrote through the symlinked .ll")
+        if guarded.with_suffix(".ll").is_symlink():
+            raise Failure("symlinked .ll was not replaced by a regular file")
+        if guarded.stat().st_mode & 0o777 != 0o700:
+            raise Failure("prior 0600 mode not preserved as owner-only 0700: "
+                          f"{oct(guarded.stat().st_mode & 0o777)}")
+        run = runner.run([guarded])
+        if run.returncode != 0 or run.stdout != expected:
+            raise Failure(f"guarded run mismatch: rc={run.returncode} stdout={run.stdout!r}")
+        runner.results["sentinels"]["staging-unique"] = \
+            "user staging file, symlink target and owner-only mode preserved"
+
+        # No staging file may leak from any build above, success or failure.
+        leaked = sorted(
+            str(path) for path in runner.artifacts.iterdir()
+            if ("claw-link-staging" in path.name and path != user_staging)
+            or "claw-runtime-staging" in path.name
+            or ".tmp-" in path.name)
+        if leaked:
+            raise Failure(f"staging files leaked: {leaked}")
+        runner.results["sentinels"]["staging"] = "no staging leakage"
+    except Failure as exc:
+        print(f"[llvm-direct-lld/fail] {exc}", file=sys.stderr)
+        return 1
+    (runner.artifacts / "llvm-direct-lld-test-results.json").write_text(
+        json.dumps(runner.results, indent=2) + "\n")
+    print(f"[llvm-direct-lld/pass] {len(runner.results['cases'])} exact runs, "
+          f"spy log empty, results in {runner.artifacts / 'llvm-direct-lld-test-results.json'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

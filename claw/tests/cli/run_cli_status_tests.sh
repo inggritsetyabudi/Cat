@@ -65,8 +65,8 @@ success_stdout="$TEST_DIR/success.stdout"
 success_stderr="$TEST_DIR/success.stderr"
 success_tmp="$TEST_DIR/success-tmp"
 mkdir -p "$success_tmp"
-printf '%s\n' '[cli-status/pass] default debug native build succeeds with truthful task status'
-if ! env TMPDIR="$success_tmp" "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$success_output" >"$success_stdout" 2>"$success_stderr"; then
+printf '%s\n' '[cli-status/pass] explicit legacy debug native build succeeds with truthful task status'
+if ! env TMPDIR="$success_tmp" "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$success_output" >"$success_stdout" 2>"$success_stderr"; then
   cat "$success_stderr" >&2
   fail "valid Cat program did not build"
 fi
@@ -94,7 +94,7 @@ failure_stdout="$TEST_DIR/failure.stdout"
 failure_stderr="$TEST_DIR/failure.stderr"
 printf '%s\n' '[cli-status/pass] source error keeps diagnostics and reports failed phase'
 set +e
-"$CLAW_EXE" build "$FIXTURE_DIR/revise_bad_char_empty.cat" "$TEST_DIR/failure.exe" >"$failure_stdout" 2>"$failure_stderr"
+"$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_bad_char_empty.cat" "$TEST_DIR/failure.exe" >"$failure_stdout" 2>"$failure_stderr"
 failure_rc=$?
 set -e
 [[ "$failure_rc" -eq 1 ]] || fail "source error exit code changed: $failure_rc"
@@ -110,7 +110,7 @@ missing_stdout="$TEST_DIR/missing.stdout"
 missing_stderr="$TEST_DIR/missing.stderr"
 printf '%s\n' '[cli-status/pass] unresolved input gets failure status'
 set +e
-"$CLAW_EXE" build "$TEST_DIR/does-not-exist.cat" "$TEST_DIR/missing.exe" >"$missing_stdout" 2>"$missing_stderr"
+"$CLAW_EXE" build --native-backend=clang "$TEST_DIR/does-not-exist.cat" "$TEST_DIR/missing.exe" >"$missing_stdout" 2>"$missing_stderr"
 missing_rc=$?
 set -e
 [[ "$missing_rc" -eq 1 ]] || fail "missing input exit code changed: $missing_rc"
@@ -208,7 +208,7 @@ if [[ "$IS_POSIX" -eq 1 ]]; then
   printf '%s\n' '[cli-status/pass] exit 23 is classified as a clang process failure with diagnostics preserved'
   set +e
   env TMPDIR="$fake_failure_tmp" PATH="$FAKE_CLANG_DIR:$PATH" CLAW_TEST_CLANG_MODE=fail \
-    "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/fake-failure.exe" >"$fake_failure_stdout" 2>"$fake_failure_stderr"
+    "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/fake-failure.exe" >"$fake_failure_stdout" 2>"$fake_failure_stderr"
   fake_failure_rc=$?
   set -e
   [[ "$fake_failure_rc" -eq 1 ]] || fail "failed linker changed CLI failure exit code: $fake_failure_rc"
@@ -226,7 +226,7 @@ if [[ "$IS_POSIX" -eq 1 ]]; then
   printf '%s\n' '[cli-status/pass] missing clang is classified as an executable lookup failure, not exit 127'
   set +e
   env TMPDIR="$missing_clang_tmp" PATH="$TEST_DIR/missing-clang-bin" \
-    "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/missing-clang.exe" >"$TEST_DIR/missing-clang.stdout" 2>"$missing_clang_stderr"
+    "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/missing-clang.exe" >"$TEST_DIR/missing-clang.stdout" 2>"$missing_clang_stderr"
   missing_clang_rc=$?
   set -e
   [[ "$missing_clang_rc" -eq 1 ]] || fail "missing clang changed CLI failure exit code: $missing_clang_rc"
@@ -241,7 +241,7 @@ if [[ "$IS_POSIX" -eq 1 ]]; then
   printf '%s\n' '[cli-status/pass] closed parent stderr does not capture progress into the diagnostics tempfile'
   set +e
   env TMPDIR="$closed_stderr_tmp" PATH="$FAKE_CLANG_DIR:$PATH" CLAW_TEST_CLANG_MODE=fail \
-    "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/closed-stderr.exe" >/dev/null 2>&-
+    "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/closed-stderr.exe" >/dev/null 2>&-
   closed_stderr_rc=$?
   set -e
   [[ "$closed_stderr_rc" -eq 1 ]] || fail "closed stderr changed linker failure exit code: $closed_stderr_rc"
@@ -253,7 +253,7 @@ if [[ "$IS_POSIX" -eq 1 ]]; then
   printf '%s\n' '[cli-status/pass] clang terminated by SIGILL is classified as signal death, not exit 132'
   set +e
   env TMPDIR="$signal_tmp" PATH="$FAKE_CLANG_DIR:$PATH" CLAW_TEST_CLANG_MODE=signal \
-    "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/signal.exe" >"$TEST_DIR/signal.stdout" 2>"$signal_stderr"
+    "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/signal.exe" >"$TEST_DIR/signal.stdout" 2>"$signal_stderr"
   signal_rc=$?
   set -e
   [[ "$signal_rc" -eq 1 ]] || fail "signal-terminated linker changed CLI failure exit code: $signal_rc"
@@ -266,7 +266,7 @@ if [[ "$IS_POSIX" -eq 1 ]]; then
   injection_output="$TEST_DIR/output\"; touch \"$TEST_DIR/shell-injected\"; #.exe"
   printf '%s\n' '[cli-status/pass] linker arguments preserve spaces and shell metacharacters without shell execution'
   env PATH="$FAKE_CLANG_DIR:$PATH" CLAW_TEST_CLANG_MODE=success \
-    "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$injection_output" >"$TEST_DIR/injection.stdout" 2>"$TEST_DIR/injection.stderr" || fail "linker failed for a shell-sensitive output path"
+    "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$injection_output" >"$TEST_DIR/injection.stdout" 2>"$TEST_DIR/injection.stderr" || fail "linker failed for a shell-sensitive output path"
   [[ -f "$injection_output" ]] || fail "linker output path containing shell characters was not preserved"
   [[ ! -e "$TEST_DIR/shell-injected" ]] || fail "shell metacharacters in linker arguments executed a command"
   [[ ! -s "$TEST_DIR/injection.stdout" ]] || fail "shell-sensitive build wrote success stdout"
@@ -278,7 +278,7 @@ grep -Fq "     Output $injection_output" "$TEST_DIR/injection.stderr" || fail "s
   printf '%s\n' '[cli-status/pass] large linker diagnostics are streamed intact and temporary files are removed'
   set +e
   env TMPDIR="$large_tmp" PATH="$FAKE_CLANG_DIR:$PATH" CLAW_TEST_CLANG_MODE=large-fail \
-    "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/large-failure.exe" >"$TEST_DIR/large-diagnostics.stdout" 2>"$large_stderr"
+    "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/large-failure.exe" >"$TEST_DIR/large-diagnostics.stdout" 2>"$large_stderr"
   large_rc=$?
   set -e
   [[ "$large_rc" -eq 1 ]] || fail "large-diagnostic linker failure exit code changed: $large_rc"
@@ -306,7 +306,7 @@ PY
   printf '%s\n' '[cli-status/pass] diagnostic replay uses the original open descriptor after its pathname is replaced'
   set +e
   env TMPDIR="$replaced_path_tmp" PATH="$FAKE_CLANG_DIR:$PATH" CLAW_TEST_CLANG_MODE=replace-diagnostics-path \
-    "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/replaced-path-failure.exe" >"$TEST_DIR/replaced-diagnostics-path.stdout" 2>"$replaced_path_stderr"
+    "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/replaced-path-failure.exe" >"$TEST_DIR/replaced-diagnostics-path.stdout" 2>"$replaced_path_stderr"
   replaced_path_rc=$?
   set -e
   [[ "$replaced_path_rc" -eq 1 ]] || fail "replaced diagnostic pathname changed CLI failure exit code: $replaced_path_rc"
@@ -327,7 +327,7 @@ if python3 -c 'import pty, tty' >/dev/null 2>&1; then
   set +e
   env -u NO_COLOR TMPDIR="$pty_success_tmp" PATH="$FAKE_CLANG_DIR:$PATH" TERM=xterm-256color CLAW_TEST_CLANG_MODE=success \
     python3 "$SCRIPT_DIR/capture_pty.py" "$pty_success_stderr" "$pty_success_stdout" color -- \
-    "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-success.exe"
+    "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-success.exe"
   pty_rc=$?
   set -e
   if [[ "$pty_rc" -eq 77 ]]; then
@@ -362,7 +362,7 @@ PALETTE
     set +e
     PATH="$FAKE_CLANG_DIR:$PATH" TERM=xterm-256color CLAW_TEST_CLANG_MODE=success \
       python3 "$SCRIPT_DIR/capture_pty.py" "$pty_plain_stderr" "$pty_plain_stdout" no-color -- \
-      "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-no-color.exe"
+      "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-no-color.exe"
     pty_plain_rc=$?
     set -e
     [[ "$pty_plain_rc" -eq 0 ]] || fail "NO_COLOR PTY build failed: $pty_plain_rc"
@@ -378,7 +378,7 @@ PALETTE
     set +e
     env -u NO_COLOR PATH="$FAKE_CLANG_DIR:$PATH" TERM=dumb CLAW_TEST_CLANG_MODE=success \
       python3 "$SCRIPT_DIR/capture_pty.py" "$pty_dumb_stderr" "$pty_dumb_stdout" color -- \
-      "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-term-dumb.exe"
+      "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-term-dumb.exe"
     pty_dumb_rc=$?
     set -e
     [[ "$pty_dumb_rc" -eq 0 ]] || fail "TERM=dumb PTY build failed: $pty_dumb_rc"
@@ -393,7 +393,7 @@ PALETTE
     set +e
     env -u NO_COLOR TERM=xterm-256color \
       python3 "$SCRIPT_DIR/capture_pty.py" "$pty_compile_failure_stderr" "$pty_compile_failure_stdout" color -- \
-      "$CLAW_EXE" build "$FIXTURE_DIR/revise_bad_char_empty.cat" "$TEST_DIR/pty-compile-failure.exe"
+      "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_bad_char_empty.cat" "$TEST_DIR/pty-compile-failure.exe"
     pty_compile_failure_rc=$?
     set -e
     [[ "$pty_compile_failure_rc" -eq 1 ]] || fail "PTY compile failure exit code changed: $pty_compile_failure_rc"
@@ -427,7 +427,7 @@ PY
     set +e
     env -u NO_COLOR TMPDIR="$pty_failure_tmp" PATH="$FAKE_CLANG_DIR:$PATH" TERM=xterm-256color CLAW_TEST_CLANG_MODE=fail \
       python3 "$SCRIPT_DIR/capture_pty.py" "$pty_failure_stderr" "$pty_failure_stdout" color -- \
-      "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-link-failure.exe"
+      "$CLAW_EXE" build --native-backend=clang "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-link-failure.exe"
     pty_failure_rc=$?
     set -e
     [[ "$pty_failure_rc" -eq 1 ]] || fail "PTY linker failure exit code changed: $pty_failure_rc"

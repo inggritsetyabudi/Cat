@@ -1,0 +1,30 @@
+shape SpillConfig {
+    host: String
+    port: Int32
+}
+
+choice SpillWrapped[T] {
+    some(value: T)
+    none
+}
+
+fn inspect_spill(flag: Bool) {
+    val selected: SpillWrapped[SpillConfig] = some(SpillConfig { host: String.from("payload-ok"), port: 42 })
+    pick selected {
+        some(payload) {
+            if flag {
+                println(payload.host.as_str())
+                println(payload.port)
+            } else {
+                println(payload.host.as_str())
+                println(payload.port)
+            }
+        }
+        none { println("none") }
+    }
+}
+
+fn main() {
+    inspect_spill(false)
+    inspect_spill(true)
+}

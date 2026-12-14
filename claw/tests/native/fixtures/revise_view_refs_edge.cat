@@ -1,0 +1,78 @@
+shape Point {
+    x: Int32,
+    y: Int32
+}
+
+view shape Mixed[s] {
+    text: ref[s] Str,
+    count: ref[s] Int32,
+    owned: String,
+}
+
+view shape Name[s] {
+    text: ref[s] Str,
+}
+
+fn identity_count(value: ref[borrow] Int32) -> ref[borrow] Int32 {
+    return value
+}
+
+fn identity_point(value: ref[borrow] Point) -> ref[borrow] Point {
+    return value
+}
+
+fn identity_mixed(value: Mixed[borrow]) -> Mixed[borrow] {
+    return value
+}
+
+fn mixed_text(value: Mixed[borrow]) -> ref[borrow] Str {
+    return value.text
+}
+
+fn main() {
+    val first = "alpha"
+    val second = "beta"
+    var count: Int32 = 41
+    val point = Point { x: 7, y: 8 }
+    val owned: String = String.from("owned-text")
+
+    scope outer {
+        val outer_view: ref[outer] Str = ref[outer] first
+        println(outer_view)
+        println(outer_view.len())
+        println(outer_view.is_empty())
+        println(outer_view.starts_with("al"))
+
+        val borrowed_count: ref[outer] Int32 = ref[outer] count
+        val same_count: ref[outer] Int32 = identity_count(borrowed_count)
+        println(same_count)
+
+        val borrowed_point: ref[outer] Point = ref[outer] point
+        val same_point: ref[outer] Point = identity_point(borrowed_point)
+        println(same_point.x)
+        println(same_point.y)
+
+        val borrowed_owned: ref[outer] String = ref[outer] owned
+        println(borrowed_owned.len())
+
+        val mixed: Mixed[outer] = Mixed {
+            text: ref[outer] first,
+            count: ref[outer] count,
+            owned: String.from("mixed-owned"),
+        }
+        val same_mixed: Mixed[outer] = identity_mixed(mixed)
+        println(same_mixed.text)
+        println(same_mixed.count)
+        println(mixed_text(same_mixed))
+
+        scope inner {
+            val name: Name[inner] = Name { text: ref[inner] second }
+            println(name.text)
+            println(outer_view)
+        }
+
+        println(outer_view)
+    }
+
+    println("after")
+}

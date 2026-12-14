@@ -1,0 +1,6 @@
+fn main() -> Int32 {
+    var arena = Arena.new()
+    val stored = arena.alloc("borrowed")
+    println(stored)
+    return 0
+}

@@ -1,0 +1,7 @@
+[project]
+name = "revise_foreign_raw_rejected"
+version = "0.1.0"
+edition = "2025"
+
+[dependencies]
+libc = { version = "0.1.0", abi = "c", abs = "raw fn abs(value: Int32) -> Int32" }

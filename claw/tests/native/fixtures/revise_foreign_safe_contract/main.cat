@@ -1,0 +1,11 @@
+import libc.{ abs, labs, isalpha, toupper }
+
+fn main() {
+    println(abs(0 - 42))
+    println(labs(0 - 123456789))
+    println(isalpha(65) != 0)
+    println(isalpha(48) != 0)
+    println(toupper(97))
+    val ignored = abs(0 - 1)
+    println(ignored + 6)
+}

@@ -161,7 +161,7 @@ def main() -> int:
         alloca_checks += assert_allocas_in_entry(llvm.stdout, name + "/claw llvm")
         require_success([clang, "-O0", "-c", native_arg(direct), "-o", native_arg(direct.with_suffix(".o"))], name + "/LLVM verify")
         built = ARTIFACTS / f"{name}_built.exe"
-        require_success([compiler, "build", native_arg(fixture), native_arg(built)], name + "/build")
+        require_success([compiler, "build", "--native-backend=clang", native_arg(fixture), native_arg(built)], name + "/build")
         generated = built.with_suffix(".ll")
         if not generated.is_file():
             raise AssertionError(f"{name}: build did not preserve native LLVM")

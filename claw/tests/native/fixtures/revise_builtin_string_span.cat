@@ -1,0 +1,25 @@
+fn span_len(s: Span[Int32]) -> USize {
+    if s.is_empty() {
+        return 0
+    }
+    return s.len()
+}
+
+fn main() -> Int32 {
+    val owned = String.from("hello")
+    println(owned.len())
+    println(owned.is_empty())
+    println(owned.capacity())
+    val empty = String.from("")
+    println(empty.len())
+    println(empty.is_empty())
+    println(empty.capacity())
+    val text: Str = "C@ language café"
+    println(text.len())
+    println(text.starts_with("C@"))
+    println(text.ends_with("café"))
+    println(text.contains("é"))
+    println(text.contains(""))
+    println(text.contains("missing"))
+    return 0
+}

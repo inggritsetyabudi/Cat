@@ -1,0 +1,4 @@
+fn main() {
+    val a: Float64 = 1e9999_Float64
+    println(a)
+}

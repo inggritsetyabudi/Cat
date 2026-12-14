@@ -93,7 +93,7 @@ def main() -> int:
         if p.returncode or not p.stdout or "::main" not in p.stdout:
             fail(f"LLVM emission failed for {name}", p)
         (ART / f"{name}.module.ll").write_text(p.stdout, encoding="utf-8")
-        p = run([str(CLAW), "build", str(source), str(exe)])
+        p = run([str(CLAW), "build", "--native-backend=clang", str(source), str(exe)])
         if p.returncode or not exe.is_file() or not ll.is_file():
             fail(f"native build or generated LLVM missing for {name}", p)
         if "define i32 @main()" not in ll.read_text(encoding="utf-8"):

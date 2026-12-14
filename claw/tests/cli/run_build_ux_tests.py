@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Black-box tests for the native build progress and diagnostic contract."""
+"""Black-box tests for the native build progress and diagnostic contract.
+
+Successful native builds pin the explicit legacy clang backend; the
+product default (llvm-direct-lld) is covered by the ctest suites.
+"""
 from __future__ import annotations
 
 import os
@@ -126,7 +130,7 @@ def run_sentinel_builds(root: Path) -> None:
     single = FIXTURES / "revise_maybe.cat"
     for args, profile in [((), "debug + unoptimized"), (("--release",), "optimized")]:
         output = root / ("sentinel-" + ("debug" if not args else "release") + ".exe")
-        result = run("build", *args, single, output, executable=sentinel_exe)
+        result = run("build", "--native-backend=clang", *args, single, output, executable=sentinel_exe)
         assert_build(result, output, profile)
         if "claw-native-target-diagnostic-sentinel" not in result.stderr or "warning:" not in result.stderr:
             fail("genuine Clang sentinel warning was not preserved", result)
@@ -172,7 +176,7 @@ int main(int argc, char **argv) {
     env["PATH"] = str(fake_dir) + os.pathsep + os.environ["PATH"]
     for flag, args in [("-O0", ()), ("-O2", ("--release",))]:
         output = root / (flag + " output.exe")
-        result = run("build", *args, single, output, env=env)
+        result = run("build", "--native-backend=clang", *args, single, output, env=env)
         assert_build(result, output, "optimized" if args else "debug + unoptimized")
         actual = log.read_text(encoding="utf-8").splitlines()
         assert_native_target(actual, flag, output.with_suffix(".ll"))
@@ -184,7 +188,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="claw-build-ux-") as directory:
         root = Path(directory)
         default_output = root / "default.exe"
-        default = run("build", single, default_output)
+        default = run("build", "--native-backend=clang", single, default_output)
         assert_build(default, default_output, "debug + unoptimized")
         assert_stage_contract(default.stderr, ("revise_maybe::main",))
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
@@ -193,7 +197,7 @@ def main() -> int:
             fail("default build was not reported as unoptimized", default)
         warning_source = root / "warning with spaces.cat"
         warning_source.write_text("/// A documented private entry produces a real Cat warning.\nfn main() -> Int32 { return 0 }\n", encoding="utf-8")
-        warning_result = run("build", warning_source, root / "warning output.exe")
+        warning_result = run("build", "--native-backend=clang", warning_source, root / "warning output.exe")
         assert_build(warning_result, root / "warning output.exe", "debug + unoptimized")
         warning = warning_result.stderr.find("warning:")
         ownership_stage = warning_result.stderr.find("Ownership")
@@ -201,7 +205,7 @@ def main() -> int:
             fail("Cat warning did not print before safe ownership/codegen continuation", warning_result)
 
         release_output = root / "release.exe"
-        release = run("build", "--release", single, release_output)
+        release = run("build", "--native-backend=clang", "--release", single, release_output)
         assert_build(release, release_output, "optimized")
         assert_stage_contract(release.stderr, ("revise_maybe::main",))
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
@@ -210,13 +214,13 @@ def main() -> int:
             fail("--release build was not reported as optimized", release)
 
         workspace_output = root / "workspace.exe"
-        workspace_result = run("build", workspace, workspace_output)
+        workspace_result = run("build", "--native-backend=clang", workspace, workspace_output)
         assert_build(workspace_result, workspace_output, "debug + unoptimized")
         assert_stage_contract(workspace_result.stderr, ("main::main", "main::src::nested"))
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
             assert_no_override(workspace_result.stderr)
         workspace_release_output = root / "workspace-release.exe"
-        workspace_release = run("build", "--release", workspace, workspace_release_output)
+        workspace_release = run("build", "--native-backend=clang", "--release", workspace, workspace_release_output)
         assert_build(workspace_release, workspace_release_output, "optimized")
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
             assert_no_override(workspace_release.stderr)

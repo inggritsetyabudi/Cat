@@ -1,0 +1,30 @@
+share fn update(values: ref mut Span[Int32]) -> Int32 {
+    values[0] += 1
+    values[1] = 42
+    var total: Int32 = 0
+    var round: Int32 = 0
+    loop round < 2 {
+        round += 1
+        scan item over values {
+            total += item
+        }
+    }
+    return total
+}
+
+share fn sum_span(values: ref Span[Int32]) -> Int32 {
+    var total: Int32 = 0
+    scan item over values {
+        total += item
+    }
+    return total + values[0]
+}
+
+share fn first_byte(values: Span[UInt8]) -> UInt8 {
+    return values[0]
+}
+
+fn main() -> Int32 {
+    println(42)
+    return 0
+}

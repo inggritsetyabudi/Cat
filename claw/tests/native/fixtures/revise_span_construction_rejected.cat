@@ -1,0 +1,17 @@
+// Span index/store/scan are admitted at the LIR level, but the language
+// has no Span construction path yet (no Array -> Span coercion, no range
+// slicing on Array), so Span execution through main is unproven. This
+// fixture pins that honest bound instead of claiming executed Span.
+fn total(values: Span[Int32]) -> Int32 {
+    var sum: Int32 = 0
+    scan item over values {
+        sum += item
+    }
+    return sum
+}
+
+fn main() -> Int32 {
+    var data: Array[Int32, 4] = [10, 20, 30, 40]
+    println(total(data))
+    return 0
+}
