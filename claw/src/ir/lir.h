@@ -130,7 +130,7 @@ struct LirIterNextInst {
     std::string indexBindingKey;
 };
 
-struct LirRangeScanInitInst {
+struct LirScanInitInst {
     std::string stateKey;
     std::string itemName;
     std::string indexName;
@@ -253,7 +253,7 @@ using LirInst = std::variant<
     LirDropInst,
     LirBranchInst,
     LirGotoInst,
-    LirRangeScanInitInst,
+    LirScanInitInst,
     LirIterNextInst,
     LirSwitchInst,
     LirTryInst,

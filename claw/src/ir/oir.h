@@ -115,7 +115,7 @@ struct OirScanInst {
     std::string indexBindingKey;
 };
 
-struct OirRangeScanInitInst {
+struct OirScanInitInst {
     std::string stateKey;
     std::string itemName;
     std::string indexName;
@@ -217,7 +217,7 @@ using OirInst = std::variant<
     OirDropInst,
     OirBranchInst,
     OirGotoInst,
-    OirRangeScanInitInst,
+    OirScanInitInst,
     OirScanInst,
     OirPickInst,
     OirTryInst,

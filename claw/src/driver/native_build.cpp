@@ -2,7 +2,10 @@
 
 #include "codegen/llvm.h"
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
+#include "codegen/llvm_direct.h"
 #include "codegen/native_object.h"
+#include "native/link/elf_linker.h"
+#include "native/runtime/runtime_object.h"
 #endif
 
 #include <array>
@@ -11,7 +14,10 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <atomic>
 #include <iostream>
+#include <optional>
+#include <random>
 #include <stdexcept>
 #include <system_error>
 #include <string>
@@ -20,10 +26,18 @@
 
 #if defined(_WIN32)
 #include "driver/windows_argv.h"
+#include <fcntl.h>
+#include <io.h>
 #include <process.h>
+#include <sys/stat.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -50,22 +64,6 @@ std::wstring widen(const std::filesystem::path& path) {
     return path.wstring();
 }
 #endif
-
-std::filesystem::path makeTempLlPath() {
-    const std::filesystem::path dir = std::filesystem::temp_directory_path();
-#if defined(_WIN32)
-    const int pid = _getpid();
-#else
-    const int pid = static_cast<int>(getpid());
-#endif
-    for (int attempt = 0; attempt < 256; ++attempt) {
-        const auto candidate = dir / ("claw-native-" + std::to_string(pid) + "-" + std::to_string(attempt) + ".ll");
-        if (!std::filesystem::exists(candidate)) {
-            return candidate;
-        }
-    }
-    throw std::runtime_error("Unable to allocate a temporary LLVM IR path for native build.");
-}
 
 #if !defined(_WIN32)
 class TemporaryClangStderrFile {
@@ -219,15 +217,143 @@ void forwardClangDiagnostics(int diagnosticsFd) {
 }
 #endif
 
-void writeTextFile(const std::filesystem::path& path, const std::string& content) {
-    std::ofstream out(path, std::ios::binary);
-    if (!out.is_open()) {
-        throw std::runtime_error("Failed to write temporary file '" + path.string() + "'.");
+// A staging file created exclusively (O_CREAT|O_EXCL) under a random
+// name in the output directory. Predictable staging names let a
+// pre-existing user file be deleted, concurrent builds clobber each
+// other, and a planted symlink be followed by the linker; a unique
+// placeholder we own closes all three. Cleanup removes only the path
+// this object created.
+class UniqueStagingFile {
+public:
+    static UniqueStagingFile create(const std::filesystem::path& directory,
+                                    const std::string& stem,
+                                    const std::string& suffix) {
+        static std::atomic<unsigned long long> counter{0};
+        std::random_device random;
+        const unsigned long long seed =
+            (static_cast<unsigned long long>(random()) << 32) | random();
+#if defined(_WIN32)
+        const int pid = _getpid();
+#else
+        const int pid = static_cast<int>(getpid());
+#endif
+        for (int attempt = 0; attempt < 256; ++attempt) {
+            const std::string name = stem + "-" + std::to_string(pid) + "-" +
+                std::to_string(seed) + "-" +
+                std::to_string(counter.fetch_add(1)) + suffix;
+            const std::filesystem::path candidate = directory / name;
+#if defined(_WIN32)
+            const int descriptor = _wopen(candidate.wstring().c_str(),
+                                          _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY,
+                                          _S_IREAD | _S_IWRITE);
+#else
+            const int descriptor = ::open(candidate.c_str(),
+                                          O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+#endif
+            if (descriptor >= 0) {
+#if defined(_WIN32)
+                _close(descriptor);
+#else
+                ::close(descriptor);
+#endif
+                return UniqueStagingFile(candidate);
+            }
+            if (errno != EEXIST) {
+                throw std::runtime_error(
+                    "Unable to create staging file in '" + directory.string() +
+                    "' (" + std::strerror(errno) + ").");
+            }
+        }
+        throw std::runtime_error(
+            "Unable to allocate a unique staging file in '" + directory.string() + "'.");
     }
-    out << content;
-    if (!out.good()) {
-        throw std::runtime_error("Failed to flush temporary file '" + path.string() + "'.");
+
+    UniqueStagingFile(const UniqueStagingFile&) = delete;
+    UniqueStagingFile& operator=(const UniqueStagingFile&) = delete;
+    UniqueStagingFile(UniqueStagingFile&& other) noexcept
+        : path_(std::move(other.path_)), owned_(other.owned_) {
+        other.owned_ = false;
     }
+
+    ~UniqueStagingFile() {
+        if (owned_) {
+            std::error_code ignored;
+            std::filesystem::remove(path_, ignored);
+        }
+    }
+
+    const std::filesystem::path& path() const noexcept { return path_; }
+    void release() noexcept { owned_ = false; }
+
+private:
+    explicit UniqueStagingFile(std::filesystem::path path) : path_(std::move(path)) {}
+    std::filesystem::path path_;
+    bool owned_ = true;
+};
+
+// Publish a staging file over its destination by rename. The rename
+// replaces a symlinked destination itself (never writes through it)
+// and breaks hardlinks instead of mutating every linked name; the
+// prior regular file's permission bits are preserved so a 0600
+// executable is not widened to the linker's default.
+void publishStagingFile(const std::filesystem::path& staging,
+                        const std::filesystem::path& destination,
+                        bool executable) {
+    std::error_code error;
+    const auto prior = std::filesystem::symlink_status(destination, error);
+    std::filesystem::perms mode = executable
+        ? (std::filesystem::perms::owner_all | std::filesystem::perms::group_read |
+           std::filesystem::perms::group_exec | std::filesystem::perms::others_read |
+           std::filesystem::perms::others_exec)
+        : (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+           std::filesystem::perms::group_read | std::filesystem::perms::others_read);
+    if (!error && prior.type() == std::filesystem::file_type::regular) {
+        mode = prior.permissions() & std::filesystem::perms::mask;
+        if (executable && (mode & std::filesystem::perms::owner_exec) ==
+                              std::filesystem::perms::none) {
+            mode |= std::filesystem::perms::owner_exec;
+        }
+    }
+    std::filesystem::permissions(staging, mode, error);
+    if (error) {
+        throw std::runtime_error("Unable to set permissions on staging file '" +
+                                 staging.string() + "' (" + error.message() + ").");
+    }
+#if defined(_WIN32)
+    if (MoveFileExW(staging.wstring().c_str(), destination.wstring().c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+        throw std::runtime_error("Unable to publish '" + destination.string() +
+                                 "' (MoveFileEx failed).");
+    }
+#else
+    std::filesystem::rename(staging, destination, error);
+    if (error) {
+        throw std::runtime_error("Unable to publish '" + destination.string() +
+                                 "' (" + error.message() + ").");
+    }
+#endif
+}
+
+// Write text through a unique staging file + rename, so a pre-planted
+// symlink at the destination is replaced, never followed.
+void writeTextFileAtomic(const std::filesystem::path& path, const std::string& content) {
+    UniqueStagingFile staging = UniqueStagingFile::create(
+        path.parent_path(), path.filename().string() + ".claw-staging", "");
+    {
+        std::ofstream out(staging.path(), std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            throw std::runtime_error("Failed to write staging file '" +
+                                     staging.path().string() + "'.");
+        }
+        out << content;
+        out.flush();
+        if (!out.good()) {
+            throw std::runtime_error("Failed to flush staging file '" +
+                                     staging.path().string() + "'.");
+        }
+    }
+    publishStagingFile(staging.path(), path, false);
+    staging.release();
 }
 
 std::filesystem::path locateRuntimeSource(const std::filesystem::path& compilerBinaryPath) {
@@ -410,16 +536,39 @@ std::filesystem::path buildNativeExecutable(
     NativeBuildBackend backend) {
     (void)project;
 #if !defined(CLAW_ENABLE_LLVM_OBJECT)
-    if (backend == NativeBuildBackend::LlvmObject) {
-        throw std::runtime_error("LLVM object backend is not enabled in this compiler; rebuild with CLAW_ENABLE_LLVM_OBJECT=ON. No fallback was attempted.");
+    // Explicit no-LLVM variant (CLAW_WITHOUT_LLVM=ON): the product
+    // default and every llvm-* backend are unavailable here. Reject
+    // with the boundary named; never fall back silently to clang.
+    const char* unavailableBackend =
+        backend == NativeBuildBackend::LlvmObject ? "llvm-object" :
+        backend == NativeBuildBackend::LlvmDirect ? "llvm-direct" :
+        backend == NativeBuildBackend::LlvmDirectLld ? "llvm-direct-lld" : nullptr;
+    if (unavailableBackend != nullptr) {
+        throw std::runtime_error(
+            std::string("native backend '") + unavailableBackend +
+            "' is unavailable: this claw was built without LLVM "
+            "(explicit CLAW_WITHOUT_LLVM=ON legacy-only variant). "
+            "Rebuild the product compiler with LLVM (the CMake default, "
+            "exact SDK 23.1.3 via CLAW_LLVM_CONFIG), or rerun explicitly "
+            "with --native-backend=clang. No fallback was attempted.");
     }
 #endif
-    const auto runtimePath = locateRuntimeSource(compilerBinaryPath);
+    // LLVM backends use the runtime object Claw emits from IR; they must
+    // not locate or compile the runtime C source at user build time. Only
+    // the explicit legacy clang backend still compiles native_runtime.c.
+    const bool usesRuntimeIr = backend == NativeBuildBackend::LlvmObject ||
+                               backend == NativeBuildBackend::LlvmDirect ||
+                               backend == NativeBuildBackend::LlvmDirectLld;
+    const auto runtimePath = usesRuntimeIr
+                                 ? std::filesystem::path{}
+                                 : locateRuntimeSource(compilerBinaryPath);
     const auto absoluteOutput = std::filesystem::absolute(outputPath);
     const auto outputDir = absoluteOutput.parent_path();
-    if (!outputDir.empty()) {
-        std::filesystem::create_directories(outputDir);
-    }
+    const auto ensureOutputDir = [&]() {
+        if (!outputDir.empty()) {
+            std::filesystem::create_directories(outputDir);
+        }
+    };
 
     auto llvmOutputPath = absoluteOutput;
     llvmOutputPath.replace_extension(".ll");
@@ -430,33 +579,128 @@ std::filesystem::path buildNativeExecutable(
     if (onStage) {
         onStage(claw::driver::NativeBuildStage::Emitting);
     }
-    const std::string llvmIr = claw::codegen::emitNativeLlvmIr(lir);
-    writeTextFile(llvmOutputPath, llvmIr);
-
     auto nativeInputPath = llvmOutputPath;
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
-    if (backend == NativeBuildBackend::LlvmObject) {
+    if (backend == NativeBuildBackend::LlvmDirect ||
+        backend == NativeBuildBackend::LlvmDirectLld) {
+        // Admission runs before the output directory or any artifact is
+        // touched, so a rejection leaves no trace. Only an admission
+        // rejection gets the boundary/rerun wording; builder, verifier
+        // and I/O failures are reported as themselves.
+        const auto rethrowWithBoundary = [&](const std::exception& error) -> void {
+            const std::string message = error.what();
+            if (message.rfind("LLVM direct admission rejected:", 0) != 0) {
+                throw;
+            }
+            const char* backendName =
+                backend == NativeBuildBackend::LlvmDirectLld ? "llvm-direct-lld" : "llvm-direct";
+            throw std::runtime_error(
+                message + " The '" + backendName + "' backend" +
+                (backend == NativeBuildBackend::LlvmDirectLld
+                     ? " (the product default)"
+                     : "") +
+                " admits only its proven subset; this program is outside "
+                "that boundary. No fallback was attempted. To build it "
+                "with the legacy external-clang path, rerun explicitly "
+                "with --native-backend=clang.");
+        };
+        try {
+            claw::codegen::admitDirectNativeProgram(lir);
+        } catch (const std::exception& error) {
+            rethrowWithBoundary(error);
+        }
+        ensureOutputDir();
         nativeInputPath = absoluteOutput;
         nativeInputPath += ".cat.o";
+        std::string verifiedIr;
         try {
-            const auto verifiedIr = claw::codegen::emitNativeObject(
-                llvmIr, nativeInputPath, profile == NativeBuildProfile::Release);
-            writeTextFile(llvmOutputPath, verifiedIr);
+            verifiedIr = claw::codegen::emitDirectNativeObject(
+                lir, nativeInputPath, profile == NativeBuildProfile::Release);
         } catch (const std::exception& error) {
-            throw std::runtime_error(std::string(error.what()) + llvmArtifactNote(llvmOutputPath));
+            rethrowWithBoundary(error);
         }
-    }
+        writeTextFileAtomic(llvmOutputPath, verifiedIr);
+    } else
 #endif
+    {
+        const std::string llvmIr = claw::codegen::emitNativeLlvmIr(lir);
+        ensureOutputDir();
+#if defined(CLAW_ENABLE_LLVM_OBJECT)
+        if (backend == NativeBuildBackend::LlvmObject) {
+            // Emit the object before publishing the .ll, so an emission
+            // failure leaves the prior .ll byte-identical too.
+            nativeInputPath = absoluteOutput;
+            nativeInputPath += ".cat.o";
+            try {
+                const auto verifiedIr = claw::codegen::emitNativeObject(
+                    llvmIr, nativeInputPath, profile == NativeBuildProfile::Release);
+                writeTextFileAtomic(llvmOutputPath, verifiedIr);
+            } catch (const std::exception& error) {
+                throw std::runtime_error(std::string(error.what()) + llvmArtifactNote(llvmOutputPath));
+            }
+        } else {
+            writeTextFileAtomic(llvmOutputPath, llvmIr);
+        }
+#else
+        writeTextFileAtomic(llvmOutputPath, llvmIr);
+#endif
+    }
 
     if (onStage) {
         onStage(claw::driver::NativeBuildStage::Linking);
     }
-    const int result = runClangLink(llvmOutputPath, runtimePath, absoluteOutput, profile, beforeLinkOutput, nativeInputPath);
+#if defined(CLAW_ENABLE_LLVM_OBJECT)
+    if (backend == NativeBuildBackend::LlvmDirectLld) {
+        // Runtime IR object + LLD in-process. Link to a unique staging
+        // file in the output directory and publish by rename only on
+        // success, so a failed link leaves a prior executable
+        // byte-identical and concurrent builds cannot clobber each
+        // other. No external tool is spawned.
+        UniqueStagingFile stagingOutput = UniqueStagingFile::create(
+            outputDir, absoluteOutput.filename().string() + ".claw-link-staging", "");
+        UniqueStagingFile runtimeStaging = UniqueStagingFile::create(
+            outputDir, absoluteOutput.filename().string() + ".claw-runtime-staging", ".o");
+        try {
+            claw::native::runtime::emitRuntimeObject(
+                runtimeStaging.path(), claw::codegen::nativeTargetTriple(),
+                profile == NativeBuildProfile::Release);
+            beforeLinkOutput();
+            claw::native::link::linkElfExecutable(
+                nativeInputPath, runtimeStaging.path(), stagingOutput.path());
+            publishStagingFile(stagingOutput.path(), absoluteOutput, true);
+            stagingOutput.release();
+        } catch (const std::exception& error) {
+            throw std::runtime_error(std::string(error.what()) + llvmArtifactNote(llvmOutputPath));
+        }
+        return absoluteOutput;
+    }
+#endif
+    // Every clang-linked backend links to a unique staging file and
+    // publishes by rename only on success, so a link failure cannot
+    // truncate a prior executable.
+    UniqueStagingFile stagingOutput = UniqueStagingFile::create(
+        outputDir, absoluteOutput.filename().string() + ".claw-link-staging", "");
+    auto linkRuntimePath = runtimePath;
+#if defined(CLAW_ENABLE_LLVM_OBJECT)
+    std::optional<UniqueStagingFile> runtimeStaging;
+    if (usesRuntimeIr) {
+        runtimeStaging.emplace(UniqueStagingFile::create(
+            outputDir, absoluteOutput.filename().string() + ".claw-runtime-staging", ".o"));
+        claw::native::runtime::emitRuntimeObject(
+            runtimeStaging->path(), claw::codegen::nativeTargetTriple(),
+            profile == NativeBuildProfile::Release);
+        linkRuntimePath = runtimeStaging->path();
+    }
+#endif
+    const int result = runClangLink(llvmOutputPath, linkRuntimePath, stagingOutput.path(),
+                                    profile, beforeLinkOutput, nativeInputPath);
     if (result != 0) {
         throw std::runtime_error(
             "`clang` exited with status " + std::to_string(result) +
             " while building the native executable. Generated LLVM IR was left at '" + llvmOutputPath.string() + "'.");
     }
+    publishStagingFile(stagingOutput.path(), absoluteOutput, true);
+    stagingOutput.release();
 
     return absoluteOutput;
 }

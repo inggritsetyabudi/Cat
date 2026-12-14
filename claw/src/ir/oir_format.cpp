@@ -162,9 +162,9 @@ std::string formatInst(const OirInst& inst, int indent) {
         [&](const OirGotoInst& value) {
             return pad + "goto " + value.targetLabel + "\n";
         },
-        [&](const OirRangeScanInitInst& value) {
+        [&](const OirScanInitInst& value) {
             std::ostringstream out;
-            out << pad << "range_scan_init " << value.itemName << ": " << value.itemType;
+            out << pad << "scan_init " << value.itemName << ": " << value.itemType;
             if (!value.indexName.empty()) {
                 out << ", " << value.indexName << ": USize";
             }

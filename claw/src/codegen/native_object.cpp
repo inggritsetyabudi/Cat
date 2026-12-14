@@ -1,5 +1,6 @@
 #include "codegen/native_object.h"
 #include "codegen/llvm.h"
+#include "codegen/native_object_internal.h"
 
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/AsmParser/Parser.h>
@@ -67,26 +68,23 @@ void publishObject(const std::filesystem::path& output, llvm::ArrayRef<char> byt
     cleanup.releaseFile();
 }
 
-} // namespace
-
-std::string emitNativeObject(std::string_view nativeIr, const std::filesystem::path& output, bool optimize) {
+void initializeNativeTarget() {
     static std::once_flag initialized;
     std::call_once(initialized, [] {
         if (llvm::InitializeNativeTarget() || llvm::InitializeNativeTargetAsmPrinter()) {
             throw std::runtime_error("Cannot initialize Cat native LLVM target.");
         }
     });
+}
 
-    llvm::LLVMContext context;
-    llvm::SMDiagnostic diagnostic;
-    auto module = llvm::parseAssemblyString(
-        llvm::StringRef(nativeIr.data(), nativeIr.size()), diagnostic, context);
-    if (!module) {
-        std::string message;
-        llvm::raw_string_ostream stream(message);
-        diagnostic.print("Cat LLVM object", stream);
-        throw std::runtime_error("Cannot parse Cat native LLVM IR: " + message);
-    }
+} // namespace
+
+std::string finishNativeModule(
+    std::unique_ptr<llvm::Module> module,
+    const std::filesystem::path& output,
+    bool optimize,
+    std::optional<std::string> preserved_ir) {
+    initializeNativeTarget();
 
     const llvm::Triple expected{std::string(nativeTargetTriple())};
     if (module->getTargetTriple() != expected || expected.getArch() != llvm::Triple::x86_64 ||
@@ -109,13 +107,22 @@ std::string emitNativeObject(std::string_view nativeIr, const std::filesystem::p
     }
     module->setDataLayout(layout);
     verify(*module);
-    // Keep Cat's inspectable pre-optimization IR spelling stable. LLVM's
-    // printer can rewrite constants (for example i8 255 to i8 -1); that would
-    // break the existing artifact contract despite identical machine bits.
-    // The parsed module has already verified this exact text under this layout.
-    std::string verifiedIr(nativeIr);
-    if (!hadLayout) {
-        verifiedIr = "target datalayout = \"" + layout.getStringRepresentation() + "\"\n" + verifiedIr;
+    std::string verifiedIr;
+    if (preserved_ir.has_value()) {
+        // Keep Cat's inspectable pre-optimization IR spelling stable. LLVM's
+        // printer can rewrite constants (for example i8 255 to i8 -1); that
+        // would break the existing artifact contract despite identical
+        // machine bits. The parsed module has already verified this exact
+        // text under this layout.
+        verifiedIr = std::move(*preserved_ir);
+        if (!hadLayout) {
+            verifiedIr = "target datalayout = \"" + layout.getStringRepresentation() + "\"\n" + verifiedIr;
+        }
+    } else {
+        // Direct path artifact contract: verified printer output.
+        llvm::raw_string_ostream stream(verifiedIr);
+        module->print(stream, nullptr);
+        stream.flush();
     }
 
     if (optimize) {
@@ -144,6 +151,23 @@ std::string emitNativeObject(std::string_view nativeIr, const std::filesystem::p
     if (bytes.empty()) throw std::runtime_error("Cat LLVM emitted an empty native object.");
     publishObject(output, bytes);
     return verifiedIr;
+}
+
+std::string emitNativeObject(std::string_view nativeIr, const std::filesystem::path& output, bool optimize) {
+    initializeNativeTarget();
+
+    llvm::LLVMContext context;
+    llvm::SMDiagnostic diagnostic;
+    auto module = llvm::parseAssemblyString(
+        llvm::StringRef(nativeIr.data(), nativeIr.size()), diagnostic, context);
+    if (!module) {
+        std::string message;
+        llvm::raw_string_ostream stream(message);
+        diagnostic.print("Cat LLVM object", stream);
+        throw std::runtime_error("Cannot parse Cat native LLVM IR: " + message);
+    }
+    return finishNativeModule(
+        std::move(module), output, optimize, std::string(nativeIr));
 }
 
 } // namespace claw::codegen

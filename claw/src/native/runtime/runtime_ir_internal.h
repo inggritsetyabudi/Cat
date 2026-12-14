@@ -1,0 +1,76 @@
+#pragma once
+
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/Module.h>
+
+#include <string>
+#include <vector>
+
+namespace claw::native::runtime::detail {
+
+// Shared IR construction state for the Cat runtime definitions.
+// One instance builds one runtime module; family files
+// (runtime_print/memory/string.cpp) add their claw.runtime.*
+// definitions through this builder and call libc only.
+struct RuntimeIr {
+    llvm::Module& module;
+    llvm::LLVMContext& context;
+    llvm::IRBuilder<> builder;
+
+    llvm::Type* voidTy;
+    llvm::Type* i1Ty;
+    llvm::Type* i8Ty;
+    llvm::Type* i16Ty;
+    llvm::Type* i32Ty;
+    llvm::Type* i64Ty;
+    llvm::Type* i128Ty;
+    llvm::Type* floatTy;
+    llvm::Type* doubleTy;
+    llvm::PointerType* ptrTy;
+    llvm::StructType* sliceTy;  // {ptr, i64}
+    llvm::StructType* bufferTy; // {ptr, i64, i64}
+    llvm::StructType* arenaTy;  // {ptr, ptr, ptr, ptr}
+
+    llvm::Function* mallocFn;
+    llvm::Function* freeFn;
+    llvm::Function* memcpyFn;
+    llvm::Function* memcmpFn;
+    llvm::Function* fwriteFn;
+    llvm::Function* fputcFn;
+    llvm::Function* fputsFn;
+    llvm::Function* fprintfFn;
+    llvm::Function* fflushFn;
+    llvm::Function* abortFn;
+
+    llvm::GlobalVariable* stdoutVar;
+    llvm::GlobalVariable* stderrVar;
+
+    // Private IR helpers, defined in runtime_ir.cpp.
+    llvm::Function* writeBytesFn;  // void(ptr, i64)
+    llvm::Function* writeU128Fn;   // void(i128)
+    llvm::Function* writeI128Fn;   // void(i128)
+    llvm::Function* finishPrintFn; // void(i1)
+    llvm::Function* fatalFn;       // void(ptr) noreturn-ish: fputs+abort
+
+    explicit RuntimeIr(llvm::Module& module);
+
+    llvm::Value* cstr(const std::string& text);
+    llvm::Value* loadStdout();
+    llvm::Value* loadStderr();
+    llvm::Function* declareLibc(const char* name, llvm::Type* result,
+                                std::vector<llvm::Type*> params,
+                                bool variadic = false);
+    llvm::Function* defineRuntime(const char* name, llvm::Type* result,
+                                  std::vector<llvm::Type*> params);
+    llvm::Function* defineInternal(const char* name, llvm::Type* result,
+                                   std::vector<llvm::Type*> params);
+    // Emits fputs(message, stderr); abort(); unreachable at the current
+    // insert point. Caller must have terminated the block flow after it.
+    void emitFatal(const std::string& message);
+};
+
+void addPrintDefinitions(RuntimeIr& rt);
+void addMemoryDefinitions(RuntimeIr& rt);
+void addStringDefinitions(RuntimeIr& rt);
+
+} // namespace claw::native::runtime::detail

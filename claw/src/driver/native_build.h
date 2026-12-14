@@ -11,7 +11,7 @@
 namespace claw::driver {
 
 enum class NativeBuildProfile { Debug, Release };
-enum class NativeBuildBackend { Clang, LlvmObject };
+enum class NativeBuildBackend { Clang, LlvmObject, LlvmDirect, LlvmDirectLld };
 
 enum class NativeBuildStage { Resolving, Checking, Ownership, Lowering, Emitting, Linking };
 
@@ -26,6 +26,6 @@ std::filesystem::path buildNativeExecutable(
     NativeBuildProfile profile,
     const std::function<void(NativeBuildStage)>& onStage,
     const std::function<void()>& beforeLinkOutput,
-    NativeBuildBackend backend = NativeBuildBackend::Clang);
+    NativeBuildBackend backend = NativeBuildBackend::LlvmDirectLld);
 
 } // namespace claw::driver
