@@ -1,0 +1,86 @@
+#include "analysis/ownership/ownership_internal.h"
+
+#include "analysis/sema.h"
+#include "ast/ast.h"
+
+
+namespace claw::frontend {
+
+using namespace ownership_detail;
+
+void OwnershipChecker::checkCallExpr(CallExpr* call) {
+    const auto methodSignature = resolveMethodSignature(call->callee.get());
+    // An owned receiver is checked below in its consuming context. Traversing
+    // the callee here as well would evaluate a temporary receiver's arguments
+    // twice, spuriously consuming an owned argument for a second time.
+    if (!methodSignature.has_value() || !methodSignature->receiverType.isOwned()) {
+        checkExpr(call->callee.get(), false);
+    }
+
+    if (semantic != nullptr) {
+        const auto constructorIt = semantic->result().choiceConstructors.find(call);
+        if (constructorIt != semantic->result().choiceConstructors.end()) {
+            for (auto& arg : call->args) {
+                if (arg) {
+                    const ResolvedType argType = typeOfExpr(arg.get());
+                    checkExpr(arg.get(), argType.isOwned());
+                }
+            }
+            return;
+        }
+    }
+
+    if (isArenaNewCall(call->callee.get())) {
+        return;
+    }
+
+    if (isAnchorStaticConstructorCall(call->callee.get())) {
+        for (auto& arg : call->args) {
+            checkExpr(arg.get(), true);
+        }
+        return;
+    }
+
+    const FunctionSignature* signature = resolveCallSignature(call->callee.get());
+    if (!signature && !methodSignature.has_value()) {
+        for (auto& arg : call->args) {
+            checkExpr(arg.get(), false);
+        }
+        return;
+    }
+
+    std::vector<std::pair<Expr*, ResolvedType>> borrowedArgs;
+    if (methodSignature.has_value()) {
+        if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
+            if (methodSignature->receiverType.isView()) {
+                acquireView(member->object.get(), methodSignature->receiverType);
+                borrowedArgs.push_back({member->object.get(), methodSignature->receiverType});
+            } else if (methodSignature->receiverType.isOwned()) {
+                // An owned receiver is passed by value. Consume the complete
+                // receiver binding; do not attempt field-level bookkeeping
+                // (partial moves remain unsupported by the MemberExpr guard).
+                checkExpr(member->object.get(), true);
+            }
+        }
+        signature = &methodSignature->function;
+    }
+
+    for (size_t i = 0; i < call->args.size(); ++i) {
+        const ResolvedType paramType = i < signature->paramTypes.size() ? signature->paramTypes[i] : makeUnknownType();
+        Expr* arg = call->args[i].get();
+
+        if (isBorrowCarrierType(paramType)) {
+            acquireView(arg, paramType);
+            borrowedArgs.push_back({arg, paramType});
+            checkExpr(arg, false);
+        } else {
+            checkExpr(arg, paramType.isOwned());
+        }
+    }
+
+    for (auto it = borrowedArgs.rbegin(); it != borrowedArgs.rend(); ++it) {
+        releaseView(it->first, it->second);
+    }
+}
+
+} // namespace claw::frontend

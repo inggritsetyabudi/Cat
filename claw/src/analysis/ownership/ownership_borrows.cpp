@@ -1,0 +1,278 @@
+#include "analysis/ownership/ownership_internal.h"
+
+#include "analysis/sema.h"
+#include "ast/ast.h"
+
+#include <algorithm>
+
+namespace claw::frontend {
+
+using namespace ownership_detail;
+
+void OwnershipChecker::acquireView(Expr* expr, const ResolvedType& viewType) {
+    if (const auto token = resolveBorrowToken(expr, viewType)) {
+        acquireBorrowToken(*token, expr);
+    }
+}
+
+void OwnershipChecker::releaseView(Expr* expr, const ResolvedType& viewType) {
+    if (const auto token = resolveBorrowToken(expr, viewType)) {
+        releaseBorrowToken(*token);
+    }
+}
+
+bool OwnershipChecker::isStaticBorrowExpr(Expr* expr) const {
+    if (!expr) return false;
+    const auto cached = borrowProvenance.find(expr);
+    if (cached != borrowProvenance.end()) return cached->second.isStaticBorrow;
+    if (dynamic_cast<StringExpr*>(expr)) return true;
+    if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        const auto it = varStates.find(ident->name);
+        return it != varStates.end() && it->second.isStaticBorrow;
+    }
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr))
+        return isStaticBorrowExpr(borrow->target.get());
+    if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        const auto tail = [](const BlockStmt* block) -> Expr* {
+            if (!block || block->statements.empty()) return nullptr;
+            auto* stmt = dynamic_cast<ExprStmt*>(block->statements.back().get());
+            return stmt ? stmt->expr.get() : nullptr;
+        };
+        return isStaticBorrowExpr(tail(ifExpr->thenBlock.get())) &&
+            isStaticBorrowExpr(tail(ifExpr->elseBlock.get()));
+    }
+    if (auto* pick = dynamic_cast<PickExpr*>(expr)) {
+        return !pick->branches.empty() && std::all_of(pick->branches.begin(), pick->branches.end(),
+            [&](const PickBranch& branch) {
+                if (!branch.body || branch.body->statements.empty()) return false;
+                auto* stmt = dynamic_cast<ExprStmt*>(branch.body->statements.back().get());
+                return stmt && isStaticBorrowExpr(stmt->expr.get());
+            });
+    }
+    return false;
+}
+
+bool OwnershipChecker::branchLocalViewEscapes(
+    Expr* expr,
+    const ResolvedType& viewType,
+    size_t branchScopeDepth) const {
+    if (!isBorrowCarrierType(viewType) || scopeStack.empty() || branchScopeDepth >= scopeStack.size()) {
+        return false;
+    }
+    if (isStaticBorrowExpr(expr)) {
+        return false;
+    }
+
+    const auto token = resolveBorrowToken(expr, viewType);
+    if (!token.has_value() || token->rootBindingIdentity.empty()) {
+        return false;
+    }
+
+    const auto ownerPosition = findBindingPosition(token->rootBindingIdentity);
+    // A view whose owner was introduced in this branch (or a nested block) is
+    // invalid once the branch result is used by the enclosing expression.
+    return ownerPosition.has_value() && ownerPosition->first >= branchScopeDepth;
+}
+
+const FunctionSignature* OwnershipChecker::resolveCallSignature(const Expr* callee) const {
+    return semantic->lookupCallableSignature(callee);
+}
+
+std::optional<MethodSignature> OwnershipChecker::resolveMethodSignature(const Expr* callee) const {
+    return semantic->lookupMethodSignature(callee);
+}
+
+std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const {
+    if (!expr) {
+        return std::nullopt;
+    }
+    if (const auto cached = borrowProvenance.find(expr); cached != borrowProvenance.end()) {
+        return cached->second.token;
+    }
+
+    if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        const auto it = varStates.find(ident->name);
+        if (it == varStates.end()) {
+            return std::nullopt;
+        }
+        if (it->second.isStaticBorrow) {
+            return std::nullopt;
+        }
+        if (it->second.lexicalBorrow.has_value()) {
+            return it->second.lexicalBorrow;
+        }
+        if (isBorrowRootType(it->second.type)) {
+            return BorrowToken{ident->name, {}, {}, it->second.bindingIdentity};
+        }
+        return std::nullopt;
+    }
+
+    if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+        auto path = resolveBorrowPath(member->object.get());
+        if (!path.has_value()) {
+            return std::nullopt;
+        }
+        path->accessPath.push_back(member->member);
+        return path;
+    }
+
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        auto path = resolveBorrowPath(index->object.get());
+        if (!path.has_value()) {
+            return std::nullopt;
+        }
+        path->accessPath.push_back("[]");
+        return path;
+    }
+
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        return resolveBorrowPath(borrow->target.get());
+    }
+
+    if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        auto tail = [](const BlockStmt* block) -> Expr* {
+            if (!block || block->statements.empty()) return nullptr;
+            auto* stmt = dynamic_cast<ExprStmt*>(block->statements.back().get());
+            return stmt ? stmt->expr.get() : nullptr;
+        };
+        const auto thenToken = resolveBorrowPath(tail(ifExpr->thenBlock.get()));
+        const auto elseToken = resolveBorrowPath(tail(ifExpr->elseBlock.get()));
+        if (thenToken.has_value() && elseToken.has_value() && thenToken == elseToken) return thenToken;
+        return std::nullopt;
+    }
+    if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
+        std::optional<BorrowToken> common;
+        for (const auto& branch : pickExpr->branches) {
+            if (!branch.body || branch.body->statements.empty()) return std::nullopt;
+            auto* stmt = dynamic_cast<ExprStmt*>(branch.body->statements.back().get());
+            if (!stmt) return std::nullopt;
+            const auto token = resolveBorrowPath(stmt->expr.get());
+            if (!token.has_value()) return std::nullopt;
+            if (!common.has_value()) common = token;
+            else if (*common != *token) return std::nullopt;
+        }
+        return common;
+    }
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (semantic != nullptr) {
+            const auto constructorIt = semantic->result().choiceConstructors.find(call);
+            if (constructorIt != semantic->result().choiceConstructors.end() &&
+                isBorrowedStrMaybeType(constructorIt->second.resultType) &&
+                constructorIt->second.variantName == "Some" && call->args.size() == 1) {
+                return resolveBorrowPath(call->args.front().get());
+            }
+        }
+        const FunctionSignature* signature = resolveCallSignature(call->callee.get());
+        const auto methodSignature = resolveMethodSignature(call->callee.get());
+        if (methodSignature.has_value()) {
+            if (methodSignature->viewReturnFromReceiver) {
+                if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
+                    return resolveBorrowPath(member->object.get());
+                }
+                return std::nullopt;
+            }
+            if (methodSignature->viewReturnSourceArg.has_value()) {
+                const size_t sourceIndex = *methodSignature->viewReturnSourceArg;
+                if (sourceIndex < call->args.size()) {
+                    return resolveBorrowPath(call->args[sourceIndex].get());
+                }
+                return std::nullopt;
+            }
+        }
+        if (!signature ||
+            !(signature->returnType.isView() || isBorrowedStrMaybeType(signature->returnType)) ||
+            !signature->viewReturnSourceParam.has_value()) {
+            return std::nullopt;
+        }
+
+        const size_t sourceIndex = *signature->viewReturnSourceParam;
+        if (sourceIndex >= call->args.size()) {
+            return std::nullopt;
+        }
+        return resolveBorrowPath(call->args[sourceIndex].get());
+    }
+
+    return std::nullopt;
+}
+
+std::optional<std::string> OwnershipChecker::resolveBorrowRootName(Expr* expr) const {
+    const auto path = resolveBorrowPath(expr);
+    if (!path.has_value()) {
+        return std::nullopt;
+    }
+    return path->rootName;
+}
+
+std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(Expr* expr, const ResolvedType& viewType) const {
+    if (!isBorrowCarrierType(viewType)) {
+        return std::nullopt;
+    }
+
+    auto token = resolveBorrowPath(expr);
+    if (!token.has_value()) {
+        return std::nullopt;
+    }
+
+    token->viewKind = viewType.isView() ? viewType.viewKind : "look";
+    if (auto* borrowExpr = dynamic_cast<BorrowExpr*>(expr)) {
+        token->viewKind = borrowExpr->isMutable ? "edit" : "look";
+    }
+
+    return token;
+}
+
+bool OwnershipChecker::acquireBorrowToken(const BorrowToken& token, const AstNode* node) {
+    if (token.rootBindingIdentity.empty()) {
+        reportError(
+            node,
+            "Cannot safely track the owner of this borrowed view. Hint: bind the owner to a local variable before creating the view.");
+        return false;
+    }
+    const auto it = varStates.find(token.rootName);
+    if (it == varStates.end() || !isBorrowRootType(it->second.type) ||
+        it->second.bindingIdentity != token.rootBindingIdentity) {
+        return false;
+    }
+
+    auto& state = it->second;
+    if (!isDefinitelyInitialized(state.storageState)) {
+        return false;
+    }
+
+    for (const auto& active : state.activeBorrows) {
+        if (borrowTokensConflict(active, token)) {
+            reportError(node, borrowConflictMessage(token, active));
+            return false;
+        }
+    }
+
+    auto activeToken = token;
+    if (!activeToken.originSpan.isValid() && node) {
+        activeToken.originSpan = node->span;
+    }
+    state.activeBorrows.push_back(std::move(activeToken));
+    return true;
+}
+
+void OwnershipChecker::releaseBorrowToken(const BorrowToken& token) {
+    const auto it = varStates.find(token.rootName);
+    if (token.rootBindingIdentity.empty() || it == varStates.end() || !isBorrowRootType(it->second.type) ||
+        it->second.bindingIdentity != token.rootBindingIdentity) {
+        return;
+    }
+
+    auto& borrows = it->second.activeBorrows;
+    const auto match = std::find(borrows.rbegin(), borrows.rend(), token);
+    if (match != borrows.rend()) {
+        borrows.erase(std::prev(match.base()));
+    }
+}
+
+void OwnershipChecker::releaseLexicalBorrow(TrackedVar& state) {
+    if (state.lexicalBorrow.has_value()) {
+        releaseBorrowToken(*state.lexicalBorrow);
+        state.lexicalBorrow.reset();
+    }
+}
+
+} // namespace claw::frontend

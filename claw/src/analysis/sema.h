@@ -26,6 +26,9 @@ struct TypeNode;
 struct ScopeStmt;
 struct ShapeInitExpr;
 struct PickPattern;
+struct CallExpr;
+struct IfExpr;
+struct PickExpr;
 
 struct NamedBorrowScope {
     std::string name;
@@ -67,6 +70,11 @@ private:
     bool currentViewReturnSeen = false;
     int loopDepth = 0;
     int rawDepth = 0;
+    // Set only while analyzing a call that is itself an expression
+    // statement (or a Unit function tail); consumed by that call so
+    // nested calls never inherit statement context. Arena.reset is a
+    // statement, not a value.
+    bool statementCallPending = false;
     int nextScanBindingIdentity = 0;
     int nextLocalBindingIdentity = 0;
     std::vector<std::string> activeNamedScopes;
@@ -85,6 +93,7 @@ private:
     const NamedBorrowScope* lookupNamedBorrowScope(const std::string& name) const;
     bool validateScopedViewType(const ResolvedType& type, const AstNode* node, std::string_view context);
     bool validateAnchorPayloadType(const ResolvedType& type, const AstNode* node, std::string_view context);
+    bool validateArenaPayloadType(const ResolvedType& type, const AstNode* node);
     const Symbol* resolveBorrowSourceSymbol(const Expr* expr) const;
     bool validateScopedBorrowSource(const Expr* expr, const ResolvedType& targetType, const AstNode* node, std::string_view context);
     void registerPrelude();
@@ -118,6 +127,11 @@ private:
         const ResolvedType* expectedType = nullptr,
         bool allowNegativeIntegerMagnitude = false,
         bool valueRequired = true);
+    ResolvedType analyzeIfExpr(IfExpr* ifExpr, const ResolvedType* expectedType, bool valueRequired);
+    ResolvedType analyzePickExpr(PickExpr* pickExpr, const ResolvedType* expectedType, bool valueRequired);
+    // Mengembalikan true bila cabang call mengambil early-return analyzeExpr
+    // (tanpa mencatat exprTypes), persis perilaku sebelum split.
+    bool analyzeCallExpr(CallExpr* call, const ResolvedType* expectedType, ResolvedType& type);
     ResolvedType resolveTypeNode(const TypeNode* node, const std::unordered_set<std::string>& localTypeParams);
     std::unordered_map<std::string, ResolvedType> buildTypeBindingsChecked(
         const std::vector<std::string>& paramNames,

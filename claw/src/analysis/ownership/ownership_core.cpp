@@ -1,0 +1,164 @@
+#include "analysis/ownership/ownership_internal.h"
+
+#include "analysis/sema.h"
+#include "ast/ast.h"
+
+
+namespace claw::frontend {
+
+using namespace ownership_detail;
+
+const OwnershipResult& OwnershipChecker::result() const {
+    return ownershipResult;
+}
+
+void OwnershipChecker::reportError(const std::string& msg) {
+    diagnostics.push_back(Diagnostic{"ownership", msg, {}});
+}
+
+void OwnershipChecker::reportError(const SourceSpan& span, const std::string& msg) {
+    diagnostics.push_back(Diagnostic{"ownership", msg, span});
+}
+
+void OwnershipChecker::reportError(const AstNode* node, const std::string& msg) {
+    reportError(node ? node->span : SourceSpan{}, msg);
+}
+
+void OwnershipChecker::reportError(const SourceSpan& span, const std::string& msg,
+    const std::string& primaryLabel, const std::vector<DiagnosticLabel>& secondaryLabels) {
+    diagnostics.emplace_back("ownership", msg, span, std::string{}, DiagnosticSeverity::Error,
+        primaryLabel, secondaryLabels);
+}
+
+std::optional<SourceSpan> OwnershipChecker::borrowOrigin(const BorrowToken& token) const {
+    return token.originSpan.isValid() ? std::optional<SourceSpan>(token.originSpan) : std::nullopt;
+}
+
+void OwnershipChecker::check(RealmDecl* realm, const SemanticAnalyzer& semanticAnalyzer) {
+    semantic = &semanticAnalyzer;
+    diagnostics.clear();
+    varStates.clear();
+    pathReachable = true;
+    scopeStack.clear();
+    borrowProvenance.clear();
+    nextBindingIdentity = 0;
+    ownershipResult = OwnershipResult{};
+
+    for (auto& decl : realm->declarations) {
+        checkDecl(decl.get());
+    }
+
+    if (!diagnostics.empty()) {
+        throw DiagnosticError(
+            "Ownership checking failed with " + std::to_string(diagnostics.size()) + " errors.",
+            diagnostics);
+    }
+}
+
+void OwnershipChecker::checkDecl(Decl* decl) {
+    if (auto* fn = dynamic_cast<FnDecl*>(decl)) {
+        checkFnDecl(fn);
+    } else if (auto* impl = dynamic_cast<ImplementsDecl*>(decl)) {
+        // Methods are lowered as functions, but their bodies are not top-level
+        // declarations. Visit them here so ownership checks cover the same
+        // source paths that sema and OIR already analyze/lower.
+        for (auto& method : impl->methods) {
+            checkFnDecl(method.get());
+        }
+    }
+}
+
+void OwnershipChecker::checkFnDecl(FnDecl* fn) {
+    varStates.clear();
+    pathReachable = true;
+    scopeStack.clear();
+    enterScope(fn ? fn->body.get() : nullptr, ScopeKind::FunctionBoundary);
+
+    const FunctionSignature* signature = semantic->lookupFunctionSignature(fn);
+    if (signature) {
+        size_t nonSelfParamIdx = 0;
+        for (size_t i = 0; i < fn->params.size(); ++i) {
+            // FunctionSignature stores the method receiver separately from
+            // ordinary parameters. Keeping self out of paramTypes is also
+            // what OIR lowering does, so ownership must use the same shape.
+            const ResolvedType type = fn->params[i].isSelf
+                ? (signature->receiverType.has_value() ? *signature->receiverType : makeUnknownType())
+                : (nonSelfParamIdx < signature->paramTypes.size()
+                    ? signature->paramTypes[nonSelfParamIdx++]
+                    : makeUnknownType());
+            defineTrackedVar(
+                fn->params[i].name,
+                TrackedVar{type, false, StorageState::Initialized, {}, std::nullopt});
+        }
+    }
+
+    if (fn->body) {
+        for (size_t i = 0; i < fn->body->statements.size(); ++i) {
+            Stmt* stmt = fn->body->statements[i].get();
+            if (signature && i + 1 == fn->body->statements.size() && signature->returnType.isOwned()) {
+                if (auto* tail = dynamic_cast<ExprStmt*>(stmt); tail && tail->expr) {
+                    const ResolvedType tailType = typeOfExpr(tail->expr.get());
+                    if (tailType.isOwned()) {
+                        checkExpr(tail->expr.get(), true);
+                        continue;
+                    }
+                }
+            }
+            checkStmt(stmt);
+        }
+    }
+
+    exitScope();
+}
+
+void OwnershipChecker::consumePatternSource(const Expr* expr) {
+    const auto* source = dynamic_cast<const IdentExpr*>(expr);
+    if (!source) {
+        return;
+    }
+
+    const auto sourceIt = varStates.find(source->name);
+    if (sourceIt == varStates.end() || !isDefinitelyInitialized(sourceIt->second.storageState)) {
+        return;
+    }
+
+    auto& sourceState = sourceIt->second;
+    if (hasActiveBorrow(sourceState)) {
+        if (const auto* borrow = firstActiveBorrow(sourceState)) {
+            const auto origin = borrowOrigin(*borrow);
+            if (origin.has_value() && origin->isValid()) {
+                reportError(source->span, ownerMutationConflictMessage(source->name, *borrow, "move"),
+                    "move occurs here", {DiagnosticLabel{*origin, "borrow starts here", {}}});
+            } else {
+                reportError(source, ownerMutationConflictMessage(source->name, *borrow, "move"));
+            }
+        } else {
+            reportError(source, "Cannot move value while it is borrowed -> " + source->name);
+        }
+        return;
+    }
+
+    sourceState.storageState = StorageState::Moved;
+    sourceState.activeBorrows.clear();
+}
+
+void OwnershipChecker::registerTuplePatternBindings(const PickPattern* pattern, const ResolvedType& type) {
+    if (!pattern) {
+        return;
+    }
+    if (pattern->kind == PickPatternKind::Binding) {
+        defineTrackedVar(
+            pattern->name,
+            TrackedVar{type, false, StorageState::Initialized, {}, std::nullopt, pattern->backendBindingKey});
+        return;
+    }
+    if (pattern->kind != PickPatternKind::Tuple || type.name != "Tuple") {
+        return;
+    }
+
+    for (size_t i = 0; i < pattern->elements.size() && i < type.params.size(); ++i) {
+        registerTuplePatternBindings(pattern->elements[i].get(), type.params[i]);
+    }
+}
+
+} // namespace claw::frontend
