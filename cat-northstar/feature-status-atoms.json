@@ -1750,6 +1750,28 @@
     "fixtures": [],
     "assertions": []
   },
+  "G2-ARENA-HEAP-PLAIN": {
+    "source_anchor": "cat-northstar/PRD.md#19-keputusan-dari-celah-di-luar-proposal",
+    "fixtures": [
+      "claw/tests/native/fixtures/revise_arena.cat",
+      "claw/tests/native/fixtures/revise_arena_heap.cat",
+      "claw/tests/native/fixtures/arena_rejected/payload_string.cat"
+    ],
+    "assertions": [
+      {
+        "path": "claw/tests/frontend/run_frontend_tests.sh",
+        "text": "run_check_pass \"test_native/revise_arena.cat\" \"$SCRIPT_DIR/../native/fixtures/revise_arena.cat\""
+      },
+      {
+        "path": "claw/tests/frontend/run_frontend_tests.sh",
+        "text": "run_check_pass \"test_native/revise_arena_heap.cat\" \"$SCRIPT_DIR/../native/fixtures/revise_arena_heap.cat\""
+      },
+      {
+        "path": "claw/tests/frontend/run_frontend_tests.sh",
+        "text": "run_check_fail \"arena/payload_string\" \"$arena_rejected_dir/payload_string.cat\" \"Arena.alloc(...) requires a plain payload\""
+      }
+    ]
+  },
   "G2-PRD-19-BOUNDS": {
     "source_anchor": "cat-northstar/PRD.md#19-keputusan-dari-celah-di-luar-proposal",
     "fixtures": [],

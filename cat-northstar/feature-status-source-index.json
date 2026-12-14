@@ -1783,6 +1783,13 @@
       "source_excerpt": "3. **Arena** sudah ditandai \\[sudah\\] di PRD tetapi di luar cakupan audit proposal; contohnya masih memakai sintaks named-argument yang dihapus. Masuk audit v0.9."
     },
     {
+      "id": "G2-ARENA-HEAP-PLAIN",
+      "source": "PRD:19",
+      "source_anchor": "cat-northstar/PRD.md#19-keputusan-dari-celah-di-luar-proposal",
+      "requirement_description": "Ratifikasi Setya 2026-12-14 atas rekomendasi audit Arena: profil heap-tumbuh eksperimental, payload polos saja, alloc mengembalikan ref T read-only, reset leksikal; fixed-pool dan self-reference tetap keputusan terpisah.",
+      "source_excerpt": "3. **Arena** sudah ditandai \\[sudah\\] di PRD tetapi di luar cakupan audit proposal; contohnya masih memakai sintaks named-argument yang dihapus. Masuk audit v0.9."
+    },
+    {
       "id": "G2-PRD-19-BOUNDS",
       "source": "PRD:19",
       "source_anchor": "cat-northstar/PRD.md#19-keputusan-dari-celah-di-luar-proposal",
