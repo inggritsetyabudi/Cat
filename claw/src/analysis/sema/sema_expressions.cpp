@@ -452,7 +452,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         const bool allowNegativeMagnitude = unary->op == "-" && negatedIntegerLiteral;
         const ResolvedType operandType = analyzeExpr(unary->operand.get(), expectedType, allowNegativeMagnitude);
         if (unary->op == "-") {
-            if (operandType.isUnknown() || isNumericTypeName(operandType.name) || isNumericLiteralType(operandType)) {
+            if (operandType.name == "Char" && negatedIntegerLiteral == nullptr) {
+                reportError(unary, "Unary operator '-' on Char is not supported: Char is a Unicode scalar value, not an integer.");
+                type = makeUnknownType();
+            } else if (operandType.isUnknown() || isNumericTypeName(operandType.name) || isNumericLiteralType(operandType)) {
                 type = isNumericLiteralType(operandType) ? normalizeInferredLiteralType(operandType) : operandType;
                 if (allowNegativeMagnitude && isIntegerLiteralType(operandType)) {
                     const auto literal = parseIntegerLiteralText(negatedIntegerLiteral->value);
@@ -600,7 +603,19 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             type = makeUnknownType();
         } else if (opMethodSig != nullptr) {
             if (isComparison) {
-                type = makePlainType("Bool");
+                // The operator method must actually return Bool; forcing
+                // Bool here would let e.g. `compare -> Int32` pass check
+                // as a Bool comparison (maturity K11).
+                if (opMethodSig->returnType.name != "Bool") {
+                    reportError(
+                        binary,
+                        "Operator method '" + leftType.name + "." + opMethod +
+                            "' must return Bool for comparison '" + binary->op +
+                            "', got " + opMethodSig->returnType.describe() + ".");
+                    type = makeUnknownType();
+                } else {
+                    type = makePlainType("Bool");
+                }
             } else {
                 type = opMethodSig->returnType;
             }
@@ -608,12 +623,48 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             reportError(binary, "Range values support `in` membership only; range comparisons are not supported.");
             type = makeUnknownType();
         } else if (isComparison) {
-            if (!leftType.isUnknown() && !rightType.isUnknown() &&
-                !canAssignType(rightType, leftType) && !canAssignType(leftType, rightType) &&
-                !canCompareTypes(leftType, rightType)) {
-                reportError(binary, "Incompatible comparison operands: " + leftType.describe() + " and " + rightType.describe());
+            // Comparison whitelist (maturity K11/K12): numeric scalars
+            // (including Char) support every comparison; Bool and Str
+            // support equality only. Aggregates, String, Span, Unit and
+            // collections have no ratified comparison semantics and no
+            // backend lowering, so they are rejected here with a span
+            // instead of passing check and failing (or, for Span in the
+            // text backend, silently comparing bytes) later. A custom
+            // equal/compare operator method remains the extension path.
+            const bool equality = binary->op == "==" || binary->op == "!=";
+            const auto comparableScalar = [](const ResolvedType& t) {
+                return isNumericTypeName(t.name) || isNumericLiteralType(t);
+            };
+            const bool supportedComparison =
+                (comparableScalar(leftType) && comparableScalar(rightType) &&
+                 canCompareTypes(leftType, rightType)) ||
+                (equality && leftType.name == "Bool" && rightType.name == "Bool") ||
+                (equality && leftType.name == "Str" && rightType.name == "Str");
+            if (!leftType.isUnknown() && !rightType.isUnknown() && !supportedComparison) {
+                if (!canAssignType(rightType, leftType) && !canAssignType(leftType, rightType) &&
+                    !canCompareTypes(leftType, rightType)) {
+                    reportError(binary, "Incompatible comparison operands: " + leftType.describe() + " and " + rightType.describe());
+                } else {
+                    reportError(
+                        binary,
+                        "Comparison '" + binary->op + "' on type '" + leftType.describe() +
+                            "' is not supported (numeric scalars and Char support all comparisons; "
+                            "Bool and Str support == and != only).");
+                }
             }
             type = makePlainType("Bool");
+        } else if (!leftType.isUnknown() && !rightType.isUnknown() &&
+                   (leftType.name == "Char" || rightType.name == "Char")) {
+            // Char arithmetic could produce a non-scalar value (negative,
+            // surrogate, above U+10FFFF), violating the Char invariant;
+            // no ratified semantics exist, so reject honestly (K13,
+            // escalated to Setya) instead of wrapping silently.
+            reportError(
+                binary,
+                "Arithmetic operator '" + binary->op +
+                    "' on Char is not supported: Char is a Unicode scalar value, "
+                    "not an integer (comparison and Char ranges remain supported).");
+            type = makeUnknownType();
         } else if (!leftType.isUnknown() && !rightType.isUnknown() && binary->op == "%") {
             const bool integerOperands = sameType(leftType, rightType) &&
                 (isIntegerLikeTypeName(leftType.name) || isIntegerLiteralType(leftType)) &&

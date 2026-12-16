@@ -109,6 +109,15 @@ inline bool param_is_address(const DirectProgram& program, const LirParam& param
     return program.shapes_by_name.contains(base) || program.choices_by_name.contains(base);
 }
 
+inline bool is_borrow_pointer_object_type(
+    const DirectProgram&, std::string_view normalized_type) {
+    // Every local borrow object stores the owner's address. The old
+    // by-value copy representation lost mutation through a local
+    // `ref mut` shape/choice binding (maturity K14) and made the
+    // borrow's identity a copy for every other inner type as well.
+    return is_direct_ref_type(normalized_type);
+}
+
 struct FunctionBuilder {
     ModuleBuilder& module_builder;
     const LirFunction& function;
@@ -117,6 +126,10 @@ struct FunctionBuilder {
     llvm::IRBuilder<llvm::NoFolder> builder;
     std::unordered_map<std::string, llvm::BasicBlock*> blocks_by_label;
     std::unordered_map<std::string, llvm::Value*> stack_slots_by_identity;
+    // Local borrow objects store the owner's address (a ptr slot),
+    // not a copy of the value: mutation through `ref mut` must reach
+    // the owner (maturity K14).
+    std::unordered_set<std::string> borrow_pointer_objects;
     std::unordered_map<std::string, std::string> object_types_by_identity;
     std::unordered_map<std::string, llvm::Value*> values_by_identity;
     std::unordered_map<std::string, llvm::Value*> addresses_by_identity;

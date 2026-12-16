@@ -127,7 +127,12 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         state.uninitializedOwnedAggregates.insert(bindingKey);
                         state.initializedAggregateFields.erase(bindingKey);
                     }
-                    state.entryAllocas.push_back("  " + pointerName + " = alloca " + llvmType(value.type) + ", align " + std::to_string(align));
+                    if (isBorrowPointerObjectType(value.type)) {
+                        state.borrowPointerObjects.insert(bindingKey);
+                        state.entryAllocas.push_back("  " + pointerName + " = alloca ptr, align 8");
+                    } else {
+                        state.entryAllocas.push_back("  " + pointerName + " = alloca " + llvmType(value.type) + ", align " + std::to_string(align));
+                    }
                 },
                 [&](const LirStoreInst& value) {
                     const std::string targetKey = value.targetBindingKey.empty()
@@ -142,8 +147,13 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         : valueTypeForName(targetKey, state);
                     const auto layout = abiLayoutForType(targetType);
                     const size_t align = layout.has_value() ? layout->align : 1;
-                    const std::string operand = ensureValue(value.value, state, blockLines);
-                    storeValueToAddress(targetIt->second, targetType, operand, align, blockLines);
+                    if (state.borrowPointerObjects.contains(targetKey)) {
+                        const std::string ownerAddress = ensureAddress(value.value, state, blockLines);
+                        blockLines.push_back("  store ptr " + ownerAddress + ", ptr " + targetIt->second + ", align 8");
+                    } else {
+                        const std::string operand = ensureValue(value.value, state, blockLines);
+                        storeValueToAddress(targetIt->second, targetType, operand, align, blockLines);
+                    }
                     state.uninitializedOwnedAggregates.erase(targetKey);
                     state.initializedAggregateFields.erase(targetKey);
                 },

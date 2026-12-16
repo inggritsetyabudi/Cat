@@ -212,6 +212,15 @@ OirStatic OirEmitter::lowerStatic(const StaticDecl* stat, std::string_view realm
             lowered.value = quoted(strLit->value);
         } else if (auto* boolLit = dynamic_cast<BoolExpr*>(stat->init.get())) {
             lowered.value = boolLit->value ? "true" : "false";
+        } else if (auto* unary = dynamic_cast<UnaryExpr*>(stat->init.get());
+                   unary != nullptr && unary->op == "-") {
+            if (auto* intLit = dynamic_cast<IntExpr*>(unary->operand.get())) {
+                lowered.value = "-" + intLit->value;
+            } else if (auto* floatLit = dynamic_cast<FloatExpr*>(unary->operand.get())) {
+                lowered.value = "-" + floatLit->value;
+            } else {
+                lowered.value = "<unknown_init>";
+            }
         } else {
             lowered.value = "<unknown_init>";
         }

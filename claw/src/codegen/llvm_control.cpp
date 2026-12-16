@@ -505,6 +505,28 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
     const std::string receiverValue = ensureValue(receiver, state, lines);
     const std::string baseType = canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(receiverType)));
 
+    if (baseType == "Array" && methodName == "span") {
+        if (!value.result.has_value()) {
+            return;
+        }
+        const ParsedTypeName arrayType = parseTypeName(stripViewPrefix(receiverType));
+        if (arrayType.args.size() != 2) {
+            throw std::runtime_error(
+                "LLVM lowering expected Array[T, N] receiver for Array.span, got '" +
+                receiverType + "'.");
+        }
+        const std::string ownerAddress = ensureAddress(receiver, state, lines);
+        const std::string sliceBase = state.temp("array.span.base");
+        const std::string result = localName(*value.result);
+        lines.push_back("  " + sliceBase + " = insertvalue %claw.slice poison, ptr " + ownerAddress + ", 0");
+        lines.push_back("  " + result + " = insertvalue %claw.slice " + sliceBase + ", i64 " + arrayType.args[1] + ", 1");
+        state.namedValues[*value.result] = result;
+        state.namedAddresses.erase(*value.result);
+        state.params.erase(*value.result);
+        storeResultType();
+        return;
+    }
+
     if (baseType == "Anchor" && methodName == "get") {
         if (!value.result.has_value()) {
             return;

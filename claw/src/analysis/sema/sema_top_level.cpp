@@ -80,6 +80,26 @@ void SemanticAnalyzer::resolveTopLevelTypes(const RealmDecl* realm) {
                 sym->type = resolveTypeNode(stat->type.get(), {});
                 if (sym->type.name == "Array") {
                     reportError(stat, "Global fixed Array values are out of scope; Array is supported only as a local or function value.");
+                } else {
+                    // Static whitelist (maturity K15): exactly the scalar
+                    // types both native backends materialize. Anything
+                    // else (String, shape, collection, Float128, Unit)
+                    // is rejected here with a span instead of passing
+                    // check and failing, or silently becoming 0 in the
+                    // text backend.
+                    static const std::unordered_set<std::string> supportedStaticTypes = {
+                        "Bool", "Char", "Str",
+                        "Int8", "Int16", "Int32", "Int64", "Int128",
+                        "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize",
+                        "Float32", "Float64"};
+                    if (!sym->type.isUnknown() && sym->type.viewKind.empty() &&
+                        !supportedStaticTypes.contains(sym->type.name)) {
+                        reportError(
+                            stat,
+                            "Static '" + stat->name + "' type '" + sym->type.describe() +
+                                "' is not a supported static type (supported: Bool, Char, Str, "
+                                "integer widths, USize, Float32 and Float64).");
+                    }
                 }
             }
             if (stat->init) {
@@ -92,6 +112,16 @@ void SemanticAnalyzer::resolveTopLevelTypes(const RealmDecl* realm) {
                                  dynamic_cast<StringExpr*>(stat->init.get()) != nullptr ||
                                  dynamic_cast<CharExpr*>(stat->init.get()) != nullptr ||
                                  dynamic_cast<BoolExpr*>(stat->init.get()) != nullptr;
+                if (!isLiteral) {
+                    // A negated numeric literal is still a literal
+                    // (maturity K9): `static x: Int32 = -1`.
+                    if (const auto* unary = dynamic_cast<UnaryExpr*>(stat->init.get());
+                        unary != nullptr && unary->op == "-" &&
+                        (dynamic_cast<IntExpr*>(unary->operand.get()) != nullptr ||
+                         dynamic_cast<FloatExpr*>(unary->operand.get()) != nullptr)) {
+                        isLiteral = true;
+                    }
+                }
                 if (!isLiteral) {
                     reportError(stat->init.get(), "Static variable initializer must be a compile-time literal expression.");
                 }
@@ -119,7 +149,11 @@ void SemanticAnalyzer::resolveTopLevelTypes(const RealmDecl* realm) {
                         }
                         sig.receiverType = selfType;
                     } else {
-                        sig.paramTypes.push_back(resolveTypeNode(param.type.get(), typeParams));
+                        const ResolvedType paramType = resolveTypeNode(param.type.get(), typeParams);
+                        if (paramType.name == "Unit") {
+                            reportError(param.span, "Parameter '" + param.name + "' cannot have type Unit yet; Unit is supported only as a function return type.");
+                        }
+                        sig.paramTypes.push_back(paramType);
                     }
                 }
                 sig.returnType = method->returnType ? resolveTypeNode(method->returnType.get(), typeParams) : makePlainType("Unit");
@@ -138,7 +172,11 @@ void SemanticAnalyzer::resolveTopLevelTypes(const RealmDecl* realm) {
             std::unordered_set<std::string> typeParams;
 
             for (const auto& param : fn->params) {
-                signature.paramTypes.push_back(resolveTypeNode(param.type.get(), typeParams));
+                const ResolvedType paramType = resolveTypeNode(param.type.get(), typeParams);
+                if (paramType.name == "Unit") {
+                    reportError(param.span, "Parameter '" + param.name + "' cannot have type Unit yet; Unit is supported only as a function return type.");
+                }
+                signature.paramTypes.push_back(paramType);
             }
 
             signature.returnType = fn->returnType
@@ -165,7 +203,11 @@ void SemanticAnalyzer::resolveTopLevelTypes(const RealmDecl* realm) {
                         }
                         signature.receiverType = selfType;
                     } else {
-                        signature.paramTypes.push_back(resolveTypeNode(param.type.get(), typeParams));
+                        const ResolvedType paramType = resolveTypeNode(param.type.get(), typeParams);
+                        if (paramType.name == "Unit") {
+                            reportError(param.span, "Parameter '" + param.name + "' cannot have type Unit yet; Unit is supported only as a function return type.");
+                        }
+                        signature.paramTypes.push_back(paramType);
                     }
                 }
 

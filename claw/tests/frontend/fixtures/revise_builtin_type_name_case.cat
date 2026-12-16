@@ -1,7 +1,6 @@
 fn scalar_names(
     bool_value: bOoL,
     char_value: cHaR,
-    unit_value: UNIT,
     i8: int8,
     i16: INT16,
     i32: InT32,

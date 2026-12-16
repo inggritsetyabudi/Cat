@@ -13,7 +13,10 @@ namespace admission_detail {
 void validate_static(const LirStatic& static_decl) {
     const std::string normalized = normalize_direct_type(static_decl.type);
     static const std::unordered_set<std::string> admitted_static_types = {
-        "Int32", "Char", "Bool", "Float32", "Float64", "Str"};
+        "Bool", "Char", "Str",
+        "Int8", "Int16", "Int32", "Int64", "Int128",
+        "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize",
+        "Float32", "Float64"};
     if (!admitted_static_types.contains(normalized)) {
         reject_admission("static '" + static_decl.name + "' type '" + static_decl.type +
             "' is outside the direct admission.");
@@ -29,7 +32,7 @@ void validate_static(const LirStatic& static_decl) {
         reject_admission("static '" + static_decl.name + "' symbol '" + static_decl.link.symbol +
             "' collides with the direct native entry/runtime symbols.");
     }
-    if (normalized == "Int32" || normalized == "Char") {
+    if (is_direct_integer_type(normalized) || normalized == "Char") {
         const auto integer = parse_integer_literal_value(static_decl.value);
         if (!integer.has_value() || !integer_literal_fits_type(*integer, normalized)) {
             reject_admission("static '" + static_decl.name + "' value '" + static_decl.value +

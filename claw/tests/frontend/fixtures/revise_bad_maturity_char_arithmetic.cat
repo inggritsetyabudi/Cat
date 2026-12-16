@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val letter: Char = 'A' + 1
+    println(letter)
+    return 0
+}

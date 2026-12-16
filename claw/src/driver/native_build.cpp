@@ -600,9 +600,11 @@ std::filesystem::path buildNativeExecutable(
                      ? " (the product default)"
                      : "") +
                 " admits only its proven subset; this program is outside "
-                "that boundary. No fallback was attempted. To build it "
-                "with the legacy external-clang path, rerun explicitly "
-                "with --native-backend=clang.");
+                "that boundary. No fallback was attempted. The legacy "
+                "external-clang path (--native-backend=clang) is not a "
+                "fallback for this boundary and may reject the same "
+                "program; it is only for programs already proven on "
+                "that path.");
         };
         try {
             claw::codegen::admitDirectNativeProgram(lir);

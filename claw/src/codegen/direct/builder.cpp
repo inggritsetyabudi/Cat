@@ -346,10 +346,16 @@ void FunctionBuilder::build() {
             }
             const std::string identity = binding_identity(object->bindingKey, object->name);
             object_types_by_identity[identity] = normalized_type;
-            stack_slots_by_identity[identity] = create_entry_alloca(
-                abi_type(normalized_type),
-                type_info(strip_direct_ref(normalized_type)).align_bytes,
-                pointer_name);
+            if (is_borrow_pointer_object_type(module_builder.program, normalized_type)) {
+                borrow_pointer_objects.insert(identity);
+                stack_slots_by_identity[identity] = create_entry_alloca(
+                    llvm::PointerType::getUnqual(module_builder.context), 8, pointer_name);
+            } else {
+                stack_slots_by_identity[identity] = create_entry_alloca(
+                    abi_type(normalized_type),
+                    type_info(strip_direct_ref(normalized_type)).align_bytes,
+                    pointer_name);
+            }
         }
     }
 
@@ -408,7 +414,16 @@ void FunctionBuilder::build() {
                     binding_identity(store->targetBindingKey, store->target);
                 llvm::Value* slot = stack_slots_by_identity.at(identity);
                 const std::string stored_type = object_types_by_identity.at(identity);
-                store_to(slot, stored_type, materialize_for(store->value, stored_type));
+                if (borrow_pointer_objects.contains(identity)) {
+                    // Store the owner's address, not an aggregate copy,
+                    // so field stores through this borrow reach the
+                    // owner (maturity K14).
+                    llvm::Value* owner_address = materialize_address(
+                        store->value, strip_direct_ref(stored_type));
+                    store_to_align(slot, stored_type, 8, owner_address);
+                } else {
+                    store_to(slot, stored_type, materialize_for(store->value, stored_type));
+                }
                 uninitialized_owned_aggregates.erase(identity);
                 initialized_fields.erase(identity);
             } else if (const auto* return_inst = std::get_if<LirReturnInst>(&inst)) {
@@ -553,9 +568,10 @@ std::unique_ptr<llvm::Module> build_direct_module(
     for (const LirStatic* static_decl : program.statics) {
         const std::string normalized_type = normalize_direct_type(static_decl->type);
         llvm::Constant* initializer = nullptr;
-        if (normalized_type == "Int32" || normalized_type == "Char") {
+        if (is_direct_integer_type(normalized_type) || normalized_type == "Char") {
             initializer = integer_constant(
-                context, parse_integer_literal_value(static_decl->value).value(), 32);
+                context, parse_integer_literal_value(static_decl->value).value(),
+                direct_integer_bit_width(normalized_type));
         } else if (normalized_type == "Bool") {
             initializer = llvm::ConstantInt::getBool(context, static_decl->value == "true");
         } else if (normalized_type == "Float32" || normalized_type == "Float64") {

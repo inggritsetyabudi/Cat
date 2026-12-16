@@ -3,6 +3,7 @@
 
 #include "ast/ast.h"
 
+#include <functional>
 #include <unordered_set>
 
 namespace claw::frontend {
@@ -22,6 +23,25 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
     ResolvedType type = typeCatalog.resolveType(node, localTypeParams, &diagnostics, target);
     if (node) {
         validateAnchorPayloadType(type, node, "type positions");
+        // Unit is supported only as a function return type (maturity
+        // K4). A Unit nested in a tuple/generic argument or behind a
+        // borrow has no backend materialization; reject it here with a
+        // span instead of passing check and failing in a backend.
+        const std::function<bool(const ResolvedType&)> containsUnitParam =
+            [&](const ResolvedType& t) {
+                for (const ResolvedType& param : t.params) {
+                    if (param.name == "Unit" || containsUnitParam(param)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+        if ((type.name == "Unit" && !type.viewKind.empty()) || containsUnitParam(type)) {
+            reportError(
+                node->span,
+                "'Unit' cannot be stored inside '" + type.describe() +
+                    "' yet; Unit is supported only as a function return type.");
+        }
     }
     return type;
 }
@@ -90,7 +110,12 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return signature;
     }
 
-    if (methodName == "span" && (receiverType.name == "Vec" || receiverType.name == "Array") && receiverType.params.size() == 1) {
+    // Array[T, N] carries two type arguments (element + length); the
+    // old params.size()==1 condition could never match an Array, so
+    // Array.span() was rejected as an unknown method (maturity K2/K6).
+    if (methodName == "span" &&
+        ((receiverType.name == "Vec" && receiverType.params.size() == 1) ||
+         (receiverType.name == "Array" && receiverType.params.size() == 2))) {
         MethodSignature signature;
         signature.name = methodName;
         signature.receiverType = asViewType(receiverType, "look");

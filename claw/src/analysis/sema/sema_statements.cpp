@@ -124,6 +124,14 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(bind, "Immutable binding requires an initializer: " + bind->name);
         }
 
+        if (finalType.name == "Unit") {
+            reportError(
+                bind,
+                "Binding '" + bind->name +
+                    "' cannot hold a Unit value yet; Unit is supported only as a "
+                    "function return type. Call the function as a statement instead.");
+        }
+
         if (opaqueInitializer) {
             reportError(
                 bind->value.get(),
@@ -308,7 +316,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         if (assign->op != "=") {
             const bool integerTarget = isIntegerLikeTypeName(targetType.name) || isIntegerLiteralType(targetType);
             const bool numericTarget = isNumericTypeName(targetType.name) || isNumericLiteralType(targetType);
-            if ((assign->op == "%=" && !integerTarget) || (assign->op != "%=" && !numericTarget)) {
+            if (targetType.name == "Char") {
+                reportError(
+                    assign,
+                    "Compound assignment '" + assign->op +
+                        "' on Char is not supported: Char is a Unicode scalar value, "
+                        "not an integer (comparison and Char ranges remain supported).");
+            } else if ((assign->op == "%=" && !integerTarget) || (assign->op != "%=" && !numericTarget)) {
                 reportError(
                     assign,
                     "Compound assignment '" + assign->op + "' requires " +
@@ -504,7 +518,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "` because it contains borrowed storage bound to scope `" + scopeName + "`.");
             }
         } else if (currentSignature &&
-                   (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType))) {
+                   (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType) ||
+                            currentSignature->returnType.name == "Span")) {
             const bool returnTypeMatches = currentSignature->returnType.isView()
                 ? canBorrowAsView(valueType, currentSignature->returnType)
                 : canAssignType(valueType, currentSignature->returnType);
@@ -619,10 +634,34 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(scan->iterable.get(), opaqueExternalValueUseMessage(iterableType, "scan iterable"));
         }
         const bool supportedFixedArray = isSupportedFixedArrayType(iterableType);
+        // Scan whitelist (maturity K10): only the iterable forms the
+        // native backends actually lower. A parameterized type is not
+        // iterable merely because it has a first type argument; Maybe,
+        // Result, Anchor, collections and shapes are rejected here with
+        // a span instead of passing check and failing in a backend.
+        const bool supportedSpan = iterableType.name == "Span" &&
+            iterableType.params.size() == 1 &&
+            (iterableType.params.front().name == "Int32" ||
+             iterableType.params.front().name == "UInt8");
+        const bool supportedArrayScan = iterableType.name == "Array" &&
+            iterableType.params.size() == 2 &&
+            (iterableType.params.front().name == "Int32" ||
+             iterableType.params.front().name == "UInt8");
+        const bool supportedIterable = iterableType.isUnknown() ||
+            iterableType.name == "Str" || supportedSpan || supportedArrayScan ||
+            (iterableType.name == "Range" && iterableType.params.size() == 1 &&
+             isSupportedRangeElementType(iterableType.params.front()));
+        if (!supportedIterable && !iterableType.isOpaqueExternal()) {
+            reportError(
+                scan->iterable.get(),
+                "scan iterable type '" + iterableType.describe() +
+                    "' is not a supported iterable (only Range, Array[Int32/UInt8, N], "
+                    "Span[Int32/UInt8] and Str).");
+        }
         ResolvedType itemType = makeUnknownType();
         if (iterableType.name == "Str") {
             itemType = makePlainType("UInt8");
-        } else if (!iterableType.params.empty()) {
+        } else if (supportedIterable && !iterableType.params.empty()) {
             itemType = iterableType.params.front();
         }
         analysisResult.scanItemTypes[scan] = itemType;

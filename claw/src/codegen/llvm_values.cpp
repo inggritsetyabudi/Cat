@@ -403,9 +403,14 @@ std::string LlvmEmitter::ensureNamedValue(std::string_view name, FunctionState& 
 std::optional<std::string> LlvmEmitter::tryAddressOfValue(
     const LirValue& value,
     FunctionState& state,
-    std::vector<std::string>&) {
+    std::vector<std::string>& lines) {
     const std::string& valueKey = value.bindingKey.empty() ? value.text : value.bindingKey;
     if (const auto it = state.stackPointers.find(valueKey); it != state.stackPointers.end()) {
+        if (state.borrowPointerObjects.contains(valueKey)) {
+            const std::string ownerPtr = state.temp("borrow.ptr");
+            lines.push_back("  " + ownerPtr + " = load ptr, ptr " + it->second + ", align 8");
+            return ownerPtr;
+        }
         return it->second;
     }
     if (const auto it = state.namedAddresses.find(valueKey); it != state.namedAddresses.end()) {
@@ -821,6 +826,11 @@ std::string LlvmEmitter::ensureValue(const LirValue& value, FunctionState& state
     const std::string& valueKey = value.bindingKey.empty() ? value.text : value.bindingKey;
 
     if (const auto it = state.stackPointers.find(valueKey); it != state.stackPointers.end()) {
+        if (state.borrowPointerObjects.contains(valueKey)) {
+            const std::string ownerPtr = state.temp("borrow.ptr");
+            lines.push_back("  " + ownerPtr + " = load ptr, ptr " + it->second + ", align 8");
+            return loadValueFromAddress(ownerPtr, value.type, align, state, lines);
+        }
         return loadValueFromAddress(it->second, value.type, align, state, lines);
     }
 

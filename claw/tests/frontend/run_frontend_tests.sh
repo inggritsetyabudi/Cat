@@ -1011,6 +1011,34 @@ run_check_fail "owned choice payload cannot be picked from a projection" \
   "$FIXTURE_DIR/revise_bad_str_owned_choice_projection.cat" \
   'Cannot pick an owned choice payload from a temporary or projected value. Hint:'
 
+# Maturity (15 Des 2026): surfaces that used to pass check and then
+# fail, or silently misbehave, in a backend are rejected in sema with
+# a source span.
+run_check_fail "scan over Maybe is not a supported iterable" \
+  "$FIXTURE_DIR/revise_bad_maturity_scan_maybe.cat" \
+  "scan iterable type 'Maybe[Int32]' is not a supported iterable"
+run_check_fail "Bool ordering comparison is not supported" \
+  "$FIXTURE_DIR/revise_bad_maturity_bool_ordering.cat" \
+  "Comparison '<' on type 'Bool' is not supported"
+run_check_fail "String equality comparison is not supported" \
+  "$FIXTURE_DIR/revise_bad_maturity_string_equality.cat" \
+  "Comparison '==' on type 'String' is not supported"
+run_check_fail "Char arithmetic is not supported" \
+  "$FIXTURE_DIR/revise_bad_maturity_char_arithmetic.cat" \
+  "Arithmetic operator '+' on Char is not supported"
+run_check_fail "Unit binding is not supported yet" \
+  "$FIXTURE_DIR/revise_bad_maturity_unit_binding.cat" \
+  "cannot hold a Unit value yet"
+run_check_fail "Span equality comparison is not supported" \
+  "$FIXTURE_DIR/revise_bad_maturity_span_equality.cat" \
+  "Comparison '==' on type 'Span[Int32]' is not supported"
+run_check_fail "Span of a local array cannot escape by return" \
+  "$FIXTURE_DIR/revise_bad_maturity_span_escape.cat" \
+  "Returned ref value must come from one of the function's ref parameters"
+run_check_fail "static String is not a supported static type" \
+  "$FIXTURE_DIR/revise_bad_maturity_static_string.cat" \
+  "is not a supported static type"
+
 string_escape_output=""
 if string_escape_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_bad_str_owner_move.cat" 2>&1)"; then
   echo "owner-move diagnostic unexpectedly passed" >&2

@@ -183,6 +183,13 @@ llvm::Value* FunctionBuilder::materialize_value(
     const std::string identity = binding_identity(value.bindingKey, value.text);
     if (const auto found = stack_slots_by_identity.find(identity);
         found != stack_slots_by_identity.end()) {
+        if (borrow_pointer_objects.contains(identity)) {
+            llvm::LoadInst* owner = builder.CreateLoad(
+                llvm::PointerType::getUnqual(module_builder.context), found->second,
+                temp_name("borrow.ptr"));
+            owner->setAlignment(llvm::Align(8));
+            return load_from(owner, effective, temp_name("load"));
+        }
         return load_from(found->second, effective, temp_name("load"));
     }
     if (const auto found = values_by_identity.find(identity);
@@ -209,6 +216,13 @@ llvm::Value* FunctionBuilder::materialize_address(
     const std::string identity = binding_identity(value.bindingKey, value.text);
     if (const auto found = stack_slots_by_identity.find(identity);
         found != stack_slots_by_identity.end()) {
+        if (borrow_pointer_objects.contains(identity)) {
+            llvm::LoadInst* owner = builder.CreateLoad(
+                llvm::PointerType::getUnqual(module_builder.context), found->second,
+                temp_name("borrow.ptr"));
+            owner->setAlignment(llvm::Align(8));
+            return owner;
+        }
         return found->second;
     }
     if (const auto found = addresses_by_identity.find(identity);

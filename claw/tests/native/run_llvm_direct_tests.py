@@ -111,9 +111,8 @@ ADMITTED = {
     "scan-reentry": (FIXTURES / "revise_scan_reentry.cat",
                      "97\n98\n10\n20\n30\n0\n7\n1\n8\n97\n98\n10\n20\n30\n0\n7\n1\n8\n"
                      "15\n16\n120\n121\n25\n26\n120\n121\n"),
-    # Span construction does not exist in the native language yet, so the
-    # Span functions are admitted and code-generated but only main runs;
-    # Span execution through main is not claimed.
+    # Span functions admitted and code-generated; Span execution
+    # through main is proven separately by maturity-array-span.
     "span-update": (FIXTURES / "revise_span_update.cat", "42\n"),
     "composition-core": (INTEGRATION / "composition_core.cat",
                          "9\n11\n15\n12\n15\n8\nA\n2\n"),
@@ -213,6 +212,17 @@ ADMITTED = {
     # Arena heap slice (experimental): plain payloads only, alloc ->
     # read-only ref T, lexical reset, grow past one block, drop frees.
     "arena": (FIXTURES / "revise_arena.cat", "100\n200\n300\n"),
+    # Maturity (15 Des 2026): local ref mut mutation reaches the
+    # owner, static integer widths materialize exactly, and
+    # Array.span constructs a Span executed through main.
+    "maturity-ref-mut-local": (
+        FIXTURES / "revise_maturity_ref_mut_local.cat", "9\n10\n10\n7\n"),
+    "maturity-static-widths": (
+        FIXTURES / "revise_maturity_static_widths.cat",
+        "42\n-7\n200\n18446744073709551615\n43981\n"
+        "-170141183460469231731687303715884105728\n"),
+    "maturity-array-span": (
+        FIXTURES / "revise_maturity_array_span.cat", "10\n3\n60\n30\n66\n"),
     "arena-heap": (
         FIXTURES / "revise_arena_heap.cat",
         "100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"
@@ -275,8 +285,8 @@ REJECTED_PARSE = {
     "normal-borrowed-field": (
         FIXTURES / "revise_normal_borrowed_field_rejected.cat",
         "shape 'Bad' cannot store borrowed field 'text'"),
-    # Span has no construction path in the language yet, so Span
-    # execution through main is unproven; pin the rejection bound.
+    # No implicit Array -> Span coercion; construction is the explicit
+    # Array.span() borrow (maturity-array-span). Pin the bound.
     "span-construction": (
         FIXTURES / "revise_span_construction_rejected.cat",
         "Call argument type mismatch: expected Span[Int32], got Array[Int32, 4]"),

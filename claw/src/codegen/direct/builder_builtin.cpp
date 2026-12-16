@@ -124,6 +124,22 @@ if (tag == "Arena.new") {
     }
 
     const LirValue& receiver = *call.builtinReceiver;
+    if (tag == "Array.span") {
+        if (!call.result.has_value()) {
+            return;
+        }
+        const DirectTypeInfo array =
+            type_info(strip_direct_ref(normalize_direct_type(receiver.type)));
+        llvm::Value* owner_address = materialize_address(receiver, receiver.type);
+        llvm::Value* base = builder.CreateInsertValue(
+            llvm::PoisonValue::get(module_builder.slice_type), owner_address, {0},
+            temp_name("array.span.base"));
+        values_by_identity[*call.result] = builder.CreateInsertValue(
+            base, builder.getInt64(array.array_length), {1},
+            sanitize_local_name(*call.result));
+        addresses_by_identity.erase(*call.result);
+        return;
+    }
     llvm::Value* receiver_value = materialize_value(receiver, receiver.type);
     if (tag == "Anchor.get") {
         if (call.result.has_value()) {

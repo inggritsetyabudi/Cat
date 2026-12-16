@@ -1,0 +1,4 @@
+fn main() -> Int32 {
+    println(false < true)
+    return 0
+}

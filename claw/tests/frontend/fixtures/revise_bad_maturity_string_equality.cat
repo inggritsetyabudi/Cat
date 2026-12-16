@@ -1,0 +1,6 @@
+fn main() -> Int32 {
+    val left: String = String.from("abc")
+    val right: String = String.from("abc")
+    println(left == right)
+    return 0
+}

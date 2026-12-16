@@ -212,8 +212,23 @@ std::string LlvmEmitter::emitStaticGlobals() {
                 
                 std::string llvmVal;
                 const std::string storageType = stripViewPrefix(stat->type);
-                if (storageType == "Int32" || storageType == "Char") {
-                    llvmVal = stat->value;
+                if (storageType == "Char" || storageType == "Int8" || storageType == "Int16" ||
+                    storageType == "Int32" || storageType == "Int64" || storageType == "Int128" ||
+                    storageType == "UInt8" || storageType == "UInt16" || storageType == "UInt32" ||
+                    storageType == "UInt64" || storageType == "UInt128" || storageType == "USize") {
+                    // The static value text is the literal as written
+                    // (possibly hex/underscored/suffixed, possibly
+                    // negated); normalize through the same integer
+                    // literal parser expressions use.
+                    const bool negative = !stat->value.empty() && stat->value.front() == '-';
+                    const auto literal = frontend::numeric_literals::parseIntegerLiteralText(
+                        negative ? stat->value.substr(1) : stat->value);
+                    if (!literal.valid) {
+                        throw std::runtime_error(
+                            "LLVM lowering could not parse static '" + stat->name +
+                            "' integer value '" + stat->value + "'.");
+                    }
+                    llvmVal = (negative ? "-" : "") + literal.magnitude;
                 } else if (storageType == "Float32" || storageType == "Float64") {
                     llvmVal = llvmFloatConstant(stat->value, storageType);
                 } else if (storageType == "Bool") {
@@ -222,7 +237,12 @@ std::string LlvmEmitter::emitStaticGlobals() {
                     const auto& info = internString(stat->value);
                     llvmVal = "{ ptr " + info.globalName + ", i64 " + std::to_string(info.length) + " }";
                 } else {
-                    llvmVal = "0"; // Fallback for unknown literal types
+                    // Never invent a zero constant for an unsupported
+                    // static type (maturity K15): sema rejects these,
+                    // and reaching here is a lowering error, not a 0.
+                    throw std::runtime_error(
+                        "LLVM lowering does not yet support static '" + stat->name +
+                        "' of type '" + stat->type + "'.");
                 }
                 
                 out << quoteGlobal(stat->link.symbol) << " = " << llvmFunctionLinkage(stat->link) 
@@ -418,9 +438,28 @@ std::string LlvmEmitter::externalSymbol(const LirCallInst& call) {
         throw std::runtime_error("LLVM lowering does not yet support raw-only or opaque external calls: '" + call.callee + "'.");
     }
 
+    // Same safe external scalar boundary as direct admission
+    // (maturity K8): Bool would be i1 here but _Bool is i8 in C, Char
+    // and small ints need extension attributes, and aggregates have
+    // no proven C ABI. Reject by name instead of emitting a wrong ABI.
+    const auto safeExternalScalar = [](std::string_view typeText) {
+        const std::string base = canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(typeText)));
+        return base == "Int32" || base == "Int64" || base == "UInt32" || base == "UInt64" ||
+            base == "USize" || base == "Float32" || base == "Float64";
+    };
+    if (stripViewPrefix(call.type) != "Unit" && !safeExternalScalar(call.type)) {
+        throw std::runtime_error(
+            "LLVM lowering does not yet support external call '" + call.callee +
+            "' return type '" + call.type + "' (safe external scalars only).");
+    }
     std::vector<std::string> paramTypes;
     paramTypes.reserve(call.args.size());
     for (const auto& arg : call.args) {
+        if (!safeExternalScalar(arg.type)) {
+            throw std::runtime_error(
+                "LLVM lowering does not yet support external call '" + call.callee +
+                "' argument type '" + arg.type + "' (safe external scalars only).");
+        }
         paramTypes.push_back(llvmType(arg.type));
     }
 
@@ -727,6 +766,10 @@ bool LlvmEmitter::usesBorrowPointerAbi(std::string_view typeText, AbiPassKind pa
         return true;
     }
     return false;
+}
+
+bool LlvmEmitter::isBorrowPointerObjectType(std::string_view typeText) const {
+    return stripViewPrefix(typeText) != trim(typeText);
 }
 
 bool LlvmEmitter::usesPointerAbi(std::string_view typeText, AbiPassKind passKind) const {

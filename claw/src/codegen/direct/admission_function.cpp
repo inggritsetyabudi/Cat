@@ -499,14 +499,12 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         "' has Unit type.");
                 }
                 if (object_info.kind == DirectTypeKind::Ref) {
-                    // Borrowed objects mirror the text emitter: the inner
-                    // value itself is stored by value (alloca of the
-                    // inner type, aggregate copy included), with no drop
-                    // for the borrow. The checker keeps the owner alive
-                    // and unmutated while the borrow is live, so the copy
-                    // is exactly the emitter semantics. A local ref
-                    // Array object copies the array the same way (the
-                    // Arena.alloc result proves it); ref Array
+                    // Borrowed objects store the owner's address in a
+                    // ptr slot in both backends (maturity K14), with no
+                    // drop for the borrow, so mutation through a local
+                    // `ref mut` binding reaches the owner. A local ref
+                    // Array object holds the array address the same way
+                    // (the Arena.alloc result proves it); ref Array
                     // parameters/returns stay outside.
                     const auto inner = resolve_direct_type(program, object_info.element_type);
                     if (!inner.has_value() ||

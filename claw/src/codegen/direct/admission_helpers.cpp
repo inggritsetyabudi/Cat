@@ -62,7 +62,25 @@ DirectTypeInfo require_admitted_type(
     const std::string base = type_base_name(type_text);
     std::string detail = context.where() + ": " + role + " type '" + std::string(type_text) +
         "' is outside the direct admission";
-    if (context.program.shapes_by_name.contains(base)) {
+    // Name the staged boundary instead of a generic rejection
+    // (maturity K2/K3/K5/K6/K7), including when it is nested inside
+    // another type such as Anchor[Float128] or Vec[String].
+    const std::string type_text_str(type_text);
+    const auto mentions = [&](std::string_view name) {
+        return base == name || type_text_str.find(name) != std::string::npos;
+    };
+    if (mentions("Float128")) {
+        detail += " (Float128 is staged for v0.4 and has no native lowering yet)";
+    } else if (base == "Vec" || base == "Map" || base == "Set" || base == "Queue") {
+        detail += " (collections have no native lowering yet; collection literals are staged)";
+    } else if (base == "Span") {
+        detail += " (only Span[Int32] and Span[UInt8] are admitted; Span construction is not implemented yet)";
+    } else if (base == "Array") {
+        detail += " (only Array[Int32, N] and Array[UInt8, N] are admitted)";
+    } else if (base == "Addr" || base == "RawPtr" || base == "RawMut" || base == "Fn" ||
+               base == "CStr" || base == "OwnedCStr") {
+        detail += " (raw/foreign handle types are staged; the PRD foreign declaration is not implemented yet)";
+    } else if (context.program.shapes_by_name.contains(base)) {
         detail += " (references shape declaration '" + base + "')";
     } else if (context.program.choices_by_name.contains(base)) {
         detail += " (references choice declaration '" + base + "')";

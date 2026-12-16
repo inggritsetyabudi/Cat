@@ -153,7 +153,8 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                                 "` escape because it contains borrowed storage bound to scope `" + scopeName + "`.");
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
-                           (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType))) {
+                           (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType) ||
+         currentSignature->returnType.name == "Span")) {
                     const bool returnTypeMatches = currentSignature->returnType.isView()
                         ? canBorrowAsView(valueType, currentSignature->returnType)
                         : canAssignType(valueType, currentSignature->returnType);
@@ -199,7 +200,8 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         currentSignature->returnType.name == "Unit";
 
     if (currentSignature &&
-        (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType))) {
+        (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType) ||
+         currentSignature->returnType.name == "Span")) {
         auto signatureIt = analysisResult.functionSignatures.find(fn);
         if (signatureIt != analysisResult.functionSignatures.end()) {
             signatureIt->second.viewReturnSourceParam = currentViewReturnSourceParam;
@@ -244,6 +246,12 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
         }
 
         ResolvedType type = resolveTypeNode(field.type.get(), localTypeParams);
+        if (type.name == "Unit") {
+            reportError(
+                field.span,
+                "Shape '" + shape->name + "' field '" + field.name +
+                    "' cannot have type Unit yet; Unit is supported only as a function return type.");
+        }
         const bool shapeFieldUsesDeclaredScope =
             shape->isViewShape && !shape->scopeParamName.empty() && type.isView() &&
             type.viewScope == shape->scopeParamName;
@@ -314,6 +322,12 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
         ChoiceVariantInfo variantInfo;
         for (const auto& payload : variant.payloads) {
             ResolvedType payloadType = resolveTypeNode(payload.type.get(), localTypeParams);
+            if (payloadType.name == "Unit") {
+                reportError(
+                    payload.span,
+                    "Choice '" + choice->name + "' variant '" + variant.tag +
+                        "' cannot carry a Unit payload yet; Unit is supported only as a function return type.");
+            }
             if (containsOwnedTupleValue(payloadType)) {
                 reportError(
                     payload.span,

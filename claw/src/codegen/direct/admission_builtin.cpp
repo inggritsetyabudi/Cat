@@ -164,7 +164,7 @@ if (tag == "Arena.new") {
     const bool is_search_method = method == "starts_with" || method == "ends_with" ||
         method == "contains";
     const bool is_known_receiver_method = tag == "Anchor.get" || tag == "String.as_str" ||
-        tag == "String.clone" || is_byte_method || is_sized_method ||
+        tag == "String.clone" || tag == "Array.span" || is_byte_method || is_sized_method ||
         is_search_method || method == "capacity";
     if (!is_known_receiver_method) {
         reject_admission(context.where() + ": builtin '" + tag +
@@ -173,7 +173,7 @@ if (tag == "Arena.new") {
             "Arena.new, Arena.alloc, Arena.reset, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
             "Str.ends_with, Str.contains, Str.byte_at, Str.first_byte, "
-            "Str.last_byte, Span.len and Span.is_empty).");
+            "Str.last_byte, Span.len, Span.is_empty and Array.span).");
     }
     if (!call.builtinReceiver.has_value()) {
         reject_admission(context.where() + ": builtin '" + tag +
@@ -206,6 +206,20 @@ if (tag == "Arena.new") {
         }
         validate_value(context, receiver, receiver.type, "Anchor.get receiver");
         require_result_type("ref " + anchor->element_type);
+        return;
+    }
+    if (tag == "Array.span") {
+        // Span construction from a borrowed fixed array (maturity
+        // K6): the span points at the owner's elements with the
+        // array's static length. Vec.span stays outside because
+        // collections have no native lowering yet.
+        const auto array = resolve_direct_type(context.program, receiver_stripped);
+        if (!array.has_value() || array->kind != DirectTypeKind::Array) {
+            reject_admission(context.where() + ": builtin 'Array.span' receiver type '" +
+                receiver.type + "' is not Array[Int32/UInt8, N].");
+        }
+        validate_value(context, receiver, receiver.type, "Array.span receiver");
+        require_result_type("Span[" + array->element_type + "]");
         return;
     }
     if (is_byte_method || is_search_method) {

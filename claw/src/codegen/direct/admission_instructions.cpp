@@ -372,8 +372,11 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
             store.object.text + "' is outside the direct admission.");
     }
     if (definition->second.kind == Definition::Kind::Param &&
-        !definition->second.is_address &&
-        object_type.rfind("ref mut ", 0) != 0) {
+        !definition->second.is_address) {
+        // A ref mut parameter only carries the caller's address for
+        // shape/choice aggregates; for tuple/array/scalar inners it is
+        // a by-value copy, so a field store would silently mutate a
+        // spill (maturity K14). Reject instead of losing the store.
         reject_admission(context.where() + ": field store into by-value parameter '" +
             store.object.text + "' would mutate a spill copy, outside the "
             "direct admission.");

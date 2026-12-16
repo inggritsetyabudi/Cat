@@ -422,6 +422,10 @@ struct IteratorState {
 struct FunctionState {
     const LirFunction& function;
     std::unordered_map<std::string, std::string> stackPointers;
+    // Local borrow objects store the owner's address in a ptr slot,
+    // not a copy of the value (maturity K14, mirroring the direct
+    // builder): mutation through `ref mut` reaches the owner.
+    std::unordered_set<std::string> borrowPointerObjects;
     std::unordered_set<std::string> uninitializedOwnedAggregates;
     std::unordered_map<std::string, std::unordered_set<std::string>> initializedAggregateFields;
     std::unordered_map<std::string, std::string> params;
@@ -507,6 +511,7 @@ private:
     bool usesIndirectAbi(std::string_view typeText, AbiPassKind passKind) const;
     bool usesBorrowPointerAbi(std::string_view typeText, AbiPassKind passKind) const;
     bool usesPointerAbi(std::string_view typeText, AbiPassKind passKind) const;
+    bool isBorrowPointerObjectType(std::string_view typeText) const;
     std::string llvmParamAbiType(const LirParam& param) const;
     std::string llvmFunctionReturnType(const LirFunction& fn) const;
     const LirFunction* lookupDirectFunction(std::string_view callee) const;

@@ -127,6 +127,13 @@ typedef struct claw_arena {
 
 static claw_arena* claw_arena_allocate_block(size_t min_size) {
     size_t request = min_size > CLAW_ARENA_BLOCK_SIZE ? min_size : CLAW_ARENA_BLOCK_SIZE;
+    // Mirror the runtime IR overflow check (maturity K19): reject
+    // requests whose header+payload total would wrap.
+    if (request > (size_t)INT64_MAX - sizeof(claw_arena)) {
+        fputs("fatal: Arena memory allocation failed\n", stderr);
+        fflush(stderr);
+        abort();
+    }
     // We allocate the header plus the space in one go
     claw_arena* block = (claw_arena*)malloc(sizeof(claw_arena) + request);
     if (!block) {
@@ -171,7 +178,10 @@ void* claw_runtime_arena_alloc(void* arena_ptr, int64_t size, int64_t alignment)
         uintptr_t offset = current_addr % (uintptr_t)alignment;
         uintptr_t padding = offset == 0 ? 0 : (uintptr_t)alignment - offset;
         
-        if ((size_t)(current->end - current->current) >= padding + (size_t)size) {
+        // A wrapped padding+size must not fit (runtime IR parity, K19):
+        // oversized requests fall through to the checked grow path.
+        if (padding <= SIZE_MAX - (size_t)size &&
+            (size_t)(current->end - current->current) >= padding + (size_t)size) {
             void* result = current->current + padding;
             current->current += padding + (size_t)size;
             return result;
@@ -183,8 +193,14 @@ void* claw_runtime_arena_alloc(void* arena_ptr, int64_t size, int64_t alignment)
         current = current->next;
     }
     
-    // Need a new block
-    claw_arena* new_block = claw_arena_allocate_block(size + alignment);
+    // Need a new block; check size+alignment before it can overflow
+    // int64 (runtime IR parity, maturity K19).
+    if (size > INT64_MAX - alignment) {
+        fputs("fatal: Arena memory allocation failed\n", stderr);
+        fflush(stderr);
+        abort();
+    }
+    claw_arena* new_block = claw_arena_allocate_block((size_t)(size + alignment));
     current->next = new_block;
     
     uintptr_t current_addr = (uintptr_t)new_block->current;
