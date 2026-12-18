@@ -141,7 +141,7 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
 
     if (base == "Tuple") {
         if (parsedType.args.empty()) {
-            throw std::runtime_error("LLVM lowering requires at least one element type for a tuple.");
+            throw std::runtime_error("The native backend requires at least one element type for a tuple.");
         }
         std::ostringstream tupleType;
         tupleType << "{ ";
@@ -160,21 +160,21 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
         const auto length = fixedArrayLengthFromType(stripped);
         const auto elementType = fixedArrayElementTypeFromType(stripped);
         if (!length.has_value() || !elementType.has_value()) {
-            throw std::runtime_error("LLVM lowering supports only non-empty Array[Int32, N] and Array[UInt8, N] fixed arrays.");
+            throw std::runtime_error("The native backend supports only non-empty Array[Int32, N] and Array[UInt8, N] fixed arrays.");
         }
         return "[" + std::to_string(*length) + " x " + llvmType(*elementType) + "]";
     }
 
     if (base == "Range") {
         if (parsedType.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering requires one supported scalar type for Range.");
+            throw std::runtime_error("The native backend requires one supported scalar type for Range.");
         }
         const std::string& elementType = parsedType.args.front();
         if (elementType != "Int8" && elementType != "Int16" && elementType != "Int32" &&
             elementType != "Int64" && elementType != "Int128" && elementType != "UInt8" && elementType != "UInt16" &&
             elementType != "UInt32" && elementType != "UInt64" && elementType != "UInt128" && elementType != "USize" &&
             elementType != "Char") {
-            throw std::runtime_error("LLVM lowering does not support Range[" + elementType + "].");
+            throw std::runtime_error("The native backend does not support Range[" + elementType + "].");
         }
         const std::string scalarType = llvmType(elementType);
         return "{ " + scalarType + ", " + scalarType + ", i1 }";
@@ -190,8 +190,9 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
             const ParsedTypeName parsed = parseTypeName(stripped);
             if (parsed.args.size() != shape.typeParams.size()) {
                 throw std::runtime_error(
-                    "LLVM lowering expected " + std::to_string(shape.typeParams.size()) +
-                    " type argument(s) for shape '" + base + "', got " + std::to_string(parsed.args.size()) + ".");
+                    "internal compiler error: native code generation expected " + std::to_string(shape.typeParams.size()) +
+                    (shape.typeParams.size() == 1 ? " type argument for shape '" : " type arguments for shape '") +
+                    base + "', got " + std::to_string(parsed.args.size()) + ".");
             }
             std::unordered_map<std::string, std::string> bindings;
             for (size_t i = 0; i < shape.typeParams.size(); ++i) {
@@ -213,7 +214,7 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
         return choice->llvmTypeText;
     }
 
-    throw std::runtime_error("LLVM lowering does not yet support type '" + typeText + "'.");
+    throw std::runtime_error("The native backend does not yet support type '" + typeText + "'.");
 }
 
 std::string LlvmEmitter::emitTypeDecls() const {
@@ -288,7 +289,7 @@ std::string LlvmEmitter::emitStaticGlobals() {
                         negative ? stat->value.substr(1) : stat->value);
                     if (!literal.valid) {
                         throw std::runtime_error(
-                            "LLVM lowering could not parse static '" + stat->name +
+                            "internal compiler error: native code generation could not parse static '" + stat->name +
                             "' integer value '" + stat->value + "'.");
                     }
                     llvmVal = (negative ? "-" : "") + literal.magnitude;
@@ -304,7 +305,7 @@ std::string LlvmEmitter::emitStaticGlobals() {
                     // static type (maturity K15): sema rejects these,
                     // and reaching here is a lowering error, not a 0.
                     throw std::runtime_error(
-                        "LLVM lowering does not yet support static '" + stat->name +
+                        "The native backend does not yet support static '" + stat->name +
                         "' of type '" + stat->type + "'.");
                 }
                 
@@ -494,11 +495,11 @@ std::string LlvmEmitter::runtimeSymbol(std::string_view callee, const std::strin
 
 std::string LlvmEmitter::externalSymbol(const LirCallInst& call) {
     if (!call.externalInfo.has_value()) {
-        throw std::runtime_error("LLVM lowering requires explicit external metadata for external calls.");
+        throw std::runtime_error("The native backend requires explicit external metadata for external calls.");
     }
     const auto& info = *call.externalInfo;
     if (info.rawOnly || info.opaqueResult) {
-        throw std::runtime_error("LLVM lowering does not yet support raw-only or opaque external calls: '" + call.callee + "'.");
+        throw std::runtime_error("The native backend does not yet support raw-only or opaque external calls: '" + call.callee + "'.");
     }
 
     // Same safe external scalar boundary as direct admission
@@ -512,7 +513,7 @@ std::string LlvmEmitter::externalSymbol(const LirCallInst& call) {
     };
     if (stripViewPrefix(call.type) != "Unit" && !safeExternalScalar(call.type)) {
         throw std::runtime_error(
-            "LLVM lowering does not yet support external call '" + call.callee +
+            "The native backend does not yet support external call '" + call.callee +
             "' return type '" + call.type + "' (safe external scalars only).");
     }
     std::vector<std::string> paramTypes;
@@ -520,7 +521,7 @@ std::string LlvmEmitter::externalSymbol(const LirCallInst& call) {
     for (const auto& arg : call.args) {
         if (!safeExternalScalar(arg.type)) {
             throw std::runtime_error(
-                "LLVM lowering does not yet support external call '" + call.callee +
+                "The native backend does not yet support external call '" + call.callee +
                 "' argument type '" + arg.type + "' (safe external scalars only).");
         }
         paramTypes.push_back(llvmType(arg.type));
@@ -752,8 +753,9 @@ std::optional<ConcreteChoiceInfo> LlvmEmitter::resolveChoiceType(std::string_vie
 
     if (parsed.args.size() != choice->typeParams.size()) {
         throw std::runtime_error(
-            "LLVM lowering expected " + std::to_string(choice->typeParams.size()) +
-            " type argument(s) for choice '" + parsed.base + "', got " + std::to_string(parsed.args.size()) + ".");
+            "internal compiler error: native code generation expected " + std::to_string(choice->typeParams.size()) +
+            (choice->typeParams.size() == 1 ? " type argument for choice '" : " type arguments for choice '") +
+            parsed.base + "', got " + std::to_string(parsed.args.size()) + ".");
     }
 
     std::unordered_map<std::string, std::string> bindings;
@@ -774,7 +776,7 @@ std::optional<ConcreteChoiceInfo> LlvmEmitter::resolveChoiceType(std::string_vie
             const auto layout = abiLayoutForType(payloadType);
             if (!layout.has_value()) {
                 throw std::runtime_error(
-                    "LLVM lowering does not yet support payload type '" + payloadType +
+                    "The native backend does not yet support payload type '" + payloadType +
                     "' in concrete choice '" + info.typeText + "'.");
             }
             nextOffset = roundUpTo(nextOffset, layout->align);

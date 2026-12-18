@@ -125,13 +125,13 @@ run_mir_fail "range operators are non-associative" "$FIXTURE_DIR/semantic/fixtur
 run_mir_fail "range comparisons are unsupported" "$FIXTURE_DIR/semantic/fixtures/revise_bad_range_comparison.cat" 'Range values support `in` membership only'
 run_mir_fail "trailing decimal dot remains a single-dot projection" "$FIXTURE_DIR/semantic/fixtures/revise_bad_trailing_decimal_dot.cat" "Type 'IntLiteral' does not expose fields."
 run_mir_fail "tuple projection index out of range" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_projection.cat" "Tuple projection index 2 is out of range"
-run_mir_fail "nested tuple projection assignment remains unsupported" "$FIXTURE_DIR/semantic/fixtures/revise_bad_nested_tuple_assignment.cat" "Member assignment requires mutable storage or a ref mut view."
+run_mir_fail "nested tuple projection assignment remains unsupported" "$FIXTURE_DIR/semantic/fixtures/revise_bad_nested_tuple_assignment.cat" "Nested field assignment is not supported yet."
 run_mir_fail "tuple field without a safe destructor remains rejected" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_owned_field.cat" "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T"
-run_mir_fail "tuple literal expected arity mismatch" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_arity.cat" "Tuple literal has 1 element(s), but the expected tuple type has 2."
+run_mir_fail "tuple literal expected arity mismatch" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_arity.cat" "Tuple literal has 1 element, but the expected tuple type has 2."
 run_mir_fail "nested tuple patterns require tuple-typed fields" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_destructuring.cat" "Nested tuple destructuring pattern at element 0 requires a tuple value, got Int32."
-run_mir_fail "nested tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/semantic/fixtures/revise_bad_nested_tuple_destructuring_arity.cat" "Tuple destructuring pattern at element 0 expects 2 binding(s), but the tuple has 1 field(s)."
+run_mir_fail "nested tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/semantic/fixtures/revise_bad_nested_tuple_destructuring_arity.cat" "Tuple destructuring pattern at element 0 expects 2 bindings, but the tuple has 1 field."
 run_mir_fail "nested tuple destructuring rejects owned tuple values" "$FIXTURE_DIR/semantic/fixtures/revise_bad_nested_tuple_destructuring_owned.cat" "Nested tuple destructuring currently supports only plain, concrete, non-view tuple values"
-run_mir_fail "tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_destructuring_arity.cat" "Tuple destructuring expects 2 binding(s), but the tuple has 3 field(s)."
+run_mir_fail "tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_destructuring_arity.cat" "Tuple destructuring expects 2 bindings, but the tuple has 3 fields."
 run_mir_fail "tuple destructuring requires a tuple value" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_destructuring_non_tuple.cat" "Tuple destructuring requires a tuple value"
 run_mir_fail "tuple destructuring consumes the source tuple" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_destructuring_reuse.cat" "Use of moved value -> pair"
 run_mir_fail "tuple destructuring of a view tuple remains unsupported" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_destructuring_view.cat" "cannot destructure a view tuple"
@@ -164,9 +164,9 @@ if ! "$CLAW_EXE" mir "$FIXTURE_DIR/semantic/fixtures/revise_index_from_string_te
   exit 1
 fi
 run_mir_fail "discarding a borrowed view from a temporary owner is rejected" "$FIXTURE_DIR/semantic/fixtures/revise_bad_discarded_borrowed_receiver.cat" "Cannot discard a borrowed view whose owner is a temporary"
-run_mir_fail "borrowed String view cannot escape a temporary owner" "$FIXTURE_DIR/semantic/fixtures/revise_bad_temporary_string_view.cat" "Borrowed view cannot escape a temporary owner"
+run_mir_fail "borrowed String view cannot escape a temporary owner" "$FIXTURE_DIR/semantic/fixtures/revise_bad_temporary_string_view.cat" "This view refers to a temporary value that is about to be destroyed"
 run_mir_fail "borrowed temporary cannot cross an if-expression branch join" "$FIXTURE_DIR/semantic/fixtures/revise_bad_temporary_string_view_if.cat" 'Borrowed view from a temporary owner cannot cross an `if` expression branch'
-run_mir_fail "member assignment cannot store a borrowed temporary view" "$FIXTURE_DIR/semantic/fixtures/revise_bad_temporary_string_member_assignment.cat" "Borrowed view cannot escape a temporary owner"
+run_mir_fail "member assignment cannot store a borrowed temporary view" "$FIXTURE_DIR/semantic/fixtures/revise_bad_temporary_string_member_assignment.cat" "This view refers to a temporary value that is about to be destroyed"
 run_mir_fail "missing else in if value" "$FIXTURE_DIR/semantic/fixtures/revise_bad_if_value_missing_else.cat" "'if' as a value requires an 'else' branch."
 run_mir_fail "incompatible if branch values" "$FIXTURE_DIR/semantic/fixtures/revise_bad_if_value_incompatible.cat" "Incompatible branch types in if expression"
 run_mir_fail "incompatible pick branch values" "$FIXTURE_DIR/semantic/fixtures/revise_bad_pick_value_incompatible.cat" "Branch type mismatch in pick expression: expected Int32, got ref Str."

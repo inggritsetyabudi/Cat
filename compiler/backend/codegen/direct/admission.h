@@ -74,6 +74,7 @@ enum class DirectTypeKind {
     Range,
     Array,
     Span,
+    Vec,
     Ref,
 };
 

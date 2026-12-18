@@ -59,8 +59,8 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
             if (std::find(parameterScopes.begin(), parameterScopes.end(), scopeName) == parameterScopes.end()) {
                 reportError(
                     fn,
-                    "Function '" + fn->name + "' return scope parameter '" + scopeName +
-                        "' is not bound by any function parameter.");
+                    "Function '" + fn->name + "' return type uses scope name '" + scopeName +
+                        "', but no parameter uses that scope name. Hint: add the same scope name to a ref parameter, or return an owned value.");
             }
         }
         for (size_t i = 0; i < fn->params.size() && i < currentSignature->paramTypes.size(); ++i) {
@@ -128,7 +128,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                     tailExprStmt->expr && expressionReturnsBorrowFromOwnedTemporary(*this, tailExprStmt->expr.get())) {
                     reportError(
                         tailExprStmt->expr.get(),
-                        "Borrowed view cannot escape a temporary owner. Hint: keep the owner in a local variable, then derive the view from it.");
+                        "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
                 } else if (valueType.name != "Never" && valueType.isOpaqueExternal()) {
                     reportError(tailExprStmt->expr.get(), opaqueExternalValueUseMessage(valueType, "implicit return value"));
                 } else if (valueType.name != "Never" && typeContainsScopeName(valueType) &&
@@ -140,17 +140,17 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                         reportError(
                             tailExprStmt,
                             "Scoped ref `" + valueType.describe() + "` cannot leave `scope " + valueType.viewScope +
-                                "`. Return an owned value instead or keep the borrow inside that scope.");
+                                "`. Return an owned value instead or keep the view inside that scope.");
                     } else if (!valueType.scopeName.empty()) {
                         reportError(
                             tailExprStmt,
                             "Implicit return cannot let value `" + valueType.describe() +
-                                "` escape scope `" + valueType.scopeName + "`. Return an owned value, use Anchor[T], or keep the borrow inside the scope.");
+                                "` leave `scope " + valueType.scopeName + "`. Return an owned value, use Anchor[T], or keep the view inside that scope.");
                     } else {
                         reportError(
                             tailExprStmt,
                             "Implicit return cannot let value `" + valueType.describe() +
-                                "` escape because it contains borrowed storage bound to scope `" + scopeName + "`.");
+                                "` leave that scope because it contains a view tied to `scope " + scopeName + "`.");
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
                            (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType) ||
@@ -265,25 +265,25 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
         }
         if (shape->isViewShape) {
             if (shape->scopeParamName.empty()) {
-                reportError(shape, "view shape '" + shape->name + "' requires a named scope parameter like [s].");
+                reportError(shape, "view shape '" + shape->name + "' requires a scope name like [s].");
             } else if (typeContainsBorrowedStorage(type) && !typeUsesOnlyNamedScope(type, shape->scopeParamName)) {
                 reportError(
                     field.span,
                     "view shape '" + shape->name + "' field '" + field.name +
-                        "' must use the declared scope '" + shape->scopeParamName +
-                        "' for all borrowed storage.");
+                        "' must use the declared scope name '" + shape->scopeParamName +
+                        "' for every borrowed field.");
             }
         } else if (typeContainsBorrowedStorage(type)) {
             reportError(
                 field.span,
                 "shape '" + shape->name + "' cannot store borrowed field '" + field.name + "' of type " +
-                    type.describe() + ". Normal shapes may outlive borrowed data. Hint: use `String` for owned text, or keep `Str` local and pass it directly.");
+                    type.describe() + ". A normal shape can be kept after the borrowed data is gone. Hint: use `String` for owned text, or keep `Str` local and pass it directly.");
         } else if (type.isView() && type.viewScope.empty()) {
             reportError(
                 field.span,
                 "Shape '" + shape->name + "' cannot store " + type.describe() +
                     " directly in field '" + field.name +
-                    "'. Store an owned value, use Anchor[T] for stable storage, or keep the borrow inside a scope block.");
+                    "'. Store an owned value, use Anchor[T] for stable storage, or keep the view inside a scope block.");
         }
         info.fields[field.name] = type;
         info.fieldOrder.push_back(field.name);
@@ -334,7 +334,7 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
             if (containsOwnedTupleValue(payloadType)) {
                 reportError(
                     payload.span,
-                    "Choice payloads cannot contain tuples with owned fields until choice drop glue is available.");
+                    "Choice payloads cannot contain tuples with owned fields yet; cleanup of owned tuple fields inside a choice is not implemented.");
             }
             if (!validateScopedViewType(payloadType, payload.type.get(), "choice payloads")) {
                 variantInfo.payloadTypes.push_back(std::move(payloadType));
@@ -345,7 +345,7 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
                     payload.span,
                     "Choice '" + choice->name + "' cannot store `" + payloadType.describe() +
                         "` directly in variant '" + variant.tag +
-                        "'. Store an owned value, use Anchor[T] for stable storage, or keep the borrow inside a scope block.");
+                        "'. Store an owned value, use Anchor[T] for stable storage, or keep the view inside a scope block.");
             }
             variantInfo.payloadTypes.push_back(std::move(payloadType));
         }

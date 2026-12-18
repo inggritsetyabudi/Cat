@@ -45,7 +45,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     bind,
                     "Tuple destructuring expects " + std::to_string(bind->tuplePattern->elements.size()) +
-                        " binding(s), but the tuple has " + std::to_string(valueType.params.size()) + " field(s).");
+                        (bind->tuplePattern->elements.size() == 1 ? " binding, but the tuple has " : " bindings, but the tuple has ") +
+                        std::to_string(valueType.params.size()) +
+                        (valueType.params.size() == 1 ? " field." : " fields."));
                 return;
             }
 
@@ -72,8 +74,10 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         reportError(
                             pattern->span,
                             "Tuple destructuring pattern at element " + path + " expects " +
-                                std::to_string(pattern->elements.size()) + " binding(s), but the tuple has " +
-                                std::to_string(patternType.params.size()) + " field(s).");
+                                std::to_string(pattern->elements.size()) +
+                                (pattern->elements.size() == 1 ? " binding, but the tuple has " : " bindings, but the tuple has ") +
+                                std::to_string(patternType.params.size()) +
+                                (patternType.params.size() == 1 ? " field." : " fields."));
                         return;
                     }
                     for (size_t i = 0; i < pattern->elements.size(); ++i) {
@@ -145,7 +149,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             expressionReturnsBorrowFromOwnedTemporary(*this, bind->value.get())) {
             reportError(
                 bind->value.get(),
-                "Borrowed view cannot escape a temporary owner. Hint: keep the owner in a local variable, then derive the view from it.");
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
         }
         const bool bindingTypeMatches = finalType.isView()
             ? canPassArgumentType(bind->value.get(), valueType, finalType)
@@ -173,7 +177,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             (!finalType.isView() || finalType.viewScope.empty())) {
             reportError(
                 bind,
-                "Scoped ref `" + valueType.describe() + "` cannot escape into binding '" + bind->name +
+                "Scoped ref `" + valueType.describe() + "` cannot be stored in binding '" + bind->name +
                     "'. Keep it inside `scope " + valueType.viewScope + "` or store an owned value instead.");
         }
 
@@ -181,14 +185,14 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         collectNamedScopeNames(finalType, finalScopes);
         for (const auto& scopeName : finalScopes) {
             if (!isNamedScopeActive(scopeName)) {
-                reportError(bind, "Type " + finalType.describe() + " is bound to scope `" + scopeName + "`, but that scope is not active here.");
+                reportError(bind, "Type " + finalType.describe() + " is only valid inside `scope " + scopeName + "`, which is not active here.");
             }
         }
         std::vector<std::string> valueScopes;
         collectNamedScopeNames(valueType, valueScopes);
         for (const auto& scopeName : valueScopes) {
             if (!isNamedScopeActive(scopeName)) {
-                reportError(bind, "Initializer value for '" + bind->name + "' carries scoped borrow `" + scopeName + "` outside its active scope.");
+                reportError(bind, "Initializer value for '" + bind->name + "' uses scope `" + scopeName + "`, which is not active here.");
             }
         }
 
@@ -289,7 +293,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(tryStmt, "Raw address values may only appear inside raw blocks.");
         }
         if (!finalType.scopeName.empty() && !isNamedScopeActive(finalType.scopeName)) {
-            reportError(tryStmt, "Type " + finalType.describe() + " is bound to scope `" + finalType.scopeName + "`, but that scope is not active here.");
+            reportError(tryStmt, "Type " + finalType.describe() + " is only valid inside `scope " + finalType.scopeName + "`, which is not active here.");
         }
         validateScopedViewType(finalType, tryStmt, "`try` bindings");
         if (finalType.isView() && !finalType.viewScope.empty()) {
@@ -340,7 +344,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             expressionReturnsBorrowFromOwnedTemporary(*this, assign->value.get())) {
             reportError(
                 assign->value.get(),
-                "Borrowed view cannot escape a temporary owner. Hint: keep the owner in a local variable, then derive the view from it.");
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
         }
 
         if (auto* ident = dynamic_cast<IdentExpr*>(assign->target.get())) {
@@ -394,7 +398,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         if (!symbolCanStoreNamedScope(*sym, scopeName)) {
                             reportError(
                                 assign,
-                                "Cannot store value bound to scope `" + scopeName +
+                                "Cannot store a value that is only valid inside `scope " + scopeName +
                                     "` in binding '" + ident->name +
                                     "' declared outside that scope. Move the binding inside the scope or return an owned value.");
                         }
@@ -425,16 +429,36 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     underlyingType.viewKind.clear();
                     underlyingType.viewScope.clear();
                     underlyingType.category = TypeCategory::Plain;
-                    const bool assignmentTypeMatches = writeThroughEditScalar
+                    // Rebinding a `ref mut` view (`r = ref mut y`) is not
+                    // a write through the old view (`r = 42`), and the
+                    // backend contract is that a `ref mut` binding is
+                    // never retargeted: MIR stores through the borrow.
+                    // Reject it by name instead of the old diagnostic,
+                    // which claimed a mismatch between identical types.
+                    // Read-only `ref` rebinding stays supported.
+                    const bool viewRebind = sym->type.isView() && valueType.isView() &&
+                        sym->type.viewKind == "edit" && valueType.viewKind == "edit" &&
+                        sym->type.describe() == valueType.describe();
+                    const bool assignmentTypeMatches = viewRebind
+                        ? false
+                        : writeThroughEditScalar
                         ? canAssignType(valueType, underlyingType)
                         : sym->type.isView()
                             ? canPassArgumentType(assign->value.get(), valueType, sym->type)
                             : canAssignType(valueType, sym->type);
                     if (!assignmentTypeMatches) {
-                        reportError(
-                            assign,
-                            "Assigned value type mismatch for '" + ident->name + "': expected " +
-                                sym->type.describe() + ", got " + valueType.describe());
+                        if (viewRebind) {
+                            reportError(
+                                assign,
+                                "Cannot rebind `ref mut` view binding '" + ident->name +
+                                    "' to a different value. Hint: bind a new view with a new `val` in a narrower scope, or write through the existing view with `" +
+                                    ident->name + " = value`.");
+                        } else {
+                            reportError(
+                                assign,
+                                "Assigned value type mismatch for '" + ident->name + "': expected " +
+                                    sym->type.describe() + ", got " + valueType.describe());
+                        }
                     }
                     if (!writeThroughEditScalar && sym->type.isView() && !sym->type.viewScope.empty()) {
                         validateScopedBorrowSource(assign->value.get(), sym->type, assign, "assignment");
@@ -443,7 +467,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         (!sym->type.isView() || sym->type.viewScope.empty())) {
                         reportError(
                             assign,
-                            "Scoped ref `" + valueType.describe() + "` cannot escape into `" + ident->name +
+                            "Scoped ref `" + valueType.describe() + "` cannot be stored in `" + ident->name +
                                 "`. Keep it inside `scope " + valueType.viewScope + "` or store an owned value instead.");
                     }
 
@@ -461,14 +485,35 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 }
             }
 
-            if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
-                const auto sym = lookupSymbol(objectIdent->name);
-                if (sym && sym->kind == SymbolKind::Variable && sym->isMutable) {
-                    canMutate = true;
+            {
+                // A nested field path (`outer.inner.x = ...`) mutates
+                // through every enclosing field, so mutability comes from
+                // the root binding: a `var` owner or a `ref mut` view of
+                // it. A read-only `ref` root stays rejected.
+                const Expr* root = member->object.get();
+                while (const auto* nested = dynamic_cast<const MemberExpr*>(root)) {
+                    root = nested->object.get();
+                }
+                if (auto* objectIdent = dynamic_cast<const IdentExpr*>(root)) {
+                    const auto sym = lookupSymbol(objectIdent->name);
+                    if (sym && sym->kind == SymbolKind::Variable &&
+                        (sym->type.viewKind == "edit" ||
+                         (sym->isMutable && !sym->type.isView()))) {
+                        canMutate = true;
+                    }
                 }
             }
 
-            if (!canMutate) {
+            if (canMutate && dynamic_cast<MemberExpr*>(member->object.get())) {
+                // Nested field stores have no address path in either
+                // backend yet: the default admission rejects them and
+                // the legacy path would store into a loaded copy and
+                // silently lose the write. Reject honestly in sema.
+                reportError(
+                    assign,
+                    "Nested field assignment is not supported yet. "
+                    "Hint: borrow the inner value first, for example `val inner = ref mut outer.inner` then `inner.field = ...`, or replace the whole inner field.");
+            } else if (!canMutate) {
                 reportError(
                     assign,
                     "Member assignment requires mutable storage or a ref mut view. "
@@ -508,6 +553,19 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         reportError(assign, "Fixed Array element assignment requires a local mutable `var` binding.");
                     }
                 }
+            } else if (indexObjectType && indexObjectType->name == "Vec") {
+                // Element stores write through the heap buffer; this
+                // is not an element borrow (those still require a
+                // Span), so mutability is judged on the owner place.
+                const bool vecMutable = indexObjectType->viewKind == "edit" ||
+                    canBorrowExprAsEdit(index->object.get());
+                if (!vecMutable) {
+                    reportError(
+                        assign,
+                        "Vec element assignment requires mutable storage or a ref mut view. "
+                        "Hint: declare the owner with `var` instead of `val`, or take a "
+                        "`ref mut` view of it first.");
+                }
             } else if (!canBorrowExprAsEdit(index)) {
                 reportError(
                     assign,
@@ -537,7 +595,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             expressionReturnsBorrowFromOwnedTemporary(*this, returnStmt->value.get())) {
             reportError(
                 returnStmt->value.get(),
-                "Borrowed view cannot escape a temporary owner. Hint: keep the owner in a local variable, then derive the view from it.");
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
         } else if (valueType.isOpaqueExternal()) {
             reportError(returnStmt->value.get(), opaqueExternalValueUseMessage(valueType, "return value"));
         } else if (typeContainsScopeName(valueType) &&
@@ -549,17 +607,17 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     returnStmt,
                     "Scoped ref `" + valueType.describe() + "` cannot leave `scope " + valueType.viewScope +
-                        "`. Return an owned value instead or keep the borrow inside that scope.");
+                        "`. Return an owned value instead or keep the view inside that scope.");
             } else if (!valueType.scopeName.empty()) {
                 reportError(
                     returnStmt,
-                    "Cannot return value `" + valueType.describe() + "` because it is bound to scope `" +
-                        valueType.scopeName + "`. Return owned data or keep the borrowed aggregate inside the scope.");
+                    "Cannot return value `" + valueType.describe() + "` because it is only valid inside `scope " +
+                        valueType.scopeName + "`. Return owned data or keep the borrowed value inside that scope.");
             } else {
                 reportError(
                     returnStmt,
                     "Cannot return value `" + valueType.describe() +
-                        "` because it contains borrowed storage bound to scope `" + scopeName + "`.");
+                        "` because it contains a view that is only valid inside `scope " + scopeName + "`.");
             }
         } else if (currentSignature &&
                    (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType) ||
@@ -614,7 +672,14 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // do in an explicit return. Preserve other tail inference paths.
             const bool needsChoiceReturnContext = valueTail && currentSignature->returnType.viewKind.empty() &&
                                                   lookupChoice(currentSignature->returnType.name) != nullptr;
-            const ResolvedType* expectedType = valueTail && (isControlValue || needsTupleReturnContext || needsChoiceReturnContext)
+            // An empty `vec[]` tail needs the declared Vec return
+            // type, exactly as an explicit return provides it.
+            const bool needsVecReturnContext = valueTail &&
+                currentSignature->returnType.name == "Vec" &&
+                currentSignature->returnType.viewKind.empty() &&
+                dynamic_cast<ArrayExpr*>(exprStmt->expr.get()) != nullptr &&
+                dynamic_cast<ArrayExpr*>(exprStmt->expr.get())->isVec;
+            const ResolvedType* expectedType = valueTail && (isControlValue || needsTupleReturnContext || needsChoiceReturnContext || needsVecReturnContext)
                 ? &currentSignature->returnType
                 : nullptr;
             const bool savedStatementCallPending = statementCallPending;
@@ -691,8 +756,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             iterableType.params.size() == 2 &&
             (iterableType.params.front().name == "Int32" ||
              iterableType.params.front().name == "UInt8");
+        const bool supportedVecScan = iterableType.name == "Vec" &&
+            iterableType.params.size() == 1 &&
+            (iterableType.params.front().name == "Int32" ||
+             iterableType.params.front().name == "UInt8");
         const bool supportedIterable = iterableType.isUnknown() ||
             iterableType.name == "Str" || supportedSpan || supportedArrayScan ||
+            supportedVecScan ||
             (iterableType.name == "Range" && iterableType.params.size() == 1 &&
              isSupportedRangeElementType(iterableType.params.front()));
         if (!supportedIterable && !iterableType.isOpaqueExternal()) {
@@ -700,7 +770,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 scan->iterable.get(),
                 "scan iterable type '" + iterableType.describe() +
                     "' is not a supported iterable (only Range, Array[Int32/UInt8, N], "
-                    "Span[Int32/UInt8] and Str).");
+                    "Vec[Int32/UInt8], Span[Int32/UInt8] and Str).");
         }
         ResolvedType itemType = makeUnknownType();
         if (iterableType.name == "Str") {
@@ -895,7 +965,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         reportError(
                             branch.span,
                             "Branch '" + branch.tag + "' expects " + std::to_string(payloadTypes.size()) +
-                                " binding(s), got " + std::to_string(branch.bindings.size()));
+                                (payloadTypes.size() == 1 ? " binding, got " : " bindings, got ") + std::to_string(branch.bindings.size()));
                     }
                     for (size_t i = 0; i < branch.bindings.size(); ++i) {
                         const ResolvedType payloadType = i < payloadTypes.size()

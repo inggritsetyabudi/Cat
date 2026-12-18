@@ -22,7 +22,7 @@ std::string LlvmEmitter::emitFunctionDefs() {
 std::string LlvmEmitter::emitNativeEntryWrapper() const {
     const auto* entry = entryFunction();
     if (entry == nullptr) {
-        throw std::runtime_error("LLVM lowering could not resolve the program entry function '" + program.entrySymbol + "'.");
+        throw std::runtime_error("internal compiler error: native code generation could not resolve the program entry function '" + program.entrySymbol + "'.");
     }
 
     std::ostringstream out;

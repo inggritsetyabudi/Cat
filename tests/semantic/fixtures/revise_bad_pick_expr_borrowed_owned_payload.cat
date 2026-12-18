@@ -1,0 +1,10 @@
+fn main() -> Int32 {
+    val maybe: Maybe[String] = Some(String.from("hi"))
+    val borrowed = ref maybe
+    val text = pick borrowed {
+        Some(value) { value }
+        None { String.from("none") }
+    }
+    println(text.as_str())
+    return 0
+}

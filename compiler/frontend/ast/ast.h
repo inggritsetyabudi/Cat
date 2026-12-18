@@ -60,6 +60,9 @@ struct TupleExpr : public Expr {
 
 struct ArrayExpr : public Expr {
     std::vector<std::unique_ptr<Expr>> elements;
+    // `vec[...]` (PRD section 2) shares the element list with the
+    // fixed Array literal; sema gives it the owned Vec[T] type.
+    bool isVec = false;
 };
 
 struct IdentExpr : public Expr {

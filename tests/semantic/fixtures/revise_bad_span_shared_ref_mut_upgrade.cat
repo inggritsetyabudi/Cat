@@ -1,0 +1,11 @@
+fn bump(values: ref mut Span[Int32]) {
+    values[0] += 5
+}
+
+fn bad() {
+    var numbers: Array[Int32, 3] = [10, 20, 30]
+    val borrowed: ref Array[Int32, 3] = ref numbers
+    var span = borrowed.span()
+    bump(ref mut span)
+    println(numbers[0])
+}

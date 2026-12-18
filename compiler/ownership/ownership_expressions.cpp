@@ -71,7 +71,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             ((thenToken.has_value() != elseToken.has_value()) ||
              (thenToken.has_value() && thenToken != elseToken) ||
              (thenStatic != elseStatic))) {
-            reportError(ifExpr, "Cannot merge borrowed views from different branch owners. Hint: keep one owner alive across all branches, or return an owned `String` copy.");
+            reportError(ifExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
         }
         if (isBorrowCarrierType(resultType)) {
             const auto& selectedToken = thenResult.second ? thenToken : elseToken;
@@ -120,7 +120,12 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                     });
                 });
             if (hasOwnedPayload) {
-                if (!dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
+                if (pickedType.isView()) {
+                    reportError(
+                        pickExpr->value.get(),
+                        "Cannot pick an owned payload out of a borrowed `" + pickedType.describe() +
+                            "` value because the branch binding would move data the owner still holds and both would be destroyed. Hint: pick the owning value directly instead of a `ref` view, or handle the value where its owner lives.");
+                } else if (!dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
                     reportError(
                         pickExpr->value.get(),
                         "Cannot pick an owned choice payload from a temporary or projected value. Hint: move the choice into a local variable first.");
@@ -230,7 +235,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             }
             if (isBorrowCarrierType(resultType) &&
                 ((sawBorrow && sawNonBorrow) || (sawBorrow && tokenMismatch))) {
-                reportError(pickExpr, "Cannot merge borrowed views from different branch owners. Hint: keep one owner alive across all branches, or return an owned `String` copy.");
+                reportError(pickExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
             }
             if (isBorrowCarrierType(resultType) && !sawNonBorrow && !tokenMismatch &&
                 (commonToken.has_value() || commonStatic))

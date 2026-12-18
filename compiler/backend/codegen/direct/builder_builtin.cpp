@@ -78,6 +78,33 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         values_by_identity.erase(*call.result);
         return;
     }
+    if (tag == "Vec.literal") {
+        if (!call.result.has_value()) {
+            return;
+        }
+        const DirectTypeInfo vec = type_info(call.type);
+        const DirectTypeInfo element = type_info(vec.element_type);
+        // One heap allocation for exactly the literal elements:
+        // len == cap == count; empty still allocates one byte so
+        // the pointer is freeable and span() is never null.
+        const std::size_t bytes =
+            std::max<std::size_t>(call.args.size() * element.size_bytes, 1);
+        llvm::Value* data = builder.CreateCall(
+            module_builder.runtime_function("claw.runtime.string.alloc", pointer_type, {i64_type}),
+            {builder.getInt64(bytes)}, temp_name("vec.literal.data"));
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+            llvm::Value* operand = materialize_for(call.args[i], vec.element_type);
+            llvm::Value* element_pointer = builder.CreateInBoundsGEP(
+                abi_type(vec.element_type), data, {builder.getInt64(i)},
+                temp_name("vec.literal.element.ptr"));
+            store_to_align(element_pointer, vec.element_type, element.align_bytes, operand);
+        }
+        values_by_identity[*call.result] = make_buffer(
+            data, builder.getInt64(call.args.size()),
+            builder.getInt64(call.args.size()), "vec.literal");
+        addresses_by_identity.erase(*call.result);
+        return;
+    }
     if (tag == "String.from") {
         if (!call.result.has_value()) {
             return;
@@ -177,6 +204,21 @@ if (tag == "Arena.new") {
         addresses_by_identity.erase(*call.result);
         return;
     }
+    if (tag == "Vec.span") {
+        if (!call.result.has_value()) {
+            return;
+        }
+        llvm::Value* vec_value = materialize_value(receiver, receiver.type);
+        llvm::Value* pointer = extract(vec_value, 0, "vec.ptr");
+        llvm::Value* length = extract(vec_value, 1, "vec.len");
+        llvm::Value* base = builder.CreateInsertValue(
+            llvm::PoisonValue::get(module_builder.slice_type), pointer, {0},
+            temp_name("vec.span.base"));
+        values_by_identity[*call.result] = builder.CreateInsertValue(
+            base, length, {1}, sanitize_local_name(*call.result));
+        addresses_by_identity.erase(*call.result);
+        return;
+    }
     llvm::Value* receiver_value = materialize_value(receiver, receiver.type);
     if (tag == "Anchor.get") {
         if (call.result.has_value()) {
@@ -267,7 +309,7 @@ if (tag == "Arena.new") {
     }
     if (tag != "String.clone") {
         throw std::runtime_error(
-            "LLVM direct builder received unadmitted builtin '" + tag + "'.");
+            "internal compiler error: unsupported builtin reached native code generation: '" + tag + "'.");
     }
     if (!call.result.has_value()) {
         return;

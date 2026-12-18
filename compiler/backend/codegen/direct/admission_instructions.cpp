@@ -87,7 +87,7 @@ void require_proven_safe(
     const FunctionContext& context, LirSafetyTag safety, const std::string& role) {
     if (safety != LirSafetyTag::ProvenSafe && safety != LirSafetyTag::None) {
         reject_admission(context.where() + ": " + role +
-            " safety tag is outside the direct admission (only proven-safe).");
+            " is not proven safe, so the native backend cannot compile it yet.");
     }
 }
 
@@ -100,7 +100,7 @@ void validate_call(FunctionContext& context, const LirCallInst& call) {
     }
     if (call.safety == LirSafetyTag::UnsafeBoundary) {
         reject_admission(context.where() + ": unsafe-boundary call '" + call.callee +
-            "' is outside the direct admission.");
+            "' is not supported by the native backend yet.");
     }
     if (call.kind == LirCallKind::Builtin) {
         validate_builtin_call(context, call);
@@ -108,17 +108,18 @@ void validate_call(FunctionContext& context, const LirCallInst& call) {
     }
     if (call.builtinTag.has_value() || call.builtinReceiver.has_value()) {
         reject_admission(context.where() + ": call '" + call.callee +
-            "' carries builtin metadata outside the direct admission.");
+            "' carries builtin metadata that the native backend does not support yet.");
     }
     if (call.kind == LirCallKind::Direct || call.kind == LirCallKind::ModuleDirect) {
         const LirFunction* callee = resolve_direct_callee(context.program, call.callee, call.calleeSymbol);
         if (callee == nullptr) {
             reject_admission(context.where() + ": direct call target '" + call.callee +
-                "' does not resolve to exactly one admitted function.");
+                "' does not resolve to exactly one supported function.");
         }
         if (call.args.size() != callee->params.size()) {
             reject_admission(context.where() + ": call '" + call.callee + "' passes " +
-                std::to_string(call.args.size()) + " argument(s) to a function taking " +
+                std::to_string(call.args.size()) +
+                (call.args.size() == 1 ? " argument to a function taking " : " arguments to a function taking ") +
                 std::to_string(callee->params.size()) + ".");
         }
         for (std::size_t i = 0; i < call.args.size(); ++i) {
@@ -137,7 +138,7 @@ void validate_call(FunctionContext& context, const LirCallInst& call) {
     if (call.kind == LirCallKind::Runtime) {
         if (call.callee != "print" && call.callee != "println") {
             reject_admission(context.where() + ": runtime call '" + call.callee +
-                "' is outside the direct admission (only print/println).");
+                "' is not supported by the native backend yet (only print/println).");
         }
         if (call.args.size() != 1) {
             reject_admission(context.where() + ": runtime call '" + call.callee +
@@ -164,7 +165,7 @@ void validate_call(FunctionContext& context, const LirCallInst& call) {
         return;
     }
     reject_admission(context.where() + ": call '" + call.callee +
-        "' is external/foreign, outside the direct admission.");
+        "' is external/foreign, which the native backend does not support yet.");
 }
 
 void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
@@ -178,7 +179,7 @@ void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
     const bool is_membership = binary.op == "in";
     if (!is_arithmetic && !is_comparison && !is_range && !is_membership) {
         reject_admission(context.where() + ": binary op '" + binary.op +
-            "' is outside the direct admission.");
+            "' is not supported by the native backend yet.");
     }
     const DirectTypeInfo result_info =
         require_admitted_type(context, binary.type, "binary result");
@@ -215,7 +216,7 @@ void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
                 "' result type '" + binary.type + "' is not numeric.");
         }
         if (binary.op == "rem" && is_direct_floating_type(result_type)) {
-            reject_admission(context.where() + ": float remainder is outside the direct admission.");
+            reject_admission(context.where() + ": float remainder is not supported by the native backend yet.");
         }
         validate_value(context, binary.left, result_type, "binary left operand");
         validate_value(context, binary.right, result_type, "binary right operand");
@@ -257,11 +258,11 @@ void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
          effective_info->kind == DirectTypeKind::Str);
     if (!comparable) {
         reject_admission(context.where() + ": comparison '" + binary.op +
-            "' on type '" + effective + "' is outside the direct admission.");
+            "' on type '" + effective + "' is not supported by the native backend yet.");
     }
     if (effective == "Str" && binary.op != "eq" && binary.op != "neq") {
         reject_admission(context.where() + ": Str order comparison '" + binary.op +
-            "' is outside the direct admission.");
+            "' is not supported by the native backend yet.");
     }
     validate_value(context, binary.left, effective, "binary left operand");
     validate_value(context, binary.right, effective, "binary right operand");
@@ -281,7 +282,7 @@ DirectFieldInfo require_field(
          aggregate->kind != DirectTypeKind::Shape &&
          aggregate->kind != DirectTypeKind::Array)) {
         reject_admission(context.where() + ": " + role + " object type '" + object.type +
-            "' is not a tuple, shape or fixed array in the direct admission.");
+            "' is not a tuple, shape, or fixed array supported by the native backend yet.");
     }
     validate_value(context, object, object.type, role + " object");
     if (is_direct_ref_type(object_info.normalized)) {
@@ -294,7 +295,7 @@ DirectFieldInfo require_field(
             (!definition->second.is_address &&
              definition->second.kind != Definition::Kind::Object)) {
             reject_admission(context.where() + ": " + role + " object '" + object.text +
-                "' is a borrowed aggregate without an admitted address.");
+                "' is a borrowed aggregate without a supported address.");
         }
     }
     if (aggregate->kind == DirectTypeKind::Array) {
@@ -347,13 +348,13 @@ void validate_field(FunctionContext& context, const LirFieldInst& field) {
         if (starts_with(object_type, "ref ") &&
             !starts_with(object_type, "ref mut ")) {
             reject_admission(context.where() + ": field address through shared ref '" +
-                field.object.text + "' is outside the direct admission.");
+                field.object.text + "' is not supported by the native backend yet.");
         }
     }
     const DirectFieldInfo info = require_field(context, field.object, field.field, "field access");
     if (info.type == "Unit") {
         reject_admission(context.where() + ": field access '" + field.field +
-            "' of Unit type is outside the direct admission.");
+            "' of Unit type is not supported by the native backend yet.");
     }
     if (!direct_types_compatible(field.type, info.type)) {
         reject_admission(context.where() + ": field access '" + field.field +
@@ -367,7 +368,7 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
     const DirectFieldInfo info = require_field(context, store.object, store.field, "field store");
     if (info.type == "Unit") {
         reject_admission(context.where() + ": field store '" + store.field +
-            "' of Unit type is outside the direct admission.");
+            "' of Unit type is not supported by the native backend yet.");
     }
     const std::string identity = binding_identity(store.object.bindingKey, store.object.text);
     const auto definition = context.definitions.find(identity);
@@ -385,7 +386,7 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
     if (object_type.rfind("ref ", 0) == 0 &&
         object_type.rfind("ref mut ", 0) != 0) {
         reject_admission(context.where() + ": field store through shared ref '" +
-            store.object.text + "' is outside the direct admission.");
+            store.object.text + "' is not supported by the native backend yet.");
     }
     if (definition->second.kind == Definition::Kind::Param &&
         !definition->second.is_address) {
@@ -394,8 +395,7 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
         // a by-value copy, so a field store would silently mutate a
         // spill (maturity K14). Reject instead of losing the store.
         reject_admission(context.where() + ": field store into by-value parameter '" +
-            store.object.text + "' would mutate a spill copy, outside the "
-            "direct admission.");
+            store.object.text + "' would mutate a copy instead of the caller's value, so the native backend does not support it yet.");
     }
     validate_value(context, store.value, info.type, "field store value");
 }
@@ -404,7 +404,7 @@ void validate_choice_make(FunctionContext& context, const LirChoiceMakeInst& mak
     const DirectTypeInfo choice = require_admitted_type(context, make.type, "choice construction");
     if (choice.kind != DirectTypeKind::Choice) {
         reject_admission(context.where() + ": choice construction type '" + make.type +
-            "' is not a choice in the direct admission.");
+            "' is not a choice type supported by the native backend yet.");
     }
     const DirectCaseInfo* item = find_case(choice, make.variantName);
     if (item == nullptr) {
@@ -413,13 +413,14 @@ void validate_choice_make(FunctionContext& context, const LirChoiceMakeInst& mak
     }
     if (make.payloads.size() != item->payload_types.size()) {
         reject_admission(context.where() + ": choice construction '" + make.variantName +
-            "' passes " + std::to_string(make.payloads.size()) + " payload(s) to a variant taking " +
+            "' passes " + std::to_string(make.payloads.size()) +
+            (make.payloads.size() == 1 ? " payload value to a variant taking " : " payload values to a variant taking ") +
             std::to_string(item->payload_types.size()) + ".");
     }
     for (std::size_t i = 0; i < make.payloads.size(); ++i) {
         if (item->payload_types[i] == "Unit") {
             reject_admission(context.where() + ": choice construction '" + make.variantName +
-                "' Unit payload is outside the direct admission.");
+                "' Unit payload is not supported by the native backend yet.");
         }
         validate_value(context, make.payloads[i], item->payload_types[i], "choice payload");
     }
@@ -438,7 +439,7 @@ void validate_switch(FunctionContext& context, const LirSwitchInst& switch_inst)
         "switch value");
     if (choice.kind != DirectTypeKind::Choice) {
         reject_admission(context.where() + ": switch value type '" + switch_inst.value.type +
-            "' is not a choice in the direct admission.");
+            "' is not a choice type supported by the native backend yet.");
     }
     validate_value(context, switch_inst.value, switch_inst.value.type, "switch value");
     std::unordered_set<std::string> seen_tags;
@@ -467,8 +468,10 @@ void validate_switch(FunctionContext& context, const LirSwitchInst& switch_inst)
         }
         if (item.bindings.size() != case_info->payload_types.size()) {
             reject_admission(context.where() + ": switch case '" + item.tag + "' binds " +
-                std::to_string(item.bindings.size()) + " name(s) for " +
-                std::to_string(case_info->payload_types.size()) + " payload(s).");
+                std::to_string(item.bindings.size()) +
+                (item.bindings.size() == 1 ? " name for " : " names for ") +
+                std::to_string(case_info->payload_types.size()) +
+                (case_info->payload_types.size() == 1 ? " payload value." : " payload values."));
         }
         if (!item.bindingKeys.empty() && item.bindingKeys.size() != item.bindings.size()) {
             reject_admission(context.where() + ": switch case '" + item.tag +
@@ -477,7 +480,7 @@ void validate_switch(FunctionContext& context, const LirSwitchInst& switch_inst)
         for (const std::string& payload_type : case_info->payload_types) {
             if (payload_type == "Unit") {
                 reject_admission(context.where() + ": switch case '" + item.tag +
-                    "' Unit payload binding is outside the direct admission.");
+                    "' Unit payload binding is not supported by the native backend yet.");
             }
         }
         if (!item.bindings.empty() &&
@@ -495,13 +498,13 @@ void validate_try(FunctionContext& context, const LirTryInst& try_inst) {
         // The frontend lowers auto-propagate to an explicit fail block so
         // ownership cleanup runs; a synthetic propagate here would skip it.
         reject_admission(context.where() +
-            ": try auto-propagate is outside the direct admission.");
+            ": automatic `try` propagation is not supported by the native backend yet.");
     }
     const DirectTypeInfo choice = require_admitted_type(
         context, strip_direct_ref(normalize_direct_type(try_inst.value.type)), "try value");
     if (choice.kind != DirectTypeKind::Choice) {
         reject_admission(context.where() + ": try value type '" + try_inst.value.type +
-            "' is not a choice in the direct admission.");
+            "' is not a choice type supported by the native backend yet.");
     }
     const DirectCaseInfo* ok = find_case(choice, "Ok");
     const DirectCaseInfo* fail = find_case(choice, "Fail");
@@ -512,7 +515,7 @@ void validate_try(FunctionContext& context, const LirTryInst& try_inst) {
     }
     if (ok->payload_types.front() == "Unit" || fail->payload_types.front() == "Unit") {
         reject_admission(context.where() +
-            ": try Unit payload binding is outside the direct admission.");
+            ": `try` on a Result with a Unit payload is not supported by the native backend yet.");
     }
     if (try_inst.okName.empty() || try_inst.failName.empty() || try_inst.failLabel.empty()) {
         reject_admission(context.where() + ": try has an empty binding or fail label.");
@@ -550,7 +553,7 @@ void validate_str_range_view(FunctionContext& context, const LirStrRangeViewInst
     validate_value(context, view.receiver, "Str", "Str range receiver");
     if (normalize_direct_type(view.range.type) != "Range[Int32]") {
         reject_admission(context.where() + ": Str range view range type '" + view.range.type +
-            "' is outside the direct admission (only Range[Int32]).");
+            "' is not supported by the native backend yet (only Range[Int32]).");
     }
     validate_value(context, view.range, "Range[Int32]", "Str range");
 }

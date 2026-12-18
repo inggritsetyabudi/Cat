@@ -15,6 +15,10 @@ set(CLAW_FRONTEND_SOURCES
     compiler/ir/mir/mir_termination.cpp
     compiler/ir/mir/mir_emitter.cpp
     compiler/ir/mir/mir_format.cpp
+    compiler/ir/mir/analysis/mir_cfg.cpp
+    compiler/ir/mir/analysis/drop_analysis/mir_drop_analysis.cpp
+    compiler/ir/mir/validation/mir_validation.cpp
+    compiler/ir/mir/validation/mir_check.cpp
     compiler/ir/lir/lir_helpers.cpp
     compiler/ir/lir/lir_calls.cpp
     compiler/ir/lir/lir_lower.cpp

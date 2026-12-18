@@ -42,7 +42,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
         rt.builder.CreateCall(
             rt.fputsFn,
-            {rt.cstr("fatal: integer division or remainder by zero; divisor must be nonzero\n"),
+            {rt.cstr("fatal: integer division or remainder by zero; the divisor must be nonzero.\n"),
              rt.loadStderr()});
         rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
         rt.builder.CreateCall(rt.abortFn, {});
@@ -54,7 +54,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         auto* size = fn->getArg(0);
         auto* request = rt.builder.CreateSelect(
             rt.builder.CreateICmpSLE(size, i64(rt, 0)), i64(rt, 1), size);
-        auto* ptr = mallocOrFatal(rt, fn, request, "fatal: Anchor allocation failed\n");
+        auto* ptr = mallocOrFatal(rt, fn, request, "fatal: Anchor allocation failed.\n");
         rt.builder.CreateRet(ptr);
     }
     { // anchor.free(ptr)
@@ -72,11 +72,11 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         auto* capacity = fn->getArg(0);
         rt.builder.CreateCondBr(rt.builder.CreateICmpSLT(capacity, i64(rt, 0)), invalid, valid);
         rt.builder.SetInsertPoint(invalid);
-        rt.emitFatal("fatal: String capacity is outside the platform allocation range\n");
+        rt.emitFatal("fatal: String capacity is outside the platform allocation range.\n");
         rt.builder.SetInsertPoint(valid);
         auto* request = rt.builder.CreateSelect(
             rt.builder.CreateICmpEQ(capacity, i64(rt, 0)), i64(rt, 1), capacity);
-        auto* ptr = mallocOrFatal(rt, fn, request, "fatal: String allocation failed\n");
+        auto* ptr = mallocOrFatal(rt, fn, request, "fatal: String allocation failed.\n");
         rt.builder.CreateRet(ptr);
     }
     { // string.copy(dst, src, length): checked memcpy for length > 0.
@@ -96,7 +96,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
             rt.builder.CreateICmpEQ(fn->getArg(1), nullPtr(rt)));
         rt.builder.CreateCondBr(bad, invalid, copy);
         rt.builder.SetInsertPoint(invalid);
-        rt.emitFatal("fatal: invalid String copy range\n");
+        rt.emitFatal("fatal: invalid String copy range.\n");
         rt.builder.SetInsertPoint(copy);
         rt.builder.CreateCall(rt.memcpyFn, {fn->getArg(0), fn->getArg(1), fn->getArg(2)});
         rt.builder.CreateBr(done);
@@ -125,11 +125,11 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.CreateCondBr(
             rt.builder.CreateICmpSGT(request, i64(rt, INT64_MAX - 32)), overflow, sized);
         rt.builder.SetInsertPoint(overflow);
-        rt.emitFatal("fatal: Arena memory allocation failed\n");
+        rt.emitFatal("fatal: Arena memory allocation failed.\n");
         rt.builder.SetInsertPoint(sized);
         auto* block = mallocOrFatal(rt, allocateBlock,
                                     rt.builder.CreateAdd(request, i64(rt, 32)),
-                                    "fatal: Arena memory allocation failed\n");
+                                    "fatal: Arena memory allocation failed.\n");
         auto* start = rt.builder.CreateInBoundsGEP(rt.i8Ty, block, {i64(rt, 32)});
         auto* end = rt.builder.CreateInBoundsGEP(rt.i8Ty, start, {request});
         rt.builder.CreateStore(start, fieldPtr(rt, block, 0));
@@ -258,7 +258,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
             rt.builder.CreateICmpSGT(growSize, rt.builder.CreateSub(i64(rt, INT64_MAX), growAlign)),
             growOverflow, growSized);
         rt.builder.SetInsertPoint(growOverflow);
-        rt.emitFatal("fatal: Arena memory allocation failed\n");
+        rt.emitFatal("fatal: Arena memory allocation failed.\n");
         rt.builder.SetInsertPoint(growSized);
         auto* fresh = rt.builder.CreateCall(
             allocateBlock, {rt.builder.CreateAdd(growSize, growAlign)});

@@ -90,13 +90,17 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(
                     call,
                     "`" + owner + "." + member->member +
-                        "(...)` cannot be used: collections have no native lowering yet" +
-                        (owner == "Queue"
-                             ? " and the Queue literal form is still undecided"
-                             : " and the collection literal form is staged") +
-                        ". Hint: use Array[Int32, N] or Array[UInt8, N] for a "
-                        "fixed-size sequence today; there is no dynamic-collection "
-                        "replacement yet.");
+                        "(...)` cannot be used: " +
+                        (owner == "Vec"
+                             ? "Vec is constructed with the `vec[...]` literal, not a "
+                               "constructor"
+                             : owner == "Queue"
+                                 ? "Queue has no native lowering yet and its literal "
+                                   "form is still undecided"
+                                 : owner + " has no native lowering yet and its "
+                                           "collection literal form is staged") +
+                        ". Hint: use vec[...] for an owned Vec[Int32] or Vec[UInt8] "
+                        "sequence today.");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -165,7 +169,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         reportError(
                             call,
                             "Constructor '" + calleeIdent->name + "' expects " +
-                                std::to_string(variantInfo->payloadTypes.size()) + " argument(s), got " +
+                                std::to_string(variantInfo->payloadTypes.size()) +
+                                (variantInfo->payloadTypes.size() == 1 ? " argument, got " : " arguments, got ") +
                                 std::to_string(call->args.size()));
                     }
 
@@ -386,7 +391,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(
                     call,
                     "Call to '" + calleeName + "' expects " +
-                        std::to_string(signature->paramTypes.size()) + " argument(s), got " +
+                        std::to_string(signature->paramTypes.size()) +
+                        (signature->paramTypes.size() == 1 ? " argument, got " : " arguments, got ") +
                         std::to_string(call->args.size()));
             }
         }
@@ -436,7 +442,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         for (const auto& scopeName : returnScopes) {
             if (std::find(signature->scopeParams.begin(), signature->scopeParams.end(), scopeName) != signature->scopeParams.end() &&
                 scopeBindings.find(scopeName) == scopeBindings.end()) {
-                reportError(call, "Could not infer scope parameter '" + scopeName + "' for the return value.");
+                reportError(call, "Could not work out which scope '" + scopeName + "' the return value belongs to.");
             }
         }
 

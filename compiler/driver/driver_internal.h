@@ -80,7 +80,7 @@ public:
 
 private:
     static constexpr std::array<std::string_view, 6> kStages = {
-        "Resolving", "Checking", "Ownership", "Lowering", "Emitting", "Linking"};
+        "Resolving", "Checking", "Checking ownership", "Preparing", "Generating code", "Linking"};
 
     std::string styled(std::string_view text, std::string_view ansi) const {
         if (!color_) return std::string(text);

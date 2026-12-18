@@ -8,6 +8,7 @@
 #include "ir/hir/hir.h"
 #include "ir/lir/lir.h"
 #include "ir/mir/mir.h"
+#include "ir/mir/validation/mir_validation.h"
 #include "frontend/lexer/lexer.h"
 #include "frontend/parser/parser.h"
 #include "driver/workspace/workspace.h"
@@ -45,10 +46,10 @@ int main(int argc, char** argv) {
             // milestone claim, kept separate from the version number.
 #ifdef CLAW_ENABLE_LLVM_OBJECT
             std::cout << "claw (C@ compiler) " CLAW_VERSION
-                         " (development build, v0.1-v0.3 surface, product LLVM backend)\n";
+                         " (development build; language surface v0.1-v0.3; LLVM backend)\n";
 #else
             std::cout << "claw (C@ compiler) " CLAW_VERSION
-                         " (development build, v0.1-v0.3 surface, no-LLVM legacy-only variant)\n";
+                         " (development build; language surface v0.1-v0.3; no-LLVM legacy-only variant)\n";
 #endif
             return 0;
         }
@@ -77,7 +78,7 @@ int main(int argc, char** argv) {
                 }
                 if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
             }
-            std::cout << "Cleaned " << removed << " build artifact(s) from " << buildDir.string() << "\n";
+            std::cout << "Removed " << removed << (removed == 1 ? " build artifact from " : " build artifacts from ") << buildDir.string() << "\n";
             return ec ? 1 : 0;
         }
         // fmt: idempotent brace-indent formatter, preserves strings/comments text.
@@ -118,7 +119,8 @@ int main(int argc, char** argv) {
                 if (!checkOnly) { std::ofstream o(file); o << out; }
             }
         }
-        std::cout << (checkOnly ? "Would format " : "Formatted ") << changed << " file(s)\n";
+        std::cout << (checkOnly ? "Would format " : "Formatted ") << changed
+                      << (changed == 1 ? " file\n" : " files\n");
         return (checkOnly && changed > 0) ? 1 : 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "init") {
@@ -128,7 +130,7 @@ int main(int argc, char** argv) {
         const auto manifest = dir / "claw.toml";
         const auto entry = dir / "src" / "main.cat";
         if (std::filesystem::exists(manifest)) {
-            std::cerr << "claw init: " << manifest.string() << " already exists; this folder is already a project.\n";
+            std::cerr << "claw init: " << manifest.string() << " already exists; this folder is already a Claw project.\n";
             return 1;
         }
         std::string name = std::filesystem::absolute(dir).filename().string();
@@ -143,7 +145,7 @@ int main(int argc, char** argv) {
     }
     if (argc < 3 && !isRun) {
         if (requestedBuild) {
-            printBuildError("usage: claw build [--release] <input> [output]");
+            printBuildError("Usage: claw build [--release] [--native-backend=<backend>] <input> [output]");
             printBuildFailure("<input>");
         } else {
             printUsage(true);
@@ -154,7 +156,7 @@ int main(int argc, char** argv) {
     const std::string rawCommand = argv[1];
     const std::string command = canonicalizeCommand(rawCommand);
     if (command.empty()) {
-        std::cerr << "Unknown command: " << rawCommand << "\n";
+        std::cerr << "error: unknown command '" << rawCommand << "'\n";
         printUsage(true);
         return 1;
     }
@@ -173,14 +175,14 @@ int main(int argc, char** argv) {
              arg == "--native-backend=llvm-direct-lld" ||
              arg == "--native-backend=clang");
         if (command == "build" && arg == "--release" && releaseFlagSeen) {
-            printBuildError("duplicate build option --release");
+            printBuildError("option --release was given more than once");
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
             return 1;
         } else if (isBackendFlag && backendFlagSeen) {
             // A wrapper appending its own backend must not silently
             // change the toolchain the user asked for.
-            printBuildError("duplicate build option " + std::string(arg) +
-                            " (--native-backend given more than once)");
+            printBuildError("option " + std::string(arg) +
+                            " was given more than once (--native-backend may be given only once)");
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
             return 1;
         } else if (command == "build" && arg == "--release") {
@@ -208,7 +210,7 @@ int main(int argc, char** argv) {
     }
     if ((!isRun && positional.empty()) || positional.size() > 2) {
         if (command == "build") {
-            printBuildError("usage: claw build [--release] <input> [output]");
+            printBuildError("Usage: claw build [--release] [--native-backend=<backend>] <input> [output]");
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
         } else {
             printUsage(true);
@@ -261,7 +263,7 @@ int main(int argc, char** argv) {
             buildProgress.beforeMessage();
             printOpenFailure(filepath, triedPaths);
             if (command == "build") printBuildFailure(buildName);
-            buildProgress.fail("input path unresolved; see details");
+            buildProgress.fail("input path not found; see the details above");
             return 1;
         }
 
@@ -312,7 +314,7 @@ int main(int argc, char** argv) {
         if (!warnings.empty() && command == "build" && buildProfile == claw::driver::NativeBuildProfile::Release) {
             buildProgress.beforeMessage();
             std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, true) << "\n";
-            std::cerr << "error[CAT0008]: release build does not tolerate warnings. Hint: fix the warnings above, or build without --release while iterating.\n";
+            std::cerr << "error[CAT0008]: warnings are treated as errors in a release build. Hint: fix the warnings above, or build without --release while iterating.\n";
             return 1;
         }
         if (!warnings.empty()) {
@@ -375,7 +377,7 @@ int main(int argc, char** argv) {
             if (command == "build") buildProgress.advance();
         }
 
-        if (command == "mir" || command == "lir" || command == "llvm" || command == "build") {
+        if (command == "mir" || command == "mir-check" || command == "lir" || command == "llvm" || command == "build") {
             std::vector<claw::frontend::MirUnitView> units;
             units.reserve(project.units.size());
             for (size_t i = 0; i < project.units.size(); ++i) {
@@ -393,6 +395,20 @@ int main(int argc, char** argv) {
                     claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
                     std::cout << mir.emit(project.units[project.entryIndex].ast.get());
                 }
+            } else if (command == "mir-check") {
+                // Internal check mode: same MIR the pipeline gate sees,
+                // but findings are reported instead of enforced.
+                const std::string entryModule = project.units[project.entryIndex].ast->name;
+                claw::frontend::MirProgram program;
+                if (emitWholeProject) {
+                    program = claw::frontend::buildMirProgram(entryModule, units);
+                } else {
+                    claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
+                    program = claw::frontend::MirProgram{entryModule, entryModule + "::main", {mir.lowerModule(project.units[project.entryIndex].ast.get())}};
+                }
+                const auto result = claw::frontend::mir_analysis::checkMirProgram(program);
+                std::cout << claw::frontend::mir_analysis::formatMirCheckReport(result);
+                return result.definiteCount() == 0 ? 0 : 1;
             } else if (command == "lir") {
                 if (emitWholeProject) {
                     std::cout << claw::frontend::emitLirProgram(project.units[project.entryIndex].ast->name, units);
@@ -489,7 +505,7 @@ int main(int argc, char** argv) {
         buildProgress.beforeMessage();
         std::cerr << formatDiagnosticsWithSources(e.diagnostics(), diagnosticPath, source, command == "build") << "\n";
         if (command == "build") printBuildFailure(buildName);
-        buildProgress.fail("compile rejected; see diagnostics");
+        buildProgress.fail("build failed; see the errors above");
         return 1;
     } catch (const std::exception& e) {
         buildProgress.beforeMessage();
@@ -497,7 +513,7 @@ int main(int argc, char** argv) {
             printBuildError(e.what());
             printBuildFailure(buildName);
         } else {
-            std::cerr << "Compilation failed: " << e.what() << "\n";
+            std::cerr << "error: " << e.what() << "\n";
         }
         buildProgress.fail("native build failed; see error above");
         return 1;

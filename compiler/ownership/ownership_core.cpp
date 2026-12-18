@@ -43,6 +43,7 @@ void OwnershipChecker::check(ModuleDecl* module, const SemanticAnalyzer& semanti
     borrowProvenance.clear();
     loopEdgeStack.clear();
     nextBindingIdentity = 0;
+    nextBorrowId = 1;
     ownershipResult = OwnershipResult{};
 
     for (auto& decl : module->declarations) {

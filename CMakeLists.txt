@@ -40,6 +40,18 @@ target_include_directories(claw_frontend PUBLIC compiler)
 
 include(compiler/cmake/DriverSources.cmake)
 add_executable(claw ${CLAW_DRIVER_SOURCES})
+
+# MIR CFG/validation/drop-dataflow unit tests over hand-built MIR.
+# Frontend-only, so both build variants register it.
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(claw-mir-analysis-tests tests/ir/mir_analysis_tests.cpp)
+    target_link_libraries(claw-mir-analysis-tests PRIVATE claw_frontend)
+    add_test(NAME mir-analysis COMMAND claw-mir-analysis-tests)
+    # CI builds the claw target before ctest; keep the registered test
+    # executable present for that workflow.
+    add_dependencies(claw claw-mir-analysis-tests)
+endif()
 target_compile_definitions(claw PRIVATE CLAW_VERSION="${PROJECT_VERSION}")
 target_link_libraries(claw PRIVATE claw_frontend Threads::Threads)
 

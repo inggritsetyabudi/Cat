@@ -211,11 +211,11 @@
     "assertions": [
       {
         "path": "tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"fixed-array annotation length mismatch\" \"$FIXTURE_DIR/revise_bad_fixed_array_length_mismatch.cat\" \\\n  \"Array literal has 3 element(s), but the expected type is Array[Int32, 2].\""
+        "text": "run_check_fail \"fixed-array annotation length mismatch\" \"$FIXTURE_DIR/revise_bad_fixed_array_length_mismatch.cat\" \\\n  \"Array literal has 3 elements, but the expected type is Array[Int32, 2].\""
       },
       {
         "path": "tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"UInt8 fixed-array annotation length mismatch\" \\\n  \"$FIXTURE_DIR/revise_bad_fixed_array_uint8_length.cat\" \\\n  \"Array literal has 3 element(s), but the expected type is Array[UInt8, 2].\""
+        "text": "run_check_fail \"UInt8 fixed-array annotation length mismatch\" \\\n  \"$FIXTURE_DIR/revise_bad_fixed_array_uint8_length.cat\" \\\n  \"Array literal has 3 elements, but the expected type is Array[UInt8, 2].\""
       }
     ]
   },

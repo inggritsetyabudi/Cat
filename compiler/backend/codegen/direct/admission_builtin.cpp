@@ -14,7 +14,8 @@ namespace admission_detail {
 
 // Builtins admitted direct are exactly the families proven native on
 // the text path: ownership constructors/accessors, Str byte access,
-// sized len/is_empty (Str/String/Span), String.capacity, Str search,
+// sized len/is_empty (Str/String/Span/Vec), String/Vec capacity,
+// Vec.literal/Vec.span for plain Int32/UInt8 elements, Str search,
 // and the experimental Arena heap profile (new/alloc/reset, plain
 // payloads only). Registered-but-unlowered methods (find_byte,
 // has_capacity, Span.slice, collection mutation, ...) stay rejected.
@@ -97,6 +98,21 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         require_result_type("Maybe[Char]");
         return;
     }
+    if (tag == "Vec.literal") {
+        if (call.builtinReceiver.has_value()) {
+            reject_admission(context.where() +
+                ": builtin 'Vec.literal' must not have a receiver value.");
+        }
+        const DirectTypeInfo result = require_admitted_type(context, call.type, "builtin result");
+        if (result.kind != DirectTypeKind::Vec) {
+            reject_admission(context.where() + ": builtin 'Vec.literal' result type '" +
+                call.type + "' is not Vec[Int32] or Vec[UInt8].");
+        }
+        for (const LirValue& arg : call.args) {
+            validate_value(context, arg, result.element_type, "Vec.literal element");
+        }
+        return;
+    }
     if (tag == "String.from") {
         if (call.builtinReceiver.has_value() || call.args.size() != 1) {
             reject_admission(context.where() +
@@ -143,7 +159,7 @@ if (tag == "Arena.new") {
         if (tag == "Arena.reset") {
             if (!call.args.empty()) {
                 reject_admission(context.where() +
-                    ": builtin 'Arena.reset' takes 0 argument(s), got " +
+                    ": builtin 'Arena.reset' takes no arguments, got " +
                     std::to_string(call.args.size()) + ".");
             }
             require_result_type("Unit");
@@ -151,7 +167,7 @@ if (tag == "Arena.new") {
         }
         if (call.args.size() != 1) {
             reject_admission(context.where() +
-                ": builtin 'Arena.alloc' takes 1 argument(s), got " +
+                ": builtin 'Arena.alloc' takes 1 argument, got " +
                 std::to_string(call.args.size()) + ".");
         }
         const DirectTypeInfo payload = require_admitted_type(
@@ -160,8 +176,7 @@ if (tag == "Arena.new") {
         if (!is_plain_arena_payload(context.program, payload, active)) {
             reject_admission(context.where() + ": builtin 'Arena.alloc' payload type '" +
                 call.args.front().type +
-                "' is not a plain payload (owned or borrowed storage is outside "
-                "the direct admission).");
+                "' is not a plain payload (owned or borrowed values are not supported here yet).");
         }
         validate_value(context, call.args.front(), payload.normalized, "Arena.alloc argument");
         require_result_type("ref " + payload.normalized);
@@ -173,12 +188,14 @@ if (tag == "Arena.new") {
     const bool is_search_method = method == "starts_with" || method == "ends_with" ||
         method == "contains";
     const bool is_known_receiver_method = tag == "Anchor.get" || tag == "String.as_str" ||
-        tag == "String.clone" || tag == "Array.span" || is_byte_method || is_sized_method ||
+        tag == "String.clone" || tag == "Array.span" || tag == "Vec.span" ||
+        is_byte_method || is_sized_method ||
         is_search_method || method == "capacity";
     if (!is_known_receiver_method) {
         reject_admission(context.where() + ": builtin '" + tag +
-            "' is outside the direct admission (only Char.from, String.from, String.as_str, "
+            "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
             "String.clone, String.len, String.is_empty, String.capacity, "
+            "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, "
             "Arena.new, Arena.alloc, Arena.reset, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
             "Str.ends_with, Str.contains, Str.byte_at, Str.first_byte, "
@@ -192,7 +209,7 @@ if (tag == "Arena.new") {
         (method == "byte_at" || is_search_method) ? 1 : 0;
     if (call.args.size() != expected_args) {
         reject_admission(context.where() + ": builtin '" + tag + "' takes " +
-            std::to_string(expected_args) + " argument(s), got " +
+            std::to_string(expected_args) + (expected_args == 1 ? " argument, got " : " arguments, got ") +
             std::to_string(call.args.size()) + ".");
     }
     const LirValue& receiver = *call.builtinReceiver;
@@ -220,8 +237,7 @@ if (tag == "Arena.new") {
     if (tag == "Array.span") {
         // Span construction from a borrowed fixed array (maturity
         // K6): the span points at the owner's elements with the
-        // array's static length. Vec.span stays outside because
-        // collections have no native lowering yet.
+        // array's static length.
         const auto array = resolve_direct_type(context.program, receiver_stripped);
         if (!array.has_value() || array->kind != DirectTypeKind::Array) {
             reject_admission(context.where() + ": builtin 'Array.span' receiver type '" +
@@ -229,6 +245,16 @@ if (tag == "Arena.new") {
         }
         validate_value(context, receiver, receiver.type, "Array.span receiver");
         require_result_type("Span[" + array->element_type + "]");
+        return;
+    }
+    if (tag == "Vec.span") {
+        const auto vec = resolve_direct_type(context.program, receiver_stripped);
+        if (!vec.has_value() || vec->kind != DirectTypeKind::Vec) {
+            reject_admission(context.where() + ": builtin 'Vec.span' receiver type '" +
+                receiver.type + "' is not Vec[Int32] or Vec[UInt8].");
+        }
+        validate_value(context, receiver, receiver.type, "Vec.span receiver");
+        require_result_type("Span[" + vec->element_type + "]");
         return;
     }
     if (is_byte_method || is_search_method) {
@@ -250,18 +276,18 @@ if (tag == "Arena.new") {
     }
     if (is_sized_method) {
         if (receiver_base != "Str" && receiver_base != "String" &&
-            receiver_base != "Span") {
+            receiver_base != "Span" && receiver_base != "Vec") {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                receiver.type + "' is not Str, String or Span.");
+                receiver.type + "' is not Str, String, Span or Vec.");
         }
         validate_value(context, receiver, receiver.type, "builtin receiver");
         require_result_type(method == "len" ? "USize" : "Bool");
         return;
     }
     if (method == "capacity") {
-        if (receiver_base != "String") {
+        if (receiver_base != "String" && receiver_base != "Vec") {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                receiver.type + "' is not String.");
+                receiver.type + "' is not String or Vec.");
         }
         validate_value(context, receiver, receiver.type, "builtin receiver");
         require_result_type("USize");

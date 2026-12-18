@@ -65,7 +65,7 @@ std::string stringOwnershipHint(const ResolvedType& expected, const ResolvedType
         return ". Hint: use `String.from(str)` when an owned copy is required.";
     }
     if (expectedName == "Str" && actualName == "String") {
-        return ". Hint: call `value.as_str()` for a borrowed view and keep the owner alive for the full use.";
+        return ". Hint: call `value.as_str()` for a borrowed view and keep the owner in scope for the whole use.";
     }
     return {};
 }
@@ -156,13 +156,12 @@ bool isRuntimePrintableType(const ResolvedType& type) {
     if (type.name == "Str" || type.name == "String") {
         return type.params.empty();
     }
-    if (type.name == "Span" || type.name == "Vec") {
-        return type.params.size() == 1;
-    }
+    // Span/Vec/Map/Set/Queue are aggregates, not text: printing one
+    // would dump raw element bytes on the legacy buffer path and be
+    // rejected by the direct admission, so reject it here instead.
     if (type.name == "CStr" || type.name == "OwnedCStr" || type.name == "Arena" ||
         type.name == "Addr" || type.name == "RawPtr" || type.name == "RawMut" ||
-        type.name == "Fn" || type.name == "Anchor" || type.name == "Map" ||
-        type.name == "Set" || type.name == "Queue") {
+        type.name == "Fn" || type.name == "Anchor") {
         return true;
     }
     if (!type.params.empty()) {

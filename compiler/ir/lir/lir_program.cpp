@@ -1,4 +1,5 @@
 #include "ir/lir/lir_internal.h"
+#include "ir/mir/validation/mir_validation.h"
 
 #include <sstream>
 #include <string>
@@ -12,6 +13,11 @@ namespace claw::frontend {
 using namespace lir_detail;
 
 LirProgram buildLirProgram(const MirProgram& program) {
+    // Pipeline gate (Setya contract: main ownership checks belong in
+    // MIR): structural validation + drop-state dataflow over the CFG
+    // run on every program that reaches lowering. Definite findings
+    // are compiler bugs and stop the build here; notes never block.
+    mir_analysis::enforceMirCheck(program);
     LirProgram lowered;
     lowered.entryModule = program.entryModule;
     lowered.entrySymbol = program.entrySymbol;

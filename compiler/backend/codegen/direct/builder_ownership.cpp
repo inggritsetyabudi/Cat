@@ -265,10 +265,14 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
     }
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
     auto* void_type = llvm::Type::getVoidTy(module_builder.context);
-    if (info.kind == DirectTypeKind::String) {
+    if (info.kind == DirectTypeKind::String || info.kind == DirectTypeKind::Vec) {
+        // Vec elements are plain Int32/UInt8, so freeing the buffer
+        // is the complete drop, exactly as for String bytes.
         llvm::Value* value = load_from(address, normalized, temp_name("load"));
-        llvm::Value* data =
-            builder.CreateExtractValue(value, {0}, temp_name("string.drop.data"));
+        llvm::Value* data = builder.CreateExtractValue(
+            value, {0},
+            temp_name(info.kind == DirectTypeKind::String ? "string.drop.data"
+                                                           : "vec.drop.data"));
         builder.CreateCall(
             module_builder.runtime_function("claw.runtime.string.free", void_type, {pointer_type}),
             {data});

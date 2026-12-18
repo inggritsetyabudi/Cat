@@ -179,7 +179,7 @@ bool SemanticAnalyzer::analyzeTuplePickPattern(
             reportError(
                 pattern->span,
                 "Tuple pick pattern at " + path + " expects " + std::to_string(pattern->elements.size()) +
-                    " field(s), but the tuple has " + std::to_string(type.params.size()) + ".");
+                    (pattern->elements.size() == 1 ? " field, but the tuple has " : " fields, but the tuple has ") + std::to_string(type.params.size()) + ".");
             return false;
         }
 

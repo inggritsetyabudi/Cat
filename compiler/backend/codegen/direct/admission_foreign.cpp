@@ -54,12 +54,12 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
     if (info.rawOnly || info.opaqueResult ||
         call.safety == LirSafetyTag::UnsafeBoundary) {
         reject_admission(context.where() + ": raw-only or opaque external call '" +
-            call.callee + "' is outside the direct admission "
-            "(no text-path lowering exists for it).");
+            call.callee + "' is not supported by the native backend yet "
+            "(no backend supports it yet).");
     }
     if (call.safety != LirSafetyTag::ProvenSafe) {
         reject_admission(context.where() + ": external call '" + call.callee +
-            "' safety tag is outside the direct admission (only proven-safe).");
+            "' is not proven safe, so the native backend cannot compile it yet.");
     }
     if (info.abi != "c" || !is_linkage_name(info.linkageName) ||
         info.linkageName == "main" ||
@@ -67,7 +67,7 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
         starts_with(info.linkageName, "llvm")) {
         reject_admission(context.where() + ": external call '" + call.callee +
             "' linkage '" + info.linkageName + "' (abi '" + info.abi +
-            "') is outside the direct admission.");
+            "') is not supported by the native backend yet.");
     }
     for (const LirFunction* function : context.program.functions) {
         if (function->linkage.symbol == info.linkageName) {
@@ -86,7 +86,7 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
     if (return_type != "Unit" && !is_safe_external_scalar(return_type)) {
         reject_admission(context.where() + ": external call '" + call.callee +
             "' return type '" + call.type +
-            "' is outside the safe external scalar admission.");
+            "' is not a supported safe external scalar type.");
     }
     if (return_type == "Unit" && call.result.has_value()) {
         reject_admission(context.where() + ": external call '" + call.callee +
@@ -99,7 +99,7 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
         if (!is_safe_external_scalar(arg_type)) {
             reject_admission(context.where() + ": external call '" + call.callee +
                 "' argument type '" + call.args[i].type +
-                "' is outside the safe external scalar admission.");
+                "' is not a supported safe external scalar type.");
         }
         validate_value(context, call.args[i], arg_type, "external call argument");
         if (i > 0) {

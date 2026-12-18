@@ -20,7 +20,7 @@ DirectTypeInfo ModuleBuilder::type_info(std::string_view normalized_type) {
     auto resolved = resolve_direct_type(program, normalized_type);
     if (!resolved.has_value()) {
         throw std::runtime_error(
-            "LLVM direct builder received unadmitted type '" +
+            "internal compiler error: unsupported type reached native code generation: '" +
             std::string(normalized_type) + "'.");
     }
     return *resolved;
@@ -105,6 +105,9 @@ llvm::Type* ModuleBuilder::llvm_type(std::string_view normalized_type) {
         break;
     case DirectTypeKind::Span:
         result = slice_type;
+        break;
+    case DirectTypeKind::Vec:
+        result = buffer_type;
         break;
     }
     llvm_types_by_name[normalized] = result;

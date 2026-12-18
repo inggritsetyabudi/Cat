@@ -613,6 +613,17 @@ std::optional<DirectTypeInfo> resolve_type(
         info.align_bytes = 8;
         return finish(info);
     }
+    if (base == "Vec" && parsed->args.size() == 1 &&
+        (parsed->args.front() == "Int32" || parsed->args.front() == "UInt8")) {
+        // Owned heap buffer {ptr, len, cap}, the String layout;
+        // plain elements need no per-element drop glue.
+        info.kind = DirectTypeKind::Vec;
+        info.element_type = parsed->args.front();
+        info.size_bytes = 24;
+        info.align_bytes = 8;
+        info.owned_drop = true;
+        return finish(info);
+    }
     if (program.shapes_by_name.contains(base)) {
         return finish(resolve_shape(program, *parsed, normalized, active));
     }

@@ -19,12 +19,12 @@ void validate_static(const LirStatic& static_decl) {
         "Float32", "Float64"};
     if (!admitted_static_types.contains(normalized)) {
         reject_admission("static '" + static_decl.name + "' type '" + static_decl.type +
-            "' is outside the direct admission.");
+            "' is not supported by the native backend yet.");
     }
     if (static_decl.link.linkage != LinkageKind::Internal &&
         static_decl.link.linkage != LinkageKind::Shared) {
         reject_admission("static '" + static_decl.name +
-            "' linkage is outside the direct admission (only internal/shared).");
+            "' linkage is not supported by the native backend yet (only internal/shared).");
     }
     if (static_decl.link.symbol.empty() || static_decl.link.symbol == "main" ||
         starts_with(static_decl.link.symbol, "claw.runtime.") ||
@@ -208,25 +208,25 @@ DirectProgram admit_direct_program(const LirProgram& program) {
     }
     if (admitted.entry_function == nullptr) {
         reject_admission("entry symbol '" + program.entrySymbol +
-            "' does not resolve to an admitted function.");
+            "' does not resolve to a supported function.");
     }
     if (!admitted.entry_function->params.empty()) {
         reject_admission("entry function '" + admitted.entry_function->name +
-            "' takes parameters, outside the direct native entry admission.");
+            "' takes parameters; the native entry point must take none.");
     }
     if (admitted.entry_function->returnPassKind == AbiPassKind::Indirect ||
         admitted.entry_function->returnPassKind == AbiPassKind::Borrow) {
         // The main wrapper calls the entry with scalar arity; an
         // indirect/borrow return would produce invalid IR.
         reject_admission("entry function '" + admitted.entry_function->name +
-            "' has an indirect/borrow return pass kind, outside the direct "
-            "native entry admission.");
+            "' returns a view, which the native entry point cannot do ("
+            "return an owned Unit or Int32 instead).");
     }
     const std::string entry_return = normalize_direct_type(admitted.entry_function->returnType);
     if (entry_return != "Unit" && entry_return != "Int32") {
         reject_admission("entry function '" + admitted.entry_function->name + "' returns '" +
             admitted.entry_function->returnType +
-            "', outside the direct native entry admission (Unit or Int32).");
+            "'; the native entry point must return Unit or Int32.");
     }
     return admitted;
 }

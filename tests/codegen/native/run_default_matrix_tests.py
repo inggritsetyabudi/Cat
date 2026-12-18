@@ -13,9 +13,10 @@ docs/compiler/v0.1-v0.3-acceptance-matrix.md. Expected stdout is imported
 from run_llvm_direct_tests.ADMITTED (single source; those expectations
 were pinned against the llvm-object reference and the native runner), so
 this gate cannot drift into agreeing with itself. Rows without a default
-executable case (for example section 36 compound assignment, whose
-fixture has no `main`) are not listed here and stay honest gaps in
-STATUS/changelog, not silent passes.
+executable case are mapped in the matrix document's
+default-evidence table and stay honest gaps in STATUS/changelog, not
+silent passes. Staged/boundary forms that must be rejected are
+executed as pinned rejections below, not omitted.
 
 Sanitizer subset: the default build's verified program IR (.ll beside the
 executable) plus the IR runtime text emitted by the native-object API
@@ -47,6 +48,10 @@ _direct = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_direct)
 ADMITTED = _direct.ADMITTED
 DEFECTS = _direct.DEFECTS
+# Staged/boundary rejections pinned by the direct suite must also hold
+# on the no-flag default, with prior artifacts byte-identical
+# (sentinels): a silent fallback would rewrite them.
+REJECTED = {**_direct.REJECTED, **_direct.REJECTED_PARSE}
 
 # Cases whose pinned stdout lives in run_native_tests.sh /
 # run_composition_tests.py rather than ADMITTED.
@@ -56,39 +61,93 @@ EXTRA = {
         FIXTURES / "revise_operator_groups_ab.cat",
         "-2\n-2\n5\n4\n14\ntrue\n5\ntrue\n99\n99\ntrue\nfalse\ntrue\nfalse\ntrue\n"),
     "composition-workspace": (INTEGRATION / "composition_workspace", "9\n5\n"),
+    # Expectations pinned by run_composition_tests.py CASES.
+    "composition-implicit-result": (
+        INTEGRATION / "composition_implicit_result.cat",
+        "42\nmissing\n5\nnone\n9\n"),
+    "duplicate-module-names": (
+        INTEGRATION / "duplicate_module_names" / "main.cat", "42\n120\n"),
+    "duplicate-module-identity": (
+        INTEGRATION / "duplicate_module_identity" / "main.cat",
+        "42\n120\n3\n12\n-1\n"),
+    # Expectations pinned by run_native_tests.sh (legacy path); the
+    # direct sweep admits both fixtures, this gate executes them on
+    # the default. Contract is the K v0.5 slice, cast/Char.from the
+    # section 18/3 slice: default evidence, no label change.
+    "contract": (FIXTURES / "revise_contract.cat", "30\n40\n"),
+    "nan-cast-char-from": (
+        FIXTURES / "revise_float_nan_cast_char_from.cat",
+        "false\ntrue\nfalse\ntrue\n255\n127\n0\n-128\n0\n"
+        "9223372036854775807\n0\n4294967295\n"
+        "1000000000000000019884624838656\n"
+        "1000000000000000019884624838656\n65535\n97\nnone\nnone\n"
+        "1114111\nnone\n98\n"),
 }
 CASES = {**ADMITTED, **EXTRA}
 
 # Matrix row -> representative cases. A case may serve two rows; it is
 # built and run once.
 ROWS = [
+    # G3: Type.new(...) from main, Type { ... } inside implements.
+    ("G3 constructor", ["contract", "anchor"]),
     ("G5 Maybe", ["maybe", "anchor-choice"]),
     ("G6 entry", ["single-file"]),
-    ("S4 fixed-array/tuple", ["fixed-array", "fixed-array-uint8", "tuples"]),
-    ("S5 try", ["try-contract", "try-owned-result"]),
-    ("S6 module/workspace", ["composition-workspace"]),
+    ("G8 module rules", ["composition-workspace", "duplicate-module-names",
+                         "duplicate-module-identity"]),
+    # Section 3: Char scalar slice only; Float128 stays staged.
+    ("S3 Char slice", ["char-range", "nan-cast-char-from"]),
+    ("S4 fixed-array/tuple/Vec plain slice",
+     ["fixed-array", "fixed-array-uint8", "tuples",
+      "fixed-array-index-assignment", "vec-literal"]),
+    ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
+    ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
+                             "duplicate-module-identity"]),
     ("S7/S34 if-pick values", ["if-pick-values", "inline-value-composition"]),
     ("S8 shape/choice/Anchor", ["anchor", "anchor-choice"]),
+    # Section 9 slice only: lexical/path borrow execution, not the
+    # v0.7 CFG/liveness dataflow checker (staged, see matrix).
+    ("S9 borrow slice", ["scope-refs", "view-shape",
+                         "ref-mut-scalar-write-through",
+                         "maturity-ref-mut-local"]),
+    # Safe dependency-contract slice only (claw.toml, abi = "c");
+    # PRD `foreign c` syntax stays staged and is a pinned rejection.
+    ("S10 foreign safe-contract slice", ["foreign-safe-contract"]),
     ("S11 scope/view/Arena-heap(experimental)",
      ["scope-refs", "view-shape", "arena-heap"]),
+    # Section 12 is a K v0.4 slice executed here for completeness;
+    # it is not credited to v0.1-v0.3.
+    ("S12 string escapes (v0.4 slice)",
+     ["string-escapes", "static-string-escapes"]),
+    # Section 14 is K v0.5; same no-credit rule as section 12.
+    ("S14 contract (v0.5 slice)", ["contract"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
+    ("S18 cast as slice", ["nan-cast-char-from"]),
+    ("S21 numeric literal slice",
+     ["float-target-direct", "float-zero-exponent", "maturity-static-widths"]),
     ("S25 tuple destructuring/pick",
      ["tuple-destructuring", "tuple-nested-destructuring", "tuple-pick",
-      "tuple-owned-destructuring"]),
-    ("S26 range", ["int32-range", "uint8-range", "char-range", "wide-ranges"]),
+      "tuple-owned-destructuring", "pick-payload-shadowing"]),
+    ("S26 range", ["int32-range", "uint8-range", "char-range", "wide-ranges",
+                   "int8-range", "int16-range", "int128-ranges"]),
     ("S27 scan", ["int32-range-scan", "scan-reentry"]),
     ("S28 try chaining", ["try-contract"]),
-    ("S31 Str range views", ["str-range-views", "builtin-string-span"]),
-    ("S33 implicit return", ["implicit-return"]),
-    # Identifier/field compound only: index compound eval-once has no
-    # main-executable fixture yet (Array compound is rejected in sema,
-    # Span compound lives in an uncalled share fn), so that slice stays
-    # an honest gap instead of being claimed by this row.
-    ("S36 compound identifier/field", ["operator-groups-ab"]),
+    ("S31 Str range views/Span",
+     ["str-range-views", "builtin-string-span", "maturity-array-span"]),
+    ("S33 implicit return", ["implicit-return", "composition-implicit-result"]),
+    # Index compound eval-once is proven by the Span reborrow fixture:
+    # span() from ref mut is the unique mutable view, so the compound
+    # target is main-executable and idx() prints exactly once.
+    ("S36 compound identifier/field/index",
+     ["operator-groups-ab", "span-index-compound-eval-once"]),
+    ("integration composition",
+     ["composition-core", "composition-ownership-ranges",
+      "composition-implicit-result", "composition-workspace"]),
 ]
 # Bounds defects must trap on the default too, not only agree with the
 # llvm-object reference in the direct suite.
-DEFECT_CASES = ["fixed-array-oob", "str-range-oob"]
+# Every bounds defect pinned by the direct suite traps on the
+# default too, not a representative pair.
+DEFECT_CASES = list(DEFECTS)
 # Ownership-heavy subset relinked under target ASan/UBSan/LSan.
 SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "tuple-owned-destructuring", "composition-owned-result-loops"]
@@ -193,6 +252,32 @@ def main() -> int:
             print(f"[default-matrix/defect-pass] {key}: rc={proc.returncode}",
                   flush=True)
 
+        rejected = 0
+        for key, (source, needle) in REJECTED.items():
+            output = artifacts / f"default-matrix-rejected-{key}.exe"
+            sentinels = {
+                output: b"sentinel-executable\n",
+                output.with_suffix(".ll"): b"sentinel-llvm-ir\n",
+                Path(str(output) + ".cat.o"): b"sentinel-object\n",
+            }
+            for path, content in sentinels.items():
+                path.write_bytes(content)
+            result = run([claw, "build", source, output], env=spy_env)
+            check_spy(f"default-rejected/{key} build")
+            diagnostics = result.stdout + result.stderr
+            if result.returncode == 0:
+                raise Failure(f"default-rejected/{key} unexpectedly succeeded")
+            if needle not in diagnostics:
+                raise Failure(f"default-rejected/{key} diagnostic does not pin "
+                              f"{needle!r}:\n{diagnostics}")
+            for path, content in sentinels.items():
+                if path.read_bytes() != content:
+                    raise Failure(f"default-rejected/{key} overwrote prior "
+                                  f"artifact: {path}")
+            rejected += 1
+            print(f"[default-matrix/rejected-pass] {key}: pinned diagnostic, "
+                  f"sentinels intact", flush=True)
+
         sanitized = 0
         if sys.platform.startswith("linux"):
             # Probe clang candidates: the first on PATH may lack a
@@ -265,6 +350,7 @@ def main() -> int:
         return 1
     print(f"[default-matrix/pass] {len(ROWS)} matrix rows, {len(wanted)} "
           f"no-flag exact runs, {len(DEFECT_CASES)} defect traps, "
+          f"{rejected} pinned rejections, "
           f"{sanitized} target-sanitizer runs, spy log empty")
     return 0
 

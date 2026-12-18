@@ -1013,9 +1013,19 @@ if [[ "$nan_cast_stdout" != $'false\ntrue\nfalse\ntrue\n255\n127\n0\n-128\n0\n92
   exit 1
 fi
 
-# Vec.span fixture lives with the semantic fixtures: the direct sweep
-# requires every top-level native fixture to be admitted, and the Vec
-# type is outside the direct admission by design.
+echo "[build/pass] test_native/revise_method_field_same_name.cat"
+method_field_output="$ARTIFACT_DIR/revise_method_field_same_name.exe"
+rm -f "$method_field_output" "${method_field_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_method_field_same_name.cat" "$method_field_output" >/dev/null
+expect_generated_ll "$method_field_output"
+method_field_stdout="$(normalize_stdout "$method_field_output")"
+if [[ "$method_field_stdout" != $'1\n99' ]]; then
+  echo "field/method same-name native output was unexpected: $method_field_stdout" >&2
+  exit 1
+fi
+
+# Vec.span fixture lives with the semantic fixtures (no constructible
+# Vec value in it); the constructible slice is revise_vec_literal.cat.
 echo "[build/pass] test_frontend/revise_vec_span_legacy.cat"
 vec_span_output="$ARTIFACT_DIR/revise_vec_span_legacy.exe"
 rm -f "$vec_span_output" "${vec_span_output%.exe}.ll"
@@ -1025,6 +1035,48 @@ vec_span_stdout="$(normalize_stdout "$vec_span_output")"
 if [[ "$vec_span_stdout" != "1" ]]; then
   echo "Vec.span legacy native output was unexpected: $vec_span_stdout" >&2
   exit 1
+fi
+
+echo "[build/pass] vec literal plain Int32/UInt8 slice on legacy clang"
+vec_literal_output="$ARTIFACT_DIR/revise_vec_literal.exe"
+vec_literal_ll="${vec_literal_output%.exe}.ll"
+rm -f "$vec_literal_output" "$vec_literal_ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_vec_literal.cat" "$vec_literal_output" >/dev/null
+expect_generated_ll "$vec_literal_output"
+vec_literal_stdout="$(normalize_stdout "$vec_literal_output")"
+expected_vec_literal_stdout=$'1\n2\n3\n3\n3\nfalse\n10\n30\n60\n3\n20\n60\n0\n0\ntrue\n0\n0\n3\n7\n9\n4\n5\n42\n0\n18\n2\n12\n3\n2\n41\n2\n1\n2\n3\n3'
+if [[ "$vec_literal_stdout" != "$expected_vec_literal_stdout" ]]; then
+  echo "vec literal native output was unexpected:" >&2
+  printf '%s\n' "$vec_literal_stdout" >&2
+  exit 1
+fi
+
+vec_literal_oob_output="$ARTIFACT_DIR/revise_vec_literal_oob.exe"
+rm -f "$vec_literal_oob_output" "${vec_literal_oob_output%.exe}.ll"
+echo "[defect/pass] vec indexing traps when index equals length"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_vec_literal_oob.cat" "$vec_literal_oob_output" >/dev/null
+expect_generated_ll "$vec_literal_oob_output"
+if "$vec_literal_oob_output" >/dev/null 2>&1; then
+  echo "expected vec index==len defect, but execution succeeded" >&2
+  exit 1
+fi
+
+if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/vec_literal_sanitizer_probe" >/dev/null 2>&1; then
+  echo "[asan/ubsan/lsan/pass] vec literal allocation, move and drop behavior"
+  vec_literal_sanitized="$CWD_TEST_DIR/revise_vec_literal_sanitized"
+  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
+    "$vec_literal_ll" "$CLAW_DIR/runtime/legacy/native_runtime.c" -o "$vec_literal_sanitized"
+  ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+  UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+  LSAN_OPTIONS=exitcode=23 \
+    "$vec_literal_sanitized" > "$CWD_TEST_DIR/revise_vec_literal_sanitized.out"
+  vec_literal_sanitized_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_vec_literal_sanitized.out")"
+  if [[ "$vec_literal_sanitized_stdout" != "$expected_vec_literal_stdout" ]]; then
+    echo "sanitized vec literal output was unexpected" >&2
+    exit 1
+  fi
+else
+  echo "[sanitizer/skip] clang ASan/UBSan/LSan runtimes are unavailable for vec literal"
 fi
 
 echo "[build/pass] test_native/revise_int32_min_literal.cat"

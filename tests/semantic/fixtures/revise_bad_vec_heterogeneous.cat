@@ -1,0 +1,6 @@
+fn main() {
+    val byte: UInt8 = 1
+    val number: Int32 = 2
+    val values = vec[byte, number]
+    println(values.len())
+}

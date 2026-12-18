@@ -180,16 +180,16 @@ run_check_fail "inline if branches reject incompatible types" "$FIXTURE_DIR/revi
 run_check_fail "inline if values require an else branch" "$FIXTURE_DIR/revise_bad_inline_missing_else.cat" "'if' as a value requires an 'else' branch."
 run_check_fail "concrete Unit parameters retain branch expected-type checking" "$FIXTURE_DIR/revise_bad_inline_unit_arg.cat" "Branch type mismatch in if expression: expected Unit, got integer literal."
 python3 "$SCRIPT_DIR/run_inline_value_errors.py" "$CLAW_EXE"
-run_check_fail "nested tuple projection assignment remains unsupported" "$FIXTURE_DIR/revise_bad_nested_tuple_assignment.cat" "Member assignment requires mutable storage or a ref mut view."
+run_check_fail "nested tuple projection assignment remains unsupported" "$FIXTURE_DIR/revise_bad_nested_tuple_assignment.cat" "Nested field assignment is not supported yet."
 run_check_fail "tuple projection index out of range" "$FIXTURE_DIR/revise_bad_tuple_projection.cat" "Tuple projection index 2 is out of range"
 run_check_fail "tuple fields without a safe destructor remain rejected" "$FIXTURE_DIR/revise_bad_tuple_owned_field.cat" "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T"
-run_check_fail "tuple literal does not match expected arity" "$FIXTURE_DIR/revise_bad_tuple_arity.cat" "Tuple literal has 1 element(s), but the expected tuple type has 2."
+run_check_fail "tuple literal does not match expected arity" "$FIXTURE_DIR/revise_bad_tuple_arity.cat" "Tuple literal has 1 element, but the expected tuple type has 2."
 run_check_pass "plain tuple destructuring with wildcard and singleton patterns" "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_destructuring.cat"
 run_check_pass "nested plain tuple destructuring with wildcard and singleton patterns" "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_nested_destructuring.cat"
 run_check_fail "nested tuple patterns require tuple-typed fields" "$FIXTURE_DIR/revise_bad_tuple_destructuring.cat" "Nested tuple destructuring pattern at element 0 requires a tuple value, got Int32."
-run_check_fail "nested tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/revise_bad_nested_tuple_destructuring_arity.cat" "Tuple destructuring pattern at element 0 expects 2 binding(s), but the tuple has 1 field(s)."
+run_check_fail "nested tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/revise_bad_nested_tuple_destructuring_arity.cat" "Tuple destructuring pattern at element 0 expects 2 bindings, but the tuple has 1 field."
 run_check_fail "nested tuple destructuring rejects owned tuple values" "$FIXTURE_DIR/revise_bad_nested_tuple_destructuring_owned.cat" "Nested tuple destructuring currently supports only plain, concrete, non-view tuple values"
-run_check_fail "tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/revise_bad_tuple_destructuring_arity.cat" "Tuple destructuring expects 2 binding(s), but the tuple has 3 field(s)."
+run_check_fail "tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/revise_bad_tuple_destructuring_arity.cat" "Tuple destructuring expects 2 bindings, but the tuple has 3 fields."
 run_check_fail "tuple destructuring requires a tuple value" "$FIXTURE_DIR/revise_bad_tuple_destructuring_non_tuple.cat" "Tuple destructuring requires a tuple value"
 run_check_fail "tuple destructuring consumes the source tuple" "$FIXTURE_DIR/revise_bad_tuple_destructuring_reuse.cat" "Use of moved value -> pair"
 run_check_fail "tuple destructuring of a view tuple remains unsupported" "$FIXTURE_DIR/revise_bad_tuple_destructuring_view.cat" "cannot destructure a view tuple"
@@ -209,7 +209,7 @@ run_check_pass "recursive tuple patterns in pick statements and expressions" "$S
 run_check_fail "tuple pattern requires tuple selector in statement pick" "$FIXTURE_DIR/revise_bad_tuple_pick_pattern.cat" "Tuple pick pattern at value requires a tuple value"
 run_check_fail "tuple pattern requires tuple selector in pick expression" "$FIXTURE_DIR/revise_bad_tuple_pick_expression_pattern.cat" "Tuple pick pattern at value requires a tuple value"
 run_check_fail "nested tuple pick pattern type mismatch" "$FIXTURE_DIR/revise_bad_tuple_pick_nested_type.cat" "Tuple pick pattern at value.0 requires a tuple value"
-run_check_fail "nested tuple pick pattern arity mismatch" "$FIXTURE_DIR/revise_bad_tuple_pick_arity.cat" "Tuple pick pattern at value.0 expects 1 field(s), but the tuple has 2."
+run_check_fail "nested tuple pick pattern arity mismatch" "$FIXTURE_DIR/revise_bad_tuple_pick_arity.cat" "Tuple pick pattern at value.0 expects 1 field, but the tuple has 2."
 run_check_fail "tuple pick wildcard must be last" "$FIXTURE_DIR/revise_bad_tuple_pick_wildcard_nonfinal.cat" "The '_' catch-all branch must be the last branch in a pick."
 run_check_fail "tuple pick branch after wildcard is unreachable" "$FIXTURE_DIR/revise_bad_tuple_pick_wildcard_nonfinal.cat" "Unreachable pick branch after the '_' catch-all branch."
 run_check_fail "tuple pick consumes the source tuple" "$FIXTURE_DIR/revise_bad_tuple_pick_reuse.cat" "Use of moved value -> pair"
@@ -231,9 +231,9 @@ run_check_fail "discarded ShapeInit temporary is rejected with a discard hint" "
 run_check_fail "member projection from owned temporary is rejected" "$FIXTURE_DIR/revise_bad_discarded_member_temporary.cat" "Cannot discard an expression projected from an owned temporary"
 run_check_pass "String temporary may be indexed while the expression is live" "$FIXTURE_DIR/revise_index_from_string_temporary.cat"
 run_check_fail "discarding a borrowed view from a temporary owner is rejected" "$FIXTURE_DIR/revise_bad_discarded_borrowed_receiver.cat" "Cannot discard a borrowed view whose owner is a temporary"
-run_check_fail "borrowed String view cannot escape a temporary owner" "$FIXTURE_DIR/revise_bad_temporary_string_view.cat" "Borrowed view cannot escape a temporary owner"
+run_check_fail "borrowed String view cannot escape a temporary owner" "$FIXTURE_DIR/revise_bad_temporary_string_view.cat" "This view refers to a temporary value that is about to be destroyed"
 run_check_fail "borrowed temporary cannot cross an if-expression branch join" "$FIXTURE_DIR/revise_bad_temporary_string_view_if.cat" 'Borrowed view from a temporary owner cannot cross an `if` expression branch'
-run_check_fail "member assignment cannot store a borrowed temporary view" "$FIXTURE_DIR/revise_bad_temporary_string_member_assignment.cat" "Borrowed view cannot escape a temporary owner"
+run_check_fail "member assignment cannot store a borrowed temporary view" "$FIXTURE_DIR/revise_bad_temporary_string_member_assignment.cat" "This view refers to a temporary value that is about to be destroyed"
 run_check_fail "branch-local String view cannot escape through an if value" "$FIXTURE_DIR/revise_bad_str_branch_local_escape.cat" "owner is destroyed when the branch ends"
 branch_escape_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_bad_str_branch_local_escape.cat" 2>&1 || true)"
 if [[ "$branch_escape_output" != *"= help:"* || "$branch_escape_output" != *"revise_bad_str_branch_local_escape.cat:4:"* || "$branch_escape_output" != *"owner.as_str()"* ]]; then
@@ -333,7 +333,7 @@ run_check_pass "test_frontend/revise_builtin_methods.cat" "$FIXTURE_DIR/revise_b
 run_check_pass "test_frontend/revise_builtin_method_views.cat" "$FIXTURE_DIR/revise_builtin_method_views.cat"
 run_check_fail "test_frontend/revise_bad_builtin_method_receiver.cat" "$FIXTURE_DIR/revise_bad_builtin_method_receiver.cat" 'Method receiver type mismatch: expected ref mut Vec[Int32], got Vec[Int32]'
 run_check_fail "Vec.truncate is rejected before LLVM lowering" "$FIXTURE_DIR/revise_bad_vec_truncate_unsupported.cat" "Type 'Vec' does not provide method 'truncate'."
-run_check_fail "Queue.truncate is rejected before LLVM lowering" "$FIXTURE_DIR/revise_bad_queue_truncate_unsupported.cat" "Type 'Queue' does not provide method 'truncate'."
+run_check_fail "Queue type is rejected staged before LLVM lowering" "$FIXTURE_DIR/revise_bad_queue_truncate_unsupported.cat" "is staged: Queue has no native lowering yet"
 run_check_pass "test_frontend/revise_str_search_methods.cat" "$FIXTURE_DIR/revise_str_search_methods.cat"
 run_check_pass "test_frontend/revise_choice_resolution.cat" "$FIXTURE_DIR/revise_choice_resolution.cat"
 echo "[hir/golden] test_frontend/revise_choice_resolution.cat"
@@ -459,6 +459,25 @@ run_check_pass "test_frontend/revise_anchor_choice.cat" "$FIXTURE_DIR/revise_anc
 run_check_pass "test_frontend/revise_span_borrow.cat" "$FIXTURE_DIR/revise_span_borrow.cat"
 run_check_fail "test_frontend/revise_bad_vec_index_borrow.cat" "$FIXTURE_DIR/revise_bad_vec_index_borrow.cat" 'Direct element borrows from Vec are forbidden.'
 run_check_fail "test_frontend/revise_bad_vec_mutate_while_span.cat" "$FIXTURE_DIR/revise_bad_vec_mutate_while_span.cat" 'Cannot create ref mut view of `data` while `data` is still borrowed.'
+# Span reborrow (18 Des 2026): span() from ref mut is the unique mutable
+# view and ref mut Span may be created from it; every aliasing direction
+# around it stays rejected.
+run_check_pass "Span from ref mut reborrows as the unique mutable view" "$FIXTURE_DIR/revise_span_ref_mut_reborrow.cat"
+run_check_fail "mutating through a Span from a shared ref stays rejected" \
+  "$FIXTURE_DIR/revise_bad_span_shared_mutate.cat" \
+  'Cannot mutate `numbers[]` while `numbers` is still borrowed.'
+run_check_fail "ref mut Span cannot upgrade a Span from a shared ref" \
+  "$FIXTURE_DIR/revise_bad_span_shared_ref_mut_upgrade.cat" \
+  'Cannot create ref mut view of `numbers` while `numbers` is still borrowed.'
+run_check_fail "owner mutation while a mutable Span is live stays rejected" \
+  "$FIXTURE_DIR/revise_bad_span_owner_mutate_while_live.cat" \
+  'Cannot mutate `box.values` while `box.values` is still borrowed.'
+run_check_fail "a second mutable Span from the same ref mut stays rejected" \
+  "$FIXTURE_DIR/revise_bad_span_two_mutable.cat" \
+  'Cannot create ref mut view of `box.values` while `box.values` is still borrowed.'
+run_check_fail "using the parent ref mut while its Span is live stays rejected" \
+  "$FIXTURE_DIR/revise_bad_span_parent_use_while_live.cat" \
+  'Cannot create ref mut view of `box.values` while `box.values` is still borrowed.'
 
 run_check_pass "test_frontend/revise_field_borrow_paths.cat" "$FIXTURE_DIR/revise_field_borrow_paths.cat"
 run_check_fail "test_frontend/revise_bad_field_prefix_borrow.cat" "$FIXTURE_DIR/revise_bad_field_prefix_borrow.cat" 'Cannot create ref mut view of `local.db.port` while `local.db` is still borrowed.'
@@ -487,8 +506,8 @@ if [[ "$revise_scope_hir_output" != *"scope s"* ]] ||
   exit 1
 fi
 run_check_fail "test_frontend/revise_bad_scope_return.cat" "$FIXTURE_DIR/revise_bad_scope_return.cat" 'Scoped ref `ref[s] Str` cannot leave `scope s`.'
-run_check_fail "test_frontend/revise_bad_scope_escape_assign.cat" "$FIXTURE_DIR/revise_bad_scope_escape_assign.cat" 'Scoped ref `ref[s] Str` cannot escape into `saved`.'
-run_check_fail "test_frontend/revise_bad_scope_source_lifetime.cat" "$FIXTURE_DIR/revise_bad_scope_source_lifetime.cat" 'Source value for `ref[s] Str` does not live long enough for scope `s`.'
+run_check_fail "test_frontend/revise_bad_scope_escape_assign.cat" "$FIXTURE_DIR/revise_bad_scope_escape_assign.cat" 'Scoped ref `ref[s] Str` cannot be stored in `saved`.'
+run_check_fail "test_frontend/revise_bad_scope_source_lifetime.cat" "$FIXTURE_DIR/revise_bad_scope_source_lifetime.cat" 'Source value for `ref[s] Str` is declared inside `scope s`, so it is destroyed before that scope ends.'
 
 run_check_pass "test_frontend/revise_view_shape_scope.cat" "$FIXTURE_DIR/revise_view_shape_scope.cat"
 echo "[hir/pass] test_frontend/revise_view_shape_scope.cat"
@@ -499,21 +518,21 @@ if [[ "$revise_view_shape_hir_output" != *"hir.view_shape Parser[s]"* ]] ||
   echo "revised view-shape HIR did not reflect the expected scoped aggregate surface" >&2
   exit 1
 fi
-run_check_fail "test_frontend/revise_bad_view_shape_scope_field.cat" "$FIXTURE_DIR/revise_bad_view_shape_scope_field.cat" "must use the declared scope 's'"
-run_check_fail "test_frontend/revise_bad_view_shape_escape.cat" "$FIXTURE_DIR/revise_bad_view_shape_escape.cat" 'Cannot return value `Parser[s]` because it is bound to scope `s`.'
+run_check_fail "test_frontend/revise_bad_view_shape_scope_field.cat" "$FIXTURE_DIR/revise_bad_view_shape_scope_field.cat" "must use the declared scope name 's'"
+run_check_fail "test_frontend/revise_bad_view_shape_escape.cat" "$FIXTURE_DIR/revise_bad_view_shape_escape.cat" 'Cannot return value `Parser[s]` because it is only valid inside `scope s`.'
 
 run_check_pass "test_frontend/revise_scoped_type_propagation.cat" "$FIXTURE_DIR/revise_scoped_type_propagation.cat"
 run_check_pass "test_frontend/revise_scoped_workspace" "$FIXTURE_DIR/revise_scoped_workspace"
-run_check_fail "test_frontend/revise_bad_scoped_signature_mismatch.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_mismatch.cat" "scope parameter 's' is bound to different active scopes"
-run_check_fail "test_frontend/revise_bad_scoped_aggregate_mismatch.cat" "$FIXTURE_DIR/revise_bad_scoped_aggregate_mismatch.cat" "scope parameter 'shared' is bound to different active scopes"
-run_check_fail "test_frontend/revise_bad_scoped_signature_unbound_argument.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_unbound_argument.cat" "must carry a scope-bound value"
+run_check_fail "test_frontend/revise_bad_scoped_signature_mismatch.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_mismatch.cat" "scope name 's' refers to two different scopes here"
+run_check_fail "test_frontend/revise_bad_scoped_aggregate_mismatch.cat" "$FIXTURE_DIR/revise_bad_scoped_aggregate_mismatch.cat" "scope name 'shared' refers to two different scopes here"
+run_check_fail "test_frontend/revise_bad_scoped_signature_unbound_argument.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_unbound_argument.cat" "must be a value tied to that scope"
 run_check_fail "test_frontend/revise_bad_scoped_signature_escape.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_escape.cat" "Return type mismatch in function 'wrong_scope'"
-run_check_fail "test_frontend/revise_bad_scoped_signature_short_lifetime.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_short_lifetime.cat" 'does not live long enough for scope `s`'
-run_check_fail "test_frontend/revise_bad_scoped_signature_owned_parameter.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_owned_parameter.cat" "is not tied to scope parameter 's'"
-run_check_fail "test_frontend/revise_bad_scoped_signature_unbound_return.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_unbound_return.cat" "return scope parameter 's' is not bound by any function parameter"
+run_check_fail "test_frontend/revise_bad_scoped_signature_short_lifetime.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_short_lifetime.cat" 'is destroyed before that scope ends'
+run_check_fail "test_frontend/revise_bad_scoped_signature_owned_parameter.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_owned_parameter.cat" "does not belong to scope 's'"
+run_check_fail "test_frontend/revise_bad_scoped_signature_unbound_return.cat" "$FIXTURE_DIR/revise_bad_scoped_signature_unbound_return.cat" "return type uses scope name 's', but no parameter uses that scope name"
 run_check_pass "test_frontend/revise_nested_scoped_generic.cat" "$FIXTURE_DIR/revise_nested_scoped_generic.cat"
 run_check_pass "test_frontend/revise_nested_scoped_workspace" "$FIXTURE_DIR/revise_nested_scoped_workspace"
-run_check_fail "test_frontend/revise_bad_nested_scoped_generic_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_mismatch.cat" "scope parameter 'borrow' is bound to different active scopes"
+run_check_fail "test_frontend/revise_bad_nested_scoped_generic_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_mismatch.cat" "scope name 'borrow' refers to two different scopes here"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_field_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_field_mismatch.cat" "Shape literal field type mismatch for 'value': expected Name[outer], got Name[inner]"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_escape.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_escape.cat" "Return type mismatch in function 'leak': expected Box[Name[borrow]], got Box[Name[inner]]"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_no_expected.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_no_expected.cat" "requires a concrete matching expected type"
@@ -903,7 +922,7 @@ run_check_fail "fixed-array byte-size overflow is rejected during type resolutio
 run_check_fail "heterogeneous fixed-array elements" "$FIXTURE_DIR/revise_bad_fixed_array_heterogeneous.cat" \
   "Fixed Array literal elements must have type Int32"
 run_check_fail "fixed-array annotation length mismatch" "$FIXTURE_DIR/revise_bad_fixed_array_length_mismatch.cat" \
-  "Array literal has 3 element(s), but the expected type is Array[Int32, 2]."
+  "Array literal has 3 elements, but the expected type is Array[Int32, 2]."
 run_check_fail "fixed-array element type outside Int32" "$FIXTURE_DIR/revise_bad_fixed_array_element_type.cat" \
   "Only fixed Array[Int32, N] and Array[UInt8, N] are supported"
 run_check_fail "other fixed-array element types remain unsupported" \
@@ -920,7 +939,7 @@ run_check_fail "UInt8 fixed-array literal rejects mixed element types" \
   "Fixed Array literal elements must have type UInt8; got Int32"
 run_check_fail "UInt8 fixed-array annotation length mismatch" \
   "$FIXTURE_DIR/revise_bad_fixed_array_uint8_length.cat" \
-  "Array literal has 3 element(s), but the expected type is Array[UInt8, 2]."
+  "Array literal has 3 elements, but the expected type is Array[UInt8, 2]."
 run_check_fail "UInt8 fixed-array type length integer overflow" \
   "$FIXTURE_DIR/revise_bad_fixed_array_uint8_length_overflow.cat" \
   "Fixed Array length must be a positive integer literal"
@@ -1081,6 +1100,33 @@ run_check_fail "Char.from requires UInt32" \
 run_check_pass "test_native/revise_float_nan_cast_char_from.cat" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_float_nan_cast_char_from.cat"
 
+# Semantic audit jalur D (18 Des 2026): picking/trying an owned payload
+# out of a borrowed Result/Maybe/choice double-freed at runtime; a Unit
+# tuple element bypassed the stored-Unit rule; nested field assignment
+# silently lost the write on the legacy path; rebinding a ref mut view
+# stored through the old borrow. All are spanned semantic errors now,
+# while a field and method sharing a name resolve by context.
+run_check_fail "pick owned payload from borrowed Result is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_borrowed_owned_payload.cat" \
+  "Cannot pick an owned payload out of a borrowed"
+run_check_fail "pick value owned payload from borrowed Maybe is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_expr_borrowed_owned_payload.cat" \
+  "Cannot pick an owned payload out of a borrowed"
+run_check_fail "try owned payload from borrowed Result is rejected" \
+  "$FIXTURE_DIR/revise_bad_try_borrowed_owned_payload.cat" \
+  "Cannot \`try\` an owned payload out of a borrowed"
+run_check_fail "Unit tuple element is rejected" \
+  "$FIXTURE_DIR/revise_bad_tuple_unit_element.cat" \
+  "'Unit' cannot be stored inside a tuple yet"
+run_check_fail "nested field assignment is rejected honestly" \
+  "$FIXTURE_DIR/revise_bad_nested_field_assignment.cat" \
+  "Nested field assignment is not supported yet"
+run_check_fail "rebinding a ref mut view is rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_mut_rebind.cat" \
+  "Cannot rebind \`ref mut\` view binding"
+run_check_pass "test_native/revise_method_field_same_name.cat" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_method_field_same_name.cat"
+
 # Hardening (17 Des 2026): parser recovery must make progress; these
 # inputs used to hang `claw check` forever (fuzz seed 20261217).
 run_check_fail "parser recovery: fn inside block does not hang" \
@@ -1184,55 +1230,76 @@ run_check_fail "pick binding pattern over a temporary asks for a local" \
   "bind the picked value to a local first"
 run_check_fail "unratified Str.find_byte is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_str_find_byte.cat" \
-  "\`Str.find_byte(...)\` is not part of the ratified Cat surface yet"
+  "\`Str.find_byte(...)\` is not available in Cat yet"
 run_check_fail "unratified Str.count_byte is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_str_count_byte.cat" \
-  "\`Str.count_byte(...)\` is not part of the ratified Cat surface yet"
+  "\`Str.count_byte(...)\` is not available in Cat yet"
 run_check_fail "unratified Str.contains_byte is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_str_contains_byte.cat" \
-  "\`Str.contains_byte(...)\` is not part of the ratified Cat surface yet"
+  "\`Str.contains_byte(...)\` is not available in Cat yet"
 run_check_fail "unratified String.has_capacity is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_string_has_capacity.cat" \
-  "\`String.has_capacity(...)\` is not part of the ratified Cat surface yet"
+  "\`String.has_capacity(...)\` is not available in Cat yet"
 run_check_fail "unratified Vec.has_capacity is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_vec_has_capacity.cat" \
-  "\`Vec.has_capacity(...)\` is not part of the ratified Cat surface yet"
+  "\`Vec.has_capacity(...)\` is not available in Cat yet"
 run_check_fail "unratified Span.slice is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_span_slice.cat" \
-  "\`Span.slice(...)\` is not part of the ratified Cat surface yet"
-# Collections audit (jalur D): staged literals/constructors and
-# registered-but-unlowered collection methods are rejected by name in
-# check, never left to fail in a backend.
-run_check_fail "staged vec literal is rejected by name" \
-  "$FIXTURE_DIR/revise_bad_vec_literal_staged.cat" \
-  "Collection literal \`vec[...]\` is staged"
+  "\`Span.slice(...)\` is not available in Cat yet"
+# Collections: vec[...] plain Int32/UInt8 is implemented; staged
+# set/map literals, constructors and registered-but-unlowered
+# collection methods are rejected by name in check, never left to
+# fail in a backend.
+run_check_pass "vec literal plain slice checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_vec_literal.cat"
+run_check_fail "empty vec literal without context asks for annotation" \
+  "$FIXTURE_DIR/revise_bad_vec_empty_no_context.cat" \
+  "Empty \`vec[]\` needs a type from context"
+run_check_fail "heterogeneous vec literal is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_heterogeneous.cat" \
+  "Vec literal elements must have one matching element type"
+run_check_fail "staged vec element type is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_vec_element_staged.cat" \
+  "Vec element type 'Float64' is staged"
+run_check_fail "staged Vec type element is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_vec_type_element_staged.cat" \
+  "Only Vec[Int32] and Vec[UInt8] are supported today"
+run_check_fail "owned Vec element is rejected before element drop glue" \
+  "$FIXTURE_DIR/revise_bad_vec_owned_element.cat" \
+  "Only Vec[Int32] and Vec[UInt8] are supported today"
+run_check_fail "printing a Vec aggregate is rejected in check" \
+  "$FIXTURE_DIR/revise_bad_vec_print.cat" \
+  "cannot print value of type Vec[Int32]"
+run_check_fail "reassigning a Vec while scanning it is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_scan_reassign.cat" \
+  "still borrowed"
 run_check_fail "staged set literal is rejected by name" \
   "$FIXTURE_DIR/revise_bad_set_literal_staged.cat" \
-  "Collection literal \`set(...)\` is staged"
+  "Collection literal \`set(...)\` is not supported yet"
 run_check_fail "staged map literal is rejected by name" \
   "$FIXTURE_DIR/revise_bad_map_literal_staged.cat" \
-  "Collection literal \`map{...}\` is staged"
+  "Collection literal \`map{...}\` is not supported yet"
 run_check_fail "staged Queue.new is rejected by name" \
   "$FIXTURE_DIR/revise_bad_queue_new_staged.cat" \
-  "\`Queue.new(...)\` cannot be used: collections have no native lowering yet"
+  "\`Queue.new(...)\` cannot be used: Queue has no native lowering yet"
 run_check_fail "removed Vec.new is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_new_staged.cat" \
-  "\`Vec.new(...)\` cannot be used: collections have no native lowering yet"
-run_check_fail "staged Map.len is rejected in sema" \
+  "\`Vec.new(...)\` cannot be used: Vec is constructed with the \`vec[...]\` literal"
+run_check_fail "staged Map type is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_map_len_staged.cat" \
-  "\`Map.len(...)\` is not part of the ratified Cat surface yet"
-run_check_fail "staged Queue.clear is rejected in sema" \
+  "is staged: Map has no native lowering yet"
+run_check_fail "staged Queue type is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_queue_clear_staged.cat" \
-  "\`Queue.clear(...)\` is not part of the ratified Cat surface yet"
+  "is staged: Queue has no native lowering yet"
 run_check_fail "staged Vec.clear is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.clear(...)\` is not part of the ratified Cat surface yet"
+  "\`Vec.clear(...)\` is not available in Cat yet"
 run_check_fail "staged Vec.reserve is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.reserve(...)\` is not part of the ratified Cat surface yet"
+  "\`Vec.reserve(...)\` is not available in Cat yet"
 run_check_fail "staged Vec.shrink_to_fit is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.shrink_to_fit(...)\` is not part of the ratified Cat surface yet"
+  "\`Vec.shrink_to_fit(...)\` is not available in Cat yet"
 run_check_fail "empty pick statement is rejected" \
   "$FIXTURE_DIR/revise_bad_pick_empty.cat" \
   "A \`pick\` needs at least one branch"
@@ -1241,13 +1308,13 @@ run_check_fail "empty pick value is rejected" \
   "A \`pick\` needs at least one branch"
 run_check_fail "nested choice pattern is rejected by name" \
   "$FIXTURE_DIR/revise_bad_pick_nested_choice_staged.cat" \
-  "Nested choice patterns are staged"
+  "Nested choice patterns are not supported yet"
 run_check_fail "nested tuple payload pattern is rejected by name" \
   "$FIXTURE_DIR/revise_bad_pick_nested_tuple_payload.cat" \
-  "Nested tuple patterns in a \`pick\` branch payload are staged"
+  "Nested tuple patterns in a \`pick\` branch payload are not supported yet"
 run_check_fail "literal pick pattern is rejected by name" \
   "$FIXTURE_DIR/revise_bad_pick_literal_pattern.cat" \
-  "Literal patterns are staged"
+  "Literal patterns are not supported yet"
 run_check_fail "reserved vec parameter name is rejected" \
   "$FIXTURE_DIR/revise_bad_reserved_vec_param.cat" \
   "'vec' is a reserved collection literal word"

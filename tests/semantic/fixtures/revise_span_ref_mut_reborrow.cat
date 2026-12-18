@@ -1,0 +1,10 @@
+fn bump(values: ref mut Span[Int32]) {
+    values[0] += 5
+}
+
+fn fill(values: ref mut Array[Int32, 3]) -> Int32 {
+    var span = values.span()
+    span[1] += 5
+    bump(ref mut span)
+    return span[0] + span[1]
+}

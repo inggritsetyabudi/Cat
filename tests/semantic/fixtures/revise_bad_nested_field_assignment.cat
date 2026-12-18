@@ -1,0 +1,14 @@
+shape Inner {
+    x: Int32
+}
+
+shape Outer {
+    inner: Inner
+}
+
+fn main() -> Int32 {
+    var outer = Outer { inner: Inner { x: 1 } }
+    outer.inner.x = 99
+    println(outer.inner.x)
+    return 0
+}

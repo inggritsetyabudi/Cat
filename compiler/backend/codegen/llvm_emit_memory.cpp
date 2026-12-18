@@ -11,7 +11,7 @@ bool LlvmEmitter::typeHasOwnedDrop(std::string_view typeText) const {
         }
         const ParsedTypeName parsed = parseTypeName(normalized);
         const std::string base = canonicalBackendTypeBase(parsed.base);
-        if (base == "String" || base == "Anchor" || base == "Arena") {
+        if (base == "String" || base == "Anchor" || base == "Arena" || base == "Vec") {
             return true;
         }
         if (!active.insert(normalized).second) {
@@ -78,17 +78,22 @@ void LlvmEmitter::emitOwnedDropAtAddress(
         return;
     }
 
-    if (base == "String" || base == "Anchor") {
+    if (base == "String" || base == "Anchor" || base == "Vec") {
         const auto layout = abiLayoutForType(normalized);
         const size_t align = layout.has_value() ? layout->align : 1;
         const std::string value = loadValueFromAddress(address, normalized, align, state, lines);
-        const std::string data = base == "String" ? state.temp("string.drop.data") : value;
-        if (base == "String") {
+        const bool isBuffer = base == "String" || base == "Vec";
+        const std::string data = isBuffer
+            ? state.temp(base == "String" ? "string.drop.data" : "vec.drop.data")
+            : value;
+        if (isBuffer) {
+            // Vec elements are plain Int32/UInt8 in this slice, so
+            // freeing the buffer is the complete element drop.
             lines.push_back("  " + data + " = extractvalue %claw.buffer " + value + ", 0");
         } else if (parsed.args.size() == 1 && typeHasOwnedDrop(parsed.args.front())) {
             emitOwnedDropAtAddress(parsed.args.front(), value, state, lines);
         }
-        const std::string runtimeName = base == "String"
+        const std::string runtimeName = isBuffer
             ? "claw.runtime.string.free"
             : "claw.runtime.anchor.free";
         const std::string freeSymbol = quoteGlobal(runtimeName);
@@ -202,7 +207,7 @@ void LlvmEmitter::emitStoreField(const LirStoreFieldInst& value, FunctionState& 
         const size_t index = findShapeFieldIndex(value.object.type, value.field);
         const auto elementLayout = abiLayoutForType(objectType.args[index]);
         if (!elementLayout.has_value()) {
-            throw std::runtime_error("LLVM lowering could not resolve tuple element layout for '" + value.object.type + "'.");
+            throw std::runtime_error("internal compiler error: native code generation could not resolve tuple element layout for '" + value.object.type + "'.");
         }
         fieldAlign = elementLayout->align;
     } else if (objectType.base == "Array") {
@@ -210,13 +215,13 @@ void LlvmEmitter::emitStoreField(const LirStoreFieldInst& value, FunctionState& 
             ? std::optional<AbiLayout>{}
             : abiLayoutForType(objectType.args.front());
         if (!elementLayout.has_value()) {
-            throw std::runtime_error("LLVM lowering could not resolve fixed-array element layout.");
+            throw std::runtime_error("internal compiler error: native code generation could not resolve fixed-array element layout.");
         }
         fieldAlign = elementLayout->align;
     } else {
         const auto* layoutField = findShapeFieldLayout(value.object.type, value.field);
         if (layoutField == nullptr) {
-            throw std::runtime_error("LLVM lowering only supports field assignment on concrete shapes, got '" + value.object.type + "'.");
+            throw std::runtime_error("The native backend only supports field assignment on concrete shapes, got '" + value.object.type + "'.");
         }
         fieldAlign = layoutField->alignBytes;
     }

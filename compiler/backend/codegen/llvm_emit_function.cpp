@@ -54,7 +54,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
             }
             const auto layout = abiLayoutForType(rangeView->type);
             if (!layout.has_value()) {
-                throw std::runtime_error("LLVM lowering could not resolve safe Str range result layout for '" +
+                throw std::runtime_error("internal compiler error: native code generation could not resolve safe Str range result layout for '" +
                     rangeView->type + "'.");
             }
             const std::string address = state.temp(rangeView->result + ".str.range.maybe.addr");
@@ -158,7 +158,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                             ownerAddress = addrIt->second;
                         } else {
                             throw std::runtime_error(
-                                "LLVM lowering expected borrow storage for '" +
+                                "internal compiler error: native code generation expected view storage for '" +
                                 targetKey + "'.");
                         }
                         const auto layout = abiLayoutForType(innerType);
@@ -169,7 +169,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                     }
                     const auto targetIt = state.stackPointers.find(targetKey);
                     if (targetIt == state.stackPointers.end()) {
-                        throw std::runtime_error("LLVM lowering expected stack storage for '" + targetKey + "'.");
+                        throw std::runtime_error("internal compiler error: native code generation expected stack storage for '" + targetKey + "'.");
                     }
                     const std::string targetType = valueTypeForName(targetKey, state).empty()
                         ? value.value.type
@@ -244,7 +244,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                     if (value.safety == LirSafetyTag::UnsafeBoundary) {
                         if (!block.rawRegion.has_value()) {
                             throw std::runtime_error(
-                                "LLVM lowering encountered unsafe-boundary call outside raw region: '" + value.callee + "'.");
+                                "internal compiler error: native code generation encountered unsafe-boundary call outside raw region: '" + value.callee + "'.");
                         }
                         blockLines.push_back("  ; unsafe_boundary " + value.callee + " [raw: " + *block.rawRegion + "]");
                     }
@@ -294,7 +294,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                     } else if (value.op == "not") {
                         line << "xor i1 " << operand << ", true";
                     } else {
-                        throw std::runtime_error("LLVM lowering does not yet support unary op '" + value.op + "'.");
+                        throw std::runtime_error("The native backend does not yet support unary op '" + value.op + "'.");
                     }
                     blockLines.push_back(line.str());
                     state.valueTypes[value.result] = value.type;
@@ -432,7 +432,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                                 state.namedValues[value.result] = localName(value.result);
                                 return;
                             }
-                            throw std::runtime_error("LLVM lowering does not yet support order comparison for Str/Span.");
+                            throw std::runtime_error("The native backend does not yet support order comparison for Str/Span.");
                         }
 
                         if (isFloatingType(baseType)) {
@@ -454,7 +454,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         }
                         line << operandType;
                     } else {
-                        throw std::runtime_error("LLVM lowering does not yet support binary op '" + value.op + "'.");
+                        throw std::runtime_error("The native backend does not yet support binary op '" + value.op + "'.");
                     }
                     line << " " << left << ", " << arithmeticRight;
                     blockLines.push_back(line.str());
@@ -471,13 +471,13 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                     if (parseTypeName(value.object.type).base == "Tuple" || parseTypeName(value.object.type).base == "Array") {
                         const auto elementLayout = abiLayoutForType(value.type);
                         if (!elementLayout.has_value()) {
-                            throw std::runtime_error("LLVM lowering could not resolve tuple element layout for '" + value.type + "'.");
+                            throw std::runtime_error("internal compiler error: native code generation could not resolve tuple element layout for '" + value.type + "'.");
                         }
                         fieldAlign = elementLayout->align;
                     } else {
                         const auto* layoutField = findShapeFieldLayout(value.object.type, value.field);
                         if (layoutField == nullptr) {
-                            throw std::runtime_error("LLVM lowering only supports field access on concrete shapes, got '" + value.object.type + "'.");
+                            throw std::runtime_error("The native backend only supports field access on concrete shapes, got '" + value.object.type + "'.");
                         }
                         fieldAlign = layoutField->alignBytes;
                     }
@@ -504,7 +504,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                 },
                 [&](const LirPhiInst& value) {
                     state.valueTypes[value.result] = value.type;
-                    blockLines.push_back("  ; phi " + value.result + " omitted in initial LLVM lowering");
+                    blockLines.push_back("  ; phi " + value.result + " omitted during code generation");
                 },
                 [&](const LirDefectInst& value) {
                     needsTrap = true;

@@ -1,0 +1,7 @@
+fn main() {
+    var values = vec[1, 2, 3]
+    scan value over values {
+        values = vec[9, 9, 9]
+        println(value)
+    }
+}

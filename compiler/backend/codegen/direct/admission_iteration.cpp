@@ -13,7 +13,7 @@ namespace {
 // The admitted iterable forms and their item types, mirroring the text
 // emitter's emitIterNext / materializeIterBinding dispatch.
 struct IterableInfo {
-    DirectTypeKind kind = DirectTypeKind::Unit; // Range, Array, Span or Str
+    DirectTypeKind kind = DirectTypeKind::Unit; // Range, Array, Span, Vec or Str
     std::string stripped_type;                  // normalized, ref stripped
     std::string element_type;                   // normalized item type
     std::size_t array_length = 0;
@@ -27,19 +27,19 @@ IterableInfo require_iterable(
     const auto stripped = resolve_direct_type(context.program, result.stripped_type);
     if (!stripped.has_value()) {
         reject_admission(context.where() + ": " + role + " type '" + iterable.type +
-            "' is outside the direct admission.");
+            "' is not supported by the native backend yet.");
     }
     result.kind = stripped->kind;
     if (result.kind == DirectTypeKind::Range || result.kind == DirectTypeKind::Array ||
-        result.kind == DirectTypeKind::Span) {
+        result.kind == DirectTypeKind::Span || result.kind == DirectTypeKind::Vec) {
         result.element_type = stripped->element_type;
         result.array_length = stripped->array_length;
     } else if (result.kind == DirectTypeKind::Str) {
         result.element_type = "UInt8";
     } else {
         reject_admission(context.where() + ": " + role + " type '" + iterable.type +
-            "' is not an admitted iterable (only Range, Array[Int32/UInt8, N], "
-            "Span[Int32/UInt8] and Str).");
+            "' is not an iterable type supported by the native backend yet (only Range, Array[Int32/UInt8, N], "
+            "Vec[Int32/UInt8], Span[Int32/UInt8] and Str).");
     }
     // A borrowed fixed array scans through its address, exactly as
     // the builder materializes it (proven by the Arena.alloc fixture).
@@ -61,7 +61,7 @@ void require_scan_shape(
         // explicit here instead of inventing an index binding.
         reject_admission(context.where() + ": " + role +
             " indexed scan over '" + iterable.stripped_type +
-            "' is outside the direct admission (only Range and Array).");
+            "' is not supported by the native backend yet (only Range and Array).");
     }
 }
 
@@ -149,7 +149,7 @@ void validate_index(FunctionContext& context, const LirIndexInst& index) {
     const IterableInfo object = require_iterable(context, index.object, "index object");
     if (object.kind == DirectTypeKind::Range) {
         reject_admission(context.where() + ": index object type '" + index.object.type +
-            "' is outside the direct admission (only Array, Span and Str).");
+            "' is not supported by the native backend yet (only Array, Vec, Span and Str).");
     }
     if (index.address) {
         // Place address of a ref mut element borrow: Str is read-only,
@@ -163,13 +163,13 @@ void validate_index(FunctionContext& context, const LirIndexInst& index) {
             object.kind != DirectTypeKind::Span) {
             reject_admission(context.where() + ": index address object type '" +
                 index.object.type +
-                "' is outside the direct admission (only Array and Span).");
+                "' is not supported by the native backend yet (only Array and Span).");
         }
         const std::string object_type = normalize_direct_type(index.object.type);
         if (starts_with(object_type, "ref ") &&
             !starts_with(object_type, "ref mut ")) {
             reject_admission(context.where() + ": index address through shared ref '" +
-                index.object.text + "' is outside the direct admission.");
+                index.object.text + "' is not supported by the native backend yet.");
         }
         if (object.kind == DirectTypeKind::Array) {
             const std::string identity =
@@ -194,19 +194,21 @@ void validate_index(FunctionContext& context, const LirIndexInst& index) {
 
 void validate_store_index(FunctionContext& context, const LirStoreIndexInst& store) {
     const IterableInfo object = require_iterable(context, store.object, "index store object");
-    if (object.kind != DirectTypeKind::Array && object.kind != DirectTypeKind::Span) {
+    if (object.kind != DirectTypeKind::Array && object.kind != DirectTypeKind::Span &&
+        object.kind != DirectTypeKind::Vec) {
         reject_admission(context.where() + ": index store object type '" + store.object.type +
-            "' is outside the direct admission (only Array and Span; Str is read-only).");
+            "' is not supported by the native backend yet (only Array, Vec and Span; Str is read-only).");
     }
     // Mutability/address, mirroring field store: a shared ref is
     // read-only, and a by-value Array parameter is a spill copy.
-    // A Span value copy still points at the caller's elements, so
-    // Span stores are real through any admitted definition.
+    // A Span value copy still points at the caller's elements, and
+    // a Vec buffer copy points at the owner's heap elements, so
+    // Span/Vec stores are real through any admitted definition.
     const std::string object_type = normalize_direct_type(store.object.type);
     if (object_type.rfind("ref ", 0) == 0 &&
         object_type.rfind("ref mut ", 0) != 0) {
         reject_admission(context.where() + ": index store through shared ref '" +
-            store.object.text + "' is outside the direct admission.");
+            store.object.text + "' is not supported by the native backend yet.");
     }
     if (object.kind == DirectTypeKind::Array) {
         const std::string identity =
@@ -232,7 +234,7 @@ void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& c
         check.kind == "last_byte";
     if (!is_byte && check.kind != "slice") {
         reject_admission(context.where() + ": bounds check kind '" + check.kind +
-            "' is outside the direct admission.");
+            "' is not supported by the native backend yet.");
     }
     if (!check.receiver.has_value()) {
         reject_admission(context.where() + ": bounds check '" + check.kind +
@@ -248,14 +250,14 @@ void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& c
     if (!receiver_ok) {
         reject_admission(context.where() + ": bounds check '" + check.kind +
             "' receiver type '" + check.receiver->type +
-            "' is outside the direct admission.");
+            "' is not supported by the native backend yet.");
     }
     validate_value(context, *check.receiver, check.receiver->type, "bounds check receiver");
     const std::size_t expected_args =
         check.kind == "byte_at" ? 1 : check.kind == "slice" ? 2 : 0;
     if (check.args.size() != expected_args) {
         reject_admission(context.where() + ": bounds check '" + check.kind + "' takes " +
-            std::to_string(expected_args) + " argument(s), got " +
+            std::to_string(expected_args) + (expected_args == 1 ? " argument, got " : " arguments, got ") +
             std::to_string(check.args.size()) + ".");
     }
     for (const LirValue& arg : check.args) {

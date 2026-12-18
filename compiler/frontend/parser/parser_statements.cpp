@@ -226,7 +226,7 @@ std::unique_ptr<PickStmt> Parser::parsePick() {
             if (check(TokenKind::IntLiteral) || check(TokenKind::FloatLiteral) ||
                 check(TokenKind::StringLiteral) || check(TokenKind::CharLiteral)) {
                 failAtCurrent(
-                    "Literal patterns are staged: a `pick` branch is a variant tag, "
+                    "Literal patterns are not supported yet: a `pick` branch is a variant tag, "
                     "'_', or a tuple pattern today. Hint: bind the value first and "
                     "compare it with `if` inside the branch body.");
             }
@@ -241,7 +241,7 @@ std::unique_ptr<PickStmt> Parser::parsePick() {
                     do {
                         if (check(TokenKind::LParen)) {
                             failAtCurrent(
-                                "Nested tuple patterns in a `pick` branch payload are staged: "
+                                "Nested tuple patterns in a `pick` branch payload are not supported yet: "
                                 "a payload binds a name or '_' today. Hint: bind the payload "
                                 "first, then destructure it inside the branch body.");
                         }
@@ -249,7 +249,7 @@ std::unique_ptr<PickStmt> Parser::parsePick() {
                         branch.bindings.push_back(previous().text);
                         if (check(TokenKind::LParen)) {
                             failAtCurrent(
-                                "Nested choice patterns are staged: a `pick` branch payload "
+                                "Nested choice patterns are not supported yet: a `pick` branch payload "
                                 "binds a name or '_' today. Hint: bind the payload first, "
                                 "then `pick` it inside the branch body.");
                         }
@@ -299,7 +299,7 @@ std::unique_ptr<PickPattern> Parser::parsePickPattern() {
     const Token token = previous();
     if (check(TokenKind::LParen)) {
         failAtCurrent(
-            "Nested choice patterns are staged: a tuple pattern element binds a "
+            "Nested choice patterns are not supported yet: a tuple pattern element binds a "
             "name, '_', or a nested tuple today. Hint: bind the element first, "
             "then `pick` it inside the branch body.");
     }

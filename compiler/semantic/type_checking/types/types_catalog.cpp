@@ -180,14 +180,15 @@ ResolvedType TypeCatalog::resolveType(
     if (isViewShape && !viewShapeScopeArgument && diagnostics) {
         diagnostics->push_back(Diagnostic{
             "semantic",
-            "View shape '" + node->name + "' requires a named scope argument like '" + node->name + "[" +
+            "View shape '" + node->name + "' requires a scope name like '" + node->name + "[" +
                 viewShapeIt->second + "]'.",
             node->span});
     } else if (!isViewShape && expectedArity.has_value() && node->params.size() != *expectedArity && diagnostics) {
         diagnostics->push_back(Diagnostic{
             "semantic",
             "Type '" + node->name + "' expects " + std::to_string(*expectedArity) +
-                " type argument(s), got " + std::to_string(node->params.size()) + ".",
+                (*expectedArity == 1 ? " type argument, got " : " type arguments, got ") +
+                std::to_string(node->params.size()) + ".",
             node->span});
     }
 
@@ -309,7 +310,49 @@ ResolvedType TypeCatalog::resolveType(
         if (diagnostics) {
             diagnostics->push_back(Diagnostic{
                 "semantic",
-                "Type `" + type.describe() + "` cannot contain owned `String` values because element drop glue is not available yet. Hint: store `String` directly in a shape or choice, or keep each owner as a separate local.",
+                "Type `" + type.describe() + "` cannot contain owned `String` values because cleanup of owned elements is not implemented yet. Hint: store `String` directly in a shape or choice, or keep each owner as a separate local.",
+                node->span});
+        }
+        type.category = TypeCategory::Unknown;
+    }
+
+    // Vec slice boundary, mirroring fixed Array: only plain
+    // Int32/UInt8 elements lower end to end today. Any other
+    // element type (owned, borrowed, generic, or another scalar)
+    // is staged by name in check instead of passing check and
+    // failing or leaking in a backend.
+    if (type.name == "Vec" && type.params.size() == 1 &&
+        type.category != TypeCategory::Unknown) {
+        const ResolvedType& elementType = type.params.front();
+        if ((elementType.name != "Int32" && elementType.name != "UInt8") ||
+            !elementType.isPlain() || !elementType.params.empty()) {
+            if (diagnostics) {
+                diagnostics->push_back(Diagnostic{
+                    "semantic",
+                    "Only Vec[Int32] and Vec[UInt8] are supported today; Vec element type '" +
+                        elementType.describe() +
+                        "' is staged. Hint: use Int32 or UInt8 elements, or a shape with "
+                        "named fields for other data.",
+                    node->params.empty() || !node->params.front() ? node->span
+                                                                  : node->params.front()->span});
+            }
+            type.category = TypeCategory::Unknown;
+        }
+    }
+
+    // Set/Map/Queue have no storage representation or lowering in
+    // any backend yet. Rejecting the type itself in check keeps a
+    // signature or field from passing check, failing the default
+    // admission, and silently lowering as a bare pointer on the
+    // legacy path.
+    if ((type.name == "Set" || type.name == "Map" || type.name == "Queue") &&
+        type.category != TypeCategory::Unknown) {
+        if (diagnostics) {
+            diagnostics->push_back(Diagnostic{
+                "semantic",
+                "Type `" + type.describe() + "` is staged: " + type.name +
+                    " has no native lowering yet. Hint: use vec[...] as Vec[Int32] or "
+                    "Vec[UInt8] for an owned sequence today.",
                 node->span});
         }
         type.category = TypeCategory::Unknown;

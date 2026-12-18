@@ -52,9 +52,9 @@ def main() -> int:
         diagnostics = result.stdout + result.stderr
         assert result.returncode != 0, (
             f"no-LLVM {label} build unexpectedly succeeded: {diagnostics}")
-        needle = ("is unavailable: this claw was built without LLVM"
+        needle = ("is unavailable: this claw binary was built without LLVM"
                   if backend is not None else
-                  "is unavailable: this claw was built without LLVM")
+                  "is unavailable: this claw binary was built without LLVM")
         assert needle in diagnostics, (
             f"no-LLVM {label} diagnostic does not pin {needle!r}: {diagnostics}")
         assert "No fallback was attempted" in diagnostics, (
