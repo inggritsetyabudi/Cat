@@ -67,6 +67,10 @@ CASES = {
                     "1\n2\n3\n3\n3\nfalse\n10\n30\n60\n3\n20\n60\n0\n0\ntrue\n0\n0\n3\n7\n9\n4\n5\n42\n0\n18\n2\n12\n3\n2\n41\n2\n1\n2\n3\n3\n"),
     # Arena heap slice (experimental) through LLD + IR runtime.
     "arena": (FIXTURES / "revise_arena.cat", "100\n200\n300\n"),
+    "same-name-cross-module": (
+        HERE / ".." / ".." / "semantic" / "fixtures" /
+        "revise_same_name_cross_module",
+        "1\n22\n5\n5\n4\n7\n10\n30\n1\n102\n111\n222\n"),
     "arena-heap": (
         FIXTURES / "revise_arena_heap.cat",
         "100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"

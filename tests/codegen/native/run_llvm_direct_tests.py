@@ -35,6 +35,10 @@ ADMITTED = {
         "nested-factory\n1\n2\n3\n6\n5\n6\n7\n6\n8\n9\n8\n2\n3\n4\n2\n1\n"),
     "tuple-pick": (FIXTURES / "revise_tuple_pick.cat",
                    "selector-once\n18\nselector-once\n19\n0\n7\n"),
+    "pick-nested-patterns": (
+        FIXTURES / "revise_pick_nested_patterns.cat",
+        "1\n100\n3\n4\n7\n7\n30\n6\n33\n44\n0\n42\n1\n2\n"
+        "owned\nnone\nfailed\n1\n3\n8\n5\nscrutinee-once\n41\n66\n77\n55\n"),
     "tuple-owned-destructuring": (
         FIXTURES / "revise_tuple_owned_destructuring.cat",
         "factory\n11\n22\nafter-multi-wildcard\nfactory\n11\n22\n11\n22\n"

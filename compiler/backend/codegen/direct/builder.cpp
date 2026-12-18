@@ -641,7 +641,7 @@ std::unique_ptr<llvm::Module> build_direct_module(
         auto* global = new llvm::GlobalVariable(
             *module_builder.module, module_builder.llvm_type(normalized_type), true,
             linkage_of(static_decl->link.linkage), initializer, static_decl->link.symbol);
-        module_builder.statics_by_name[static_decl->name] = global;
+        module_builder.statics_by_symbol[static_decl->link.symbol] = global;
     }
 
     for (const LirFunction* function : program.functions) {

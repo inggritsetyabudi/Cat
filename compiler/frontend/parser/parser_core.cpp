@@ -15,7 +15,13 @@ void collectPickPatternBindings(const PickPattern* pattern, std::vector<std::str
         return;
     }
     if (pattern->kind == PickPatternKind::Binding) {
-        bindings.push_back(pattern->name);
+        // A capitalized bare name is a payload-free variant tag
+        // (Ok/Fail/Some/None), not a binding; semantic analysis
+        // rebuilds the binding list after resolving bare names
+        // against the picked type.
+        if (pattern->name.empty() || pattern->name.front() < 'A' || pattern->name.front() > 'Z') {
+            bindings.push_back(pattern->name);
+        }
         return;
     }
     for (const auto& element : pattern->elements) {

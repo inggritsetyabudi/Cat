@@ -201,9 +201,9 @@ llvm::Value* FunctionBuilder::materialize_value(
         return load_from(found->second, effective, temp_name("load"));
     }
     if (value.bindingKey.empty()) {
-        if (const auto found = module_builder.statics_by_name.find(value.text);
-            found != module_builder.statics_by_name.end()) {
-            return load_from(found->second, effective, temp_name("load"));
+        if (llvm::GlobalVariable* global =
+                module_builder.static_global(function.moduleName, value.text)) {
+            return load_from(global, effective, temp_name("load"));
         }
     }
     throw std::runtime_error(
@@ -230,9 +230,9 @@ llvm::Value* FunctionBuilder::materialize_address(
         return found->second;
     }
     if (value.bindingKey.empty() && !is_string_literal_text(value.text)) {
-        if (const auto found = module_builder.statics_by_name.find(value.text);
-            found != module_builder.statics_by_name.end()) {
-            return found->second;
+        if (llvm::GlobalVariable* global =
+                module_builder.static_global(function.moduleName, value.text)) {
+            return global;
         }
     }
     const std::string stripped = strip_direct_ref(normalize_direct_type(declared_type));

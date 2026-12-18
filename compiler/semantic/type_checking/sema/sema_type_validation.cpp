@@ -278,7 +278,7 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
             }
         }
 
-        if (const ShapeInfo* shape = lookupShape(current.name)) {
+        if (const ShapeInfo* shape = lookupShapeForType(current)) {
             const auto bindings = buildTypeBindings(shape->typeParams, current.params);
             for (const auto& fieldName : shape->fieldOrder) {
                 const auto fieldIt = shape->fields.find(fieldName);
@@ -292,7 +292,7 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
             }
         }
 
-        if (const ChoiceInfo* choice = lookupChoice(current.name)) {
+        if (const ChoiceInfo* choice = lookupChoiceForType(current)) {
             const auto bindings = buildTypeBindings(choice->typeParams, current.params);
             for (const auto& variantName : choice->variantOrder) {
                 const auto variantIt = choice->variants.find(variantName);
@@ -363,7 +363,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         if (!visitedTypes.insert(visitKey).second) {
             return true;
         }
-        if (const ShapeInfo* shape = lookupShape(current.name)) {
+        if (const ShapeInfo* shape = lookupShapeForType(current)) {
             const auto bindings = buildTypeBindings(shape->typeParams, current.params);
             for (const auto& fieldName : shape->fieldOrder) {
                 const auto fieldIt = shape->fields.find(fieldName);
@@ -376,7 +376,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
             }
             return true;
         }
-        if (const ChoiceInfo* choice = lookupChoice(current.name)) {
+        if (const ChoiceInfo* choice = lookupChoiceForType(current)) {
             const auto bindings = buildTypeBindings(choice->typeParams, current.params);
             for (const auto& variantName : choice->variantOrder) {
                 const auto variantIt = choice->variants.find(variantName);

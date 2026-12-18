@@ -481,8 +481,15 @@ private:
     // Bare name -> function only while unique; duplicate bare names
     // store nullptr so identity-less calls fail instead of guessing.
     std::unordered_map<std::string, const LirFunction*> functionsByName;
+    // Module-qualified symbol -> declaration (type spellings in LIR
+    // carry the identity, e.g. "src.left::Point"); bare-name maps
+    // keep a declaration only while unique and store nullptr once a
+    // second module reuses the name.
+    std::unordered_map<std::string, const LirShape*> shapesBySymbol;
     std::unordered_map<std::string, const LirShape*> shapesByName;
+    std::unordered_map<std::string, const LirChoice*> choicesBySymbol;
     std::unordered_map<std::string, const LirChoice*> choicesByName;
+    std::unordered_map<std::string, const LirStatic*> staticsBySymbol;
     std::unordered_map<std::string, const LirStatic*> staticsByName;
     std::unordered_map<std::string, std::unordered_map<std::string, size_t>> shapeFieldIndices;
     mutable std::unordered_map<std::string, TypeLayoutInfo> concreteShapeLayouts;
@@ -496,6 +503,10 @@ private:
     bool needsTrap = false;
 
     void collectDecls();
+    const LirShape* findShape(std::string_view base) const;
+    const LirChoice* findChoice(std::string_view base) const;
+    const LirStatic* findStatic(
+        std::string_view moduleName, std::string_view name) const;
     const LirFunction* entryFunction() const;
     std::string llvmType(const std::string& typeText) const;
     std::string emitTypeDecls() const;

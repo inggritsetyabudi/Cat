@@ -35,7 +35,7 @@ public:
     // otherwise expands 2^d layouts. Caps reject crafted annotations
     // instead of hanging the compiler.
     std::optional<TypeLayoutInfo> compute(const ResolvedType& type) {
-        const std::string key = type.describe();
+        const std::string key = type.describeQualified();
         if (const auto found = cache.find(key); found != cache.end()) {
             return found->second;
         }
@@ -87,10 +87,10 @@ private:
             return layout;
         }
 
-        if (analysis.shapesByName.find(type.name) != analysis.shapesByName.end()) {
+        if (findShape(type) != nullptr) {
             return computeShape(type);
         }
-        if (analysis.choicesByName.find(type.name) != analysis.choicesByName.end()) {
+        if (findChoice(type) != nullptr) {
             return computeChoice(type);
         }
 
@@ -295,12 +295,30 @@ private:
         return std::nullopt;
     }
 
-    std::optional<TypeLayoutInfo> computeShape(const ResolvedType& type) {
+    const ShapeInfo* findShape(const ResolvedType& type) const {
+        if (!type.nominalIdentity.empty()) {
+            const auto it = analysis.shapesByIdentity.find(type.nominalIdentity);
+            return it != analysis.shapesByIdentity.end() ? &it->second : nullptr;
+        }
         const auto it = analysis.shapesByName.find(type.name);
-        if (it == analysis.shapesByName.end()) {
+        return it != analysis.shapesByName.end() ? &it->second : nullptr;
+    }
+
+    const ChoiceInfo* findChoice(const ResolvedType& type) const {
+        if (!type.nominalIdentity.empty()) {
+            const auto it = analysis.choicesByIdentity.find(type.nominalIdentity);
+            return it != analysis.choicesByIdentity.end() ? &it->second : nullptr;
+        }
+        const auto it = analysis.choicesByName.find(type.name);
+        return it != analysis.choicesByName.end() ? &it->second : nullptr;
+    }
+
+    std::optional<TypeLayoutInfo> computeShape(const ResolvedType& type) {
+        const ShapeInfo* found = findShape(type);
+        if (found == nullptr) {
             return std::nullopt;
         }
-        const auto& shape = it->second;
+        const auto& shape = *found;
 
         TypeLayoutInfo layout;
         layout.typeName = type.describe();
@@ -357,11 +375,11 @@ private:
     }
 
     std::optional<TypeLayoutInfo> computeChoice(const ResolvedType& type) {
-        const auto it = analysis.choicesByName.find(type.name);
-        if (it == analysis.choicesByName.end()) {
+        const ChoiceInfo* found = findChoice(type);
+        if (found == nullptr) {
             return std::nullopt;
         }
-        const auto& choice = it->second;
+        const auto& choice = *found;
 
         TypeLayoutInfo layout;
         layout.typeName = type.describe();

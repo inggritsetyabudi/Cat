@@ -71,13 +71,15 @@ TypeCatalog buildExportTypeCatalog(const LoadedUnit& unit) {
             } else {
                 catalog.registerShapeName(shape->name, shape->typeParams.size());
             }
-            catalog.registerNominalIdentity(shape->name, nominalTypeIdentity(unit.path.lexically_normal().generic_string(), shape->name));
+            catalog.registerNominalIdentity(shape->name, nominalTypeIdentity(unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>"), shape->name));
         } else if (auto* choice = dynamic_cast<const ChoiceDecl*>(decl.get())) {
             if (!choice->isShared) {
                 continue;
             }
             catalog.registerChoiceName(choice->name, choice->typeParams.size());
-            catalog.registerNominalIdentity(choice->name, nominalTypeIdentity(unit.path.lexically_normal().generic_string(), choice->name));
+            if (!isBuiltinChoiceTemplateDecl(*choice)) {
+                catalog.registerNominalIdentity(choice->name, nominalTypeIdentity(unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>"), choice->name));
+            }
         }
     }
 

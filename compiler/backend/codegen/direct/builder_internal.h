@@ -37,7 +37,7 @@ struct ModuleBuilder {
     llvm::StructType* slice_type = nullptr;
     llvm::StructType* buffer_type = nullptr;
     std::unordered_map<std::string, llvm::Function*> functions_by_symbol;
-    std::unordered_map<std::string, llvm::GlobalVariable*> statics_by_name;
+    std::unordered_map<std::string, llvm::GlobalVariable*> statics_by_symbol;
     std::unordered_map<std::string, llvm::GlobalVariable*> string_globals_by_key;
     std::unordered_map<std::string, llvm::Function*> runtime_functions_by_symbol;
     std::unordered_map<std::string, llvm::Type*> llvm_types_by_name;
@@ -45,6 +45,28 @@ struct ModuleBuilder {
 
     ModuleBuilder(const DirectProgram& program_, llvm::LLVMContext& context_)
         : program(program_), context(context_) {}
+
+    // A static reference names the referencing function's own module
+    // static; resolve by module-qualified symbol, never bare name.
+    llvm::GlobalVariable* static_global(
+        std::string_view module_name, std::string_view name) const {
+        if (!module_name.empty()) {
+            const std::string symbol =
+                std::string(module_name) + "::" + std::string(name);
+            if (const auto found = statics_by_symbol.find(symbol);
+                found != statics_by_symbol.end()) {
+                return found->second;
+            }
+        }
+        const LirStatic* decl = find_direct_static(program, module_name, name);
+        if (decl != nullptr) {
+            const auto found = statics_by_symbol.find(decl->link.symbol);
+            if (found != statics_by_symbol.end()) {
+                return found->second;
+            }
+        }
+        return nullptr;
+    }
 
     DirectTypeInfo type_info(std::string_view normalized_type);
     // Value representation: ref T is a pointer, aggregates are structs.

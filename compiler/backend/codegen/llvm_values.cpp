@@ -416,8 +416,8 @@ std::optional<std::string> LlvmEmitter::tryAddressOfValue(
     if (const auto it = state.namedAddresses.find(valueKey); it != state.namedAddresses.end()) {
         return it->second;
     }
-    if (const auto it = staticsByName.find(value.text); it != staticsByName.end()) {
-        return quoteGlobal(it->second->link.symbol);
+    if (const LirStatic* staticDecl = findStatic(state.function.moduleName, value.text)) {
+        return quoteGlobal(staticDecl->link.symbol);
     }
     return std::nullopt;
 }
@@ -493,7 +493,10 @@ size_t LlvmEmitter::findShapeFieldIndex(std::string_view typeText, std::string_v
         }
         return index;
     }
-    const auto indexMapIt = shapeFieldIndices.find(baseType);
+    const LirShape* fieldShape = findShape(baseType);
+    const auto indexMapIt = fieldShape != nullptr && !fieldShape->linkage.symbol.empty()
+        ? shapeFieldIndices.find(fieldShape->linkage.symbol)
+        : shapeFieldIndices.find(baseType);
     if (indexMapIt == shapeFieldIndices.end()) {
         throw std::runtime_error("The native backend only supports field access on concrete shapes, got '" + std::string(typeText) + "'.");
     }
@@ -850,8 +853,8 @@ std::string LlvmEmitter::ensureValue(const LirValue& value, FunctionState& state
         return loadValueFromAddress(it->second, value.type, align, state, lines);
     }
 
-    if (const auto statIt = staticsByName.find(value.text); statIt != staticsByName.end()) {
-        return loadValueFromAddress(quoteGlobal(statIt->second->link.symbol), value.type, align, state, lines);
+    if (const LirStatic* staticDecl = findStatic(state.function.moduleName, value.text)) {
+        return loadValueFromAddress(quoteGlobal(staticDecl->link.symbol), value.type, align, state, lines);
     }
 
     if (const auto it = state.params.find(valueKey); it != state.params.end()) {

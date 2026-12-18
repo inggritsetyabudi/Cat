@@ -158,7 +158,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 bind,
                 "Initializer type mismatch for '" + bind->name + "': expected " +
-                    finalType.describe() + ", got " + valueType.describe());
+                    finalType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
         }
 
         if (!bind->type && bind->value && isIntegerLiteralType(valueType)) {
@@ -232,7 +232,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             if (outcomeType.name != "Result" || outcomeType.params.size() != 2) {
                 reportError(tryStmt->expr.get(), "`try` requires a Result value, got " + outcomeType.describe());
             } else {
-                const auto* outcomeInfo = lookupChoice(outcomeType.name);
+                const auto* outcomeInfo = lookupChoiceForType(outcomeType);
                 if (!outcomeInfo || !choice_utils::isOutcomeLikeChoice(*outcomeInfo)) {
                     reportError(tryStmt->expr.get(), "`try` requires Result to define Ok(T) and Fail(E) single-payload variants.");
                 }
@@ -250,7 +250,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     tryStmt,
                     "`try` binding type mismatch for '" + tryStmt->name + "': expected " +
-                        finalType.describe() + ", got " + okType.describe());
+                        finalType.describeWithOrigin() + ", got " + okType.describeWithOrigin());
             }
         }
 
@@ -263,7 +263,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     reportError(
                         tryStmt,
                         "`try` shorthand error type mismatch: expected " +
-                            currentFailType.describe() + ", got " + failType.describe());
+                            currentFailType.describeWithOrigin() + ", got " + failType.describeWithOrigin());
                 }
             }
         } else {
@@ -457,7 +457,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             reportError(
                                 assign,
                                 "Assigned value type mismatch for '" + ident->name + "': expected " +
-                                    sym->type.describe() + ", got " + valueType.describe());
+                                    sym->type.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
                         }
                     }
                     if (!writeThroughEditScalar && sym->type.isView() && !sym->type.viewScope.empty()) {
@@ -534,7 +534,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     assign,
                     "Assigned value type mismatch for member access: expected " +
-                        targetType.describe() + ", got " + valueType.describe());
+                        targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
             }
         } else if (auto* index = dynamic_cast<IndexExpr*>(assign->target.get())) {
             const auto* indexObjectType = lookupExprType(index->object.get());
@@ -579,7 +579,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     assign,
                     "Assigned value type mismatch for index access: expected " +
-                        targetType.describe() + ", got " + valueType.describe());
+                        targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
             }
         } else {
             reportError(assign, "Unsupported assignment target.");
@@ -629,7 +629,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     returnStmt,
                     "Return type mismatch in function '" + currentFunction->name + "': expected " +
-                        currentSignature->returnType.describe() + ", got " + valueType.describe());
+                        currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
             }
             const auto sourceParamIndex = returnStmt->value ? resolveViewSourceParam(returnStmt->value.get()) : std::nullopt;
             if (!sourceParamIndex.has_value()) {
@@ -649,7 +649,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 returnStmt,
                 "Return type mismatch in function '" + currentFunction->name + "': expected " +
-                    currentSignature->returnType.describe() + ", got " + valueType.describe());
+                    currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
         }
 
         if (rawDepth == 0 && isRawAddressType(valueType)) {
@@ -671,7 +671,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // Choice constructors need the declared return type, just as they
             // do in an explicit return. Preserve other tail inference paths.
             const bool needsChoiceReturnContext = valueTail && currentSignature->returnType.viewKind.empty() &&
-                                                  lookupChoice(currentSignature->returnType.name) != nullptr;
+                                                  lookupChoiceForType(currentSignature->returnType) != nullptr;
             // An empty `vec[]` tail needs the declared Vec return
             // type, exactly as an explicit return provides it.
             const bool needsVecReturnContext = valueTail &&
@@ -844,157 +844,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             !dynamic_cast<IdentExpr*>(pick->value.get())) {
             reportError(pick->value.get(), "Pick over a temporary owned tuple is unsupported; bind it to a local first.");
         }
-        const bool tupleValue = valueType.name == "Tuple";
-        if (tupleValue) {
-            bool tuplePatternSeen = false;
-            bool wildcardSeen = false;
-            bool bindingSeen = false;
-            for (size_t branchIndex = 0; branchIndex < pick->branches.size(); ++branchIndex) {
-                auto& branch = pick->branches[branchIndex];
-                const bool bindingBranch =
-                    preparePickBindingBranch(branch, pick->value.get(), valueType);
-                const bool isWildcard = branch.tag == "_";
-
-                if (tuplePatternSeen) {
-                    reportError(branch.span, "Unreachable pick branch after an irrefutable tuple pattern.");
-                }
-                if (wildcardSeen) {
-                    if (bindingBranch || bindingSeen) {
-                        reportError(branch.span, "Unreachable pick branch after an irrefutable binding or '_' catch-all branch.");
-                    } else if (isWildcard) {
-                        reportError(branch.span, "Duplicate pick branch: _");
-                    } else {
-                        reportError(branch.span, "Unreachable pick branch after the '_' catch-all branch.");
-                    }
-                }
-
-                if (isWildcard) {
-                    if (!bindingBranch && branchIndex + 1 != pick->branches.size()) {
-                        reportError(branch.span, "The '_' catch-all branch must be the last branch in a pick.");
-                    }
-                    if (!branch.bindings.empty()) {
-                        reportError(branch.span, "The '_' catch-all branch cannot bind payload values.");
-                    }
-                    wildcardSeen = true;
-                    bindingSeen = bindingSeen || bindingBranch;
-                }
-
-                enterSemanticScope();
-                if (branch.tuplePattern && !wildcardSeen) {
-                    if (analyzeTuplePickPattern(branch.tuplePattern.get(), valueType, "value")) {
-                        bindTuplePickPattern(branch.tuplePattern.get(), valueType);
-                    } else {
-                        for (const auto& binding : branch.bindings) {
-                            defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-                        }
-                    }
-                    tuplePatternSeen = true;
-                } else if (branch.tuplePattern) {
-                    for (const auto& binding : branch.bindings) {
-                        defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-                    }
-                } else if (!isWildcard && !branch.tuplePattern && !wildcardSeen) {
-                    reportError(branch.span, "A pick over a tuple must use a tuple pattern, a binding name, or the '_' catch-all.");
-                }
-                analyzeBlock(branch.body.get());
-                exitSemanticScope();
-            }
-
-            if (!wildcardSeen && !tuplePatternSeen) {
-                reportError(pick, "Non-exhaustive pick for tuple type '" + valueType.describe() + "'.");
-            }
-            return;
-        }
-        const ChoiceInfo* choiceInfo = (valueType.isUnknown() || valueType.isOpaqueExternal()) ? nullptr : lookupChoice(valueType.name);
-        std::unordered_set<std::string> seenTags;
-        bool wildcardSeen = false;
-        bool bindingSeen = false;
-
-        std::unordered_map<std::string, ResolvedType> choiceBindings;
-        if (choiceInfo) {
-            choiceBindings = buildTypeBindingsChecked(
-                choiceInfo->typeParams,
-                valueType.params,
-                "choice '" + valueType.name + "'");
-        }
-
-        for (size_t branchIndex = 0; branchIndex < pick->branches.size(); ++branchIndex) {
-            auto& branch = pick->branches[branchIndex];
-            const bool bindingBranch =
-                preparePickBindingBranch(branch, pick->value.get(), valueType);
-            const bool isWildcard = branch.tag == "_";
-            if (isWildcard) {
-                if (wildcardSeen && (bindingBranch || bindingSeen)) {
-                    reportError(branch.span, "Unreachable pick branch after an irrefutable binding or '_' catch-all branch.");
-                } else if (wildcardSeen) {
-                    reportError(branch.span, "Duplicate pick branch: _");
-                }
-                if (!bindingBranch && branchIndex + 1 != pick->branches.size()) {
-                    reportError(branch.span, "The '_' catch-all branch must be the last branch in a pick.");
-                }
-                if (!branch.bindings.empty()) {
-                    reportError(branch.span, "The '_' catch-all branch cannot bind payload values.");
-                }
-                wildcardSeen = true;
-                bindingSeen = bindingSeen || bindingBranch;
-            } else if (wildcardSeen) {
-                reportError(branch.span, "Unreachable pick branch after the '_' catch-all branch.");
-            } else if (!seenTags.insert(branch.tag).second) {
-                reportError(branch.span, "Duplicate pick branch: " + branch.tag);
-            }
-
-            enterSemanticScope();
-
-            if (branch.tuplePattern) {
-                analyzeTuplePickPattern(branch.tuplePattern.get(), valueType, "value");
-                for (const auto& binding : branch.bindings) {
-                    defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-                }
-            } else if (choiceInfo && isWildcard) {
-                for (const auto& binding : branch.bindings) {
-                    defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-                }
-            } else if (choiceInfo && !wildcardSeen) {
-                const auto variantIt = choiceInfo->variants.find(branch.tag);
-                if (variantIt == choiceInfo->variants.end()) {
-                    reportError(branch.span, "Unknown choice variant '" + branch.tag + "' for type '" + valueType.name + "'. Hint: a name in a choice `pick` must be a variant of '" + valueType.name + "'; use the '_' catch-all branch to handle every remaining value.");
-                } else {
-                    const auto& payloadTypes = variantIt->second.payloadTypes;
-                    branch.bindingKeys.resize(branch.bindings.size());
-                    if (payloadTypes.size() != branch.bindings.size()) {
-                        reportError(
-                            branch.span,
-                            "Branch '" + branch.tag + "' expects " + std::to_string(payloadTypes.size()) +
-                                (payloadTypes.size() == 1 ? " binding, got " : " bindings, got ") + std::to_string(branch.bindings.size()));
-                    }
-                    for (size_t i = 0; i < branch.bindings.size(); ++i) {
-                        const ResolvedType payloadType = i < payloadTypes.size()
-                            ? substituteType(payloadTypes[i], choiceBindings)
-                            : makeUnknownType();
-                        defineVariable(
-                            branch.bindings[i],
-                            payloadType,
-                            false,
-                            "Duplicate pick binding: " + branch.bindings[i],
-                            branch.span,
-                            std::nullopt,
-                            nullptr,
-                            &branch.bindingKeys[i]);
-                    }
-                }
-            } else {
-                for (const auto& binding : branch.bindings) {
-                    defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-                }
-            }
-
-            analyzeBlock(branch.body.get());
-            exitSemanticScope();
-        }
-
-        if (choiceInfo && !wildcardSeen && seenTags.size() != choiceInfo->variantOrder.size()) {
-            reportError(pick, "Non-exhaustive pick for choice type '" + valueType.name + "'.");
-        }
+        analyzePickBranches(pick->branches, pick->value.get(), pick->span, valueType, nullptr, false);
         return;
     }
 

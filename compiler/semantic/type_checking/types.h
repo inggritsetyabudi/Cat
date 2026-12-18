@@ -20,6 +20,7 @@ struct BindingStmt;
 struct TryStmt;
 struct ScanStmt;
 struct ModuleInfo;
+struct ChoiceDecl;
 
 enum class TypeCategory {
     Unknown,
@@ -83,6 +84,17 @@ struct ResolvedType {
     bool isOwned() const;
     bool isView() const;
     std::string describe() const;
+    // IR spelling: a nominal type renders as its module-qualified
+    // identity ("src.left::Point") so same-named shapes/choices from
+    // different modules stay distinct through MIR/LIR into the
+    // backends, exactly like function symbols. Builtins and generic
+    // parameters keep their bare spelling.
+    std::string describeQualified() const;
+    // Diagnostic spelling: describe() plus the defining module when
+    // the type carries a nominal identity, so a mismatch between two
+    // same-spelled types teaches instead of reading "expected Point,
+    // got Point".
+    std::string describeWithOrigin() const;
 };
 
 struct ShapeInfo {
@@ -234,6 +246,12 @@ struct AnalysisResult {
     std::unordered_map<std::string, FunctionSignature> functionsByName;
     std::unordered_map<std::string, ShapeInfo> shapesByName;
     std::unordered_map<std::string, ChoiceInfo> choicesByName;
+    // Nominal identity ("src.left::Point") -> declaration info. A type
+    // carrying an identity resolves only through these maps: falling
+    // back to the bare name would silently pick a same-named shape or
+    // choice imported from another module.
+    std::unordered_map<std::string, ShapeInfo> shapesByIdentity;
+    std::unordered_map<std::string, ChoiceInfo> choicesByIdentity;
     std::unordered_map<std::string, ContractInfo> contractsByName;
     std::unordered_map<std::string, FunctionSignature> contractMethods;
     std::unordered_map<std::string, std::vector<std::string>> shapeContracts;
@@ -247,6 +265,7 @@ public:
     void registerViewShapeName(const std::string& name, const std::string& scopeParamName);
     void registerChoiceName(const std::string& name, std::optional<size_t> arity = std::nullopt);
     void registerNominalIdentity(const std::string& name, const std::string& identity);
+    std::string nominalIdentityFor(const std::string& name) const;
     bool hasNamedType(const std::string& name) const;
     // True for the closed set of built-in type names (String, Int32,
     // Bool, Result, Maybe, Vec, Span, Arena, ...). User declarations
@@ -275,6 +294,11 @@ private:
 ResolvedType makeUnknownType(const std::string& name = "");
 std::string canonicalTypeName(std::string_view name);
 std::string nominalTypeIdentity(std::string_view moduleName, std::string_view typeName);
+// True for the builtin Result[T, E] / Maybe[T] template spelling
+// (synthetic per-module copy or the user's explicit redeclaration of
+// the builtin). Those are one global type with no nominal identity;
+// a same-named choice with any other shape is a distinct nominal type.
+bool isBuiltinChoiceTemplateDecl(const ChoiceDecl& choice);
 ResolvedType makeOpaqueExternalType(const std::string& name = "");
 ResolvedType adaptMemberType(const ResolvedType& baseType, const ResolvedType& fieldType);
 std::unordered_map<std::string, ResolvedType> buildTypeBindings(

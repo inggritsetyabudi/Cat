@@ -139,8 +139,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 !canPassArgumentType(call->args.front().get(), payloadType, *expectedPayloadType)) {
                 reportError(
                     call->args.front().get(),
-                    "Anchor payload type mismatch: expected " + expectedPayloadType->describe() +
-                        ", got " + payloadType.describe());
+                    "Anchor payload type mismatch: expected " + expectedPayloadType->describeWithOrigin() +
+                        ", got " + payloadType.describeWithOrigin());
             }
         }
 
@@ -163,7 +163,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
 
     if (auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get())) {
         if (expectedType && !expectedType->isUnknown() && !expectedType->isOpaqueExternal()) {
-            if (const auto* choiceInfo = lookupChoice(expectedType->name)) {
+            if (const auto* choiceInfo = lookupChoiceForType(*expectedType)) {
                 if (const auto variantInfo = choice_utils::resolveChoiceVariantInfo(*choiceInfo, *expectedType, calleeIdent->name)) {
                     if (call->args.size() != variantInfo->payloadTypes.size()) {
                         reportError(
@@ -186,8 +186,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         if (payloadType && !canPassArgumentType(call->args[i].get(), argType, *payloadType)) {
                             reportError(
                                 call->args[i].get(),
-                                "Constructor argument type mismatch: expected " + payloadType->describe() +
-                                    ", got " + argType.describe() + stringOwnershipHint(*payloadType, argType));
+                                "Constructor argument type mismatch: expected " + payloadType->describeWithOrigin() +
+                                    ", got " + argType.describeWithOrigin() + stringOwnershipHint(*payloadType, argType));
                         }
                     }
 
@@ -226,6 +226,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     if (exported != sym->moduleInfo->exportedItems.end()) {
                         if (exported->second.kind == SymbolKind::Function && exported->second.functionSignature.has_value()) {
                             signature = &*exported->second.functionSignature;
+                            // The callee member is a call target, not a
+                            // value read; analyzing it as a value would
+                            // reject the very call it names.
+                            skipCalleeAnalysis = true;
                         } else if (exported->second.kind != SymbolKind::Function) {
                             reportError(call, "Module member is not callable: " + objectIdent->name + "." + member->member);
                             skipCalleeAnalysis = true;
@@ -277,8 +281,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             if (!canAssignType(payloadType, *payloadExpectedType)) {
                                 reportError(
                                     call->args[0].get(),
-                                    "Anchor.new payload type mismatch: expected " + payloadExpectedType->describe() +
-                                        ", got " + payloadType.describe());
+                                    "Anchor.new payload type mismatch: expected " + payloadExpectedType->describeWithOrigin() +
+                                        ", got " + payloadType.describeWithOrigin());
                             }
                         } else {
                             anchorType.params.push_back(payloadType);
@@ -354,10 +358,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     if (!canPassArgumentType(member->object.get(), receiverType, methodSignature->receiverType)) {
                         reportError(
                             member->object.get(),
-                            "Method receiver type mismatch: expected " + methodSignature->receiverType.describe() +
-                                ", got " + receiverType.describe());
+                            "Method receiver type mismatch: expected " + methodSignature->receiverType.describeWithOrigin() +
+                                ", got " + receiverType.describeWithOrigin());
                     }
-                } else if (!receiverType.isUnknown() && !lookupShape(receiverType.name)) {
+                } else if (!receiverType.isUnknown() && !lookupShapeForType(receiverType)) {
                     reportError(call, "Type '" + receiverType.name + "' does not provide method '" + member->member + "'.");
                     skipCalleeAnalysis = true;
                 }
@@ -432,8 +436,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (paramType && scopesBound && !canPassArgumentType(call->args[i].get(), argType, instantiatedParam)) {
                 reportError(
                     call->args[i].get(),
-                    "Call argument type mismatch: expected " + instantiatedParam.describe() +
-                        ", got " + argType.describe() + stringOwnershipHint(instantiatedParam, argType));
+                    "Call argument type mismatch: expected " + instantiatedParam.describeWithOrigin() +
+                        ", got " + argType.describeWithOrigin() + stringOwnershipHint(instantiatedParam, argType));
             }
         }
 

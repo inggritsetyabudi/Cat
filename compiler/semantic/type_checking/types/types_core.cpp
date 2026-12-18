@@ -1,5 +1,7 @@
 #include "semantic/type_checking/types/types_internal.h"
 
+#include "frontend/ast/ast.h"
+
 #include <algorithm>
 #include <limits>
 #include <sstream>
@@ -42,6 +44,39 @@ std::string nominalTypeIdentity(std::string_view moduleName, std::string_view ty
     return std::string(moduleName) + "::" + std::string(typeName);
 }
 
+bool isBuiltinChoiceTemplateDecl(const ChoiceDecl& choice) {
+    const auto caseIs = [&choice](std::size_t index, const char* tag,
+                                  std::initializer_list<const char*> payloads) {
+        if (index >= choice.variants.size()) {
+            return false;
+        }
+        const ChoiceVariant& variant = choice.variants[index];
+        if (variant.tag != tag || variant.payloads.size() != payloads.size()) {
+            return false;
+        }
+        std::size_t i = 0;
+        for (const char* payload : payloads) {
+            const FnParam& param = variant.payloads[i++];
+            if (!param.type || param.type->name != payload ||
+                !param.type->params.empty() || !param.type->viewKind.empty()) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (choice.name == "Result") {
+        return choice.typeParams == std::vector<std::string>{"T", "E"} &&
+            choice.variants.size() == 2 && caseIs(0, "Ok", {"T"}) &&
+            caseIs(1, "Fail", {"E"});
+    }
+    if (choice.name == "Maybe") {
+        return choice.typeParams == std::vector<std::string>{"T"} &&
+            choice.variants.size() == 2 && caseIs(0, "None", {}) &&
+            caseIs(1, "Some", {"T"});
+    }
+    return false;
+}
+
 bool isSupportedRangeElementType(const ResolvedType& type) {
     return type.isPlain() && !type.isGeneric && type.params.empty() &&
         (type.name == "Int8" || type.name == "Int16" || type.name == "Int32" || type.name == "Int64" || type.name == "Int128" ||
@@ -74,43 +109,82 @@ bool ResolvedType::isView() const {
     return category == TypeCategory::View;
 }
 
-std::string ResolvedType::describe() const {
+namespace {
+
+// mode: 0 = surface spelling, 1 = module-qualified IR spelling,
+// 2 = diagnostic spelling with defining module.
+std::string identityModule(const ResolvedType& type) {
+    const std::size_t sep = type.nominalIdentity.rfind("::");
+    return sep == std::string::npos ? std::string{} : type.nominalIdentity.substr(0, sep);
+}
+
+std::string describeImpl(
+    const ResolvedType& type, int mode, const std::string& parentModule = {}) {
     std::ostringstream out;
-    if (!viewKind.empty()) {
-        out << surfaceViewPrefix(viewKind);
-        if (!viewScope.empty()) {
-            out << "[" << viewScope << "]";
+    if (!type.viewKind.empty()) {
+        out << surfaceViewPrefix(type.viewKind);
+        if (!type.viewScope.empty()) {
+            out << "[" << type.viewScope << "]";
         }
         out << ' ';
     }
-    if (isOpaqueExternal()) {
+    if (type.isOpaqueExternal()) {
         out << "opaque external result";
-        if (!name.empty()) {
-            out << " from " << name;
+        if (!type.name.empty()) {
+            out << " from " << type.name;
         }
-    } else if (name.empty()) {
+    } else if (type.name.empty()) {
         out << "<unknown>";
-    } else if (name == "IntLiteral") {
+    } else if (type.name == "IntLiteral") {
         out << "integer literal";
-    } else if (name == "FloatLiteral") {
+    } else if (type.name == "FloatLiteral") {
         out << "float literal";
+    } else if (mode == 1 && !type.nominalIdentity.empty()) {
+        out << type.nominalIdentity;
+        if (type.viewKind.empty() && !type.scopeName.empty()) {
+            out << '[' << type.scopeName << ']';
+        }
     } else {
-        out << surfaceTypeName(name);
-        if (viewKind.empty() && !scopeName.empty()) {
-            out << '[' << scopeName << ']';
+        out << surfaceTypeName(type.name);
+        if (type.viewKind.empty() && !type.scopeName.empty()) {
+            out << '[' << type.scopeName << ']';
         }
     }
-    if (!params.empty()) {
+    if (!type.params.empty()) {
         out << "[";
-        for (size_t i = 0; i < params.size(); ++i) {
+        for (size_t i = 0; i < type.params.size(); ++i) {
             if (i > 0) {
                 out << ", ";
             }
-            out << params[i].describe();
+            out << describeImpl(type.params[i], mode, identityModule(type));
         }
         out << "]";
     }
+    if (mode == 2 && !type.nominalIdentity.empty() &&
+        type.name != "IntLiteral" && type.name != "FloatLiteral" &&
+        !type.isOpaqueExternal()) {
+        // Skip a nested origin that repeats the enclosing type's
+        // module; it adds noise, not identity information.
+        const std::string module = identityModule(type);
+        if (!module.empty() && module != parentModule) {
+            out << " (from " << module << ")";
+        }
+    }
     return out.str();
+}
+
+} // namespace
+
+std::string ResolvedType::describe() const {
+    return describeImpl(*this, 0);
+}
+
+std::string ResolvedType::describeQualified() const {
+    return describeImpl(*this, 1);
+}
+
+std::string ResolvedType::describeWithOrigin() const {
+    return describeImpl(*this, 2);
 }
 
 ResolvedType makeUnknownType(const std::string& name) {

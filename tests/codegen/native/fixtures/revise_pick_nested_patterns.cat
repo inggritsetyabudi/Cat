@@ -1,0 +1,118 @@
+choice Pair {
+    pair(result: Result[Int32, Int32], extra: Int32)
+    empty
+}
+
+fn nested_value(value: Result[Maybe[Int32], Int32]) -> Int32 {
+    pick value {
+        Ok(Some(inner)) { inner }
+        Ok(None) { 100 }
+        Fail(error) { error }
+    }
+}
+
+fn nested_catchall(value: Result[Maybe[Int32], Int32]) -> Int32 {
+    pick value {
+        Ok(Some(inner)) { inner }
+        _ { 7 }
+    }
+}
+
+fn tuple_payload(value: Result[(Int32, Int32), Int32]) -> Int32 {
+    pick value {
+        Ok((left, right)) { left + right }
+        Fail(error) { error }
+    }
+}
+
+fn multi_payload(value: Pair) -> Int32 {
+    pick value {
+        pair(Ok(inner), extra) { inner + extra }
+        pair(Fail(error), extra) { error + extra }
+        empty { 0 }
+    }
+}
+
+fn deep(value: Result[Maybe[(Int32, Int32)], Int32]) -> Int32 {
+    pick value {
+        Ok(Some((left, right))) { left * right }
+        Ok(None) { 1 }
+        Fail(_) { 2 }
+    }
+}
+
+fn owned_nested(value: Result[Maybe[String], String]) -> String {
+    pick value {
+        Ok(Some(text)) { text }
+        Ok(None) { String.from("none") }
+        Fail(error) { error }
+    }
+}
+
+fn owned_discard(value: Result[Maybe[String], String]) -> Int32 {
+    pick value {
+        Ok(Some(_)) { 1 }
+        Ok(None) { 2 }
+        Fail(_) { 3 }
+    }
+}
+
+fn whole_payload(value: Result[Maybe[Int32], Int32]) -> Int32 {
+    pick value {
+        Ok(inner) {
+            pick inner {
+                Some(number) { number }
+                None { 5 }
+            }
+        }
+        Fail(error) { error }
+    }
+}
+
+fn make_nested() -> Result[Maybe[Int32], Int32] {
+    println("scrutinee-once")
+    Ok(Some(41))
+}
+
+fn main() {
+    println(nested_value(Ok(Some(1))))
+    println(nested_value(Ok(None)))
+    println(nested_value(Fail(3)))
+    println(nested_catchall(Ok(Some(4))))
+    println(nested_catchall(Ok(None)))
+    println(nested_catchall(Fail(9)))
+    println(tuple_payload(Ok((10, 20))))
+    println(tuple_payload(Fail(6)))
+    println(multi_payload(pair(Ok(30), 3)))
+    println(multi_payload(pair(Fail(40), 4)))
+    println(multi_payload(empty))
+    println(deep(Ok(Some((6, 7)))))
+    println(deep(Ok(None)))
+    println(deep(Fail(0)))
+    val owned_text = owned_nested(Ok(Some(String.from("owned"))))
+    println(owned_text.as_str())
+    val none_text = owned_nested(Ok(None))
+    println(none_text.as_str())
+    val failed_text = owned_nested(Fail(String.from("failed")))
+    println(failed_text.as_str())
+    println(owned_discard(Ok(Some(String.from("drop-me")))))
+    println(owned_discard(Fail(String.from("drop-error"))))
+    println(whole_payload(Ok(Some(8))))
+    println(whole_payload(Ok(None)))
+    println(nested_value(make_nested()))
+    val catchall_value: Result[Maybe[String], String] = Fail(String.from("catchall"))
+    pick catchall_value {
+        Ok(Some(text)) { println(text.as_str()) }
+        _ { println(66) }
+    }
+    val discarded_value: Result[String, Int32] = Ok(String.from("discarded"))
+    pick discarded_value {
+        _ { println(77) }
+    }
+    val statement_value: Result[Maybe[Int32], Int32] = Ok(None)
+    pick statement_value {
+        Ok(Some(inner)) { println(inner) }
+        Ok(None) { println(55) }
+        Fail(error) { println(error) }
+    }
+}
