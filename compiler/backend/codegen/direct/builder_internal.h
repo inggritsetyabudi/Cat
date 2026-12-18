@@ -1,0 +1,216 @@
+#pragma once
+
+// Internal builder state shared by builder*.cpp. Admission has already
+// validated the program; the builder mirrors the text emitter's value /
+// address state machine exactly, including cleanup order.
+#include "backend/codegen/direct/admission.h"
+#include "backend/codegen/direct/builder.h"
+
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/Module.h>
+#include <llvm/IR/NoFolder.h>
+
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace llvm {
+class BasicBlock;
+class Function;
+class GlobalVariable;
+class StructType;
+class Type;
+class Value;
+} // namespace llvm
+
+namespace claw::codegen::direct {
+
+using namespace claw::frontend;
+
+struct ModuleBuilder {
+    const DirectProgram& program;
+    llvm::LLVMContext& context;
+    std::unique_ptr<llvm::Module> module;
+    llvm::StructType* slice_type = nullptr;
+    llvm::StructType* buffer_type = nullptr;
+    std::unordered_map<std::string, llvm::Function*> functions_by_symbol;
+    std::unordered_map<std::string, llvm::GlobalVariable*> statics_by_name;
+    std::unordered_map<std::string, llvm::GlobalVariable*> string_globals_by_key;
+    std::unordered_map<std::string, llvm::Function*> runtime_functions_by_symbol;
+    std::unordered_map<std::string, llvm::Type*> llvm_types_by_name;
+    std::unordered_map<std::string, llvm::StructType*> named_structs_by_symbol;
+
+    ModuleBuilder(const DirectProgram& program_, llvm::LLVMContext& context_)
+        : program(program_), context(context_) {}
+
+    DirectTypeInfo type_info(std::string_view normalized_type);
+    // Value representation: ref T is a pointer, aggregates are structs.
+    llvm::Type* llvm_type(std::string_view normalized_type);
+    // Stripped value type used for parameters, returns, loads and stores.
+    llvm::Type* abi_type(std::string_view normalized_type);
+
+    llvm::GlobalVariable* intern_string(const std::string& key, const std::string& bytes);
+    llvm::Function* runtime_function(
+        const std::string& symbol, llvm::Type* return_type,
+        const std::vector<llvm::Type*>& param_types);
+    llvm::Function* runtime_print_function(
+        std::string_view callee, std::string_view effective_type);
+    llvm::Function* division_by_zero_function();
+    llvm::Function* str_eq_function();
+};
+
+struct PendingIterBinding {
+    LirValue iterable;
+    std::string item_name;
+    std::string index_name;
+    std::string item_type;
+    std::string state_key;
+    std::string item_binding_key;
+    std::string index_binding_key;
+};
+
+// Iterator slots mirroring the text emitter's IteratorState.
+struct IteratorState {
+    llvm::Value* index_slot = nullptr;
+    llvm::Value* item_slot = nullptr;
+    llvm::Value* range_current_slot = nullptr;
+    llvm::Value* range_end_slot = nullptr;
+    llvm::Value* range_inclusive_slot = nullptr;
+    llvm::Value* range_finished_slot = nullptr;
+    llvm::Value* visible_index_slot = nullptr;
+    std::size_t item_align = 1;
+    bool is_range = false;
+};
+
+struct PendingBinding {
+    LirValue source;
+    std::string variant_name;
+    std::vector<std::string> binding_names;
+    std::vector<std::string> binding_keys;
+};
+
+// Pointer ABI mirrors the emitter; one shared definition with admission.
+inline bool param_is_address(const DirectProgram& program, const LirParam& param) {
+    return direct_param_is_address(program, param);
+}
+
+inline bool is_borrow_pointer_object_type(
+    const DirectProgram&, std::string_view normalized_type) {
+    // Every local borrow object stores the owner's address. The old
+    // by-value copy representation lost mutation through a local
+    // `ref mut` shape/choice binding (maturity K14) and made the
+    // borrow's identity a copy for every other inner type as well.
+    return is_direct_ref_type(normalized_type);
+}
+
+struct FunctionBuilder {
+    ModuleBuilder& module_builder;
+    const LirFunction& function;
+    llvm::Function* llvm_function = nullptr;
+    // NoFolder: keep instructions parallel to the text emitter.
+    llvm::IRBuilder<llvm::NoFolder> builder;
+    std::unordered_map<std::string, llvm::BasicBlock*> blocks_by_label;
+    std::unordered_map<std::string, llvm::Value*> stack_slots_by_identity;
+    // Local borrow objects store the owner's address (a ptr slot),
+    // not a copy of the value: mutation through `ref mut` must reach
+    // the owner (maturity K14).
+    std::unordered_set<std::string> borrow_pointer_objects;
+    std::unordered_map<std::string, std::string> object_types_by_identity;
+    std::unordered_map<std::string, llvm::Value*> values_by_identity;
+    std::unordered_map<std::string, llvm::Value*> addresses_by_identity;
+    // Spill addresses are path-sensitive: a spill store executes in one
+    // block, so the cached address is only reusable from that same block.
+    // Keyed by the SSA value being spilled (redefinition = new SSA).
+    std::unordered_map<llvm::Value*, std::pair<llvm::BasicBlock*, llvm::Value*>>
+        spill_addresses_by_value;
+    std::unordered_set<std::string> allocated_local_names;
+    std::unordered_map<std::string, std::vector<PendingBinding>> pending_bindings;
+    std::unordered_map<std::string, std::vector<PendingIterBinding>> pending_iter_bindings;
+    std::unordered_map<std::string, IteratorState> iterator_states;
+    std::unordered_set<std::string> uninitialized_owned_aggregates;
+    std::unordered_map<std::string, std::unordered_set<std::string>> initialized_fields;
+    llvm::Value* return_slot = nullptr;
+    llvm::BasicBlock* next_original_block = nullptr;
+    int next_local = 0;
+    int next_inline_block = 0;
+
+    FunctionBuilder(ModuleBuilder& owner, const LirFunction& fn)
+        : module_builder(owner), function(fn), builder(owner.context) {}
+
+    std::string temp_name(std::string_view prefix);
+    llvm::BasicBlock* inline_block(std::string_view prefix);
+    llvm::Type* llvm_type(std::string_view normalized_type) {
+        return module_builder.llvm_type(normalized_type);
+    }
+    llvm::Type* abi_type(std::string_view normalized_type) {
+        return module_builder.abi_type(normalized_type);
+    }
+    DirectTypeInfo type_info(std::string_view normalized_type) {
+        return module_builder.type_info(normalized_type);
+    }
+
+    llvm::Value* create_entry_alloca(
+        llvm::Type* type, std::size_t align_bytes, const std::string& name);
+    llvm::Value* load_from(
+        llvm::Value* address, std::string_view type_text, const std::string& name);
+    llvm::Value* load_from_align(
+        llvm::Value* address, std::string_view type_text, std::size_t align_bytes,
+        const std::string& name);
+    void store_to(llvm::Value* address, std::string_view type_text, llvm::Value* value);
+    void store_to_align(
+        llvm::Value* address, std::string_view type_text, std::size_t align_bytes,
+        llvm::Value* value);
+    llvm::Value* materialize_string_slice(const LirValue& value);
+    llvm::Value* materialize_value(const LirValue& value, std::string_view effective_type);
+    // Literals adapt to the context type; named values materialize in
+    // their declared form, exactly like the emitter's ensureValue.
+    llvm::Value* materialize_for(const LirValue& value, std::string_view context_type);
+    llvm::Value* materialize_address(const LirValue& value, std::string_view declared_type);
+    std::string effective_value_type(const LirValue& value);
+
+    void build_call(const LirCallInst& call);
+    void build_binary(const LirBinaryInst& binary);
+    void build_builtin(const LirCallInst& call);
+    void build_external_call(const LirCallInst& call);
+
+    llvm::Value* field_address(const LirValue& object, std::string_view field);
+    void build_field(const LirFieldInst& field);
+    void build_store_field(const LirStoreFieldInst& store);
+    void construct_choice(
+        llvm::Value* address, std::string_view type_text, std::string_view variant_name,
+        const std::vector<LirValue>& payloads);
+    void build_choice_make(const LirChoiceMakeInst& make);
+    void materialize_binding(const PendingBinding& binding);
+    void build_switch(const LirSwitchInst& switch_inst);
+    // Returns true when try terminated the block (success label present).
+    bool build_try(const LirTryInst& try_inst);
+    void emit_owned_drop(std::string_view type_text, llvm::Value* address);
+    void build_drop(const LirDropInst& drop);
+    void build_str_range_view(const LirStrRangeViewInst& view);
+    IteratorState& ensure_iterator_state(
+        std::string_view state_key, std::string_view item_name,
+        std::string_view index_name, std::string_view item_type, bool is_range);
+    void materialize_iter_binding(const PendingIterBinding& binding);
+    void build_scan_init(const LirScanInitInst& init);
+    void build_iter_next(const LirIterNextInst& iter, std::string_view header_label);
+    llvm::Value* index_address(
+        const LirValue& object, const LirValue& index, std::string_view element_type);
+    void build_index(const LirIndexInst& index);
+    void build_store_index(const LirStoreIndexInst& store);
+    void build_bounds_check(const LirBoundsCheckInst& check);
+    DirectFieldInfo field_info_for(const DirectTypeInfo& aggregate, std::string_view field);
+
+    void build();
+};
+
+std::string sanitize_local_name(std::string_view name);
+std::string sanitize_block_label(std::string_view label);
+llvm::Constant* float_constant(
+    llvm::LLVMContext& context, std::string_view text, std::string_view normalized_type);
+llvm::Constant* integer_constant(
+    llvm::LLVMContext& context, const IntegerLiteralValue& value, unsigned width);
+
+} // namespace claw::codegen::direct

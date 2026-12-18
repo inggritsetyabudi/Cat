@@ -1,0 +1,11 @@
+fn main() {
+    val x = 5
+    pick x {
+        y {
+            println(y)
+        }
+        _ {
+            println(0)
+        }
+    }
+}

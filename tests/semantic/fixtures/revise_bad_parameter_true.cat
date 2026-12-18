@@ -1,0 +1,7 @@
+fn show(true: Int32) -> Int32 {
+    return true
+}
+
+fn main() {
+    println(show(3))
+}

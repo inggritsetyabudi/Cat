@@ -1,0 +1,10 @@
+fn add(left: Int32, right: Int32) -> Int32 {
+    left + right
+}
+
+fn main() -> Int32 {
+    val answer = add(20, 22)
+    println("Hello, Cat!")
+    println(answer)
+    return 0
+}

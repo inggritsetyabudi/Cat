@@ -1,0 +1,11 @@
+fn main() {
+    val value: Maybe[Int32] = Some(3)
+    pick value {
+        Some(true) {
+            println(1)
+        }
+        None {
+            println(0)
+        }
+    }
+}

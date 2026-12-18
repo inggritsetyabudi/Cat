@@ -18,7 +18,7 @@ Dokumen ini adalah daftar kerja: bagian PRD mana yang diubah, apa isinya, kapan,
 
 Tag fence menyatakan **cakupan test terhadap compiler**, bukan apakah keputusan desain telah diratifikasi. Karena itu `cat proposal` tidak menurunkan status keputusan desain, tetapi juga tidak menjadi bukti implementasi.
 
-Runner berada di `claw/tests/docs/run_doc_tests.py`, dipanggil melalui `claw/tests/docs/run_doc_tests.sh` dan suite penuh. Ia mengekstrak fence Markdown, menjalankan blok `cat`/`cat error:` dengan `claw check`, memeriksa kode keluar serta potongan diagnostik, dan mencetak jumlah serta baris semua blok yang dilewati. Fence tanpa label atau dengan label yang tak dikenal adalah kegagalan, bukan pengecualian diam-diam.
+Runner berada di `tests/docs/run_doc_tests.py`, dipanggil melalui `tests/docs/run_doc_tests.sh` dan suite penuh. Ia mengekstrak fence Markdown, menjalankan blok `cat`/`cat error:` dengan `claw check`, memeriksa kode keluar serta potongan diagnostik, dan mencetak jumlah serta baris semua blok yang dilewati. Fence tanpa label atau dengan label yang tak dikenal adalah kegagalan, bukan pengecualian diam-diam.
 
 **Validasi irisan ini:** empat blok executable diperiksa (tiga lolos dan satu ditolak dengan diagnostik yang diharapkan); 13 contoh sintaks proposal dan dua blok non-program tercatat terlewati. Ini bukan bukti bahwa seluruh fitur v0.1 atau PRD sudah terimplementasi.
 

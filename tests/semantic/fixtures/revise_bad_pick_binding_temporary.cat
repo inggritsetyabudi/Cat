@@ -1,0 +1,11 @@
+fn next() -> Int32 {
+    return 5
+}
+
+fn main() {
+    pick next() {
+        y {
+            println(y)
+        }
+    }
+}

@@ -1,0 +1,8 @@
+fn next() -> Int32 {
+    return 5
+}
+
+fn main() {
+    val view: ref Int32 = ref next()
+    println(view)
+}

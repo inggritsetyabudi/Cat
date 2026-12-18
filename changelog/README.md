@@ -1,63 +1,161 @@
 # Changelog C@
 
-Folder ini menyimpan log perubahan compiler dan dokumentasi, termasuk rincian historis yang sebelumnya berada di `changes/`.
+Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`cat-northstar/`](../cat-northstar/).
 
-- [`2026-10-05.BugFixes-Portability-TestGreen.md`](./2026-10-05.BugFixes-Portability-TestGreen.md) dipindahkan dari `changes/` saat folder lama dihapus. Rincian audit dan verifikasi historisnya dipertahankan.
-- Berkas-berkas berikutnya mencatat perubahan per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`cat-northstar/`](../cat-northstar/).
-- [`2026-10-11-v0.2-try-owned-result-transfer.md`](./2026-10-11-v0.2-try-owned-result-transfer.md) mencatat konsumsi ownership `Result` dan native ASan/LSan.
-- [`2026-10-11-v0.2-try-import-alias-type-identity.md`](./2026-10-11-v0.2-try-import-alias-type-identity.md) mencatat identitas nominal tipe generic lewat import alias.
-- [`2026-10-11-v0.2-operator-groups-a-b.md`](./2026-10-11-v0.2-operator-groups-a-b.md) mencatat irisan operator A–B, riwayat baseline, dan batas saat ini setelah follow-up indexing Span.
-- [`2026-10-11-v0.2-index-compound-span.md`](./2026-10-11-v0.2-index-compound-span.md) mencatat dukungan terbatas `values[next_index()] += 1` pada mutable `Span[Int32]`; general `Array`/`Vec` indexing dan grup B tetap parsial.
-- [`2026-10-11-v0.2-implicit-return.md`](./2026-10-11-v0.2-implicit-return.md) mencatat return implisit ekor blok, warning nonfatal, serta status validasi slice spesifik tanpa mengubah status §3/v0.2.
-- [`2026-10-11-v0.2-discarded-owned-temporary-drop.md`](./2026-10-11-v0.2-discarded-owned-temporary-drop.md) mencatat temuan leak `Anchor` dari review independen dan koreksi destructor beserta validasi ASan/LSan.
-- [`2026-10-11-v0.2-owned-rvalue-discard-cleanup.md`](./2026-10-11-v0.2-owned-rvalue-discard-cleanup.md) mencatat fix leak owned rvalue lintas AST, audit value-category, regression `BinaryExpr`/`Add`, dan hasil review terarah.
-- [`2026-10-11-v0.3-plain-tuples-partial.md`](./2026-10-11-v0.3-plain-tuples-partial.md) mencatat implementasi parsial tuple plain/proyeksi, contextual return typing, destructuring datar, serta batas parser newline.
-- [`2026-10-11-v0.3-tuple-destructuring-partial.md`](./2026-10-11-v0.3-tuple-destructuring-partial.md) merinci pola tuple datar yang didukung, aturan konsumsi source, tes, dan batas fitur yang tersisa.
-- [`2026-10-11-v0.3-tuple-pick-patterns-partial.md`](./2026-10-11-v0.3-tuple-pick-patterns-partial.md) mencatat pola tuple rekursif di `pick`, ownership selector, regresi frontend/AIR/OIR/native, dan batas field yang tetap ditolak.
-- [`2026-10-11-v0.3-owned-tuple-cleanup-partial.md`](./2026-10-11-v0.3-owned-tuple-cleanup-partial.md) mencatat cleanup aman untuk tuple ber-field `Anchor` plain, regresi sanitizer, dan batas ownership yang tetap ditolak.
-- [`2026-10-12-anchor-nested-payload-safety.md`](./2026-10-12-anchor-nested-payload-safety.md) mencatat baseline leak 4 byte, penolakan nested Anchor payload di sema, dan defer recursive drop glue.
-- [`2026-10-12-air-tuple-expression-rendering.md`](./2026-10-12-air-tuple-expression-rendering.md) mencatat rendering rekursif TupleExpr di AIR, golden tuple, dan validasi output non-tuple.
-- [`2026-10-12-int32-ranges-partial.md`](./2026-10-12-int32-ranges-partial.md) mencatat dukungan parsial `Range[Int32]`/`in`, ABI/native regressions, serta defer iterasi, slicing, `Char`, dan integer widths lain.
-- [`2026-10-12-int32-range-scan.md`](./2026-10-12-int32-range-scan.md) mencatat iterasi `Range[Int32]` tanpa indeks/dengan indeks `USize`, batas inclusive tanpa overflow, dan batas unsupported iterable.
-- [`2026-10-12-char-ranges-partial.md`](./2026-10-12-char-ranges-partial.md) mencatat konstruksi/membership/scan `Range[Char]`, progres scalar yang melewati surrogate, dan batas slicing yang tetap `Range[Int32]`.
-- [`2026-10-13-uint8-ranges-partial.md`](./2026-10-13-uint8-ranges-partial.md) mencatat konstruksi, membership, scan unsigned `Range[UInt8]`, batas inclusive 255, printer native unsigned, dan slicing `Str` yang tetap dibatasi `Range[Int32]`.
-- [`2026-10-13-int8-ranges-partial.md`](./2026-10-13-int8-ranges-partial.md) mencatat konstruksi, membership, scan signed `Range[Int8]`, full range 256 nilai tanpa wrap, dan slicing `Str` yang tetap hanya `Range[Int32]`.
-- [`2026-10-13-int8-runtime-print-abi.md`](./2026-10-13-int8-runtime-print-abi.md) mencatat reproduksi salah cetak signed `Int8`, penggunaan `signext` pada deklarasi/callsite printer runtime, dan regresi output exact.
-- [`2026-10-13-int16-ranges-partial.md`](./2026-10-13-int16-ranges-partial.md) mencatat konstruksi, membership, scan signed `Range[Int16]`, full range 65.536 nilai dengan indeks `USize`, dan slicing `Str` yang tetap hanya `Range[Int32]`.
-- [`2026-10-13-int16-runtime-print-abi.md`](./2026-10-13-int16-runtime-print-abi.md) mencatat reproduksi salah cetak signed `Int16`, penggunaan `signext` di ABI runtime, dan regresi output exact pada batas signed.
-- [`2026-10-12-range-scan-shadowed-binding-identity.md`](./2026-10-12-range-scan-shadowed-binding-identity.md) mencatat perbaikan identity binding untuk nested scan yang men-shadow binding luar.
-- [`2026-10-12-collection-truncate-fail-closed.md`](./2026-10-12-collection-truncate-fail-closed.md) mencatat penolakan semantik `Vec.truncate`/`Queue.truncate` karena kontrak drop dan lowering native belum lengkap.
-- [`2026-10-12-ordinary-local-shadowing-binding-identity.md`](./2026-10-12-ordinary-local-shadowing-binding-identity.md) mencatat keputusan shadowing leksikal, key binding biasa di backend, regresi interaksi local/scan, dan validasi full suite.
-- [`2026-10-12-builtin-member-receiver-binding-identity.md`](./2026-10-12-builtin-member-receiver-binding-identity.md) mencatat penerusan key receiver builtin member hingga LLVM dan regresi native Anchor shadowing.
-- [`2026-10-12-try-pick-binder-binding-identity.md`](./2026-10-12-try-pick-binder-binding-identity.md) mencatat identitas binder hasil `try`, payload choice/tuple `pick`, cleanup ownership, serta sanitizer regressions.
-- [`2026-10-12-str-bounds-check-binding-identity.md`](./2026-10-12-str-bounds-check-binding-identity.md) mencatat penerusan identitas receiver ke bounds-check LIR/LLVM, regresi `Str` shadowing, dan probe cleanup `try`/`pick`.
-- [`2026-10-12-char-literals-v04.md`](./2026-10-12-char-literals-v04.md) mencatat dukungan literal Char Unicode scalar dari lexer sampai native LLVM `i32`, validasi UTF-8/escape, dan regresi sanitizer.
-- [`2026-10-12-char-integer-surrogate-followup.md`](./2026-10-12-char-integer-surrogate-followup.md) mencatat penolakan integer surrogate/di atas U+10FFFF untuk target `Char`, regresi signed literal, dan verifikasi review final.
-- [`2026-10-12-str-range-views-partial.md`](./2026-10-12-str-range-views-partial.md) mencatat range-view `Str` berbasis byte, validasi batas UTF-8, `get(range) -> Maybe[ref Str]`, dan status slice yang tetap parsial.
-- [`2026-10-13-cli-build-status.md`](./2026-10-13-cli-build-status.md) mencatat progress bar berwarna C@ Forge, status sukses/gagal, pelestarian diagnostik/exit code, dan batas profile native `-O2` saat ini.
-- [`2026-10-13-cli-build-status-truthful-progress.md`](./2026-10-13-cli-build-status-truthful-progress.md) mencatat penghapusan estimasi persen yang tidak terukur, spinner indeterminate untuk lowering/link, dan regresi CLI otomatis.
-- [`2026-10-13-cli-build-status-review-fixes.md`](./2026-10-13-cli-build-status-review-fixes.md) mencatat koreksi status proses clang, cleanup diagnostik RAII, link Threads, dukungan TERM, dan validasi ulang full suite.
-- [`2026-10-13-cli-build-status-direct-linker-launch.md`](./2026-10-13-cli-build-status-direct-linker-launch.md) mencatat peluncuran clang POSIX tanpa shell, klasifikasi spawn/exit/signal yang akurat, dan regresi argumen path.
-- [`2026-10-13-cli-build-status-tempfile-hardening.md`](./2026-10-13-cli-build-status-tempfile-hardening.md) mencatat pemakaian descriptor `mkstemp` langsung untuk stderr clang, cleanup spawn actions, dan hasil validasi akhir.
-- [`2026-10-13-cli-build-status-diagnostics-fd-read.md`](./2026-10-13-cli-build-status-diagnostics-fd-read.md) mencatat replay diagnostik clang berbatas melalui descriptor terbuka, regresi pathname pengganti, dan validasi CLI terfokus.
-- [`2026-10-13-uint8-runtime-print-abi.md`](./2026-10-13-uint8-runtime-print-abi.md) mencatat penyelarasan atribut `zeroext` UInt8 pada deklarasi dan callsite runtime serta regresi output `print(UInt8)` tanpa newline.
-- [`2026-10-14-wide-range-llvm-alignment.md`](./2026-10-14-wide-range-llvm-alignment.md) mencatat layout ukuran/alignment alami `Range` tersimpan, nested tuple/GEP assertions, serta sanitizers.
-- [`2026-10-14-wide-unsigned-runtime-print.md`](./2026-10-14-wide-unsigned-runtime-print.md) mencatat handler runtime unsigned UInt16/32/64/USize, keselarasan ABI, dan regresi exact boundary.
-- [`2026-10-14-int128-uint128-ranges-partial.md`](./2026-10-14-int128-uint128-ranges-partial.md) mencatat dukungan `Range[Int128]`/`Range[UInt128]`, batas overflow scan, alignment alami 16-byte, dan status §7 yang tetap parsial.
-- [`2026-10-14-v0.3-fixed-array-int32-partial.md`](./2026-10-14-v0.3-fixed-array-int32-partial.md) mencatat dukungan parsial fixed `Array[Int32, N]`, baseline parser, bounds-checked indexing, scan, native tests, dan batas yang belum dikerjakan.
-- [`2026-10-14-v0.3-fixed-array-uint8-partial.md`](./2026-10-14-v0.3-fixed-array-uint8-partial.md) mencatat ekstensi parsial fixed `Array[UInt8, N]`, layout/ABI `[N x i8]`, scan dan bounds-checked indexing, output native unsigned, serta batas dukungan yang tetap parsial.
-- [`2026-10-14-v0.3-fixed-array-size-overflow.md`](./2026-10-14-v0.3-fixed-array-size-overflow.md) mencatat penolakan overflow `N * sizeof(Int32)` pada resolusi tipe, layout, dan LLVM lowering beserta validasi regression.
-- [`2026-10-16-ci-release-gates.md`](./2026-10-16-ci-release-gates.md) mencatat CI Release Linux/Windows UCRT64, dependensi doc-test, validasi yang benar-benar dijalankan, serta batas klaim rilis.
-- [`2026-10-16-win64-span-by-value-abi.md`](./2026-10-16-win64-span-by-value-abi.md) mencatat penyelarasan parameter borrowed `Span` dengan ABI Win64 by-value, pemetaan direct-call, serta regresi C↔C@.
-- [`2026-10-17-str-string-ownership.md`](./2026-10-17-str-string-ownership.md) mencatat fondasi `Str`/`String`, borrow checking tanpa lifetime eksplisit, recursive drop, batas generic storage, ABI Str/Span, dan validasi.
+Indeks ini digenerate dari nama berkas (150 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 
-- [`2026-10-16-v0.4-doc-comments.md`](./2026-10-16-v0.4-doc-comments.md) mencatat komentar dokumen top-level `///`, peringatan nonfatal, keluaran Markdown `claw doc`, dan batas slice yang tidak menandai §12/v0.4 selesai.
-- [`2026-10-16-v0.4-string-escapes-partial.md`](./2026-10-16-v0.4-string-escapes-partial.md) mencatat penyelarasan escape string biasa dengan `Char`, hasil baseline aktual, NUL length-aware, regresi native, dan status PRD yang tetap tidak berubah.
-- [`2026-10-16-builtin-scalar-type-case-insensitivity.md`](./2026-10-16-builtin-scalar-type-case-insensitivity.md) mencatat normalisasi ASCII case-insensitive terbatas pada scalar builtin, alias canonical, suffix numeric, batas case-sensitive nama pengguna/container, dan regresi frontend/native.
-- [`2026-10-16-v0.3-fixed-array-index-assignment-partial.md`](./2026-10-16-v0.3-fixed-array-index-assignment-partial.md) mencatat plain indexed assignment terbatas untuk local mutable fixed `Array[Int32, N]`/`Array[UInt8, N]`, bounds-before-store, serta compound/global/nested exclusions.
-- [`2026-10-18-target-direct-float-literals.md`](./2026-10-18-target-direct-float-literals.md) mencatat konversi Float32/Float64 bersama untuk sema/LLVM lokal/static, finalisasi pascainferensi, 47 kasus penolakan mandiri, sanitizer, dan batas v0.4 yang tetap belum selesai.
-- [`2026-10-19-windows-native-clang-path-arguments.md`](./2026-10-19-windows-native-clang-path-arguments.md) mencatat bug lama `_wspawnvp` yang memecah path ber-spasi, serialisasi CRT khusus Windows, dan regresi native/argv lintas platform.
-- [`2026-10-19-windows-native-path-validation-gates.md`](./2026-10-19-windows-native-path-validation-gates.md) memisahkan keberhasilan path-spasi Windows dari blocker assertion PTY yang tidak diubah, dan mencatat urutan gerbang regresi terarah.
-- [`2026-10-19-native-path-runner-msys-launch.md`](./2026-10-19-native-path-runner-msys-launch.md) mencatat reproduksi kegagalan launcher runner baru di MSYS Python dan pemisahan path executable/cwd dari argv native.
-- [`2026-10-19-cli-build-ux.md`](./2026-10-19-cli-build-ux.md) mencatat progress native ringkas, pemilihan optimasi debug/release, diagnostik berlabel, kontrak terminal, dan gerbang validasi exact-head tanpa mengubah semantik bahasa atau status G2.
-- [`2026-10-20-native-llvm-object-migration-bridge.md`](./2026-10-20-native-llvm-object-migration-bridge.md) mencatat jembatan opt-in LLVM 23.1.3 untuk verifikasi/optimasi/emisi object di dalam Cat, validasi native dan sanitizer, serta gerbang direct-LIR/runtime/link/platform yang masih terbuka tanpa promosi versi.
+## 2026-12
+
+- [`2026-12-17-v01-v03-hardening.md`](./2026-12-17-v01-v03-hardening.md) — Pemantapan v0.1–v0.3 — 17 Des 2026
+- [`2026-12-17-bughunt2-depth-guard.md`](./2026-12-17-bughunt2-depth-guard.md) — Bughunt2 — guard kedalaman parser (17 Desember 2026, lokal)
+- [`2026-12-15-maturity-pass.md`](./2026-12-15-maturity-pass.md) — Pematangan Cat — 15 Desember 2026 (lokal, belum push)
+- [`2026-12-14-arena-heap-plain.md`](./2026-12-14-arena-heap-plain.md) — Arena heap profile, plain payloads (14 Dec 2026)
+- [`2026-12-13-review-fixes-llvm-default.md`](./2026-12-13-review-fixes-llvm-default.md) — Review fixes for the LLVM-default milestone (13 Dec 2026)
+
+## 2026-10
+
+- [`2026-10-20-native-llvm-object-migration-bridge.md`](./2026-10-20-native-llvm-object-migration-bridge.md) — Jembatan migrasi native LLVM object — 2026-10-20
+- [`2026-10-19-windows-pty-terminal-contract.md`](./2026-10-19-windows-pty-terminal-contract.md) — Windows PTY terminal contract
+- [`2026-10-19-windows-native-path-validation-gates.md`](./2026-10-19-windows-native-path-validation-gates.md) — Validasi driver Windows: pisahkan bukti path dari blocker PTY
+- [`2026-10-19-windows-native-clang-path-arguments.md`](./2026-10-19-windows-native-clang-path-arguments.md) — Windows native Clang: pertahankan path ber-spasi sebagai satu argumen
+- [`2026-10-19-unterminated-block-comment-lexer.md`](./2026-10-19-unterminated-block-comment-lexer.md) — Komentar blok tak tertutup ditolak sebelum AST/lowering (2026-10-19)
+- [`2026-10-19-try-propagation-owned-cleanup.md`](./2026-10-19-try-propagation-owned-cleanup.md) — Cleanup owned pada propagasi gagal shorthand `try`
+- [`2026-10-19-pr25-workspace-coverage-wording.md`](./2026-10-19-pr25-workspace-coverage-wording.md) — PR25 — lokasi bukti array lintas panggilan
+- [`2026-10-19-pr25-try-fixture-name.md`](./2026-10-19-pr25-try-fixture-name.md) — PR25 — nama fixture shorthand try dalam fungsi Unit
+- [`2026-10-19-pr25-active-gate-status.md`](./2026-10-19-pr25-active-gate-status.md) — PR25 — status aktif setelah integrasi main
+- [`2026-10-19-native-path-runner-msys-launch.md`](./2026-10-19-native-path-runner-msys-launch.md) — Runner path native: pisahkan namespace launcher MSYS dan argv Windows
+- [`2026-10-19-g7-readme-g2-status.md`](./2026-10-19-g7-readme-g2-status.md) — G7 README: current G2 gate status
+- [`2026-10-19-g7-main-test-gate-integration.md`](./2026-10-19-g7-main-test-gate-integration.md) — G7 integration with current main
+- [`2026-10-19-g2-inventory-gate-closure.md`](./2026-10-19-g2-inventory-gate-closure.md) — G2 ditutup hanya untuk inventaris, klasifikasi, dan bukti
+- [`2026-10-19-fixed-stack-storage-in-loops.md`](./2026-10-19-fixed-stack-storage-in-loops.md) — Fixed-size LLVM storage is allocated once per function activation
+- [`2026-10-19-fixed-stack-msys-runner-path.md`](./2026-10-19-fixed-stack-msys-runner-path.md) — Preserve MSYS executable paths in the fixed-stack regression runner
+- [`2026-10-19-cli-build-ux.md`](./2026-10-19-cli-build-ux.md) — 2026-10-19 — Compact native build progress and diagnostics
+- [`2026-10-19-backend-stack-ci-provenance.md`](./2026-10-19-backend-stack-ci-provenance.md) — Exact-head Windows backend validation plumbing
+- [`2026-10-18-v0.1-v0.3-composition-gate.md`](./2026-10-18-v0.1-v0.3-composition-gate.md) — Gerbang regresi kombinasi v0.1–v0.3
+- [`2026-10-18-target-direct-float-literals.md`](./2026-10-18-target-direct-float-literals.md) — Target-direct Float32/Float64 literal consistency
+- [`2026-10-18-spec-owned-shape-boundary.md`](./2026-10-18-spec-owned-shape-boundary.md) — Batas proyeksi owned shape pada SPEC
+- [`2026-10-18-spec-inline-call-values.md`](./2026-10-18-spec-inline-call-values.md) — Menjelaskan batas argumen inline dan builtin cetak di SPEC
+- [`2026-10-18-prd-ringkas-generation.md`](./2026-10-18-prd-ringkas-generation.md) — PRD Ringkas generation (2026-10-18)
+- [`2026-10-18-owned-shape-safety-regressions.md`](./2026-10-18-owned-shape-safety-regressions.md) — Gerbang end-to-end untuk safety owned shape
+- [`2026-10-18-owned-shape-runner-compiler-handoff.md`](./2026-10-18-owned-shape-runner-compiler-handoff.md) — Handoff compiler eksplisit untuk runner owned shape
+- [`2026-10-18-owned-shape-projection-safety.md`](./2026-10-18-owned-shape-projection-safety.md) — Menolak konsumsi proyeksi owned shape yang belum aman
+- [`2026-10-18-operator-receiver-safety.md`](./2026-10-18-operator-receiver-safety.md) — Safety ownership pada receiver operator overload
+- [`2026-10-18-native-active-msys-root.md`](./2026-10-18-native-active-msys-root.md) — Menjaga tool native runner dalam root MSYS2 aktif
+- [`2026-10-18-method-ownership-traversal.md`](./2026-10-18-method-ownership-traversal.md) — Pemeriksaan ownership method untuk menutup bypass proyeksi
+- [`2026-10-18-integer-division-by-zero.md`](./2026-10-18-integer-division-by-zero.md) — Changelog — integer division/remainder: zero divisor dan overflow (2026-10-18)
+- [`2026-10-18-inline-call-value-composition.md`](./2026-10-18-inline-call-value-composition.md) — Menjaga tipe nilai inline pada argumen panggilan
+- [`2026-10-18-g2-validator-manifest.md`](./2026-10-18-g2-validator-manifest.md) — G2 validator — feature atom manifest
+- [`2026-10-18-g2-validator-independent-source-checks.md`](./2026-10-18-g2-validator-independent-source-checks.md) — G2 validator — inventori sumber independen dan assertion stdout
+- [`2026-10-18-g2-signed-min-overflow-classification.md`](./2026-10-18-g2-signed-min-overflow-classification.md) — G2 — koreksi klasifikasi overflow signed MIN/-1
+- [`2026-10-18-g2-sections-6-10-provenance.md`](./2026-10-18-g2-sections-6-10-provenance.md) — G2 — sumber, kepemilikan aturan, dan bukti PRD §§6–10
+- [`2026-10-18-g2-sections-11-20-provenance.md`](./2026-10-18-g2-sections-11-20-provenance.md) — G2 — koreksi sumber dan atom PRD §§11–20
+- [`2026-10-18-g2-sections-0-5-provenance.md`](./2026-10-18-g2-sections-0-5-provenance.md) — G2 — provenance, atom, dan bukti terbatas PRD §§0–5
+- [`2026-10-18-g2-roadmap-inventory.md`](./2026-10-18-g2-roadmap-inventory.md) — G2 — inventaris proposal Roadmap dari sumber asli
+- [`2026-10-18-g2-rewrite-stage-semantics.md`](./2026-10-18-g2-rewrite-stage-semantics.md) — G2: staging rewrite v1.x berbeda dari usulan aturan macro
+- [`2026-10-18-g2-plan-source-quotations.md`](./2026-10-18-g2-plan-source-quotations.md) — G2 — koreksi mekanis kutipan sumber PLAN
+- [`2026-10-18-g2-pick-output-evidence-correction.md`](./2026-10-18-g2-pick-output-evidence-correction.md) — Koreksi bukti output PICK pada ledger G2
+- [`2026-10-18-g2-milestone-acceptance-mapping.md`](./2026-10-18-g2-milestone-acceptance-mapping.md) — G2 — acceptance milestone dan gerbang rilis yang dapat diverifikasi
+- [`2026-10-18-g2-ledger-audit.md`](./2026-10-18-g2-ledger-audit.md) — G2 — audit atom, scope dan bukti baseline
+- [`2026-10-18-g2-ledger-atomization-evidence.md`](./2026-10-18-g2-ledger-atomization-evidence.md) — G2 — atomisasi ledger dan koreksi bukti
+- [`2026-10-18-g2-integer-zero-policy.md`](./2026-10-18-g2-integer-zero-policy.md) — G2 — keputusan pembagi integer nol
+- [`2026-10-18-g2-governance-completeness.md`](./2026-10-18-g2-governance-completeness.md) — G2 — kelengkapan pemilik governance dan migrasi dokumentasi
+- [`2026-10-18-g2-global-example-evidence.md`](./2026-10-18-g2-global-example-evidence.md) — Bukti dokumentasi G3–G8, tanpa menutup G2
+- [`2026-10-18-g2-feature-status-inventory.md`](./2026-10-18-g2-feature-status-inventory.md) — G2 — inventaris status fitur dan validasi dokumentasi
+- [`2026-10-17-str-string-ownership.md`](./2026-10-17-str-string-ownership.md) — Fondasi ownership `Str`/`String` (2026-10-17)
+- [`2026-10-17-str-branch-view-escape.md`](./2026-10-17-str-branch-view-escape.md) — Menolak borrowed `Str` yang lolos dari owner lokal cabang
+- [`2026-10-17-docs-testing.md`](./2026-10-17-docs-testing.md) — Testing workflow guide (2026-10-17)
+- [`2026-10-17-docs-status.md`](./2026-10-17-docs-status.md) — Implementation status reference (2026-10-17)
+- [`2026-10-17-docs-spec.md`](./2026-10-17-docs-spec.md) — Bounded language reference (2026-10-17)
+- [`2026-10-17-docs-readme.md`](./2026-10-17-docs-readme.md) — Professional project README (2026-10-17)
+- [`2026-10-17-docs-index.md`](./2026-10-17-docs-index.md) — Public documentation index (2026-10-17)
+- [`2026-10-17-docs-contributing.md`](./2026-10-17-docs-contributing.md) — Contribution guide (2026-10-17)
+- [`2026-10-17-docs-cli.md`](./2026-10-17-docs-cli.md) — Current CLI reference (2026-10-17)
+- [`2026-10-17-docs-building.md`](./2026-10-17-docs-building.md) — Source-build guide (2026-10-17)
+- [`2026-10-17-docs-architecture.md`](./2026-10-17-docs-architecture.md) — Compiler architecture reference (2026-10-17)
+- [`2026-10-16-win64-span-by-value-abi.md`](./2026-10-16-win64-span-by-value-abi.md) — Win64 ABI untuk parameter `Span` by-value (2026-10-16)
+- [`2026-10-16-v0.4-string-escapes-partial.md`](./2026-10-16-v0.4-string-escapes-partial.md) — Escape string biasa untuk PRD §12 / v0.4 (2026-10-16)
+- [`2026-10-16-v0.4-doc-comments.md`](./2026-10-16-v0.4-doc-comments.md) — Top-level documentation comments and `claw doc` — v0.4 slice
+- [`2026-10-16-v0.3-fixed-array-index-assignment-partial.md`](./2026-10-16-v0.3-fixed-array-index-assignment-partial.md) — 2026-10-16 — Fixed Array: indexed assignment parsial
+- [`2026-10-16-ci-release-gates.md`](./2026-10-16-ci-release-gates.md) — CI lintas platform untuk gerbang rilis — 2026-10-16
+- [`2026-10-16-builtin-scalar-type-case-insensitivity.md`](./2026-10-16-builtin-scalar-type-case-insensitivity.md) — 2026-10-16 — Casing ASCII-insensitive untuk scalar builtin
+- [`2026-10-14-wide-unsigned-runtime-print.md`](./2026-10-14-wide-unsigned-runtime-print.md) — Wide unsigned runtime printing (2026-10-14)
+- [`2026-10-14-wide-range-llvm-alignment.md`](./2026-10-14-wide-range-llvm-alignment.md) — Wide `Range` stored-layout alignment (2026-10-14)
+- [`2026-10-14-wide-integer-ranges-partial.md`](./2026-10-14-wide-integer-ranges-partial.md) — Integer-width `Range` support (2026-10-14)
+- [`2026-10-14-v0.3-nested-tuple-destructuring.md`](./2026-10-14-v0.3-nested-tuple-destructuring.md) — v0.3 — nested tuple destructuring (2026-10-14)
+- [`2026-10-14-v0.3-fixed-array-uint8-partial.md`](./2026-10-14-v0.3-fixed-array-uint8-partial.md) — Fixed Array UInt8 — partial slice
+- [`2026-10-14-v0.3-fixed-array-size-overflow.md`](./2026-10-14-v0.3-fixed-array-size-overflow.md) — 2026-10-14 — Fixed Array: overflow ukuran byte
+- [`2026-10-14-v0.3-fixed-array-int32-partial.md`](./2026-10-14-v0.3-fixed-array-int32-partial.md) — 2026-10-14 — Fixed Array `Int32` awal (parsial)
+- [`2026-10-14-int128-uint128-ranges-partial.md`](./2026-10-14-int128-uint128-ranges-partial.md) — `Range[Int128]` and `Range[UInt128]` support (2026-10-14)
+- [`2026-10-13-uint8-runtime-print-abi.md`](./2026-10-13-uint8-runtime-print-abi.md) — ABI runtime printer `UInt8` dan cakupan `print` (2026-10-13)
+- [`2026-10-13-uint8-ranges-partial.md`](./2026-10-13-uint8-ranges-partial.md) — `Range[UInt8]` dan scan unsigned (2026-10-13)
+- [`2026-10-13-int8-runtime-print-abi.md`](./2026-10-13-int8-runtime-print-abi.md) — ABI printer native `Int8` signed (2026-10-13)
+- [`2026-10-13-int8-ranges-partial.md`](./2026-10-13-int8-ranges-partial.md) — `Range[Int8]` dan scan signed (2026-10-13)
+- [`2026-10-13-int16-runtime-print-abi.md`](./2026-10-13-int16-runtime-print-abi.md) — Perbaikan ABI printer runtime `Int16`
+- [`2026-10-13-int16-ranges-partial.md`](./2026-10-13-int16-ranges-partial.md) — Dukungan parsial `Range[Int16]`
+- [`2026-10-13-cli-build-status.md`](./2026-10-13-cli-build-status.md) — Changelog: C@ Forge Build Status
+- [`2026-10-13-cli-build-status-truthful-progress.md`](./2026-10-13-cli-build-status-truthful-progress.md) — Changelog: C@ Forge Truthful Build Progress
+- [`2026-10-13-cli-build-status-tempfile-hardening.md`](./2026-10-13-cli-build-status-tempfile-hardening.md) — Changelog: C@ Forge Temporary Diagnostics Hardening
+- [`2026-10-13-cli-build-status-review-fixes.md`](./2026-10-13-cli-build-status-review-fixes.md) — Changelog: C@ Forge Build Status Review Fixes
+- [`2026-10-13-cli-build-status-direct-linker-launch.md`](./2026-10-13-cli-build-status-direct-linker-launch.md) — Peluncuran linker POSIX tanpa shell
+- [`2026-10-13-cli-build-status-diagnostics-fd-read.md`](./2026-10-13-cli-build-status-diagnostics-fd-read.md) — 2026-10-13 — Replay diagnostik clang dari descriptor terbuka
+- [`2026-10-12-try-pick-binder-binding-identity.md`](./2026-10-12-try-pick-binder-binding-identity.md) — 2026-10-12 — identitas binding untuk `try` dan payload `pick`
+- [`2026-10-12-str-range-views-partial.md`](./2026-10-12-str-range-views-partial.md) — Range-view `Str` dengan `Range[Int32]` (2026-10-12)
+- [`2026-10-12-str-bounds-check-binding-identity.md`](./2026-10-12-str-bounds-check-binding-identity.md) — 2026-10-12 — identitas receiver untuk bounds check `Str`
+- [`2026-10-12-range-scan-shadowed-binding-identity.md`](./2026-10-12-range-scan-shadowed-binding-identity.md) — Identitas binding pada nested `Range[Int32]` scan (2026-10-12)
+- [`2026-10-12-ordinary-local-shadowing-binding-identity.md`](./2026-10-12-ordinary-local-shadowing-binding-identity.md) — 2026-10-12 — identitas binding untuk local shadowing biasa
+- [`2026-10-12-integer-literals-v04.md`](./2026-10-12-integer-literals-v04.md) — Literal integer untuk PRD §11 / v0.4 (2026-10-12)
+- [`2026-10-12-int32-ranges-partial.md`](./2026-10-12-int32-ranges-partial.md) — Range `Int32` dan membership (2026-10-12)
+- [`2026-10-12-int32-range-scan.md`](./2026-10-12-int32-range-scan.md) — Iterasi `scan` untuk `Range[Int32]` (2026-10-12)
+- [`2026-10-12-collection-truncate-fail-closed.md`](./2026-10-12-collection-truncate-fail-closed.md) — 2026-10-12 — fail-closed untuk `Vec.truncate` dan `Queue.truncate`
+- [`2026-10-12-char-ranges-partial.md`](./2026-10-12-char-ranges-partial.md) — `Range[Char]` dan scan Unicode scalar (2026-10-12)
+- [`2026-10-12-char-literals-v04.md`](./2026-10-12-char-literals-v04.md) — Literal Char Unicode untuk PRD §11 / v0.4 (2026-10-12)
+- [`2026-10-12-char-integer-surrogate-followup.md`](./2026-10-12-char-integer-surrogate-followup.md) — Validasi Scalar pada Integer-to-Char (2026-10-12)
+- [`2026-10-12-builtin-member-receiver-binding-identity.md`](./2026-10-12-builtin-member-receiver-binding-identity.md) — 2026-10-12 — identitas receiver builtin member
+- [`2026-10-12-anchor-nested-payload-safety.md`](./2026-10-12-anchor-nested-payload-safety.md) — Batas aman payload Anchor bersarang (2026-10-12)
+- [`2026-10-12-air-tuple-expression-rendering.md`](./2026-10-12-air-tuple-expression-rendering.md) — Rendering ekspresi tuple di AIR (2026-10-12)
+- [`2026-10-11-v0.3-tuple-pick-patterns-partial.md`](./2026-10-11-v0.3-tuple-pick-patterns-partial.md) — v0.3 parsial — pola tuple rekursif pada `pick` (2026-10-11)
+- [`2026-10-11-v0.3-tuple-destructuring-partial.md`](./2026-10-11-v0.3-tuple-destructuring-partial.md) — v0.3 parsial — tuple destructuring datar (2026-10-11)
+- [`2026-10-11-v0.3-plain-tuples-partial.md`](./2026-10-11-v0.3-plain-tuples-partial.md) — v0.3 parsial — tuple plain dan proyeksi numerik (2026-10-11)
+- [`2026-10-11-v0.3-owned-tuple-cleanup-partial.md`](./2026-10-11-v0.3-owned-tuple-cleanup-partial.md) — v0.3 parsial — cleanup tuple dengan field `Anchor` aman (2026-10-11)
+- [`2026-10-11-v0.2-try-result-contract.md`](./2026-10-11-v0.2-try-result-contract.md) — 2026-10-11 — Kontrak `try` dan satu lapis `Result` (v0.2)
+- [`2026-10-11-v0.2-try-owned-result-transfer.md`](./2026-10-11-v0.2-try-owned-result-transfer.md) — 2026-10-11 — Konsumsi owned `Result` pada `try` (v0.2)
+- [`2026-10-11-v0.2-try-import-alias-type-identity.md`](./2026-10-11-v0.2-try-import-alias-type-identity.md) — 2026-10-11 — Identitas tipe nominal melalui import alias (v0.2)
+- [`2026-10-11-v0.2-str-index-readonly.md`](./2026-10-11-v0.2-str-index-readonly.md) — Changelog v0.2 — indexing `Str` read-only (2026-10-11)
+- [`2026-10-11-v0.2-signed-zero-native-observation.md`](./2026-10-11-v0.2-signed-zero-native-observation.md) — v0.2 — Observasi signed zero pada native runtime
+- [`2026-10-11-v0.2-short-circuit-ownership.md`](./2026-10-11-v0.2-short-circuit-ownership.md) — v0.2 — Ownership pada short-circuit
+- [`2026-10-11-v0.2-pick-wildcard-catchall.md`](./2026-10-11-v0.2-pick-wildcard-catchall.md) — 2026-10-11 — Catch-all `_` pada `pick`
+- [`2026-10-11-v0.2-owned-rvalue-discard-cleanup.md`](./2026-10-11-v0.2-owned-rvalue-discard-cleanup.md) — v0.2 — Cleanup untuk owned rvalue yang dibuang
+- [`2026-10-11-v0.2-operator-groups-a-b.md`](./2026-10-11-v0.2-operator-groups-a-b.md) — Changelog v0.2 — irisan operator grup A–B (2026-10-11)
+- [`2026-10-11-v0.2-negative-min-integer-literal.md`](./2026-10-11-v0.2-negative-min-integer-literal.md) — v0.2 — Nilai minimum integer signed
+- [`2026-10-11-v0.2-index-compound-span.md`](./2026-10-11-v0.2-index-compound-span.md) — Changelog v0.2 — indexing dan compound assignment pada Span (2026-10-11)
+- [`2026-10-11-v0.2-implicit-return.md`](./2026-10-11-v0.2-implicit-return.md) — v0.2 — Implicit return pada ekor blok
+- [`2026-10-11-v0.2-if-pick-values.md`](./2026-10-11-v0.2-if-pick-values.md) — 2026-10-11 — `if` dan `pick` sebagai nilai (slice v0.2)
+- [`2026-10-11-v0.2-if-pick-never-continuation.md`](./2026-10-11-v0.2-if-pick-never-continuation.md) — 2026-10-11 — Propagasi kelanjutan all-`Never`
+- [`2026-10-11-v0.2-if-pick-branch-ownership.md`](./2026-10-11-v0.2-if-pick-branch-ownership.md) — 2026-10-11 — Ownership merge berdasarkan reachability
+- [`2026-10-11-v0.2-float64-unary-negation.md`](./2026-10-11-v0.2-float64-unary-negation.md) — v0.2 — Unary minus Float64
+- [`2026-10-11-v0.2-float-literal-materialization.md`](./2026-10-11-v0.2-float-literal-materialization.md) — v0.2 — Materialisasi literal Float32/Float64
+- [`2026-10-11-v0.2-discarded-owned-temporary-drop.md`](./2026-10-11-v0.2-discarded-owned-temporary-drop.md) — v0.2 — Drop untuk owned temporary yang dibuang
+- [`2026-10-11-v0.2-compound-field-diagnostic.md`](./2026-10-11-v0.2-compound-field-diagnostic.md) — v0.2 — Diagnostic compound field tunggal
+- [`2026-10-11-v0.1-super-import-regular-file.md`](./2026-10-11-v0.1-super-import-regular-file.md) — 2026-10-11 — v0.1: Validasi file untuk `import super`
+- [`2026-10-11-v0.1-prd-doc-test-classification.md`](./2026-10-11-v0.1-prd-doc-test-classification.md) — 2026-10-11 — Klasifikasi fence PRD dan doc-test fail-closed
+- [`2026-10-11-v0.1-name-casing-enforcement.md`](./2026-10-11-v0.1-name-casing-enforcement.md) — 2026-10-11 — v0.1: Penegakan aturan huruf nama
+- [`2026-10-11-v0.1-module-path-namespace.md`](./2026-10-11-v0.1-module-path-namespace.md) — 2026-10-11 — v0.1 file modules and folder namespaces
+- [`2026-10-11-v0.1-module-cycle-share-boundaries.md`](./2026-10-11-v0.1-module-cycle-share-boundaries.md) — 2026-10-11 — v0.1 module graph and share boundaries
+- [`2026-10-11-v0.1-definite-init-doc-tests.md`](./2026-10-11-v0.1-definite-init-doc-tests.md) — 2026-10-11 — v0.1 definite-initialization doc-test slice
+- [`2026-10-11-v0.1-choice-variant-casing.md`](./2026-10-11-v0.1-choice-variant-casing.md) — 2026-10-11 — v0.1 choice-variant casing
+- [`2026-10-11-syntax-review-follow-up.md`](./2026-10-11-syntax-review-follow-up.md) — 2026-10-11 — Syntax review follow-up
+- [`2026-10-11-revised-syntax-surface.md`](./2026-10-11-revised-syntax-surface.md) — 2026-10-11 — Revised syntax surface
+- [`2026-10-11-modularize-workspace-manifest-parser.md`](./2026-10-11-modularize-workspace-manifest-parser.md) — Modularize workspace manifest parsing
+- [`2026-10-11-modularize-oir-formatter.md`](./2026-10-11-modularize-oir-formatter.md) — Modularize OIR formatting
+- [`2026-10-11-modularize-numeric-literals.md`](./2026-10-11-modularize-numeric-literals.md) — Modularize numeric literal analysis
+- [`2026-10-11-modularize-choice-resolution.md`](./2026-10-11-modularize-choice-resolution.md) — Modularize Choice variant resolution
+- [`2026-10-11-modularize-builtin-method-specs.md`](./2026-10-11-modularize-builtin-method-specs.md) — Modularize built-in method specifications
+- [`2026-10-10-contract-operator-overloading.md`](./2026-10-10-contract-operator-overloading.md) — Changelog: Operator Overloading & Contract Interfaces
+- [`2026-10-10-arena-allocator.md`](./2026-10-10-arena-allocator.md) — Changelog: Minimal Arena Allocator
+- [`2026-10-09.Str-Search-Dispatch.md`](./2026-10-09.Str-Search-Dispatch.md) — C@ Compiler — Changes Log (Generated 2026-10-09)
+- [`2026-10-09.Scoped-Type-Status-Docs.md`](./2026-10-09.Scoped-Type-Status-Docs.md) — C@ Compiler — Changes Log (Generated 2026-10-09)
+- [`2026-10-09.Scoped-Type-Propagation.md`](./2026-10-09.Scoped-Type-Propagation.md) — C@ Compiler — Changes Log (Generated 2026-10-09)
+- [`2026-10-09.Nested-Scoped-Generics.md`](./2026-10-09.Nested-Scoped-Generics.md) — C@ Compiler — Changes Log (Generated 2026-10-09)
+- [`2026-10-09.Native-Runtime-Discovery.md`](./2026-10-09.Native-Runtime-Discovery.md) — C@ Compiler — Changes Log (Generated 2026-10-09)
+- [`2026-10-09-static-global-constants.md`](./2026-10-09-static-global-constants.md) — 2026-10-09: static Global Constants Implementation
+- [`2026-10-05.BugFixes-Portability-TestGreen.md`](./2026-10-05.BugFixes-Portability-TestGreen.md) — C@ Compiler — Changes Log (Generated 2026-10-05)

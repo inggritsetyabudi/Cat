@@ -1,0 +1,6 @@
+fn main() {
+    var x = 1
+    val a: ref Int32 = ref x
+    x += 1
+    println(a)
+}

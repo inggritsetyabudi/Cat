@@ -1,0 +1,4 @@
+fn main() {
+    var false = 1
+    println(false)
+}

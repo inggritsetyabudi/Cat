@@ -1,0 +1,671 @@
+#include "backend/codegen/direct/builder_internal.h"
+
+#include "backend/codegen/direct/types.h"
+#include "backend/codegen/llvm.h"
+
+#include <llvm/ADT/APInt.h>
+#include <llvm/IR/Attributes.h>
+#include <llvm/IR/BasicBlock.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Function.h>
+#include <llvm/IR/GlobalVariable.h>
+#include <llvm/IR/Intrinsics.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/IR/Type.h>
+#include <llvm/IR/Value.h>
+#include <llvm/TargetParser/Triple.h>
+
+#include <algorithm>
+#include <stdexcept>
+#include <utility>
+
+namespace claw::codegen::direct {
+namespace {
+
+llvm::GlobalValue::LinkageTypes linkage_of(LinkageKind linkage) {
+    return linkage == LinkageKind::Internal ? llvm::GlobalValue::InternalLinkage
+                                            : llvm::GlobalValue::ExternalLinkage;
+}
+
+} // namespace
+
+void FunctionBuilder::build_call(const LirCallInst& call) {
+    if (call.kind == LirCallKind::Builtin) {
+        build_builtin(call);
+        return;
+    }
+    if (call.kind == LirCallKind::External) {
+        build_external_call(call);
+        return;
+    }
+    if (call.kind == LirCallKind::Runtime) {
+        const LirValue& arg = call.args.front();
+        const std::string printed =
+            strip_direct_ref(effective_value_type(arg));
+        llvm::Function* callee =
+            module_builder.runtime_print_function(call.callee, printed);
+        llvm::Value* argument = runtime_print_uses_pointer(printed)
+            ? materialize_address(arg, arg.type)
+            : materialize_for(arg, printed);
+        llvm::CallInst* runtime_call = builder.CreateCall(callee, {argument});
+        if (runtime_print_is_signext(printed)) {
+            runtime_call->addParamAttr(0, llvm::Attribute::SExt);
+        }
+        if (runtime_print_is_zeroext(printed)) {
+            runtime_call->addParamAttr(0, llvm::Attribute::ZExt);
+        }
+        return;
+    }
+    const LirFunction* callee_decl =
+        resolve_direct_callee(module_builder.program, call.callee);
+    llvm::Function* callee =
+        module_builder.functions_by_symbol.at(callee_decl->linkage.symbol);
+    std::vector<llvm::Value*> arguments;
+    llvm::Value* result_slot = nullptr;
+    if (callee_decl->returnPassKind == AbiPassKind::Indirect) {
+        result_slot = create_entry_alloca(
+            abi_type(callee_decl->returnType),
+            type_info(callee_decl->returnType).align_bytes, temp_name("call.ret.addr"));
+        arguments.push_back(result_slot);
+    }
+    for (std::size_t i = 0; i < call.args.size(); ++i) {
+        const LirParam& param = callee_decl->params[i];
+        arguments.push_back(param_is_address(module_builder.program, param)
+                                ? materialize_address(call.args[i], call.args[i].type)
+                                : materialize_for(call.args[i], param.type));
+    }
+    const std::string return_type = normalize_direct_type(callee_decl->returnType);
+    if (result_slot != nullptr) {
+        builder.CreateCall(callee, arguments);
+        if (call.result.has_value()) {
+            addresses_by_identity[*call.result] = result_slot;
+            values_by_identity.erase(*call.result);
+        }
+    } else if (call.result.has_value() && return_type != "Unit") {
+        llvm::Value* result = builder.CreateCall(
+            callee, arguments, sanitize_local_name(*call.result));
+        values_by_identity[*call.result] = result;
+        addresses_by_identity.erase(*call.result);
+    } else {
+        builder.CreateCall(callee, arguments);
+    }
+}
+
+void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
+    // Compound assignment through a ref mut view types the binary as
+    // the view type; operands materialize dereferenced to the inner.
+    const std::string result_type =
+        strip_direct_ref(normalize_direct_type(binary.type));
+    const std::string result_name = sanitize_local_name(binary.result);
+    if (binary.op == "range_exclusive" || binary.op == "range_inclusive") {
+        const DirectTypeInfo range = type_info(result_type);
+        llvm::Value* left = materialize_for(binary.left, range.element_type);
+        llvm::Value* right = materialize_for(binary.right, range.element_type);
+        llvm::Value* with_start = builder.CreateInsertValue(
+            llvm::Constant::getNullValue(abi_type(result_type)), left, {0},
+            temp_name("range.start"));
+        llvm::Value* with_end =
+            builder.CreateInsertValue(with_start, right, {1}, temp_name("range.end"));
+        values_by_identity[binary.result] = builder.CreateInsertValue(
+            with_end, builder.getInt1(binary.op == "range_inclusive"), {2}, result_name);
+        addresses_by_identity.erase(binary.result);
+        return;
+    }
+    if (binary.op == "in") {
+        const DirectTypeInfo range = type_info(binary.right.type);
+        llvm::Value* value = materialize_for(binary.left, range.element_type);
+        llvm::Value* range_value = materialize_value(binary.right, binary.right.type);
+        llvm::Value* start =
+            builder.CreateExtractValue(range_value, {0}, temp_name("range.start"));
+        llvm::Value* end = builder.CreateExtractValue(range_value, {1}, temp_name("range.end"));
+        llvm::Value* inclusive =
+            builder.CreateExtractValue(range_value, {2}, temp_name("range.inclusive"));
+        // Char compares signed in the emitter (values stay below 2^21).
+        const bool is_unsigned = is_unsigned_direct_integer_type(range.element_type);
+        llvm::Value* above_start = is_unsigned
+            ? builder.CreateICmpUGE(value, start, temp_name("range.above.start"))
+            : builder.CreateICmpSGE(value, start, temp_name("range.above.start"));
+        llvm::Value* below_exclusive = is_unsigned
+            ? builder.CreateICmpULT(value, end, temp_name("range.below.exclusive.end"))
+            : builder.CreateICmpSLT(value, end, temp_name("range.below.exclusive.end"));
+        llvm::Value* below_inclusive = is_unsigned
+            ? builder.CreateICmpULE(value, end, temp_name("range.below.inclusive.end"))
+            : builder.CreateICmpSLE(value, end, temp_name("range.below.inclusive.end"));
+        llvm::Value* below_end = builder.CreateSelect(
+            inclusive, below_inclusive, below_exclusive, temp_name("range.below.end"));
+        values_by_identity[binary.result] =
+            builder.CreateAnd(above_start, below_end, result_name);
+        addresses_by_identity.erase(binary.result);
+        return;
+    }
+    const bool is_comparison = result_type == "Bool" &&
+        (binary.op == "eq" || binary.op == "neq" || binary.op == "lt" ||
+         binary.op == "lte" || binary.op == "gt" || binary.op == "gte");
+    std::string operand_type = result_type;
+    if (is_comparison) {
+        operand_type.clear();
+        for (const LirValue* side : {&binary.left, &binary.right}) {
+            if (side->type != "integer literal" && side->type != "float literal" &&
+                is_admitted_direct_type(module_builder.program, side->type) &&
+                operand_type.empty()) {
+                operand_type = strip_direct_ref(normalize_direct_type(side->type));
+            }
+        }
+        if (operand_type.empty()) {
+            operand_type = (binary.left.type == "float literal" ||
+                            binary.right.type == "float literal")
+                ? "Float64"
+                : "Int32";
+        }
+    }
+    llvm::Value* left = materialize_for(binary.left, operand_type);
+    llvm::Value* right = materialize_for(binary.right, operand_type);
+    llvm::Value* result = nullptr;
+
+    if (operand_type == "Str" && (binary.op == "eq" || binary.op == "neq")) {
+        llvm::Value* left_address =
+            create_entry_alloca(module_builder.slice_type, 8, temp_name("str.eq.left.addr"));
+        store_to(left_address, "Str", left);
+        llvm::Value* right_address =
+            create_entry_alloca(module_builder.slice_type, 8, temp_name("str.eq.right.addr"));
+        store_to(right_address, "Str", right);
+        llvm::Value* equal = builder.CreateCall(
+            module_builder.str_eq_function(), {left_address, right_address},
+            binary.op == "eq" ? result_name : temp_name("str.eq.raw"));
+        result = binary.op == "eq"
+            ? equal
+            : builder.CreateXor(equal, builder.getTrue(), result_name);
+        values_by_identity[binary.result] = result;
+        addresses_by_identity.erase(binary.result);
+        return;
+    }
+
+    llvm::Value* arithmetic_right = right;
+    llvm::Value* signed_overflow = nullptr;
+    std::string operation_name = result_name;
+    if ((binary.op == "div" || binary.op == "rem") &&
+        !is_direct_floating_type(operand_type)) {
+        // Guard exactly like the text emitter: zero divisor defects,
+        // MIN / -1 selects the wrapping result, neither reaches sdiv.
+        llvm::Type* type = llvm_type(operand_type);
+        const unsigned width = direct_integer_bit_width(operand_type);
+        llvm::Value* zero = llvm::ConstantInt::get(type, 0);
+        llvm::Value* is_zero = builder.CreateICmpEQ(right, zero, temp_name("div.zero"));
+        llvm::Value* invalid_divisor = is_zero;
+        if (is_signed_direct_integer_type(operand_type)) {
+            llvm::APInt minimum = llvm::APInt::getSignedMinValue(width);
+            llvm::Value* is_min = builder.CreateICmpEQ(
+                left, llvm::ConstantInt::get(module_builder.context, minimum),
+                temp_name("div.is.min"));
+            llvm::Value* is_minus_one = builder.CreateICmpEQ(
+                right,
+                llvm::ConstantInt::get(module_builder.context, llvm::APInt::getAllOnes(width)),
+                temp_name("div.is.minus.one"));
+            signed_overflow =
+                builder.CreateAnd(is_min, is_minus_one, temp_name("div.overflow"));
+            invalid_divisor =
+                builder.CreateOr(is_zero, signed_overflow, temp_name("div.invalid"));
+            operation_name = temp_name("div.result");
+        }
+        arithmetic_right = builder.CreateSelect(
+            invalid_divisor, llvm::ConstantInt::get(type, 1), right,
+            temp_name("div.safe.divisor"));
+        llvm::BasicBlock* fail_block = inline_block("div.zero");
+        llvm::BasicBlock* ok_block = inline_block("div.ok");
+        builder.CreateCondBr(is_zero, fail_block, ok_block);
+        builder.SetInsertPoint(fail_block);
+        llvm::CallInst* defect_call =
+            builder.CreateCall(module_builder.division_by_zero_function(), {});
+        defect_call->setDoesNotReturn();
+        builder.CreateUnreachable();
+        builder.SetInsertPoint(ok_block);
+    }
+
+    if (binary.op == "add") {
+        result = is_direct_floating_type(operand_type)
+            ? builder.CreateFAdd(left, arithmetic_right, operation_name)
+            : builder.CreateAdd(left, arithmetic_right, operation_name);
+    } else if (binary.op == "sub") {
+        result = is_direct_floating_type(operand_type)
+            ? builder.CreateFSub(left, arithmetic_right, operation_name)
+            : builder.CreateSub(left, arithmetic_right, operation_name);
+    } else if (binary.op == "mul") {
+        result = is_direct_floating_type(operand_type)
+            ? builder.CreateFMul(left, arithmetic_right, operation_name)
+            : builder.CreateMul(left, arithmetic_right, operation_name);
+    } else if (binary.op == "div") {
+        if (is_direct_floating_type(operand_type)) {
+            result = builder.CreateFDiv(left, arithmetic_right, operation_name);
+        } else if (is_signed_direct_integer_type(operand_type)) {
+            result = builder.CreateSDiv(left, arithmetic_right, operation_name);
+        } else {
+            result = builder.CreateUDiv(left, arithmetic_right, operation_name);
+        }
+    } else if (binary.op == "rem") {
+        result = is_signed_direct_integer_type(operand_type)
+            ? builder.CreateSRem(left, arithmetic_right, operation_name)
+            : builder.CreateURem(left, arithmetic_right, operation_name);
+    } else if (is_direct_floating_type(operand_type)) {
+        const llvm::CmpInst::Predicate predicate =
+            binary.op == "eq" ? llvm::CmpInst::FCMP_OEQ
+            : binary.op == "neq" ? llvm::CmpInst::FCMP_ONE
+            : binary.op == "lt" ? llvm::CmpInst::FCMP_OLT
+            : binary.op == "lte" ? llvm::CmpInst::FCMP_OLE
+            : binary.op == "gt" ? llvm::CmpInst::FCMP_OGT
+                                 : llvm::CmpInst::FCMP_OGE;
+        result = builder.CreateFCmp(predicate, left, arithmetic_right, operation_name);
+    } else {
+        const bool is_signed = is_signed_direct_integer_type(operand_type);
+        const llvm::CmpInst::Predicate predicate =
+            binary.op == "eq" ? llvm::CmpInst::ICMP_EQ
+            : binary.op == "neq" ? llvm::CmpInst::ICMP_NE
+            : binary.op == "lt" ? (is_signed ? llvm::CmpInst::ICMP_SLT : llvm::CmpInst::ICMP_ULT)
+            : binary.op == "lte" ? (is_signed ? llvm::CmpInst::ICMP_SLE : llvm::CmpInst::ICMP_ULE)
+            : binary.op == "gt" ? (is_signed ? llvm::CmpInst::ICMP_SGT : llvm::CmpInst::ICMP_UGT)
+                                 : (is_signed ? llvm::CmpInst::ICMP_SGE : llvm::CmpInst::ICMP_UGE);
+        result = builder.CreateICmp(predicate, left, arithmetic_right, operation_name);
+    }
+    if (signed_overflow != nullptr) {
+        const unsigned width = direct_integer_bit_width(operand_type);
+        llvm::Value* wrapped = binary.op == "div"
+            ? llvm::ConstantInt::get(
+                  module_builder.context, llvm::APInt::getSignedMinValue(width))
+            : llvm::ConstantInt::get(llvm_type(operand_type), 0);
+        result = builder.CreateSelect(signed_overflow, wrapped, result, result_name);
+    }
+    values_by_identity[binary.result] = result;
+    addresses_by_identity.erase(binary.result);
+}
+
+void FunctionBuilder::build() {
+    llvm_function = module_builder.functions_by_symbol.at(function.linkage.symbol);
+    std::vector<llvm::BasicBlock*> ordered_blocks;
+    for (const LirBlock& block : function.blocks) {
+        auto* llvm_block = llvm::BasicBlock::Create(
+            module_builder.context, sanitize_block_label(block.label), llvm_function);
+        blocks_by_label[block.label] = llvm_block;
+        ordered_blocks.push_back(llvm_block);
+    }
+
+    // Payload bindings materialize at their target block start, exactly
+    // where the emitter runs its pending choice bindings.
+    for (const LirBlock& block : function.blocks) {
+        for (const LirInst& inst : block.insts) {
+            if (const auto* switch_inst = std::get_if<LirSwitchInst>(&inst)) {
+                for (const LirSwitchCase& item : switch_inst->cases) {
+                    if (item.tag != "_" && !item.bindings.empty()) {
+                        pending_bindings[item.targetLabel].push_back(PendingBinding{
+                            switch_inst->value, item.tag, item.bindings, item.bindingKeys});
+                    }
+                }
+            } else if (const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
+                pending_iter_bindings[iter->bodyLabel].push_back(PendingIterBinding{
+                    iter->iterable, iter->itemName, iter->indexName, iter->itemType,
+                    block.label + "::" + iter->itemName, iter->itemBindingKey,
+                    iter->indexBindingKey});
+            } else if (const auto* try_inst = std::get_if<LirTryInst>(&inst)) {
+                if (!try_inst->successLabel.empty()) {
+                    pending_bindings[try_inst->successLabel].push_back(PendingBinding{
+                        try_inst->value, "Ok", {try_inst->okName}, {try_inst->okBindingKey}});
+                }
+                pending_bindings[try_inst->failLabel].push_back(PendingBinding{
+                    try_inst->value, "Fail", {try_inst->failName}, {try_inst->failBindingKey}});
+            }
+        }
+    }
+
+    std::size_t param_index = 0;
+    if (function.returnPassKind == AbiPassKind::Indirect) {
+        return_slot = llvm_function->getArg(param_index++);
+        return_slot->setName("ret.slot");
+    }
+    for (const LirParam& param : function.params) {
+        llvm::Argument* argument = llvm_function->getArg(param_index++);
+        if (param_is_address(module_builder.program, param)) {
+            argument->setName(sanitize_local_name("arg." + param.name + ".addr"));
+            addresses_by_identity[param.name] = argument;
+        } else {
+            argument->setName(sanitize_local_name("arg." + param.name));
+            values_by_identity[param.name] = argument;
+        }
+    }
+
+    // Object storage lives in the entry block in encounter order; the
+    // stores that initialize it stay at their original locations below.
+    for (const LirBlock& block : function.blocks) {
+        for (const LirInst& inst : block.insts) {
+            const auto* object = std::get_if<LirObjectInst>(&inst);
+            if (object == nullptr) {
+                continue;
+            }
+            const std::string normalized_type = normalize_direct_type(object->type);
+            std::string pointer_name = sanitize_local_name(object->name + ".addr");
+            if (!allocated_local_names.insert(pointer_name).second) {
+                do {
+                    pointer_name = temp_name(object->name + ".addr");
+                } while (!allocated_local_names.insert(pointer_name).second);
+            }
+            const std::string identity = binding_identity(object->bindingKey, object->name);
+            object_types_by_identity[identity] = normalized_type;
+            if (is_borrow_pointer_object_type(module_builder.program, normalized_type)) {
+                borrow_pointer_objects.insert(identity);
+                stack_slots_by_identity[identity] = create_entry_alloca(
+                    llvm::PointerType::getUnqual(module_builder.context), 8, pointer_name);
+            } else {
+                stack_slots_by_identity[identity] = create_entry_alloca(
+                    abi_type(normalized_type),
+                    type_info(strip_direct_ref(normalized_type)).align_bytes,
+                    pointer_name);
+            }
+        }
+    }
+
+    // Iterator storage lives in the entry block, created before the body
+    // so entry initialization precedes every scan site.
+    for (const LirBlock& block : function.blocks) {
+        for (const LirInst& inst : block.insts) {
+            if (const auto* init = std::get_if<LirScanInitInst>(&inst)) {
+                const std::string stripped =
+                    strip_direct_ref(normalize_direct_type(init->iterable.type));
+                ensure_iterator_state(
+                    init->stateKey, init->itemName, init->indexName, init->itemType,
+                    type_info(stripped).kind == DirectTypeKind::Range);
+            } else if (const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
+                const std::string stripped =
+                    strip_direct_ref(normalize_direct_type(iter->iterable.type));
+                ensure_iterator_state(
+                    block.label + "::" + iter->itemName, iter->itemName, iter->indexName,
+                    iter->itemType, type_info(stripped).kind == DirectTypeKind::Range);
+            }
+        }
+    }
+
+    const std::string return_type = normalize_direct_type(function.returnType);
+    for (std::size_t block_index = 0; block_index < function.blocks.size(); ++block_index) {
+        const LirBlock& block = function.blocks[block_index];
+        next_original_block = block_index + 1 < ordered_blocks.size()
+            ? ordered_blocks[block_index + 1]
+            : nullptr;
+        builder.SetInsertPoint(ordered_blocks[block_index]);
+        if (const auto found = pending_iter_bindings.find(block.label);
+            found != pending_iter_bindings.end()) {
+            for (const PendingIterBinding& binding : found->second) {
+                materialize_iter_binding(binding);
+            }
+        }
+        if (const auto found = pending_bindings.find(block.label);
+            found != pending_bindings.end()) {
+            for (const PendingBinding& binding : found->second) {
+                materialize_binding(binding);
+            }
+        }
+        bool has_terminator = false;
+        for (const LirInst& inst : block.insts) {
+            if (const auto* object = std::get_if<LirObjectInst>(&inst)) {
+                const std::string identity =
+                    binding_identity(object->bindingKey, object->name);
+                if (type_info(object->type).owned_drop) {
+                    uninitialized_owned_aggregates.insert(identity);
+                    initialized_fields.erase(identity);
+                }
+            } else if (std::holds_alternative<LirPhiInst>(inst)) {
+                // Control phi carries no value, exactly as in the text IR.
+            } else if (const auto* store = std::get_if<LirStoreInst>(&inst)) {
+                const std::string identity =
+                    binding_identity(store->targetBindingKey, store->target);
+                if (store->throughBorrow) {
+                    // Write the inner value through the borrow: a local
+                    // borrow object holds the owner address in its ptr
+                    // slot; an address parameter already is that address.
+                    llvm::Value* owner_address = nullptr;
+                    std::string view_type;
+                    if (borrow_pointer_objects.contains(identity)) {
+                        llvm::LoadInst* owner = builder.CreateLoad(
+                            llvm::PointerType::getUnqual(module_builder.context),
+                            stack_slots_by_identity.at(identity),
+                            temp_name("borrow.ptr"));
+                        owner->setAlignment(llvm::Align(8));
+                        owner_address = owner;
+                        view_type = object_types_by_identity.at(identity);
+                    } else {
+                        owner_address = addresses_by_identity.at(identity);
+                        for (const LirParam& param : function.params) {
+                            if (param.name == identity) {
+                                view_type = normalize_direct_type(param.type);
+                            }
+                        }
+                    }
+                    const std::string inner_type = strip_direct_ref(view_type);
+                    store_to(
+                        owner_address, inner_type,
+                        materialize_for(store->value, inner_type));
+                    continue;
+                }
+                llvm::Value* slot = stack_slots_by_identity.at(identity);
+                const std::string stored_type = object_types_by_identity.at(identity);
+                if (borrow_pointer_objects.contains(identity)) {
+                    // Store the owner's address, not an aggregate copy,
+                    // so field stores through this borrow reach the
+                    // owner (maturity K14).
+                    llvm::Value* owner_address = materialize_address(
+                        store->value, strip_direct_ref(stored_type));
+                    store_to_align(slot, stored_type, 8, owner_address);
+                } else {
+                    store_to(slot, stored_type, materialize_for(store->value, stored_type));
+                }
+                uninitialized_owned_aggregates.erase(identity);
+                initialized_fields.erase(identity);
+            } else if (const auto* return_inst = std::get_if<LirReturnInst>(&inst)) {
+                if (return_slot != nullptr) {
+                    store_to(
+                        return_slot, return_type,
+                        materialize_for(return_inst->value, return_type));
+                    builder.CreateRetVoid();
+                } else if (return_type == "Unit") {
+                    builder.CreateRetVoid();
+                } else {
+                    builder.CreateRet(materialize_for(return_inst->value, return_type));
+                }
+                has_terminator = true;
+            } else if (const auto* discard = std::get_if<LirDiscardInst>(&inst)) {
+                (void)materialize_value(discard->value, effective_value_type(discard->value));
+            } else if (const auto* drop = std::get_if<LirDropInst>(&inst)) {
+                build_drop(*drop);
+            } else if (const auto* branch = std::get_if<LirBranchInst>(&inst)) {
+                const std::string condition_type =
+                    strip_direct_ref(effective_value_type(branch->condition));
+                llvm::Value* condition =
+                    materialize_for(branch->condition, condition_type);
+                if (condition_type != "Bool") {
+                    condition = builder.CreateICmpNE(
+                        condition, llvm::ConstantInt::get(llvm_type(condition_type), 0),
+                        temp_name("cond"));
+                }
+                builder.CreateCondBr(
+                    condition, blocks_by_label.at(branch->trueLabel),
+                    blocks_by_label.at(branch->falseLabel));
+                has_terminator = true;
+            } else if (const auto* go = std::get_if<LirGotoInst>(&inst)) {
+                builder.CreateBr(blocks_by_label.at(go->targetLabel));
+                has_terminator = true;
+            } else if (const auto* break_inst = std::get_if<LirBreakInst>(&inst)) {
+                builder.CreateBr(blocks_by_label.at(break_inst->targetLabel));
+                has_terminator = true;
+            } else if (const auto* continue_inst = std::get_if<LirContinueInst>(&inst)) {
+                builder.CreateBr(blocks_by_label.at(continue_inst->targetLabel));
+                has_terminator = true;
+            } else if (const auto* call = std::get_if<LirCallInst>(&inst)) {
+                build_call(*call);
+            } else if (const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
+                const std::string result_type =
+                    strip_direct_ref(normalize_direct_type(unary->type));
+                llvm::Value* operand = materialize_for(unary->operand, result_type);
+                llvm::Value* result = nullptr;
+                if (unary->op == "-") {
+                    result = is_direct_floating_type(result_type)
+                        ? builder.CreateFNeg(operand, sanitize_local_name(unary->result))
+                        : builder.CreateSub(
+                              llvm::ConstantInt::get(llvm_type(result_type), 0), operand,
+                              sanitize_local_name(unary->result));
+                } else {
+                    result = builder.CreateXor(
+                        operand, builder.getTrue(), sanitize_local_name(unary->result));
+                }
+                values_by_identity[unary->result] = result;
+                addresses_by_identity.erase(unary->result);
+            } else if (const auto* binary = std::get_if<LirBinaryInst>(&inst)) {
+                build_binary(*binary);
+            } else if (const auto* field = std::get_if<LirFieldInst>(&inst)) {
+                build_field(*field);
+            } else if (const auto* store_field = std::get_if<LirStoreFieldInst>(&inst)) {
+                build_store_field(*store_field);
+            } else if (const auto* make = std::get_if<LirChoiceMakeInst>(&inst)) {
+                build_choice_make(*make);
+            } else if (const auto* switch_inst = std::get_if<LirSwitchInst>(&inst)) {
+                build_switch(*switch_inst);
+                has_terminator = true;
+            } else if (const auto* try_inst = std::get_if<LirTryInst>(&inst)) {
+                has_terminator = build_try(*try_inst);
+            } else if (const auto* view = std::get_if<LirStrRangeViewInst>(&inst)) {
+                build_str_range_view(*view);
+            } else if (const auto* init = std::get_if<LirScanInitInst>(&inst)) {
+                build_scan_init(*init);
+            } else if (const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
+                build_iter_next(*iter, block.label);
+                has_terminator = true;
+            } else if (const auto* index = std::get_if<LirIndexInst>(&inst)) {
+                build_index(*index);
+            } else if (const auto* store_index = std::get_if<LirStoreIndexInst>(&inst)) {
+                build_store_index(*store_index);
+            } else if (const auto* bounds = std::get_if<LirBoundsCheckInst>(&inst)) {
+                build_bounds_check(*bounds);
+            } else if (std::holds_alternative<LirDefectInst>(inst)) {
+                llvm::Function* trap = llvm::Intrinsic::getOrInsertDeclaration(
+                    module_builder.module.get(), llvm::Intrinsic::trap);
+                builder.CreateCall(trap, {});
+                builder.CreateUnreachable();
+                has_terminator = true;
+            } else {
+                throw std::runtime_error(
+                    "LLVM direct builder received an unadmitted instruction in function '" +
+                    function.name + "'.");
+            }
+        }
+        if (!has_terminator) {
+            // Fallthrough rule replicated from the text emitter.
+            const bool next_accepts_fallthrough =
+                block_index + 1 < function.blocks.size() &&
+                std::find(
+                    function.blocks[block_index + 1].predecessors.begin(),
+                    function.blocks[block_index + 1].predecessors.end(), block.label) !=
+                    function.blocks[block_index + 1].predecessors.end();
+            if (next_accepts_fallthrough) {
+                builder.CreateBr(ordered_blocks[block_index + 1]);
+            } else if (return_type == "Unit" || return_slot != nullptr) {
+                builder.CreateRetVoid();
+            } else {
+                builder.CreateUnreachable();
+            }
+        }
+    }
+}
+
+std::unique_ptr<llvm::Module> build_direct_module(
+    const DirectProgram& program, llvm::LLVMContext& context) {
+    ModuleBuilder module_builder{program, context};
+    module_builder.module = std::make_unique<llvm::Module>("claw", context);
+    module_builder.module->setTargetTriple(llvm::Triple(std::string(nativeTargetTriple())));
+    auto* pointer_type = llvm::PointerType::getUnqual(context);
+    module_builder.slice_type = llvm::StructType::create(
+        context, {pointer_type, llvm::Type::getInt64Ty(context)}, "claw.slice");
+    module_builder.buffer_type = llvm::StructType::create(
+        context,
+        {pointer_type, llvm::Type::getInt64Ty(context), llvm::Type::getInt64Ty(context)},
+        "claw.buffer");
+
+    // Static string bytes intern before function string literals, matching
+    // the text emitter's global numbering order. Static values carry the
+    // same quoted-literal representation as string expressions; decode
+    // escapes and intern by decoded bytes so keys can never collide
+    // across different byte contents.
+    for (const LirStatic* static_decl : program.statics) {
+        if (normalize_direct_type(static_decl->type) == "Str") {
+            const std::string decoded =
+                decode_string_literal_text(static_decl->value).value_or("");
+            module_builder.intern_string(decoded, decoded);
+        }
+    }
+    for (const LirStatic* static_decl : program.statics) {
+        const std::string normalized_type = normalize_direct_type(static_decl->type);
+        llvm::Constant* initializer = nullptr;
+        if (is_direct_integer_type(normalized_type) || normalized_type == "Char") {
+            initializer = integer_constant(
+                context, parse_integer_literal_value(static_decl->value).value(),
+                direct_integer_bit_width(normalized_type));
+        } else if (normalized_type == "Bool") {
+            initializer = llvm::ConstantInt::getBool(context, static_decl->value == "true");
+        } else if (normalized_type == "Float32" || normalized_type == "Float64") {
+            initializer = float_constant(context, static_decl->value, normalized_type);
+        } else {
+            const std::string decoded =
+                decode_string_literal_text(static_decl->value).value_or("");
+            llvm::GlobalVariable* bytes =
+                module_builder.intern_string(decoded, decoded);
+            initializer = llvm::ConstantStruct::get(
+                module_builder.slice_type,
+                {bytes, llvm::ConstantInt::get(
+                            llvm::Type::getInt64Ty(context), decoded.size())});
+        }
+        auto* global = new llvm::GlobalVariable(
+            *module_builder.module, module_builder.llvm_type(normalized_type), true,
+            linkage_of(static_decl->link.linkage), initializer, static_decl->link.symbol);
+        module_builder.statics_by_name[static_decl->name] = global;
+    }
+
+    for (const LirFunction* function : program.functions) {
+        std::vector<llvm::Type*> param_types;
+        if (function->returnPassKind == AbiPassKind::Indirect) {
+            param_types.push_back(pointer_type);
+        }
+        for (const LirParam& param : function->params) {
+            param_types.push_back(param_is_address(program, param)
+                                      ? pointer_type
+                                      : module_builder.abi_type(param.type));
+        }
+        llvm::Type* return_type = function->returnPassKind == AbiPassKind::Indirect
+            ? llvm::Type::getVoidTy(context)
+            : module_builder.abi_type(function->returnType);
+        auto* function_type = llvm::FunctionType::get(return_type, param_types, false);
+        auto* llvm_function = llvm::Function::Create(
+            function_type, linkage_of(function->linkage.linkage), function->linkage.symbol,
+            module_builder.module.get());
+        module_builder.functions_by_symbol[function->linkage.symbol] = llvm_function;
+    }
+    for (const LirFunction* function : program.functions) {
+        FunctionBuilder function_builder(module_builder, *function);
+        function_builder.build();
+    }
+
+    // Native entry wrapper, same contract as the text emitter.
+    auto* main_type = llvm::FunctionType::get(llvm::Type::getInt32Ty(context), {}, false);
+    auto* main_function = llvm::Function::Create(
+        main_type, llvm::GlobalValue::ExternalLinkage, "main", module_builder.module.get());
+    auto* entry_block = llvm::BasicBlock::Create(context, "entry", main_function);
+    llvm::IRBuilder<llvm::NoFolder> main_builder(context);
+    main_builder.SetInsertPoint(entry_block);
+    llvm::Function* entry_function =
+        module_builder.functions_by_symbol.at(program.entry_function->linkage.symbol);
+    if (normalize_direct_type(program.entry_function->returnType) == "Unit") {
+        main_builder.CreateCall(entry_function, {});
+        main_builder.CreateRet(main_builder.getInt32(0));
+    } else {
+        llvm::Value* result =
+            main_builder.CreateCall(entry_function, {}, "entry.result.0");
+        main_builder.CreateRet(result);
+    }
+    return std::move(module_builder.module);
+}
+
+} // namespace claw::codegen::direct

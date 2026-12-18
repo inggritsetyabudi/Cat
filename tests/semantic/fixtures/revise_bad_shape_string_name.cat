@@ -1,0 +1,7 @@
+shape String {
+    value: Int32
+}
+
+fn main() {
+    println(1)
+}

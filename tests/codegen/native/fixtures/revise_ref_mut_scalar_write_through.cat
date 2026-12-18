@@ -1,0 +1,55 @@
+shape Db {
+    port: Int32
+}
+
+shape Local {
+    db: Db
+}
+
+fn inc(value: ref mut Int32) {
+    value += 1
+}
+
+fn forward(value: ref mut Int32) {
+    inc(ref mut value)
+    val alias: ref mut Int32 = ref mut value
+    alias += 10
+}
+
+fn main() {
+    var x = 1
+    inc(ref mut x)
+    println(x)
+    val a: ref mut Int32 = ref mut x
+    a += 1
+    println(x)
+    a = 5
+    println(a)
+    println(x)
+    forward(ref mut x)
+    println(x)
+    var wide: Int64 = 40
+    val wide_alias: ref mut Int64 = ref mut wide
+    wide_alias += 2
+    println(wide)
+    var flag = false
+    val flag_alias: ref mut Bool = ref mut flag
+    flag_alias = true
+    println(flag)
+    var local = Local { db: Db { port: 1 } }
+    val port: ref mut Int32 = ref mut local.db.port
+    port += 10
+    println(local.db.port)
+    inc(ref mut local.db.port)
+    println(local.db.port)
+    var values: Array[Int32, 3] = [1, 2, 3]
+    val first: ref mut Int32 = ref mut values[0]
+    first += 10
+    println(values[0])
+    var chosen_x = 1
+    var chosen_y = 2
+    val chosen: ref mut Int32 = if true { ref mut chosen_x } else { ref mut chosen_x }
+    chosen += 10
+    println(chosen_x)
+    println(chosen_y)
+}

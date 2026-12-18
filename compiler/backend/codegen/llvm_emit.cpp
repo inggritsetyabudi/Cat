@@ -1,0 +1,76 @@
+#include "backend/codegen/llvm_internal.h"
+
+namespace claw::codegen {
+
+std::string LlvmEmitter::emitFunctionDefs() {
+    std::ostringstream out;
+    bool first = true;
+    for (const auto& realm : program.realms) {
+        for (const auto& decl : realm.decls) {
+            if (const auto* fn = std::get_if<LirFunction>(&decl)) {
+                if (!first) {
+                    out << "\n";
+                }
+                first = false;
+                out << emitFunction(*fn);
+            }
+        }
+    }
+    return out.str();
+}
+
+std::string LlvmEmitter::emitNativeEntryWrapper() const {
+    const auto* entry = entryFunction();
+    if (entry == nullptr) {
+        throw std::runtime_error("LLVM lowering could not resolve the program entry function '" + program.entrySymbol + "'.");
+    }
+
+    std::ostringstream out;
+    out << "define i32 @main() {\n";
+    out << "entry:\n";
+
+    const std::string entrySymbol = quoteGlobal(entry->linkage.symbol);
+    if (llvmFunctionReturnType(*entry) == "void") {
+        out << "  call void " << entrySymbol << "()\n";
+        out << "  ret i32 0\n";
+    } else {
+        out << "  %entry.result.0 = call i32 " << entrySymbol << "()\n";
+        out << "  ret i32 %entry.result.0\n";
+    }
+
+    out << "}\n";
+    return out.str();
+}
+
+std::string LlvmEmitter::emit() {
+    std::ostringstream out;
+    out << "; ModuleID = 'claw'\n";
+    out << "target triple = \"" << nativeTargetTriple() << "\"\n\n";
+    out << "%claw.slice = type { ptr, i64 }\n";
+    out << "%claw.buffer = type { ptr, i64, i64 }\n";
+
+    const auto typeDecls = emitTypeDecls();
+    if (!typeDecls.empty()) {
+        out << typeDecls << "\n";
+    }
+    const auto staticGlobals = emitStaticGlobals();
+    if (!staticGlobals.empty()) {
+        out << staticGlobals << "\n";
+    }
+    const auto globals = emitStringGlobals();
+    if (!globals.empty()) {
+        out << globals << "\n";
+    }
+    const auto definitions = emitFunctionDefs();
+    const auto declarations = emitDeclarations();
+    if (!declarations.empty()) {
+        out << declarations << "\n\n";
+    }
+    out << definitions;
+    if (emitNativeEntry) {
+        out << "\n" << emitNativeEntryWrapper();
+    }
+    return out.str();
+}
+
+} // namespace claw::codegen

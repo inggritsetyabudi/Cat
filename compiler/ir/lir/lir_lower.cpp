@@ -1,0 +1,362 @@
+#include "ir/lir/lir_internal.h"
+
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace claw::frontend {
+
+using namespace lir_detail;
+
+namespace lir_detail {
+
+bool hasPlaceholderTarget(std::string_view label) {
+    return label.empty() || label.front() == '<';
+}
+
+void addEdge(
+    std::unordered_map<std::string, std::vector<std::string>>& predecessors,
+    std::string_view target,
+    std::string_view source) {
+    if (hasPlaceholderTarget(target)) {
+        return;
+    }
+
+    auto& inputs = predecessors[std::string(target)];
+    const std::string sourceName(source);
+    if (std::find(inputs.begin(), inputs.end(), sourceName) == inputs.end()) {
+        inputs.push_back(std::move(sourceName));
+    }
+}
+
+void populatePredecessors(LirFunction& function) {
+    std::unordered_map<std::string, std::vector<std::string>> predecessors;
+
+    for (const auto& block : function.blocks) {
+        for (const auto& inst : block.insts) {
+            std::visit(Overloaded{
+                [&](const LirBranchInst& value) {
+                    addEdge(predecessors, value.trueLabel, block.label);
+                    addEdge(predecessors, value.falseLabel, block.label);
+                },
+                [&](const LirGotoInst& value) {
+                    addEdge(predecessors, value.targetLabel, block.label);
+                },
+                [&](const LirIterNextInst& value) {
+                    addEdge(predecessors, value.bodyLabel, block.label);
+                    addEdge(predecessors, value.exitLabel, block.label);
+                },
+                [&](const LirSwitchInst& value) {
+                    for (const auto& item : value.cases) {
+                        if (item.tag != "_") {
+                            addEdge(predecessors, item.targetLabel, block.label);
+                        }
+                    }
+                    addEdge(predecessors, value.defaultLabel, block.label);
+                },
+                [&](const LirBoundsCheckInst& value) {
+                    addEdge(predecessors, value.failLabel, block.label);
+                },
+                [&](const LirTryInst& value) {
+                    if (!value.successLabel.empty()) {
+                        addEdge(predecessors, value.successLabel, block.label);
+                    }
+                    addEdge(predecessors, value.failLabel, block.label);
+                },
+                [&](const LirBreakInst& value) {
+                    addEdge(predecessors, value.targetLabel, block.label);
+                },
+                [&](const LirContinueInst& value) {
+                    addEdge(predecessors, value.targetLabel, block.label);
+                },
+                [&](const auto&) {}
+            }, inst);
+        }
+    }
+
+    int nextPhi = 0;
+    for (auto& block : function.blocks) {
+        const auto it = predecessors.find(block.label);
+        if (it != predecessors.end()) {
+            block.predecessors = it->second;
+        }
+        if (block.predecessors.size() <= 1) {
+            continue;
+        }
+
+        LirPhiInst join;
+        join.result = "%phi" + std::to_string(nextPhi++);
+        join.type = "Control";
+        for (const auto& pred : block.predecessors) {
+            join.inputs.push_back(LirPhiInput{pred, LirValue{"ctrl." + pred, "Control", false}});
+        }
+        block.insts.insert(block.insts.begin(), LirInst{std::move(join)});
+    }
+}
+
+LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::string>& knownFunctions) {
+    LirFunction lowered;
+    lowered.name = fn.name;
+    lowered.returnType = fn.returnType;
+    lowered.returnPassKind = fn.returnPassKind;
+    lowered.linkage = fn.linkage;
+    lowered.params.reserve(fn.params.size());
+    for (const auto& param : fn.params) {
+        lowered.params.push_back(LirParam{param.name, param.type, param.passKind});
+    }
+
+    int nextDefect = 0;
+    int nextTry = 0;
+    std::vector<LirBlock> defectBlocks;
+    lowered.blocks.reserve(fn.blocks.size());
+
+    for (const auto& block : fn.blocks) {
+        LirBlock currentBlock;
+        currentBlock.label = block.label;
+        currentBlock.rawRegion = block.rawRegion;
+
+        for (size_t instIndex = 0; instIndex < block.insts.size(); ++instIndex) {
+            const bool hasTrailingInsts = instIndex + 1 < block.insts.size();
+            const auto& inst = block.insts[instIndex];
+            std::visit(Overloaded{
+                [&](const OirBindingInst& value) {
+                    currentBlock.insts.push_back(LirObjectInst{
+                        value.isMutable, value.name, value.type, "stack", value.bindingKey});
+                    if (value.init.has_value()) {
+                        currentBlock.insts.push_back(LirStoreInst{
+                            value.name, lowerValue(*value.init), value.bindingKey});
+                    }
+                },
+                [&](const OirStoreInst& value) {
+                    currentBlock.insts.push_back(LirStoreInst{
+                        value.target, lowerValue(value.value), value.targetBindingKey,
+                        value.throughBorrow});
+                },
+                [&](const OirStoreFieldInst& value) {
+                    currentBlock.insts.push_back(LirStoreFieldInst{
+                        lowerValue(value.object),
+                        value.field,
+                        lowerValue(value.value),
+                        LirSafetyTag::ProvenSafe,
+                    });
+                },
+                [&](const OirReturnInst& value) {
+                    currentBlock.insts.push_back(LirReturnInst{lowerValue(value.value)});
+                },
+                [&](const OirDiscardInst& value) {
+                    currentBlock.insts.push_back(LirDiscardInst{lowerValue(value.value)});
+                },
+                [&](const OirDropInst& value) {
+                    currentBlock.insts.push_back(LirDropInst{value.name, value.type, value.bindingKey});
+                },
+                [&](const OirBranchInst& value) {
+                    currentBlock.insts.push_back(LirBranchInst{lowerValue(value.condition), value.trueLabel, value.falseLabel});
+                },
+                [&](const OirGotoInst& value) {
+                    currentBlock.insts.push_back(LirGotoInst{value.targetLabel});
+                },
+                [&](const OirScanInitInst& value) {
+                    currentBlock.insts.push_back(LirScanInitInst{
+                        value.stateKey,
+                        value.itemName,
+                        value.indexName,
+                        value.itemType,
+                        lowerValue(value.iterable),
+                        value.itemBindingKey,
+                        value.indexBindingKey});
+                },
+                [&](const OirScanInst& value) {
+                    currentBlock.insts.push_back(LirIterNextInst{
+                        value.itemName,
+                        value.indexName,
+                        value.itemType,
+                        lowerValue(value.iterable),
+                        value.bodyLabel,
+                        value.exitLabel,
+                        value.itemBindingKey,
+                        value.indexBindingKey});
+                },
+                [&](const OirPickInst& value) {
+                    // Defensive: a lone irrefutable case is a plain
+                    // block even if an OIR producer emits it as a pick
+                    // (the frontend already lowers it to a goto).
+                    if (value.cases.size() == 1 && value.cases.front().tag == "_" &&
+                        value.cases.front().bindings.empty()) {
+                        currentBlock.insts.push_back(
+                            LirGotoInst{value.cases.front().targetLabel});
+                        return;
+                    }
+                    LirSwitchInst loweredSwitch;
+                    loweredSwitch.value = lowerValue(value.value);
+                    const auto wildcard = std::find_if(value.cases.begin(), value.cases.end(), [](const OirPickCase& item) {
+                        return item.tag == "_";
+                    });
+                    for (const auto& item : value.cases) {
+                        loweredSwitch.cases.push_back(
+                            LirSwitchCase{item.tag, item.bindings, item.targetLabel, item.bindingKeys});
+                    }
+                    currentBlock.insts.push_back(std::move(loweredSwitch));
+                    auto& loweredSwitchInst = std::get<LirSwitchInst>(currentBlock.insts.back());
+                    if (wildcard != value.cases.end()) {
+                        loweredSwitchInst.defaultLabel = wildcard->targetLabel;
+                    } else {
+                        const std::string defectLabel = currentBlock.label + ".defect.pick." + std::to_string(nextDefect++);
+                        loweredSwitchInst.defaultLabel = defectLabel;
+                        LirBlock defectBlock;
+                        defectBlock.label = defectLabel;
+                        defectBlock.insts.push_back(LirDefectInst{"unreachable_choice", "switch reached no matching case"});
+                        defectBlocks.push_back(std::move(defectBlock));
+                    }
+                },
+                [&](const OirTryInst& value) {
+                    std::string successLabel;
+                    if (hasTrailingInsts) {
+                        successLabel = currentBlock.label + ".try_ok." + std::to_string(nextTry++);
+                    }
+                    currentBlock.insts.push_back(LirTryInst{
+                        lowerValue(value.value),
+                        value.okName,
+                        value.failName,
+                        successLabel,
+                        value.failLabel,
+                        value.autoPropagate,
+                        value.okBindingKey,
+                        value.failBindingKey});
+                    if (!successLabel.empty()) {
+                        lowered.blocks.push_back(std::move(currentBlock));
+                        currentBlock = LirBlock{};
+                        currentBlock.label = successLabel;
+                        currentBlock.rawRegion = block.rawRegion;
+                    }
+                },
+                [&](const OirChoiceMakeInst& value) {
+                    std::vector<LirValue> payloads;
+                    payloads.reserve(value.payloads.size());
+                    for (const auto& payload : value.payloads) {
+                        payloads.push_back(lowerValue(payload));
+                    }
+                    currentBlock.insts.push_back(LirChoiceMakeInst{value.result, value.type, value.variantName, std::move(payloads)});
+                },
+                [&](const OirStopInst& value) {
+                    currentBlock.insts.push_back(LirBreakInst{value.targetLabel.empty() ? std::string("<unresolved-break>") : value.targetLabel});
+                },
+                [&](const OirSkipInst& value) {
+                    currentBlock.insts.push_back(LirContinueInst{value.targetLabel.empty() ? std::string("<unresolved-continue>") : value.targetLabel});
+                },
+                [&](const OirCallInst& value) {
+                    const LirCallKind kind = classifyCallKind(value, knownFunctions);
+                    std::vector<LirValue> args;
+                    args.reserve(value.args.size());
+                    for (const auto& arg : value.args) {
+                        args.push_back(lowerValue(arg));
+                    }
+
+                    if (value.builtinTag == std::optional<std::string>{"Str.get"} &&
+                        value.result.has_value() && value.builtinReceiver.has_value() && args.size() == 1) {
+                        currentBlock.insts.push_back(LirStrRangeViewInst{
+                            *value.result,
+                            lowerValue(*value.builtinReceiver),
+                            args.front(),
+                            value.type,
+                            true});
+                        return;
+                    }
+
+                    LirSafetyTag safety = classifyCallSafety(value);
+                    if (safety == LirSafetyTag::BoundsCheckRequired) {
+                        const std::string defectLabel = currentBlock.label + ".defect.bounds." + std::to_string(nextDefect++);
+                        const std::string subject = [&]() {
+                            const std::string receiver = receiverSegment(value.callee);
+                            return receiver.empty() ? std::string("<receiver>") : receiver;
+                        }();
+                        currentBlock.insts.push_back(LirBoundsCheckInst{
+                            tailSegment(value.callee),
+                            subject,
+                            value.builtinReceiver.has_value()
+                                ? std::optional<LirValue>{lowerValue(*value.builtinReceiver)}
+                                : std::nullopt,
+                            args,
+                            defectLabel,
+                        });
+
+                        LirBlock defectBlock;
+                        defectBlock.label = defectLabel;
+                        defectBlock.insts.push_back(LirDefectInst{"bounds", tailSegment(value.callee) + " requires in-range access"});
+                        defectBlocks.push_back(std::move(defectBlock));
+                        safety = LirSafetyTag::ProvenSafe;
+                    }
+
+                    currentBlock.insts.push_back(LirCallInst{
+                        value.result,
+                        value.callee,
+                        std::move(args),
+                        value.type,
+                        value.builtinTag,
+                        kind,
+                        safety,
+                        classifyHook(value, kind),
+                        lowerExternalInfo(value),
+                        value.builtinReceiver.has_value()
+                            ? std::optional<LirValue>{lowerValue(*value.builtinReceiver)}
+                            : std::nullopt,
+                    });
+                },
+                [&](const OirFieldInst& value) {
+                    currentBlock.insts.push_back(LirFieldInst{value.result, lowerValue(value.object), value.field, value.type, LirSafetyTag::ProvenSafe, value.address});
+                },
+                [&](const OirIndexInst& value) {
+                    const LirValue object = lowerValue(value.object);
+                    const LirValue index = lowerValue(value.index);
+                    if (!value.address && isStrTypeText(object.type) && isInt32RangeTypeText(index.type)) {
+                        currentBlock.insts.push_back(LirStrRangeViewInst{
+                            value.result, object, index, value.type, false});
+                    } else {
+                        currentBlock.insts.push_back(LirIndexInst{
+                            value.result, object, index, value.type, value.address});
+                    }
+                },
+                [&](const OirStoreIndexInst& value) {
+                    currentBlock.insts.push_back(LirStoreIndexInst{
+                        lowerValue(value.object), lowerValue(value.index), lowerValue(value.value)});
+                },
+                [&](const OirUnaryInst& value) {
+                    currentBlock.insts.push_back(LirUnaryInst{value.result, value.op, lowerValue(value.operand), value.type});
+                },
+                [&](const OirBinaryInst& value) {
+                    currentBlock.insts.push_back(LirBinaryInst{value.result, value.op, lowerValue(value.left), lowerValue(value.right), value.type});
+                }
+            }, inst);
+        }
+
+        lowered.blocks.push_back(std::move(currentBlock));
+    }
+
+    for (auto& defect : defectBlocks) {
+        lowered.blocks.push_back(std::move(defect));
+    }
+
+    populatePredecessors(lowered);
+    return lowered;
+}
+
+std::unordered_set<std::string> collectKnownFunctions(const OirProgram& program) {
+    std::unordered_set<std::string> names;
+    for (const auto& realm : program.realms) {
+        for (const auto& decl : realm.decls) {
+            if (const auto* fn = std::get_if<OirFunction>(&decl)) {
+                names.insert(fn->name);
+            }
+        }
+    }
+    return names;
+}
+
+} // namespace lir_detail
+
+} // namespace claw::frontend

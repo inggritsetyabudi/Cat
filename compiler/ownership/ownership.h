@@ -1,0 +1,167 @@
+#pragma once
+
+#include "semantic/type_checking/types.h"
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace claw::frontend {
+
+class SemanticAnalyzer;
+struct AstNode;
+struct RealmDecl;
+struct Decl;
+struct FnDecl;
+struct Stmt;
+struct Expr;
+struct CallExpr;
+struct BlockStmt;
+struct PickPattern;
+
+struct BorrowToken {
+    std::string rootName;
+    std::vector<std::string> accessPath;
+    std::string viewKind;
+    std::string rootBindingIdentity;
+
+    // Diagnostic metadata travels with the active token through branch snapshots.
+    // It is deliberately excluded from semantic borrow identity.
+    SourceSpan originSpan;
+
+    bool operator==(const BorrowToken& other) const {
+        return rootName == other.rootName && accessPath == other.accessPath &&
+            viewKind == other.viewKind && rootBindingIdentity == other.rootBindingIdentity;
+    }
+};
+
+enum class StorageState {
+    Initialized,
+    Uninitialized,
+    Moved,
+    MaybeUninitialized,
+};
+
+struct DropAction {
+    std::string name;
+    ResolvedType type;
+    std::string bindingKey;
+};
+
+struct OwnershipResult {
+    std::unordered_map<const Stmt*, std::vector<DropAction>> dropsBeforeStmt;
+    std::unordered_map<const BlockStmt*, std::vector<DropAction>> dropsAtBlockEnd;
+};
+
+struct TrackedVar {
+    ResolvedType type;
+    bool isMutableStorage = false;
+    StorageState storageState = StorageState::Initialized;
+    std::vector<BorrowToken> activeBorrows;
+    std::optional<BorrowToken> lexicalBorrow;
+    std::string backendBindingKey;
+    std::string bindingIdentity;
+    bool isStaticBorrow = false;
+};
+
+struct ScopeBinding {
+    std::string name;
+    std::string bindingIdentity;
+    std::optional<TrackedVar> previousState;
+};
+
+enum class ScopeKind {
+    Normal,
+    LoopBoundary,
+    FunctionBoundary,
+};
+
+struct ScopeFrame {
+    const BlockStmt* block = nullptr;
+    ScopeKind kind = ScopeKind::Normal;
+    std::vector<ScopeBinding> bindings;
+};
+
+// States captured at `skip` (back edge) and `stop` (loop exit) so loop
+// checking can merge every edge, not only fallthrough.
+struct LoopEdgeCollector {
+    std::vector<std::unordered_map<std::string, TrackedVar>> skipStates;
+    std::vector<std::unordered_map<std::string, TrackedVar>> stopStates;
+};
+
+struct BorrowProvenance {
+    std::optional<BorrowToken> token;
+    bool isStaticBorrow = false;
+};
+
+class OwnershipChecker {
+public:
+    void check(RealmDecl* realm, const SemanticAnalyzer& semantic);
+    const OwnershipResult& result() const;
+
+private:
+    const SemanticAnalyzer* semantic = nullptr;
+    std::unordered_map<std::string, TrackedVar> varStates;
+    bool pathReachable = true;
+    std::vector<ScopeFrame> scopeStack;
+    OwnershipResult ownershipResult;
+    std::vector<Diagnostic> diagnostics;
+    // Capture branch provenance before branch-local bindings are destroyed.
+    std::unordered_map<const Expr*, BorrowProvenance> borrowProvenance;
+    size_t nextBindingIdentity = 0;
+    std::vector<LoopEdgeCollector> loopEdgeStack;
+
+    void reportError(const std::string& msg);
+    void reportError(const SourceSpan& span, const std::string& msg);
+    void reportError(const AstNode* node, const std::string& msg);
+    void reportError(const SourceSpan& span, const std::string& msg, const std::string& primaryLabel, const std::vector<DiagnosticLabel>& secondaryLabels);
+    std::optional<SourceSpan> borrowOrigin(const BorrowToken& token) const;
+    void checkDecl(Decl* decl);
+    void checkFnDecl(FnDecl* fn);
+    void checkStmt(Stmt* stmt);
+    // Runs one loop/scan iteration, then re-validates it from the merged
+    // back-edge state so a move in one iteration is caught when the next
+    // iteration would reuse the value.
+    void checkRepeatedBody(const std::function<void()>& runIteration);
+    void checkExpr(Expr* expr, bool isConsume);
+    void checkCallExpr(CallExpr* call);
+    void consumePatternSource(const Expr* expr);
+    void registerTuplePatternBindings(const PickPattern* pattern, const ResolvedType& type);
+
+    void enterScope(const BlockStmt* block = nullptr, ScopeKind kind = ScopeKind::Normal);
+    void exitScope();
+    void defineTrackedVar(const std::string& name, const TrackedVar& state);
+    std::optional<std::pair<size_t, size_t>> findBindingPosition(std::string_view identity) const;
+    bool borrowFitsBindingScope(const BorrowToken& token, const std::pair<size_t, size_t>& target) const;
+    void recordDropBeforeStmt(
+        const Stmt* stmt,
+        const std::string& name,
+        const ResolvedType& type,
+        const std::string& bindingKey = {});
+    std::vector<DropAction> collectUnwindDrops(std::optional<ScopeKind> stopAfterKind) const;
+    void acquireView(Expr* expr, const ResolvedType& viewType);
+    void releaseView(Expr* expr, const ResolvedType& viewType);
+    bool branchLocalViewEscapes(Expr* expr, const ResolvedType& viewType, size_t branchScopeDepth) const;
+    const FunctionSignature* resolveCallSignature(const Expr* callee) const;
+    std::optional<MethodSignature> resolveMethodSignature(const Expr* callee) const;
+    std::optional<BorrowToken> resolveBorrowPath(Expr* expr) const;
+    bool isStaticBorrowExpr(Expr* expr) const;
+    std::optional<std::string> resolveBorrowRootName(Expr* expr) const;
+    std::optional<BorrowToken> resolveBorrowToken(Expr* expr, const ResolvedType& viewType) const;
+    bool acquireBorrowToken(const BorrowToken& token, const AstNode* node);
+    void releaseBorrowToken(const BorrowToken& token);
+    void releaseLexicalBorrow(TrackedVar& state);
+    ResolvedType typeOfExpr(const Expr* expr) const;
+    bool isTrackedOwned(const ResolvedType& type) const;
+    bool shouldScheduleDrop(const TrackedVar& state) const;
+    void mergeTrackedState(TrackedVar& target, const TrackedVar& source) const;
+    std::unordered_map<std::string, TrackedVar> retainExistingStates(
+        const std::unordered_map<std::string, TrackedVar>& baseline,
+        const std::unordered_map<std::string, TrackedVar>& current) const;
+};
+
+} // namespace claw::frontend

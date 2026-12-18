@@ -1,0 +1,12 @@
+fn inc(value: ref mut Int32) {
+    value += 1
+}
+
+fn main() {
+    var x = 1
+    inc(ref mut x)
+    println(x)
+    val alias: ref mut Int32 = ref mut x
+    alias += 10
+    println(x)
+}

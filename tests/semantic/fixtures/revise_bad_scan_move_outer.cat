@@ -1,0 +1,7 @@
+fn main() {
+    val s = String.from("hi")
+    scan i over 0..2 {
+        val t = s
+        println(t.as_str())
+    }
+}
