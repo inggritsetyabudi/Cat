@@ -179,7 +179,7 @@ void validateEntryPoint(
 
 std::string renderDocumentation(const claw::frontend::RealmDecl& realm);
 
-void printUsage();
+void printUsage(bool toStderr = false);
 
 std::string canonicalizeCommand(std::string_view rawCommand);
 

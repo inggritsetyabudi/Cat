@@ -17,6 +17,25 @@ private:
     std::vector<Token> tokens;
     size_t pos = 0;
     std::vector<Diagnostic> diagnostics;
+    int nestingDepth = 0;
+    bool fatalError = false;
+
+    // Recursion guard: deeply nested source (generated code, fuzz
+    // input) must be rejected with a diagnostic, never overflow the
+    // compiler stack. RAII so recovery paths restore the depth.
+    struct DepthGuard {
+        Parser& parser;
+        explicit DepthGuard(Parser& owner) : parser(owner) {
+            if (++parser.nestingDepth > 256) {
+                --parser.nestingDepth;
+                parser.fatalError = true;
+                parser.failAtCurrent("Source nesting is too deep (limit 256); split the expression, type, or block into smaller pieces.");
+            }
+        }
+        ~DepthGuard() { --parser.nestingDepth; }
+        DepthGuard(const DepthGuard&) = delete;
+        DepthGuard& operator=(const DepthGuard&) = delete;
+    };
 
     const Token& peek() const;
     const Token& previous() const;

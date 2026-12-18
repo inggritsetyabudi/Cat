@@ -132,14 +132,14 @@ The fixed-array evidence includes [`revise_fixed_array.cat`](claw/tests/native/f
 The shorthand `val value = try expression` requires the enclosing function to return `Result` with an **identical error type**; it performs no implicit error conversion. In `val value = try expression else err { ... }`, the error is handled locally and the handler must terminate the current control path. The local handler is not subject to the shorthand's enclosing-error-type rule. Each `try` unwraps one `Result`; `var x = try ...`, `return try ...`, and nested expression chaining are rejected.
 
 ```cat
-fn read_value(ok: Bool) -> Result[Int32, Str] {
+fn read_value(ok: Bool) -> Result[Int32, String] {
     if ok {
         return Ok(37)
     }
-    return Fail("read-failed")
+    return Fail(String.from("read-failed"))
 }
 
-fn use_value(ok: Bool) -> Result[Int32, Str] {
+fn use_value(ok: Bool) -> Result[Int32, String] {
     val value = try read_value(ok)
     return Ok(value + 1)
 }
@@ -148,7 +148,7 @@ fn main() {
     val result = use_value(true)
     pick result {
         Ok(value) { println(value) }
-        Fail(error) { println(error) }
+        Fail(error) { println(error.as_str()) }
     }
 }
 ```

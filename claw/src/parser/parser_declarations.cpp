@@ -123,6 +123,7 @@ std::unique_ptr<RealmDecl> Parser::parseFile() {
             continue;
         }
 
+        const size_t beforeDecl = pos;
         try {
             if (match(TokenKind::KwImport)) {
                 realm->imports.push_back(parseImportDeclaration());
@@ -164,8 +165,15 @@ std::unique_ptr<RealmDecl> Parser::parseFile() {
                 realm->declarations.push_back(std::move(decl));
             }
         } catch (const DiagnosticError& error) {
+            if (fatalError) throw;
             recordDiagnostic(error);
+            if (fatalError) {
+                throw DiagnosticError("Parsing failed with " + std::to_string(diagnostics.size()) + " errors.", diagnostics);
+            }
             synchronizeTopLevel();
+            if (pos == beforeDecl && !isAtEnd()) {
+                advance();
+            }
         }
     }
 
@@ -414,6 +422,7 @@ std::unique_ptr<ChoiceDecl> Parser::parseChoiceDeclaration() {
 }
 
 std::unique_ptr<TypeNode> Parser::parseType() {
+    DepthGuard guard(*this);
     auto type = std::make_unique<TypeNode>();
     const Token startToken = peek();
     type->span = spanFromToken(startToken);

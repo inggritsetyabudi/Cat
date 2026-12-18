@@ -1039,6 +1039,20 @@ run_check_fail "static String is not a supported static type" \
   "$FIXTURE_DIR/revise_bad_maturity_static_string.cat" \
   "is not a supported static type"
 
+# Hardening (17 Des 2026): parser recovery must make progress; these
+# inputs used to hang `claw check` forever (fuzz seed 20261217).
+run_check_fail "parser recovery: fn inside block does not hang" \
+  "$FIXTURE_DIR/revise_bad_parser_recovery_fn_in_block.cat" \
+  "Expected expression."
+run_check_fail "parser recovery: choice as expression does not hang" \
+  "$FIXTURE_DIR/revise_bad_parser_recovery_choice_expr.cat" \
+  "Expected expression."
+# Bughunt2 (17 Des 2026): deep nesting used to segfault the compiler
+# (unary chain ~4003, call nesting ~1758); depth guard must diagnose.
+run_check_fail "parser depth guard: deep unary nesting does not crash" \
+  "$FIXTURE_DIR/revise_bad_deep_nesting.cat" \
+  "Source nesting is too deep"
+
 string_escape_output=""
 if string_escape_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_bad_str_owner_move.cat" 2>&1)"; then
   echo "owner-move diagnostic unexpectedly passed" >&2

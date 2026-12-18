@@ -132,6 +132,12 @@ bool Parser::isStatementRecoveryPoint(TokenKind kind) const {
 
 void Parser::recordDiagnostic(const DiagnosticError& error) {
     diagnostics.insert(diagnostics.end(), error.diagnostics().begin(), error.diagnostics().end());
+    // Bound recovery work on pathological input: thousands of
+    // recovered errors make parsing (and diagnostic formatting)
+    // quadratic. Past the cap the parse is fatal.
+    if (diagnostics.size() > 100) {
+        fatalError = true;
+    }
 }
 
 void Parser::synchronizeTopLevel() {

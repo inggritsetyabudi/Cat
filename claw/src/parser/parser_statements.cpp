@@ -7,16 +7,28 @@ namespace claw::frontend {
 using namespace parser_detail;
 
 std::unique_ptr<BlockStmt> Parser::parseBlock() {
+    DepthGuard guard(*this);
     const Token& openBrace = consumeToken(TokenKind::LBrace, "Expected '{' to start block");
     auto block = std::make_unique<BlockStmt>();
     block->span = spanFromToken(openBrace);
 
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
+        const size_t before = pos;
         try {
             block->statements.push_back(parseStatement());
         } catch (const DiagnosticError& error) {
+            if (fatalError) throw;
             recordDiagnostic(error);
+            if (fatalError) {
+                throw DiagnosticError("Parsing failed with " + std::to_string(diagnostics.size()) + " errors.", diagnostics);
+            }
             synchronizeStatement();
+            // Recovery must always make progress: an error raised at a
+            // recovery-point token (e.g. `fn` inside a block) would
+            // otherwise loop forever re-parsing the same token.
+            if (pos == before && !isAtEnd()) {
+                advance();
+            }
         }
     }
 
@@ -236,6 +248,7 @@ std::unique_ptr<PickStmt> Parser::parsePick() {
 }
 
 std::unique_ptr<PickPattern> Parser::parsePickPattern() {
+    DepthGuard guard(*this);
     if (match(TokenKind::LParen)) {
         const Token open = previous();
         auto pattern = std::make_unique<PickPattern>();

@@ -28,12 +28,23 @@ int main(int argc, char** argv) {
         (std::string_view(argv[1]) == "build" || std::string_view(argv[1]) == "build-native");
     BuildProgress buildProgress(requestedBuild);
 
+    if (argc == 2) {
+        const std::string_view only(argv[1]);
+        if (only == "--help" || only == "-h" || only == "help") {
+            printUsage();
+            return 0;
+        }
+        if (only == "--version" || only == "-V" || only == "version") {
+            std::cout << "claw (C@ compiler) development build, v0.1-v0.3 surface\n";
+            return 0;
+        }
+    }
     if (argc < 3) {
         if (requestedBuild) {
             printBuildError("usage: claw build [--release] <input> [output]");
             printBuildFailure("<input>");
         } else {
-            printUsage();
+            printUsage(true);
         }
         return 1;
     }
@@ -42,7 +53,7 @@ int main(int argc, char** argv) {
     const std::string command = canonicalizeCommand(rawCommand);
     if (command.empty()) {
         std::cerr << "Unknown command: " << rawCommand << "\n";
-        printUsage();
+        printUsage(true);
         return 1;
     }
     claw::driver::NativeBuildProfile buildProfile = claw::driver::NativeBuildProfile::Debug;
@@ -98,7 +109,7 @@ int main(int argc, char** argv) {
             printBuildError("usage: claw build [--release] <input> [output]");
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
         } else {
-            printUsage();
+            printUsage(true);
         }
         return 1;
     }

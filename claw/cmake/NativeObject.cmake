@@ -147,6 +147,9 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/native/run_llvm_direct_lld_tests.py"
         --compiler "$<TARGET_FILE:claw>"
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-direct-lld-integration-artifacts")
+    add_test(NAME public-examples-default COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/docs/run_example_tests.py"
+        --compiler "$<TARGET_FILE:claw>")
     add_test(NAME native-direct-sweep COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/native/run_direct_sweep.py"
         --compiler "$<TARGET_FILE:claw>"

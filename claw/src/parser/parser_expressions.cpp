@@ -68,6 +68,7 @@ std::unique_ptr<PickExpr> Parser::parsePickExpression() {
 }
 
 std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
+    DepthGuard guard(*this);
     auto left = parseUnary();
     bool sawComparison = false;
     bool sawRange = false;
@@ -103,7 +104,14 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
         return kind == TokenKind::DotDot || kind == TokenKind::DotDotEqual;
     };
 
+    int chainLength = 0;
     while (true) {
+        // Left-deep chains build deep ASTs iteratively; bound them so
+        // later recursive passes and AST teardown stay stack-safe.
+        if (++chainLength > 512) {
+            fatalError = true;
+            failAtCurrent("Expression chain is too long (limit 512 operators); split it with intermediate bindings.");
+        }
         const TokenKind kind = peek().kind;
         const int leftBindingPower = bindingPower(kind);
         if (leftBindingPower < minBindingPower) {
@@ -148,6 +156,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
 }
 
 std::unique_ptr<Expr> Parser::parseUnary() {
+    DepthGuard guard(*this);
     if (match(TokenKind::KwRef)) {
         auto borrow = std::make_unique<BorrowExpr>();
         borrow->span = spanFromToken(previous());
@@ -179,7 +188,12 @@ std::unique_ptr<Expr> Parser::parseUnary() {
 
 std::unique_ptr<Expr> Parser::parsePostfix() {
     auto expr = parsePrimary();
+    int chainLength = 0;
     while (true) {
+        if (++chainLength > 512) {
+            fatalError = true;
+            failAtCurrent("Postfix chain is too long (limit 512); split it with intermediate bindings.");
+        }
         if (auto* ident = dynamic_cast<IdentExpr*>(expr.get())) {
             const bool startsShapeLiteralBody =
                 checkAhead(0, TokenKind::LBrace) &&

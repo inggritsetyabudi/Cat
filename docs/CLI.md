@@ -10,7 +10,7 @@ claw build [--release] [--native-backend=<backend>] <input> [output]
 claw doc <source.cat>
 ```
 
-Use the optional output argument only with `build`. `doc` explicitly rejects an extra argument; the generic driver accepts the fourth argument for other commands but does not use it as an output destination. Redirect stdout when saving an IR or Markdown listing. There is no implemented `run`, `fmt`, `test`, package-install, or version-report command in this CLI. Calling Claw without sufficient arguments prints usage and exits with failure; do not rely on `--help` or `--version` as supported commands.
+Use the optional output argument only with `build`. `doc` explicitly rejects an extra argument; the generic driver accepts the fourth argument for other commands but does not use it as an output destination. Redirect stdout when saving an IR or Markdown listing. `claw --help` prints usage and exits 0; `claw --version` prints the compiler build identification and exits 0. There is no implemented `run`, `fmt`, `test`, or package-install command in this CLI. Calling Claw without sufficient arguments, or with an unknown command, prints usage to stderr and exits with failure.
 
 ## Commands and stages
 
@@ -59,7 +59,7 @@ Native backends (`--native-backend=`):
 - `clang` — the explicit legacy path: textual LLVM IR plus the bundled `runtime/native_runtime.c`, compiled and linked by `clang` from `PATH` (`-O0 -std=c11`, or `-O2 -std=c11` with `--release`). Keep the runtime bundle with the compiler for this path. See [Building](BUILDING.md#runtime-packaging).
 - `llvm-object` and `llvm-direct` — explicit transitional paths (object emission / direct module construction, still linked by external `clang`).
 
-The direct admission boundary verifies declared shape/choice layouts against the natural layout, CFG initialization/ownership state (double drop, use-after-drop, uninitialized use), mutability/address rules for stores, and finite size/depth caps on types; malformed LIR rejects with a named diagnostic instead of reaching the builder. The safe foreign contract boundary is `abi = "c"` with Int32/Int64/UInt32/UInt64/USize/Float32/Float64 scalars only. Span index/store/scan are admitted at the LIR level, but the language has no Span construction path yet, so Span execution through `main` is unproven and pinned by a rejection fixture.
+The direct admission boundary verifies declared shape/choice layouts against the natural layout, CFG initialization/ownership state (double drop, use-after-drop, uninitialized use), mutability/address rules for stores, and finite size/depth caps on types; malformed LIR rejects with a named diagnostic instead of reaching the builder. The safe foreign contract boundary is `abi = "c"` with Int32/Int64/UInt32/UInt64/USize/Float32/Float64 scalars only. Span index/store/scan are admitted, and `Array.span()` constructs a `Span[Int32]`/`Span[UInt8]` from a borrowed fixed array, executed through `main` in both backends; returning a Span of a local array is rejected and there is no implicit Array-to-Span coercion.
 
 A compiler built as the explicit no-LLVM variant (`-DCLAW_WITHOUT_LLVM=ON`, see [Building](BUILDING.md)) rejects the default and every `llvm-*` backend with a diagnostic naming that variant; only `--native-backend=clang` builds natively there. It never falls back silently.
 

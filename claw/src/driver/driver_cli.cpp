@@ -14,8 +14,9 @@ using namespace driver_detail;
 
 namespace driver_detail {
 
-void printUsage() {
-    std::cout << "Usage: claw <command> <file.cat|workspace|config> [output.exe]\n"
+void printUsage(bool toStderr) {
+    std::ostream& out = toStderr ? std::cerr : std::cout;
+    out << "Usage: claw <command> <file.cat|workspace|config> [output.exe]\n"
               << "Commands:\n"
               << "  doc           Generate Markdown documentation for shared items\n"
               << "  check         Parse and validate semantics + ownership\n"
@@ -28,7 +29,8 @@ void printUsage() {
               << "Build options: --release, --native-backend=llvm-direct-lld|clang|llvm-object|llvm-direct "
               "(default: llvm-direct-lld, no external clang; --native-backend=clang is the explicit legacy path)\n"
               << "Aliases:\n"
-              << "  emit-air, emit-oir, emit-lir, emit-llvm, build-native\n";
+              << "  emit-air, emit-oir, emit-lir, emit-llvm, build-native\n"
+              << "  --help, --version\n";
 }
 
 std::string canonicalizeCommand(std::string_view rawCommand) {
