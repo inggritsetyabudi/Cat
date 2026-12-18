@@ -6,10 +6,15 @@ namespace claw::frontend {
 
 using namespace parser_detail;
 
+std::unique_ptr<Expr> Parser::parseBlockHeaderExpression() {
+    SuppressShapeLiteralGuard guard(*this);
+    return parseExpression();
+}
+
 std::unique_ptr<IfExpr> Parser::parseIfExpression() {
     auto expr = std::make_unique<IfExpr>();
     expr->span = spanFromToken(previous());
-    expr->condition = parseExpression();
+    expr->condition = parseBlockHeaderExpression();
     expr->thenBlock = parseBlock();
 
     if (match(TokenKind::KwElse)) {
@@ -33,7 +38,7 @@ std::unique_ptr<IfExpr> Parser::parseIfExpression() {
 std::unique_ptr<PickExpr> Parser::parsePickExpression() {
     auto expr = std::make_unique<PickExpr>();
     expr->span = spanFromToken(previous());
-    expr->value = parseExpression();
+    expr->value = parseBlockHeaderExpression();
 
     consume(TokenKind::LBrace, "Expected '{' to start pick block");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
@@ -43,6 +48,13 @@ std::unique_ptr<PickExpr> Parser::parsePickExpression() {
             branch.span = branch.tuplePattern->span;
             collectPickPatternBindings(branch.tuplePattern.get(), branch.bindings);
         } else {
+            if (check(TokenKind::IntLiteral) || check(TokenKind::FloatLiteral) ||
+                check(TokenKind::StringLiteral) || check(TokenKind::CharLiteral)) {
+                failAtCurrent(
+                    "Literal patterns are staged: a `pick` branch is a variant tag, "
+                    "'_', or a tuple pattern today. Hint: bind the value first and "
+                    "compare it with `if` inside the branch body.");
+            }
             if (!matchNameOrKeyword()) {
                 failAtCurrent("Expected variant tag, '_' or tuple pattern in pick branch");
             }
@@ -52,8 +64,20 @@ std::unique_ptr<PickExpr> Parser::parsePickExpression() {
             if (match(TokenKind::LParen)) {
                 if (!check(TokenKind::RParen)) {
                     do {
+                        if (check(TokenKind::LParen)) {
+                            failAtCurrent(
+                                "Nested tuple patterns in a `pick` branch payload are staged: "
+                                "a payload binds a name or '_' today. Hint: bind the payload "
+                                "first, then destructure it inside the branch body.");
+                        }
                         consumeNameToken("Expected binding name");
                         branch.bindings.push_back(previous().text);
+                        if (check(TokenKind::LParen)) {
+                            failAtCurrent(
+                                "Nested choice patterns are staged: a `pick` branch payload "
+                                "binds a name or '_' today. Hint: bind the payload first, "
+                                "then `pick` it inside the branch body.");
+                        }
                     } while (match(TokenKind::Comma));
                 }
                 consume(TokenKind::RParen, "Expected ')' after pattern bindings");
@@ -206,11 +230,13 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
         }
         if (auto* ident = dynamic_cast<IdentExpr*>(expr.get())) {
             const bool startsShapeLiteralBody =
+                suppressShapeLiteralDepth == 0 &&
                 checkAhead(0, TokenKind::LBrace) &&
                 (checkAhead(1, TokenKind::RBrace) ||
                  (pos + 2 < tokens.size() && isNameToken(tokens[pos + 1].kind) && checkAhead(2, TokenKind::Colon)));
 
-            if (check(TokenKind::LBracket) && checkAhead(1, TokenKind::Identifier) &&
+            if (suppressShapeLiteralDepth == 0 &&
+                check(TokenKind::LBracket) && checkAhead(1, TokenKind::Identifier) &&
                 checkAhead(2, TokenKind::RBracket) && checkAhead(3, TokenKind::LBrace) &&
                 (checkAhead(4, TokenKind::RBrace) ||
                  (pos + 5 < tokens.size() && isNameToken(tokens[pos + 4].kind) && checkAhead(5, TokenKind::Colon)))) {
@@ -233,6 +259,7 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             call->span = expr->span;
             call->callee = std::move(expr);
             if (!check(TokenKind::RParen)) {
+                AllowShapeLiteralGuard allow(*this);
                 do {
                     call->args.push_back(parseExpression());
                 } while (match(TokenKind::Comma));
@@ -260,7 +287,10 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             auto index = std::make_unique<IndexExpr>();
             index->span = expr->span;
             index->object = std::move(expr);
-            index->index = parseExpression();
+            {
+                AllowShapeLiteralGuard allow(*this);
+                index->index = parseExpression();
+            }
             consume(TokenKind::RBracket, "Expected ']' after index expression");
             expr = std::move(index);
             continue;
@@ -284,7 +314,10 @@ std::unique_ptr<ShapeInitExpr> Parser::parseShapeInitExpr(std::string name, std:
         field.span = spanFromToken(previous());
         field.name = previous().text;
         consume(TokenKind::Colon, "Expected ':' after shape literal field name.");
-        field.value = parseExpression();
+        {
+            AllowShapeLiteralGuard allow(*this);
+            field.value = parseExpression();
+        }
         expr->fields.push_back(std::move(field));
         match(TokenKind::Comma);
     }
@@ -335,9 +368,27 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         return expr;
     }
     if (match(TokenKind::Identifier) || match(TokenKind::KwSelf) || match(TokenKind::KwView)) {
+        const Token identToken = previous();
+        // PRD section 2: vec[/set(/map{ are reserved collection
+        // literals. They are staged (no native lowering yet), so name
+        // that boundary here instead of misreading them as indexing,
+        // a call, or a shape literal and failing with a generic error.
+        const bool collectionLiteral =
+            (identToken.text == "vec" && check(TokenKind::LBracket)) ||
+            (identToken.text == "set" && check(TokenKind::LParen)) ||
+            (identToken.text == "map" && check(TokenKind::LBrace));
+        if (collectionLiteral) {
+            failAt(identToken,
+                   "Collection literal `" + identToken.text +
+                       (identToken.text == "vec" ? "[...]`" :
+                        identToken.text == "set" ? "(...)`" : "{...}`") +
+                       " is staged: collections have no native lowering yet. "
+                       "Hint: use Array[Int32, N] or Array[UInt8, N] for a fixed-size "
+                       "sequence today; there is no dynamic-collection replacement yet.");
+        }
         auto expr = std::make_unique<IdentExpr>();
-        expr->span = spanFromToken(previous());
-        expr->name = previous().text;
+        expr->span = spanFromToken(identToken);
+        expr->name = identToken.text;
         return expr;
     }
     if (match(TokenKind::StringLiteral)) {
@@ -357,6 +408,7 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         auto array = std::make_unique<ArrayExpr>();
         array->span = spanFromToken(openToken);
         if (!check(TokenKind::RBracket)) {
+            AllowShapeLiteralGuard allow(*this);
             do {
                 array->elements.push_back(parseExpression());
             } while (match(TokenKind::Comma) && !check(TokenKind::RBracket));
@@ -372,6 +424,7 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
             return tuple;
         }
 
+        AllowShapeLiteralGuard allow(*this);
         auto first = parseExpression();
         if (!match(TokenKind::Comma)) {
             consume(TokenKind::RParen, "Expected ')' after grouped expression");

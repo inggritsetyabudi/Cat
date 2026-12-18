@@ -171,7 +171,8 @@ std::string formatInst(const LirInst& inst, int indent) {
             if (!value.hook.empty()) {
                 out << " hook " << value.hook;
             }
-            out << externalInfoSuffix(value.externalInfo) << safetySuffix(value.safety) << "\n";
+            out << externalInfoSuffix(value.externalInfo) << safetySuffix(value.safety)
+                << calleeSymbolSuffix(value.callee, value.calleeSymbol) << "\n";
             return out.str();
         },
         [&](const LirFieldInst& value) {

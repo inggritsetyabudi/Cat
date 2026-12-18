@@ -271,26 +271,26 @@ struct ChoiceDecl : public Decl {
     std::vector<ChoiceVariant> variants;
 };
 
+// Note: do not redeclare `span` here (or in ContractDecl/StaticDecl):
+// a shadowing member would hide AstNode::span, so diagnostics reported
+// through the base pointer would lose their source location.
 struct ImplementsDecl : public Decl {
     std::string typeName;
     std::vector<std::string> typeParams;
     std::optional<std::string> contractName;
     std::vector<std::unique_ptr<FnDecl>> methods;
-    SourceSpan span;
 };
 
 struct ContractDecl : public Decl {
     std::string name;
     std::vector<std::string> typeParams;
     std::vector<std::unique_ptr<FnDecl>> methods;
-    SourceSpan span;
 };
 
 struct StaticDecl : public Decl {
     std::string name;
     std::unique_ptr<TypeNode> type;
     std::unique_ptr<Expr> init;
-    SourceSpan span;
 };
 
 struct ImportDecl {

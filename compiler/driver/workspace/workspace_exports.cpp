@@ -44,6 +44,11 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 ? catalog.resolveType(fn->returnType.get(), {}, &diagnostics)
                 : makePlainResolvedType("Unit");
             populateFunctionScopeMetadata(signature);
+            // Defining module qualifies the identity, matching the MIR
+            // linkage symbol; import aliases must not rewrite it.
+            signature.identity =
+                (unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>")) +
+                "::" + fn->name;
             binding.functionSignature = std::move(signature);
             summary.sharedItems[fn->name] = std::move(binding);
             continue;

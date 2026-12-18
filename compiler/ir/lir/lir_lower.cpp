@@ -93,6 +93,10 @@ void populatePredecessors(LirFunction& function) {
         LirPhiInst join;
         join.result = "%phi" + std::to_string(nextPhi++);
         join.type = "Control";
+        if (!block.insts.empty()) {
+            join.span = std::visit(
+                [](const auto& value) { return value.span; }, block.insts.front());
+        }
         for (const auto& pred : block.predecessors) {
             join.inputs.push_back(LirPhiInput{pred, LirValue{"ctrl." + pred, "Control", false}});
         }
@@ -103,6 +107,7 @@ void populatePredecessors(LirFunction& function) {
 LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::string>& knownFunctions) {
     LirFunction lowered;
     lowered.name = fn.name;
+    lowered.moduleName = fn.moduleName;
     lowered.spanLine = fn.spanLine;
     lowered.spanColumn = fn.spanColumn;
     lowered.returnType = fn.returnType;
@@ -122,6 +127,7 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
         LirBlock currentBlock;
         currentBlock.label = block.label;
         currentBlock.rawRegion = block.rawRegion;
+        currentBlock.span = block.span;
 
         for (size_t instIndex = 0; instIndex < block.insts.size(); ++instIndex) {
             const bool hasTrailingInsts = instIndex + 1 < block.insts.size();
@@ -129,16 +135,17 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
             std::visit(Overloaded{
                 [&](const MirBindingInst& value) {
                     currentBlock.insts.push_back(LirObjectInst{
-                        value.isMutable, value.name, value.type, "stack", value.bindingKey});
+                        value.isMutable, value.name, value.type, "stack", value.bindingKey, value.span});
                     if (value.init.has_value()) {
                         currentBlock.insts.push_back(LirStoreInst{
-                            value.name, lowerValue(*value.init), value.bindingKey});
+                            value.name, lowerValue(*value.init), value.bindingKey,
+                            false, value.span});
                     }
                 },
                 [&](const MirStoreInst& value) {
                     currentBlock.insts.push_back(LirStoreInst{
                         value.target, lowerValue(value.value), value.targetBindingKey,
-                        value.throughBorrow});
+                        value.throughBorrow, value.span});
                 },
                 [&](const MirStoreFieldInst& value) {
                     currentBlock.insts.push_back(LirStoreFieldInst{
@@ -146,22 +153,23 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         value.field,
                         lowerValue(value.value),
                         LirSafetyTag::ProvenSafe,
+                        value.span,
                     });
                 },
                 [&](const MirReturnInst& value) {
-                    currentBlock.insts.push_back(LirReturnInst{lowerValue(value.value)});
+                    currentBlock.insts.push_back(LirReturnInst{lowerValue(value.value), value.span});
                 },
                 [&](const MirDiscardInst& value) {
-                    currentBlock.insts.push_back(LirDiscardInst{lowerValue(value.value)});
+                    currentBlock.insts.push_back(LirDiscardInst{lowerValue(value.value), value.span});
                 },
                 [&](const MirDropInst& value) {
-                    currentBlock.insts.push_back(LirDropInst{value.name, value.type, value.bindingKey});
+                    currentBlock.insts.push_back(LirDropInst{value.name, value.type, value.bindingKey, value.span});
                 },
                 [&](const MirBranchInst& value) {
-                    currentBlock.insts.push_back(LirBranchInst{lowerValue(value.condition), value.trueLabel, value.falseLabel});
+                    currentBlock.insts.push_back(LirBranchInst{lowerValue(value.condition), value.trueLabel, value.falseLabel, value.span});
                 },
                 [&](const MirGotoInst& value) {
-                    currentBlock.insts.push_back(LirGotoInst{value.targetLabel});
+                    currentBlock.insts.push_back(LirGotoInst{value.targetLabel, value.span});
                 },
                 [&](const MirScanInitInst& value) {
                     currentBlock.insts.push_back(LirScanInitInst{
@@ -171,7 +179,8 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         value.itemType,
                         lowerValue(value.iterable),
                         value.itemBindingKey,
-                        value.indexBindingKey});
+                        value.indexBindingKey,
+                        value.span});
                 },
                 [&](const MirScanInst& value) {
                     currentBlock.insts.push_back(LirIterNextInst{
@@ -182,7 +191,8 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         value.bodyLabel,
                         value.exitLabel,
                         value.itemBindingKey,
-                        value.indexBindingKey});
+                        value.indexBindingKey,
+                        value.span});
                 },
                 [&](const MirPickInst& value) {
                     // Defensive: a lone irrefutable case is a plain
@@ -191,10 +201,11 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                     if (value.cases.size() == 1 && value.cases.front().tag == "_" &&
                         value.cases.front().bindings.empty()) {
                         currentBlock.insts.push_back(
-                            LirGotoInst{value.cases.front().targetLabel});
+                            LirGotoInst{value.cases.front().targetLabel, value.span});
                         return;
                     }
                     LirSwitchInst loweredSwitch;
+                    loweredSwitch.span = value.span;
                     loweredSwitch.value = lowerValue(value.value);
                     const auto wildcard = std::find_if(value.cases.begin(), value.cases.end(), [](const MirPickCase& item) {
                         return item.tag == "_";
@@ -212,7 +223,8 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         loweredSwitchInst.defaultLabel = defectLabel;
                         LirBlock defectBlock;
                         defectBlock.label = defectLabel;
-                        defectBlock.insts.push_back(LirDefectInst{"unreachable_choice", "switch reached no matching case"});
+                        defectBlock.span = value.span;
+                        defectBlock.insts.push_back(LirDefectInst{"unreachable_choice", "switch reached no matching case", value.span});
                         defectBlocks.push_back(std::move(defectBlock));
                     }
                 },
@@ -229,12 +241,14 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         value.failLabel,
                         value.autoPropagate,
                         value.okBindingKey,
-                        value.failBindingKey});
+                        value.failBindingKey,
+                        value.span});
                     if (!successLabel.empty()) {
                         lowered.blocks.push_back(std::move(currentBlock));
                         currentBlock = LirBlock{};
                         currentBlock.label = successLabel;
                         currentBlock.rawRegion = block.rawRegion;
+                        currentBlock.span = value.span;
                     }
                 },
                 [&](const MirChoiceMakeInst& value) {
@@ -243,13 +257,13 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                     for (const auto& payload : value.payloads) {
                         payloads.push_back(lowerValue(payload));
                     }
-                    currentBlock.insts.push_back(LirChoiceMakeInst{value.result, value.type, value.variantName, std::move(payloads)});
+                    currentBlock.insts.push_back(LirChoiceMakeInst{value.result, value.type, value.variantName, std::move(payloads), value.span});
                 },
                 [&](const MirStopInst& value) {
-                    currentBlock.insts.push_back(LirBreakInst{value.targetLabel.empty() ? std::string("<unresolved-break>") : value.targetLabel});
+                    currentBlock.insts.push_back(LirBreakInst{value.targetLabel.empty() ? std::string("<unresolved-break>") : value.targetLabel, value.span});
                 },
                 [&](const MirSkipInst& value) {
-                    currentBlock.insts.push_back(LirContinueInst{value.targetLabel.empty() ? std::string("<unresolved-continue>") : value.targetLabel});
+                    currentBlock.insts.push_back(LirContinueInst{value.targetLabel.empty() ? std::string("<unresolved-continue>") : value.targetLabel, value.span});
                 },
                 [&](const MirCallInst& value) {
                     const LirCallKind kind = classifyCallKind(value, knownFunctions);
@@ -266,7 +280,8 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                             lowerValue(*value.builtinReceiver),
                             args.front(),
                             value.type,
-                            true});
+                            true,
+                            value.span});
                         return;
                     }
 
@@ -285,11 +300,13 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                                 : std::nullopt,
                             args,
                             defectLabel,
+                            value.span,
                         });
 
                         LirBlock defectBlock;
                         defectBlock.label = defectLabel;
-                        defectBlock.insts.push_back(LirDefectInst{"bounds", tailSegment(value.callee) + " requires in-range access"});
+                        defectBlock.span = value.span;
+                        defectBlock.insts.push_back(LirDefectInst{"bounds", tailSegment(value.callee) + " requires in-range access", value.span});
                         defectBlocks.push_back(std::move(defectBlock));
                         safety = LirSafetyTag::ProvenSafe;
                     }
@@ -307,31 +324,33 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         value.builtinReceiver.has_value()
                             ? std::optional<LirValue>{lowerValue(*value.builtinReceiver)}
                             : std::nullopt,
+                        value.calleeSymbol,
+                        value.span,
                     });
                 },
                 [&](const MirFieldInst& value) {
-                    currentBlock.insts.push_back(LirFieldInst{value.result, lowerValue(value.object), value.field, value.type, LirSafetyTag::ProvenSafe, value.address});
+                    currentBlock.insts.push_back(LirFieldInst{value.result, lowerValue(value.object), value.field, value.type, LirSafetyTag::ProvenSafe, value.address, value.span});
                 },
                 [&](const MirIndexInst& value) {
                     const LirValue object = lowerValue(value.object);
                     const LirValue index = lowerValue(value.index);
                     if (!value.address && isStrTypeText(object.type) && isInt32RangeTypeText(index.type)) {
                         currentBlock.insts.push_back(LirStrRangeViewInst{
-                            value.result, object, index, value.type, false});
+                            value.result, object, index, value.type, false, value.span});
                     } else {
                         currentBlock.insts.push_back(LirIndexInst{
-                            value.result, object, index, value.type, value.address});
+                            value.result, object, index, value.type, value.address, value.span});
                     }
                 },
                 [&](const MirStoreIndexInst& value) {
                     currentBlock.insts.push_back(LirStoreIndexInst{
-                        lowerValue(value.object), lowerValue(value.index), lowerValue(value.value)});
+                        lowerValue(value.object), lowerValue(value.index), lowerValue(value.value), value.span});
                 },
                 [&](const MirUnaryInst& value) {
-                    currentBlock.insts.push_back(LirUnaryInst{value.result, value.op, lowerValue(value.operand), value.type});
+                    currentBlock.insts.push_back(LirUnaryInst{value.result, value.op, lowerValue(value.operand), value.type, value.span});
                 },
                 [&](const MirBinaryInst& value) {
-                    currentBlock.insts.push_back(LirBinaryInst{value.result, value.op, lowerValue(value.left), lowerValue(value.right), value.type});
+                    currentBlock.insts.push_back(LirBinaryInst{value.result, value.op, lowerValue(value.left), lowerValue(value.right), value.type, value.span});
                 }
             }, inst);
         }

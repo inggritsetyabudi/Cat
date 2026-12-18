@@ -23,6 +23,28 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     bool skipCalleeAnalysis = false;
     std::string opaqueExternalCallee;
 
+    if (isCharFromCall(call->callee.get())) {
+        // PRD section 20: UInt32 -> Char only through Char.from(n),
+        // which returns Maybe[Char] (None for surrogates / > U+10FFFF).
+        const ResolvedType expectedArg = makePlainType("UInt32");
+        if (call->args.size() != 1) {
+            reportError(call, "Char.from(n) expects exactly one UInt32 argument. Hint: pass a Unicode scalar value such as 97_UInt32; the result is Maybe[Char], so handle it with `pick`.");
+        }
+        for (size_t i = 0; i < call->args.size(); ++i) {
+            const ResolvedType argumentType = analyzeExpr(call->args[i].get(), &expectedArg);
+            if (i == 0 && !canPassArgumentType(call->args[i].get(), argumentType, expectedArg)) {
+                reportError(
+                    call->args[i].get(),
+                    "Char.from(n) requires UInt32, got " + argumentType.describe() +
+                        ". Hint: convert explicitly first, for example `value as UInt32`, then handle the Maybe[Char] result with `pick`.");
+            }
+        }
+        type = makeOwnedType("Maybe");
+        type.params.push_back(makePlainType("Char"));
+        analysisResult.exprTypes[call] = type;
+        return true;
+    }
+
     if (isStringFromCall(call->callee.get())) {
         const ResolvedType expectedView = makeStrViewType();
         if (call->args.size() != 1) {
@@ -49,6 +71,37 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         type = makeOwnedType("Arena");
         analysisResult.exprTypes[call] = type;
         return true;
+    }
+
+    if (const auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
+        if (const auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
+            const std::string& owner = objectIdent->name;
+            const bool collectionOwner =
+                owner == "Vec" || owner == "Set" || owner == "Map" || owner == "Queue";
+            if (collectionOwner && (member->member == "new" || member->member == "from")) {
+                // PRD section 2 removes Vec/Set/Map .new()/.from() in
+                // favour of literals, and keeps Queue.new() only until
+                // its literal is decided; none of them lower today, so
+                // name the staged boundary instead of a generic
+                // unknown-method failure.
+                for (auto& arg : call->args) {
+                    analyzeExpr(arg.get());
+                }
+                reportError(
+                    call,
+                    "`" + owner + "." + member->member +
+                        "(...)` cannot be used: collections have no native lowering yet" +
+                        (owner == "Queue"
+                             ? " and the Queue literal form is still undecided"
+                             : " and the collection literal form is staged") +
+                        ". Hint: use Array[Int32, N] or Array[UInt8, N] for a "
+                        "fixed-size sequence today; there is no dynamic-collection "
+                        "replacement yet.");
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
+        }
     }
 
     if (isAnchorStaticConstructorCall(call->callee.get())) {

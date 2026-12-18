@@ -1,0 +1,5 @@
+fn set(value: Int32) -> Int32 {
+    return value
+}
+
+fn main() {}

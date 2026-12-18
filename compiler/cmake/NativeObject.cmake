@@ -23,6 +23,7 @@ if(NOT version STREQUAL "23.1.3")
     message(FATAL_ERROR "Cat native object migration requires exact LLVM 23.1.3; got '${version}'")
 endif()
 cat_object_sdk_query(headers --includedir)
+cat_object_sdk_query(bindir --bindir)
 cat_object_sdk_query(libdir --libdir)
 cat_object_sdk_query(host --host-target)
 cat_object_sdk_query(rtti --has-rtti)
@@ -154,6 +155,26 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/integration/run_composition_tests.py")
     set_tests_properties(composition-default PROPERTIES
         ENVIRONMENT "CLAW_EXE=$<TARGET_FILE:claw>" TIMEOUT 600)
+    # v0.1-v0.3 matrix rows on the no-flag default + target sanitizer
+    # relink of default program IR with the IR runtime text that the
+    # native-object API test emits (fixture dependency, not ordering luck).
+    # The sanitizer relink parses LLVM 23 IR, so it needs a clang from
+    # the same SDK generation with a working compiler-rt; the first
+    # clang on PATH may be older (cannot parse the IR) or lack ASan.
+    set(claw_sanitizer_clang_args "")
+    if(EXISTS "${bindir}/clang")
+        set(claw_sanitizer_clang_args --sanitizer-clang "${bindir}/clang")
+    endif()
+    add_test(NAME native-default-matrix COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_default_matrix_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-default-matrix-artifacts"
+        --runtime-ir "${CMAKE_CURRENT_BINARY_DIR}/native-object-api-artifacts/runtime-ir.ll"
+        ${claw_sanitizer_clang_args})
+    set_tests_properties(native-object-api PROPERTIES
+        FIXTURES_SETUP claw-runtime-ir)
+    set_tests_properties(native-default-matrix PROPERTIES
+        FIXTURES_REQUIRED claw-runtime-ir TIMEOUT 600)
     add_test(NAME native-direct-sweep COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_direct_sweep.py"
         --compiler "$<TARGET_FILE:claw>"

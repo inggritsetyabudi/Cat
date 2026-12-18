@@ -1,0 +1,4 @@
+fn main() {
+    val values = map{1: 10, 2: 20}
+    println(1)
+}

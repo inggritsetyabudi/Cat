@@ -1,0 +1,4 @@
+fn main() {
+    val values = Vec.new()
+    println(1)
+}

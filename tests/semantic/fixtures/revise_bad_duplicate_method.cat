@@ -1,0 +1,10 @@
+shape S { x: Int32 }
+implements S {
+    fn get(self: ref) -> Int32 { return 1 }
+    fn get(self: ref) -> Int32 { return 2 }
+}
+fn main() -> Int32 {
+    val s = S { x: 1 }
+    println(s.get())
+    return 0
+}

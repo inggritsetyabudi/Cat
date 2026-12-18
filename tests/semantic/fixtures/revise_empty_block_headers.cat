@@ -1,0 +1,20 @@
+shape Point {
+    x: Int32
+}
+
+fn is_one(point: Point) -> Bool {
+    return point.x == 1
+}
+
+fn main() {
+    val ready = true
+    if ready {
+    }
+    if is_one(Point { x: 1 }) {
+        println(1)
+    }
+    val values: Array[Int32, 2] = [1, 2]
+    scan item over values {
+    }
+    println(2)
+}

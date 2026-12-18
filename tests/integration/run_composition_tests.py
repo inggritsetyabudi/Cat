@@ -25,6 +25,13 @@ PRODUCT = "no-LLVM legacy-only" not in (_version.stdout + _version.stderr)
 CASES = [
     ("composition_core", FIX / "composition_core.cat", "9\n11\n15\n12\n15\n8\nA\n2\n"),
     ("composition_workspace", FIX / "composition_workspace", "9\n5\n"),
+    # Same-named functions in two modules are distinct identities:
+    # left_math.add adds (42), right_math.add multiplies (120). The
+    # identity fixture adds direct-item aliases, same-named private
+    # helpers inside each module, and a same-named local `add` in main.
+    ("duplicate_module_names", FIX / "duplicate_module_names" / "main.cat", "42\n120\n"),
+    ("duplicate_module_identity", FIX / "duplicate_module_identity" / "main.cat",
+     "42\n120\n3\n12\n-1\n"),
     ("composition_implicit_result", FIX / "composition_implicit_result.cat", "42\nmissing\n5\nnone\n9\n"),
     ("composition_ownership_ranges", FIX / "composition_ownership_ranges.cat",
      "left\n10\nright\n20\nmissing\né\nboundary\nAéB\n0\n1\n1\n2\n254\n0\n255\n1\n1\n3\n"),
@@ -65,18 +72,35 @@ def main() -> int:
     if not CLAW.is_file() or not os.access(CLAW, os.X_OK):
         print(f"missing compiler executable: {CLAW}", file=sys.stderr)
         return 2
-    clang = shutil.which("clang")
-    if clang is None:
-        fail("clang is required to verify and relink generated LLVM")
     ART.mkdir(parents=True, exist_ok=True)
     probe = ART / "sanitizer_probe.exe"
-    probe.unlink(missing_ok=True)
-    p = run([clang, *SAN_FLAGS, "-x", "c", "-", "-o", str(probe)],
-            input="int main(void) { return 0; }\n")
-    sanitized = p.returncode == 0
-    if sanitized:
-        p = run([str(probe)], env=SAN_ENV)
-        sanitized = p.returncode == 0 and not p.stderr
+    # The first `clang` on PATH may lack a working sanitizer runtime
+    # (e.g. a compiler-only install without compiler-rt) while a
+    # versioned clang beside it works; probe candidates in order and
+    # use the first whose ASan/UBSan/LSan probe links and runs.
+    candidates = []
+    override = os.environ.get("CLAW_SANITIZER_CLANG")
+    names = [override] if override else \
+        ["clang"] + [f"clang-{n}" for n in range(23, 13, -1)]
+    for name in names:
+        found = shutil.which(name) if name else None
+        if found and found not in candidates:
+            candidates.append(found)
+    if not candidates:
+        fail("clang is required to verify and relink generated LLVM")
+    clang = candidates[0]
+    sanitized = False
+    p = None
+    for candidate in candidates:
+        probe.unlink(missing_ok=True)
+        p = run([candidate, *SAN_FLAGS, "-x", "c", "-", "-o", str(probe)],
+                input="int main(void) { return 0; }\n")
+        if p.returncode == 0:
+            p = run([str(probe)], env=SAN_ENV)
+            if p.returncode == 0 and not p.stderr:
+                clang = candidate
+                sanitized = True
+                break
     if not sanitized:
         if sys.platform.startswith("linux"):
             fail("Linux ASan/UBSan/LSan target runtime is mandatory", p)
@@ -148,22 +172,6 @@ def main() -> int:
                 runs += 1
                 print(f"[composition/cleanup/pass] {observed.name}: exact free timeline", flush=True)
         print(f"[composition/pass] {name}: check/LLVM/native + O0/O2 targets", flush=True)
-    # Same-named functions in two modules: bare-name backend resolution
-    # cannot tell them apart yet, so BOTH backends must reject honestly.
-    # Regression: legacy used to last-wins and silently print 440/120
-    # instead of 42/120.
-    dup_source = FIX / "duplicate_module_names" / "main.cat"
-    for label, extra in (("legacy", ["--native-backend=clang"]),
-                         ("default", [] if PRODUCT else None)):
-        if extra is None:
-            print("[composition/duplicate/skip] default: no-LLVM legacy-only variant", flush=True)
-            continue
-        dup_exe = ART / f"duplicate_module_names.{label}.exe"
-        dup_exe.unlink(missing_ok=True)
-        p = run([str(CLAW), "build", *extra, str(dup_source), str(dup_exe)])
-        if p.returncode == 0 or dup_exe.exists() or "duplicate function name 'add'" not in p.stderr:
-            fail(f"duplicate module names must be rejected on {label} backend", p)
-        print(f"[composition/duplicate/pass] {label}: honest rejection, no artifact", flush=True)
     for companion in (HERE / "run_negative_composition_tests.py", HERE / "run_pattern_oracle.py"):
         if not companion.is_file():
             fail(f"required companion runner missing: {companion}")

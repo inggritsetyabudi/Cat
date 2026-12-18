@@ -1,0 +1,6 @@
+fn main() {
+    pick 7 {
+        7 { println(1) }
+        _ { println(0) }
+    }
+}

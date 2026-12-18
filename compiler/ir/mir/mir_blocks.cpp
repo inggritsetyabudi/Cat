@@ -15,6 +15,7 @@ size_t lowerBlock(
     const std::string& fallthroughLabel,
     const MirEmitter& emitter) {
     const size_t entryBlockIndex = context.addBlock(label);
+    const SpanGuard spanGuard(context, block ? block->span : SourceSpan{});
     std::optional<size_t> currentBlockIndex = entryBlockIndex;
 
     if (!block) {
@@ -58,6 +59,7 @@ bool lowerValueBlock(
     FunctionLoweringContext& context,
     const MirEmitter& emitter) {
     std::optional<size_t> currentBlockIndex = context.addBlock(label);
+    const SpanGuard spanGuard(context, block ? block->span : SourceSpan{});
     if (block) {
         for (size_t i = 0; i < block->statements.size() && currentBlockIndex.has_value(); ++i) {
             const Stmt* stmt = block->statements[i].get();

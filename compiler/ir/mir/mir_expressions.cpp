@@ -72,6 +72,7 @@ MirValue lowerExpr(
     const Expr* expr,
     FunctionLoweringContext& context,
     size_t& blockIndex) {
+    const SpanGuard spanGuard(context, expr ? expr->span : SourceSpan{});
     if (!expr) {
         return MirValue{"unit", "Unit", true};
     }
@@ -420,7 +421,11 @@ MirValue lowerExpr(
             const bool negate = binary->op == "!=";
             const bool ordering = opMethod == "compare";
             const std::string callType = ordering ? "Int32" : type;
-            appendInst(context, blockIndex, MirCallInst{result, fullMethodName, std::move(args), callType});
+            const FunctionSignature* opSignature = sema.lookupFunctionSignature(fullMethodName);
+            appendInst(context, blockIndex, MirCallInst{
+                result, fullMethodName, std::move(args), callType,
+                std::nullopt, std::nullopt, std::nullopt,
+                opSignature ? opSignature->identity : std::string{}});
             if (negate) {
                 const std::string negated = context.tempName();
                 appendInst(context, blockIndex,
@@ -626,16 +631,25 @@ MirValue lowerExpr(
 
         const std::string type = exprType(sema, expr);
         const auto callExternalInfo = externalCallInfo(sema, call, callee, type);
+        // Identity only for a resolved local/imported declaration:
+        // builtin, runtime print, and foreign calls keep their own
+        // resolution metadata and must not claim a module symbol.
+        const std::string calleeSymbol =
+            callableSignature && !callBuiltinTag.has_value() &&
+                    !callExternalInfo.has_value() && callee != "print" &&
+                    callee != "println"
+                ? callableSignature->identity
+                : std::string{};
         if (type == "Unit") {
             appendInst(context, blockIndex, MirCallInst{
-                std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver});
+                std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol});
             appendPostCallDrops();
             return MirValue{"unit", "Unit", true};
         }
 
         const std::string result = context.tempName();
         appendInst(context, blockIndex, MirCallInst{
-            result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver});
+            result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol});
         appendPostCallDrops();
         MirValue resultValue{result, type, false};
         resultValue.borrowedOwners = std::move(returnedBorrowOwners);

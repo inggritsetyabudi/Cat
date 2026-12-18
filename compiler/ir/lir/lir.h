@@ -66,12 +66,14 @@ struct LirObjectInst {
     std::string type;
     std::string storage;
     std::string bindingKey;
+    IrSpan span;
 };
 
 struct LirPhiInst {
     std::string result;
     std::string type;
     std::vector<LirPhiInput> inputs;
+    IrSpan span;
 };
 
 struct LirBoundsCheckInst {
@@ -80,6 +82,7 @@ struct LirBoundsCheckInst {
     std::optional<LirValue> receiver;
     std::vector<LirValue> args;
     std::string failLabel;
+    IrSpan span;
 };
 
 struct LirStoreInst {
@@ -89,6 +92,7 @@ struct LirStoreInst {
     // Assignment through a `ref mut` view (see MirStoreInst): write
     // the inner value through the borrow instead of rebinding the slot.
     bool throughBorrow = false;
+    IrSpan span;
 };
 
 struct LirStoreFieldInst {
@@ -96,30 +100,36 @@ struct LirStoreFieldInst {
     std::string field;
     LirValue value;
     LirSafetyTag safety = LirSafetyTag::ProvenSafe;
+    IrSpan span;
 };
 
 struct LirReturnInst {
     LirValue value;
+    IrSpan span;
 };
 
 struct LirDiscardInst {
     LirValue value;
+    IrSpan span;
 };
 
 struct LirDropInst {
     std::string name;
     std::string type;
     std::string bindingKey;
+    IrSpan span;
 };
 
 struct LirBranchInst {
     LirValue condition;
     std::string trueLabel;
     std::string falseLabel;
+    IrSpan span;
 };
 
 struct LirGotoInst {
     std::string targetLabel;
+    IrSpan span;
 };
 
 struct LirIterNextInst {
@@ -131,6 +141,7 @@ struct LirIterNextInst {
     std::string exitLabel;
     std::string itemBindingKey;
     std::string indexBindingKey;
+    IrSpan span;
 };
 
 struct LirScanInitInst {
@@ -141,12 +152,14 @@ struct LirScanInitInst {
     LirValue iterable;
     std::string itemBindingKey;
     std::string indexBindingKey;
+    IrSpan span;
 };
 
 struct LirSwitchInst {
     LirValue value;
     std::vector<LirSwitchCase> cases;
     std::string defaultLabel;
+    IrSpan span;
 };
 
 struct LirTryInst {
@@ -158,6 +171,7 @@ struct LirTryInst {
     bool autoPropagate = false;
     std::string okBindingKey;
     std::string failBindingKey;
+    IrSpan span;
 };
 
 struct LirChoiceMakeInst {
@@ -165,14 +179,17 @@ struct LirChoiceMakeInst {
     std::string type;
     std::string variantName;
     std::vector<LirValue> payloads;
+    IrSpan span;
 };
 
 struct LirBreakInst {
     std::string targetLabel;
+    IrSpan span;
 };
 
 struct LirContinueInst {
     std::string targetLabel;
+    IrSpan span;
 };
 
 struct LirExternalCallInfo {
@@ -194,6 +211,10 @@ struct LirCallInst {
     std::string hook;
     std::optional<LirExternalCallInfo> externalInfo;
     std::optional<LirValue> builtinReceiver;
+    // Module-qualified callee identity from MIR; backends resolve
+    // direct calls by this symbol, never by bare name alone.
+    std::string calleeSymbol;
+    IrSpan span;
 };
 
 struct LirFieldInst {
@@ -204,6 +225,7 @@ struct LirFieldInst {
     LirSafetyTag safety = LirSafetyTag::ProvenSafe;
     // Place address for a `ref mut` projection borrow (see MirFieldInst).
     bool address = false;
+    IrSpan span;
 };
 
 struct LirIndexInst {
@@ -212,6 +234,7 @@ struct LirIndexInst {
     LirValue index;
     std::string type;
     bool address = false;
+    IrSpan span;
 };
 
 struct LirStrRangeViewInst {
@@ -220,12 +243,14 @@ struct LirStrRangeViewInst {
     LirValue range;
     std::string type;
     bool safeResult = false;
+    IrSpan span;
 };
 
 struct LirStoreIndexInst {
     LirValue object;
     LirValue index;
     LirValue value;
+    IrSpan span;
 };
 
 struct LirUnaryInst {
@@ -233,6 +258,7 @@ struct LirUnaryInst {
     std::string op;
     LirValue operand;
     std::string type;
+    IrSpan span;
 };
 
 struct LirBinaryInst {
@@ -241,11 +267,13 @@ struct LirBinaryInst {
     LirValue left;
     LirValue right;
     std::string type;
+    IrSpan span;
 };
 
 struct LirDefectInst {
     std::string kind;
     std::string detail;
+    IrSpan span;
 };
 
 using LirInst = std::variant<
@@ -280,10 +308,12 @@ struct LirBlock {
     std::optional<std::string> rawRegion;
     std::vector<std::string> predecessors;
     std::vector<LirInst> insts;
+    IrSpan span;
 };
 
 struct LirFunction {
     std::string name;
+    std::string moduleName;
     size_t spanLine = 0;
     size_t spanColumn = 0;
     std::vector<LirParam> params;

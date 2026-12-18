@@ -39,6 +39,7 @@ std::string describeCalleeExpr(const Expr* expr);
 bool isArenaNewCall(const Expr* callee);
 bool isAnchorStaticConstructorCall(const Expr* callee);
 bool isStringFromCall(const Expr* callee);
+bool isCharFromCall(const Expr* callee);
 bool isStaticStringLiteral(const Expr* expr);
 bool isOwnedTemporaryExpression(const SemanticAnalyzer& sema, const Expr* expr);
 bool projectsFromOwnedTemporary(const SemanticAnalyzer& sema, const Expr* expr);

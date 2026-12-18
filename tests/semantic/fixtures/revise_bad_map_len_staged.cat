@@ -1,0 +1,5 @@
+fn size(values: Map[Int32, Int32]) -> USize {
+    return values.len()
+}
+
+fn main() {}

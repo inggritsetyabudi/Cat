@@ -55,7 +55,12 @@ MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, s
     context.emitter = this;
     context.function.name = !overrideName.empty() ? std::string(overrideName) : (fn ? fn->name : std::string("<unknown>"));
     context.function.linkage = localLinkInfo(moduleName, context.function.name, fn && fn->isShared);
-    if (fn) { context.function.spanLine = fn->span.line; context.function.spanColumn = fn->span.column; }
+    context.function.moduleName = std::string(moduleName);
+    if (fn) {
+        context.function.spanLine = fn->span.line;
+        context.function.spanColumn = fn->span.column;
+        context.currentSpan = IrSpan{fn->span.line, fn->span.column};
+    }
 
     const auto* signature = !overrideName.empty() ? sema.lookupFunctionSignature(std::string(overrideName)) : sema.lookupFunctionSignature(fn);
     if (fn) {
@@ -112,6 +117,8 @@ MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, s
                     currentBlockIndex = std::nullopt;
                     break;
                 }
+                context.currentSpan =
+                    IrSpan{implicitTailExpr->span.line, implicitTailExpr->span.column};
                 appendDropInsts(context, *currentBlockIndex, dropsAtBlockEnd(ownership, fn->body.get()));
                 appendInst(context, *currentBlockIndex, MirReturnInst{value});
                 currentBlockIndex = std::nullopt;

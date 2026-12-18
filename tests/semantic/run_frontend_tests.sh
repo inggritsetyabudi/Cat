@@ -1060,6 +1060,27 @@ run_check_fail "static String is not a supported static type" \
   "$FIXTURE_DIR/revise_bad_maturity_static_string.cat" \
   "is not a supported static type"
 
+# Semantic audit (18 Des 2026): duplicate/unknown/builtin implements
+# surfaces used to pass check and fail in a backend (or be silently
+# shadowed); Char.from requires UInt32 (PRD section 20).
+run_check_fail "duplicate method definition is rejected" \
+  "$FIXTURE_DIR/revise_bad_duplicate_method.cat" \
+  "Duplicate method 'S.get'"
+run_check_fail "duplicate contract method is rejected" \
+  "$FIXTURE_DIR/revise_bad_duplicate_contract_method.cat" \
+  "Duplicate method 'get' in contract 'C'"
+run_check_fail "implements for unknown type is rejected" \
+  "$FIXTURE_DIR/revise_bad_implements_unknown.cat" \
+  "Unknown type 'Nope' in implements declaration"
+run_check_fail "implements for built-in type is rejected" \
+  "$FIXTURE_DIR/revise_bad_implements_builtin.cat" \
+  "Cannot implement methods for built-in type 'String'"
+run_check_fail "Char.from requires UInt32" \
+  "$FIXTURE_DIR/revise_bad_char_from_arg.cat" \
+  "Char.from(n) requires UInt32"
+run_check_pass "test_native/revise_float_nan_cast_char_from.cat" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_float_nan_cast_char_from.cat"
+
 # Hardening (17 Des 2026): parser recovery must make progress; these
 # inputs used to hang `claw check` forever (fuzz seed 20261217).
 run_check_fail "parser recovery: fn inside block does not hang" \
@@ -1179,6 +1200,65 @@ run_check_fail "unratified Vec.has_capacity is rejected in sema" \
 run_check_fail "unratified Span.slice is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_span_slice.cat" \
   "\`Span.slice(...)\` is not part of the ratified Cat surface yet"
+# Collections audit (jalur D): staged literals/constructors and
+# registered-but-unlowered collection methods are rejected by name in
+# check, never left to fail in a backend.
+run_check_fail "staged vec literal is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_vec_literal_staged.cat" \
+  "Collection literal \`vec[...]\` is staged"
+run_check_fail "staged set literal is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_set_literal_staged.cat" \
+  "Collection literal \`set(...)\` is staged"
+run_check_fail "staged map literal is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_map_literal_staged.cat" \
+  "Collection literal \`map{...}\` is staged"
+run_check_fail "staged Queue.new is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_queue_new_staged.cat" \
+  "\`Queue.new(...)\` cannot be used: collections have no native lowering yet"
+run_check_fail "removed Vec.new is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_vec_new_staged.cat" \
+  "\`Vec.new(...)\` cannot be used: collections have no native lowering yet"
+run_check_fail "staged Map.len is rejected in sema" \
+  "$FIXTURE_DIR/revise_bad_map_len_staged.cat" \
+  "\`Map.len(...)\` is not part of the ratified Cat surface yet"
+run_check_fail "staged Queue.clear is rejected in sema" \
+  "$FIXTURE_DIR/revise_bad_queue_clear_staged.cat" \
+  "\`Queue.clear(...)\` is not part of the ratified Cat surface yet"
+run_check_fail "staged Vec.clear is rejected in sema" \
+  "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
+  "\`Vec.clear(...)\` is not part of the ratified Cat surface yet"
+run_check_fail "staged Vec.reserve is rejected in sema" \
+  "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
+  "\`Vec.reserve(...)\` is not part of the ratified Cat surface yet"
+run_check_fail "staged Vec.shrink_to_fit is rejected in sema" \
+  "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
+  "\`Vec.shrink_to_fit(...)\` is not part of the ratified Cat surface yet"
+run_check_fail "empty pick statement is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_empty.cat" \
+  "A \`pick\` needs at least one branch"
+run_check_fail "empty pick value is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_value_empty.cat" \
+  "A \`pick\` needs at least one branch"
+run_check_fail "nested choice pattern is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_choice_staged.cat" \
+  "Nested choice patterns are staged"
+run_check_fail "nested tuple payload pattern is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_tuple_payload.cat" \
+  "Nested tuple patterns in a \`pick\` branch payload are staged"
+run_check_fail "literal pick pattern is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_pick_literal_pattern.cat" \
+  "Literal patterns are staged"
+run_check_fail "reserved vec parameter name is rejected" \
+  "$FIXTURE_DIR/revise_bad_reserved_vec_param.cat" \
+  "'vec' is a reserved collection literal word"
+run_check_fail "reserved set function name is rejected" \
+  "$FIXTURE_DIR/revise_bad_reserved_set_function.cat" \
+  "'set' is a reserved collection literal word"
+run_check_fail "reserved map binding name is rejected" \
+  "$FIXTURE_DIR/revise_bad_reserved_map_binding.cat" \
+  "'map' is a reserved collection literal word"
+run_check_pass "empty block headers and shape literal in call argument" \
+  "$FIXTURE_DIR/revise_empty_block_headers.cat"
 run_check_pass "ref mut scalar local borrow and write-through" \
   "$FIXTURE_DIR/revise_ref_mut_scalar_local.cat"
 run_check_fail "ref mut of an immutable scalar names the reason" \

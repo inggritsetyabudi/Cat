@@ -129,6 +129,12 @@ struct FunctionSignature {
     bool isExternal = false;
     bool isBuiltin = false;
     std::optional<ExternalCallableInfo> externalInfo;
+    // Module-qualified linkage symbol ("src.math::add") of the defining
+    // declaration, carried from semantic analysis to the backends so
+    // same-named functions in different modules stay distinct call
+    // targets. Empty for builtins and foreign/external contracts, which
+    // resolve through their own metadata instead.
+    std::string identity;
 };
 
 struct ContractInfo {

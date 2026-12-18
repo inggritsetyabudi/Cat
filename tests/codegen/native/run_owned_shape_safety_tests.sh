@@ -71,7 +71,17 @@ done
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) echo "[sanitizer/skip] Windows sanitizer runtime is explicitly skipped"; exit 0 ;;
 esac
-if ! printf 'int main(void) { return 0; }\n' | clang -fsanitize=address,undefined,leak -x c - -o "$RUN_DIR/probe" >/dev/null 2>&1; then
+# First clang on PATH may lack compiler-rt; probe versioned candidates.
+SANITIZER_CLANG="${CLAW_SANITIZER_CLANG:-}"
+if [[ -z "$SANITIZER_CLANG" ]]; then
+  for candidate in clang clang-23 clang-22 clang-21 clang-20 clang-19 clang-18 clang-17 clang-16 clang-15 clang-14; do
+    if command -v "$candidate" >/dev/null 2>&1 && \
+       printf 'int main(void) { return 0; }\n' | "$candidate" -fsanitize=address,undefined,leak -x c - -o "$RUN_DIR/probe" >/dev/null 2>&1; then
+      SANITIZER_CLANG="$candidate"; break
+    fi
+  done
+fi
+if [[ -z "$SANITIZER_CLANG" ]]; then
   [[ "${CLAW_REQUIRE_SANITIZERS:-0}" != 1 ]] || { echo "CLAW_REQUIRE_SANITIZERS=1 but sanitizer runtime is unavailable" >&2; exit 1; }
   echo "[sanitizer/skip] ASan/UBSan/LSan runtime unavailable"; exit 0
 fi
@@ -79,7 +89,7 @@ for name in "${!EXPECTED[@]}"; do
   ll="$ARTIFACT_DIR/$name.ll"
   for opt in 0 1; do
     san="$RUN_DIR/$name.sanO$opt"
-    clang -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O"$opt" -g "$ll" "$CLAW_DIR/runtime/legacy/native_runtime.c" -o "$san"
+    "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O"$opt" -g "$ll" "$CLAW_DIR/runtime/legacy/native_runtime.c" -o "$san"
     actual="$(ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=exitcode=23 "$san" | normalize)"
     [[ "$actual" == "${EXPECTED[$name]}" ]] || { echo "sanitized stdout mismatch: $name O$opt" >&2; exit 1; }
   done

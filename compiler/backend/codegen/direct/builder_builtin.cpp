@@ -41,6 +41,43 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             second, capacity, {2}, sanitize_local_name(*call.result));
     };
 
+    if (tag == "Char.from") {
+        if (!call.result.has_value()) {
+            return;
+        }
+        // Maybe[Char]: Some(n) for a Unicode scalar, None for
+        // surrogates (U+D800..U+DFFF) and values above U+10FFFF.
+        llvm::Value* code = materialize_for(call.args.front(), "UInt32");
+        llvm::Value* in_range = builder.CreateICmpULE(
+            code, builder.getInt32(0x10FFFF), temp_name("char.from.in_range"));
+        llvm::Value* below_surrogate = builder.CreateICmpULT(
+            code, builder.getInt32(0xD800), temp_name("char.from.below_surrogate"));
+        llvm::Value* above_surrogate = builder.CreateICmpUGT(
+            code, builder.getInt32(0xDFFF), temp_name("char.from.above_surrogate"));
+        llvm::Value* not_surrogate = builder.CreateOr(
+            below_surrogate, above_surrogate, temp_name("char.from.not_surrogate"));
+        llvm::Value* valid = builder.CreateAnd(
+            in_range, not_surrogate, temp_name("char.from.valid"));
+        llvm::Value* slot = create_entry_alloca(
+            abi_type(call.type), type_info(call.type).align_bytes,
+            temp_name(sanitize_local_name(*call.result) + ".char.from.addr"));
+        llvm::BasicBlock* some_block = inline_block("char.from.some");
+        llvm::BasicBlock* none_block = inline_block("char.from.none");
+        llvm::BasicBlock* join_block = inline_block("char.from.join");
+        builder.CreateCondBr(valid, some_block, none_block);
+        builder.SetInsertPoint(some_block);
+        LirValue payload = call.args.front();
+        payload.type = "Char";
+        construct_choice(slot, call.type, "Some", {payload});
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(none_block);
+        construct_choice(slot, call.type, "None", {});
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(join_block);
+        addresses_by_identity[*call.result] = slot;
+        values_by_identity.erase(*call.result);
+        return;
+    }
     if (tag == "String.from") {
         if (!call.result.has_value()) {
             return;

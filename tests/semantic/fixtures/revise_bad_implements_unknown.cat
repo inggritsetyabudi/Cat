@@ -1,0 +1,4 @@
+implements Nope {
+    fn get(self: ref) -> Int32 { return 1 }
+}
+fn main() -> Int32 { return 0 }

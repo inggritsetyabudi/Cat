@@ -145,16 +145,27 @@ def main() -> None:
                 assert not target.exists() and not target.with_suffix(".ll").exists(), name
     print(f"[float/pass] {len(cases)} independent rejection cases through check and build")
 
-    clang = shutil.which("clang")
-    assert clang, "clang is required for native float regression"
+    # First clang on PATH may lack compiler-rt; probe candidates below.
+    clang = None
+    override = os.environ.get("CLAW_SANITIZER_CLANG")
+    candidate_names = [override] if override else \
+        ["clang"] + [f"clang-{n}" for n in range(23, 13, -1)]
     with tempfile.TemporaryDirectory(prefix="claw-float-sanitizer-") as temp:
         tempdir = Path(temp)
         probe_c = tempdir / "probe.c"
         probe_out = tempdir / "probe.exe"
         probe_c.write_text("int main(void) { return 0; }\n")
         flags = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer"]
-        probe = run([clang, *flags, str(probe_c), "-o", str(probe_out)])
-        if probe.returncode:
+        probe = None
+        for name in candidate_names:
+            found = shutil.which(name) if name else None
+            if not found:
+                continue
+            probe = run([found, *flags, str(probe_c), "-o", str(probe_out)])
+            if probe.returncode == 0:
+                clang = found
+                break
+        if clang is None:
             print("[float/sanitizer/skip] toolchain cannot link ASan/UBSan/LSan probe")
         else:
             for index, (input_ll, expected) in enumerate(((ll, SUCCESS), (paths_ll, ""))):

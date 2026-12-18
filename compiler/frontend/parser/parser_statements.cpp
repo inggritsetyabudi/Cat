@@ -165,7 +165,7 @@ std::unique_ptr<Stmt> Parser::parseBinding(bool isMutable) {
 std::unique_ptr<IfStmt> Parser::parseIf() {
     auto stmt = std::make_unique<IfStmt>();
     stmt->span = spanFromToken(previous());
-    stmt->condition = parseExpression();
+    stmt->condition = parseBlockHeaderExpression();
     stmt->thenBlock = parseBlock();
 
     if (match(TokenKind::KwElse)) {
@@ -180,7 +180,7 @@ std::unique_ptr<LoopStmt> Parser::parseLoop() {
     stmt->span = spanFromToken(previous());
 
     if (!check(TokenKind::LBrace)) {
-        stmt->condition = parseExpression();
+        stmt->condition = parseBlockHeaderExpression();
     }
     stmt->body = parseBlock();
     return stmt;
@@ -196,7 +196,7 @@ std::unique_ptr<ScanStmt> Parser::parseScan() {
         stmt->indexName = previous().text;
     }
     consume(TokenKind::KwOver, "Expected 'over' after scan variable");
-    stmt->iterable = parseExpression();
+    stmt->iterable = parseBlockHeaderExpression();
     stmt->body = parseBlock();
     return stmt;
 }
@@ -213,7 +213,7 @@ std::unique_ptr<ScopeStmt> Parser::parseScope() {
 std::unique_ptr<PickStmt> Parser::parsePick() {
     auto stmt = std::make_unique<PickStmt>();
     stmt->span = spanFromToken(previous());
-    stmt->value = parseExpression();
+    stmt->value = parseBlockHeaderExpression();
 
     consume(TokenKind::LBrace, "Expected '{' to start pick block");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
@@ -223,6 +223,13 @@ std::unique_ptr<PickStmt> Parser::parsePick() {
             branch.span = branch.tuplePattern->span;
             collectPickPatternBindings(branch.tuplePattern.get(), branch.bindings);
         } else {
+            if (check(TokenKind::IntLiteral) || check(TokenKind::FloatLiteral) ||
+                check(TokenKind::StringLiteral) || check(TokenKind::CharLiteral)) {
+                failAtCurrent(
+                    "Literal patterns are staged: a `pick` branch is a variant tag, "
+                    "'_', or a tuple pattern today. Hint: bind the value first and "
+                    "compare it with `if` inside the branch body.");
+            }
             if (!matchNameOrKeyword()) {
                 failAtCurrent("Expected variant tag, '_' or tuple pattern in pick branch");
             }
@@ -232,8 +239,20 @@ std::unique_ptr<PickStmt> Parser::parsePick() {
             if (match(TokenKind::LParen)) {
                 if (!check(TokenKind::RParen)) {
                     do {
+                        if (check(TokenKind::LParen)) {
+                            failAtCurrent(
+                                "Nested tuple patterns in a `pick` branch payload are staged: "
+                                "a payload binds a name or '_' today. Hint: bind the payload "
+                                "first, then destructure it inside the branch body.");
+                        }
                         consumeNameToken("Expected binding name");
                         branch.bindings.push_back(previous().text);
+                        if (check(TokenKind::LParen)) {
+                            failAtCurrent(
+                                "Nested choice patterns are staged: a `pick` branch payload "
+                                "binds a name or '_' today. Hint: bind the payload first, "
+                                "then `pick` it inside the branch body.");
+                        }
                     } while (match(TokenKind::Comma));
                 }
                 consume(TokenKind::RParen, "Expected ')' after pattern bindings");
@@ -278,6 +297,12 @@ std::unique_ptr<PickPattern> Parser::parsePickPattern() {
         failAtCurrent("Expected a binding, '_' or nested tuple pattern.");
     }
     const Token token = previous();
+    if (check(TokenKind::LParen)) {
+        failAtCurrent(
+            "Nested choice patterns are staged: a tuple pattern element binds a "
+            "name, '_', or a nested tuple today. Hint: bind the element first, "
+            "then `pick` it inside the branch body.");
+    }
     auto pattern = std::make_unique<PickPattern>();
     pattern->span = spanFromToken(token);
     pattern->kind = token.text == "_" ? PickPatternKind::Wildcard : PickPatternKind::Binding;

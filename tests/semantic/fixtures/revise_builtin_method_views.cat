@@ -2,8 +2,8 @@ fn first(text: ref Str) -> ref Str {
     return text[0..1]
 }
 
-fn clear_values(values: ref mut Vec[Int32]) {
-    values.clear()
+fn count_values(values: ref Vec[Int32]) -> USize {
+    return values.len()
 }
 
 fn main() {}

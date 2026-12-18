@@ -217,6 +217,15 @@ bool isStringFromCall(const Expr* callee) {
     return objectIdent && objectIdent->name == "String" && member->member == "from";
 }
 
+bool isCharFromCall(const Expr* callee) {
+    const auto* member = dynamic_cast<const MemberExpr*>(callee);
+    if (!member) {
+        return false;
+    }
+    const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get());
+    return objectIdent && objectIdent->name == "Char" && member->member == "from";
+}
+
 bool isStaticStringLiteral(const Expr* expr) {
     return dynamic_cast<const StringExpr*>(expr) != nullptr;
 }

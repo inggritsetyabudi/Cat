@@ -38,9 +38,12 @@ ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind) {
 const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
     static const std::vector<BuiltinMethodSpec> specs = [] {
         std::vector<BuiltinMethodSpec> entries;
-        auto addSizedLookMethods = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "len", "look", {}, makePlainType("USize")});
-            entries.push_back(BuiltinMethodSpec{receiverName, "is_empty", "look", {}, makePlainType("Bool")});
+        // `staged` marks a registered method with no lowering in any
+        // backend: sema rejects it by name instead of letting check
+        // pass and a backend fail later (collections audit, jalur D).
+        auto addSizedLookMethods = [&](const std::string& receiverName, bool staged = false) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "len", "look", {}, makePlainType("USize"), std::nullopt, false, staged});
+            entries.push_back(BuiltinMethodSpec{receiverName, "is_empty", "look", {}, makePlainType("Bool"), std::nullopt, false, staged});
         };
         auto addByteIndexMethod = [&](const std::string& receiverName) {
             entries.push_back(BuiltinMethodSpec{
@@ -62,19 +65,22 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
             entries.push_back(BuiltinMethodSpec{receiverName, "starts_with", "look", {asViewType(makeOwnedType(receiverName), "look")}, makePlainType("Bool")});
             entries.push_back(BuiltinMethodSpec{receiverName, "ends_with", "look", {asViewType(makeOwnedType(receiverName), "look")}, makePlainType("Bool")});
         };
-        auto addCapacityLookMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "capacity", "look", {}, makePlainType("USize")});
+        auto addCapacityLookMethod = [&](const std::string& receiverName, bool staged = false) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "capacity", "look", {}, makePlainType("USize"), std::nullopt, false, staged});
             // has_capacity: capacity policy is not ratified; rejected in sema.
             entries.push_back(BuiltinMethodSpec{receiverName, "has_capacity", "look", {makePlainType("USize")}, makePlainType("Bool"), std::nullopt, false, true});
         };
+        // clear/reserve/shrink_to_fit have no lowering and no ratified
+        // element-destruction or capacity contract on any collection;
+        // staged on every receiver (Vec included).
         auto addClearEditMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "clear", "edit", {}, makePlainType("Unit")});
+            entries.push_back(BuiltinMethodSpec{receiverName, "clear", "edit", {}, makePlainType("Unit"), std::nullopt, false, true});
         };
         auto addReserveEditMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "reserve", "edit", {makePlainType("USize")}, makePlainType("Unit")});
+            entries.push_back(BuiltinMethodSpec{receiverName, "reserve", "edit", {makePlainType("USize")}, makePlainType("Unit"), std::nullopt, false, true});
         };
         auto addShrinkToFitEditMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "shrink_to_fit", "edit", {}, makePlainType("Unit")});
+            entries.push_back(BuiltinMethodSpec{receiverName, "shrink_to_fit", "edit", {}, makePlainType("Unit"), std::nullopt, false, true});
         };
         // Span.slice: sub-span bounds/defect semantics are not ratified;
         // rejected in sema.
@@ -93,10 +99,14 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSizedLookMethods("Str");
         addSizedLookMethods("String");
         addSizedLookMethods("Span");
+        // Vec.len/is_empty lower on the legacy text path (the direct
+        // admission still rejects the Vec type by name). Map/Set/Queue
+        // have no storage representation or lowering at all, so even
+        // len/is_empty are staged there.
         addSizedLookMethods("Vec");
-        addSizedLookMethods("Map");
-        addSizedLookMethods("Set");
-        addSizedLookMethods("Queue");
+        addSizedLookMethods("Map", true);
+        addSizedLookMethods("Set", true);
+        addSizedLookMethods("Queue", true);
 
         addByteIndexMethod("Str");
         addByteEdgeMethods("Str");
@@ -120,9 +130,9 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSliceViewMethod("Span");
 
         addCapacityLookMethod("Vec");
-        addCapacityLookMethod("Map");
-        addCapacityLookMethod("Set");
-        addCapacityLookMethod("Queue");
+        addCapacityLookMethod("Map", true);
+        addCapacityLookMethod("Set", true);
+        addCapacityLookMethod("Queue", true);
 
         addClearEditMethod("Vec");
         addClearEditMethod("Map");
@@ -151,6 +161,11 @@ std::string unratifiedBuiltinMethodMessage(
     if (methodName == "find_byte" || methodName == "count_byte" || methodName == "contains_byte") {
         hint = "Hint: walk the bytes with `scan byte over text { ... }` and compare each `UInt8` yourself; "
                "the not-found convention for a search builtin has not been decided yet.";
+    } else if (receiverName == "Vec" || receiverName == "Map" ||
+               receiverName == "Set" || receiverName == "Queue") {
+        hint = "Hint: collections have no native lowering yet and collection literals are "
+               "staged; use Array[Int32, N] or Array[UInt8, N] for a fixed-size sequence "
+               "today, as there is no dynamic-collection replacement yet.";
     } else if (methodName == "has_capacity") {
         hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "
                "has not been decided yet.";

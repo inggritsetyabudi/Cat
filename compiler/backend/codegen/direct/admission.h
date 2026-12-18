@@ -20,6 +20,12 @@ struct DirectProgram {
     std::vector<const frontend::LirFunction*> functions;
     std::vector<const frontend::LirStatic*> statics;
     const frontend::LirFunction* entry_function = nullptr;
+    // Exact module-qualified symbol -> function. Same-named functions
+    // in different modules coexist here; identity is the symbol.
+    std::unordered_map<std::string, const frontend::LirFunction*> functions_by_symbol;
+    // Bare name -> function only while unique; a duplicate bare name
+    // stores nullptr so an identity-less call rejects as ambiguous
+    // instead of silently picking one module's function.
     std::unordered_map<std::string, const frontend::LirFunction*> functions_by_name;
     std::unordered_map<std::string, const frontend::LirStatic*> statics_by_name;
     std::unordered_map<std::string, const frontend::LirShape*> shapes_by_name;
@@ -33,9 +39,12 @@ struct DirectProgram {
 // outside the direct admission. Pure LIR validation, no LLVM types.
 DirectProgram admit_direct_program(const frontend::LirProgram& program);
 
-// Exact name first, then unique tail segment, mirroring the text emitter.
+// A carried callee symbol resolves exactly by identity. Without one,
+// exact unique bare name first, then unique tail segment, mirroring
+// the text emitter; ambiguous bare names resolve to nullptr.
 const frontend::LirFunction* resolve_direct_callee(
-    const DirectProgram& program, std::string_view callee);
+    const DirectProgram& program, std::string_view callee,
+    std::string_view callee_symbol = {});
 
 // Canonical type spelling: trimmed, generic arguments rejoined with ", ",
 // "ref Str" folded to "Str" (the canonical LIR spelling of a Str view),

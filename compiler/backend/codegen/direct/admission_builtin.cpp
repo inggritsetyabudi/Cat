@@ -88,6 +88,15 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         require_admitted_type(context, call.type, "builtin result");
     };
+    if (tag == "Char.from") {
+        if (call.builtinReceiver.has_value() || call.args.size() != 1) {
+            reject_admission(context.where() +
+                ": builtin 'Char.from' must take exactly one UInt32 argument.");
+        }
+        validate_value(context, call.args.front(), "UInt32", "Char.from argument");
+        require_result_type("Maybe[Char]");
+        return;
+    }
     if (tag == "String.from") {
         if (call.builtinReceiver.has_value() || call.args.size() != 1) {
             reject_admission(context.where() +
@@ -168,7 +177,7 @@ if (tag == "Arena.new") {
         is_search_method || method == "capacity";
     if (!is_known_receiver_method) {
         reject_admission(context.where() + ": builtin '" + tag +
-            "' is outside the direct admission (only String.from, String.as_str, "
+            "' is outside the direct admission (only Char.from, String.from, String.as_str, "
             "String.clone, String.len, String.is_empty, String.capacity, "
             "Arena.new, Arena.alloc, Arena.reset, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "

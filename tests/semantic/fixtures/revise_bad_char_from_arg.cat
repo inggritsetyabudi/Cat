@@ -1,0 +1,8 @@
+fn main() -> Int32 {
+    val m = Char.from(true)
+    pick m {
+        Some(c) { println(c) }
+        None { println("none") }
+    }
+    return 0
+}

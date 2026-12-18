@@ -143,9 +143,28 @@ def assert_native(exe: Path, expected: str, label: str, *, sanitized: bool = Fal
 def main() -> int:
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     compiler = compiler_path()
-    clang = shutil.which("clang") or shutil.which("clang.exe")
+    # First clang on PATH may lack compiler-rt; probe versioned
+    # candidates with the sanitizer flags this gate links with.
+    clang = None
+    override = os.environ.get("CLAW_SANITIZER_CLANG")
+    names = [override] if override else \
+        ["clang", "clang.exe"] + [f"clang-{n}" for n in range(23, 13, -1)]
+    probe = ARTIFACTS / "sanitizer_clang_probe.exe"
+    for name in names:
+        found = shutil.which(name) if name else None
+        if not found:
+            continue
+        result = subprocess.run(
+            [found, "-fsanitize=address,undefined", "-x", "c", "-",
+             "-o", str(probe)],
+            input="int main(void) { return 0; }\n", text=True,
+            capture_output=True, timeout=60)
+        if result.returncode == 0:
+            clang = found
+            break
     if not clang:
-        raise RuntimeError("clang is required for actual LLVM/native regression gates")
+        raise RuntimeError("clang with a working ASan/UBSan runtime is "
+                           "required for actual LLVM/native regression gates")
     cases = [("revise_int16_range", EXPECTED_INT16),
              ("revise_fixed_alloca_stress", "625023\n"),
              ("revise_fixed_alloca_condition", "200000\n200006\n")]

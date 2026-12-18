@@ -1,0 +1,6 @@
+fn main() {
+    val value = 1
+    val picked = pick value {
+    }
+    println(picked)
+}

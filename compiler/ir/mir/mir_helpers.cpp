@@ -155,6 +155,10 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
         return std::string("Arena.new");
     }
 
+    if (objectIdent->name == "Char" && member->member == "from") {
+        return std::string("Char.from");
+    }
+
     if (objectIdent->name == "String" && member->member == "from") {
         return std::string("String.from");
     }
@@ -172,6 +176,16 @@ SymbolLinkInfo localLinkInfo(std::string_view moduleName, std::string_view name,
 }
 
 void appendInst(FunctionLoweringContext& context, size_t blockIndex, MirInst inst) {
+    // Single funnel: every MIR instruction is stamped with the span
+    // of the AST node currently being lowered (SpanGuard), unless a
+    // producer already set a more precise span.
+    std::visit(
+        [&](auto& value) {
+            if (value.span.line == 0) {
+                value.span = context.currentSpan;
+            }
+        },
+        inst);
     context.function.blocks[blockIndex].insts.push_back(std::move(inst));
 }
 

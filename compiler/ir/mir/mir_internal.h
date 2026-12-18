@@ -30,6 +30,7 @@ struct FunctionLoweringContext {
     int nextTemp = 0;
     int nextBlock = 0;
     int nextRawRegion = 0;
+    IrSpan currentSpan;
     std::vector<LoopTargets> loopStack;
     std::vector<std::string> rawRegionStack;
 
@@ -46,7 +47,7 @@ struct FunctionLoweringContext {
     }
 
     size_t addBlock(const std::string& label) {
-        function.blocks.push_back(MirBlock{label, currentRawRegion(), {}});
+        function.blocks.push_back(MirBlock{label, currentRawRegion(), {}, currentSpan});
         return function.blocks.size() - 1;
     }
 
@@ -57,6 +58,22 @@ struct FunctionLoweringContext {
     std::optional<std::string> currentRawRegion() const {
         return rawRegionStack.empty() ? std::nullopt : std::optional<std::string>(rawRegionStack.back());
     }
+};
+
+// RAII: instructions appended while lowering one AST node carry
+// that node's span; nested nodes restore the enclosing span after.
+struct SpanGuard {
+    FunctionLoweringContext& context;
+    IrSpan previous;
+    SpanGuard(FunctionLoweringContext& context_, const SourceSpan& span)
+        : context(context_), previous(context_.currentSpan) {
+        if (span.line != 0) {
+            context.currentSpan = IrSpan{span.line, span.column};
+        }
+    }
+    ~SpanGuard() { context.currentSpan = previous; }
+    SpanGuard(const SpanGuard&) = delete;
+    SpanGuard& operator=(const SpanGuard&) = delete;
 };
 
 std::string quoted(const std::string& text);

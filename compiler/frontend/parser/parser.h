@@ -19,6 +19,33 @@ private:
     std::vector<Diagnostic> diagnostics;
     int nestingDepth = 0;
     bool fatalError = false;
+    // In a block header (`if`/`loop`/`scan`/`pick` scrutinee) a
+    // following `{` starts the block, so a shape literal may not
+    // start there: `pick value {}` is an empty pick, not a pick of
+    // the empty shape literal `value {}`. Nested positions (call
+    // arguments, index, parentheses, array elements, shape fields)
+    // reset the suppression. RAII so recovery paths restore it.
+    int suppressShapeLiteralDepth = 0;
+    struct SuppressShapeLiteralGuard {
+        Parser& parser;
+        explicit SuppressShapeLiteralGuard(Parser& owner) : parser(owner) {
+            ++parser.suppressShapeLiteralDepth;
+        }
+        ~SuppressShapeLiteralGuard() { --parser.suppressShapeLiteralDepth; }
+        SuppressShapeLiteralGuard(const SuppressShapeLiteralGuard&) = delete;
+        SuppressShapeLiteralGuard& operator=(const SuppressShapeLiteralGuard&) = delete;
+    };
+    struct AllowShapeLiteralGuard {
+        Parser& parser;
+        int saved;
+        explicit AllowShapeLiteralGuard(Parser& owner)
+            : parser(owner), saved(owner.suppressShapeLiteralDepth) {
+            parser.suppressShapeLiteralDepth = 0;
+        }
+        ~AllowShapeLiteralGuard() { parser.suppressShapeLiteralDepth = saved; }
+        AllowShapeLiteralGuard(const AllowShapeLiteralGuard&) = delete;
+        AllowShapeLiteralGuard& operator=(const AllowShapeLiteralGuard&) = delete;
+    };
 
     // Recursion guard: deeply nested source (generated code, fuzz
     // input) must be rejected with a diagnostic, never overflow the
@@ -86,6 +113,7 @@ private:
     std::unique_ptr<PickExpr> parsePickExpression();
 
     std::unique_ptr<Expr> parseExpression(int minBindingPower = 0);
+    std::unique_ptr<Expr> parseBlockHeaderExpression();
     std::unique_ptr<Expr> parseUnary();
     std::unique_ptr<Expr> parsePostfix();
     std::unique_ptr<Expr> parsePrimary();

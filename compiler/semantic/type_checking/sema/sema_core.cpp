@@ -65,6 +65,26 @@ const FunctionSignature* SemanticAnalyzer::lookupCallableSignature(const Expr* c
                 const std::string qualifiedName = objectIdent->name + "." + member->member;
                 return lookupFunctionSignature(qualifiedName);
             }
+            if (!sym) {
+                // Ownership and MIR lowering run after analyze() has
+                // exited the module scope, so the scope lookup above
+                // finds nothing there. The imported bindings persist
+                // for exactly this post-analysis resolution; without
+                // it a qualified module call loses its identity.
+                for (const auto& binding : importedBindings) {
+                    if (binding.name != objectIdent->name ||
+                        binding.kind != SymbolKind::Module || !binding.moduleInfo) {
+                        continue;
+                    }
+                    const auto exported =
+                        binding.moduleInfo->exportedItems.find(member->member);
+                    if (exported != binding.moduleInfo->exportedItems.end() &&
+                        exported->second.kind == SymbolKind::Function &&
+                        exported->second.functionSignature.has_value()) {
+                        return &*exported->second.functionSignature;
+                    }
+                }
+            }
         }
     }
 

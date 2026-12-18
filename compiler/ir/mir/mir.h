@@ -22,6 +22,15 @@ struct ChoiceDecl;
 struct StaticDecl;
 struct BlockStmt;
 
+// Source position of one IR instruction (1-based; line 0 = unknown).
+// Stamped at the MIR appendInst funnel from the AST node being
+// lowered, copied MIR -> LIR, and printed by direct admission as
+// module:line:col so a rejection names the instruction, not the fn.
+struct IrSpan {
+    size_t line = 0;
+    size_t column = 0;
+};
+
 struct MirTemporaryDrop {
     std::string name;
     std::string type;
@@ -66,6 +75,7 @@ struct MirBindingInst {
     std::string type;
     std::optional<MirValue> init;
     std::string bindingKey;
+    IrSpan span;
 };
 
 struct MirStoreInst {
@@ -77,36 +87,43 @@ struct MirStoreInst {
     // Binding/result-slot stores keep this false (they store the
     // owner's address into a borrow object).
     bool throughBorrow = false;
+    IrSpan span;
 };
 
 struct MirStoreFieldInst {
     MirValue object;
     std::string field;
     MirValue value;
+    IrSpan span;
 };
 
 struct MirReturnInst {
     MirValue value;
+    IrSpan span;
 };
 
 struct MirDiscardInst {
     MirValue value;
+    IrSpan span;
 };
 
 struct MirDropInst {
     std::string name;
     std::string type;
     std::string bindingKey;
+    IrSpan span;
 };
 
 struct MirBranchInst {
     MirValue condition;
     std::string trueLabel;
     std::string falseLabel;
+    IrSpan span;
 };
 
 struct MirGotoInst {
     std::string targetLabel;
+    IrSpan span;
 };
 
 struct MirScanInst {
@@ -118,6 +135,7 @@ struct MirScanInst {
     std::string exitLabel;
     std::string itemBindingKey;
     std::string indexBindingKey;
+    IrSpan span;
 };
 
 struct MirScanInitInst {
@@ -128,11 +146,13 @@ struct MirScanInitInst {
     MirValue iterable;
     std::string itemBindingKey;
     std::string indexBindingKey;
+    IrSpan span;
 };
 
 struct MirPickInst {
     MirValue value;
     std::vector<MirPickCase> cases;
+    IrSpan span;
 };
 
 struct MirTryInst {
@@ -143,6 +163,7 @@ struct MirTryInst {
     bool autoPropagate = false;
     std::string okBindingKey;
     std::string failBindingKey;
+    IrSpan span;
 };
 
 struct MirChoiceMakeInst {
@@ -150,14 +171,17 @@ struct MirChoiceMakeInst {
     std::string type;
     std::string variantName;
     std::vector<MirValue> payloads;
+    IrSpan span;
 };
 
 struct MirStopInst {
     std::string targetLabel;
+    IrSpan span;
 };
 
 struct MirSkipInst {
     std::string targetLabel;
+    IrSpan span;
 };
 
 struct MirExternalCallInfo {
@@ -176,6 +200,11 @@ struct MirCallInst {
     std::optional<std::string> builtinTag;
     std::optional<MirExternalCallInfo> externalInfo;
     std::optional<MirValue> builtinReceiver;
+    // Module-qualified identity of the callee declaration
+    // ("src.math::add"); empty for builtin/runtime/foreign calls.
+    // `callee` stays the source spelling for diagnostics and format.
+    std::string calleeSymbol;
+    IrSpan span;
 };
 
 struct MirFieldInst {
@@ -186,6 +215,7 @@ struct MirFieldInst {
     // Place address for a `ref mut` projection borrow: result holds
     // the field's address (type is the ref mut view type), not a copy.
     bool address = false;
+    IrSpan span;
 };
 
 struct MirIndexInst {
@@ -195,12 +225,14 @@ struct MirIndexInst {
     std::string type;
     // Same place-address form as MirFieldInst::address.
     bool address = false;
+    IrSpan span;
 };
 
 struct MirStoreIndexInst {
     MirValue object;
     MirValue index;
     MirValue value;
+    IrSpan span;
 };
 
 struct MirUnaryInst {
@@ -208,6 +240,7 @@ struct MirUnaryInst {
     std::string op;
     MirValue operand;
     std::string type;
+    IrSpan span;
 };
 
 struct MirBinaryInst {
@@ -216,6 +249,7 @@ struct MirBinaryInst {
     MirValue left;
     MirValue right;
     std::string type;
+    IrSpan span;
 };
 
 using MirInst = std::variant<
@@ -245,10 +279,13 @@ struct MirBlock {
     std::string label;
     std::optional<std::string> rawRegion;
     std::vector<MirInst> insts;
+    // Span of the construct that opened the block (raw/if/loop/...).
+    IrSpan span;
 };
 
 struct MirFunction {
     std::string name;
+    std::string moduleName;
     size_t spanLine = 0;
     size_t spanColumn = 0;
     std::vector<MirParam> params;

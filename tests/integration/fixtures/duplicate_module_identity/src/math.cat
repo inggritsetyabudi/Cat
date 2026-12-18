@@ -1,0 +1,7 @@
+fn combine(left: Int32, right: Int32) -> Int32 {
+    return left + right
+}
+
+share fn add(left: Int32, right: Int32) -> Int32 {
+    return combine(left, right)
+}

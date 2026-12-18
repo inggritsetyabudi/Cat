@@ -1,0 +1,4 @@
+fn main() {
+    val map = 1
+    println(map)
+}

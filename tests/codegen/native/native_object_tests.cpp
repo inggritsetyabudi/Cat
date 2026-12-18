@@ -130,6 +130,49 @@ int main(int argc, char** argv) {
             require(runtimeBytes.find(symbol) != std::string::npos,
                     std::string("runtime IR object missing symbol ") + symbol);
         }
+        // Runtime IR text: same module, verified, for the default-matrix
+        // target-sanitizer relink (program IR + runtime IR instrumented).
+        const auto runtimeIrText =
+            claw::native::runtime::emitRuntimeIrText(
+                "x86_64-unknown-linux-gnu");
+        // Printed definitions carry linkage/visibility words between
+        // `define` and the name (e.g. `define dso_local void @...`),
+        // so check the name occurs on a `define` line, not a declare.
+        for (const char* symbol :
+             {"claw.runtime.println.i128", "claw.runtime.string.alloc",
+              "claw.runtime.arena.alloc"}) {
+            // LLVM prints dotted names unquoted: @claw.runtime...(
+            const std::string needle = std::string("@") + symbol + "(";
+            const std::string quotedNeedle =
+                std::string("@\"") + symbol + "\"(";
+            bool defined = false;
+            size_t at = 0;
+            while (!defined) {
+                const size_t plainAt = runtimeIrText.find(needle, at);
+                const size_t quotedAt = runtimeIrText.find(quotedNeedle, at);
+                at = plainAt < quotedAt ? plainAt : quotedAt;
+                if (at == std::string::npos) {
+                    break;
+                }
+                const size_t lineStart = runtimeIrText.rfind('\n', at);
+                const std::string line = runtimeIrText.substr(
+                    lineStart == std::string::npos ? 0 : lineStart + 1,
+                    at - (lineStart == std::string::npos ? 0 : lineStart + 1));
+                if (line.rfind("define ", 0) == 0) {
+                    defined = true;
+                    break;
+                }
+                at += needle.size();
+            }
+            require(defined,
+                    std::string("runtime IR text missing definition ") + symbol);
+        }
+        {
+            std::ofstream stream(directory / "runtime-ir.ll",
+                                 std::ios::binary);
+            stream << runtimeIrText;
+            require(stream.good(), "cannot write runtime-ir.ll artifact");
+        }
         bool mismatchRejected = false;
         try {
             claw::native::runtime::emitRuntimeObject(

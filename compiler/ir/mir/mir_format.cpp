@@ -17,6 +17,22 @@ Overloaded(Ts...) -> Overloaded<Ts...>;
 std::string indentText(int indent) {
     return std::string(static_cast<size_t>(indent) * 2, ' ');
 }
+// Show the resolved identity when the source spelling alone does not
+// determine it: qualified module/method calls and import aliases. A
+// bare local call already spells its own tail name.
+std::string calleeSymbolSuffix(const std::string& callee, const std::string& symbol) {
+    if (symbol.empty()) {
+        return {};
+    }
+    const size_t scope = symbol.rfind("::");
+    const std::string tail = scope == std::string::npos ? symbol : symbol.substr(scope + 2);
+    const bool moduleQualified = !callee.empty() && callee.front() >= 'a' &&
+        callee.front() <= 'z' && callee.find('.') != std::string::npos;
+    if (!moduleQualified && tail == callee) {
+        return {};
+    }
+    return " [symbol=" + symbol + "]";
+}
 std::string externalCallSuffix(const std::optional<MirExternalCallInfo>& info) {
     if (!info.has_value()) {
         return {};
@@ -250,7 +266,8 @@ std::string formatInst(const MirInst& inst, int indent) {
                 }
                 out << formatValue(value.args[i]);
             }
-            out << ") : " << value.type << externalCallSuffix(value.externalInfo) << "\n";
+            out << ") : " << value.type << externalCallSuffix(value.externalInfo)
+                << calleeSymbolSuffix(value.callee, value.calleeSymbol) << "\n";
             return out.str();
         },
         [&](const MirFieldInst& value) {
