@@ -101,7 +101,12 @@ bool is_synthetic_builtin_choice(const LirChoice& choice) {
 } // namespace
 
 const LirFunction* resolve_direct_callee(
-    const DirectProgram& program, std::string_view callee) {
+    const DirectProgram& program, std::string_view callee,
+    std::string_view callee_symbol) {
+    if (!callee_symbol.empty()) {
+        const auto found = program.functions_by_symbol.find(std::string(callee_symbol));
+        return found != program.functions_by_symbol.end() ? found->second : nullptr;
+    }
     if (const auto found = program.functions_by_name.find(std::string(callee));
         found != program.functions_by_name.end()) {
         return found->second;
@@ -121,16 +126,24 @@ DirectProgram admit_direct_program(const LirProgram& program) {
     for (const LirModule& module : program.modules) {
         for (const LirDecl& decl : module.decls) {
             if (const auto* function = std::get_if<LirFunction>(&decl)) {
-                if (!admitted.functions_by_name.emplace(function->name, function).second) {
-                    reject_admission("duplicate function name '" + function->name +
-                        "' makes direct calls ambiguous.");
+                if (!global_symbols.insert(function->linkage.symbol).second) {
+                    reject_admission("duplicate global symbol '" + function->linkage.symbol +
+                        "'. Hint: two modules with the same module name cannot both define '" +
+                        function->name + "'; rename one module or one function.");
+                }
+                admitted.functions_by_symbol.emplace(function->linkage.symbol, function);
+                // Same bare name in another module is a distinct
+                // identity, not an error; it only makes identity-less
+                // bare resolution ambiguous (nullptr sentinel).
+                if (const auto existing = admitted.functions_by_name.find(function->name);
+                    existing != admitted.functions_by_name.end()) {
+                    existing->second = nullptr;
+                } else {
+                    admitted.functions_by_name.emplace(function->name, function);
                 }
                 if (admitted.statics_by_name.contains(function->name)) {
                     reject_admission("function name '" + function->name +
                         "' duplicates a static name.");
-                }
-                if (!global_symbols.insert(function->linkage.symbol).second) {
-                    reject_admission("duplicate global symbol '" + function->linkage.symbol + "'.");
                 }
                 admitted.functions.push_back(function);
             } else if (const auto* static_decl = std::get_if<LirStatic>(&decl)) {

@@ -1,0 +1,7 @@
+fn trim(values: ref mut Vec[Int32]) {
+    values.clear()
+    values.reserve(8)
+    values.shrink_to_fit()
+}
+
+fn main() {}

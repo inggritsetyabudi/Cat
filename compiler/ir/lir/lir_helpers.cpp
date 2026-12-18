@@ -124,6 +124,22 @@ std::string externalInfoSuffix(const std::optional<LirExternalCallInfo>& info) {
     return out.str();
 }
 
+// Mirrors the MIR formatter: identity shown when the source spelling
+// alone does not determine it (qualified calls, import aliases).
+std::string calleeSymbolSuffix(const std::string& callee, const std::string& symbol) {
+    if (symbol.empty()) {
+        return {};
+    }
+    const size_t scope = symbol.rfind("::");
+    const std::string tail = scope == std::string::npos ? symbol : symbol.substr(scope + 2);
+    const bool moduleQualified = !callee.empty() && callee.front() >= 'a' &&
+        callee.front() <= 'z' && callee.find('.') != std::string::npos;
+    if (!moduleQualified && tail == callee) {
+        return {};
+    }
+    return " [symbol=" + symbol + "]";
+}
+
 std::string formatSymbolLinkInfo(const SymbolLinkInfo& info) {
     std::ostringstream out;
     out << " [abi=" << (info.abi.empty() ? std::string("unknown") : info.abi)

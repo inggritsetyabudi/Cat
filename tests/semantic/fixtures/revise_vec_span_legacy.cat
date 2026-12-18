@@ -1,0 +1,8 @@
+fn span_len(values: Vec[Int32]) -> USize {
+    val view: Span[Int32] = values.span()
+    return view.len()
+}
+
+fn main() {
+    println(1)
+}

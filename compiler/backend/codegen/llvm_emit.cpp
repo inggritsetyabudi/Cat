@@ -46,10 +46,16 @@ std::string LlvmEmitter::emit() {
     std::ostringstream out;
     out << "; ModuleID = 'claw'\n";
     out << "target triple = \"" << nativeTargetTriple() << "\"\n\n";
-    out << "declare float @llvm.minimum.f32(float, float)\n";
-    out << "declare double @llvm.minimum.f64(double, double)\n";
-    out << "declare float @llvm.maximum.f32(float, float)\n";
-    out << "declare double @llvm.maximum.f64(double, double)\n";
+    // Saturating float->int casts (PRD section 20) for every width the
+    // `as` operator can target; unused declarations are harmless.
+    for (const char* sign : {"fptosi", "fptoui"}) {
+        for (const char* dst : {"i8", "i16", "i32", "i64", "i128"}) {
+            out << "declare " << dst << " @llvm." << sign << ".sat." << dst
+                << ".f32(float)\n";
+            out << "declare " << dst << " @llvm." << sign << ".sat." << dst
+                << ".f64(double)\n";
+        }
+    }
     out << "%claw.slice = type { ptr, i64 }\n";
     out << "%claw.buffer = type { ptr, i64, i64 }\n";
 

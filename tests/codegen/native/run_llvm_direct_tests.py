@@ -271,13 +271,23 @@ REJECTED = {
     "builtin-span-slice": (FIXTURES / "revise_builtin_rejected_span_slice.cat",
                            "`Span.slice(...)` is not part of the ratified "
                            "Cat surface yet"),
+    # Vec.span lowers on the legacy text path, but the Vec type itself
+    # is outside the direct admission and must be rejected by name.
+    "vec-span-type": (FRONTEND / "revise_vec_span_legacy.cat",
+                      "collections have no native lowering yet"),
     # Raw-only external contracts have no text-path lowering either;
     # non-"c" ABI contracts are outside the proven foreign boundary.
+    # Block span: raw opens at 4:5, fn at line 3.
     "foreign-raw-contract": (
         FIXTURES / "revise_foreign_raw_rejected" / "main.cat",
+        "main:4:5: function 'main' block 'raw_0': "
         "carries a raw region, outside the direct admission"),
+    # Per-instruction admission span: fn is at line 3, the rejected
+    # measure(...) call is at 4:13; where() must name the call site
+    # as module:line:col, not the function declaration.
     "foreign-aggregate-contract": (
         FIXTURES / "revise_foreign_aggregate_rejected" / "main.cat",
+        "main:4:13: function 'main' block 'entry': "
         "external call 'measure' linkage 'measure' (abi 'claw') is "
         "outside the direct admission"),
 }

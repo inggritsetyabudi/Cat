@@ -72,6 +72,16 @@ LirCallKind classifyCallKind(const MirCallInst& call, const std::unordered_set<s
         return LirCallKind::Direct;
     }
 
+    if (!call.calleeSymbol.empty()) {
+        // Resolved declaration identity: an alias import
+        // (`add as left_add`) or a qualified module call is a direct
+        // call to that symbol even when the source spelling matches
+        // no declared bare name.
+        return call.callee.find('.') != std::string::npos
+            ? LirCallKind::ModuleDirect
+            : LirCallKind::Direct;
+    }
+
     if (call.callee.find('.') != std::string::npos && knownFunctions.contains(tail)) {
         return LirCallKind::ModuleDirect;
     }

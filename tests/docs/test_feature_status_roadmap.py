@@ -64,8 +64,10 @@ class TestRoadmapInventory(unittest.TestCase):
     def test_counts_reconcile_and_ratified_owners_are_not_promoted(self):
         counts = {label: sum(c[3] == label for c in self.row_map.values())
                   for label in ('[diterima compiler]', '[diputuskan]', '[diusulkan]')}
-        self.assertEqual(counts['[diterima compiler]'], 55)
-        self.assertEqual(counts['[diputuskan]'], 295)
+        # 55 + 4 promoted 2026-12-18 (Char.from, float saturating cast,
+        # NaN-to-zero, fptosi.sat lowering; fixture-gated in the ledger).
+        self.assertEqual(counts['[diterima compiler]'], 59)
+        self.assertEqual(counts['[diputuskan]'], 291)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)
         for label, count in counts.items():

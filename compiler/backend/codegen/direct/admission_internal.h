@@ -11,6 +11,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 namespace claw::codegen::direct {
@@ -62,13 +63,28 @@ struct FunctionContext {
     std::string block_label;
     std::size_t block_index = 0;
     std::size_t inst_index = 0;
+    // Span of the instruction currently being validated; line 0
+    // outside instruction loops (signature phase).
+    IrSpan inst_span;
 
     FunctionContext(const DirectProgram& program_, const LirFunction& function_)
         : program(program_), function(function_) {}
 
+    // Tutor location: module:line:col of the offending instruction
+    // (function declaration span only when no instruction is current).
     std::string where() const {
-        std::string at = function.spanLine ? " at line " + std::to_string(function.spanLine) + ":" + std::to_string(function.spanColumn) : "";
-        return "function '" + function.name + "'" + at + " block '" + block_label + "'";
+        const std::size_t line = inst_span.line ? inst_span.line : function.spanLine;
+        const std::size_t column = inst_span.line ? inst_span.column : function.spanColumn;
+        std::string at;
+        if (line != 0) {
+            at = (function.moduleName.empty() ? std::string{} : function.moduleName + ":") +
+                std::to_string(line) + ":" + std::to_string(column) + ": ";
+        }
+        return at + "function '" + function.name + "' block '" + block_label + "'";
+    }
+
+    void set_inst_span(const LirInst& inst) {
+        inst_span = std::visit([](const auto& value) { return value.span; }, inst);
     }
 };
 

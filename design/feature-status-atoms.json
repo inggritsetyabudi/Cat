@@ -1829,13 +1829,40 @@
   },
   "G2-PRD-20-NARROW-CHAR": {
     "source_anchor": "design/prd/PRD.md#20-keputusan-penutup-diputuskan-agar-tidak-ada-yang-menggantung",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_float_nan_cast_char_from.cat",
+      "tests/semantic/fixtures/revise_bad_char_from_arg.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"test_native/revise_float_nan_cast_char_from.cat\" \\\n  \"$SCRIPT_DIR/../codegen/native/fixtures/revise_float_nan_cast_char_from.cat\""
+      },
+      {
+        "path": "tests/codegen/native/run_native_tests.sh",
+        "text": "if [[ \"$nan_cast_stdout\" != $'false\\ntrue\\nfalse\\ntrue\\n255\\n127\\n0\\n-128\\n0\\n9223372036854775807\\n0\\n4294967295\\n1000000000000000019884624838656\\n1000000000000000019884624838656\\n65535\\n97\\nnone\\nnone\\n1114111\\nnone\\n98' ]]; then"
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"Char.from requires UInt32\" \\\n  \"$FIXTURE_DIR/revise_bad_char_from_arg.cat\" \\\n  \"Char.from(n) requires UInt32\""
+      }
+    ]
   },
   "G2-PRD-20-NARROW-FLOAT": {
     "source_anchor": "design/prd/PRD.md#20-keputusan-penutup-diputuskan-agar-tidak-ada-yang-menggantung",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_float_nan_cast_char_from.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"test_native/revise_float_nan_cast_char_from.cat\" \\\n  \"$SCRIPT_DIR/../codegen/native/fixtures/revise_float_nan_cast_char_from.cat\""
+      },
+      {
+        "path": "tests/codegen/native/run_native_tests.sh",
+        "text": "if [[ \"$nan_cast_stdout\" != $'false\\ntrue\\nfalse\\ntrue\\n255\\n127\\n0\\n-128\\n0\\n9223372036854775807\\n0\\n4294967295\\n1000000000000000019884624838656\\n1000000000000000019884624838656\\n65535\\n97\\nnone\\nnone\\n1114111\\nnone\\n98' ]]; then"
+      }
+    ]
   },
   "G2-PRD-20-NARROW-INT": {
     "source_anchor": "design/prd/PRD.md#20-keputusan-penutup-diputuskan-agar-tidak-ada-yang-menggantung",
@@ -1896,13 +1923,35 @@
   },
   "G2-PRD-20-NARROW-FLOAT-NAN": {
     "source_anchor": "design/prd/PRD.md#20-keputusan-penutup-diputuskan-agar-tidak-ada-yang-menggantung",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_float_nan_cast_char_from.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"test_native/revise_float_nan_cast_char_from.cat\" \\\n  \"$SCRIPT_DIR/../codegen/native/fixtures/revise_float_nan_cast_char_from.cat\""
+      },
+      {
+        "path": "tests/codegen/native/run_native_tests.sh",
+        "text": "if [[ \"$nan_cast_stdout\" != $'false\\ntrue\\nfalse\\ntrue\\n255\\n127\\n0\\n-128\\n0\\n9223372036854775807\\n0\\n4294967295\\n1000000000000000019884624838656\\n1000000000000000019884624838656\\n65535\\n97\\nnone\\nnone\\n1114111\\nnone\\n98' ]]; then"
+      }
+    ]
   },
   "G2-PRD-20-NARROW-FLOAT-LLVM": {
     "source_anchor": "design/prd/PRD.md#20-keputusan-penutup-diputuskan-agar-tidak-ada-yang-menggantung",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_float_nan_cast_char_from.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"test_native/revise_float_nan_cast_char_from.cat\" \\\n  \"$SCRIPT_DIR/../codegen/native/fixtures/revise_float_nan_cast_char_from.cat\""
+      },
+      {
+        "path": "tests/codegen/native/run_native_tests.sh",
+        "text": "if [[ \"$nan_cast_stdout\" != $'false\\ntrue\\nfalse\\ntrue\\n255\\n127\\n0\\n-128\\n0\\n9223372036854775807\\n0\\n4294967295\\n1000000000000000019884624838656\\n1000000000000000019884624838656\\n65535\\n97\\nnone\\nnone\\n1114111\\nnone\\n98' ]]; then"
+      }
+    ]
   },
   "G2-PLAN-G1": {
     "source_anchor": "design/prd/PRD-CHANGES-v0.1-to-v1.0.md#2-perubahan-global-berlaku-di-seluruh-prd",

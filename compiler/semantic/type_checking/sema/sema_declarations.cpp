@@ -38,6 +38,7 @@ void SemanticAnalyzer::registerPrelude() {
 }
 
 void SemanticAnalyzer::analyze(ModuleDecl* module) {
+    currentModuleName = module && !module->name.empty() ? module->name : "<unknown>";
     analysisResult = AnalysisResult{};
     diagnostics.clear();
     currentFunction = nullptr;
@@ -169,6 +170,24 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
             return;
         }
         if (allowDiscard && name == "_") {
+            return;
+        }
+        if ((name == "vec" || name == "set" || name == "map") &&
+            (category == "Variable name" || category == "Parameter name" ||
+             category == "Function name")) {
+            // PRD section 2: vec/set/map are reserved collection
+            // literal words, so `vec[`, `set(`, and `map{` always read
+            // as literals. A binding, parameter, or function with one
+            // of those names could be declared but never used in
+            // those positions; reject the declaration by name instead
+            // of misdiagnosing the use site. Field names stay allowed:
+            // `owner.map` is unambiguous.
+            reportError(
+                span,
+                "'" + name + "' is a reserved collection literal word and cannot be used as a " +
+                    std::string(category == "Function name" ? "function" :
+                                category == "Parameter name" ? "parameter" : "variable") +
+                    " name. Choose a different name, for example '" + name + "_values'.");
             return;
         }
 

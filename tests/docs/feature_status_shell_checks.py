@@ -11,7 +11,7 @@ import re
 
 STDOUT_IF = re.compile(r'^if \[\[ "\$(\w*stdout)" != (.+) \]\]; then$')
 SANITIZER_IF = re.compile(
-    r'^if (?:printf .*\| clang -fsanitize=[^;]+; then|'
+    r'^if (?:printf .*\| (?:clang|"\$SANITIZER_CLANG") -fsanitize=[^;]+; then|'
     r'\[\[ -x "\$CWD_TEST_DIR/asan_probe" \]\]; then)$'
 )
 

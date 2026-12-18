@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 #include <string_view>
 
 namespace claw::native::runtime {
@@ -27,5 +28,13 @@ void validateRuntimeTarget(std::string_view expectedTargetTriple);
 void emitRuntimeObject(const std::filesystem::path& path,
                        std::string_view expectedTargetTriple,
                        bool optimize);
+
+// Same runtime module as emitRuntimeObject, returned as verified IR
+// text. Test evidence only: it lets the default-matrix gate relink the
+// default program IR together with the IR runtime under target
+// ASan/UBSan/LSan, so runtime code is instrumented too instead of
+// silently substituting the legacy C runtime. User builds never take
+// this path; they link the object above in-process.
+std::string emitRuntimeIrText(std::string_view expectedTargetTriple);
 
 } // namespace claw::native::runtime

@@ -1,0 +1,5 @@
+fn main() {
+    val value = 1
+    pick value {
+    }
+}

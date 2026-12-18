@@ -14,16 +14,10 @@ std::string llvmFunctionLinkage(const SymbolLinkInfo& linkage) {
     return {};
 }
 
-std::string LlvmEmitter::symbolForDirectCall(std::string_view callee) const {
-    const auto directIt = functionsByName.find(std::string(callee));
-    if (directIt != functionsByName.end()) {
-        return quoteGlobal(directIt->second->linkage.symbol);
-    }
-
-    const std::string tail = tailSegment(callee);
-    const auto tailIt = functionsByName.find(tail);
-    if (tailIt != functionsByName.end()) {
-        return quoteGlobal(tailIt->second->linkage.symbol);
+std::string LlvmEmitter::symbolForDirectCall(
+    std::string_view callee, std::string_view calleeSymbol) const {
+    if (const LirFunction* target = lookupDirectFunction(callee, calleeSymbol)) {
+        return quoteGlobal(target->linkage.symbol);
     }
 
     throw std::runtime_error("Unable to resolve direct call target '" + std::string(callee) + "' in LLVM lowering.");
@@ -40,8 +34,8 @@ void LlvmEmitter::emitCallInst(const LirCallInst& value, FunctionState& state, s
     switch (value.kind) {
     case LirCallKind::Direct:
     case LirCallKind::ModuleDirect:
-        directTarget = lookupDirectFunction(value.callee);
-        calleeSymbol = symbolForDirectCall(value.callee);
+        directTarget = lookupDirectFunction(value.callee, value.calleeSymbol);
+        calleeSymbol = symbolForDirectCall(value.callee, value.calleeSymbol);
         break;
     case LirCallKind::Runtime:
         if (value.args.size() != 1) {

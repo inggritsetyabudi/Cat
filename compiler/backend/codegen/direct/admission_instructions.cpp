@@ -111,7 +111,7 @@ void validate_call(FunctionContext& context, const LirCallInst& call) {
             "' carries builtin metadata outside the direct admission.");
     }
     if (call.kind == LirCallKind::Direct || call.kind == LirCallKind::ModuleDirect) {
-        const LirFunction* callee = resolve_direct_callee(context.program, call.callee);
+        const LirFunction* callee = resolve_direct_callee(context.program, call.callee, call.calleeSymbol);
         if (callee == nullptr) {
             reject_admission(context.where() + ": direct call target '" + call.callee +
                 "' does not resolve to exactly one admitted function.");

@@ -1,0 +1,47 @@
+// NaN comparisons, saturating float->int `as` casts (PRD section 20),
+// and Char.from(n) -> Maybe[Char]. Both backends must agree exactly.
+fn show(code: UInt32) {
+    pick Char.from(code) {
+        Some(c) {
+            println(c)
+        }
+        None {
+            println("none")
+        }
+    }
+}
+
+fn main() -> Int32 {
+    val nan: Float64 = 0.0 / 0.0
+    println(nan == nan)
+    println(nan != nan)
+    println(nan < 1.0)
+    val nan32: Float32 = 0.0 / 0.0
+    println(nan32 != nan32)
+
+    val big: Float64 = 300.0
+    println(big as UInt8)
+    println(big as Int8)
+    val neg: Float64 = -300.0
+    println(neg as UInt8)
+    println(neg as Int8)
+    println(nan as Int32)
+    val inf: Float64 = 1.0 / 0.0
+    println(inf as Int64)
+    println(-inf as UInt64)
+    println(inf as UInt32)
+    val huge: Float64 = 1.0e30
+    println(huge as Int128)
+    println(huge as UInt128)
+    val wide32: Float32 = 70000.0
+    println(wide32 as UInt16)
+
+    show(97_UInt32)
+    show(55296_UInt32)
+    show(57343_UInt32)
+    show(1114111_UInt32)
+    show(1114112_UInt32)
+    val code: UInt32 = 98
+    show(code)
+    return 0
+}

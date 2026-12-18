@@ -1,0 +1,4 @@
+fn main() {
+    val values = Queue.new()
+    println(1)
+}

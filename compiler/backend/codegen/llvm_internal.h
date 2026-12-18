@@ -476,6 +476,10 @@ public:
 private:
     const LirProgram& program;
     bool emitNativeEntry = false;
+    // Exact module-qualified symbol -> function (call identity).
+    std::unordered_map<std::string, const LirFunction*> functionsBySymbol;
+    // Bare name -> function only while unique; duplicate bare names
+    // store nullptr so identity-less calls fail instead of guessing.
     std::unordered_map<std::string, const LirFunction*> functionsByName;
     std::unordered_map<std::string, const LirShape*> shapesByName;
     std::unordered_map<std::string, const LirChoice*> choicesByName;
@@ -514,7 +518,8 @@ private:
     bool isBorrowPointerObjectType(std::string_view typeText) const;
     std::string llvmParamAbiType(const LirParam& param) const;
     std::string llvmFunctionReturnType(const LirFunction& fn) const;
-    const LirFunction* lookupDirectFunction(std::string_view callee) const;
+    const LirFunction* lookupDirectFunction(
+        std::string_view callee, std::string_view calleeSymbol = {}) const;
     void materializeChoiceBinding(
         const PendingChoiceBinding& binding,
         FunctionState& state,
@@ -611,7 +616,8 @@ private:
     void emitStrRangeView(const LirStrRangeViewInst& value, FunctionState& state, std::vector<std::string>& lines);
     void emitIndexStore(const LirStoreIndexInst& value, FunctionState& state, std::vector<std::string>& lines);
     std::string ensureValue(const LirValue& value, FunctionState& state, std::vector<std::string>& lines);
-    std::string symbolForDirectCall(std::string_view callee) const;
+    std::string symbolForDirectCall(
+        std::string_view callee, std::string_view calleeSymbol = {}) const;
     std::string emitFunction(const LirFunction& fn);
     std::string emitFunctionDefs();
     std::string emitNativeEntryWrapper() const;

@@ -208,6 +208,14 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 }
                 sig.returnType = method->returnType ? resolveTypeNode(method->returnType.get(), typeParams) : makePlainType("Unit");
                 populateFunctionScopeMetadata(sig);
+                if (info.methods.contains(method->name)) {
+                    reportError(method.get(),
+                                "Duplicate method '" + method->name + "' in contract '" +
+                                    contract->name +
+                                    "'. Hint: keep one declaration of '" + method->name +
+                                    "'; contracts cannot overload a method name.");
+                    continue;
+                }
                 info.methods[method->name] = sig;
                 // Also register contract method signature for type-checking
                 analysisResult.contractMethods[contract->name + "." + method->name] = sig;
@@ -233,6 +241,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 ? resolveTypeNode(fn->returnType.get(), typeParams)
                 : makePlainType("Unit");
             populateFunctionScopeMetadata(signature);
+            signature.identity = currentModuleName + "::" + fn->name;
 
             if (fn->name == "main") {
                 // The entry signature is validated here so `claw check`
@@ -260,6 +269,23 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             analysisResult.functionSignatures[fn] = signature;
             analysisResult.functionsByName[fn->name] = signature;
         } else if (auto* impl = dynamic_cast<ImplementsDecl*>(decl.get())) {
+            // The target must be a declared shape/choice. Implementing an
+            // unknown name used to pass `check` and fail in both backends,
+            // and implementing a built-in type (e.g. String.clone) was
+            // silently shadowed by the built-in method.
+            if (typeCatalog.isBuiltinTypeName(impl->typeName)) {
+                reportError(impl,
+                            "Cannot implement methods for built-in type '" + impl->typeName +
+                                "'; its methods are provided by the language and cannot be "
+                                "replaced. Hint: wrap it in your own shape and implement "
+                                "methods on that shape instead.");
+            } else if (!lookupShape(impl->typeName) && !lookupChoice(impl->typeName)) {
+                reportError(impl,
+                            "Unknown type '" + impl->typeName +
+                                "' in implements declaration. Hint: declare `shape " +
+                                impl->typeName + " { ... }` (or import it) before "
+                                "implementing methods for it.");
+            }
             std::unordered_map<std::string, FunctionSignature> implMethodSignatures;
             for (const auto& method : impl->methods) {
                 FunctionSignature signature;
@@ -290,6 +316,18 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 populateFunctionScopeMetadata(signature);
 
                 std::string fullMethodName = impl->typeName + "." + method->name;
+                signature.identity = currentModuleName + "::" + fullMethodName;
+                if (analysisResult.functionsByName.contains(fullMethodName)) {
+                    // No overloading: a second definition used to overwrite
+                    // the first here, pass `check`, then fail in both
+                    // backends as an ambiguous duplicate function.
+                    reportError(method.get(),
+                                "Duplicate method '" + fullMethodName +
+                                    "'. Hint: keep one definition of '" + method->name +
+                                    "' for '" + impl->typeName +
+                                    "'; methods cannot be overloaded or redefined.");
+                    continue;
+                }
                 analysisResult.functionSignatures[method.get()] = signature;
                 analysisResult.functionsByName[fullMethodName] = signature;
                 implMethodSignatures[method->name] = signature;

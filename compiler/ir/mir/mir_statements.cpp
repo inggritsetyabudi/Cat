@@ -13,6 +13,7 @@ std::optional<size_t> lowerStmt(
     FunctionLoweringContext& context,
     size_t currentBlockIndex,
     const MirEmitter& emitter) {
+    const SpanGuard spanGuard(context, stmt ? stmt->span : SourceSpan{});
     if (auto* bind = dynamic_cast<const BindingStmt*>(stmt)) {
         if (bind->tuplePattern) {
             if (!bind->value) {

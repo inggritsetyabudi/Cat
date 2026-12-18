@@ -392,6 +392,51 @@ bool LlvmEmitter::emitTry(const LirTryInst& value, FunctionState& state, std::ve
 
 void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines) {
     const std::string builtinTag = value.builtinTag.value_or(tailSegment(value.callee));
+    if (builtinTag == "Char.from") {
+        if (value.args.size() != 1) {
+            throw std::runtime_error("LLVM lowering expected one UInt32 argument for Char.from.");
+        }
+        if (!value.result.has_value()) {
+            return;
+        }
+        // Maybe[Char]: Some(n) for a Unicode scalar, None for
+        // surrogates (U+D800..U+DFFF) and values above U+10FFFF.
+        const std::string code = ensureValue(value.args.front(), state, lines);
+        const std::string inRange = state.temp("char.from.in_range");
+        const std::string belowSurrogate = state.temp("char.from.below_surrogate");
+        const std::string aboveSurrogate = state.temp("char.from.above_surrogate");
+        const std::string notSurrogate = state.temp("char.from.not_surrogate");
+        const std::string valid = state.temp("char.from.valid");
+        lines.push_back("  " + inRange + " = icmp ule i32 " + code + ", 1114111");
+        lines.push_back("  " + belowSurrogate + " = icmp ult i32 " + code + ", 55296");
+        lines.push_back("  " + aboveSurrogate + " = icmp ugt i32 " + code + ", 57343");
+        lines.push_back("  " + notSurrogate + " = or i1 " + belowSurrogate + ", " + aboveSurrogate);
+        lines.push_back("  " + valid + " = and i1 " + inRange + ", " + notSurrogate);
+        const auto layout = abiLayoutForType(value.type);
+        const size_t align = layout.has_value() ? layout->align : 1;
+        const std::string slot = state.temp("char.from.addr");
+        state.entryAllocas.push_back("  " + slot + " = alloca " + llvmType(value.type) +
+                                     ", align " + std::to_string(align));
+        const std::string suffix = std::to_string(state.nextInlineBlock++);
+        const std::string someLabel = "char.from.some." + suffix;
+        const std::string noneLabel = "char.from.none." + suffix;
+        const std::string joinLabel = "char.from.join." + suffix;
+        lines.push_back("  br i1 " + valid + ", label %" + someLabel + ", label %" + noneLabel);
+        lines.push_back(someLabel + ":");
+        constructChoiceValueAtAddress(
+            slot, value.type, "Some", {LirValue{code, "Char", false}}, state, lines);
+        lines.push_back("  br label %" + joinLabel);
+        lines.push_back(noneLabel + ":");
+        constructChoiceValueAtAddress(slot, value.type, "None", {}, state, lines);
+        lines.push_back("  br label %" + joinLabel);
+        lines.push_back(joinLabel + ":");
+        state.namedAddresses[*value.result] = slot;
+        state.namedValues.erase(*value.result);
+        state.params.erase(*value.result);
+        state.valueTypes[*value.result] = value.type;
+        return;
+    }
+
     if (builtinTag == "String.from") {
         if (value.args.size() != 1) {
             throw std::runtime_error("LLVM lowering expected one Str view argument for String.from.");
@@ -525,6 +570,28 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         const std::string result = localName(*value.result);
         lines.push_back("  " + sliceBase + " = insertvalue %claw.slice poison, ptr " + ownerAddress + ", 0");
         lines.push_back("  " + result + " = insertvalue %claw.slice " + sliceBase + ", i64 " + arrayType.args[1] + ", 1");
+        state.namedValues[*value.result] = result;
+        state.namedAddresses.erase(*value.result);
+        state.params.erase(*value.result);
+        storeResultType();
+        return;
+    }
+
+    if (baseType == "Vec" && methodName == "span") {
+        // Vec shares the %claw.buffer layout with String, so the span
+        // is the buffer pointer + length as a %claw.slice, exactly
+        // like String.as_str. Without this branch check accepted
+        // Vec.span() and the legacy backend failed on it, while the
+        // direct admission rejects the Vec type by name.
+        if (!value.result.has_value()) {
+            return;
+        }
+        const std::string pointerValue = extractPointer(receiverValue, receiverType, state, lines);
+        const std::string lengthValue = extractLength(receiverValue, receiverType, state, lines);
+        const std::string sliceBase = state.temp("vec.span.base");
+        const std::string result = localName(*value.result);
+        lines.push_back("  " + sliceBase + " = insertvalue %claw.slice poison, ptr " + pointerValue + ", 0");
+        lines.push_back("  " + result + " = insertvalue %claw.slice " + sliceBase + ", i64 " + lengthValue + ", 1");
         state.namedValues[*value.result] = result;
         state.namedAddresses.erase(*value.result);
         state.params.erase(*value.result);

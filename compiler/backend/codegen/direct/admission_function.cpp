@@ -83,16 +83,19 @@ void validate_function(const DirectProgram& program, const LirFunction& function
     std::unordered_map<std::string, std::size_t>& block_indices = context.block_indices;
     for (std::size_t i = 0; i < function.blocks.size(); ++i) {
         const LirBlock& block = function.blocks[i];
+        context.block_label = block.label;
+        context.block_index = i;
+        context.inst_span = block.span;
         if (block.label.empty() || starts_with(block.label, "<unresolved")) {
-            reject_admission("function '" + function.name + "' has a placeholder block label '" +
+            reject_admission(context.where() + ": placeholder block label '" +
                 block.label + "'.");
         }
         if (block.rawRegion.has_value()) {
-            reject_admission("function '" + function.name + "' block '" + block.label +
-                "' carries a raw region, outside the direct admission.");
+            reject_admission(context.where() +
+                ": carries a raw region, outside the direct admission.");
         }
         if (!block_indices.emplace(block.label, i).second) {
-            reject_admission("function '" + function.name + "' duplicate block label '" +
+            reject_admission(context.where() + ": duplicate block label '" +
                 block.label + "'.");
         }
     }
@@ -280,6 +283,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
         for (std::size_t j = 0; j < function.blocks[i].insts.size(); ++j) {
             context.inst_index = j;
             const LirInst& inst = function.blocks[i].insts[j];
+            context.set_inst_span(inst);
             if (const auto* object = std::get_if<LirObjectInst>(&inst)) {
                 register_definition(
                     context, binding_identity(object->bindingKey, object->name),
@@ -301,7 +305,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                     if (call->kind == LirCallKind::Direct ||
                         call->kind == LirCallKind::ModuleDirect) {
                         const LirFunction* callee =
-                            resolve_direct_callee(program, call->callee);
+                            resolve_direct_callee(program, call->callee, call->calleeSymbol);
                         result_is_address = callee != nullptr &&
                             callee->returnPassKind == AbiPassKind::Indirect;
                     } else if (call->kind == LirCallKind::Builtin) {
@@ -489,6 +493,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
         for (std::size_t j = 0; j < block.insts.size(); ++j) {
             context.inst_index = j;
             const LirInst& inst = block.insts[j];
+            context.set_inst_span(inst);
             if (const auto* object = std::get_if<LirObjectInst>(&inst)) {
                 const DirectTypeInfo object_info =
                     require_admitted_type(context, object->type, "object");

@@ -1,0 +1,5 @@
+fn drain(values: ref mut Queue[Int32]) {
+    values.clear()
+}
+
+fn main() {}

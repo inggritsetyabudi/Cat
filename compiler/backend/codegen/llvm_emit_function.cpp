@@ -279,18 +279,16 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                             if (bits(resultType) == bits(srcType)) opcode = "add";
                         }
                         if (srcFloat && !dstFloat) {
-                            // Saturating cast via intrinsic; declare once per use is
-                            // not allowed, so clamp manually: NaN -> 0, range clamp.
-                            const std::string tmp = localName(value.result) + ".clamp";
-                            const bool wide = resultType == "i64" || resultType == "i128";
-                            const std::string hi = dstSigned ? (wide ? "9.223372036854776e18" : "2147483647.0")
-                                                             : (wide ? "1.8446744073709552e19" : "4294967295.0");
-                            const std::string lo = dstSigned ? (wide ? "-9.223372036854776e18" : "-2147483648.0") : "0.0";
-                            blockLines.push_back("  " + tmp + ".nan = fcmp uno " + srcType + " " + operand + ", " + operand);
-                            blockLines.push_back("  " + tmp + ".zero = select i1 " + tmp + ".nan, " + srcType + " 0.0, " + srcType + " " + operand);
-                            blockLines.push_back("  " + tmp + ".hi = call " + srcType + " @llvm.minimum." + srcType + "(" + srcType + " " + tmp + ".zero, " + srcType + " " + hi + ")");
-                            blockLines.push_back("  " + tmp + ".lo = call " + srcType + " @llvm.maximum." + srcType + "(" + srcType + " " + tmp + ".hi, " + srcType + " " + lo + ")");
-                            line << opcode << " " << srcType << " " << tmp << ".lo to " << resultType;
+                            // Saturating cast (PRD section 20): clamp to the
+                            // destination range, NaN -> 0, exactly like the
+                            // direct backend. The intrinsic is exact for
+                            // every width; a manual float clamp cannot
+                            // represent the i64/u64/i128 bounds and would
+                            // overflow fptosi/fptoui for narrow targets.
+                            const std::string srcSuffix = srcType == "float" ? "f32" : "f64";
+                            line << "call " << resultType << " @llvm." << opcode
+                                 << ".sat." << resultType << "." << srcSuffix
+                                 << "(" << srcType << " " << operand << ")";
                         } else if (opcode == "add") line << "add " << resultType << " " << operand << ", 0";
                         else line << opcode << " " << srcType << " " << operand << " to " << resultType;
                     } else if (value.op == "not") {
@@ -440,7 +438,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         if (isFloatingType(baseType)) {
                             line << "fcmp ";
                             if (value.op == "eq") line << "oeq ";
-                            else if (value.op == "neq") line << "one ";
+                            else if (value.op == "neq") line << "une ";
                             else if (value.op == "lt") line << "olt ";
                             else if (value.op == "lte") line << "ole ";
                             else if (value.op == "gt") line << "ogt ";

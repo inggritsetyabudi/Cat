@@ -761,6 +761,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
     if (auto* pick = dynamic_cast<PickStmt*>(stmt)) {
         const ResolvedType valueType = analyzeExpr(pick->value.get());
+        if (pick->branches.empty()) {
+            reportError(
+                pick,
+                "A `pick` needs at least one branch. Hint: add a branch for each "
+                "case, or the '_' catch-all branch to handle every value.");
+        }
         if (valueType.isOpaqueExternal()) {
             reportError(pick->value.get(), opaqueExternalValueUseMessage(valueType, "pick value"));
         }
@@ -881,7 +887,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             } else if (choiceInfo && !wildcardSeen) {
                 const auto variantIt = choiceInfo->variants.find(branch.tag);
                 if (variantIt == choiceInfo->variants.end()) {
-                    reportError(branch.span, "Unknown choice variant '" + branch.tag + "' for type '" + valueType.name + "'.");
+                    reportError(branch.span, "Unknown choice variant '" + branch.tag + "' for type '" + valueType.name + "'. Hint: a name in a choice `pick` must be a variant of '" + valueType.name + "'; use the '_' catch-all branch to handle every remaining value.");
                 } else {
                     const auto& payloadTypes = variantIt->second.payloadTypes;
                     branch.bindingKeys.resize(branch.bindings.size());

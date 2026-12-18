@@ -205,7 +205,10 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         auto signatureIt = analysisResult.functionSignatures.find(fn);
         if (signatureIt != analysisResult.functionSignatures.end()) {
             signatureIt->second.viewReturnSourceParam = currentViewReturnSourceParam;
-            analysisResult.functionsByName[fn->name] = signatureIt->second;
+            // A method must not clobber a same-named free function.
+            analysisResult.functionsByName[
+                receiverTypeName.empty() ? fn->name : receiverTypeName + "." + fn->name] =
+                signatureIt->second;
         }
         if (!currentViewReturnSeen) {
             reportError(fn, "Borrowed-returning functions must return a view derived from one of their borrowed parameters.");

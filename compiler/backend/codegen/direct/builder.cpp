@@ -59,7 +59,7 @@ void FunctionBuilder::build_call(const LirCallInst& call) {
         return;
     }
     const LirFunction* callee_decl =
-        resolve_direct_callee(module_builder.program, call.callee);
+        resolve_direct_callee(module_builder.program, call.callee, call.calleeSymbol);
     llvm::Function* callee =
         module_builder.functions_by_symbol.at(callee_decl->linkage.symbol);
     std::vector<llvm::Value*> arguments;
@@ -250,7 +250,7 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
     } else if (is_direct_floating_type(operand_type)) {
         const llvm::CmpInst::Predicate predicate =
             binary.op == "eq" ? llvm::CmpInst::FCMP_OEQ
-            : binary.op == "neq" ? llvm::CmpInst::FCMP_ONE
+            : binary.op == "neq" ? llvm::CmpInst::FCMP_UNE
             : binary.op == "lt" ? llvm::CmpInst::FCMP_OLT
             : binary.op == "lte" ? llvm::CmpInst::FCMP_OLE
             : binary.op == "gt" ? llvm::CmpInst::FCMP_OGT

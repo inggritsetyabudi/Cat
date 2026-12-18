@@ -64,6 +64,9 @@ private:
     std::vector<Diagnostic> semanticWarnings;
     std::vector<ImportedBinding> importedBindings;
     TargetSpec target;
+    // Name of the module under analysis ("<unknown>" when unnamed,
+    // matching MIR linkage symbols); qualifies local function identity.
+    std::string currentModuleName = "<unknown>";
     const FnDecl* currentFunction = nullptr;
     const FunctionSignature* currentSignature = nullptr;
     const ExprStmt* implicitTailExpr = nullptr;

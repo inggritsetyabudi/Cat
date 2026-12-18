@@ -1,0 +1,5 @@
+fn first(vec: Array[Int32, 2]) -> Int32 {
+    return 0
+}
+
+fn main() {}

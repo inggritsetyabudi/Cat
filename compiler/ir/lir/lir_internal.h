@@ -40,6 +40,8 @@ std::optional<LirExternalCallInfo> lowerExternalInfo(const MirCallInst& call);
 
 std::string externalInfoSuffix(const std::optional<LirExternalCallInfo>& info);
 
+std::string calleeSymbolSuffix(const std::string& callee, const std::string& symbol);
+
 std::string formatSymbolLinkInfo(const SymbolLinkInfo& info);
 
 std::string formatTypeParams(const std::vector<std::string>& params);

@@ -5,6 +5,8 @@
 
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/Verifier.h>
+#include <llvm/Support/raw_ostream.h>
 #include <llvm/TargetParser/Triple.h>
 
 #include <memory>
@@ -41,11 +43,9 @@ void validateRuntimeTarget(std::string_view expectedTargetTriple) {
     }
 }
 
-void emitRuntimeObject(const std::filesystem::path& path,
-                       std::string_view expectedTargetTriple,
-                       bool optimize) {
-    validateRuntimeTarget(expectedTargetTriple);
-    llvm::LLVMContext context;
+namespace {
+
+std::unique_ptr<llvm::Module> buildRuntimeModule(llvm::LLVMContext& context) {
     auto module = std::make_unique<llvm::Module>("claw.runtime.ir", context);
     module->setTargetTriple(llvm::Triple(std::string(kTargetTriple)));
     module->setSourceFileName("claw.runtime.ir");
@@ -53,10 +53,38 @@ void emitRuntimeObject(const std::filesystem::path& path,
     detail::addPrintDefinitions(rt);
     detail::addMemoryDefinitions(rt);
     detail::addStringDefinitions(rt);
+    return module;
+}
+
+} // namespace
+
+void emitRuntimeObject(const std::filesystem::path& path,
+                       std::string_view expectedTargetTriple,
+                       bool optimize) {
+    validateRuntimeTarget(expectedTargetTriple);
+    llvm::LLVMContext context;
     // finishNativeModule verifies, optionally optimizes, emits the
     // object, and publishes it staged so a failure never truncates a
     // prior object.
-    (void)claw::codegen::finishNativeModule(std::move(module), path, optimize);
+    (void)claw::codegen::finishNativeModule(
+        buildRuntimeModule(context), path, optimize);
+}
+
+std::string emitRuntimeIrText(std::string_view expectedTargetTriple) {
+    validateRuntimeTarget(expectedTargetTriple);
+    llvm::LLVMContext context;
+    auto module = buildRuntimeModule(context);
+    std::string message;
+    llvm::raw_string_ostream diagnostics(message);
+    if (llvm::verifyModule(*module, &diagnostics)) {
+        throw std::runtime_error(
+            "Cat runtime IR verification failed: " + message);
+    }
+    std::string text;
+    llvm::raw_string_ostream stream(text);
+    module->print(stream, nullptr);
+    stream.flush();
+    return text;
 }
 
 } // namespace claw::native::runtime

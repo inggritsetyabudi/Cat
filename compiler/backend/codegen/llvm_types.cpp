@@ -25,9 +25,10 @@ bool isSyntheticBuiltinChoice(const LirChoice& choice) {
 
 [[noreturn]] void rejectDuplicateBareName(const char* kind, const std::string& name) {
     // Bare-name resolution cannot tell same-named declarations in
-    // different modules apart; last-wins here silently called the wrong
-    // function. Reject honestly, matching direct admission, until call
-    // identity is carried from semantic analysis to the backends.
+    // different modules apart. Functions now carry call identity by
+    // symbol; shapes/choices/statics still resolve by bare name, so
+    // reject those honestly, matching direct admission, until their
+    // identity is carried the same way.
     throw std::runtime_error(
         std::string("duplicate ") + kind + " name '" + name +
         "' across modules makes unqualified references ambiguous. "
@@ -41,8 +42,20 @@ void LlvmEmitter::collectDecls() {
         for (const auto& decl : module.decls) {
             std::visit(Overloaded{
                 [&](const LirFunction& fn) {
-                    if (!functionsByName.emplace(fn.name, &fn).second) {
-                        rejectDuplicateBareName("function", fn.name);
+                    if (!functionsBySymbol.emplace(fn.linkage.symbol, &fn).second) {
+                        throw std::runtime_error(
+                            "duplicate function symbol '" + fn.linkage.symbol +
+                            "'. Hint: two modules with the same module name cannot both "
+                            "define '" + fn.name + "'; rename one module or one function.");
+                    }
+                    // Same bare name in another module is a distinct
+                    // identity; only identity-less bare resolution
+                    // becomes ambiguous (nullptr sentinel).
+                    if (const auto existing = functionsByName.find(fn.name);
+                        existing != functionsByName.end()) {
+                        existing->second = nullptr;
+                    } else {
+                        functionsByName.emplace(fn.name, &fn);
                     }
                 },
                 [&](const LirShape& shape) {
@@ -844,7 +857,12 @@ std::string LlvmEmitter::llvmFunctionReturnType(const LirFunction& fn) const {
     return usesIndirectAbi(fn.returnType, fn.returnPassKind) ? std::string("void") : llvmType(fn.returnType);
 }
 
-const LirFunction* LlvmEmitter::lookupDirectFunction(std::string_view callee) const {
+const LirFunction* LlvmEmitter::lookupDirectFunction(
+    std::string_view callee, std::string_view calleeSymbol) const {
+    if (!calleeSymbol.empty()) {
+        const auto found = functionsBySymbol.find(std::string(calleeSymbol));
+        return found != functionsBySymbol.end() ? found->second : nullptr;
+    }
     const auto directIt = functionsByName.find(std::string(callee));
     if (directIt != functionsByName.end()) {
         return directIt->second;

@@ -1,0 +1,5 @@
+contract C {
+    fn get(self: ref) -> Int32
+    fn get(self: ref) -> Bool
+}
+fn main() -> Int32 { return 0 }

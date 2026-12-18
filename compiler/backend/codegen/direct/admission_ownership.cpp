@@ -147,6 +147,7 @@ struct FlowChecker {
         for (std::size_t j = 0; j < block.insts.size(); ++j) {
             context.inst_index = j;
             const LirInst& inst = block.insts[j];
+            context.set_inst_span(inst);
             if (const auto* object = std::get_if<LirObjectInst>(&inst)) {
                 state[binding_identity(object->bindingKey, object->name)] =
                     OwnState::Uninit;
