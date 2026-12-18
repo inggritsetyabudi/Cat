@@ -376,9 +376,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             } else {
                 reportError(ident, "Undefined variable: " + ident->name);
             }
-        } else if (sym->kind == SymbolKind::Variable || sym->kind == SymbolKind::Shape) {
+        } else if (sym->kind == SymbolKind::Variable) {
             type = sym->type;
             ident->backendBindingKey = sym->backendBindingKey;
+        } else if (sym->kind == SymbolKind::Shape) {
+            reportError(ident, "'" + ident->name + "' is a shape type, not a value. Hint: construct it with `" +
+                ident->name + " { ... }`.");
+            type = makeUnknownType();
         } else {
             type = makeUnknownType(ident->name);
         }
@@ -516,8 +520,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
         } else if (unary->op.rfind("as:", 0) == 0) {
             const std::string targetName = unary->op.substr(3);
-            const bool targetNumeric = targetName.rfind("Int",0)==0 || targetName.rfind("UInt",0)==0 ||
-                targetName.rfind("Float",0)==0 || targetName=="USize";
+            const bool targetNumeric = isNumericTypeName(targetName) && targetName != "Char";
             const bool sourceNumeric = operandType.isUnknown() || isNumericTypeName(operandType.name) ||
                 isNumericLiteralType(operandType) || operandType.name=="Char";
             if (!targetNumeric) {
@@ -658,15 +661,25 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         } else if (leftType.isOpaqueExternal() || rightType.isOpaqueExternal()) {
             type = makeUnknownType();
         } else if (opMethodSig != nullptr) {
+            // Right operand must match the method's other parameter.
+            if (opMethodSig->paramTypes.size() >= 2 && !rightType.isUnknown()) {
+                const ResolvedType& other = opMethodSig->paramTypes.back();
+                if (!canAssignType(rightType, other) && !sameType(rightType, other)) {
+                    reportError(binary->right.get(),
+                        "Operator '" + binary->op + "' on '" + leftType.describe() +
+                            "' expects '" + other.describe() + "', got '" +
+                            rightType.describe() + "'.");
+                }
+            }
             if (isComparison) {
-                // The operator method must actually return Bool; forcing
-                // Bool here would let e.g. `compare -> Int32` pass check
-                // as a Bool comparison (maturity K11).
-                if (opMethodSig->returnType.name != "Bool") {
+                // equal -> Bool (!= negates); compare -> Int32 (ordering
+                // compares the result against zero).
+                const std::string want = opMethod == "compare" ? "Int32" : "Bool";
+                if (opMethodSig->returnType.name != want) {
                     reportError(
                         binary,
                         "Operator method '" + leftType.name + "." + opMethod +
-                            "' must return Bool for comparison '" + binary->op +
+                            "' must return " + want + " for comparison '" + binary->op +
                             "', got " + opMethodSig->returnType.describe() + ".");
                     type = makeUnknownType();
                 } else {

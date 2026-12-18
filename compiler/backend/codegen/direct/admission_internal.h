@@ -67,7 +67,8 @@ struct FunctionContext {
         : program(program_), function(function_) {}
 
     std::string where() const {
-        return "function '" + function.name + "' block '" + block_label + "'";
+        std::string at = function.spanLine ? " at line " + std::to_string(function.spanLine) + ":" + std::to_string(function.spanColumn) : "";
+        return "function '" + function.name + "'" + at + " block '" + block_label + "'";
     }
 };
 

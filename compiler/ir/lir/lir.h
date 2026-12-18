@@ -284,6 +284,8 @@ struct LirBlock {
 
 struct LirFunction {
     std::string name;
+    size_t spanLine = 0;
+    size_t spanColumn = 0;
     std::vector<LirParam> params;
     std::string returnType;
     AbiPassKind returnPassKind = AbiPassKind::Unknown;

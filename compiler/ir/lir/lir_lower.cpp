@@ -103,6 +103,8 @@ void populatePredecessors(LirFunction& function) {
 LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::string>& knownFunctions) {
     LirFunction lowered;
     lowered.name = fn.name;
+    lowered.spanLine = fn.spanLine;
+    lowered.spanColumn = fn.spanColumn;
     lowered.returnType = fn.returnType;
     lowered.returnPassKind = fn.returnPassKind;
     lowered.linkage = fn.linkage;

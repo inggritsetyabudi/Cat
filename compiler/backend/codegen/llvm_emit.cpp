@@ -46,6 +46,10 @@ std::string LlvmEmitter::emit() {
     std::ostringstream out;
     out << "; ModuleID = 'claw'\n";
     out << "target triple = \"" << nativeTargetTriple() << "\"\n\n";
+    out << "declare float @llvm.minimum.f32(float, float)\n";
+    out << "declare double @llvm.minimum.f64(double, double)\n";
+    out << "declare float @llvm.maximum.f32(float, float)\n";
+    out << "declare double @llvm.maximum.f64(double, double)\n";
     out << "%claw.slice = type { ptr, i64 }\n";
     out << "%claw.buffer = type { ptr, i64, i64 }\n";
 
