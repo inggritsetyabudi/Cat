@@ -63,7 +63,7 @@ def main() -> int:
                     final = ("", f"build failed for `{name}`")
                     diagnostic_ok = (bool(headers) and headers[-1] == final
                                      and headers.count(final) == 1
-                                     and all(stage in ("", "CAT0006") for stage, _ in headers))
+                                     and all(stage == "CAT0006" for stage, _ in headers[:-1]))
                     messages = [message for _, message in headers[:-1]]
                 else:
                     diagnostic_ok = bool(headers) and all(stage == "CAT0006" for stage, _ in headers)

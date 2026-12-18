@@ -41,7 +41,10 @@ def main() -> int:
                 if mode == "build":
                     exact_diagnostic = (headers.count(case["diagnostic"]) == 1
                                         and headers.count(final_failure) == 1
-                                        and len(headers) == 2)
+                                        and len(headers) == 2
+                                        and re.search(r"^error\[[^]]+\]: " +
+                                                      re.escape(case["diagnostic"]),
+                                                      stderr, re.MULTILINE) is not None)
                 else:
                     exact_diagnostic = (headers == [case["diagnostic"]]
                                         and re.search(r"^error\[[^\]]+\]: " +

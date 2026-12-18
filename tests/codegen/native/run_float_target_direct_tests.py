@@ -135,8 +135,7 @@ def main() -> None:
                                      result.stdout, re.MULTILINE)
                 if command == "build":
                     source_headers = [header for header in headers
-                                      if header.startswith("error: ")
-                                      and not header.startswith("error: build failed for ")]
+                                      if header.startswith("error[CAT0006]: ")]
                     assert (len(source_headers) == 1 and diagnostic in source_headers[0]
                             and headers.count(f"error: build failed for `{name}`") == 1
                             and len(headers) == 2), f"{name}/{command}:\n{result.stdout}"
