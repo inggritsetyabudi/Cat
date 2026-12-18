@@ -1,0 +1,5 @@
+static secret: Int32 = 99
+
+share fn reveal() -> Int32 {
+    return secret
+}

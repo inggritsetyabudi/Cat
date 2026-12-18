@@ -148,7 +148,7 @@ def main() -> int:
         print("[doc-cli/pass] ordinary comments retain parser source locations")
 
         result = run(compiler, "doc", str(render_source), str(temp / "ignored.md"))
-        require(result.returncode == 1 and "Usage: claw doc <source.cat>" in result.stderr,
+        require(result.returncode == 1 and "claw doc <source.cat>" in result.stderr,
                 "`claw doc` must reject an extra output argument", result)
         print("[doc-cli/pass] command argument contract")
 

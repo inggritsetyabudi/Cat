@@ -1,0 +1,10 @@
+import support.right.{ Tag }
+import src.left as left
+
+fn main() {
+    val lt = left.make_tag()
+    pick lt {
+        right(value) { println(value) }
+        none { println(0) }
+    }
+}

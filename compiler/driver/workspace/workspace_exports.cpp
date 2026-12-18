@@ -58,7 +58,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             ImportedBinding binding;
             binding.name = shape->name;
             binding.kind = SymbolKind::Shape;
-            binding.nominalIdentity = nominalTypeIdentity(unit.path.lexically_normal().generic_string(), shape->name);
+            binding.nominalIdentity = nominalTypeIdentity(unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>"), shape->name);
 
             ShapeInfo info;
             info.isViewShape = shape->isViewShape;
@@ -78,7 +78,9 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             ImportedBinding binding;
             binding.name = choice->name;
             binding.kind = SymbolKind::Choice;
-            binding.nominalIdentity = nominalTypeIdentity(unit.path.lexically_normal().generic_string(), choice->name);
+            binding.nominalIdentity = isBuiltinChoiceTemplateDecl(*choice)
+                ? std::string{}
+                : nominalTypeIdentity(unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>"), choice->name);
 
             ChoiceInfo info;
             info.typeParams = choice->typeParams;

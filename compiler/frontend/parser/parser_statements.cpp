@@ -101,7 +101,7 @@ std::unique_ptr<Stmt> Parser::parseBinding(bool isMutable) {
             failAtCurrent("Tuple destructuring is currently supported only for `val` bindings.");
         }
 
-        auto tuplePattern = parsePickPattern();
+        auto tuplePattern = parsePickPattern(false);
         if (check(TokenKind::Colon)) {
             failAtCurrent("Tuple destructuring type annotations are not supported; annotate the source tuple instead.");
         }
@@ -217,56 +217,54 @@ std::unique_ptr<PickStmt> Parser::parsePick() {
 
     consume(TokenKind::LBrace, "Expected '{' to start pick block");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
-        PickBranch branch;
-        if (check(TokenKind::LParen)) {
-            branch.tuplePattern = parsePickPattern();
-            branch.span = branch.tuplePattern->span;
-            collectPickPatternBindings(branch.tuplePattern.get(), branch.bindings);
-        } else {
-            if (check(TokenKind::IntLiteral) || check(TokenKind::FloatLiteral) ||
-                check(TokenKind::StringLiteral) || check(TokenKind::CharLiteral)) {
-                failAtCurrent(
-                    "Literal patterns are not supported yet: a `pick` branch is a variant tag, "
-                    "'_', or a tuple pattern today. Hint: bind the value first and "
-                    "compare it with `if` inside the branch body.");
-            }
-            if (!matchNameOrKeyword()) {
-                failAtCurrent("Expected variant tag, '_' or tuple pattern in pick branch");
-            }
-            branch.span = spanFromToken(previous());
-            branch.tag = previous().text;
-
-            if (match(TokenKind::LParen)) {
-                if (!check(TokenKind::RParen)) {
-                    do {
-                        if (check(TokenKind::LParen)) {
-                            failAtCurrent(
-                                "Nested tuple patterns in a `pick` branch payload are not supported yet: "
-                                "a payload binds a name or '_' today. Hint: bind the payload "
-                                "first, then destructure it inside the branch body.");
-                        }
-                        consumeNameToken("Expected binding name");
-                        branch.bindings.push_back(previous().text);
-                        if (check(TokenKind::LParen)) {
-                            failAtCurrent(
-                                "Nested choice patterns are not supported yet: a `pick` branch payload "
-                                "binds a name or '_' today. Hint: bind the payload first, "
-                                "then `pick` it inside the branch body.");
-                        }
-                    } while (match(TokenKind::Comma));
-                }
-                consume(TokenKind::RParen, "Expected ')' after pattern bindings");
-            }
-        }
-
-        branch.body = parseBlock();
-        stmt->branches.push_back(std::move(branch));
+        stmt->branches.push_back(parsePickBranch());
     }
     consume(TokenKind::RBrace, "Expected '}' to end pick block");
     return stmt;
 }
 
-std::unique_ptr<PickPattern> Parser::parsePickPattern() {
+PickBranch Parser::parsePickBranch() {
+    PickBranch branch;
+    if (check(TokenKind::IntLiteral) || check(TokenKind::FloatLiteral) ||
+        check(TokenKind::StringLiteral) || check(TokenKind::CharLiteral)) {
+        failAtCurrent(
+            "Literal patterns are not supported yet: a `pick` branch is a variant tag, "
+            "'_', a binding name, or a tuple pattern today. Hint: bind the value first and "
+            "compare it with `if` inside the branch body.");
+    }
+    branch.pattern = parsePickPattern();
+    branch.span = branch.pattern->span;
+    if (branch.pattern->kind == PickPatternKind::Tuple) {
+        branch.tuplePattern = branch.pattern.get();
+    } else if (branch.pattern->kind == PickPatternKind::Wildcard) {
+        branch.tag = "_";
+    } else {
+        // Variant tag or bare name; semantic analysis decides from the
+        // picked type whether a bare name is a variant or a binding.
+        branch.tag = branch.pattern->name;
+    }
+    collectPickPatternBindings(branch.pattern.get(), branch.bindings);
+
+    // The PRD pattern grammar has no guards and no or-patterns; name
+    // them instead of failing with a generic token error.
+    if (check(TokenKind::KwIf)) {
+        failAtCurrent(
+            "Pick guards are not part of Cat: a branch is a pattern followed "
+            "directly by its block. Hint: put the condition in an `if` inside "
+            "the branch body, or split the case into more specific patterns.");
+    }
+    if (check(TokenKind::KwOr) || (check(TokenKind::Error) && peek().text == "|")) {
+        failAtCurrent(
+            "Or-patterns are not part of Cat: each `pick` branch takes one "
+            "pattern. Hint: write one branch per pattern, or use the '_' "
+            "catch-all branch for the remaining values.");
+    }
+
+    branch.body = parseBlock();
+    return branch;
+}
+
+std::unique_ptr<PickPattern> Parser::parsePickPattern(bool allowVariant) {
     DepthGuard guard(*this);
     if (match(TokenKind::LParen)) {
         const Token open = previous();
@@ -279,7 +277,7 @@ std::unique_ptr<PickPattern> Parser::parsePickPattern() {
 
         bool sawComma = false;
         do {
-            pattern->elements.push_back(parsePickPattern());
+            pattern->elements.push_back(parsePickPattern(allowVariant));
             if (!match(TokenKind::Comma)) {
                 break;
             }
@@ -293,20 +291,44 @@ std::unique_ptr<PickPattern> Parser::parsePickPattern() {
         return pattern;
     }
 
+    if (check(TokenKind::IntLiteral) || check(TokenKind::FloatLiteral) ||
+        check(TokenKind::StringLiteral) || check(TokenKind::CharLiteral)) {
+        failAtCurrent(
+            "Literal patterns are not supported yet: a pattern is a variant tag, "
+            "'_', a binding name, or a tuple pattern today. Hint: bind the value "
+            "first and compare it with `if` inside the branch body.");
+    }
     if (!matchNameOrKeyword()) {
-        failAtCurrent("Expected a binding, '_' or nested tuple pattern.");
+        failAtCurrent("Expected a variant tag, binding, '_' or tuple pattern.");
     }
     const Token token = previous();
-    if (check(TokenKind::LParen)) {
-        failAtCurrent(
-            "Nested choice patterns are not supported yet: a tuple pattern element binds a "
-            "name, '_', or a nested tuple today. Hint: bind the element first, "
-            "then `pick` it inside the branch body.");
-    }
     auto pattern = std::make_unique<PickPattern>();
     pattern->span = spanFromToken(token);
-    pattern->kind = token.text == "_" ? PickPatternKind::Wildcard : PickPatternKind::Binding;
     pattern->name = token.text;
+    if (token.text == "_") {
+        pattern->kind = PickPatternKind::Wildcard;
+        return pattern;
+    }
+    if (match(TokenKind::LParen)) {
+        if (!allowVariant) {
+            failAt(token,
+                   "Variant patterns are only supported in `pick` branches: tuple "
+                   "destructuring binds names, '_' or nested tuples today. Hint: "
+                   "bind the value first, then `pick` it.");
+        }
+        pattern->kind = PickPatternKind::Variant;
+        if (!check(TokenKind::RParen)) {
+            do {
+                pattern->elements.push_back(parsePickPattern(allowVariant));
+            } while (match(TokenKind::Comma));
+        }
+        consume(TokenKind::RParen, "Expected ')' after variant pattern payloads");
+        return pattern;
+    }
+    // Bare name: a binding, or a payload-free variant tag when the
+    // expected type is a choice declaring it. Semantic analysis
+    // resolves it from the type (PRD section 4).
+    pattern->kind = PickPatternKind::Binding;
     return pattern;
 }
 

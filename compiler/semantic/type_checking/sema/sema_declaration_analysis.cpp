@@ -162,7 +162,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                         reportError(
                             tailExprStmt,
                             "Implicit return type mismatch in function '" + currentFunction->name + "': expected " +
-                                currentSignature->returnType.describe() + ", got " + valueType.describe());
+                                currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
                     }
                     const auto sourceParamIndex = tailExprStmt->expr ? resolveViewSourceParam(tailExprStmt->expr.get()) : std::nullopt;
                     if (!sourceParamIndex.has_value()) {
@@ -185,7 +185,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                     reportError(
                         tailExprStmt,
                         "Implicit return type mismatch in function '" + currentFunction->name + "': expected " +
-                            currentSignature->returnType.describe() + ", got " + valueType.describe());
+                            currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
                 }
 
                 if (valueType.name != "Never" && rawDepth == 0 && isRawAddressType(valueType)) {
@@ -290,6 +290,7 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
     }
 
     analysisResult.shapesByName[shape->name] = info;
+    analysisResult.shapesByIdentity[nominalTypeIdentity(currentModuleName, shape->name)] = info;
     const std::string canonicalName = canonicalTypeName(shape->name);
     if (canonicalName != shape->name) {
         analysisResult.shapesByName[canonicalName] = info;
@@ -355,6 +356,7 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
     }
 
     analysisResult.choicesByName[choice->name] = info;
+    analysisResult.choicesByIdentity[nominalTypeIdentity(currentModuleName, choice->name)] = info;
     const std::string canonicalName = canonicalTypeName(choice->name);
     if (canonicalName != choice->name) {
         analysisResult.choicesByName[canonicalName] = info;

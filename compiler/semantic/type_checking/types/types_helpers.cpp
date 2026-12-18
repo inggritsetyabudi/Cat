@@ -112,7 +112,9 @@ std::string canonicalTypeKey(const ResolvedType& type) {
     if (!type.scopeName.empty()) {
         out << '[' << type.scopeName << "]:";
     }
-    out << type.name;
+    // Identity, not spelling: two same-named nominal types from
+    // different modules are different layout keys.
+    out << (type.nominalIdentity.empty() ? type.name : type.nominalIdentity);
     if (!type.params.empty()) {
         out << '<';
         for (size_t i = 0; i < type.params.size(); ++i) {

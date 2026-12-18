@@ -455,4 +455,45 @@ else
   printf '%s\n' '[cli-status/skip] Python pseudo-terminal support is unavailable'
 fi
 
+# Strict argument parsing: a typo must never fall through to a destructive
+# or write-mode default (clean --al, fmt --chek, init --bogus).
+strict_dir="$TEST_DIR/strict-args"
+mkdir -p "$strict_dir/build" "$strict_dir/target/debug"
+touch "$strict_dir/build/keep.txt"
+if (cd "$strict_dir" && "$CLAW_EXE" clean --al >/dev/null 2>&1); then
+  fail "clean accepted unknown option --al"
+fi
+[[ -f "$strict_dir/build/keep.txt" ]] || fail "clean --al removed build artifacts"
+if (cd "$strict_dir" && "$CLAW_EXE" clean a b >/dev/null 2>&1); then
+  fail "clean accepted an extra argument"
+fi
+if (cd "$strict_dir" && "$CLAW_EXE" clean missing-dir >/dev/null 2>&1); then
+  fail "clean accepted a missing path"
+fi
+printf 'fn main() -> Int32 {\nreturn 0\n}\n' > "$strict_dir/ugly.cat"
+if (cd "$strict_dir" && "$CLAW_EXE" fmt --check ugly.cat >/dev/null 2>&1); then
+  fail "fmt --check before the path reported no changes"
+fi
+grep -q '^return' "$strict_dir/ugly.cat" || fail "fmt --check rewrote the file"
+if (cd "$strict_dir" && "$CLAW_EXE" fmt ugly.cat --chek >/dev/null 2>&1); then
+  fail "fmt accepted unknown option --chek"
+fi
+grep -q '^return' "$strict_dir/ugly.cat" || fail "fmt --chek rewrote the file"
+if (cd "$strict_dir" && "$CLAW_EXE" fmt missing.cat >/dev/null 2>&1); then
+  fail "fmt accepted a missing path"
+fi
+touch "$strict_dir/afile"
+if (cd "$strict_dir" && "$CLAW_EXE" init afile >/dev/null 2>&1); then
+  fail "init reported success on an existing file"
+fi
+if (cd "$strict_dir" && "$CLAW_EXE" init --bogus >/dev/null 2>&1); then
+  fail "init accepted a flag as the folder name"
+fi
+[[ ! -e "$strict_dir/--bogus" ]] || fail "init created a folder named --bogus"
+printf 'fn main() -> Int32 { return 0 }\n' > "$strict_dir/main.cat"
+if (cd "$strict_dir" && "$CLAW_EXE" check main.cat extra >/dev/null 2>&1); then
+  fail "check accepted a second positional argument"
+fi
+
+
 printf '%s\n' 'All CLI status tests passed.'

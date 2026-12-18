@@ -1,0 +1,22 @@
+fn view(values: ref Vec[Int32]) -> Span[Int32] {
+    return values.span()
+}
+
+fn outer(values: ref Vec[Int32]) -> Span[Int32] {
+    return view(ref values)
+}
+
+fn main() -> Int32 {
+    var values = vec[1, 2, 3]
+    val span = view(ref values)
+    println(span[0])
+    println(span.len())
+    val chained = outer(ref values)
+    println(chained[2])
+    var total: Int32 = 0
+    scan item over chained {
+        total += item
+    }
+    println(total)
+    return 0
+}

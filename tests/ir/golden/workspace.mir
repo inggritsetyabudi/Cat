@@ -14,16 +14,16 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=main::main ffi=false
     val second: ref Str = "cross-module"
     goto scope_actual_0
   block scope_actual_0:
-    val %t0: Name[actual]
+    val %t0: src.nested::Name[actual]
     store_field %t0.text <- source : ref[actual] Str
-    val name: Name[actual] = %t0
-    val %t1: Name[actual]
+    val name: src.nested::Name[actual] = %t0
+    val %t1: src.nested::Name[actual]
     store_field %t1.text <- second : ref[actual] Str
-    val other: Name[actual] = %t1
-    %t2 = call identity_name(name) : Name[actual]
-    val same: Name[actual] = %t2
-    %t3 = call choose_name(same, other) : Name[actual]
-    val selected: Name[actual] = %t3
+    val other: src.nested::Name[actual] = %t1
+    %t2 = call identity_name(name) : src.nested::Name[actual]
+    val same: src.nested::Name[actual] = %t2
+    %t3 = call choose_name(same, other) : src.nested::Name[actual]
+    val selected: src.nested::Name[actual] = %t3
     %t4 = call first_text(selected) : ref[actual] Str
     val text: ref[actual] Str = %t4
     call println(text) : Unit
@@ -42,15 +42,15 @@ mir.choice Maybe of T [abi=claw link=internal symbol=src.nested::Maybe ffi=false
 mir.view_shape Name[s] [abi=claw link=shared symbol=src.nested::Name ffi=false]
   layout repr=claw-internal kind=aggregate size=16 align=8 pass=direct ffi=false
   field text: ref[s] Str @offset=0 size=16 align=8
-mir.fn identity_name(value: Name[borrow] [direct]) -> Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::identity_name ffi=false]
+mir.fn identity_name(value: src.nested::Name[borrow] [direct]) -> src.nested::Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::identity_name ffi=false]
   block entry:
-    return value : Name[borrow]
-mir.fn choose_name(left: Name[borrow] [direct], right: Name[borrow] [direct]) -> Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::choose_name ffi=false]
+    return value : src.nested::Name[borrow]
+mir.fn choose_name(left: src.nested::Name[borrow] [direct], right: src.nested::Name[borrow] [direct]) -> src.nested::Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::choose_name ffi=false]
   block entry:
-    drop right : Name[borrow]
-    return left : Name[borrow]
-mir.fn first_text(value: Name[borrow] [direct]) -> ref[borrow] Str [direct] [abi=claw link=shared symbol=src.nested::first_text ffi=false]
+    drop right : src.nested::Name[borrow]
+    return left : src.nested::Name[borrow]
+mir.fn first_text(value: src.nested::Name[borrow] [direct]) -> ref[borrow] Str [direct] [abi=claw link=shared symbol=src.nested::first_text ffi=false]
   block entry:
     %t0 = field value.text : ref[borrow] Str
-    drop value : Name[borrow]
+    drop value : src.nested::Name[borrow]
     return %t0 : ref[borrow] Str

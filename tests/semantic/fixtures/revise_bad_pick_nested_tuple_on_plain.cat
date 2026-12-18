@@ -1,0 +1,7 @@
+fn main() {
+    val value: Result[Int32, Int32] = Ok(1)
+    pick value {
+        Ok((left, right)) { println(left + right) }
+        Fail(error) { println(error) }
+    }
+}

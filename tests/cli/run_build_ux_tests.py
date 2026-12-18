@@ -258,10 +258,11 @@ def main() -> int:
             result = run(*argv)
             if result.returncode != 1 or result.stdout or "error: build failed for" not in result.stderr:
                 fail("invalid build usage must fail on stderr only", result)
-        # Legacy non-build fourth positional argument was accepted and ignored.
+        # Strict CLI arguments: a non-build command rejects an extra
+        # positional instead of silently ignoring it.
         check = run("check", single, "ignored-output")
-        if check.returncode != 0 or not check.stdout.startswith("Check passed for module:"):
-            fail("unrelated check command output/argument behavior changed", check)
+        if check.returncode != 1 or check.stdout or "Usage:" not in check.stderr:
+            fail("check must reject an extra positional argument", check)
         verify_native_flags(root, single)
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
             run_sentinel_builds(root)

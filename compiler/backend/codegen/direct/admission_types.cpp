@@ -229,11 +229,11 @@ std::optional<DirectTypeInfo> resolve_aggregate_fields(
 std::optional<DirectTypeInfo> resolve_shape(
     const DirectProgram& program, const ParsedType& parsed, const std::string& normalized,
     std::unordered_set<std::string>& active) {
-    const auto found = program.shapes_by_name.find(parsed.base);
-    if (found == program.shapes_by_name.end()) {
+    const LirShape* found_shape = find_direct_shape(program, parsed.base);
+    if (found_shape == nullptr) {
         return std::nullopt;
     }
-    const LirShape& shape = *found->second;
+    const LirShape& shape = *found_shape;
     // A view shape's single argument is its scope name, canonicalized to
     // "borrow" by normalize_direct_type; it carries no type parameters.
     // View shapes may store borrowed fields; normal shapes may not.
@@ -318,11 +318,11 @@ std::optional<DirectTypeInfo> resolve_shape(
 std::optional<DirectTypeInfo> resolve_choice(
     const DirectProgram& program, const ParsedType& parsed, const std::string& normalized,
     std::unordered_set<std::string>& active) {
-    const auto found = program.choices_by_name.find(parsed.base);
-    if (found == program.choices_by_name.end()) {
+    const LirChoice* found_choice = find_direct_choice(program, parsed.base);
+    if (found_choice == nullptr) {
         return std::nullopt;
     }
-    const LirChoice& choice = *found->second;
+    const LirChoice& choice = *found_choice;
     if (parsed.args.size() != choice.typeParams.size() || !choice.layout.has_value()) {
         return std::nullopt;
     }
@@ -624,10 +624,10 @@ std::optional<DirectTypeInfo> resolve_type(
         info.owned_drop = true;
         return finish(info);
     }
-    if (program.shapes_by_name.contains(base)) {
+    if (find_direct_shape(program, base) != nullptr) {
         return finish(resolve_shape(program, *parsed, normalized, active));
     }
-    if (program.choices_by_name.contains(base)) {
+    if (find_direct_choice(program, base) != nullptr) {
         return finish(resolve_choice(program, *parsed, normalized, active));
     }
     return finish(std::nullopt);
@@ -760,8 +760,8 @@ bool direct_param_is_address(
     const std::string base = bracket == std::string::npos
         ? stripped
         : stripped.substr(0, bracket);
-    return program.shapes_by_name.contains(base) ||
-        program.choices_by_name.contains(base);
+    return find_direct_shape(program, base) != nullptr ||
+        find_direct_choice(program, base) != nullptr;
 }
 
 } // namespace claw::codegen::direct

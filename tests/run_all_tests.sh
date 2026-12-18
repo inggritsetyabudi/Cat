@@ -45,7 +45,7 @@ echo ""
 echo "=== Running C@ MIR Formatter Golden Test Suite ==="
 bash "$SCRIPT_DIR/ir/run_mir_tests.sh"
 echo ""
-echo "=== Running C@ MIR Check (CFG + drop dataflow) Test Suite ==="
+echo "=== Running C@ MIR Check (CFG + drop/move/borrow dataflow) Test Suite ==="
 bash "$SCRIPT_DIR/ir/run_mir_check_tests.sh"
 
 echo ""

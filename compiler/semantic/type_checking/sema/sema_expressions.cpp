@@ -301,6 +301,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
 
         ResolvedType concreteShapeType = makeOwnedType(shapeInit->name);
+        // The literal's type is the declaration the name resolved to,
+        // alias included: LeftPoint { ... } is src.left::Point, so it
+        // matches a Point parameter from that module and no other.
+        concreteShapeType.nominalIdentity = typeCatalog.nominalIdentityFor(shapeInit->name);
         std::unordered_map<std::string, ResolvedType> genericBindings;
         if (!shapeInfo->typeParams.empty()) {
             bool unresolvedExpectedType = false;
@@ -318,7 +322,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     }
                 }
             }
-            if (!expectedType || expectedType->name != shapeInit->name ||
+            const bool expectedIsThisShape = expectedType &&
+                ((!expectedType->nominalIdentity.empty() &&
+                  !concreteShapeType.nominalIdentity.empty())
+                     ? expectedType->nominalIdentity == concreteShapeType.nominalIdentity
+                     : expectedType->name == shapeInit->name);
+            if (!expectedType || !expectedIsThisShape ||
                 expectedType->params.size() != shapeInfo->typeParams.size() || unresolvedExpectedType) {
                 reportError(
                     shapeInit,
@@ -409,7 +418,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 reportError(
                     field->value.get(),
                     "Shape literal field type mismatch for '" + field->name + "': expected " +
-                        expectedFieldType.describe() + ", got " + valueType.describe());
+                        expectedFieldType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
             }
         }
 
@@ -420,7 +429,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
     } else if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
         const ChoiceInfo* expectedChoiceInfo = nullptr;
         if (expectedType && !expectedType->isUnknown() && !expectedType->isOpaqueExternal()) {
-            if (const auto* choiceInfo = lookupChoice(expectedType->name)) {
+            if (const auto* choiceInfo = lookupChoiceForType(*expectedType)) {
                 expectedChoiceInfo = choiceInfo;
                 if (const auto variantInfo = choice_utils::resolveChoiceVariantInfo(*choiceInfo, *expectedType, ident->name)) {
                     if (!variantInfo->payloadTypes.empty()) {
@@ -735,6 +744,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         const FunctionSignature* opMethodSig = nullptr;
         if (!opMethod.empty() && !leftType.isUnknown()) {
             opMethodSig = lookupFunctionSignature(leftType.name + "." + opMethod);
+            if (opMethodSig && !leftType.nominalIdentity.empty() &&
+                opMethodSig->receiverType.has_value() &&
+                !opMethodSig->receiverType->nominalIdentity.empty() &&
+                leftType.nominalIdentity !=
+                    opMethodSig->receiverType->nominalIdentity) {
+                opMethodSig = nullptr;
+            }
         }
 
         if (isLogical) {
@@ -852,21 +868,41 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
             const auto sym = lookupSymbol(objectIdent->name);
             if (sym && sym->kind == SymbolKind::Module) {
-                if (sym->moduleInfo) {
-                    const auto exported = sym->moduleInfo->exportedItems.find(member->member);
-                    if (exported != sym->moduleInfo->exportedItems.end()) {
-                        if (exported->second.kind == SymbolKind::Shape || exported->second.kind == SymbolKind::Choice) {
-                            type.name = exported->second.name;
-                            type.category = TypeCategory::Owned;
-                        } else {
-                            type = makeUnknownType(member->member);
-                        }
-                    } else {
-                        type = makeUnknownType(member->member);
-                    }
+                // A module alias exposes shared functions to call and
+                // shared types to import by name; it is not a value
+                // namespace. In particular a `static` stays private to
+                // its module (there is no `share static`), so reading
+                // `left.secret` must fail here with a tutor diagnostic
+                // instead of typing as an unknown value that only the
+                // backend rejects.
+                const auto exported = sym->moduleInfo
+                    ? sym->moduleInfo->exportedItems.find(member->member)
+                    : std::unordered_map<std::string, ImportedBinding>::const_iterator{};
+                const bool isExported = sym->moduleInfo &&
+                    exported != sym->moduleInfo->exportedItems.end();
+                if (isExported && exported->second.kind == SymbolKind::Function) {
+                    reportError(
+                        member,
+                        "Module member '" + objectIdent->name + "." + member->member +
+                            "' is a function, not a value. Call it, for example `" +
+                            objectIdent->name + "." + member->member + "(...)`.");
+                } else if (isExported &&
+                           (exported->second.kind == SymbolKind::Shape ||
+                            exported->second.kind == SymbolKind::Choice)) {
+                    reportError(
+                        member,
+                        "Module member '" + objectIdent->name + "." + member->member +
+                            "' is a type, not a value. Import it by name, for example "
+                            "`import ...{ " + member->member + " }`, then use it as a type.");
                 } else {
-                    type = makeUnknownType(member->member);
+                    reportError(
+                        member,
+                        "Module '" + objectIdent->name + "' does not expose a value member '" +
+                            member->member + "'. A `static` stays private to its module; "
+                            "expose it through a shared function if other modules need it, "
+                            "for example `share fn get_" + member->member + "() ...`.");
                 }
+                type = makeUnknownType(member->member);
                 analysisResult.exprTypes[expr] = type;
                 return type;
             }
@@ -875,7 +911,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         if (!objectType.isUnknown()) {
             if (objectType.isOpaqueExternal()) {
                 reportError(member->object.get(), opaqueExternalValueUseMessage(objectType, "member access"));
-            } else if (const ShapeInfo* fieldShape = lookupShape(objectType.name);
+            } else if (const ShapeInfo* fieldShape = lookupShapeForType(objectType);
                        fieldShape != nullptr &&
                        fieldShape->fields.find(member->member) != fieldShape->fields.end()) {
                 // A field and a method may share a name: a plain member
@@ -916,13 +952,24 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     type = adaptMemberType(objectType, objectType.params[*index]);
                 }
             } else {
-                const ShapeInfo* shape = lookupShape(objectType.name);
+                const ShapeInfo* shape = lookupShapeForType(objectType);
                 if (!shape) {
-                    reportError(member, "Type '" + objectType.name + "' does not expose fields.");
+                    if (!objectType.nominalIdentity.empty() &&
+                        lookupChoiceForType(objectType) == nullptr) {
+                        reportError(
+                            member,
+                            "Type " + objectType.describeWithOrigin() +
+                                " does not expose its fields here because its declaration "
+                                "is not imported in this module. Hint: import the type by "
+                                "name, for example `import ...{ " + objectType.name +
+                                " }`, or use a shared function from its module.");
+                    } else {
+                        reportError(member, "Type '" + objectType.name + "' does not expose fields.");
+                    }
                 } else {
                     const auto fieldIt = shape->fields.find(member->member);
                     if (fieldIt == shape->fields.end()) {
-                        reportError(member, "Unknown field '" + member->member + "' on type '" + objectType.name + "'.");
+                        reportError(member, "Unknown field '" + member->member + "' on type " + objectType.describeWithOrigin() + ".");
                     } else {
                         ResolvedType fieldType = instantiateGenericType(
                             fieldIt->second,

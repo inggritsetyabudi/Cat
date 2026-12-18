@@ -11,9 +11,9 @@ mir.choice StableText [abi=claw link=internal symbol=revise_anchor_choice::Stabl
   layout repr=claw-internal kind=tagged size=16 align=8 pass=direct ffi=false tag=4 payload_offset=8 payload_size=8
   case some(Anchor[String]) @payload_offset=8 size=8 align=8
   case none @payload_offset=8 size=0 align=1
-mir.fn print_value(value: StableText [direct]) -> Unit [void] [abi=claw link=internal symbol=revise_anchor_choice::print_value ffi=false]
+mir.fn print_value(value: revise_anchor_choice::StableText [direct]) -> Unit [void] [abi=claw link=internal symbol=revise_anchor_choice::print_value ffi=false]
   block entry:
-    pick value : StableText
+    pick value : revise_anchor_choice::StableText
     case some(stable) -> pick_some_1
     case none -> pick_none_2
   block pick_some_1:
@@ -30,8 +30,8 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_anchor_choice
   block entry:
     %t0 = call String.from("choice") : String
     %t1 = call Anchor.new(%t0) : Anchor[String]
-    %t2 = some(%t1) : StableText
+    %t2 = some(%t1) : revise_anchor_choice::StableText
     call print_value(%t2) : Unit
-    %t3 = none() : StableText
+    %t3 = none() : revise_anchor_choice::StableText
     call print_value(%t3) : Unit
     return unit : Unit

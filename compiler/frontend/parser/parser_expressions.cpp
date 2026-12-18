@@ -42,50 +42,7 @@ std::unique_ptr<PickExpr> Parser::parsePickExpression() {
 
     consume(TokenKind::LBrace, "Expected '{' to start pick block");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
-        PickBranch branch;
-        if (check(TokenKind::LParen)) {
-            branch.tuplePattern = parsePickPattern();
-            branch.span = branch.tuplePattern->span;
-            collectPickPatternBindings(branch.tuplePattern.get(), branch.bindings);
-        } else {
-            if (check(TokenKind::IntLiteral) || check(TokenKind::FloatLiteral) ||
-                check(TokenKind::StringLiteral) || check(TokenKind::CharLiteral)) {
-                failAtCurrent(
-                    "Literal patterns are not supported yet: a `pick` branch is a variant tag, "
-                    "'_', or a tuple pattern today. Hint: bind the value first and "
-                    "compare it with `if` inside the branch body.");
-            }
-            if (!matchNameOrKeyword()) {
-                failAtCurrent("Expected variant tag, '_' or tuple pattern in pick branch");
-            }
-            branch.span = spanFromToken(previous());
-            branch.tag = previous().text;
-
-            if (match(TokenKind::LParen)) {
-                if (!check(TokenKind::RParen)) {
-                    do {
-                        if (check(TokenKind::LParen)) {
-                            failAtCurrent(
-                                "Nested tuple patterns in a `pick` branch payload are not supported yet: "
-                                "a payload binds a name or '_' today. Hint: bind the payload "
-                                "first, then destructure it inside the branch body.");
-                        }
-                        consumeNameToken("Expected binding name");
-                        branch.bindings.push_back(previous().text);
-                        if (check(TokenKind::LParen)) {
-                            failAtCurrent(
-                                "Nested choice patterns are not supported yet: a `pick` branch payload "
-                                "binds a name or '_' today. Hint: bind the payload first, "
-                                "then `pick` it inside the branch body.");
-                        }
-                    } while (match(TokenKind::Comma));
-                }
-                consume(TokenKind::RParen, "Expected ')' after pattern bindings");
-            }
-        }
-
-        branch.body = parseBlock();
-        expr->branches.push_back(std::move(branch));
+        expr->branches.push_back(parsePickBranch());
     }
     consume(TokenKind::RBrace, "Expected '}' to end pick block");
     return expr;

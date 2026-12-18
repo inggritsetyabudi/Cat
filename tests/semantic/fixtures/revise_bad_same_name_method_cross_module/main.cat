@@ -1,0 +1,15 @@
+import src.left as left
+
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+implements Point {
+    fn get(self: ref) -> Int32 { return self.x + self.y }
+}
+
+fn main() {
+    val lp = left.make_point()
+    println(lp.get())
+}

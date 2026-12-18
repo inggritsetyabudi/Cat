@@ -37,6 +37,35 @@ struct MirTemporaryDrop {
     std::string bindingKey;
 };
 
+// Ownership category of the place a value names, stamped at lowering
+// from the resolved type (the type string alone cannot tell an owned
+// shape from a plain one). This is the marker the MIR move/borrow
+// analyses need: without it a consuming use cannot be told apart
+// from a borrow at MIR level.
+enum class MirPlaceKind {
+    Unknown,
+    Plain,
+    Owned,
+    Ref,
+    RefMut,
+    // Borrow carrier (Span, Maybe[ref Str]): copying it carries an
+    // existing borrow; it neither moves an owner nor creates a new
+    // borrow of the root at MIR level.
+    Carrier,
+};
+
+// How one operand uses its place, when lowering knows it directly
+// (an explicit `ref` / `ref mut` expression). Unknown means the
+// analysis infers the use from the instruction context and the
+// place kind; see compiler/ir/mir/analysis/mir_uses.h.
+enum class MirUseKind {
+    Unknown,
+    Read,
+    Borrow,
+    BorrowMut,
+    Move,
+};
+
 struct MirValue {
     std::string text;
     std::string type;
@@ -44,12 +73,15 @@ struct MirValue {
     bool terminates = false;
     std::string bindingKey;
     std::vector<MirTemporaryDrop> borrowedOwners;
+    MirPlaceKind placeKind = MirPlaceKind::Unknown;
+    MirUseKind useKind = MirUseKind::Unknown;
 };
 
 struct MirParam {
     std::string name;
     std::string type;
     AbiPassKind passKind = AbiPassKind::Unknown;
+    MirPlaceKind placeKind = MirPlaceKind::Unknown;
 };
 
 struct MirShapeField {
@@ -75,6 +107,7 @@ struct MirBindingInst {
     std::string type;
     std::optional<MirValue> init;
     std::string bindingKey;
+    MirPlaceKind placeKind = MirPlaceKind::Unknown;
     IrSpan span;
 };
 
@@ -204,6 +237,12 @@ struct MirCallInst {
     // ("src.math::add"); empty for builtin/runtime/foreign calls.
     // `callee` stays the source spelling for diagnostics and format.
     std::string calleeSymbol;
+    // When the result is a borrow of one argument (index into args,
+    // receiver included for methods) or of the builtin receiver,
+    // lowering stamps the source so borrow provenance can follow the
+    // result instead of counting it untracked.
+    std::optional<size_t> borrowSourceArg;
+    bool borrowFromReceiver = false;
     IrSpan span;
 };
 

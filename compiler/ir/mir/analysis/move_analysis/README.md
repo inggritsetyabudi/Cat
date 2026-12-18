@@ -1,9 +1,24 @@
 # compiler/ir/mir/analysis/move_analysis
 
-Staged: analisis move utama berbasis CFG/dataflow direncanakan di MIR;
-saat ini ownership checker di compiler/ownership (AST/sema).
-Prasyarat yang belum ada: operand MIR belum membawa penanda
-pass-kind/move, jadi pemakaian konsumtif tidak bisa dibedakan dari
-borrow di MIR. Fondasi CFG + dataflow drop sudah ada di
-`compiler/ir/mir/analysis/mir_cfg.{h,cpp}` dan
-`drop_analysis/mir_drop_analysis.{h,cpp}` (18 Des 2026).
+Dataflow keadaan move per binding di atas CFG MIR (`mir_move_analysis.{h,cpp}`,
+19 Des 2026): keadaan may {Uninitialized, Live, Moved, Dropped} per
+bindingKey, join = union, temuan definite hanya bila singleton.
+Menangkap use-after-move dan drop-after-move sebagai gate pipeline di
+batas MIR -> LIR dan mode internal `claw mir-check`; temuan "maybe"
+hanya catatan.
+
+Prasyarat yang dulu belum ada sekarang ada: operand MIR membawa
+penanda kategori tempat (`MirPlaceKind` di `compiler/ir/mir/mir.h`,
+di-stamp saat lowering dari tipe teresolusi) dan penanda pemakaian
+eksplisit (`MirUseKind` untuk `ref`/`ref mut`). Klasifikasi operand
+per instruksi ada di `compiler/ir/mir/analysis/mir_uses.{h,cpp}`:
+posisi konsumtif (init binding, nilai store, return, payload choice)
+mem-move tempat owned; argumen call mengikuti kategori parameter
+callee bila callee teresolusi di dalam program.
+
+Batas jujur slice ini: argumen ke callee builtin/foreign/tidak
+teresolusi dihitung untracked dan tidak diinfer move-nya; konsumsi
+scrutinee pick/try/scan tidak diinfer; partial move tidak ada di
+level MIR. Pengecekan move utama dengan diagnostik tutor tetap di
+`compiler/ownership` (AST/sema); temuan definite di sini adalah bug
+compiler, bukan error pemakai.

@@ -78,6 +78,11 @@ void TypeCatalog::registerNominalIdentity(const std::string& name, const std::st
     }
 }
 
+std::string TypeCatalog::nominalIdentityFor(const std::string& name) const {
+    const auto it = nominalIdentities.find(name);
+    return it != nominalIdentities.end() ? it->second : std::string{};
+}
+
 bool TypeCatalog::hasNamedType(const std::string& name) const {
     const std::string canonical = canonicalTypeName(name);
     return contains(builtinPlainTypes, canonical) || contains(builtinOwnedTypes, canonical) ||

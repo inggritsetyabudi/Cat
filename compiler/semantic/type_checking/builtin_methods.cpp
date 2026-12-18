@@ -161,6 +161,13 @@ std::string unratifiedBuiltinMethodMessage(
     if (methodName == "find_byte" || methodName == "count_byte" || methodName == "contains_byte") {
         hint = "Hint: walk the bytes with `scan byte over text { ... }` and compare each `UInt8` yourself; "
                "the not-found convention for a search builtin has not been decided yet.";
+    } else if (receiverName == "Vec" &&
+               (methodName == "push" || methodName == "pop" || methodName == "truncate" ||
+                methodName == "clear" || methodName == "reserve" ||
+                methodName == "shrink_to_fit")) {
+        hint = "Hint: Vec growth is not decided yet (the capacity and element-removal "
+               "rules are still open), so build a fresh vec[...] value and assign it, "
+               "or store into an existing element with values[i] = ... today.";
     } else if (receiverName == "Vec" || receiverName == "Map" ||
                receiverName == "Set" || receiverName == "Queue") {
         hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), indexing "

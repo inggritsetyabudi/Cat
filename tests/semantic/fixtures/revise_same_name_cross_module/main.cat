@@ -1,0 +1,27 @@
+import src.left as left
+import support.right as right
+import src.left.{ Point as LeftPoint, Tag as LeftTag }
+import support.right.{ Point as RightPoint }
+
+fn main() {
+    val lp = left.make_point()
+    val rp = right.make_point()
+    println(left.point_value(lp))
+    println(right.point_value(rp))
+    val built = LeftPoint { x: 5 }
+    println(built.x)
+    println(left.point_value(built))
+    val built_right = RightPoint { x: 3, y: 4 }
+    println(built_right.y)
+    println(right.point_value(built_right))
+    val lt: LeftTag = left.make_tag()
+    pick lt {
+        left(value) { println(value) }
+        none { println(0) }
+    }
+    println(right.tag_value(right.make_tag()))
+    println(left.unwrap(left.wrap(1)))
+    println(right.unwrap(right.wrap(2)))
+    println(left.get_limit())
+    println(right.get_limit())
+}

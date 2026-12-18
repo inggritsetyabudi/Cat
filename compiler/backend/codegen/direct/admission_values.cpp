@@ -129,9 +129,9 @@ std::string validate_value(
         return declared;
     }
     if (value.bindingKey.empty()) {
-        if (const auto found = context.program.statics_by_name.find(value.text);
-            found != context.program.statics_by_name.end()) {
-            const std::string static_type = normalize_direct_type(found->second->type);
+        if (const LirStatic* static_decl = find_direct_static(
+                context.program, context.function.moduleName, value.text)) {
+            const std::string static_type = normalize_direct_type(static_decl->type);
             if (!direct_types_compatible(declared, static_type)) {
                 reject_admission(context.where() + ": " + role + " static value '" + value.text +
                     "' declares type '" + declared + "' but the static has type '" +

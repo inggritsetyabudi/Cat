@@ -38,7 +38,10 @@ std::optional<MirValue> lowerRefMutPlace(
         const std::string result = context.tempName();
         appendInst(context, blockIndex, MirFieldInst{
             result, *object, member->member, viewType, true});
-        return MirValue{result, viewType, false};
+        MirValue placeValue{result, viewType, false};
+        placeValue.placeKind = MirPlaceKind::RefMut;
+        placeValue.useKind = MirUseKind::BorrowMut;
+        return placeValue;
     }
     if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
         const std::string objectViewType =
@@ -60,7 +63,10 @@ std::optional<MirValue> lowerRefMutPlace(
         const std::string result = context.tempName();
         appendInst(context, blockIndex, MirIndexInst{
             result, *object, indexValue, viewType, true});
-        return MirValue{result, viewType, false};
+        MirValue placeValue{result, viewType, false};
+        placeValue.placeKind = MirPlaceKind::RefMut;
+        placeValue.useKind = MirUseKind::BorrowMut;
+        return placeValue;
     }
     return std::nullopt;
 }
@@ -213,6 +219,13 @@ MirValue lowerExpr(
                 !context.emitter->blockDefinitelyTerminates(branch.body.get());
             const std::string branchLabel = context.blockName("pick_irrefutable");
             const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            if (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                pickedType && sema.lookupChoiceForType(*pickedType) != nullptr &&
+                pickTypeContainsOwned(sema, *pickedType)) {
+                // The catch-all discards an owned scrutinee; ownership
+                // consumed it, so drop it here exactly once.
+                appendDropForValue(context, blockIndex, value.text, *pickedType, value.bindingKey);
+            }
             appendInst(context, blockIndex, MirGotoInst{branchLabel});
             const bool branchContinues = lowerValueBlock(
                 sema,
@@ -230,13 +243,41 @@ MirValue lowerExpr(
             blockIndex = context.addBlock(joinLabel);
             return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
         }
+        const bool needsDecisionTree = pickedType && std::any_of(
+            pickExpr->branches.begin(), pickExpr->branches.end(),
+            [&](const PickBranch& branch) {
+                return pickPatternHasNested(branch.pattern.get()) ||
+                    (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     pickTypeContainsOwned(sema, *pickedType));
+            });
+        if (needsDecisionTree) {
+            const bool needsJoin = std::any_of(
+                pickExpr->branches.begin(), pickExpr->branches.end(),
+                [&](const PickBranch& branch) {
+                    return !context.emitter->blockDefinitelyTerminates(branch.body.get());
+                });
+            const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            const bool anyBranchContinues = lowerPickDecisionTree(
+                sema, context, blockIndex, value, *pickedType, pickExpr->branches,
+                [&](const BlockStmt* body, const std::string& label) {
+                    return lowerValueBlock(
+                        sema, context.ownership, body, label,
+                        needsJoin ? joinLabel : std::string{}, result, hasResult, context,
+                        *context.emitter);
+                });
+            if (!anyBranchContinues) {
+                return MirValue{"unit", type, true, true};
+            }
+            blockIndex = context.addBlock(joinLabel);
+            return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
+        }
         if (pickedType && pickedType->name == "Tuple") {
             if (pickExpr->branches.empty()) {
                 return MirValue{"unit", type, true, true};
             }
             const auto& branch = pickExpr->branches.front();
             if (branch.tuplePattern) {
-                lowerTuplePickPattern(branch.tuplePattern.get(), value, *pickedType, context, blockIndex);
+                lowerTuplePickPattern(branch.tuplePattern, value, *pickedType, context, blockIndex);
             }
 
             const bool needsJoin = !context.emitter->blockDefinitelyTerminates(branch.body.get());
@@ -267,7 +308,10 @@ MirValue lowerExpr(
         std::vector<MirPickCase> cases;
         cases.reserve(pickExpr->branches.size());
         for (const auto& branch : pickExpr->branches) {
-            cases.push_back(MirPickCase{branch.tag, branch.bindings, context.blockName("pick_" + branch.tag), branch.bindingKeys});
+            auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
+            cases.push_back(MirPickCase{
+                branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
+                std::move(bindingKeys)});
         }
         appendInst(context, blockIndex, MirPickInst{value, cases});
         bool anyBranchContinues = false;
@@ -289,12 +333,15 @@ MirValue lowerExpr(
             const std::string result = context.tempName();
             appendInst(context, blockIndex, MirChoiceMakeInst{
                 result,
-                ctorIt->second.resultType.describe(),
+                ctorIt->second.resultType.describeQualified(),
                 ctorIt->second.variantName,
                 {}});
             return MirValue{result, exprType(sema, expr), false};
         }
-        return MirValue{ident->name, exprType(sema, expr), false, false, ident->backendBindingKey};
+        MirValue identValue{ident->name, exprType(sema, expr), false, false,
+                            ident->backendBindingKey};
+        identValue.placeKind = mirPlaceKind(sema.lookupExprType(expr));
+        return identValue;
     }
     if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
         const MirValue object = lowerExpr(sema, member->object.get(), context, blockIndex);
@@ -309,7 +356,7 @@ MirValue lowerExpr(
             hasOwnedTupleField(*objectResolvedType) && !sema.isPlaceExpression(member->object.get())) {
             appendUniqueTemporaryDrop(
                 borrowedOwners,
-                MirTemporaryDrop{object.text, objectResolvedType->describe(), object.bindingKey});
+                MirTemporaryDrop{object.text, objectResolvedType->describeQualified(), object.bindingKey});
         }
         if (type == "Unit") {
             appendTemporaryDrops(context, blockIndex, borrowedOwners);
@@ -344,7 +391,7 @@ MirValue lowerExpr(
         }
         if (objectResolvedType && objectResolvedType->name != "Arena" && hasOwnedTupleField(*objectResolvedType) &&
             !sema.isPlaceExpression(index->object.get())) {
-            appendUniqueTemporaryDrop(borrowedOwners, MirTemporaryDrop{object.text, objectResolvedType->describe(), object.bindingKey});
+            appendUniqueTemporaryDrop(borrowedOwners, MirTemporaryDrop{object.text, objectResolvedType->describeQualified(), object.bindingKey});
         }
         appendInst(context, blockIndex, MirIndexInst{result, object, indexValue, type});
         if (resultResolvedType && hasBorrowedStorage(*resultResolvedType)) {
@@ -365,12 +412,17 @@ MirValue lowerExpr(
         }
         MirValue lowered = lowerExpr(sema, borrow->target.get(), context, blockIndex);
         lowered.type = exprType(sema, expr);
+        // Explicit borrow of the target place: the value still names
+        // the owner binding, and useKind records that this operand
+        // borrows it instead of moving it.
+        lowered.useKind = borrow->isMutable ? MirUseKind::BorrowMut
+                                            : MirUseKind::Borrow;
         const ResolvedType* targetType = sema.lookupExprType(borrow->target.get());
         if (targetType && targetType->name != "Arena" && hasOwnedTupleField(*targetType) &&
             !sema.isPlaceExpression(borrow->target.get())) {
             appendUniqueTemporaryDrop(
                 lowered.borrowedOwners,
-                MirTemporaryDrop{lowered.text, targetType->describe(), lowered.bindingKey});
+                MirTemporaryDrop{lowered.text, targetType->describeQualified(), lowered.bindingKey});
         }
         return lowered;
     }
@@ -397,8 +449,24 @@ MirValue lowerExpr(
         };
 
         std::string opMethod = getOpMethod(binary->op);
-        std::string leftTypeName = exprType(sema, binary->left.get());
+        // Method registry keys are bare "Type.method"; the qualified
+        // IR type spelling must not leak into the lookup, and the
+        // signature's receiver identity must match the operand's
+        // nominal identity so a same-named shape from another module
+        // never inherits this module's operator.
+        const ResolvedType* leftResolvedType = sema.lookupExprType(binary->left.get());
+        std::string leftTypeName = leftResolvedType ? leftResolvedType->name : std::string{};
         std::string fullMethodName = leftTypeName + "." + opMethod;
+        const FunctionSignature* opSignature =
+            opMethod.empty() ? nullptr : sema.lookupFunctionSignature(fullMethodName);
+        if (opSignature && leftResolvedType &&
+            !leftResolvedType->nominalIdentity.empty() &&
+            opSignature->receiverType.has_value() &&
+            !opSignature->receiverType->nominalIdentity.empty() &&
+            leftResolvedType->nominalIdentity !=
+                opSignature->receiverType->nominalIdentity) {
+            opSignature = nullptr;
+        }
 
         if (binary->op == "and" || binary->op == "or") {
             const MirValue left = lowerExpr(sema, binary->left.get(), context, blockIndex);
@@ -431,7 +499,7 @@ MirValue lowerExpr(
             return MirValue{result, "Bool", false};
         }
 
-        if (!opMethod.empty() && sema.lookupFunctionSignature(fullMethodName)) {
+        if (!opMethod.empty() && opSignature) {
             const MirValue left = lowerExpr(sema, binary->left.get(), context, blockIndex);
             if (left.terminates) {
                 return left;
@@ -446,7 +514,6 @@ MirValue lowerExpr(
             const bool negate = binary->op == "!=";
             const bool ordering = opMethod == "compare";
             const std::string callType = ordering ? "Int32" : type;
-            const FunctionSignature* opSignature = sema.lookupFunctionSignature(fullMethodName);
             appendInst(context, blockIndex, MirCallInst{
                 result, fullMethodName, std::move(args), callType,
                 std::nullopt, std::nullopt, std::nullopt,
@@ -531,7 +598,7 @@ MirValue lowerExpr(
             const std::string result = context.tempName();
             appendInst(context, blockIndex, MirChoiceMakeInst{
                 result,
-                ctorIt->second.resultType.describe(),
+                ctorIt->second.resultType.describeQualified(),
                 ctorIt->second.variantName,
                 std::move(payloads)});
             return MirValue{result, exprType(sema, expr), false};
@@ -589,7 +656,7 @@ MirValue lowerExpr(
                     !sema.isPlaceExpression(methodReceiverExpr)) {
                     appendUniqueTemporaryDrop(
                         returnedBorrowOwners,
-                        MirTemporaryDrop{methodReceiver->text, methodReceiverType->describe(), methodReceiver->bindingKey});
+                        MirTemporaryDrop{methodReceiver->text, methodReceiverType->describeQualified(), methodReceiver->bindingKey});
                 }
             } else {
                 for (const auto& owner : methodReceiver->borrowedOwners) {
@@ -600,7 +667,7 @@ MirValue lowerExpr(
                     !sema.isPlaceExpression(methodReceiverExpr)) {
                     appendUniqueTemporaryDrop(
                         receiverPostCallDrops,
-                        MirTemporaryDrop{methodReceiver->text, methodReceiverType->describe(), methodReceiver->bindingKey});
+                        MirTemporaryDrop{methodReceiver->text, methodReceiverType->describeQualified(), methodReceiver->bindingKey});
                 }
             }
         }
@@ -631,7 +698,7 @@ MirValue lowerExpr(
                     !sema.isPlaceExpression(argumentExpr)) {
                     appendUniqueTemporaryDrop(
                         returnedBorrowOwners,
-                        MirTemporaryDrop{loweredArg.text, argumentType->describe(), loweredArg.bindingKey});
+                        MirTemporaryDrop{loweredArg.text, argumentType->describeQualified(), loweredArg.bindingKey});
                 }
             } else {
                 for (const auto& owner : loweredArg.borrowedOwners) {
@@ -642,7 +709,7 @@ MirValue lowerExpr(
                     (borrowedRuntimePrint || borrowedParameter)) {
                     appendUniqueTemporaryDrop(
                         postCallDrops,
-                        MirTemporaryDrop{loweredArg.text, argumentType->describe(), loweredArg.bindingKey});
+                        MirTemporaryDrop{loweredArg.text, argumentType->describeQualified(), loweredArg.bindingKey});
                 }
             }
             args.push_back(std::move(loweredArg));
@@ -656,6 +723,21 @@ MirValue lowerExpr(
 
         const std::string type = exprType(sema, expr);
         const auto callExternalInfo = externalCallInfo(sema, call, callee, type);
+        std::optional<size_t> borrowSourceArg;
+        for (size_t i = 0; i < call->args.size(); ++i) {
+            if (callReturnsBorrowFromArgument(
+                    callableSignature,
+                    methodSignature.has_value() ? &*methodSignature : nullptr,
+                    i)) {
+                const size_t receiverOffset =
+                    methodReceiver.has_value() && !callBuiltinTag.has_value()
+                        ? 1
+                        : 0;
+                borrowSourceArg = receiverOffset + i;
+                break;
+            }
+        }
+        const bool borrowFromReceiver = returnsBorrowFromReceiver;
         // Identity only for a resolved local/imported declaration:
         // builtin, runtime print, and foreign calls keep their own
         // resolution metadata and must not claim a module symbol.
@@ -667,14 +749,14 @@ MirValue lowerExpr(
                 : std::string{};
         if (type == "Unit") {
             appendInst(context, blockIndex, MirCallInst{
-                std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol});
+                std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver});
             appendPostCallDrops();
             return MirValue{"unit", "Unit", true};
         }
 
         const std::string result = context.tempName();
         appendInst(context, blockIndex, MirCallInst{
-            result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol});
+            result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver});
         appendPostCallDrops();
         MirValue resultValue{result, type, false};
         resultValue.borrowedOwners = std::move(returnedBorrowOwners);

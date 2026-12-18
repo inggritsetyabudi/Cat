@@ -138,6 +138,12 @@ enum class PickPatternKind {
     Wildcard,
     Binding,
     Tuple,
+    // A choice variant tag; `name` is the tag and `elements` are the
+    // payload patterns (PRD section 4: tag(Pattern, ...)). A bare name
+    // is parsed as Binding and semantic analysis rewrites it to Variant
+    // when the expected type is a choice that declares that variant, so
+    // `Ok(None)` and a whole-payload binding `Ok(inner)` both parse.
+    Variant,
 };
 
 struct PickPattern {
@@ -205,10 +211,20 @@ struct SkipStmt : public Stmt {};
 
 struct PickBranch {
     SourceSpan span;
+    // Legacy flat view of `pattern`: the variant tag, "_" for the
+    // catch-all, or the binding name for a binding branch. Empty for a
+    // tuple pattern branch. Kept in sync by the parser and semantic
+    // analysis for consumers that only need the flat shape.
     std::string tag;
+    // Every binding name in `pattern`, in source order; semantic
+    // analysis rebuilds this after resolving bare variant names.
     std::vector<std::string> bindings;
     std::unique_ptr<BlockStmt> body;
-    std::unique_ptr<PickPattern> tuplePattern;
+    // The full branch pattern tree. Always set by the parser.
+    std::unique_ptr<PickPattern> pattern;
+    // Borrowed view of `pattern` when it is a tuple pattern (owned by
+    // `pattern`); kept for tuple-pattern consumers.
+    const PickPattern* tuplePattern = nullptr;
     std::vector<std::string> bindingKeys;
 };
 
