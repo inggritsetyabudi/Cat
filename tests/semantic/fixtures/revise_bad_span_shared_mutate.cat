@@ -1,0 +1,7 @@
+fn bad() {
+    var numbers: Array[Int32, 3] = [10, 20, 30]
+    val borrowed: ref Array[Int32, 3] = ref numbers
+    var span = borrowed.span()
+    span[1] += 5
+    println(span[1])
+}

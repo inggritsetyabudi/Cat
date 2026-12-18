@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val values = vec[1, 2, 3]
+    println(values[3])
+    return 0
+}

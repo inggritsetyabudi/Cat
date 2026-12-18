@@ -16,7 +16,7 @@ std::string llvmFloatConstant(std::string_view rawText, std::string_view typeNam
     }
     const auto parsed = numeric_literals::parseFloatLiteralTarget(text, std::string(typeName));
     if (!parsed.has_value()) {
-        throw std::runtime_error("LLVM lowering could not parse " + std::string(typeName) + " literal '" + text + "'.");
+        throw std::runtime_error("internal compiler error: native code generation could not parse " + std::string(typeName) + " literal '" + text + "'.");
     }
 
     // LLVM hexadecimal floating constants use the 64-bit APFloat encoding,
@@ -39,27 +39,27 @@ void LlvmEmitter::materializeChoiceBinding(
     std::vector<std::string>& lines) {
     const auto choice = resolveChoiceType(binding.source.type);
     if (!choice.has_value()) {
-        throw std::runtime_error("LLVM lowering does not yet support choice bindings for type '" + binding.source.type + "'.");
+        throw std::runtime_error("The native backend does not yet support choice bindings for type '" + binding.source.type + "'.");
     }
 
     const auto caseIt = std::find_if(choice->cases.begin(), choice->cases.end(), [&](const ConcreteChoiceCaseInfo& item) {
         return item.name == binding.variantName;
     });
     if (caseIt == choice->cases.end()) {
-        throw std::runtime_error("LLVM lowering could not resolve choice variant '" + binding.variantName + "'.");
+        throw std::runtime_error("internal compiler error: native code generation could not resolve choice variant '" + binding.variantName + "'.");
     }
     if (binding.bindingNames.size() != caseIt->payloadTypes.size() ||
         binding.bindingNames.size() != caseIt->layout.payloadFields.size()) {
-        throw std::runtime_error("LLVM lowering found mismatched payload binding information for variant '" + binding.variantName + "'.");
+        throw std::runtime_error("internal compiler error: native code generation found mismatched payload binding information for variant '" + binding.variantName + "'.");
     }
     if (!binding.bindingKeys.empty() && binding.bindingKeys.size() != binding.bindingNames.size()) {
-        throw std::runtime_error("LLVM lowering found mismatched payload binding identities for variant '" + binding.variantName + "'.");
+        throw std::runtime_error("internal compiler error: native code generation found mismatched payload binding identities for variant '" + binding.variantName + "'.");
     }
     if (binding.bindingNames.empty()) {
         return;
     }
     if (choice->payloadSizeBytes == 0) {
-        throw std::runtime_error("LLVM lowering expected payload storage for bound choice variant '" + binding.variantName + "'.");
+        throw std::runtime_error("internal compiler error: native code generation expected payload storage for bound choice variant '" + binding.variantName + "'.");
     }
 
     const std::string sourceValue = ensureValue(binding.source, state, lines);
@@ -114,7 +114,7 @@ IteratorState& LlvmEmitter::ensureIteratorState(
 
     const auto layout = abiLayoutForType(itemType);
     if (!layout.has_value()) {
-        throw std::runtime_error("LLVM lowering does not yet support iterator item type '" + std::string(itemType) + "'.");
+        throw std::runtime_error("The native backend does not yet support iterator item type '" + std::string(itemType) + "'.");
     }
 
     IteratorState iterState;
@@ -152,7 +152,7 @@ IteratorState& LlvmEmitter::ensureRangeIteratorState(
 
     const auto layout = abiLayoutForType(itemType);
     if (!layout.has_value()) {
-        throw std::runtime_error("LLVM lowering does not yet support iterator item type '" + std::string(itemType) + "'.");
+        throw std::runtime_error("The native backend does not yet support iterator item type '" + std::string(itemType) + "'.");
     }
 
     IteratorState iterState;
@@ -208,7 +208,7 @@ void LlvmEmitter::materializeIterBinding(
         state.valueTypes[itemKey] = binding.itemType;
         if (!binding.indexName.empty()) {
             if (iterState.visibleIndexSlot.empty()) {
-                throw std::runtime_error("LLVM lowering could not allocate the indexed scan binding.");
+                throw std::runtime_error("internal compiler error: native code generation could not allocate the indexed scan binding.");
             }
             state.namedAddresses[indexKey] = iterState.visibleIndexSlot;
             state.namedValues.erase(indexKey);
@@ -220,7 +220,7 @@ void LlvmEmitter::materializeIterBinding(
 
     const auto layout = abiLayoutForType(binding.itemType);
     if (!layout.has_value()) {
-        throw std::runtime_error("LLVM lowering does not yet support iterator item type '" + binding.itemType + "'.");
+        throw std::runtime_error("The native backend does not yet support iterator item type '" + binding.itemType + "'.");
     }
 
     const std::string indexValue = state.temp("iter.index");
@@ -228,12 +228,12 @@ void LlvmEmitter::materializeIterBinding(
 
     if (iterableBase == "Array") {
         if (!fixedArrayLengthFromType(binding.iterable.type).has_value()) {
-            throw std::runtime_error("LLVM lowering does not yet support scan over '" + binding.iterable.type + "'.");
+            throw std::runtime_error("The native backend does not yet support scan over '" + binding.iterable.type + "'.");
         }
         const std::string arrayAddress = ensureAddress(binding.iterable, state, lines);
         if (!binding.indexName.empty()) {
             if (iterState.visibleIndexSlot.empty()) {
-                throw std::runtime_error("LLVM lowering could not allocate the indexed array scan binding.");
+                throw std::runtime_error("internal compiler error: native code generation could not allocate the indexed array scan binding.");
             }
             lines.push_back("  store i64 " + indexValue + ", ptr " + iterState.visibleIndexSlot + ", align 8");
         }
@@ -320,17 +320,17 @@ void LlvmEmitter::constructChoiceValueAtAddress(
     std::vector<std::string>& lines) {
     const auto choice = resolveChoiceType(typeText);
     if (!choice.has_value()) {
-        throw std::runtime_error("LLVM lowering could not resolve choice construction type '" + typeText + "'.");
+        throw std::runtime_error("internal compiler error: native code generation could not resolve choice construction type '" + typeText + "'.");
     }
 
     const auto caseIt = std::find_if(choice->cases.begin(), choice->cases.end(), [&](const ConcreteChoiceCaseInfo& item) {
         return sameBackendIdentifier(item.name, variantName);
     });
     if (caseIt == choice->cases.end()) {
-        throw std::runtime_error("LLVM lowering could not resolve choice constructor variant '" + std::string(variantName) + "'.");
+        throw std::runtime_error("internal compiler error: native code generation could not resolve choice constructor variant '" + std::string(variantName) + "'.");
     }
     if (payloads.size() != caseIt->payloadTypes.size()) {
-        throw std::runtime_error("LLVM lowering found mismatched payload count for choice constructor '" + std::string(variantName) + "'.");
+        throw std::runtime_error("internal compiler error: native code generation found mismatched payload count for choice constructor '" + std::string(variantName) + "'.");
     }
 
     lines.push_back(
@@ -349,7 +349,7 @@ void LlvmEmitter::constructChoiceValueAtAddress(
     }
 
     if (choice->payloadSizeBytes == 0) {
-        throw std::runtime_error("LLVM lowering expected payload storage for constructor variant '" + std::string(variantName) + "'.");
+        throw std::runtime_error("internal compiler error: native code generation expected payload storage for constructor variant '" + std::string(variantName) + "'.");
     }
 
     const size_t paddingBytes = choice->payloadOffsetBytes > choice->tagSizeBytes
@@ -395,7 +395,7 @@ std::string LlvmEmitter::valueTypeForName(std::string_view name, const FunctionS
 std::string LlvmEmitter::ensureNamedValue(std::string_view name, FunctionState& state, std::vector<std::string>& lines) {
     const std::string type = valueTypeForName(name, state);
     if (type.empty()) {
-        throw std::runtime_error("LLVM lowering could not resolve type for value '" + std::string(name) + "'.");
+        throw std::runtime_error("internal compiler error: native code generation could not resolve type for value '" + std::string(name) + "'.");
     }
     return ensureValue(LirValue{std::string(name), type, false}, state, lines);
 }
@@ -479,7 +479,7 @@ size_t LlvmEmitter::findShapeFieldIndex(std::string_view typeText, std::string_v
         const auto parsedIndex = std::from_chars(field.data(), field.data() + field.size(), index);
         if (!length.has_value() || field.empty() || parsedIndex.ec != std::errc{} ||
             parsedIndex.ptr != field.data() + field.size() || index >= *length) {
-            throw std::runtime_error("LLVM lowering found invalid fixed-array element index '" + std::string(field) + "'.");
+            throw std::runtime_error("internal compiler error: native code generation found invalid fixed-array element index '" + std::string(field) + "'.");
         }
         return index;
     }
@@ -489,17 +489,17 @@ size_t LlvmEmitter::findShapeFieldIndex(std::string_view typeText, std::string_v
         const auto parsedIndex = std::from_chars(field.data(), field.data() + field.size(), index);
         if (field.empty() || parsedIndex.ec != std::errc{} || parsedIndex.ptr != field.data() + field.size() ||
             index >= parsedType.args.size()) {
-            throw std::runtime_error("LLVM lowering found invalid tuple projection '" + std::string(field) + "'.");
+            throw std::runtime_error("internal compiler error: native code generation found invalid tuple projection '" + std::string(field) + "'.");
         }
         return index;
     }
     const auto indexMapIt = shapeFieldIndices.find(baseType);
     if (indexMapIt == shapeFieldIndices.end()) {
-        throw std::runtime_error("LLVM lowering only supports field access on concrete shapes, got '" + std::string(typeText) + "'.");
+        throw std::runtime_error("The native backend only supports field access on concrete shapes, got '" + std::string(typeText) + "'.");
     }
     const auto indexIt = indexMapIt->second.find(std::string(field));
     if (indexIt == indexMapIt->second.end()) {
-        throw std::runtime_error("Unknown field '" + std::string(field) + "' during LLVM lowering.");
+        throw std::runtime_error("Unknown field '" + std::string(field) + "' during native code generation.");
     }
     return indexIt->second;
 }
@@ -540,7 +540,7 @@ std::string LlvmEmitter::emitFieldAddress(
     const std::string baseType = parseTypeName(object.type).base;
     const auto* layoutField = baseType == "Tuple" ? nullptr : findShapeFieldLayout(object.type, field);
     if (baseType != "Tuple" && baseType != "Array" && layoutField == nullptr) {
-        throw std::runtime_error("LLVM lowering only supports field access on concrete shapes, got '" + object.type + "'.");
+        throw std::runtime_error("The native backend only supports field access on concrete shapes, got '" + object.type + "'.");
     }
 
     const size_t fieldIndex = findShapeFieldIndex(object.type, field);
@@ -574,7 +574,7 @@ std::string LlvmEmitter::extractLength(
         lines.push_back("  " + lengthReg + " = extractvalue %claw.buffer " + aggregateValue + ", 1");
         return lengthReg;
     }
-    throw std::runtime_error("LLVM lowering does not yet support length extraction for receiver type '" + std::string(receiverType) + "'.");
+    throw std::runtime_error("The native backend does not yet support length extraction for receiver type '" + std::string(receiverType) + "'.");
 }
 
 std::string LlvmEmitter::extractPointer(
@@ -593,7 +593,7 @@ std::string LlvmEmitter::extractPointer(
         lines.push_back("  " + pointerReg + " = extractvalue %claw.buffer " + aggregateValue + ", 0");
         return pointerReg;
     }
-    throw std::runtime_error("LLVM lowering does not yet support pointer extraction for receiver type '" + std::string(receiverType) + "'.");
+    throw std::runtime_error("The native backend does not yet support pointer extraction for receiver type '" + std::string(receiverType) + "'.");
 }
 
 std::string LlvmEmitter::emitIndexAddress(
@@ -607,7 +607,7 @@ std::string LlvmEmitter::emitIndexAddress(
         const auto length = fixedArrayLengthFromType(object.type);
         const auto arrayElementType = fixedArrayElementTypeFromType(object.type);
         if (!length.has_value() || !arrayElementType.has_value() || elementType != *arrayElementType) {
-            throw std::runtime_error("LLVM lowering supports only read indexing on Array[Int32, N] and Array[UInt8, N].");
+            throw std::runtime_error("The native backend supports only read indexing on Array[Int32, N] and Array[UInt8, N].");
         }
         const std::string objectAddress = ensureAddress(object, state, lines);
         const std::string indexValue = ensureValue(index, state, lines);
@@ -628,7 +628,7 @@ std::string LlvmEmitter::emitIndexAddress(
         return elementPointer;
     }
     if (baseType != "Str" && baseType != "Span" && baseType != "Vec") {
-        throw std::runtime_error("LLVM lowering does not yet support index access on type '" + object.type + "'.");
+        throw std::runtime_error("The native backend does not yet support index access on type '" + object.type + "'.");
     }
 
     const std::string objectValue = ensureValue(object, state, lines);
@@ -665,7 +665,7 @@ void LlvmEmitter::emitIndexLoad(const LirIndexInst& value, FunctionState& state,
     const std::string elementPointer = emitIndexAddress(value.object, value.index, value.type, state, lines);
     const auto layout = abiLayoutForType(value.type);
     if (!layout.has_value()) {
-        throw std::runtime_error("LLVM lowering does not yet support indexed element type '" + value.type + "'.");
+        throw std::runtime_error("The native backend does not yet support indexed element type '" + value.type + "'.");
     }
     const std::string result = localName(value.result);
     lines.push_back(
@@ -681,7 +681,7 @@ void LlvmEmitter::emitStrRangeView(
     std::vector<std::string>& lines) {
     const std::string baseType = canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(value.receiver.type)));
     if (baseType != "Str") {
-        throw std::runtime_error("LLVM Str range-view lowering received non-Str receiver type '" +
+        throw std::runtime_error("internal compiler error: native code generation received non-Str receiver type '" +
             value.receiver.type + "'.");
     }
 
@@ -776,7 +776,7 @@ void LlvmEmitter::emitStrRangeView(
     if (value.safeResult) {
         const auto addressIt = state.namedAddresses.find(value.result);
         if (addressIt == state.namedAddresses.end()) {
-            throw std::runtime_error("LLVM lowering did not preallocate safe Str range result '" + value.result + "'.");
+            throw std::runtime_error("internal compiler error: native code generation did not preallocate safe Str range result '" + value.result + "'.");
         }
         const LirValue borrowedSlice{sliceValue, "ref Str", false};
         constructChoiceValueAtAddress(addressIt->second, value.type, "Some", {borrowedSlice}, state, lines);
@@ -801,12 +801,12 @@ void LlvmEmitter::emitStrRangeView(
 void LlvmEmitter::emitIndexStore(const LirStoreIndexInst& value, FunctionState& state, std::vector<std::string>& lines) {
     const std::string baseType = canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(value.object.type)));
     if (baseType == "Str") {
-        throw std::runtime_error("LLVM lowering does not permit indexed stores into Str; string indexing is read-only.");
+        throw std::runtime_error("The native backend does not permit indexed stores into Str; string indexing is read-only.");
     }
     const std::string elementPointer = emitIndexAddress(value.object, value.index, value.value.type, state, lines);
     const auto layout = abiLayoutForType(value.value.type);
     if (!layout.has_value()) {
-        throw std::runtime_error("LLVM lowering does not yet support indexed element type '" + value.value.type + "'.");
+        throw std::runtime_error("The native backend does not yet support indexed element type '" + value.value.type + "'.");
     }
     const std::string operand = ensureValue(value.value, state, lines);
     storeValueToAddress(elementPointer, value.value.type, operand, layout->align, lines);
@@ -880,12 +880,12 @@ std::string LlvmEmitter::ensureValue(const LirValue& value, FunctionState& state
         }
         const auto literal = frontend::numeric_literals::parseIntegerLiteralText(std::string(magnitudeText));
         if (!literal.valid) {
-            throw std::runtime_error("LLVM lowering could not parse integer literal '" + value.text + "'.");
+            throw std::runtime_error("internal compiler error: native code generation could not parse integer literal '" + value.text + "'.");
         }
         return isNegative ? "-" + literal.magnitude : literal.magnitude;
     }
 
-    throw std::runtime_error("LLVM lowering does not yet support value '" + value.text + "' of type '" + value.type + "'.");
+    throw std::runtime_error("The native backend does not yet support value '" + value.text + "' of type '" + value.type + "'.");
 }
 
 } // namespace claw::codegen

@@ -231,7 +231,7 @@ ResolvedType SemanticAnalyzer::analyzePickExpr(PickExpr* pickExpr, const Resolve
                     reportError(
                         branch.span,
                         "Branch '" + branch.tag + "' expects " + std::to_string(payloadTypes.size()) +
-                            " binding(s), got " + std::to_string(branch.bindings.size()));
+                            (payloadTypes.size() == 1 ? " binding, got " : " bindings, got ") + std::to_string(branch.bindings.size()));
                 }
                 for (size_t i = 0; i < branch.bindings.size(); ++i) {
                     const ResolvedType payloadType = i < payloadTypes.size()

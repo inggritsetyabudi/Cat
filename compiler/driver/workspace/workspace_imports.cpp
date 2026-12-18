@@ -149,7 +149,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             throwDiagnostic(
                 importerPath,
                 "module",
-                "Workspace entry 'main.cat' cannot be imported or treated as a module surface.",
+                "Workspace entry 'main.cat' cannot be imported or used as a module.",
                 imp.span);
         }
         if (directItems.empty()) {

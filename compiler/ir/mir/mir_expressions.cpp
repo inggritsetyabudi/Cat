@@ -114,6 +114,31 @@ MirValue lowerExpr(
     }
     if (auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
         const std::string type = exprType(sema, expr);
+        if (array->isVec) {
+            // Owned heap buffer {ptr, len, cap}: elements are plain
+            // Int32/UInt8 copies evaluated left to right before the
+            // single allocation in each backend.
+            std::vector<MirValue> elements;
+            elements.reserve(array->elements.size());
+            for (const auto& elementExpr : array->elements) {
+                MirValue element = lowerExpr(sema, elementExpr.get(), context, blockIndex);
+                if (element.terminates) {
+                    return element;
+                }
+                elements.push_back(std::move(element));
+            }
+            const std::string result = context.tempName();
+            appendInst(context, blockIndex, MirCallInst{
+                result,
+                "Vec.literal",
+                std::move(elements),
+                type,
+                std::optional<std::string>{"Vec.literal"},
+                std::nullopt,
+                std::nullopt,
+                std::string{}});
+            return MirValue{result, type, false};
+        }
         const std::string result = context.tempName();
         appendInst(context, blockIndex, MirBindingInst{false, result, type, std::nullopt});
         const MirValue object{result, type, false};

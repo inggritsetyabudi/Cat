@@ -1,0 +1,27 @@
+shape Box {
+    values: Array[Int32, 3]
+}
+
+fn idx() -> USize {
+    println(99)
+    return 1_USize
+}
+
+fn bump(values: ref mut Span[Int32]) {
+    values[2] += 7
+}
+
+fn main() -> Int32 {
+    var box: Box = Box { values: [10, 20, 30] }
+    scope s {
+        val field_ref: ref mut Array[Int32, 3] = ref mut box.values
+        var span = field_ref.span()
+        span[idx()] += 5
+        println(span[1])
+        bump(ref mut span)
+        println(span[2])
+    }
+    println(box.values[1])
+    println(box.values[2])
+    return 0
+}

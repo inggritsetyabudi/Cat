@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 HERE = pathlib.Path(__file__).resolve().parent
 ARTIFACTS = HERE / "artifacts" / "division_by_zero"
 FIXTURES = HERE / "fixtures"
-FATAL = "fatal: integer division or remainder by zero; divisor must be nonzero\n"
+FATAL = "fatal: integer division or remainder by zero; the divisor must be nonzero.\n"
 WIDTHS = {**{f"Int{n}": n for n in (8, 16, 32, 64, 128)},
           **{f"UInt{n}": n for n in (8, 16, 32, 64, 128)},
           "USize": 64, "Int": 64, "UInt": 64}

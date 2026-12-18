@@ -1,0 +1,4 @@
+fn main() {
+    val values = vec[]
+    println(values.len())
+}

@@ -1,0 +1,110 @@
+shape Bag {
+    items: Vec[Int32]
+}
+
+fn element(value: Int32) -> Int32 {
+    println(value)
+    return value * 10
+}
+
+fn total(values: ref Vec[Int32]) -> Int32 {
+    var sum: Int32 = 0
+    scan item over values {
+        sum += item
+    }
+    return sum
+}
+
+fn consume(values: Vec[Int32]) -> USize {
+    return values.len()
+}
+
+fn make_empty() -> Vec[Int32] {
+    return vec[]
+}
+
+fn make_values() -> Vec[UInt8] {
+    vec[7, 8, 9]
+}
+
+fn early(flag: Bool) -> Int32 {
+    val values = vec[1, 2, 3]
+    if flag {
+        return values[2]
+    }
+    return 0
+}
+
+fn main() -> Int32 {
+    val values = vec[element(1), element(2), element(3)]
+    println(values.len())
+    println(values.capacity())
+    println(values.is_empty())
+    println(values[0])
+    println(values[2])
+    println(total(ref values))
+    val view: Span[Int32] = values.span()
+    println(view.len())
+    println(view[1])
+    var span_sum: Int32 = 0
+    scan item over view {
+        span_sum += item
+    }
+    println(span_sum)
+
+    val empty: Vec[Int32] = vec[]
+    println(empty.len())
+    println(empty.capacity())
+    println(empty.is_empty())
+    println(consume(make_empty()))
+    println(consume(vec[]))
+
+    val bytes = make_values()
+    println(bytes.len())
+    println(bytes[0])
+    println(bytes[2])
+    val byte: UInt8 = 4
+    val more_bytes = vec[byte, 5]
+    println(more_bytes[0])
+    println(more_bytes[1])
+
+    var changing = vec[1, 2]
+    changing[0] = 40
+    changing[0] += 2
+    println(changing[0])
+    changing = vec[]
+    println(changing.len())
+    changing = vec[5, 6, 7]
+    println(total(ref changing))
+
+    val bag = Bag { items: vec[11, 12] }
+    println(bag.items.len())
+    println(bag.items[1])
+
+    val maybe: Maybe[Vec[Int32]] = Some(vec[21, 22, 23])
+    pick maybe {
+        Some(items) { println(items.len()) }
+        None { println(0) }
+    }
+
+    val stable = Anchor.new(vec[31, 32])
+    println(stable.get().len())
+
+    val chosen: Vec[Int32] = if true { vec[41] } else { vec[] }
+    println(chosen[0])
+    val maybe_again: Maybe[Vec[Int32]] = Some(vec[1])
+    val picked: Vec[Int32] = pick maybe_again {
+        Some(items) { vec[51, 52] }
+        None { vec[] }
+    }
+    println(picked.len())
+
+    var rounds: Int32 = 0
+    loop rounds < 3 {
+        val temporary = vec[rounds, rounds + 1]
+        println(temporary[1])
+        rounds += 1
+    }
+    println(early(true))
+    return 0
+}

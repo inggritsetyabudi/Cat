@@ -64,7 +64,7 @@ void claw_runtime_string_free(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.string
 _Noreturn void claw_runtime_division_by_zero(void) __asm__(CLAW_RT_ASM(claw.runtime.defect.division_by_zero));
 
 _Noreturn void claw_runtime_division_by_zero(void) {
-    fputs("fatal: integer division or remainder by zero; divisor must be nonzero\n", stderr);
+    fputs("fatal: integer division or remainder by zero; the divisor must be nonzero.\n", stderr);
     fflush(stderr);
     abort();
 }
@@ -73,7 +73,7 @@ void* claw_runtime_anchor_alloc(int64_t size) {
     const size_t request = size <= 0 ? 1u : (size_t)size;
     void* ptr = malloc(request);
     if (ptr == NULL) {
-        fputs("fatal: Anchor allocation failed\n", stderr);
+        fputs("fatal: Anchor allocation failed.\n", stderr);
         fflush(stderr);
         abort();
     }
@@ -86,14 +86,14 @@ void claw_runtime_anchor_free(void* ptr) {
 
 void* claw_runtime_string_alloc(int64_t capacity) {
     if (capacity < 0 || (uint64_t)capacity > (uint64_t)SIZE_MAX) {
-        fputs("fatal: String capacity is outside the platform allocation range\n", stderr);
+        fputs("fatal: String capacity is outside the platform allocation range.\n", stderr);
         fflush(stderr);
         abort();
     }
     const size_t request = capacity == 0 ? 1u : (size_t)capacity;
     void* ptr = malloc(request);
     if (ptr == NULL) {
-        fputs("fatal: String allocation failed\n", stderr);
+        fputs("fatal: String allocation failed.\n", stderr);
         fflush(stderr);
         abort();
     }
@@ -103,7 +103,7 @@ void* claw_runtime_string_alloc(int64_t capacity) {
 void claw_runtime_string_copy(void* destination, const unsigned char* source, int64_t length) {
     if (length > 0) {
         if (destination == NULL || source == NULL || (uint64_t)length > (uint64_t)SIZE_MAX) {
-            fputs("fatal: invalid String copy range\n", stderr);
+            fputs("fatal: invalid String copy range.\n", stderr);
             fflush(stderr);
             abort();
         }
@@ -130,14 +130,14 @@ static claw_arena* claw_arena_allocate_block(size_t min_size) {
     // Mirror the runtime IR overflow check (maturity K19): reject
     // requests whose header+payload total would wrap.
     if (request > (size_t)INT64_MAX - sizeof(claw_arena)) {
-        fputs("fatal: Arena memory allocation failed\n", stderr);
+        fputs("fatal: Arena memory allocation failed.\n", stderr);
         fflush(stderr);
         abort();
     }
     // We allocate the header plus the space in one go
     claw_arena* block = (claw_arena*)malloc(sizeof(claw_arena) + request);
     if (!block) {
-        fputs("fatal: Arena memory allocation failed\n", stderr);
+        fputs("fatal: Arena memory allocation failed.\n", stderr);
         fflush(stderr);
         abort();
     }
@@ -196,7 +196,7 @@ void* claw_runtime_arena_alloc(void* arena_ptr, int64_t size, int64_t alignment)
     // Need a new block; check size+alignment before it can overflow
     // int64 (runtime IR parity, maturity K19).
     if (size > INT64_MAX - alignment) {
-        fputs("fatal: Arena memory allocation failed\n", stderr);
+        fputs("fatal: Arena memory allocation failed.\n", stderr);
         fflush(stderr);
         abort();
     }

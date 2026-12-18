@@ -29,6 +29,16 @@ struct BorrowToken {
     std::string viewKind;
     std::string rootBindingIdentity;
 
+    // Unique identity of a lexical borrow (0 for transient call borrows).
+    // A reborrow derived from a lexical carrier (Span from `ref mut`, or
+    // `ref mut Span` from such a Span) records the exact ancestor borrow
+    // ids it is nested under; only those ancestors are exempt from the
+    // conflict check, never another borrow that merely shares the path.
+    // Excluded from operator== like originSpan: branch joins must still
+    // recognize the same borrow acquired in each branch as one token.
+    size_t borrowId = 0;
+    std::vector<size_t> reborrowAncestorIds;
+
     // Diagnostic metadata travels with the active token through branch snapshots.
     // It is deliberately excluded from semantic borrow identity.
     SourceSpan originSpan;
@@ -113,6 +123,7 @@ private:
     // Capture branch provenance before branch-local bindings are destroyed.
     std::unordered_map<const Expr*, BorrowProvenance> borrowProvenance;
     size_t nextBindingIdentity = 0;
+    size_t nextBorrowId = 1;
     std::vector<LoopEdgeCollector> loopEdgeStack;
 
     void reportError(const std::string& msg);
@@ -143,15 +154,29 @@ private:
         const ResolvedType& type,
         const std::string& bindingKey = {});
     std::vector<DropAction> collectUnwindDrops(std::optional<ScopeKind> stopAfterKind) const;
-    void acquireView(Expr* expr, const ResolvedType& viewType);
-    void releaseView(Expr* expr, const ResolvedType& viewType);
+    // spanReceiver marks the transient receiver borrow of a builtin
+    // `span()` call, the one receiver borrow that may reborrow from a
+    // `ref mut` carrier instead of conflicting with it.
+    void acquireView(Expr* expr, const ResolvedType& viewType, bool spanReceiver = false);
+    void releaseView(Expr* expr, const ResolvedType& viewType, bool spanReceiver = false);
     bool branchLocalViewEscapes(Expr* expr, const ResolvedType& viewType, size_t branchScopeDepth) const;
     const FunctionSignature* resolveCallSignature(const Expr* callee) const;
     std::optional<MethodSignature> resolveMethodSignature(const Expr* callee) const;
     std::optional<BorrowToken> resolveBorrowPath(Expr* expr) const;
     bool isStaticBorrowExpr(Expr* expr) const;
     std::optional<std::string> resolveBorrowRootName(Expr* expr) const;
-    std::optional<BorrowToken> resolveBorrowToken(Expr* expr, const ResolvedType& viewType) const;
+    std::optional<BorrowToken> resolveBorrowToken(
+        Expr* expr, const ResolvedType& viewType, bool spanReceiver = false) const;
+    // For a Span reborrow source: the source carrier's view kind and the
+    // ancestor borrow ids a derived Span/`ref mut Span` is nested under.
+    // `hasLexicalChain` is false for parameter carriers, which keep the
+    // legacy untracked behavior.
+    struct ReborrowSource {
+        std::string viewKind;
+        std::vector<size_t> ancestorIds;
+        bool hasLexicalChain = false;
+    };
+    std::optional<ReborrowSource> resolveSpanReborrowSource(Expr* expr) const;
     bool acquireBorrowToken(const BorrowToken& token, const AstNode* node);
     void releaseBorrowToken(const BorrowToken& token);
     void releaseLexicalBorrow(TrackedVar& state);

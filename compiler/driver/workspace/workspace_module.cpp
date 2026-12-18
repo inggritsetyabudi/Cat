@@ -111,7 +111,7 @@ std::filesystem::path ProjectLoader::resolveSiblingModule(
         throwDiagnostic(
             importerPath,
             "module",
-            "Workspace entry 'main.cat' cannot be imported or treated as a module surface.",
+            "Workspace entry 'main.cat' cannot be imported or used as a module.",
             span);
     }
     return candidate;

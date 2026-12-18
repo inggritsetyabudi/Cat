@@ -569,7 +569,7 @@ void FunctionBuilder::build() {
                 has_terminator = true;
             } else {
                 throw std::runtime_error(
-                    "LLVM direct builder received an unadmitted instruction in function '" +
+                    "internal compiler error: unsupported instruction reached native code generation in function '" +
                     function.name + "'.");
             }
         }

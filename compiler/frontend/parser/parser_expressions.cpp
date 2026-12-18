@@ -51,7 +51,7 @@ std::unique_ptr<PickExpr> Parser::parsePickExpression() {
             if (check(TokenKind::IntLiteral) || check(TokenKind::FloatLiteral) ||
                 check(TokenKind::StringLiteral) || check(TokenKind::CharLiteral)) {
                 failAtCurrent(
-                    "Literal patterns are staged: a `pick` branch is a variant tag, "
+                    "Literal patterns are not supported yet: a `pick` branch is a variant tag, "
                     "'_', or a tuple pattern today. Hint: bind the value first and "
                     "compare it with `if` inside the branch body.");
             }
@@ -66,7 +66,7 @@ std::unique_ptr<PickExpr> Parser::parsePickExpression() {
                     do {
                         if (check(TokenKind::LParen)) {
                             failAtCurrent(
-                                "Nested tuple patterns in a `pick` branch payload are staged: "
+                                "Nested tuple patterns in a `pick` branch payload are not supported yet: "
                                 "a payload binds a name or '_' today. Hint: bind the payload "
                                 "first, then destructure it inside the branch body.");
                         }
@@ -74,7 +74,7 @@ std::unique_ptr<PickExpr> Parser::parsePickExpression() {
                         branch.bindings.push_back(previous().text);
                         if (check(TokenKind::LParen)) {
                             failAtCurrent(
-                                "Nested choice patterns are staged: a `pick` branch payload "
+                                "Nested choice patterns are not supported yet: a `pick` branch payload "
                                 "binds a name or '_' today. Hint: bind the payload first, "
                                 "then `pick` it inside the branch body.");
                         }
@@ -199,7 +199,7 @@ std::unique_ptr<Expr> Parser::parseUnary() {
         }
         if (match(TokenKind::LBracket)) {
             if (borrow->isMutable) {
-                failAt(previous(), "`ref mut[s]` is not supported. Scope-bound borrows currently use `ref[s]`.");
+                failAt(previous(), "`ref mut[s]` is not supported. Scoped views are written `ref[s]`.");
             }
             consumeNameToken("Expected scope name inside ref[...]");
             borrow->scopeName = previous().text;
@@ -370,21 +370,33 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     if (match(TokenKind::Identifier) || match(TokenKind::KwSelf) || match(TokenKind::KwView)) {
         const Token identToken = previous();
         // PRD section 2: vec[/set(/map{ are reserved collection
-        // literals. They are staged (no native lowering yet), so name
-        // that boundary here instead of misreading them as indexing,
-        // a call, or a shape literal and failing with a generic error.
-        const bool collectionLiteral =
-            (identToken.text == "vec" && check(TokenKind::LBracket)) ||
+        // literals. `vec[...]` is implemented for plain Int32/UInt8
+        // elements; set/map stay staged, named here instead of being
+        // misread as a call or a shape literal.
+        if (identToken.text == "vec" && check(TokenKind::LBracket)) {
+            advance();
+            auto vec = std::make_unique<ArrayExpr>();
+            vec->span = spanFromToken(identToken);
+            vec->isVec = true;
+            if (!check(TokenKind::RBracket)) {
+                AllowShapeLiteralGuard allow(*this);
+                do {
+                    vec->elements.push_back(parseExpression());
+                } while (match(TokenKind::Comma) && !check(TokenKind::RBracket));
+            }
+            consume(TokenKind::RBracket, "Expected ']' after vec literal.");
+            return vec;
+        }
+        const bool stagedCollectionLiteral =
             (identToken.text == "set" && check(TokenKind::LParen)) ||
             (identToken.text == "map" && check(TokenKind::LBrace));
-        if (collectionLiteral) {
+        if (stagedCollectionLiteral) {
             failAt(identToken,
                    "Collection literal `" + identToken.text +
-                       (identToken.text == "vec" ? "[...]`" :
-                        identToken.text == "set" ? "(...)`" : "{...}`") +
-                       " is staged: collections have no native lowering yet. "
-                       "Hint: use Array[Int32, N] or Array[UInt8, N] for a fixed-size "
-                       "sequence today; there is no dynamic-collection replacement yet.");
+                       (identToken.text == "set" ? "(...)`" : "{...}`") +
+                       " is not supported yet: Set and Map cannot be compiled to native code yet. "
+                       "Hint: use vec[...] for an owned Vec[Int32] or Vec[UInt8] "
+                       "sequence today; there is no Set or Map replacement yet.");
         }
         auto expr = std::make_unique<IdentExpr>();
         expr->span = spanFromToken(identToken);

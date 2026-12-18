@@ -107,7 +107,7 @@ void LlvmEmitter::emitIterNext(
             ", align " + std::to_string(iterState.itemAlign));
         if (!value.indexName.empty()) {
             if (iterState.visibleIndexSlot.empty()) {
-                throw std::runtime_error("LLVM lowering could not allocate the indexed scan binding.");
+                throw std::runtime_error("internal compiler error: native code generation could not allocate the indexed scan binding.");
             }
             lines.push_back("  store i64 " + index + ", ptr " + iterState.visibleIndexSlot + ", align 8");
         }
@@ -154,7 +154,7 @@ void LlvmEmitter::emitIterNext(
     if (iterableBase == "Array") {
         const auto length = fixedArrayLengthFromType(value.iterable.type);
         if (!length.has_value()) {
-            throw std::runtime_error("LLVM lowering does not yet support iter_next over '" + value.iterable.type + "'.");
+            throw std::runtime_error("The native backend does not yet support iterating over '" + value.iterable.type + "'.");
         }
         const std::string stateKey = std::string(currentBlockLabel) + "::" + value.itemName;
         ensureIteratorState(stateKey, value.itemName, value.indexName, value.itemType, state);
@@ -176,9 +176,9 @@ void LlvmEmitter::emitIterNext(
         return;
     }
 
-    if (iterableBase != "Span" && iterableBase != "Str") {
+    if (iterableBase != "Span" && iterableBase != "Str" && iterableBase != "Vec") {
         throw std::runtime_error(
-            "LLVM lowering does not yet support iter_next over iterable type '" + value.iterable.type + "'.");
+            "The native backend does not yet support iterating over values of type '" + value.iterable.type + "'.");
     }
 
     const std::string stateKey = std::string(currentBlockLabel) + "::" + value.itemName;
@@ -207,7 +207,7 @@ void LlvmEmitter::emitBoundsCheck(const LirBoundsCheckInst& value, FunctionState
         ? value.receiver->type
         : valueTypeForName(value.subject, state);
     if (receiverType.empty()) {
-        throw std::runtime_error("LLVM lowering could not resolve bounds-check receiver '" + value.subject + "'.");
+        throw std::runtime_error("internal compiler error: native code generation could not resolve bounds-check receiver '" + value.subject + "'.");
     }
 
     const std::string receiverValue = value.receiver.has_value()
@@ -219,7 +219,7 @@ void LlvmEmitter::emitBoundsCheck(const LirBoundsCheckInst& value, FunctionState
 
     if (value.kind == "byte_at") {
         if (value.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering expected one argument for byte_at bounds check.");
+            throw std::runtime_error("internal compiler error: native code generation expected one argument for byte_at bounds check.");
         }
         const std::string indexValue = ensureValue(value.args[0], state, lines);
         const std::string checkValue = state.temp("bounds.byte_at");
@@ -239,7 +239,7 @@ void LlvmEmitter::emitBoundsCheck(const LirBoundsCheckInst& value, FunctionState
 
     if (value.kind == "slice") {
         if (value.args.size() != 2) {
-            throw std::runtime_error("LLVM lowering expected two arguments for slice bounds check.");
+            throw std::runtime_error("internal compiler error: native code generation expected two arguments for slice bounds check.");
         }
         const std::string startValue = ensureValue(value.args[0], state, lines);
         const std::string countValue = ensureValue(value.args[1], state, lines);
@@ -257,7 +257,7 @@ void LlvmEmitter::emitBoundsCheck(const LirBoundsCheckInst& value, FunctionState
         return;
     }
 
-    throw std::runtime_error("LLVM lowering does not yet support bounds_check kind '" + value.kind + "'.");
+    throw std::runtime_error("The native backend does not yet support this bounds check ('" + value.kind + "').");
 }
 
 void LlvmEmitter::emitSwitch(const LirSwitchInst& value, FunctionState& state, std::vector<std::string>& lines) {
@@ -268,7 +268,7 @@ void LlvmEmitter::emitSwitch(const LirSwitchInst& value, FunctionState& state, s
     }
     const auto choice = resolveChoiceType(value.value.type);
     if (!choice.has_value()) {
-        throw std::runtime_error("LLVM lowering does not yet support switch over choice type '" + value.value.type + "'.");
+        throw std::runtime_error("The native backend does not yet support switch over choice type '" + value.value.type + "'.");
     }
 
     const std::string switchValue = ensureValue(value.value, state, lines);
@@ -292,7 +292,7 @@ void LlvmEmitter::emitSwitch(const LirSwitchInst& value, FunctionState& state, s
             }
         }
         if (tagIndex == choice->cases.size()) {
-            throw std::runtime_error("LLVM lowering could not resolve switch tag '" + item.tag + "' in choice '" + value.value.type + "'.");
+            throw std::runtime_error("internal compiler error: native code generation could not resolve switch tag '" + item.tag + "' in choice '" + value.value.type + "'.");
         }
 
         if (!item.bindings.empty()) {
@@ -308,7 +308,7 @@ void LlvmEmitter::emitSwitch(const LirSwitchInst& value, FunctionState& state, s
 bool LlvmEmitter::emitTry(const LirTryInst& value, FunctionState& state, std::vector<std::string>& lines) {
     const auto choice = resolveChoiceType(value.value.type);
     if (!choice.has_value()) {
-        throw std::runtime_error("LLVM lowering does not yet support try over type '" + value.value.type + "'.");
+        throw std::runtime_error("The native backend does not yet support try over type '" + value.value.type + "'.");
     }
 
     const auto okIt = std::find_if(choice->cases.begin(), choice->cases.end(), [](const ConcreteChoiceCaseInfo& item) {
@@ -318,10 +318,10 @@ bool LlvmEmitter::emitTry(const LirTryInst& value, FunctionState& state, std::ve
         return sameBackendIdentifier(item.name, "Fail");
     });
     if (okIt == choice->cases.end() || failIt == choice->cases.end()) {
-        throw std::runtime_error("LLVM lowering requires try choices to define Ok(...) and Fail(...) variants for type '" + value.value.type + "'.");
+        throw std::runtime_error("`try` requires the value type to define Ok(...) and Fail(...) variants; type '" + value.value.type + "'.");
     }
     if (okIt->payloadTypes.size() != 1 || failIt->payloadTypes.size() != 1) {
-        throw std::runtime_error("LLVM lowering currently requires try variants Ok(...) and Fail(...) to carry exactly one payload each for type '" + value.value.type + "'.");
+        throw std::runtime_error("`try` requires the Ok(...) and Fail(...) variants to carry exactly one payload each; type '" + value.value.type + "'.");
     }
 
     const std::string outcomeValue = ensureValue(value.value, state, lines);
@@ -340,13 +340,13 @@ bool LlvmEmitter::emitTry(const LirTryInst& value, FunctionState& state, std::ve
     if (value.autoPropagate) {
         const auto returnChoice = resolveChoiceType(state.function.returnType);
         if (!returnChoice.has_value()) {
-            throw std::runtime_error("LLVM lowering requires `try` shorthand functions to return Result-compatible types.");
+            throw std::runtime_error("Automatic `try` propagation requires the enclosing function to return a Result type.");
         }
         const auto returnFailIt = std::find_if(returnChoice->cases.begin(), returnChoice->cases.end(), [](const ConcreteChoiceCaseInfo& item) {
             return sameBackendIdentifier(item.name, "Fail");
         });
         if (returnFailIt == returnChoice->cases.end() || returnFailIt->payloadTypes.size() != 1) {
-            throw std::runtime_error("LLVM lowering requires propagated Result types to define Fail(E) with a single payload.");
+            throw std::runtime_error("Automatic `try` propagation requires the enclosing function's Result type to define Fail(E) with a single payload.");
         }
 
         const std::string failTempName = "__try_fail_" + std::to_string(state.nextInlineBlock++);
@@ -394,7 +394,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
     const std::string builtinTag = value.builtinTag.value_or(tailSegment(value.callee));
     if (builtinTag == "Char.from") {
         if (value.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering expected one UInt32 argument for Char.from.");
+            throw std::runtime_error("internal compiler error: native code generation expected one UInt32 argument for Char.from.");
         }
         if (!value.result.has_value()) {
             return;
@@ -437,9 +437,60 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         return;
     }
 
+    if (builtinTag == "Vec.literal") {
+        if (!value.result.has_value()) {
+            return;
+        }
+        const ParsedTypeName vecType = parseTypeName(value.type);
+        if (vecType.base != "Vec" || vecType.args.size() != 1 ||
+            (vecType.args.front() != "Int32" && vecType.args.front() != "UInt8")) {
+            throw std::runtime_error(
+                "LLVM lowering expected Vec[Int32] or Vec[UInt8] result type for Vec.literal, got '" +
+                value.type + "'.");
+        }
+        const std::string elementType = vecType.args.front();
+        const auto elementLayout = abiLayoutForType(elementType);
+        if (!elementLayout.has_value()) {
+            throw std::runtime_error("LLVM lowering does not yet support Vec element type '" + elementType + "'.");
+        }
+        // One heap allocation sized for exactly the literal elements
+        // (PRD section 2): len == cap == element count. An empty
+        // literal still allocates one byte so the buffer pointer is
+        // always freeable and span() never yields a null pointer.
+        const size_t count = value.args.size();
+        const size_t bytes = std::max<size_t>(count * elementLayout->size, 1);
+        const std::string allocSymbol = quoteGlobal("claw.runtime.string.alloc");
+        addRuntimeDecl("declare ptr " + allocSymbol + "(i64)");
+        const std::string data = state.temp("vec.literal.data");
+        lines.push_back("  " + data + " = call ptr " + allocSymbol + "(i64 " + std::to_string(bytes) + ")");
+        for (size_t i = 0; i < count; ++i) {
+            const std::string operand = ensureValue(value.args[i], state, lines);
+            const std::string elementPtr = state.temp("vec.literal.element.ptr");
+            lines.push_back(
+                "  " + elementPtr + " = getelementptr inbounds " + llvmType(elementType) +
+                ", ptr " + data + ", i64 " + std::to_string(i));
+            storeValueToAddress(elementPtr, elementType, operand, elementLayout->align, lines);
+        }
+        const std::string first = state.temp("vec.literal.first");
+        const std::string second = state.temp("vec.literal.second");
+        const std::string result = localName(*value.result);
+        lines.push_back("  " + first + " = insertvalue %claw.buffer poison, ptr " + data + ", 0");
+        lines.push_back(
+            "  " + second + " = insertvalue %claw.buffer " + first + ", i64 " +
+            std::to_string(count) + ", 1");
+        lines.push_back(
+            "  " + result + " = insertvalue %claw.buffer " + second + ", i64 " +
+            std::to_string(count) + ", 2");
+        state.namedValues[*value.result] = result;
+        state.namedAddresses.erase(*value.result);
+        state.params.erase(*value.result);
+        state.valueTypes[*value.result] = value.type;
+        return;
+    }
+
     if (builtinTag == "String.from") {
         if (value.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering expected one Str view argument for String.from.");
+            throw std::runtime_error("internal compiler error: native code generation expected one Str view argument for String.from.");
         }
         if (!value.result.has_value()) {
             return;
@@ -473,7 +524,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
     if (builtinTag == "Anchor.new") {
         if (value.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering expected one argument for Anchor.new.");
+            throw std::runtime_error("internal compiler error: native code generation expected one argument for Anchor.new.");
         }
         if (!value.result.has_value()) {
             return;
@@ -481,13 +532,13 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
         const ParsedTypeName anchorType = parseTypeName(value.type);
         if (anchorType.base != "Anchor" || anchorType.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering expected Anchor[T] result type for Anchor.new, got '" + value.type + "'.");
+            throw std::runtime_error("internal compiler error: native code generation expected Anchor[T] result type for Anchor.new, got '" + value.type + "'.");
         }
 
         const std::string payloadType = anchorType.args.front();
         const auto payloadLayout = abiLayoutForType(payloadType);
         if (!payloadLayout.has_value()) {
-            throw std::runtime_error("LLVM lowering does not yet support Anchor payload type '" + payloadType + "'.");
+            throw std::runtime_error("The native backend does not yet support Anchor payload type '" + payloadType + "'.");
         }
 
         const std::string allocSymbol = quoteGlobal("claw.runtime.anchor.alloc");
@@ -511,7 +562,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
     if (builtinTag == "Arena.new") {
         if (!value.args.empty()) {
-            throw std::runtime_error("LLVM lowering expected zero arguments for Arena.new.");
+            throw std::runtime_error("internal compiler error: native code generation expected zero arguments for Arena.new.");
         }
         if (!value.result.has_value()) {
             return;
@@ -519,7 +570,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
         const ParsedTypeName arenaType = parseTypeName(value.type);
         if (arenaType.base != "Arena") {
-            throw std::runtime_error("LLVM lowering expected Arena result type for Arena.new, got '" + value.type + "'.");
+            throw std::runtime_error("internal compiler error: native code generation expected Arena result type for Arena.new, got '" + value.type + "'.");
         }
 
         const std::string allocSymbol = quoteGlobal("claw.runtime.arena.new");
@@ -543,13 +594,13 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
     };
 
     if (!value.builtinReceiver.has_value()) {
-        throw std::runtime_error("LLVM lowering expected an explicit builtin receiver value for '" + value.callee + "'.");
+        throw std::runtime_error("internal compiler error: native code generation expected an explicit builtin receiver value for '" + value.callee + "'.");
     }
 
     const LirValue& receiver = *value.builtinReceiver;
     const std::string receiverType = receiver.type;
     if (receiverType.empty()) {
-        throw std::runtime_error("LLVM lowering could not resolve builtin receiver type for '" + receiver.text + "'.");
+        throw std::runtime_error("internal compiler error: native code generation could not resolve builtin receiver type for '" + receiver.text + "'.");
     }
 
     const std::string receiverValue = ensureValue(receiver, state, lines);
@@ -562,7 +613,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         const ParsedTypeName arrayType = parseTypeName(stripViewPrefix(receiverType));
         if (arrayType.args.size() != 2) {
             throw std::runtime_error(
-                "LLVM lowering expected Array[T, N] receiver for Array.span, got '" +
+                "internal compiler error: native code generation expected Array[T, N] receiver for Array.span, got '" +
                 receiverType + "'.");
         }
         const std::string ownerAddress = ensureAddress(receiver, state, lines);
@@ -612,13 +663,13 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
     if (baseType == "Arena" && methodName == "alloc") {
         if (value.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering expected one argument for Arena.alloc.");
+            throw std::runtime_error("internal compiler error: native code generation expected one argument for Arena.alloc.");
         }
         
         const std::string payloadType = value.args.front().type;
         const auto payloadLayout = abiLayoutForType(payloadType);
         if (!payloadLayout.has_value()) {
-            throw std::runtime_error("LLVM lowering does not yet support Arena payload type '" + payloadType + "'.");
+            throw std::runtime_error("The native backend does not yet support Arena payload type '" + payloadType + "'.");
         }
         
         const std::string allocSymbol = quoteGlobal("claw.runtime.arena.alloc");
@@ -670,7 +721,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
     if (methodName == "clone" && baseType == "String") {
         if (!value.args.empty()) {
-            throw std::runtime_error("LLVM lowering expected no arguments for String.clone.");
+            throw std::runtime_error("internal compiler error: native code generation expected no arguments for String.clone.");
         }
         if (!value.result.has_value()) {
             return;
@@ -735,7 +786,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
     if (builtinTag == "Str.byte_at" || (baseType == "Str" && methodName == "byte_at")) {
         if (value.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering expected one argument for text.byte_at.");
+            throw std::runtime_error("internal compiler error: native code generation expected one argument for text.byte_at.");
         }
         if (!value.result.has_value()) {
             return;
@@ -776,7 +827,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
     if (builtinTag == "Str.slice" || (baseType == "Str" && methodName == "slice")) {
         if (value.args.size() != 2) {
-            throw std::runtime_error("LLVM lowering expected two arguments for text.slice.");
+            throw std::runtime_error("internal compiler error: native code generation expected two arguments for text.slice.");
         }
         if (!value.result.has_value()) {
             return;
@@ -796,7 +847,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
     if (baseType == "Str" &&
         (methodName == "starts_with" || methodName == "ends_with" || methodName == "contains")) {
         if (value.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering expected one argument for Str." + methodName + ".");
+            throw std::runtime_error("internal compiler error: native code generation expected one argument for Str." + methodName + ".");
         }
         if (!value.result.has_value()) {
             return;
@@ -812,6 +863,6 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         return;
     }
 
-    throw std::runtime_error("LLVM lowering does not yet support builtin method '" + builtinTag + "'.");
+    throw std::runtime_error("The native backend does not yet support builtin method '" + builtinTag + "'.");
 }
 } // namespace claw::codegen

@@ -115,18 +115,18 @@ bool SemanticAnalyzer::bindSignatureScopes(
             return true;
         }
         if (concrete.empty()) {
-            reportError(node, "Argument for scope parameter '" + formal + "' must carry a scope-bound value.");
+            reportError(node, "The argument for scope name '" + formal + "' must be a value tied to that scope.");
             return false;
         }
         const auto existing = bindings.find(formal);
         if (existing != bindings.end() && existing->second != concrete) {
             reportError(
                 node,
-                "scope parameter '" + formal + "' is bound to different active scopes ('" + existing->second + "' and '" + concrete + "').");
+                "scope name '" + formal + "' refers to two different scopes here ('" + existing->second + "' and '" + concrete + "').");
             return false;
         }
         if (!isNamedScopeActive(concrete)) {
-            reportError(node, "Argument scope '" + concrete + "' for scope parameter '" + formal + "' is not active here.");
+            reportError(node, "Scope '" + concrete + "' used for scope name '" + formal + "' is not active here.");
             return false;
         }
         bindings[formal] = concrete;
@@ -204,14 +204,14 @@ bool SemanticAnalyzer::validateScopedViewType(const ResolvedType& type, const As
     }
 
     if (type.viewKind != "look") {
-        reportError(node, "Scoped borrows currently use `ref[s]`, not `" + type.describe() + "`.");
+        reportError(node, "Scoped views are written `ref[s]`, not `" + type.describe() + "`.");
         return false;
     }
 
     if (!lookupNamedBorrowScope(type.viewScope)) {
         reportError(
             node,
-            "Scoped borrow `" + type.describe() + "` is only valid inside `scope " + type.viewScope +
+            "Scoped view `" + type.describe() + "` is only valid inside `scope " + type.viewScope +
                 " { ... }` for " + std::string(context) + ".");
         return false;
     }
@@ -251,7 +251,7 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
                 const std::string scopeName = !current.scopeName.empty() ? current.scopeName : current.viewScope;
                 reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
                     " because Anchor[T] cannot hold scoped type `" + current.describe() +
-                    "` bound to scope `" + scopeName + "`.");
+                    "` tied to `scope " + scopeName + "`.");
                 return false;
             }
             if (canonicalTypeName(current.name) == "Span") {
@@ -469,7 +469,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
     if (!namedScope) {
         reportError(
             node,
-            "Scoped borrow `" + targetType.describe() + "` is only valid inside `scope " + targetType.viewScope +
+            "Scoped view `" + targetType.describe() + "` is only valid inside `scope " + targetType.viewScope +
                 " { ... }` for " + std::string(context) + ".");
         return false;
     }
@@ -478,16 +478,16 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
     if (!sourceSymbol) {
         reportError(
             node,
-            "Scoped borrow `" + targetType.describe() +
-                "` must come from a named value that lives for the whole scope. Borrow a stable binding instead.");
+            "Scoped view `" + targetType.describe() +
+                "` must come from a named value that exists for the whole scope. Hint: borrow a binding declared outside the scope instead.");
         return false;
     }
 
     if (sourceSymbol->lexicalDepth > namedScope->lexicalDepth) {
         reportError(
             node,
-            "Source value for `" + targetType.describe() + "` does not live long enough for scope `" +
-                targetType.viewScope + "`. Move the source binding outside the inner block or keep the ref in a shorter scope.");
+            "Source value for `" + targetType.describe() + "` is declared inside `scope " +
+                targetType.viewScope + "`, so it is destroyed before that scope ends. Hint: move the source binding outside the inner block, or keep the ref in a shorter scope.");
         return false;
     }
 
@@ -497,8 +497,8 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
         if (std::find(sourceScopes.begin(), sourceScopes.end(), targetType.viewScope) == sourceScopes.end()) {
             reportError(
                 node,
-                "Source value for `" + targetType.describe() + "` is not tied to scope parameter '" +
-                    targetType.viewScope + "'. Borrow from a parameter that carries the same scope.");
+                "Source value for `" + targetType.describe() + "` does not belong to scope '" +
+                    targetType.viewScope + "'. Borrow from a parameter that uses the same scope name.");
             return false;
         }
     }

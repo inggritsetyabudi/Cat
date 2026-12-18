@@ -1,0 +1,123 @@
+#include "ir/mir/analysis/drop_analysis/mir_drop_analysis.h"
+#include "ir/mir/validation/mir_validation.h"
+
+#include "frontend/diagnostics/diagnostics.h"
+
+#include <sstream>
+#include <variant>
+
+namespace claw::frontend::mir_analysis {
+
+size_t MirCheckResult::definiteCount() const {
+    size_t count = 0;
+    for (const MirFinding& finding : findings) {
+        if (finding.severity == MirFindingSeverity::Definite) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+size_t MirCheckResult::noteCount() const {
+    return findings.size() - definiteCount();
+}
+
+MirCheckResult checkMirProgram(const MirProgram& program) {
+    MirCheckResult result;
+    for (const MirModule& module : program.modules) {
+        for (const MirDecl& decl : module.decls) {
+            const auto* fn = std::get_if<MirFunction>(&decl);
+            if (!fn) {
+                continue;
+            }
+            const MirCfg cfg = buildMirCfg(*fn);
+            ++result.stats.functions;
+            result.stats.blocks += fn->blocks.size();
+            result.stats.edges += cfg.edges.size();
+            std::vector<MirFinding> structural =
+                validateMirFunction(module.name, *fn, cfg);
+            result.findings.insert(
+                result.findings.end(), structural.begin(), structural.end());
+            MirDropAnalysisResult drops = analyzeMirDrops(module.name, *fn, cfg);
+            result.stats.trackedBindings += drops.trackedBindings;
+            result.stats.trackedDrops += drops.trackedDrops;
+            result.stats.untrackedDrops += drops.untrackedDrops;
+            result.findings.insert(
+                result.findings.end(), drops.findings.begin(),
+                drops.findings.end());
+        }
+    }
+    return result;
+}
+
+namespace {
+
+std::string formatFinding(const MirFinding& finding) {
+    std::ostringstream out;
+    out << "finding "
+        << (finding.severity == MirFindingSeverity::Definite ? "definite"
+                                                             : "note")
+        << " code=" << finding.code << " module=" << finding.moduleName
+        << " fn=" << finding.functionName;
+    if (!finding.blockLabel.empty()) {
+        out << " block=" << finding.blockLabel;
+    }
+    if (finding.span.line != 0) {
+        out << " line=" << finding.span.line << " col=" << finding.span.column;
+    }
+    if (!finding.bindingKey.empty()) {
+        out << " binding=" << finding.bindingKey;
+    }
+    out << " message=\"" << finding.message << "\"\n";
+    return out.str();
+}
+
+} // namespace
+
+std::string formatMirCheckReport(const MirCheckResult& result) {
+    std::ostringstream out;
+    out << "mir-check functions=" << result.stats.functions
+        << " blocks=" << result.stats.blocks
+        << " edges=" << result.stats.edges
+        << " tracked-bindings=" << result.stats.trackedBindings
+        << " tracked-drops=" << result.stats.trackedDrops
+        << " untracked-drops=" << result.stats.untrackedDrops << "\n";
+    for (const MirFinding& finding : result.findings) {
+        out << formatFinding(finding);
+    }
+    out << "mir-check result="
+        << (result.definiteCount() == 0 ? "ok" : "failed")
+        << " definite=" << result.definiteCount()
+        << " notes=" << result.noteCount() << "\n";
+    return out.str();
+}
+
+void enforceMirCheck(const MirProgram& program) {
+    const MirCheckResult result = checkMirProgram(program);
+    if (result.definiteCount() == 0) {
+        return;
+    }
+    std::vector<Diagnostic> diagnostics;
+    for (const MirFinding& finding : result.findings) {
+        if (finding.severity != MirFindingSeverity::Definite) {
+            continue;
+        }
+        diagnostics.emplace_back(
+            "mir-check",
+            "internal error: MIR check failed (" + finding.code + ") in " +
+                finding.moduleName + "::" + finding.functionName +
+                (finding.blockLabel.empty()
+                     ? std::string{}
+                     : " block " + finding.blockLabel) +
+                ": " + finding.message +
+                ". This is a compiler bug, not a problem in your code; "
+                "please report it with the source that triggered it.",
+            SourceSpan{finding.span.line, finding.span.column, 1});
+        if (diagnostics.size() >= 8) {
+            break;
+        }
+    }
+    throw DiagnosticError("internal error: MIR check failed", diagnostics);
+}
+
+} // namespace claw::frontend::mir_analysis

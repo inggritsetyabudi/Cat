@@ -63,6 +63,8 @@ CASES = {
         FIXTURES / "revise_view_refs_edge.cat",
         "alpha\n5\nfalse\ntrue\n41\n7\n8\n10\nalpha\n41\nalpha\n"
         "beta\nalpha\nalpha\nafter\n"),
+    "vec-literal": (FIXTURES / "revise_vec_literal.cat",
+                    "1\n2\n3\n3\n3\nfalse\n10\n30\n60\n3\n20\n60\n0\n0\ntrue\n0\n0\n3\n7\n9\n4\n5\n42\n0\n18\n2\n12\n3\n2\n41\n2\n1\n2\n3\n3\n"),
     # Arena heap slice (experimental) through LLD + IR runtime.
     "arena": (FIXTURES / "revise_arena.cat", "100\n200\n300\n"),
     "arena-heap": (
@@ -179,9 +181,9 @@ def main() -> int:
 
         # Usage names the product default and the explicit legacy path.
         usage = runner.run([claw])
-        if "default: llvm-direct-lld" not in usage.stdout + usage.stderr:
+        if "llvm-direct-lld (default" not in usage.stdout + usage.stderr:
             raise Failure(f"usage does not name the default backend:\n{usage.stdout}{usage.stderr}")
-        if "--native-backend=clang" not in usage.stdout + usage.stderr:
+        if "clang (legacy path)" not in usage.stdout + usage.stderr:
             raise Failure("usage does not name the explicit legacy backend")
 
         # The explicit legacy path still builds Arena exactly.
@@ -236,13 +238,13 @@ def main() -> int:
         runner.check_spy("rejected build")
         if result.returncode == 0:
             raise Failure("raw foreign fixture unexpectedly succeeded via llvm-direct-lld")
-        if "carries a raw region, outside the direct admission" not in \
+        if "carries a raw region, which the native backend does not support yet" not in \
                 result.stdout + result.stderr:
-            raise Failure("admission rejection diagnostic not pinned:\n"
+            raise Failure("unsupported-program diagnostic not pinned:\n"
                           f"{result.stdout}{result.stderr}")
         for path, data in rejected_sentinels.items():
             if path.read_bytes() != data:
-                raise Failure(f"admission rejection overwrote prior artifact {path}")
+                raise Failure(f"unsupported-program rejection overwrote prior artifact {path}")
         runner.results["sentinels"]["admission-rejection"] = "prior artifacts byte-identical"
 
         # Staging is unique: a pre-existing user file with the old

@@ -1,0 +1,9 @@
+fn announce() {
+    println(1)
+}
+
+fn main() -> Int32 {
+    val pair = (announce(), 2)
+    println(pair.1)
+    return 0
+}

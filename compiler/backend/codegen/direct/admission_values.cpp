@@ -97,7 +97,7 @@ std::string validate_value(
     }
     if (starts_with(value.text, "ctrl.")) {
         reject_admission(context.where() + ": " + role + " control value '" + value.text +
-            "' is only admitted as a phi input.");
+            "' can only be used where control flow merges, not as a value here.");
     }
     if (is_literal_type_name(value.type)) {
         reject_admission(context.where() + ": " + role + " value '" + value.text +
@@ -144,7 +144,7 @@ std::string validate_value(
         }
     }
     reject_admission(context.where() + ": " + role + " value '" + value.text +
-        "' does not resolve to exactly one admitted definition.");
+        "' does not resolve to exactly one supported definition.");
 }
 
 } // namespace admission_detail

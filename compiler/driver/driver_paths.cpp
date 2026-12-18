@@ -142,9 +142,9 @@ void printOpenFailure(const std::string& rawPath, const std::vector<std::filesys
         std::cerr << "    kind: " << describePathKind(tried) << "\n";
     }
 
-    std::cerr << "  hint: pass a path relative to the current working directory or an absolute Windows path.\n";
+    std::cerr << "  hint: pass a path relative to the current working directory, or an absolute path.\n";
     if (!maybeConvertMsysPath(rawPath).empty()) {
-        std::cerr << "  hint: the path also looked like an MSYS-style path, so the compiler tried a Windows-form variant too.\n";
+        std::cerr << "  hint: the path looked like an MSYS-style path, so the Windows form was tried as well.\n";
     }
 }
 

@@ -177,7 +177,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         state.backendBindingKey = bind->backendBindingKey;
         state.isStaticBorrow = bind->value && isStaticBorrowExpr(bind->value.get());
         if (isBorrowCarrierType(bindingType) && bind->value) {
-            if (const auto token = resolveBorrowToken(bind->value.get(), bindingType)) {
+            if (auto token = resolveBorrowToken(bind->value.get(), bindingType)) {
+                token->borrowId = nextBorrowId++;
                 std::optional<std::pair<size_t, size_t>> targetPosition;
                 if (!scopeStack.empty()) {
                     targetPosition = std::make_pair(scopeStack.size() - 1, scopeStack.back().bindings.size());
@@ -185,7 +186,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 if (!targetPosition.has_value() || !borrowFitsBindingScope(*token, *targetPosition)) {
                     reportError(
                         bind,
-                        "Borrowed view `" + bindingType.describe() + "` would outlive the value it refers to. Hint: keep the view in the same or a narrower scope than its owner, or return a view only from a ref parameter.");
+                        "Borrowed view `" + bindingType.describe() + "` would still be in use after the value it refers to is gone. Hint: keep the view inside the block where its owner lives, or return a view only from a ref parameter.");
                 } else if (acquireBorrowToken(*token, bind->value.get())) {
                     state.lexicalBorrow = token;
                 }
@@ -244,12 +245,13 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     releaseLexicalBorrow(state);
                     state.lexicalBorrow.reset();
                     if (assign->value) {
-                        if (const auto token = resolveBorrowToken(assign->value.get(), state.type)) {
+                        if (auto token = resolveBorrowToken(assign->value.get(), state.type)) {
+                            token->borrowId = nextBorrowId++;
                             const auto targetPosition = findBindingPosition(state.bindingIdentity);
                             if (!targetPosition.has_value() || !borrowFitsBindingScope(*token, *targetPosition)) {
                                 reportError(
                                     assign,
-                                    "Borrowed view `" + state.type.describe() + "` would outlive the value it refers to. Hint: keep the view in the same or a narrower scope than its owner, or return a view only from a ref parameter.");
+                                    "Borrowed view `" + state.type.describe() + "` would still be in use after the value it refers to is gone. Hint: keep the view inside the block where its owner lives, or return a view only from a ref parameter.");
                             } else if (acquireBorrowToken(*token, assign->value.get())) {
                                 state.lexicalBorrow = token;
                             }
@@ -274,70 +276,74 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             return;
         }
 
+        // Path mutation conflicts with every active borrow of the target
+        // except the exact carrier authorizing it: a `ref mut` view, or a
+        // Span derived from one (its token kind is "edit" and its ancestor
+        // borrows are suspended while it is the unique mutable view). A
+        // Span from a shared `ref` authorizes nothing, so mutating through
+        // it still conflicts with its own shared borrow.
+        const auto checkPathMutation = [&](Expr* objectExpr, Expr* targetExpr) {
+            const ResolvedType objectType = typeOfExpr(objectExpr);
+            const auto objectPath = resolveBorrowPath(objectExpr);
+            const auto targetPath = resolveBorrowPath(targetExpr);
+            if (!targetPath.has_value()) {
+                return;
+            }
+            const auto it = varStates.find(targetPath->rootName);
+            if (it == varStates.end() || !isBorrowRootType(it->second.type)) {
+                return;
+            }
+            BorrowToken mutationTarget = *targetPath;
+            mutationTarget.viewKind = "edit";
+
+            const bool authorizedCarrier = objectPath.has_value() &&
+                ((objectType.isView() && objectType.viewKind == "edit") ||
+                 (objectType.name == "Span" && !objectType.isView() &&
+                  objectPath->viewKind == "edit"));
+            std::vector<size_t> exemptBorrowIds;
+            std::optional<BorrowToken> authorizingBorrow;
+            if (authorizedCarrier) {
+                if (objectPath->borrowId != 0) {
+                    exemptBorrowIds.push_back(objectPath->borrowId);
+                }
+                exemptBorrowIds.insert(
+                    exemptBorrowIds.end(),
+                    objectPath->reborrowAncestorIds.begin(),
+                    objectPath->reborrowAncestorIds.end());
+                for (const auto& active : it->second.activeBorrows) {
+                    if (active.viewKind == "edit" && borrowPathIsPrefix(active, *objectPath)) {
+                        authorizingBorrow = active;
+                        break;
+                    }
+                }
+            }
+
+            bool authorizingSkipped = false;
+            for (const auto& active : it->second.activeBorrows) {
+                if (active.borrowId != 0 &&
+                    std::find(exemptBorrowIds.begin(), exemptBorrowIds.end(), active.borrowId) !=
+                        exemptBorrowIds.end()) {
+                    continue;
+                }
+                if (authorizingBorrow.has_value() && !authorizingSkipped &&
+                    active == *authorizingBorrow) {
+                    authorizingSkipped = true;
+                    continue;
+                }
+                if (borrowTokensConflict(active, mutationTarget)) {
+                    reportError(assign, pathMutationConflictMessage(formatBorrowTarget(mutationTarget), active));
+                    break;
+                }
+            }
+        };
+
         if (auto* member = dynamic_cast<MemberExpr*>(assign->target.get())) {
             if (assign->op == "=") {
                 checkExpr(member->object.get(), false);
             }
-
-            const ResolvedType objectType = typeOfExpr(member->object.get());
-            const auto objectPath = resolveBorrowPath(member->object.get());
-            if (const auto targetPath = resolveBorrowPath(assign->target.get())) {
-                const auto it = varStates.find(targetPath->rootName);
-                if (it != varStates.end() && isBorrowRootType(it->second.type)) {
-                    BorrowToken mutationTarget = *targetPath;
-                    mutationTarget.viewKind = "edit";
-
-                    std::optional<BorrowToken> authorizingBorrow;
-                    if (objectType.isView() && objectType.viewKind == "edit" && objectPath.has_value()) {
-                        for (const auto& active : it->second.activeBorrows) {
-                            if (active.viewKind == "edit" && borrowPathIsPrefix(active, *objectPath)) {
-                                authorizingBorrow = active;
-                                break;
-                            }
-                        }
-                    }
-
-                    for (const auto& active : it->second.activeBorrows) {
-                        if (authorizingBorrow.has_value() && active == *authorizingBorrow) {
-                            continue;
-                        }
-                        if (borrowTokensConflict(active, mutationTarget)) {
-                            reportError(assign, pathMutationConflictMessage(formatBorrowTarget(mutationTarget), active));
-                            break;
-                        }
-                    }
-                }
-            }
+            checkPathMutation(member->object.get(), assign->target.get());
         } else if (auto* index = dynamic_cast<IndexExpr*>(assign->target.get())) {
-            const ResolvedType objectType = typeOfExpr(index->object.get());
-            const auto objectPath = resolveBorrowPath(index->object.get());
-            if (const auto targetPath = resolveBorrowPath(index)) {
-                const auto it = varStates.find(targetPath->rootName);
-                if (it != varStates.end() && isBorrowRootType(it->second.type)) {
-                    BorrowToken mutationTarget = *targetPath;
-                    mutationTarget.viewKind = "edit";
-
-                    std::optional<BorrowToken> authorizingBorrow;
-                    if (objectType.isView() && objectType.viewKind == "edit" && objectPath.has_value()) {
-                        for (const auto& active : it->second.activeBorrows) {
-                            if (active.viewKind == "edit" && borrowPathIsPrefix(active, *objectPath)) {
-                                authorizingBorrow = active;
-                                break;
-                            }
-                        }
-                    }
-
-                    for (const auto& active : it->second.activeBorrows) {
-                        if (authorizingBorrow.has_value() && active == *authorizingBorrow) {
-                            continue;
-                        }
-                        if (borrowTokensConflict(active, mutationTarget)) {
-                            reportError(assign, pathMutationConflictMessage(formatBorrowTarget(mutationTarget), active));
-                            break;
-                        }
-                    }
-                }
-            }
+            checkPathMutation(index->object.get(), index);
         }
         return;
     }
@@ -434,7 +440,23 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             ? indexTypeIt->second
             : makeUnknownType();
 
+        // Scanning a Vec reads through its heap buffer for the whole
+        // body, so the owner is borrowed (look) until the scan ends:
+        // reassigning or mutating it mid-scan would free or rewrite
+        // the buffer under the iterator.
+        const ResolvedType iterableType = typeOfExpr(scan->iterable.get());
+        std::optional<BorrowToken> scanBorrow;
+        if (iterableType.name == "Vec" && !iterableType.isView()) {
+            if (auto token = resolveBorrowPath(scan->iterable.get())) {
+                token->viewKind = "look";
+                scanBorrow = token;
+            }
+        }
+
         checkRepeatedBody([&]() {
+            if (scanBorrow.has_value()) {
+                acquireBorrowToken(*scanBorrow, scan->iterable.get());
+            }
             enterScope(scan->body.get(), ScopeKind::LoopBoundary);
             TrackedVar itemState{itemType, false, StorageState::Initialized, {}, std::nullopt};
             itemState.backendBindingKey = scan->itemBindingKey;
@@ -448,6 +470,9 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 checkStmt(stmtInBlock.get());
             }
             exitScope();
+            if (scanBorrow.has_value()) {
+                releaseBorrowToken(*scanBorrow);
+            }
         });
         return;
     }
@@ -484,7 +509,12 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     });
                 });
             if (hasOwnedPayload) {
-                if (!dynamic_cast<IdentExpr*>(pick->value.get())) {
+                if (pickedType.isView()) {
+                    reportError(
+                        pick->value.get(),
+                        "Cannot pick an owned payload out of a borrowed `" + pickedType.describe() +
+                            "` value because the branch binding would move data the owner still holds and both would be destroyed. Hint: pick the owning value directly instead of a `ref` view, or handle the value where its owner lives.");
+                } else if (!dynamic_cast<IdentExpr*>(pick->value.get())) {
                     reportError(
                         pick->value.get(),
                         "Cannot pick an owned choice payload from a temporary or projected value. Hint: move the choice into a local variable first.");
@@ -551,6 +581,17 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
     }
 
     if (auto* tryStmt = dynamic_cast<TryStmt*>(stmt)) {
+        {
+            const ResolvedType borrowedOutcome = typeOfExpr(tryStmt->expr.get());
+            if (borrowedOutcome.isView() && borrowedOutcome.name == "Result" &&
+                borrowedOutcome.params.size() == 2 &&
+                (borrowedOutcome.params[0].isOwned() || borrowedOutcome.params[1].isOwned())) {
+                reportError(
+                    tryStmt->expr.get(),
+                    "Cannot `try` an owned payload out of a borrowed `" + borrowedOutcome.describe() +
+                        "` value because unwrapping would move data the owner still holds and both would be destroyed. Hint: `try` the owning value directly instead of a `ref` view, or handle the value where its owner lives.");
+            }
+        }
         checkExpr(tryStmt->expr.get(), true);
         if (!pathReachable) {
             return;

@@ -1,0 +1,8 @@
+fn main() -> Int32 {
+    var x: Int32 = 1
+    var y: Int32 = 2
+    var view = ref mut x
+    view = ref mut y
+    println(view)
+    return 0
+}

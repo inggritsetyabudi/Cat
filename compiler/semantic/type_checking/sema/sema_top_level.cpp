@@ -391,7 +391,8 @@ void SemanticAnalyzer::validateContractImplementation(
         if (contractSig.paramTypes.size() != implSig.paramTypes.size()) {
             reportError(&impl, "Method '" + methodName + "' does not match contract '" + contractName +
                                  "': expected " + std::to_string(contractSig.paramTypes.size()) +
-                                 " parameter(s), got " + std::to_string(implSig.paramTypes.size()) + ".");
+                                 (contractSig.paramTypes.size() == 1 ? " parameter, got " : " parameters, got ") +
+                                 std::to_string(implSig.paramTypes.size()) + ".");
             continue;
         }
 
@@ -432,7 +433,7 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
                     if (containsOwnedTupleValue(fieldIt->second)) {
                         reportError(
                             field.span,
-                            "Shape fields cannot contain tuples with owned fields until shape drop glue is available.");
+                            "Shape fields cannot contain tuples with owned fields yet; cleanup of owned tuple fields inside a shape is not implemented.");
                         hadSpecificError = true;
                     }
                     hadSpecificError = validateOwnedLayoutDependency(shape->name, fieldIt->second, field.span, stack) || hadSpecificError;

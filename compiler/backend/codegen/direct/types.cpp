@@ -24,7 +24,7 @@ llvm::Type* direct_llvm_type(
         return llvm::IntegerType::get(context, width);
     }
     throw std::runtime_error(
-        "LLVM direct builder received unadmitted type '" + std::string(normalized_type) + "'.");
+        "internal compiler error: unsupported type reached native code generation: '" + std::string(normalized_type) + "'.");
 }
 
 std::string runtime_print_symbol(std::string_view callee, std::string_view effective_type) {

@@ -105,7 +105,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 reportError(
                     tupleExpr,
                     "Tuple literal has " + std::to_string(tupleExpr->elements.size()) +
-                        " element(s), but the expected tuple type has " +
+                        (tupleExpr->elements.size() == 1 ? " element, but the expected tuple type has " : " elements, but the expected tuple type has ") +
                         std::to_string(expectedType->params.size()) + ".");
             }
 
@@ -121,7 +121,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     elementType = normalizeInferredLiteralType(elementType);
                     analysisResult.exprTypes[tupleExpr->elements[i].get()] = elementType;
                 }
-                if (!isSupportedTupleDestructuringField(elementType)) {
+                if (elementType.name == "Unit" && elementType.viewKind.empty()) {
+                    reportError(
+                        tupleExpr->elements[i].get(),
+                        "'Unit' cannot be stored inside a tuple yet; Unit is supported only as a function return type. Hint: run the Unit-valued call as its own statement, then build the tuple from the remaining values.");
+                    hasUnsupportedElement = true;
+                } else if (!isSupportedTupleDestructuringField(elementType)) {
                     reportError(
                         tupleExpr->elements[i].get(),
                         "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T; views, Span, generic fields, and other owned types are not supported.");
@@ -136,6 +141,86 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             type = std::move(tupleType);
         }
     } else if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
+        if (arrayExpr->isVec) {
+            // PRD section 2 `vec[...]` slice: owned Vec[Int32] /
+            // Vec[UInt8] only, mirroring the fixed Array element
+            // boundary. Other element types are staged by name here
+            // instead of passing check and failing in a backend.
+            const bool expectedVec = expectedType && expectedType->name == "Vec" &&
+                expectedType->params.size() == 1 && expectedType->viewKind.empty() &&
+                (expectedType->params.front().name == "Int32" ||
+                 expectedType->params.front().name == "UInt8") &&
+                expectedType->params.front().isPlain() &&
+                expectedType->params.front().params.empty();
+            if (arrayExpr->elements.empty() && !expectedVec) {
+                reportError(
+                    arrayExpr,
+                    "Empty `vec[]` needs a type from context. Hint: annotate it, for "
+                    "example `val values: Vec[Int32] = vec[]`, or pass it where a "
+                    "Vec[Int32] or Vec[UInt8] parameter or return type is expected.");
+            }
+            std::vector<ResolvedType> elementTypes;
+            elementTypes.reserve(arrayExpr->elements.size());
+            for (const auto& element : arrayExpr->elements) {
+                elementTypes.push_back(analyzeExpr(
+                    element.get(), expectedVec ? &expectedType->params.front() : nullptr));
+            }
+            ResolvedType elementType = expectedVec ? expectedType->params.front()
+                                                   : makeUnknownType();
+            std::vector<bool> elementReported(elementTypes.size(), false);
+            if (!expectedVec) {
+                for (size_t i = 0; i < elementTypes.size(); ++i) {
+                    const ResolvedType& candidate = elementTypes[i];
+                    if (isIntegerLiteralType(candidate) || candidate.isUnknown()) {
+                        continue;
+                    }
+                    if ((candidate.name != "Int32" && candidate.name != "UInt8") ||
+                        !candidate.isPlain() || !candidate.params.empty()) {
+                        const std::string candidateName = candidate.name == "FloatLiteral"
+                            ? "Float64"
+                            : candidate.describe();
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Vec element type '" + candidateName +
+                                "' is staged: only Vec[Int32] and Vec[UInt8] literals are "
+                                "supported today. Hint: use Int32 or UInt8 elements, or a "
+                                "shape with named fields for other data.");
+                        elementReported[i] = true;
+                        continue;
+                    }
+                    if (elementType.isUnknown()) {
+                        elementType = candidate;
+                    } else if (candidate.describe() != elementType.describe()) {
+                        reportError(
+                            arrayExpr,
+                            "Vec literal elements must have one matching element type; expected " +
+                                elementType.describe() + ", got " + candidate.describe() + ".");
+                        elementReported[i] = true;
+                    }
+                }
+                if (elementType.isUnknown()) {
+                    elementType = makePlainType("Int32");
+                }
+            }
+            for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                auto& element = arrayExpr->elements[i];
+                ResolvedType& actualType = elementTypes[i];
+                if (isIntegerLiteralType(actualType)) {
+                    validateInferredIntegerLiteral(element.get(), elementType.name);
+                    actualType = elementType;
+                    analysisResult.exprTypes[element.get()] = actualType;
+                }
+                if (!elementReported[i] && !actualType.isUnknown() &&
+                    !canAssignType(actualType, elementType)) {
+                    reportError(
+                        element.get(),
+                        "Vec literal elements must have type " + elementType.describe() +
+                            "; got " + actualType.describe() + ".");
+                }
+            }
+            type = makeOwnedType("Vec");
+            type.params.push_back(elementType);
+        } else {
             if (arrayExpr->elements.empty()) {
                 reportError(arrayExpr, "Array literal must contain at least one element; zero-length arrays are not supported.");
             }
@@ -190,7 +275,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         arrayExpr,
                         "Array literal has " + std::to_string(arrayExpr->elements.size()) +
-                            " element(s), but the expected type is " + expectedType->describe() + ".");
+                            (arrayExpr->elements.size() == 1 ? " element, but the expected type is " : " elements, but the expected type is ") + expectedType->describe() + ".");
                 }
                 type = *expectedType;
             } else {
@@ -202,6 +287,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 length.category = TypeCategory::Plain;
                 type.params.push_back(std::move(length));
             }
+        }
     } else if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
         type = analyzeIfExpr(ifExpr, expectedType, valueRequired);
     } else if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
@@ -253,7 +339,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             reportError(shapeInit, "Shape '" + shapeInit->name + "' is not a view shape and cannot take a named scope.");
         }
         if (!shapeInit->scopeName.empty() && !isNamedScopeActive(shapeInit->scopeName)) {
-            reportError(shapeInit, "Named scope `" + shapeInit->scopeName + "` is not active here.");
+            reportError(shapeInit, "Scope `" + shapeInit->scopeName + "` is not active here.");
         }
 
         std::unordered_set<std::string> seenFields;
@@ -282,7 +368,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         field.value.get(),
                         "Field '" + field.name + "' of view shape '" + shapeInit->name +
-                            "' must be initialized from a named scoped borrow like ref[s] ...");
+                            "' must be initialized from a scoped view like ref[s] ...");
                 } else if (actualScopeName.empty()) {
                     actualScopeName = valueType.viewScope;
                 } else if (actualScopeName != valueType.viewScope) {
@@ -304,7 +390,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         if (shapeInfo->isViewShape && actualScopeName.empty()) {
             reportError(
                 shapeInit,
-                "View shape '" + shapeInit->name + "' requires borrowed fields tied to an active named scope. Use `scope s { ... }` and initialize with `ref[s] ...`.");
+                "View shape '" + shapeInit->name + "' requires borrowed fields tied to an active scope. Use `scope s { ... }` and initialize with `ref[s] ...`.");
         }
 
         for (const auto& [field, valueType] : fieldValueTypes) {
@@ -341,7 +427,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         reportError(
                             ident,
                             "Constructor '" + ident->name + "' requires " +
-                                std::to_string(variantInfo->payloadTypes.size()) + " argument(s). Use call syntax.");
+                                std::to_string(variantInfo->payloadTypes.size()) +
+                                (variantInfo->payloadTypes.size() == 1 ? " argument. Use call syntax." : " arguments. Use call syntax."));
                     } else {
                         ChoiceConstructorInfo constructorInfo;
                         constructorInfo.resultType = *expectedType;
@@ -477,7 +564,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             reportError(borrow, message);
         }
         if (!borrow->scopeName.empty() && !isNamedScopeActive(borrow->scopeName)) {
-            reportError(borrow, "Named scope `" + borrow->scopeName + "` is not active here.");
+            reportError(borrow, "Scope `" + borrow->scopeName + "` is not active here.");
         }
         if (!borrow->scopeName.empty()) {
             ResolvedType scopedType = targetType;
@@ -788,6 +875,23 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         if (!objectType.isUnknown()) {
             if (objectType.isOpaqueExternal()) {
                 reportError(member->object.get(), opaqueExternalValueUseMessage(objectType, "member access"));
+            } else if (const ShapeInfo* fieldShape = lookupShape(objectType.name);
+                       fieldShape != nullptr &&
+                       fieldShape->fields.find(member->member) != fieldShape->fields.end()) {
+                // A field and a method may share a name: a plain member
+                // access reads the field, while `value.name(...)` still
+                // resolves the method through the call path. Preferring
+                // the method here typed the field access as an unknown
+                // method placeholder and failed only in the backend.
+                ResolvedType fieldType = instantiateGenericType(
+                    fieldShape->fields.at(member->member),
+                    fieldShape->typeParams,
+                    objectType.params,
+                    "shape '" + objectType.name + "'");
+                if (fieldShape->isViewShape) {
+                    fieldType = bindFormalScopeName(fieldType, fieldShape->scopeParamName, objectType.scopeName);
+                }
+                type = adaptMemberType(objectType, fieldType);
             } else if (const auto methodSignature = lookupMethodSignature(objectType, member->member);
                        methodSignature.has_value()) {
                 if (methodSignature->isUnratifiedBuiltin) {
@@ -805,7 +909,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         member,
                         "Tuple projection index " + std::to_string(*index) + " is out of range for a tuple with " +
-                            std::to_string(objectType.params.size()) + " element(s).");
+                            std::to_string(objectType.params.size()) +
+                            (objectType.params.size() == 1 ? " element." : " elements."));
                 } else {
                     member->member = std::to_string(*index);
                     type = adaptMemberType(objectType, objectType.params[*index]);

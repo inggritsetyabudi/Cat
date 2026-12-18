@@ -99,10 +99,10 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSizedLookMethods("Str");
         addSizedLookMethods("String");
         addSizedLookMethods("Span");
-        // Vec.len/is_empty lower on the legacy text path (the direct
-        // admission still rejects the Vec type by name). Map/Set/Queue
-        // have no storage representation or lowering at all, so even
-        // len/is_empty are staged there.
+        // Vec.len/is_empty/capacity lower in both backends for the
+        // plain Int32/UInt8 slice. Map/Set/Queue have no storage
+        // representation or lowering at all, so even len/is_empty
+        // are staged there.
         addSizedLookMethods("Vec");
         addSizedLookMethods("Map", true);
         addSizedLookMethods("Set", true);
@@ -163,9 +163,9 @@ std::string unratifiedBuiltinMethodMessage(
                "the not-found convention for a search builtin has not been decided yet.";
     } else if (receiverName == "Vec" || receiverName == "Map" ||
                receiverName == "Set" || receiverName == "Queue") {
-        hint = "Hint: collections have no native lowering yet and collection literals are "
-               "staged; use Array[Int32, N] or Array[UInt8, N] for a fixed-size sequence "
-               "today, as there is no dynamic-collection replacement yet.";
+        hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), indexing "
+               "and scan over Vec[Int32] or Vec[UInt8] today; Set, Map and Queue have "
+               "no native lowering yet.";
     } else if (methodName == "has_capacity") {
         hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "
                "has not been decided yet.";
@@ -175,7 +175,7 @@ std::string unratifiedBuiltinMethodMessage(
     } else {
         hint = "Hint: use the supported methods on `" + receiverName + "` instead.";
     }
-    return call + " is not part of the ratified Cat surface yet, so it cannot be used. " + hint;
+    return call + " is not available in Cat yet, so it cannot be used. " + hint;
 }
 
 } // namespace claw::frontend::builtin_methods

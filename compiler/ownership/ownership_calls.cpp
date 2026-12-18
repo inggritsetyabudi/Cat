@@ -49,12 +49,19 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         return;
     }
 
-    std::vector<std::pair<Expr*, ResolvedType>> borrowedArgs;
+    struct BorrowedArg {
+        Expr* expr;
+        ResolvedType type;
+        bool spanReceiver = false;
+    };
+    std::vector<BorrowedArg> borrowedArgs;
     if (methodSignature.has_value()) {
         if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
             if (methodSignature->receiverType.isView()) {
-                acquireView(member->object.get(), methodSignature->receiverType);
-                borrowedArgs.push_back({member->object.get(), methodSignature->receiverType});
+                const bool spanReceiver =
+                    methodSignature->isBuiltin && methodSignature->name == "span";
+                acquireView(member->object.get(), methodSignature->receiverType, spanReceiver);
+                borrowedArgs.push_back({member->object.get(), methodSignature->receiverType, spanReceiver});
             } else if (methodSignature->receiverType.isOwned()) {
                 // An owned receiver is passed by value. Consume the complete
                 // receiver binding; do not attempt field-level bookkeeping
@@ -79,7 +86,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
     }
 
     for (auto it = borrowedArgs.rbegin(); it != borrowedArgs.rend(); ++it) {
-        releaseView(it->first, it->second);
+        releaseView(it->expr, it->type, it->spanReceiver);
     }
 }
 

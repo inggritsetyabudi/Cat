@@ -18,7 +18,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
     if (function.linkage.linkage != LinkageKind::Internal &&
         function.linkage.linkage != LinkageKind::Shared) {
         reject_admission("function '" + function.name +
-            "' linkage is outside the direct admission (only internal/shared).");
+            "' linkage is not supported by the native backend yet (only internal/shared).");
     }
     if (function.linkage.symbol.empty() || function.linkage.symbol == "main" ||
         starts_with(function.linkage.symbol, "claw.runtime.") ||
@@ -33,7 +33,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
             DirectTypeKind::Array) {
         reject_admission("function '" + function.name + "' return type '" +
             function.returnType +
-            "' is outside the direct admission (ref Array is not admitted).");
+            "' is not supported by the native backend yet (ref Array is not supported yet).");
     }
     const std::string return_type = normalize_direct_type(function.returnType);
     const bool return_pass_ok = return_type == "Unit"
@@ -46,7 +46,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
            function.returnPassKind == AbiPassKind::Borrow);
     if (!return_pass_ok) {
         reject_admission("function '" + function.name +
-            "' return pass kind is unknown, outside the direct admission.");
+            "' has an unknown return passing convention, so the native backend cannot compile it.");
     }
     for (const LirParam& param : function.params) {
         const DirectTypeInfo param_info =
@@ -56,7 +56,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                 DirectTypeKind::Array) {
             reject_admission("function '" + function.name + "' parameter '" + param.name +
                 "' type '" + param.type +
-                "' is outside the direct admission (ref Array is not admitted).");
+                "' is not supported by the native backend yet (ref Array is not supported yet).");
         }
         if (normalize_direct_type(param.type) == "Unit") {
             reject_admission("function '" + function.name + "' parameter '" + param.name +
@@ -65,7 +65,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
         if (param.passKind != AbiPassKind::Scalar && param.passKind != AbiPassKind::Direct &&
             param.passKind != AbiPassKind::Indirect && param.passKind != AbiPassKind::Borrow) {
             reject_admission("function '" + function.name + "' parameter '" + param.name +
-                "' pass kind is unknown, outside the direct admission.");
+                "' has an unknown passing convention, so the native backend cannot compile it.");
         }
         const bool param_is_address = direct_param_is_address(program, param);
         register_definition(
@@ -92,7 +92,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
         }
         if (block.rawRegion.has_value()) {
             reject_admission(context.where() +
-                ": carries a raw region, outside the direct admission.");
+                ": carries a raw region, which the native backend does not support yet.");
         }
         if (!block_indices.emplace(block.label, i).second) {
             reject_admission(context.where() + ": duplicate block label '" +
@@ -515,18 +515,18 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         inner->kind == DirectTypeKind::Ref) {
                         reject_admission(context.where() + ": object '" + object->name +
                             "' borrowed type '" + object->type +
-                            "' is outside the direct admission.");
+                            "' is not supported by the native backend yet.");
                     }
                 }
                 if (object->storage != "stack") {
                     reject_admission(context.where() + ": object '" + object->name +
-                        "' storage '" + object->storage + "' is outside the direct admission.");
+                        "' storage '" + object->storage + "' is not supported by the native backend yet.");
                 }
                 context.defined_so_far.insert(binding_identity(object->bindingKey, object->name));
             } else if (const auto* phi = std::get_if<LirPhiInst>(&inst)) {
                 if (phi->type != "Control") {
                     reject_admission(context.where() + ": phi '" + phi->result + "' type '" +
-                        phi->type + "' is outside the direct admission (only Control phi).");
+                        phi->type + "' is not supported by the native backend yet (only control-flow merges are).");
                 }
                 std::set<std::string> input_labels;
                 for (const LirPhiInput& input : phi->inputs) {
@@ -579,7 +579,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         !context.defined_so_far.contains(identity) ||
                         found->second.kind != Definition::Kind::Object) {
                         reject_admission(context.where() + ": store target '" + store->target +
-                            "' does not resolve to an admitted stack object.");
+                            "' does not resolve to a supported stack object.");
                     }
                     validate_value(context, store->value, found->second.normalized_type, "store");
                 }
@@ -594,7 +594,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                 if (!definition.has_value() ||
                     definition->kind == Definition::Kind::PhiControl) {
                     reject_admission(context.where() + ": drop '" + drop->name +
-                        "' does not resolve to an admitted definition.");
+                        "' does not resolve to a supported definition.");
                 }
                 if (!direct_types_compatible(drop->type, definition->normalized_type)) {
                     reject_admission(context.where() + ": drop '" + drop->name + "' type '" +
@@ -606,14 +606,14 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                     // Dropping a borrow frees the owner's memory.
                     reject_admission(context.where() + ": drop '" + drop->name +
                         "' of borrowed type '" + drop->type +
-                        "' is outside the direct admission.");
+                        "' is not supported by the native backend yet.");
                 }
             } else if (const auto* branch = std::get_if<LirBranchInst>(&inst)) {
                 const std::string effective = strip_direct_ref(
                     validate_value(context, branch->condition, "", "branch condition"));
                 if (effective != "Bool" && !is_direct_integer_type(effective)) {
                     reject_admission(context.where() + ": branch condition type '" + effective +
-                        "' is outside the direct admission.");
+                        "' is not supported by the native backend yet.");
                 }
             } else if (std::holds_alternative<LirGotoInst>(inst) ||
                        std::holds_alternative<LirBreakInst>(inst) ||
@@ -657,7 +657,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                     validate_value(context, unary->operand, "Bool", "unary operand");
                 } else {
                     reject_admission(context.where() + ": unary op '" + unary->op +
-                        "' is outside the direct admission.");
+                        "' is not supported by the native backend yet.");
                 }
                 context.defined_so_far.insert(unary->result);
             } else if (const auto* binary = std::get_if<LirBinaryInst>(&inst)) {
@@ -691,7 +691,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                 validate_bounds_check(context, *bounds);
             } else {
                 reject_admission(context.where() + ": " + inst_kind_name(inst) +
-                    " instruction is outside the direct admission.");
+                    " instruction is not supported by the native backend yet.");
             }
         }
     }

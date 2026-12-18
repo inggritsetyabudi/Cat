@@ -1,0 +1,11 @@
+shape Box {
+    values: Array[Int32, 3]
+}
+
+fn bad() {
+    var box: Box = Box { values: [10, 20, 30] }
+    val field_ref: ref mut Array[Int32, 3] = ref mut box.values
+    var span = field_ref.span()
+    box.values = [1, 2, 3]
+    println(span[1])
+}

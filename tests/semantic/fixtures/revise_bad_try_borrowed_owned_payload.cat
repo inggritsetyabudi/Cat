@@ -1,0 +1,14 @@
+fn unwrap(result: ref Result[String, Int32]) -> Result[String, Int32] {
+    val text = try result
+    return Ok(text)
+}
+
+fn main() -> Int32 {
+    val result: Result[String, Int32] = Ok(String.from("hi"))
+    val out = unwrap(ref result)
+    pick out {
+        Ok(text) { println(text.as_str()) }
+        Fail(code) { println(code) }
+    }
+    return 0
+}

@@ -20,7 +20,7 @@ std::string LlvmEmitter::symbolForDirectCall(
         return quoteGlobal(target->linkage.symbol);
     }
 
-    throw std::runtime_error("Unable to resolve direct call target '" + std::string(callee) + "' in LLVM lowering.");
+    throw std::runtime_error("Unable to resolve direct call target '" + std::string(callee) + "' during native code generation.");
 }
 
 void LlvmEmitter::emitCallInst(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines) {
@@ -39,7 +39,7 @@ void LlvmEmitter::emitCallInst(const LirCallInst& value, FunctionState& state, s
         break;
     case LirCallKind::Runtime:
         if (value.args.size() != 1) {
-            throw std::runtime_error("LLVM lowering currently supports exactly one runtime call argument.");
+            throw std::runtime_error("The native backend supports exactly one runtime call argument.");
         }
         calleeSymbol = runtimeSymbol(value.callee, value.args.front().type);
         break;
@@ -47,9 +47,9 @@ void LlvmEmitter::emitCallInst(const LirCallInst& value, FunctionState& state, s
         calleeSymbol = externalSymbol(value);
         break;
     case LirCallKind::Builtin:
-        throw std::runtime_error("LLVM lowering routed builtin call incorrectly for '" + value.callee + "'.");
+        throw std::runtime_error("internal compiler error: native code generation routed builtin call incorrectly for '" + value.callee + "'.");
     case LirCallKind::Foreign:
-        throw std::runtime_error("LLVM lowering does not yet support foreign calls without typed contracts.");
+        throw std::runtime_error("The native backend does not yet support foreign calls without typed contracts.");
     }
 
     std::vector<std::string> argTypes;

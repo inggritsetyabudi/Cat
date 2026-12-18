@@ -1,0 +1,9 @@
+fn main() -> Int32 {
+    val result: Result[String, Int32] = Ok(String.from("hi"))
+    val borrowed = ref result
+    pick borrowed {
+        Ok(text) { println(text.as_str()) }
+        Fail(code) { println(code) }
+    }
+    return 0
+}

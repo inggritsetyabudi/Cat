@@ -9,14 +9,14 @@ namespace claw::frontend {
 
 using namespace ownership_detail;
 
-void OwnershipChecker::acquireView(Expr* expr, const ResolvedType& viewType) {
-    if (const auto token = resolveBorrowToken(expr, viewType)) {
+void OwnershipChecker::acquireView(Expr* expr, const ResolvedType& viewType, bool spanReceiver) {
+    if (const auto token = resolveBorrowToken(expr, viewType, spanReceiver)) {
         acquireBorrowToken(*token, expr);
     }
 }
 
-void OwnershipChecker::releaseView(Expr* expr, const ResolvedType& viewType) {
-    if (const auto token = resolveBorrowToken(expr, viewType)) {
+void OwnershipChecker::releaseView(Expr* expr, const ResolvedType& viewType, bool spanReceiver) {
+    if (const auto token = resolveBorrowToken(expr, viewType, spanReceiver)) {
         releaseBorrowToken(*token);
     }
 }
@@ -203,7 +203,57 @@ std::optional<std::string> OwnershipChecker::resolveBorrowRootName(Expr* expr) c
     return path->rootName;
 }
 
-std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(Expr* expr, const ResolvedType& viewType) const {
+std::optional<OwnershipChecker::ReborrowSource> OwnershipChecker::resolveSpanReborrowSource(
+    Expr* expr) const {
+    if (!expr) {
+        return std::nullopt;
+    }
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        return resolveSpanReborrowSource(borrow->target.get());
+    }
+    if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+        return resolveSpanReborrowSource(member->object.get());
+    }
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        return resolveSpanReborrowSource(index->object.get());
+    }
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        const auto methodSignature = resolveMethodSignature(call->callee.get());
+        if (methodSignature.has_value() && methodSignature->isBuiltin &&
+            methodSignature->name == "span") {
+            if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
+                return resolveSpanReborrowSource(member->object.get());
+            }
+        }
+        return std::nullopt;
+    }
+    if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        const auto it = varStates.find(ident->name);
+        if (it == varStates.end()) {
+            return std::nullopt;
+        }
+        if (it->second.lexicalBorrow.has_value()) {
+            const BorrowToken& lexical = *it->second.lexicalBorrow;
+            ReborrowSource source;
+            source.viewKind = lexical.viewKind;
+            source.ancestorIds.push_back(lexical.borrowId);
+            source.ancestorIds.insert(
+                source.ancestorIds.end(),
+                lexical.reborrowAncestorIds.begin(), lexical.reborrowAncestorIds.end());
+            source.hasLexicalChain = true;
+            return source;
+        }
+        // Parameter carriers have no lexical token on the root; the kind
+        // comes from the declared type and there is no ancestor to exempt.
+        ReborrowSource source;
+        source.viewKind = it->second.type.isView() ? it->second.type.viewKind : "look";
+        return source;
+    }
+    return std::nullopt;
+}
+
+std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
+    Expr* expr, const ResolvedType& viewType, bool spanReceiver) const {
     if (!isBorrowCarrierType(viewType)) {
         return std::nullopt;
     }
@@ -216,6 +266,40 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(Expr* expr, cons
     token->viewKind = viewType.isView() ? viewType.viewKind : "look";
     if (auto* borrowExpr = dynamic_cast<BorrowExpr*>(expr)) {
         token->viewKind = borrowExpr->isMutable ? "edit" : "look";
+    }
+    // A resolved token is a new borrow, never the carrier's own token;
+    // lexical bindings assign a fresh borrowId before acquiring.
+    token->borrowId = 0;
+    token->reborrowAncestorIds.clear();
+
+    if (viewType.name == "Span" && !viewType.isView()) {
+        // Only a direct builtin `span()` call reborrows: the Span inherits
+        // the receiver carrier's kind, so a Span from `ref mut` is the
+        // unique mutable view and a Span from a shared `ref` stays shared.
+        // Copying an existing Span binding does not reborrow.
+        if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+            const auto methodSignature = resolveMethodSignature(call->callee.get());
+            if (methodSignature.has_value() && methodSignature->isBuiltin &&
+                methodSignature->name == "span") {
+                if (const auto source = resolveSpanReborrowSource(expr)) {
+                    token->viewKind = source->viewKind == "edit" ? "edit" : "look";
+                    token->reborrowAncestorIds = source->ancestorIds;
+                }
+            }
+        }
+    } else if (viewType.name == "Span" && viewType.isView()) {
+        // `ref mut Span` may only be created from a Span that is itself
+        // the unique mutable view; upgrading a shared Span stays a plain
+        // conflicting borrow and is rejected as before.
+        if (const auto source = resolveSpanReborrowSource(expr);
+            source.has_value() && source->hasLexicalChain &&
+            !(token->viewKind == "edit" && source->viewKind != "edit")) {
+            token->reborrowAncestorIds = source->ancestorIds;
+        }
+    } else if (spanReceiver) {
+        if (const auto source = resolveSpanReborrowSource(expr)) {
+            token->reborrowAncestorIds = source->ancestorIds;
+        }
     }
 
     return token;
@@ -240,6 +324,15 @@ bool OwnershipChecker::acquireBorrowToken(const BorrowToken& token, const AstNod
     }
 
     for (const auto& active : state.activeBorrows) {
+        // A reborrow is nested under its exact ancestor borrows (Span from
+        // `ref mut`, `ref mut Span` from that Span); those ancestors are
+        // suspended, not conflicting. Every other active borrow conflicts
+        // exactly as before.
+        if (active.borrowId != 0 &&
+            std::find(token.reborrowAncestorIds.begin(), token.reborrowAncestorIds.end(),
+                      active.borrowId) != token.reborrowAncestorIds.end()) {
+            continue;
+        }
         if (borrowTokensConflict(active, token)) {
             reportError(node, borrowConflictMessage(token, active));
             return false;

@@ -312,9 +312,9 @@ std::unique_ptr<ShapeDecl> Parser::parseShapeDeclaration(bool isViewShape) {
     shape->name = previous().text;
     if (isViewShape) {
         consume(TokenKind::LBracket, "Expected '[' after view shape name.");
-        consumeNameToken("Expected named scope parameter for view shape.");
+        consumeNameToken("Expected a scope name like [s] for the view shape.");
         shape->scopeParamName = previous().text;
-        consume(TokenKind::RBracket, "Expected ']' after view shape scope parameter.");
+        consume(TokenKind::RBracket, "Expected ']' after the view shape scope name.");
     } else {
         parseTypeParameterList(&shape->typeParams);
     }
@@ -435,7 +435,7 @@ std::unique_ptr<TypeNode> Parser::parseType() {
         }
         if (match(TokenKind::LBracket)) {
             if (type->viewKind == "edit") {
-                failAt(previous(), "`ref mut[s]` is not supported. Scope-bound borrows currently use `ref[s]`.");
+                failAt(previous(), "`ref mut[s]` is not supported. Scoped views are written `ref[s]`.");
             }
             consumeNameToken("Expected scope name inside ref[]");
             type->viewScope = previous().text;

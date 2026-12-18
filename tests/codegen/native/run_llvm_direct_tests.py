@@ -101,6 +101,9 @@ ADMITTED = {
                           "0\n128\n255\n255\narray-once\nindex-once\n255\n0\n128\n255\n0\n0\n1\n"
                           "128\n2\n255\narray-once\n0\n7\n1\n128\n2\n255\n255\n"),
     "fixed-array-large": (FIXTURES / "revise_fixed_array_large.cat", "15\n"),
+    "vec-span-param": (FRONTEND / "revise_vec_span_legacy.cat", "1\n"),
+    "vec-literal": (FIXTURES / "revise_vec_literal.cat",
+                    "1\n2\n3\n3\n3\nfalse\n10\n30\n60\n3\n20\n60\n0\n0\ntrue\n0\n0\n3\n7\n9\n4\n5\n42\n0\n18\n2\n12\n3\n2\n41\n2\n1\n2\n3\n3\n"),
     "fixed-array-index-assignment": (
         FIXTURES / "revise_fixed_array_index_assignment.cat",
         "index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254\n"),
@@ -233,6 +236,12 @@ ADMITTED = {
         "-170141183460469231731687303715884105728\n"),
     "maturity-array-span": (
         FIXTURES / "revise_maturity_array_span.cat", "10\n3\n60\n30\n66\n"),
+    # Span reborrow (18 Des 2026): span() from ref mut is the unique
+    # mutable view; index compound evaluates idx() exactly once (99
+    # printed once), ref mut Span mutation reaches the owner.
+    "span-index-compound-eval-once": (
+        FIXTURES / "revise_span_index_compound_eval_once.cat",
+        "99\n25\n37\n25\n37\n"),
     "arena-heap": (
         FIXTURES / "revise_arena_heap.cat",
         "100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"
@@ -244,6 +253,7 @@ ADMITTED = {
 # run must match the llvm-object run exactly, including the signal exit.
 DEFECTS = {
     "fixed-array-oob": FIXTURES / "revise_fixed_array_oob.cat",
+    "vec-literal-oob": FIXTURES / "revise_vec_literal_oob.cat",
     "fixed-array-uint8-oob": FIXTURES / "revise_fixed_array_uint8_oob.cat",
     "fixed-array-index-assignment-oob":
         FIXTURES / "revise_fixed_array_index_assignment_oob.cat",
@@ -262,26 +272,19 @@ DEFECTS = {
 # specific diagnostic: a fixture rejected for the wrong reason must fail.
 REJECTED = {
     "builtin-find-byte": (FIXTURES / "revise_builtin_rejected_find_byte.cat",
-                          "`Str.find_byte(...)` is not part of the ratified "
-                          "Cat surface yet"),
+                          "`Str.find_byte(...)` is not available in Cat yet"),
     "builtin-has-capacity": (
         FIXTURES / "revise_builtin_rejected_has_capacity.cat",
-        "`String.has_capacity(...)` is not part of the ratified "
-        "Cat surface yet"),
+        "`String.has_capacity(...)` is not available in Cat yet"),
     "builtin-span-slice": (FIXTURES / "revise_builtin_rejected_span_slice.cat",
-                           "`Span.slice(...)` is not part of the ratified "
-                           "Cat surface yet"),
-    # Vec.span lowers on the legacy text path, but the Vec type itself
-    # is outside the direct admission and must be rejected by name.
-    "vec-span-type": (FRONTEND / "revise_vec_span_legacy.cat",
-                      "collections have no native lowering yet"),
+                           "`Span.slice(...)` is not available in Cat yet"),
     # Raw-only external contracts have no text-path lowering either;
     # non-"c" ABI contracts are outside the proven foreign boundary.
     # Block span: raw opens at 4:5, fn at line 3.
     "foreign-raw-contract": (
         FIXTURES / "revise_foreign_raw_rejected" / "main.cat",
         "main:4:5: function 'main' block 'raw_0': "
-        "carries a raw region, outside the direct admission"),
+        "carries a raw region, which the native backend does not support yet"),
     # Per-instruction admission span: fn is at line 3, the rejected
     # measure(...) call is at 4:13; where() must name the call site
     # as module:line:col, not the function declaration.
@@ -289,7 +292,7 @@ REJECTED = {
         FIXTURES / "revise_foreign_aggregate_rejected" / "main.cat",
         "main:4:13: function 'main' block 'entry': "
         "external call 'measure' linkage 'measure' (abi 'claw') is "
-        "outside the direct admission"),
+        "not supported by the native backend yet"),
 }
 # The PRD `foreign c` declaration syntax is not accepted by the parser
 # yet (K v0.6); it must fail before any artifact is written.

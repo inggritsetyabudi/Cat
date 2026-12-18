@@ -550,9 +550,9 @@ std::filesystem::path buildNativeExecutable(
     if (unavailableBackend != nullptr) {
         throw std::runtime_error(
             std::string("native backend '") + unavailableBackend +
-            "' is unavailable: this claw was built without LLVM "
+            "' is unavailable: this claw binary was built without LLVM "
             "(explicit CLAW_WITHOUT_LLVM=ON legacy-only variant). "
-            "Rebuild the product compiler with LLVM (the CMake default, "
+            "Rebuild Claw with LLVM (the CMake default, "
             "exact SDK 23.1.3 via CLAW_LLVM_CONFIG), or rerun explicitly "
             "with --native-backend=clang. No fallback was attempted.");
     }
@@ -593,7 +593,7 @@ std::filesystem::path buildNativeExecutable(
         // and I/O failures are reported as themselves.
         const auto rethrowWithBoundary = [&](const std::exception& error) -> void {
             const std::string message = error.what();
-            if (message.rfind("LLVM direct admission rejected:", 0) != 0) {
+            if (message.rfind("unsupported for native compilation:", 0) != 0) {
                 throw;
             }
             const char* backendName =
@@ -601,13 +601,13 @@ std::filesystem::path buildNativeExecutable(
             throw std::runtime_error(
                 message + " The '" + backendName + "' backend" +
                 (backend == NativeBuildBackend::LlvmDirectLld
-                     ? " (the product default)"
+                     ? " (the default)"
                      : "") +
-                " admits only its proven subset; this program is outside "
-                "that boundary. No fallback was attempted. The legacy "
+                " supports a defined subset of the language today; this program "
+                "uses something outside that subset. No fallback was attempted. The legacy "
                 "external-clang path (--native-backend=clang) is not a "
-                "fallback for this boundary and may reject the same "
-                "program; it is only for programs already proven on "
+                "fallback for this and may reject the same "
+                "program; it is only for programs already known to work on "
                 "that path.");
         };
         try {

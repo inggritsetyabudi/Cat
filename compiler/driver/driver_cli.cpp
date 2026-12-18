@@ -16,25 +16,39 @@ namespace driver_detail {
 
 void printUsage(bool toStderr) {
     std::ostream& out = toStderr ? std::cerr : std::cout;
-    out << "Usage: claw <command> <file.cat|workspace|config> [output.exe]\n"
+    out << "Claw, the C@ compiler\n"
+              << "\n"
+              << "Usage:\n"
+              << "  claw <command> <file.cat | workspace | claw.toml> [output]\n"
+              << "  claw build [--release] [--native-backend=<backend>] <input> [output]\n"
+              << "  claw run [file.cat | project-folder]\n"
+              << "  claw init [folder]\n"
+              << "  claw clean [--cache | --all] [path]\n"
+              << "  claw fmt [path] [--check]\n"
+              << "  claw doc <source.cat>\n"
+              << "\n"
               << "Commands:\n"
-              << "  clean         Remove build artifacts\n"
-              << "  fmt           Format .cat sources (idempotent)\n"
-              << "  doc           Generate Markdown documentation for shared items\n"
-              << "  check         Parse and validate semantics + ownership\n"
-              << "  validate      Validate a workspace entry graph rooted at main.cat\n"
-              << "  hir           Emit analyzed HIR after semantic analysis\n"
-              << "  mir           Emit lowered MIR closer to backend\n"
-              << "  lir           Emit backend-facing lowering IR derived from MIR\n"
-              << "  llvm          Emit LLVM IR lowered from LIR\n"
-              << "  run           Build and run: claw.toml project, or single .cat file\n"
-              << "  init          Create claw.toml + main.cat in a folder\n"
-              << "  build         Compile a validated entry graph into a native executable\n"
-              << "Build options: --release, --native-backend=llvm-direct-lld|clang|llvm-object|llvm-direct "
-              "(default: llvm-direct-lld, no external clang; --native-backend=clang is the explicit legacy path)\n"
-              << "Aliases:\n"
-              << "  emit-hir, emit-mir, emit-lir, emit-llvm, build-native\n"
-              << "  --help, --version\n";
+              << "  build         Compile a program into a native executable\n"
+              << "  run           Build and run a project or a single .cat file\n"
+              << "  check         Check a program for errors without building it\n"
+              << "  validate      Check a workspace, including its entry point\n"
+              << "  init          Create a new project (claw.toml and src/main.cat)\n"
+              << "  fmt           Format .cat source files; --check only reports changes\n"
+              << "  clean         Remove build artifacts; --cache clears the cache, --all removes everything\n"
+              << "  doc           Print Markdown documentation for shared items\n"
+              << "  hir           Print the analyzed HIR (compiler inspection output)\n"
+              << "  mir           Print the ownership-checked MIR (compiler inspection output)\n"
+              << "  mir-check     Internal: validate MIR CFG and drop dataflow; print findings\n"
+              << "  lir           Print the LIR used by the native backend (compiler inspection output)\n"
+              << "  llvm          Print the LLVM IR for a program\n"
+              << "\n"
+              << "Build options:\n"
+              << "  --release                    Build with optimizations; warnings are errors\n"
+              << "  --native-backend=<backend>   llvm-direct-lld (default, no external clang),\n"
+              << "                               clang (legacy path), llvm-object, or llvm-direct\n"
+              << "\n"
+              << "Aliases: emit-hir, emit-mir, emit-lir, emit-llvm, build-native\n"
+              << "Run `claw --help` for this text or `claw --version` for the compiler version.\n";
 }
 
 std::string canonicalizeCommand(std::string_view rawCommand) {
@@ -52,6 +66,9 @@ std::string canonicalizeCommand(std::string_view rawCommand) {
     }
     if (rawCommand == "mir" || rawCommand == "emit-mir") {
         return "mir";
+    }
+    if (rawCommand == "mir-check" || rawCommand == "check-mir") {
+        return "mir-check";
     }
     if (rawCommand == "lir" || rawCommand == "emit-lir") {
         return "lir";

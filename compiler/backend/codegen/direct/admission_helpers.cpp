@@ -14,7 +14,7 @@ using namespace admission_detail;
 namespace admission_detail {
 
 [[noreturn]] void reject_admission(const std::string& detail) {
-    throw std::runtime_error("LLVM direct admission rejected: " + detail);
+    throw std::runtime_error("unsupported for native compilation: " + detail);
 }
 
 std::string trim_text(std::string_view text) {
@@ -62,7 +62,7 @@ DirectTypeInfo require_admitted_type(
     }
     const std::string base = type_base_name(type_text);
     std::string detail = context.where() + ": " + role + " type '" + std::string(type_text) +
-        "' is outside the direct admission";
+        "' is not supported by the native backend yet";
     // Name the staged boundary instead of a generic rejection
     // (maturity K2/K3/K5/K6/K7), including when it is nested inside
     // another type such as Anchor[Float128] or Vec[String].
@@ -79,23 +79,24 @@ DirectTypeInfo require_admitted_type(
         return false;
     };
     if (mentions("Float128")) {
-        detail += " (Float128 is staged for v0.4 and has no native lowering yet)"
+        detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"
                   ". Hint: use Float64 for floating-point values today";
     } else if (mentionsAny({"Vec", "Map", "Set", "Queue"})) {
-        detail += " (collections have no native lowering yet; collection literals are staged)"
-                  ". Hint: use Array[Int32, N] or Array[UInt8, N] for a fixed-size "
-                  "sequence today; there is no dynamic-collection replacement yet";
+        detail += " (only Vec[Int32] and Vec[UInt8] collections are admitted; "
+                  "Set, Map and Queue have no native lowering yet)"
+                  ". Hint: use vec[...] as Vec[Int32] or Vec[UInt8], or "
+                  "Array[Int32, N] / Array[UInt8, N] for a fixed-size sequence today";
     } else if (mentions("Span")) {
-        detail += " (only Span[Int32] and Span[UInt8] are admitted)"
+        detail += " (only Span[Int32] and Span[UInt8] are supported)"
                   ". Hint: pass Span[Int32]/Span[UInt8], or the owning Array/String "
                   "itself, instead of this element type";
     } else if (mentions("Array")) {
-        detail += " (only Array[Int32, N] and Array[UInt8, N] are admitted)"
+        detail += " (only Array[Int32, N] and Array[UInt8, N] are supported)"
                   ". Hint: use one of those element types, or a shape with named fields";
     } else if (mentionsAny({"Addr", "RawPtr", "RawMut", "Fn", "CStr", "OwnedCStr"})) {
-        detail += " (raw/foreign handle types are staged; the PRD foreign declaration "
+        detail += " (raw/foreign handle types are not supported yet; the PRD foreign declaration "
                   "is not implemented yet). Hint: keep the value in owned Cat types "
-                  "(String, shape, Result) at this boundary today";
+                  "(String, shape, Result) at this boundary for now";
     } else if (context.program.shapes_by_name.contains(base)) {
         detail += " (references shape declaration '" + base + "')";
         // Name the field that actually blocks admission, when findable.
@@ -103,8 +104,8 @@ DirectTypeInfo require_admitted_type(
         for (const LirShapeField& field : shape->fields) {
             if (!resolve_direct_type(context.program, field.type).has_value()) {
                 detail += ". Hint: field '" + base + "." + field.name + ": " + field.type +
-                          "' is what blocks this shape; change that field to an "
-                          "admitted type";
+                          "' is what blocks this shape; change that field to a "
+                          "supported type";
                 break;
             }
         }
@@ -118,7 +119,7 @@ DirectTypeInfo require_admitted_type(
                     detail += ". Hint: case '" + base + "." + choice_case.name +
                               "' payload '" + payload +
                               "' is what blocks this choice; change that payload "
-                              "to an admitted type";
+                              "to a supported type";
                     named = true;
                     break;
                 }

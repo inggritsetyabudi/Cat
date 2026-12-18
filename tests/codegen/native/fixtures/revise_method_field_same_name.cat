@@ -1,0 +1,16 @@
+shape Point {
+    x: Int32
+}
+
+implements Point {
+    fn x(self: ref) -> Int32 {
+        return 99
+    }
+}
+
+fn main() -> Int32 {
+    val point = Point { x: 1 }
+    println(point.x)
+    println(point.x())
+    return 0
+}

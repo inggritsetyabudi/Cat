@@ -400,7 +400,7 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
         }
         out << ")";
     } else if (auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
-        out << "[";
+        out << (array->isVec ? "vec[" : "[");
         for (size_t i = 0; i < array->elements.size(); ++i) {
             if (i > 0) {
                 out << ", ";
