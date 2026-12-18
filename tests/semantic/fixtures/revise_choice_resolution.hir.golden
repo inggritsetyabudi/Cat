@@ -1,0 +1,26 @@
+hir.module revise_choice_resolution
+hir.choice Maybe
+  None
+  Some(T)
+hir.choice Packet
+  data(T)
+  empty
+hir.choice Result
+  Ok(T)
+  Fail(E)
+hir.fn packet_value(packet: Packet[Int32]) -> Int32
+  pick packet : Packet[Int32]
+    data(value)
+      return value : Int32
+    empty
+      return 0 : Int32
+hir.fn step() -> Result[Int32, String]
+  return Ok(41 : Int32) : Result[Int32, String]
+hir.fn result_value() -> Int32
+  val value = try step() : Result[Int32, String] else err
+    return 0 : Int32
+  return (value + 1) : Int32
+hir.fn main() -> Unit
+  val packet: Packet[Int32] = data(42 : Int32) : Packet[Int32]
+  expr println(packet_value(packet : Packet[Int32]) : Int32) : Unit
+  return println(result_value() : Int32) : Unit

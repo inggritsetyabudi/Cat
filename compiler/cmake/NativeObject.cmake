@@ -150,6 +150,10 @@ if(BUILD_TESTING)
     add_test(NAME public-examples-default COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/docs/run_example_tests.py"
         --compiler "$<TARGET_FILE:claw>")
+    add_test(NAME composition-default COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/integration/run_composition_tests.py")
+    set_tests_properties(composition-default PROPERTIES
+        ENVIRONMENT "CLAW_EXE=$<TARGET_FILE:claw>" TIMEOUT 600)
     add_test(NAME native-direct-sweep COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_direct_sweep.py"
         --compiler "$<TARGET_FILE:claw>"

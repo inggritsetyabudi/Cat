@@ -89,7 +89,7 @@ std::vector<std::unique_ptr<TypeNode>> Parser::parseBracketTypeArguments() {
     return params;
 }
 
-std::unique_ptr<RealmDecl> Parser::parseFile() {
+std::unique_ptr<ModuleDecl> Parser::parseFile() {
     // A block comment can consume the rest of a declaration or expression.
     // Diagnose its opening delimiter before parser recovery can hide the error.
     for (const auto& token : tokens) {
@@ -100,8 +100,8 @@ std::unique_ptr<RealmDecl> Parser::parseFile() {
                     "lexer", token.text, spanFromToken(token)}});
         }
     }
-    auto realm = std::make_unique<RealmDecl>();
-    realm->span = spanFromToken(peek());
+    auto module = std::make_unique<ModuleDecl>();
+    module->span = spanFromToken(peek());
     bool hasPendingDocumentation = false;
     std::string pendingDocumentation;
     SourceSpan pendingDocumentationSpan;
@@ -126,7 +126,7 @@ std::unique_ptr<RealmDecl> Parser::parseFile() {
         const size_t beforeDecl = pos;
         try {
             if (match(TokenKind::KwImport)) {
-                realm->imports.push_back(parseImportDeclaration());
+                module->imports.push_back(parseImportDeclaration());
                 continue;
             }
 
@@ -156,13 +156,13 @@ std::unique_ptr<RealmDecl> Parser::parseFile() {
                                 "' will not be included by `claw doc`.",
                             pendingDocumentationSpan};
                         warning.severity = DiagnosticSeverity::Warning;
-                        realm->warnings.push_back(std::move(warning));
+                        module->warnings.push_back(std::move(warning));
                     }
                     pendingDocumentation.clear();
                     pendingDocumentationSpan = {};
                     hasPendingDocumentation = false;
                 }
-                realm->declarations.push_back(std::move(decl));
+                module->declarations.push_back(std::move(decl));
             }
         } catch (const DiagnosticError& error) {
             if (fatalError) throw;
@@ -183,7 +183,7 @@ std::unique_ptr<RealmDecl> Parser::parseFile() {
             "Documentation comment has no following top-level declaration.",
             pendingDocumentationSpan};
         warning.severity = DiagnosticSeverity::Warning;
-        realm->warnings.push_back(std::move(warning));
+        module->warnings.push_back(std::move(warning));
     }
 
     if (!diagnostics.empty()) {
@@ -192,7 +192,7 @@ std::unique_ptr<RealmDecl> Parser::parseFile() {
             diagnostics);
     }
 
-    return realm;
+    return module;
 }
 
 std::unique_ptr<Decl> Parser::parseDeclaration() {

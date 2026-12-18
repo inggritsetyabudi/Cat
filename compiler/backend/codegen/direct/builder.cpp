@@ -501,9 +501,22 @@ void FunctionBuilder::build() {
             } else if (const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
                 const std::string result_type =
                     strip_direct_ref(normalize_direct_type(unary->type));
-                llvm::Value* operand = materialize_for(unary->operand, result_type);
+                const bool is_cast = unary->op.rfind("as:", 0) == 0;
+                const std::string operand_type = strip_direct_ref(normalize_direct_type(unary->operand.type));
+                llvm::Value* operand = materialize_for(unary->operand, is_cast ? operand_type : result_type);
                 llvm::Value* result = nullptr;
-                if (unary->op == "-") {
+                if (is_cast) {
+                    llvm::Type* target = llvm_type(result_type);
+                    const bool src_float = is_direct_floating_type(operand_type);
+                    const bool dst_float = is_direct_floating_type(result_type);
+                    const bool src_signed = is_signed_direct_integer_type(operand_type);
+                    const bool dst_signed = is_signed_direct_integer_type(result_type);
+                    const std::string name = sanitize_local_name(unary->result);
+                    if (src_float && dst_float) result = builder.CreateFPCast(operand, target, name);
+                    else if (src_float) result = dst_signed ? builder.CreateFPToSI(operand, target, name) : builder.CreateFPToUI(operand, target, name);
+                    else if (dst_float) result = src_signed ? builder.CreateSIToFP(operand, target, name) : builder.CreateUIToFP(operand, target, name);
+                    else result = builder.CreateIntCast(operand, target, src_signed, name);
+                } else if (unary->op == "-") {
                     result = is_direct_floating_type(result_type)
                         ? builder.CreateFNeg(operand, sanitize_local_name(unary->result))
                         : builder.CreateSub(

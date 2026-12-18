@@ -79,7 +79,9 @@ def one_variant(name: str, compiler: Path, runtime: Path, source: Path, probe: P
         raise RuntimeError("clang is required")
     command([clang, "-O0", "-c", native_arg(direct_path), "-o", native_arg(direct_path.with_suffix(".o"))], records)
     built = work / f"{name}-built.exe"
-    command([str(compiler), "build", native_arg(source), native_arg(built)], records)
+    version = subprocess.run([str(compiler), "--version"], text=True, capture_output=True, check=False)
+    backend = ["--native-backend=clang"] if "no-LLVM legacy-only" in version.stdout + version.stderr else []
+    command([str(compiler), "build", *backend, native_arg(source), native_arg(built)], records)
     generated = built.with_suffix(".ll")
     assert_windows_llvm(generated.read_text(encoding="utf-8"), f"{name}/build")
     for opt in ("O0", "O2"):

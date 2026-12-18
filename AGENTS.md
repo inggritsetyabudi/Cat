@@ -4,18 +4,18 @@ This repository is the language project for **C@** and **Claw**, its compiler (C
 
 ## Primary Rule
 
-Work from the approved decision documents in `cat-northstar/`:
+Work from the approved decision documents in `design/`:
 
-1. `cat-northstar/PRD.md` — approved language-design decisions.
-2. `cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md` — PRD update plan and acceptance evidence.
-3. `cat-northstar/ROADMAP-v1-plus.md` — post-v1 sequencing and explicitly staged proposals.
+1. `design/prd/PRD.md` — approved language-design decisions.
+2. `design/prd/PRD-CHANGES-v0.1-to-v1.0.md` — PRD update plan and acceptance evidence.
+3. `design/roadmap/ROADMAP-v1-plus.md` — post-v1 sequencing and explicitly staged proposals.
 
-The former revised PRDs are preserved under `cat-northstar/legacy/`; `docs/archive/ideas/` is historical background only. Neither may override the approved documents above. Preserve the source documents' own version/staging boundaries; do not silently promote a post-v1 item into v1.
+The former revised PRDs are preserved under `design/archive/`; `docs/archive/ideas/` is historical background only. Neither may override the approved documents above. Preserve the source documents' own version/staging boundaries; do not silently promote a post-v1 item into v1.
 
 Design approval is not evidence of implementation. Confirm implementation status from compiler code, tests, and `changelog/`; do not infer it from `[sudah]` labels in legacy documents.
 
 If documents conflict:
-- prefer the latest explicit user decision represented in `cat-northstar/`
+- prefer the latest explicit user decision represented in `design/`
 - if it remains unresolved, mark the relevant design point with `[conflict]` and explain why
 - do not silently invent a third design
 
@@ -65,8 +65,8 @@ Important directories:
 - `tests/codegen/native/`
 - `tests/docs/`
 - `tests/cli/`
-- `cat-northstar/`
-- `cat-northstar/legacy/`
+- `design/`
+- `design/archive/`
 - `changelog/`
 
 The outer `README.md` is the professional user-facing language overview. Keep it aligned with the revised surface and the actual supported subset.
@@ -101,7 +101,7 @@ committed copy); suites rewrite them every run.
 
 ## Documentation Discipline
 
-Use `cat-northstar/FEATURE-STATUS.md` as the canonical G2 ledger: exactly one label per independently testable slice, `[diusulkan]` for unratified design, `[diputuskan]` for ratified semantics not yet accepted by the compiler, or `[diterima compiler]` for the implemented/tested slice only. Record implementation scope, evidence, unresolved items, and non-compiler checks separately. Never infer bug-free or production-grade quality from compiler acceptance.
+Use `design/FEATURE-STATUS.md` as the canonical G2 ledger: exactly one label per independently testable slice, `[diusulkan]` for unratified design, `[diputuskan]` for ratified semantics not yet accepted by the compiler, or `[diterima compiler]` for the implemented/tested slice only. Record implementation scope, evidence, unresolved items, and non-compiler checks separately. Never infer bug-free or production-grade quality from compiler acceptance.
 Historical `[sudah]`, `[parsial]`, ✅/🟦, and version targets retain their explanatory history but are not additional canonical labels. Staged ratified semantics are not new proposals. Explain genuine conflicts without inventing ratification.
 Proactive language-design reasoning and proposals are authorized; approved decisions and PRDs remain authoritative. Clearly mark new proposals, and obtain Setya's ratification before implementing material semantic changes.
 
@@ -127,4 +127,4 @@ At the time of this file:
 
 ## Near-Term Roadmap
 
-Follow the sequencing and acceptance criteria in `cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md` and `cat-northstar/ROADMAP-v1-plus.md`. Do not treat post-v1 roadmap items as current implementation requirements. Record completed implementation work in `changelog/` only after verifying the corresponding code and tests.
+Follow the sequencing and acceptance criteria in `design/prd/PRD-CHANGES-v0.1-to-v1.0.md` and `design/roadmap/ROADMAP-v1-plus.md`. Do not treat post-v1 roadmap items as current implementation requirements. Record completed implementation work in `changelog/` only after verifying the corresponding code and tests.

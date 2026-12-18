@@ -259,7 +259,7 @@ bool SemanticAnalyzer::preparePickBindingBranch(
     }
     // Rewrite `pick x { y { body } }` to the catch-all branch with
     // `val y = x` first in the body: plain values copy, owned values
-    // move, and every later pass (ownership, OIR, admission) sees the
+    // move, and every later pass (ownership, MIR, admission) sees the
     // ordinary binding it already knows how to handle.
     auto binding = std::make_unique<BindingStmt>();
     binding->span = branch.span;

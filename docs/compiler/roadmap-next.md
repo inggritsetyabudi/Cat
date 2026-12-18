@@ -1,6 +1,6 @@
 # Roadmap Next
 
-> Catatan lama (workstream receiver-first sudah dilewati sejarah). Urutan kerja yang berlaku ada di `cat-northstar/`; status implementasi di [STATUS.md](STATUS.md).
+> Catatan lama (workstream receiver-first sudah dilewati sejarah). Urutan kerja yang berlaku ada di `design/`; status implementasi di [STATUS.md](STATUS.md).
 
 ## Current Position
 

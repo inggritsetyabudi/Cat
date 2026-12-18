@@ -11,7 +11,7 @@ namespace claw::frontend {
 class Parser {
 public:
     explicit Parser(std::vector<Token> tokens);
-    std::unique_ptr<RealmDecl> parseFile();
+    std::unique_ptr<ModuleDecl> parseFile();
 
 private:
     std::vector<Token> tokens;

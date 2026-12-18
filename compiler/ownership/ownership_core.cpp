@@ -34,7 +34,7 @@ std::optional<SourceSpan> OwnershipChecker::borrowOrigin(const BorrowToken& toke
     return token.originSpan.isValid() ? std::optional<SourceSpan>(token.originSpan) : std::nullopt;
 }
 
-void OwnershipChecker::check(RealmDecl* realm, const SemanticAnalyzer& semanticAnalyzer) {
+void OwnershipChecker::check(ModuleDecl* module, const SemanticAnalyzer& semanticAnalyzer) {
     semantic = &semanticAnalyzer;
     diagnostics.clear();
     varStates.clear();
@@ -45,7 +45,7 @@ void OwnershipChecker::check(RealmDecl* realm, const SemanticAnalyzer& semanticA
     nextBindingIdentity = 0;
     ownershipResult = OwnershipResult{};
 
-    for (auto& decl : realm->declarations) {
+    for (auto& decl : module->declarations) {
         checkDecl(decl.get());
     }
 
@@ -62,7 +62,7 @@ void OwnershipChecker::checkDecl(Decl* decl) {
     } else if (auto* impl = dynamic_cast<ImplementsDecl*>(decl)) {
         // Methods are lowered as functions, but their bodies are not top-level
         // declarations. Visit them here so ownership checks cover the same
-        // source paths that sema and OIR already analyze/lower.
+        // source paths that sema and MIR already analyze/lower.
         for (auto& method : impl->methods) {
             checkFnDecl(method.get());
         }
@@ -81,7 +81,7 @@ void OwnershipChecker::checkFnDecl(FnDecl* fn) {
         for (size_t i = 0; i < fn->params.size(); ++i) {
             // FunctionSignature stores the method receiver separately from
             // ordinary parameters. Keeping self out of paramTypes is also
-            // what OIR lowering does, so ownership must use the same shape.
+            // what MIR lowering does, so ownership must use the same shape.
             const ResolvedType type = fn->params[i].isSelf
                 ? (signature->receiverType.has_value() ? *signature->receiverType : makeUnknownType())
                 : (nonSelfParamIdx < signature->paramTypes.size()

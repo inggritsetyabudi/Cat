@@ -129,7 +129,7 @@ def main() -> None:
             source.write_text((body + "\nfn main() -> Int32 { return 0 }\n") if body.startswith("static ") else
                               ("fn main() -> Int32 {\n" + body + "\nreturn 0\n}\n"))
             for command in ("check", "build"):
-                result = run([claw, command, str(source)] + ([str(target)] if command == "build" else []))
+                result = run([claw, command, str(source)] + (["--native-backend=clang", str(target)] if command == "build" else []))
                 assert result.returncode != 0, f"{name} unexpectedly passed {command}"
                 headers = re.findall(r"^error(?:\[[^\]]+\])?: .*\S.*$",
                                      result.stdout, re.MULTILINE)
@@ -141,7 +141,7 @@ def main() -> None:
                             and headers.count(f"error: build failed for `{name}`") == 1
                             and len(headers) == 2), f"{name}/{command}:\n{result.stdout}"
                 else:
-                    assert (len(headers) == 1 and headers[0].startswith("error[semantic]: ")
+                    assert (len(headers) == 1 and headers[0].startswith("error[CAT0006]: ")
                             and diagnostic in headers[0]), f"{name}/{command}:\n{result.stdout}"
                 assert not target.exists() and not target.with_suffix(".ll").exists(), name
     print(f"[float/pass] {len(cases)} independent rejection cases through check and build")

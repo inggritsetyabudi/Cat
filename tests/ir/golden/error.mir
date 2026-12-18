@@ -1,0 +1,44 @@
+mir.module revise_error_handling
+mir.choice Result of T, E [abi=claw link=internal symbol=revise_error_handling::Result ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case Ok(T)
+  case Fail(E)
+mir.choice Maybe of T [abi=claw link=internal symbol=revise_error_handling::Maybe ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case None
+  case Some(T)
+mir.fn step(flag: Bool [scalar]) -> Result[Int32, String] [indirect] [abi=claw link=internal symbol=revise_error_handling::step ffi=false]
+  block entry:
+    branch flag -> if_then_0, if_join_1
+  block if_then_0:
+    %t0 = Ok(7) : Result[Int32, String]
+    return %t0 : Result[Int32, String]
+  block if_join_1:
+    %t1 = call String.from("bad") : String
+    %t2 = Fail(%t1) : Result[Int32, String]
+    return %t2 : Result[Int32, String]
+mir.fn unwrap(flag: Bool [scalar]) -> Result[Int32, String] [indirect] [abi=claw link=internal symbol=revise_error_handling::unwrap ffi=false]
+  block entry:
+    %t0 = call step(flag) : Result[Int32, String]
+    try %t0 -> value, else %t1 -> try_fail_0
+    %t3 = add value, 1 : Int32
+    %t4 = Ok(%t3) : Result[Int32, String]
+    return %t4 : Result[Int32, String]
+  block try_fail_0:
+    %t2 = Fail(%t1) : Result[Int32, String]
+    return %t2 : Result[Int32, String]
+mir.fn show(flag: Bool [scalar]) -> Unit [void] [abi=claw link=internal symbol=revise_error_handling::show ffi=false]
+  block entry:
+    %t0 = call step(flag) : Result[Int32, String]
+    try %t0 -> value, else err -> try_fail_0
+    call println(value) : Unit
+    return unit : Unit
+  block try_fail_0:
+    %t1 = call err.as_str() : ref Str
+    call println(%t1) : Unit
+    drop err : String
+    return unit : Unit
+mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_error_handling::main ffi=false]
+  block entry:
+    call show(true) : Unit
+    return unit : Unit

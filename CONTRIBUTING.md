@@ -6,9 +6,9 @@ Thank you for contributing to C@ and the Claw compiler. This repository is an ac
 
 Read the repository rules in [`AGENTS.md`](./AGENTS.md) first. The design authority is, in order of practical use:
 
-1. [`cat-northstar/PRD.md`](./cat-northstar/PRD.md) — approved language-design decisions.
-2. [`cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md`](./cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md) — staged changes and acceptance evidence.
-3. [`cat-northstar/ROADMAP-v1-plus.md`](./cat-northstar/ROADMAP-v1-plus.md) — explicitly staged post-v1 work.
+1. [`design/prd/PRD.md`](./design/prd/PRD.md) — approved language-design decisions.
+2. [`design/prd/PRD-CHANGES-v0.1-to-v1.0.md`](./design/prd/PRD-CHANGES-v0.1-to-v1.0.md) — staged changes and acceptance evidence.
+3. [`design/roadmap/ROADMAP-v1-plus.md`](./design/roadmap/ROADMAP-v1-plus.md) — explicitly staged post-v1 work.
 4. Compiler code, tests, and [`changelog/`](./changelog/) — evidence of what is actually implemented.
 
 The PRD describes intended design; it is not, by itself, proof that a feature is implemented. Do not promote a roadmap item, legacy syntax, or an idea into the current language without an approved decision. If approved documents conflict, follow the latest explicit decision; if the conflict is unresolved, document it as a conflict rather than inventing a third design.

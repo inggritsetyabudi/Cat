@@ -25,14 +25,14 @@ SCALAR_NAMES = {
     "Float32", "Float64", "Float128", "Int", "UInt", "Float",
 }
 # Deliberately explicit: current root Markdown (apart from AGENTS.md), docs,
-# docs/compiler, and selected CatNorthstar sources are executable-example sources.
+# docs/compiler, and selected design sources are executable-example sources.
 # Governance ledgers, plans, changelogs, legacy, and ideas remain out of scope.
 ACTIVE_DOCS = (
     "ARCHITECTURE.md", "CONTRIBUTING.md", "README.md", "SPEC.md",
     "docs/getting_started/BUILDING.md", "docs/getting_started/CLI.md", "docs/README.md", "docs/compiler/STATUS.md",
     "docs/compiler/TESTING.md",
-    "compiler/README.md", "cat-northstar/PRD.md", "cat-northstar/ROADMAP-v1-plus.md",
-    "cat-northstar/README.md", "cat-northstar/GLOBAL-EXAMPLES.md",
+    "compiler/README.md", "design/prd/PRD.md", "design/roadmap/ROADMAP-v1-plus.md",
+    "design/README.md", "design/GLOBAL-EXAMPLES.md",
     "docs/compiler/README.md", "docs/compiler/builtin-methods.md",
     "docs/compiler/frontend-safety-status.md", "docs/compiler/roadmap-next.md",
 )

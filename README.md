@@ -100,8 +100,8 @@ See [workspace and module rules](SPEC.md#modules-and-workspaces) and the [CLI re
 | `claw check <input>` | Check parsing, types, ownership, and borrows |
 | `claw validate <input>` | Check a program's entry graph and entry contract |
 | `claw build [--release] <input> [output]` | Lower and link a native executable |
-| `claw air <input>` | Inspect analyzed AIR, before ownership checking |
-| `claw oir <input>` | Inspect ownership-aware OIR |
+| `claw hir <input>` | Inspect analyzed HIR, before ownership checking |
+| `claw mir <input>` | Inspect ownership-aware MIR |
 | `claw lir <input>` | Inspect backend-facing LIR |
 | `claw llvm <input>` | Emit LLVM IR |
 | `claw doc <source.cat>` | Emit Markdown for documented shared top-level declarations |
@@ -114,7 +114,7 @@ The active CI matrix builds Release Claw with Clang on **Linux** (product LLVM b
 
 Implemented slices include revised syntax, workspace checks, typed errors, tested ownership and scoped-type paths, LLVM/native compilation, integer and character ranges, selected fixed arrays, string escapes, and documentation comments. The [implementation status](docs/compiler/STATUS.md) records the boundaries and points to evidence.
 
-Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena's heap profile is experimental** (plain payloads only, ratified 2026-12-14; see `docs/compiler/STATUS.md`); this documentation does not promote it to a supported feature, and the fixed-pool profile remains staged. The borrowed `Str` / owned `String` foundation from PR #21 is present; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](cat-northstar/FEATURE-STATUS.md), not a claim of full string-library acceptance.
+Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena's heap profile is experimental** (plain payloads only, ratified 2026-12-14; see `docs/compiler/STATUS.md`); this documentation does not promote it to a supported feature, and the fixed-pool profile remains staged. The borrowed `Str` / owned `String` foundation from PR #21 is present; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](design/FEATURE-STATUS.md), not a claim of full string-library acceptance.
 
 ## Documentation
 
@@ -128,7 +128,7 @@ Still incomplete are the full approved collection and builtin surface, general d
 | [Testing](docs/compiler/TESTING.md) | Run suites, reproduce failures, and inspect artifacts |
 | [Contributing](CONTRIBUTING.md) | Propose and validate a focused change |
 | [Implementation status](docs/compiler/STATUS.md) | Separate available features from remaining work |
-| [Approved design](cat-northstar/README.md) | Read the PRD and staged acceptance criteria |
+| [Approved design](design/README.md) | Read the PRD and staged acceptance criteria |
 | [Changelog](changelog/README.md) | Trace individual implementation and documentation changes |
 
 Existing [compiler notes](compiler/README.md), [builtin audit](docs/compiler/builtin-methods.md), and [safety notes](docs/compiler/frontend-safety-status.md) remain available for deeper context.
@@ -141,12 +141,12 @@ export CLAW_EXE="$PWD/build-product/claw"
 bash tests/run_all_tests.sh
 ```
 
-On Windows UCRT64, set `CLAW_EXE` to the corresponding `claw.exe`. Tests include PRD examples, frontend/ownership checks, OIR, LLVM/backend regressions, native integration, and CLI behavior. Backend/native suites intentionally keep generated artifacts for inspection. See [Testing](docs/compiler/TESTING.md) before changing fixtures or interpreting sanitizer results.
+On Windows UCRT64, set `CLAW_EXE` to the corresponding `claw.exe`. Tests include PRD examples, frontend/ownership checks, MIR, LLVM/backend regressions, native integration, and CLI behavior. Backend/native suites intentionally keep generated artifacts for inspection. See [Testing](docs/compiler/TESTING.md) before changing fixtures or interpreting sanitizer results.
 
 Contributions should follow the approved design, add positive and negative evidence for their supported slice, and include a separate Markdown file in `changelog/` for every individual repository change. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ## Design authority and license
 
-[PRD.md](cat-northstar/PRD.md), the [v0.1–v1.0 change plan](cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md), and the [post-v1 roadmap](cat-northstar/ROADMAP-v1-plus.md) define approved direction and staging. Approval is not proof that a feature is implemented. The former `revise/` summaries are preserved under [cat-northstar/legacy/](cat-northstar/legacy/); [docs/archive/ideas/](docs/archive/ideas/README.md) is historical background, not current language authority.
+[PRD.md](design/prd/PRD.md), the [v0.1–v1.0 change plan](design/prd/PRD-CHANGES-v0.1-to-v1.0.md), and the [post-v1 roadmap](design/roadmap/ROADMAP-v1-plus.md) define approved direction and staging. Approval is not proof that a feature is implemented. The former `revise/` summaries are preserved under [design/archive/](design/archive/); [docs/archive/ideas/](docs/archive/ideas/README.md) is historical background, not current language authority.
 
 Cat is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE).

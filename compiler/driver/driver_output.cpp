@@ -58,10 +58,10 @@ void printBuildFailure(std::string_view name) {
     printBuildError("build failed for `" + std::string(name) + "`");
 }
 
-std::string renderDocumentation(const claw::frontend::RealmDecl& realm) {
+std::string renderDocumentation(const claw::frontend::ModuleDecl& module) {
     std::ostringstream output;
     bool wroteItem = false;
-    for (const auto& decl : realm.declarations) {
+    for (const auto& decl : module.declarations) {
         if (!decl || !decl->isShared || !decl->documentation.has_value()) {
             continue;
         }

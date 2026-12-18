@@ -14,7 +14,7 @@ namespace claw::frontend {
 
 class SemanticAnalyzer;
 struct AstNode;
-struct RealmDecl;
+struct ModuleDecl;
 struct Decl;
 struct FnDecl;
 struct Stmt;
@@ -100,7 +100,7 @@ struct BorrowProvenance {
 
 class OwnershipChecker {
 public:
-    void check(RealmDecl* realm, const SemanticAnalyzer& semantic);
+    void check(ModuleDecl* module, const SemanticAnalyzer& semantic);
     const OwnershipResult& result() const;
 
 private:

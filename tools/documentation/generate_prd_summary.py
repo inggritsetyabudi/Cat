@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "cat-northstar/PRD.md"
-OUTPUT = ROOT / "cat-northstar/PRD-RINGKAS.md"
+SOURCE = ROOT / "design/prd/PRD.md"
+OUTPUT = ROOT / "design/prd/PRD-RINGKAS.md"
 FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 FENCE_CLOSE = re.compile(r"^ {0,3}(`+|~+)[ \t]*$")
 HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")

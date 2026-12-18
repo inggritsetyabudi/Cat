@@ -4,7 +4,7 @@
 
 ## Status and sources of truth
 
-C@ is an in-progress systems language and compiler. The approved language direction is documented in [`cat-northstar/PRD.md`](./cat-northstar/PRD.md), with version sequencing and acceptance boundaries in [`cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md`](./cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md) and post-v1 staging in [`cat-northstar/ROADMAP-v1-plus.md`](./cat-northstar/ROADMAP-v1-plus.md). Those documents describe decisions and targets; implementation status is established here from compiler code, tests, and [`changelog/`](./changelog/).
+C@ is an in-progress systems language and compiler. The approved language direction is documented in [`design/prd/PRD.md`](./design/prd/PRD.md), with version sequencing and acceptance boundaries in [`design/prd/PRD-CHANGES-v0.1-to-v1.0.md`](./design/prd/PRD-CHANGES-v0.1-to-v1.0.md) and post-v1 staging in [`design/roadmap/ROADMAP-v1-plus.md`](./design/roadmap/ROADMAP-v1-plus.md). Those documents describe decisions and targets; implementation status is established here from compiler code, tests, and [`changelog/`](./changelog/).
 
 The currently verified implementation includes a revised syntax subset, workspace entry validation, semantic analysis, path-oriented ownership checks, AIR/OIR/LIR lowering, LLVM IR emission, and native executable generation for tested cases. It does **not** implement every ratified or proposed language feature. In particular, the full collection/builtin surface, broad lifetime inference, Arena beyond its experimental heap profile (plain payloads only), and broader raw/FFI lowering remain bounded or incomplete. See [`docs/compiler/STATUS.md`](./docs/compiler/STATUS.md).
 

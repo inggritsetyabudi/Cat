@@ -1,0 +1,330 @@
+#pragma once
+
+#include "semantic/type_checking/types.h"
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace claw::frontend {
+
+class SemanticAnalyzer;
+struct OwnershipResult;
+struct ModuleDecl;
+struct Decl;
+struct Stmt;
+struct Expr;
+struct FnDecl;
+struct ShapeDecl;
+struct ChoiceDecl;
+struct StaticDecl;
+struct BlockStmt;
+
+struct MirTemporaryDrop {
+    std::string name;
+    std::string type;
+    std::string bindingKey;
+};
+
+struct MirValue {
+    std::string text;
+    std::string type;
+    bool isUnit = false;
+    bool terminates = false;
+    std::string bindingKey;
+    std::vector<MirTemporaryDrop> borrowedOwners;
+};
+
+struct MirParam {
+    std::string name;
+    std::string type;
+    AbiPassKind passKind = AbiPassKind::Unknown;
+};
+
+struct MirShapeField {
+    std::string name;
+    std::string type;
+};
+
+struct MirChoiceCase {
+    std::string name;
+    std::vector<std::string> payloadTypes;
+};
+
+struct MirPickCase {
+    std::string tag;
+    std::vector<std::string> bindings;
+    std::string targetLabel;
+    std::vector<std::string> bindingKeys;
+};
+
+struct MirBindingInst {
+    bool isMutable = false;
+    std::string name;
+    std::string type;
+    std::optional<MirValue> init;
+    std::string bindingKey;
+};
+
+struct MirStoreInst {
+    std::string target;
+    MirValue value;
+    std::string targetBindingKey;
+    // Assignment through a `ref mut` view: value is the inner value to
+    // write through the borrow, not a new owner address for the slot.
+    // Binding/result-slot stores keep this false (they store the
+    // owner's address into a borrow object).
+    bool throughBorrow = false;
+};
+
+struct MirStoreFieldInst {
+    MirValue object;
+    std::string field;
+    MirValue value;
+};
+
+struct MirReturnInst {
+    MirValue value;
+};
+
+struct MirDiscardInst {
+    MirValue value;
+};
+
+struct MirDropInst {
+    std::string name;
+    std::string type;
+    std::string bindingKey;
+};
+
+struct MirBranchInst {
+    MirValue condition;
+    std::string trueLabel;
+    std::string falseLabel;
+};
+
+struct MirGotoInst {
+    std::string targetLabel;
+};
+
+struct MirScanInst {
+    std::string itemName;
+    std::string indexName;
+    std::string itemType;
+    MirValue iterable;
+    std::string bodyLabel;
+    std::string exitLabel;
+    std::string itemBindingKey;
+    std::string indexBindingKey;
+};
+
+struct MirScanInitInst {
+    std::string stateKey;
+    std::string itemName;
+    std::string indexName;
+    std::string itemType;
+    MirValue iterable;
+    std::string itemBindingKey;
+    std::string indexBindingKey;
+};
+
+struct MirPickInst {
+    MirValue value;
+    std::vector<MirPickCase> cases;
+};
+
+struct MirTryInst {
+    MirValue value;
+    std::string okName;
+    std::string failName;
+    std::string failLabel;
+    bool autoPropagate = false;
+    std::string okBindingKey;
+    std::string failBindingKey;
+};
+
+struct MirChoiceMakeInst {
+    std::string result;
+    std::string type;
+    std::string variantName;
+    std::vector<MirValue> payloads;
+};
+
+struct MirStopInst {
+    std::string targetLabel;
+};
+
+struct MirSkipInst {
+    std::string targetLabel;
+};
+
+struct MirExternalCallInfo {
+    std::string dependencyRoot;
+    std::string abi = "unknown";
+    std::string linkageName;
+    bool rawOnly = true;
+    bool opaqueResult = false;
+};
+
+struct MirCallInst {
+    std::optional<std::string> result;
+    std::string callee;
+    std::vector<MirValue> args;
+    std::string type;
+    std::optional<std::string> builtinTag;
+    std::optional<MirExternalCallInfo> externalInfo;
+    std::optional<MirValue> builtinReceiver;
+};
+
+struct MirFieldInst {
+    std::string result;
+    MirValue object;
+    std::string field;
+    std::string type;
+    // Place address for a `ref mut` projection borrow: result holds
+    // the field's address (type is the ref mut view type), not a copy.
+    bool address = false;
+};
+
+struct MirIndexInst {
+    std::string result;
+    MirValue object;
+    MirValue index;
+    std::string type;
+    // Same place-address form as MirFieldInst::address.
+    bool address = false;
+};
+
+struct MirStoreIndexInst {
+    MirValue object;
+    MirValue index;
+    MirValue value;
+};
+
+struct MirUnaryInst {
+    std::string result;
+    std::string op;
+    MirValue operand;
+    std::string type;
+};
+
+struct MirBinaryInst {
+    std::string result;
+    std::string op;
+    MirValue left;
+    MirValue right;
+    std::string type;
+};
+
+using MirInst = std::variant<
+    MirBindingInst,
+    MirStoreInst,
+    MirStoreFieldInst,
+    MirReturnInst,
+    MirDiscardInst,
+    MirDropInst,
+    MirBranchInst,
+    MirGotoInst,
+    MirScanInitInst,
+    MirScanInst,
+    MirPickInst,
+    MirTryInst,
+    MirChoiceMakeInst,
+    MirStopInst,
+    MirSkipInst,
+    MirCallInst,
+    MirFieldInst,
+    MirIndexInst,
+    MirStoreIndexInst,
+    MirUnaryInst,
+    MirBinaryInst>;
+
+struct MirBlock {
+    std::string label;
+    std::optional<std::string> rawRegion;
+    std::vector<MirInst> insts;
+};
+
+struct MirFunction {
+    std::string name;
+    std::vector<MirParam> params;
+    std::string returnType;
+    AbiPassKind returnPassKind = AbiPassKind::Unknown;
+    SymbolLinkInfo linkage;
+    std::vector<MirBlock> blocks;
+};
+
+struct MirShape {
+    std::string name;
+    bool isViewShape = false;
+    std::string scopeParamName;
+    std::vector<std::string> typeParams;
+    std::vector<MirShapeField> fields;
+    SymbolLinkInfo linkage;
+    std::optional<TypeLayoutInfo> layout;
+};
+
+struct MirChoice {
+    std::string name;
+    std::vector<std::string> typeParams;
+    std::vector<MirChoiceCase> cases;
+    SymbolLinkInfo linkage;
+    std::optional<TypeLayoutInfo> layout;
+};
+
+struct MirStatic {
+    std::string name;
+    std::string type;
+    std::string value;
+    AbiPassKind passKind = AbiPassKind::Unknown;
+    SymbolLinkInfo link;
+};
+
+using MirDecl = std::variant<MirFunction, MirShape, MirChoice, MirStatic>;
+
+struct MirModule {
+    std::string name;
+    std::vector<MirDecl> decls;
+};
+
+struct MirProgram {
+    std::string entryModule;
+    std::string entrySymbol;
+    std::vector<MirModule> modules;
+};
+
+struct MirUnitView {
+    const ModuleDecl* module = nullptr;
+    const SemanticAnalyzer* sema = nullptr;
+    const OwnershipResult* ownership = nullptr;
+};
+
+class MirEmitter {
+public:
+    explicit MirEmitter(const SemanticAnalyzer& sema, const OwnershipResult* ownership = nullptr);
+
+    MirModule lowerModule(const ModuleDecl* module) const;
+    std::string emit(const ModuleDecl* module) const;
+    bool blockDefinitelyTerminates(const BlockStmt* block) const;
+    bool stmtDefinitelyTerminates(const Stmt* stmt) const;
+    bool exprDefinitelyTerminates(const Expr* expr) const;
+
+private:
+    const SemanticAnalyzer& sema;
+    const OwnershipResult* ownership = nullptr;
+
+    std::optional<MirDecl> lowerDecl(const Decl* decl, std::string_view moduleName) const;
+    MirFunction lowerFn(const FnDecl* fn, std::string_view moduleName, std::string_view overrideName = "") const;
+    MirShape lowerShape(const ShapeDecl* shape, std::string_view moduleName) const;
+    MirChoice lowerChoice(const ChoiceDecl* choice, std::string_view moduleName) const;
+    MirStatic lowerStatic(const StaticDecl* stat, std::string_view moduleName) const;
+};
+
+MirProgram buildMirProgram(std::string_view entryModule, const std::vector<MirUnitView>& units);
+std::string formatMirModule(const MirModule& module);
+std::string formatMirProgram(const MirProgram& program);
+std::string emitMirProgram(std::string_view entryModule, const std::vector<MirUnitView>& units);
+
+} // namespace claw::frontend

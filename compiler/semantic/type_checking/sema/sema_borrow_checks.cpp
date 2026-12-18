@@ -293,7 +293,7 @@ void SemanticAnalyzer::defineVariable(
     // Every local binding that reaches the backend gets a unique identity,
     // not only bindings shadowing a visible outer name: same-name bindings
     // in disjoint branches are distinct objects, and name-only identity
-    // would collide in OIR/LIR consumers keyed by binding identity.
+    // would collide in MIR/LIR consumers keyed by binding identity.
     if (bindingDecl != nullptr || backendBindingKeyOut != nullptr) {
         sym->backendBindingKey = "$local.binding." + std::to_string(nextLocalBindingIdentity++);
         if (bindingDecl != nullptr) {

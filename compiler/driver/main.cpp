@@ -5,9 +5,9 @@
 #include "backend/codegen/llvm.h"
 #include "frontend/diagnostics/diagnostics.h"
 #include "driver/native_build.h"
-#include "ir/hir/air.h"
+#include "ir/hir/hir.h"
 #include "ir/lir/lir.h"
-#include "ir/mir/oir.h"
+#include "ir/mir/mir.h"
 #include "frontend/lexer/lexer.h"
 #include "frontend/parser/parser.h"
 #include "driver/workspace/workspace.h"
@@ -20,6 +20,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cstdlib>
+#include <fstream>
 
 using namespace claw::driver::driver_detail;
 
@@ -51,7 +53,95 @@ int main(int argc, char** argv) {
             return 0;
         }
     }
-    if (argc < 3) {
+    const bool isRun = argc > 1 && std::string_view(argv[1]) == "run";
+    if (argc > 1 && (std::string_view(argv[1]) == "clean" || std::string_view(argv[1]) == "fmt")) {
+        namespace fs = std::filesystem;
+        const std::string_view cmd(argv[1]);
+        fs::path target = argc > 2 ? argv[2] : ".";
+        if (cmd == "clean") {
+            std::string mode = "default";
+            if (argc > 2 && std::string_view(argv[2]).rfind("--", 0) == 0) { mode = argv[2]; target = argc > 3 ? argv[3] : "."; }
+            fs::path root = fs::is_regular_file(target) ? target.parent_path() : target;
+            std::error_code ec; size_t removed = 0;
+            const fs::path buildDir = root / "target" / "build";
+            if (mode == "--cache") {
+                const fs::path cacheDir = buildDir / "cache";
+                if (fs::exists(cacheDir)) removed += fs::remove_all(cacheDir, ec);
+            } else if (mode == "--all") {
+                if (fs::exists(root / "target")) removed += fs::remove_all(root / "target", ec);
+                if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
+            } else {
+                // Default: artifacts, keep cache for incremental builds.
+                for (const char* sub : {"debug", "release"}) {
+                    if (fs::exists(root / "target" / sub)) removed += fs::remove_all(root / "target" / sub, ec);
+                }
+                if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
+            }
+            std::cout << "Cleaned " << removed << " build artifact(s) from " << buildDir.string() << "\n";
+            return ec ? 1 : 0;
+        }
+        // fmt: idempotent brace-indent formatter, preserves strings/comments text.
+        bool checkOnly = argc > 3 && std::string_view(argv[3]) == "--check";
+        std::vector<fs::path> files;
+        if (fs::is_directory(target)) {
+            for (const auto& e : fs::recursive_directory_iterator(target))
+                if (e.is_regular_file() && e.path().extension() == ".cat") files.push_back(e.path());
+        } else files.push_back(target);
+        int changed = 0;
+        for (const auto& file : files) {
+            std::ifstream in(file); std::string line, out; int depth = 0; bool blank = false;
+            auto braceDelta = [](const std::string& l) {
+                int d = 0; bool str = false;
+                for (size_t i = 0; i < l.size(); ++i) {
+                    if (l[i] == '"' && (i == 0 || l[i-1] != '\\')) str = !str;
+                    if (str) continue;
+                    if (l[i] == '/' && i + 1 < l.size() && l[i+1] == '/') break;
+                    if (l[i] == '{') ++d; else if (l[i] == '}') --d;
+                }
+                return d;
+            };
+            while (std::getline(in, line)) {
+                size_t b = line.find_first_not_of(" \t\r");
+                std::string trimmed = b == std::string::npos ? "" : line.substr(b);
+                while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\t' || trimmed.back() == '\r')) trimmed.pop_back();
+                if (trimmed.empty()) { if (!blank && !out.empty()) out += "\n"; blank = true; continue; }
+                blank = false;
+                int useDepth = depth - (trimmed[0] == '}' ? 1 : 0);
+                if (useDepth < 0) useDepth = 0;
+                out += std::string(useDepth * 4, ' ') + trimmed + "\n";
+                depth += braceDelta(trimmed);
+                if (depth < 0) depth = 0;
+            }
+            std::ifstream orig(file); std::string original((std::istreambuf_iterator<char>(orig)), std::istreambuf_iterator<char>());
+            if (original != out) {
+                ++changed;
+                if (!checkOnly) { std::ofstream o(file); o << out; }
+            }
+        }
+        std::cout << (checkOnly ? "Would format " : "Formatted ") << changed << " file(s)\n";
+        return (checkOnly && changed > 0) ? 1 : 0;
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "init") {
+        const std::filesystem::path dir = argc > 2 ? argv[2] : ".";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        const auto manifest = dir / "claw.toml";
+        const auto entry = dir / "src" / "main.cat";
+        if (std::filesystem::exists(manifest)) {
+            std::cerr << "claw init: " << manifest.string() << " already exists; this folder is already a project.\n";
+            return 1;
+        }
+        std::string name = std::filesystem::absolute(dir).filename().string();
+        if (name.empty()) name = "app";
+        { std::filesystem::create_directories(dir / "src", ec); std::ofstream out(manifest); out << "[project]\nname = \"" << name << "\"\nversion = \"0.1.0\"\nedition = \"2025\"\nlicense = \"MIT\"\nentry = \"src/main.cat\"\n\n[dependencies]\n"; }
+        if (!std::filesystem::exists(entry)) {
+            std::ofstream out(entry);
+            out << "fn main() -> Int32 {\n    println(\"Hello, Cat!\")\n    return 0\n}\n";
+        }
+        std::cout << "Created project " << name << " (" << manifest.string() << ", " << entry.string() << ")\n";
+        return 0;
+    }
+    if (argc < 3 && !isRun) {
         if (requestedBuild) {
             printBuildError("usage: claw build [--release] <input> [output]");
             printBuildFailure("<input>");
@@ -116,7 +206,7 @@ int main(int argc, char** argv) {
             positional.emplace_back(arg);
         }
     }
-    if (positional.empty() || positional.size() > 2) {
+    if ((!isRun && positional.empty()) || positional.size() > 2) {
         if (command == "build") {
             printBuildError("usage: claw build [--release] <input> [output]");
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
@@ -125,7 +215,31 @@ int main(int argc, char** argv) {
         }
         return 1;
     }
-    const std::string filepath = positional[0];
+    std::string filepath = positional.empty() ? "." : positional[0];
+    if (isRun) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        fs::path target = filepath;
+        if (fs::is_directory(target, ec)) {
+            if (fs::exists(target / "claw.toml")) {
+                filepath = fs::absolute(target).lexically_normal().string();
+            } else {
+                std::vector<fs::path> sources;
+                for (const auto& e : fs::recursive_directory_iterator(target, ec)) {
+                    if (e.is_regular_file() && e.path().extension() == ".cat") sources.push_back(e.path());
+                }
+                if (sources.size() == 1) {
+                    filepath = sources.front().string();
+                } else {
+                    std::cerr << "claw run: no claw.toml in " << target.string()
+                              << ", and " << sources.size() << " .cat files found, so the entry point is unknown.\n"
+                              << "Hint: run `claw init " << target.string()
+                              << "` to create a project (claw.toml + main.cat), or run a single file: `claw run file.cat`.\n";
+                    return 1;
+                }
+            }
+        }
+    }
     const std::string outputArg = positional.size() == 2 ? positional[1] : std::string{};
 
     if (command == "doc" && argc != 3) {
@@ -172,12 +286,12 @@ int main(int argc, char** argv) {
 
             claw::frontend::Lexer lexer(source);
             claw::frontend::Parser parser(lexer.tokenize());
-            auto realm = parser.parseFile();
-            auto warnings = attachPath(realm->warnings, openedPath);
+            auto module = parser.parseFile();
+            auto warnings = attachPath(module->warnings, openedPath);
             if (!warnings.empty()) {
                 std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, command == "build") << "\n";
             }
-            std::cout << renderDocumentation(*realm);
+            std::cout << renderDocumentation(*module);
             return 0;
         }
 
@@ -187,6 +301,7 @@ int main(int argc, char** argv) {
             ? project.config->name : project.units[project.entryIndex].ast->name;
         if (command == "build") {
             buildName = projectName;
+            buildProgress.setPackage(projectName, project.config.has_value() && !project.config->version.empty() ? project.config->version : "0.1.0");
             buildProgress.setTotal(2 * project.units.size() + 4);
             buildProgress.setContext(buildUnitContext(project, project.units[project.entryIndex], projectName));
         }
@@ -194,6 +309,12 @@ int main(int argc, char** argv) {
         buildProgress.stage(claw::driver::NativeBuildStage::Checking);
 
         const auto warnings = collectProjectWarnings(project);
+        if (!warnings.empty() && command == "build" && buildProfile == claw::driver::NativeBuildProfile::Release) {
+            buildProgress.beforeMessage();
+            std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, true) << "\n";
+            std::cerr << "error[CAT0008]: release build does not tolerate warnings. Hint: fix the warnings above, or build without --release while iterating.\n";
+            return 1;
+        }
         if (!warnings.empty()) {
             buildProgress.beforeMessage();
             std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, command == "build") << "\n";
@@ -231,9 +352,9 @@ int main(int argc, char** argv) {
 
         validateEntryPoint(project, *analyzers[project.entryIndex], command == "validate" || command == "build");
 
-        if (command == "air") {
-            claw::frontend::AirEmitter air(*analyzers[project.entryIndex]);
-            std::cout << air.emit(project.units[project.entryIndex].ast.get());
+        if (command == "hir") {
+            claw::frontend::HirEmitter hir(*analyzers[project.entryIndex]);
+            std::cout << hir.emit(project.units[project.entryIndex].ast.get());
             return 0;
         }
 
@@ -254,47 +375,47 @@ int main(int argc, char** argv) {
             if (command == "build") buildProgress.advance();
         }
 
-        if (command == "oir" || command == "lir" || command == "llvm" || command == "build") {
-            std::vector<claw::frontend::OirUnitView> units;
+        if (command == "mir" || command == "lir" || command == "llvm" || command == "build") {
+            std::vector<claw::frontend::MirUnitView> units;
             units.reserve(project.units.size());
             for (size_t i = 0; i < project.units.size(); ++i) {
-                units.push_back(claw::frontend::OirUnitView{project.units[i].ast.get(), analyzers[i].get(), &ownershipCheckers[i]->result()});
+                units.push_back(claw::frontend::MirUnitView{project.units[i].ast.get(), analyzers[i].get(), &ownershipCheckers[i]->result()});
             }
 
             const bool emitWholeProject = project.structuredPackage &&
                 project.units[project.entryIndex].path.filename() == "main.cat" &&
                 project.units[project.entryIndex].path.parent_path().lexically_normal() == project.packageRoot.lexically_normal();
 
-            if (command == "oir") {
+            if (command == "mir") {
                 if (emitWholeProject) {
-                    std::cout << claw::frontend::emitOirProgram(project.units[project.entryIndex].ast->name, units);
+                    std::cout << claw::frontend::emitMirProgram(project.units[project.entryIndex].ast->name, units);
                 } else {
-                    claw::frontend::OirEmitter oir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
-                    std::cout << oir.emit(project.units[project.entryIndex].ast.get());
+                    claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
+                    std::cout << mir.emit(project.units[project.entryIndex].ast.get());
                 }
             } else if (command == "lir") {
                 if (emitWholeProject) {
                     std::cout << claw::frontend::emitLirProgram(project.units[project.entryIndex].ast->name, units);
                 } else {
-                    claw::frontend::OirEmitter oir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
-                    const std::string entryRealm = project.units[project.entryIndex].ast->name;
-                    const claw::frontend::OirProgram program{entryRealm, entryRealm + "::main", {oir.lowerRealm(project.units[project.entryIndex].ast.get())}};
+                    claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
+                    const std::string entryModule = project.units[project.entryIndex].ast->name;
+                    const claw::frontend::MirProgram program{entryModule, entryModule + "::main", {mir.lowerModule(project.units[project.entryIndex].ast.get())}};
                     std::cout << claw::frontend::emitLirProgram(program);
                 }
             } else if (command == "llvm") {
                 if (emitWholeProject) {
                     std::cout << claw::codegen::emitLlvmIr(project.units[project.entryIndex].ast->name, units);
                 } else {
-                    claw::frontend::OirEmitter oir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
-                    const std::string entryRealm = project.units[project.entryIndex].ast->name;
-                    const claw::frontend::OirProgram program{entryRealm, entryRealm + "::main", {oir.lowerRealm(project.units[project.entryIndex].ast.get())}};
+                    claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
+                    const std::string entryModule = project.units[project.entryIndex].ast->name;
+                    const claw::frontend::MirProgram program{entryModule, entryModule + "::main", {mir.lowerModule(project.units[project.entryIndex].ast.get())}};
                     std::cout << claw::codegen::emitLlvmIr(claw::frontend::buildLirProgram(program));
                 }
             } else {
                 std::filesystem::path outputPath = outputArg.empty()
-                    ? claw::driver::defaultNativeOutputPath(project)
+                    ? claw::driver::defaultNativeOutputPath(project, buildProfile)
                     : resolveOutputPath(outputArg);
-                if (!outputPath.has_extension()) {
+                if (!outputPath.has_extension() && !outputArg.empty()) {
                     outputPath += ".exe";
                 }
                 buildProgress.setContext(buildUnitContext(project, project.units[project.entryIndex], projectName));
@@ -311,10 +432,36 @@ int main(int argc, char** argv) {
                     [&buildProgress]() { buildProgress.beforeMessage(); },
                     buildBackend);
                 const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - buildStarted).count();
+                if (project.structuredPackage) {
+                    namespace fs = std::filesystem;
+                    const fs::path infoDir = builtPath.parent_path() / "build-info";
+                    std::error_code ec;
+                    fs::create_directories(builtPath.parent_path() / "deps", ec);
+                    fs::create_directories(builtPath.parent_path() / "examples", ec);
+                    fs::create_directories(infoDir, ec);
+                    for (const char* sub : {"target/build/cache/source","target/build/cache/dependency","target/build/cache/metadata","target/build/intermediate/ast","target/build/intermediate/hir","target/build/intermediate/mir","target/build/intermediate/lir","target/build/objects","target/build/diagnostics","target/build/fingerprints","target/build/incremental"})
+                        fs::create_directories(project.packageRoot / sub, ec);
+                    if (buildProfile == claw::driver::NativeBuildProfile::Debug)
+                        fs::create_directories(builtPath.parent_path() / "symbols", ec);
+                    { std::ofstream o(infoDir / "build.json"); o << "{\"name\":\"" << projectName << "\",\"profile\":\"" << (buildProfile == claw::driver::NativeBuildProfile::Release ? "release" : "debug") << "\",\"entry\":\"" << (project.config.has_value() && !project.config->entry.empty() ? project.config->entry : "main.cat") << "\"}\n"; }
+                    { std::ofstream o(infoDir / "compiler-version");
+#ifndef CLAW_VERSION
+#define CLAW_VERSION "unknown"
+#endif
+                      o << CLAW_VERSION << "\n"; }
+                    { std::ofstream o(infoDir / "dependency-info");
+                      if (project.config.has_value()) for (const auto& [n, v] : project.config->dependencies) o << n << " " << v << "\n"; }
+                }
                 buildProgress.succeed();
-                const std::string finished = "Finished native release [" +
-                    std::string(buildProfile == claw::driver::NativeBuildProfile::Release ? "optimized" : "debug + unoptimized") +
-                    "] in " + std::to_string(elapsed) + "s";
+                if (isRun) {
+                    std::cerr.flush(); std::cout.flush();
+                    const std::string cmd = "\"" + std::filesystem::absolute(builtPath).string() + "\"";
+                    const int rc = std::system(cmd.c_str());
+                    return rc == 0 ? 0 : 1;
+                }
+                const std::string finished = std::string("Completed ") +
+                    (buildProfile == claw::driver::NativeBuildProfile::Release ? "`release`" : "`[debug + unoptimized]`") +
+                    " build in " + std::to_string(elapsed) + "s";
                 const std::string output = "     Output " + std::filesystem::absolute(builtPath).string();
                 if (diagnosticColorEnabled()) {
                     std::cerr << "\033[1;32m" << finished << "\033[0m\n"

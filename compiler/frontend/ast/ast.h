@@ -301,7 +301,7 @@ struct ImportDecl {
     bool isSuper = false;
 };
 
-struct RealmDecl : public AstNode {
+struct ModuleDecl : public AstNode {
     std::string name;
     std::vector<ImportDecl> imports;
     std::vector<std::unique_ptr<Decl>> declarations;

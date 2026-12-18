@@ -15,16 +15,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class TestRoadmapInventory(unittest.TestCase):
     def setUp(self):
-        self.ledger = (ROOT / 'cat-northstar/FEATURE-STATUS.md').read_text(encoding='utf-8')
+        self.ledger = (ROOT / 'design/FEATURE-STATUS.md').read_text(encoding='utf-8')
         self.rows = [(n, split_row(line)) for n, line in enumerate(self.ledger.splitlines(), 1)
                      if line.startswith('| G2-')]
         self.row_map = {cells[0]: cells for _, cells in self.rows}
-        self.index = {a['id']: a for a in json.loads((ROOT / 'cat-northstar/feature-status-source-index.json').read_text(encoding='utf-8'))['atoms']}
-        self.manifest = json.loads((ROOT / 'cat-northstar/feature-status-atoms.json').read_text(encoding='utf-8'))
+        self.index = {a['id']: a for a in json.loads((ROOT / 'design/feature-status-source-index.json').read_text(encoding='utf-8'))['atoms']}
+        self.manifest = json.loads((ROOT / 'design/feature-status-atoms.json').read_text(encoding='utf-8'))
 
     def test_all_independent_source_clauses_have_bounded_proposal_owners(self):
         self.assertEqual(validate_roadmap_inventory(ROOT, self.rows), [])
-        source_lines = (ROOT / 'cat-northstar/ROADMAP-v1-plus.md').read_text(encoding='utf-8').splitlines()
+        source_lines = (ROOT / 'design/roadmap/ROADMAP-v1-plus.md').read_text(encoding='utf-8').splitlines()
         for spec in SPECS:
             ident = atom_id(spec)
             with self.subTest(atom=ident):
@@ -39,15 +39,15 @@ class TestRoadmapInventory(unittest.TestCase):
     def test_deletion_from_all_three_surfaces_is_still_rejected(self):
         with tempfile.TemporaryDirectory(prefix='g2-roadmap-inventory-') as directory:
             root = Path(directory)
-            shutil.copytree(ROOT / 'cat-northstar', root / 'cat-northstar')
+            shutil.copytree(ROOT / 'design', root / 'design')
             ident = atom_id(SPECS[0])
-            p = root / 'cat-northstar/FEATURE-STATUS.md'
+            p = root / 'design/FEATURE-STATUS.md'
             p.write_text('\n'.join(line for line in self.ledger.splitlines() if not line.startswith('| ' + ident + ' |')) + '\n', encoding='utf-8')
-            p = root / 'cat-northstar/feature-status-atoms.json'
+            p = root / 'design/feature-status-atoms.json'
             manifest = copy.deepcopy(self.manifest)
             del manifest[ident]
             p.write_text(json.dumps(manifest), encoding='utf-8')
-            p = root / 'cat-northstar/feature-status-source-index.json'
+            p = root / 'design/feature-status-source-index.json'
             index = json.loads(p.read_text(encoding='utf-8'))
             index['atoms'] = [a for a in index['atoms'] if a['id'] != ident]
             p.write_text(json.dumps(index), encoding='utf-8')
@@ -76,7 +76,7 @@ class TestRoadmapInventory(unittest.TestCase):
         self.assertIn('G2 tetap NOT CLOSED', self.ledger)
 
     def test_source_header_remains_proposal_not_ratification(self):
-        source = (ROOT / 'cat-northstar/ROADMAP-v1-plus.md').read_text(encoding='utf-8')
+        source = (ROOT / 'design/roadmap/ROADMAP-v1-plus.md').read_text(encoding='utf-8')
         self.assertIn('Semua isi dokumen ini berstatus **usulan desain**.', source)
         self.assertIn('self-hosting dimulai setelah v1 terpenuhi', source)
         self.assertNotIn('### Atom proposal', source)

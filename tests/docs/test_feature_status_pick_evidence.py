@@ -11,7 +11,7 @@ EXPECTED = "expected_if_pick_values_stdout=$'11\\n22\\n33\\n44\\n55\\n77\\n101\\
 
 class TestPickEvidence(unittest.TestCase):
     def test_wildcard_outputs_are_not_fixture_inputs(self):
-        ledger = (ROOT / 'cat-northstar/FEATURE-STATUS.md').read_text(encoding='utf-8')
+        ledger = (ROOT / 'design/FEATURE-STATUS.md').read_text(encoding='utf-8')
         row = next(line for line in ledger.splitlines() if line.startswith('| ' + IDENT + ' |'))
         self.assertIn('[diterima compiler]', row)
         self.assertIn('606, 0, -1', row)
@@ -25,7 +25,7 @@ class TestPickEvidence(unittest.TestCase):
         self.assertIn('_ {\n            selected = -1\n', fixture)
 
     def test_native_assertion_checks_exact_expected_output(self):
-        manifest = json.loads((ROOT / 'cat-northstar/feature-status-atoms.json').read_text(encoding='utf-8'))
+        manifest = json.loads((ROOT / 'design/feature-status-atoms.json').read_text(encoding='utf-8'))
         assertion = manifest[IDENT]['assertions'][0]
         runner = (ROOT / assertion['path']).read_text(encoding='utf-8')
         self.assertIn(EXPECTED, runner)

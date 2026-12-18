@@ -52,4 +52,4 @@ CFG penuh, `ref mut[s]` staged) ada di
 [status implementasi](../compiler/STATUS.md). Kontrak normatifnya:
 [`spec/ownership/`](../../spec/ownership/README.md); aturan bahasa yang
 berlaku hari ini: [`SPEC.md`](../../SPEC.md); desain yang diratifikasi:
-[`cat-northstar/PRD.md`](../../cat-northstar/PRD.md).
+[`design/prd/PRD.md`](../../design/prd/PRD.md).

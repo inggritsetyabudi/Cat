@@ -48,11 +48,11 @@ def main() -> int:
             path = root / f"{name}.cat"
             path.write_text(source, encoding="utf-8")
             reference_messages = None
-            for mode in ("check", "oir", "llvm", "build"):
+            for mode in ("check", "mir", "llvm", "build"):
                 exe = root / f"{name}-{mode}.exe"
                 args = [compiler, mode, str(path)]
                 if mode == "build":
-                    args.append(str(exe))
+                    args += ["--native-backend=clang", str(exe)]
                 result = subprocess.run(args, capture_output=True, text=True,
                                         encoding="utf-8", env=env, timeout=30, check=False)
                 stderr = result.stderr.replace("\r", "")
@@ -63,10 +63,10 @@ def main() -> int:
                     final = ("", f"build failed for `{name}`")
                     diagnostic_ok = (bool(headers) and headers[-1] == final
                                      and headers.count(final) == 1
-                                     and all(stage == "" for stage, _ in headers))
+                                     and all(stage in ("", "CAT0006") for stage, _ in headers))
                     messages = [message for _, message in headers[:-1]]
                 else:
-                    diagnostic_ok = bool(headers) and all(stage == "semantic" for stage, _ in headers)
+                    diagnostic_ok = bool(headers) and all(stage == "CAT0006" for stage, _ in headers)
                     messages = [message for _, message in headers]
                 # Some existing semantic cases intentionally produce multiple errors;
                 # preserve their complete messages consistently across all commands.
@@ -81,7 +81,7 @@ def main() -> int:
                     raise SystemExit(f"FAIL {name}/{mode}: expected semantic rejection at "
                                      f"{expected_location} containing {diagnostic!r}, no stdout/artifacts\n"
                                      f"exit={result.returncode}\nstdout={result.stdout}\nstderr={stderr}")
-            print(f"[inline-errors/pass] {name}: check/OIR/LLVM/build, source span, no artifacts")
+            print(f"[inline-errors/pass] {name}: check/MIR/LLVM/build, source span, no artifacts")
     print(f"Inline value rejection matrix: {len(cases)} cases, {len(cases) * 4} command checks passed.")
     return 0
 

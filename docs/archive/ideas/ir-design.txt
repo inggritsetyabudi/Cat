@@ -13,14 +13,14 @@ No IR decision may define language behavior that those files did not already def
 1.2 IR stack
 C@ uses three internal IR layers after AST:
 
-AIR: Analyzed IR
+HIR: Analyzed IR
 - produced after semantic analysis and type checking
 - fully name-resolved
 - fully typed
 - still source-oriented
 - no ownership lowering yet
 
-OIR: Ownership IR
+MIR: Ownership IR
 - produced after ownership checking
 - explicit move operations
 - explicit borrow/view regions
@@ -33,22 +33,22 @@ LIR: Lowering IR
 - target-independent but backend-friendly
 - ready for LLVM lowering
 
-1.3 AIR requirements
-AIR must contain:
+1.3 HIR requirements
+HIR must contain:
 - typed locals
 - typed calls
 - monomorphized or deferred generic instance handles
 - explicit realm references
 - structured control constructs still preserved where useful
 
-AIR must not contain:
+HIR must not contain:
 - implicit ownership semantics
 - unresolved overload-like ambiguity
 - parser-only constructs
 
-1.4 OIR requirements
-OIR is the semantic ownership truth.
-OIR introduces:
+1.4 MIR requirements
+MIR is the semantic ownership truth.
+MIR introduces:
 - move(value)
 - copy(value) only for plain types
 - view_open(kind, source, region)
@@ -103,18 +103,18 @@ FAST
 - LLVM receives a low-ambiguity program.
 
 SAFE
-- OIR makes ownership explicit before optimization.
+- MIR makes ownership explicit before optimization.
 - Defect edges and drop points are preserved semantically.
 
 SIMPLE
-- AIR, OIR, and LIR each have one clear purpose.
+- HIR, MIR, and LIR each have one clear purpose.
 - Ownership is not smeared across every pass.
 
 3. Constraints
 
-- No pass after OIR may invent ownership behavior.
-- AIR must remain close enough to source for diagnostics.
-- OIR must be serializable for debugging and compiler tests.
+- No pass after MIR may invent ownership behavior.
+- HIR must remain close enough to source for diagnostics.
+- MIR must be serializable for debugging and compiler tests.
 - LIR must be deterministic for reproducible builds.
 
 4. Trade-offs

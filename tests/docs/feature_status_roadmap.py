@@ -128,7 +128,7 @@ def atom_id(spec):
 def validate_roadmap_inventory(root: Path, rows):
     errors = []
     row_map = {cells[0]: cells for _, cells in rows if len(cells) == 9}
-    lines = (root / 'cat-northstar/ROADMAP-v1-plus.md').read_text(encoding='utf-8').splitlines()
+    lines = (root / 'design/roadmap/ROADMAP-v1-plus.md').read_text(encoding='utf-8').splitlines()
     for spec in SPECS:
         section, _, line, phrase, description = spec
         ident = atom_id(spec)

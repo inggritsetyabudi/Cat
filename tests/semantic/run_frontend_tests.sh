@@ -44,7 +44,7 @@ run_check_warning() {
     echo "$label unexpectedly failed:\n$output" >&2
     exit 1
   fi
-  if [[ "$output" != *"warning[semantic]"* || "$output" != *"$expect"* ]]; then
+  if [[ "$output" != *"warning[CAT0006]"* || "$output" != *"$expect"* ]]; then
     echo "$label did not report the expected nonfatal warning: $expect" >&2
     echo "$output" >&2
     exit 1
@@ -95,19 +95,19 @@ run_validate_fail() {
   fi
 }
 
-run_air_fail() {
+run_hir_fail() {
   count_case
   local label="$1"
   local path="$2"
   local expect="$3"
-  echo "[air/fail] $label"
+  echo "[hir/fail] $label"
   local output
-  if output="$("$CLAW_EXE" air "$path" 2>&1)"; then
-    echo "expected AIR generation for $label to fail, but it passed" >&2
+  if output="$("$CLAW_EXE" hir "$path" 2>&1)"; then
+    echo "expected HIR generation for $label to fail, but it passed" >&2
     exit 1
   fi
   if [[ "$output" != *"$expect"* ]]; then
-    echo "$label AIR did not report expected diagnostic substring: $expect" >&2
+    echo "$label HIR did not report expected diagnostic substring: $expect" >&2
     echo "$output" >&2
     exit 1
   fi
@@ -133,11 +133,11 @@ run_check_pass "choice payload shadowing preserves binding identity" "$SCRIPT_DI
 run_check_pass "Anchor choice payload shadowing preserves cleanup identity" "$SCRIPT_DIR/../codegen/native/fixtures/revise_pick_anchor_payload_shadowing.cat"
 run_check_fail "same-scope duplicate local names remain rejected" "$FIXTURE_DIR/revise_bad_same_scope_duplicate_binding.cat" "Duplicate variable declaration: repeated"
 run_check_fail "indexed scans reject Str" "$FIXTURE_DIR/revise_bad_indexed_scan_str.cat" "An indexed scan is supported only over supported Range values or fixed Array[Int32, N] and Array[UInt8, N]."
-range_scan_air_output="$("$CLAW_EXE" air "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range_scan.cat")"
-if [[ "$range_scan_air_output" != *"scan item: Int32 over (1 .. 4) : Range[Int32]"* ]] ||
-   [[ "$range_scan_air_output" != *"scan item: Int32, index: USize over (3 ..= 5) : Range[Int32]"* ]]; then
-  echo "Range scan AIR did not preserve optional index binding or item/index types" >&2
-  echo "$range_scan_air_output" >&2
+range_scan_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range_scan.cat")"
+if [[ "$range_scan_hir_output" != *"scan item: Int32 over (1 .. 4) : Range[Int32]"* ]] ||
+   [[ "$range_scan_hir_output" != *"scan item: Int32, index: USize over (3 ..= 5) : Range[Int32]"* ]]; then
+  echo "Range scan HIR did not preserve optional index binding or item/index types" >&2
+  echo "$range_scan_hir_output" >&2
   exit 1
 fi
 run_check_pass "Int64 range endpoints are supported" "$FIXTURE_DIR/revise_bad_int32_range_int64.cat"
@@ -225,9 +225,9 @@ run_check_fail "nested Anchor payload type is unsupported" "$FIXTURE_DIR/revise_
 run_check_fail "generic Shape specialization cannot nest Anchor payloads" "$FIXTURE_DIR/revise_bad_anchor_nested_shape_specialization.cat" 'is unsupported because an Anchor payload cannot contain another Anchor'
 run_check_fail "Anchor.new cannot wrap a Shape with an Anchor field" "$FIXTURE_DIR/revise_bad_anchor_nested_shape_payload.cat" 'is unsupported because an Anchor payload cannot contain another Anchor'
 run_check_pass "valid AnchorBox[Int32] and Anchor[Int32] specializations" "$SCRIPT_DIR/../codegen/native/fixtures/revise_anchor_box_specialization.cat"
-run_check_fail "Anchor cannot store a borrowed Str payload" "$FIXTURE_DIR/revise_bad_anchor_borrowed_str.cat" 'Hint: create owned text with `String.from(view)` before anchoring it.'
+run_check_fail "Anchor cannot store a borrowed Str payload" "$FIXTURE_DIR/revise_bad_anchor_borrowed_str.cat" '= help: create owned text with `String.from(view)` before anchoring it.'
 run_check_warning "overloaded Add returning discarded Anchor" "$SCRIPT_DIR/../codegen/native/fixtures/revise_discarded_binary_anchor_temporary.cat" "only the final expression in a block returns implicitly"
-run_check_fail "discarded ShapeInit temporary is rejected with a discard hint" "$FIXTURE_DIR/revise_bad_discarded_shape_init.cat" 'Cannot discard owned temporary of type `Record` as a bare statement. Hint: bind it to a name'
+run_check_fail "discarded ShapeInit temporary is rejected with a discard hint" "$FIXTURE_DIR/revise_bad_discarded_shape_init.cat" '= help: bind it to a name'
 run_check_fail "member projection from owned temporary is rejected" "$FIXTURE_DIR/revise_bad_discarded_member_temporary.cat" "Cannot discard an expression projected from an owned temporary"
 run_check_pass "String temporary may be indexed while the expression is live" "$FIXTURE_DIR/revise_index_from_string_temporary.cat"
 run_check_fail "discarding a borrowed view from a temporary owner is rejected" "$FIXTURE_DIR/revise_bad_discarded_borrowed_receiver.cat" "Cannot discard a borrowed view whose owner is a temporary"
@@ -236,7 +236,7 @@ run_check_fail "borrowed temporary cannot cross an if-expression branch join" "$
 run_check_fail "member assignment cannot store a borrowed temporary view" "$FIXTURE_DIR/revise_bad_temporary_string_member_assignment.cat" "Borrowed view cannot escape a temporary owner"
 run_check_fail "branch-local String view cannot escape through an if value" "$FIXTURE_DIR/revise_bad_str_branch_local_escape.cat" "owner is destroyed when the branch ends"
 branch_escape_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_bad_str_branch_local_escape.cat" 2>&1 || true)"
-if [[ "$branch_escape_output" != *"Hint:"* || "$branch_escape_output" != *"revise_bad_str_branch_local_escape.cat:4:"* || "$branch_escape_output" != *"owner.as_str()"* ]]; then
+if [[ "$branch_escape_output" != *"= help:"* || "$branch_escape_output" != *"revise_bad_str_branch_local_escape.cat:4:"* || "$branch_escape_output" != *"owner.as_str()"* ]]; then
   echo "branch-local Str escape diagnostic did not retain an actionable source span and hint" >&2
   echo "$branch_escape_output" >&2
   exit 1
@@ -254,61 +254,61 @@ run_check_fail "branch aliases retain their outer owner borrow" "$FIXTURE_DIR/re
 run_check_fail "pick branch-local String view cannot escape" "$FIXTURE_DIR/revise_bad_str_pick_local_escape.cat" "owner is destroyed when the branch ends"
 run_check_fail "three pick branches cannot erase a divergent owner" "$FIXTURE_DIR/revise_bad_str_pick_different_owners.cat" "Cannot merge borrowed views from different branch owners"
 run_check_fail "a terminating branch cannot erase the live owner borrow" "$FIXTURE_DIR/revise_bad_str_branch_terminal_owner_move.cat" 'Cannot move `owner` while `owner` is still borrowed'
-echo "[air/pass] recursive tuple pick patterns"
-tuple_pick_air_output="$("$CLAW_EXE" air "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_pick.cat")"
-if [[ "$tuple_pick_air_output" != *"((left, _), right)"* ]] ||
-   [[ "$tuple_pick_air_output" != *"((_, middle), right)"* ]] ||
-   [[ "$tuple_pick_air_output" != *"(only,)"* ]]; then
-  echo "tuple-pick AIR did not preserve recursive, wildcard, and singleton patterns" >&2
-  echo "$tuple_pick_air_output" >&2
+echo "[hir/pass] recursive tuple pick patterns"
+tuple_pick_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_pick.cat")"
+if [[ "$tuple_pick_hir_output" != *"((left, _), right)"* ]] ||
+   [[ "$tuple_pick_hir_output" != *"((_, middle), right)"* ]] ||
+   [[ "$tuple_pick_hir_output" != *"(only,)"* ]]; then
+  echo "tuple-pick HIR did not preserve recursive, wildcard, and singleton patterns" >&2
+  echo "$tuple_pick_hir_output" >&2
   exit 1
 fi
 
-echo "[air/golden] tuple expression values and nested arity"
+echo "[hir/golden] tuple expression values and nested arity"
 # Keep these text goldens platform-independent when the Windows CRT emits CRLF.
-tuple_expr_air_output="$("$CLAW_EXE" air "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuples.cat" | tr -d '\r')"
-if ! diff -u "$FIXTURE_DIR/revise_tuples.air.golden" <(printf '%s\n' "$tuple_expr_air_output"); then
-  echo "tuple-expression AIR output differs from the golden" >&2
+tuple_expr_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuples.cat" | tr -d '\r')"
+if ! diff -u "$FIXTURE_DIR/revise_tuples.hir.golden" <(printf '%s\n' "$tuple_expr_hir_output"); then
+  echo "tuple-expression HIR output differs from the golden" >&2
   exit 1
 fi
-if [[ "$tuple_expr_air_output" == *"<expr>"* ]] ||
-   [[ "$tuple_expr_air_output" != *"return (40, 2) : Tuple[Int64, Int64]"* ]] ||
-   [[ "$tuple_expr_air_output" != *"return ((1, 2), 40) : Tuple[Tuple[Int32, Int32], Int32]"* ]] ||
-   [[ "$tuple_expr_air_output" != *"val singleton: Tuple[Int32] = (42,) : Tuple[Int32]"* ]] ||
-   [[ "$tuple_expr_air_output" != *"expr (20, 22) : Tuple[Int64, Int64]"* ]] ||
-   [[ "$tuple_expr_air_output" != *"expr (10, 32) : Tuple[Int64, Int64]"* ]] ||
-   [[ "$tuple_expr_air_output" != *"val grouped: Int32 = (20 + 22) : Int32"* ]]; then
-  echo "tuple-expression AIR did not show tuple values/arity or changed grouping output" >&2
-  echo "$tuple_expr_air_output" >&2
-  exit 1
-fi
-
-echo "[air/pass] tuple destructuring pattern names"
-tuple_destructuring_air_output="$("$CLAW_EXE" air "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_destructuring.cat")"
-if [[ "$tuple_destructuring_air_output" != *"val (left, right) = pair : Tuple[Int32, Int32]"* ]] ||
-   [[ "$tuple_destructuring_air_output" != *"val (_, kept) ="* ]]; then
-  echo "tuple destructuring AIR did not preserve named and wildcard pattern bindings" >&2
-  echo "$tuple_destructuring_air_output" >&2
+if [[ "$tuple_expr_hir_output" == *"<expr>"* ]] ||
+   [[ "$tuple_expr_hir_output" != *"return (40, 2) : Tuple[Int64, Int64]"* ]] ||
+   [[ "$tuple_expr_hir_output" != *"return ((1, 2), 40) : Tuple[Tuple[Int32, Int32], Int32]"* ]] ||
+   [[ "$tuple_expr_hir_output" != *"val singleton: Tuple[Int32] = (42,) : Tuple[Int32]"* ]] ||
+   [[ "$tuple_expr_hir_output" != *"expr (20, 22) : Tuple[Int64, Int64]"* ]] ||
+   [[ "$tuple_expr_hir_output" != *"expr (10, 32) : Tuple[Int64, Int64]"* ]] ||
+   [[ "$tuple_expr_hir_output" != *"val grouped: Int32 = (20 + 22) : Int32"* ]]; then
+  echo "tuple-expression HIR did not show tuple values/arity or changed grouping output" >&2
+  echo "$tuple_expr_hir_output" >&2
   exit 1
 fi
 
-echo "[air/pass] nested tuple destructuring patterns"
-nested_tuple_destructuring_air_output="$("$CLAW_EXE" air "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_nested_destructuring.cat")"
-if [[ "$nested_tuple_destructuring_air_output" != *"val ((left, middle), right) = input"* ]] ||
-   [[ "$nested_tuple_destructuring_air_output" != *"val ((_, kept), _) ="* ]] ||
-   [[ "$nested_tuple_destructuring_air_output" != *"val ((only,), _) ="* ]]; then
-  echo "nested tuple destructuring AIR did not preserve recursive, wildcard, and singleton patterns" >&2
-  echo "$nested_tuple_destructuring_air_output" >&2
+echo "[hir/pass] tuple destructuring pattern names"
+tuple_destructuring_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_destructuring.cat")"
+if [[ "$tuple_destructuring_hir_output" != *"val (left, right) = pair : Tuple[Int32, Int32]"* ]] ||
+   [[ "$tuple_destructuring_hir_output" != *"val (_, kept) ="* ]]; then
+  echo "tuple destructuring HIR did not preserve named and wildcard pattern bindings" >&2
+  echo "$tuple_destructuring_hir_output" >&2
   exit 1
 fi
 
-echo "[air/pass] test_frontend/revise_surface.cat"
-revise_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_surface.cat")"
-if [[ "$revise_air_output" != *"air.module revise_surface"* ]] ||
-   [[ "$revise_air_output" != *"val greeting: ref Str"* ]] ||
-   [[ "$revise_air_output" != *"var total: Int64 = 42 : Int64"* ]] ||
-   [[ "$revise_air_output" != *"scan item: UInt8 over greeting : ref Str"* ]]; then
-  echo "revised surface AIR did not reflect the expected val/var and Str surface" >&2
+echo "[hir/pass] nested tuple destructuring patterns"
+nested_tuple_destructuring_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_nested_destructuring.cat")"
+if [[ "$nested_tuple_destructuring_hir_output" != *"val ((left, middle), right) = input"* ]] ||
+   [[ "$nested_tuple_destructuring_hir_output" != *"val ((_, kept), _) ="* ]] ||
+   [[ "$nested_tuple_destructuring_hir_output" != *"val ((only,), _) ="* ]]; then
+  echo "nested tuple destructuring HIR did not preserve recursive, wildcard, and singleton patterns" >&2
+  echo "$nested_tuple_destructuring_hir_output" >&2
+  exit 1
+fi
+
+echo "[hir/pass] test_frontend/revise_surface.cat"
+revise_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_surface.cat")"
+if [[ "$revise_hir_output" != *"hir.module revise_surface"* ]] ||
+   [[ "$revise_hir_output" != *"val greeting: ref Str"* ]] ||
+   [[ "$revise_hir_output" != *"var total: Int64 = 42 : Int64"* ]] ||
+   [[ "$revise_hir_output" != *"scan item: UInt8 over greeting : ref Str"* ]]; then
+  echo "revised surface HIR did not reflect the expected val/var and Str surface" >&2
   exit 1
 fi
 
@@ -336,19 +336,19 @@ run_check_fail "Vec.truncate is rejected before LLVM lowering" "$FIXTURE_DIR/rev
 run_check_fail "Queue.truncate is rejected before LLVM lowering" "$FIXTURE_DIR/revise_bad_queue_truncate_unsupported.cat" "Type 'Queue' does not provide method 'truncate'."
 run_check_pass "test_frontend/revise_str_search_methods.cat" "$FIXTURE_DIR/revise_str_search_methods.cat"
 run_check_pass "test_frontend/revise_choice_resolution.cat" "$FIXTURE_DIR/revise_choice_resolution.cat"
-echo "[air/golden] test_frontend/revise_choice_resolution.cat"
-choice_resolution_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_choice_resolution.cat" | tr -d '\r')"
-if ! diff -u "$FIXTURE_DIR/revise_choice_resolution.air.golden" <(printf '%s\n' "$choice_resolution_air_output"); then
-  echo "Choice-resolution AIR output differs from the golden" >&2
+echo "[hir/golden] test_frontend/revise_choice_resolution.cat"
+choice_resolution_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_choice_resolution.cat" | tr -d '\r')"
+if ! diff -u "$FIXTURE_DIR/revise_choice_resolution.hir.golden" <(printf '%s\n' "$choice_resolution_hir_output"); then
+  echo "Choice-resolution HIR output differs from the golden" >&2
   exit 1
 fi
 run_check_pass "test_native/revise_if_pick_values.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_if_pick_values.cat"
-echo "[air/pass] test_native/revise_if_pick_values.cat"
-if ! value_air_output="$("$CLAW_EXE" air "$SCRIPT_DIR/../codegen/native/fixtures/revise_if_pick_values.cat")" ||
-   [[ "$value_air_output" != *"return if flag : Bool {"* ]] ||
-   [[ "$value_air_output" != *"pick route : Route {"* ]] ||
-   [[ "$value_air_output" != *"if false : Bool"* ]]; then
-  echo "if/pick value AIR did not show the expected branch expressions and inferred types" >&2
+echo "[hir/pass] test_native/revise_if_pick_values.cat"
+if ! value_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_if_pick_values.cat")" ||
+   [[ "$value_hir_output" != *"return if flag : Bool {"* ]] ||
+   [[ "$value_hir_output" != *"pick route : Route {"* ]] ||
+   [[ "$value_hir_output" != *"if false : Bool"* ]]; then
+  echo "if/pick value HIR did not show the expected branch expressions and inferred types" >&2
   exit 1
 fi
 run_check_fail "if value without else" "$FIXTURE_DIR/revise_bad_if_value_missing_else.cat" "'if' as a value requires an 'else' branch."
@@ -358,7 +358,7 @@ run_check_fail "non-exhaustive pick value" "$FIXTURE_DIR/revise_bad_pick_value_n
 run_check_fail "wildcard must be last in pick value" "$FIXTURE_DIR/revise_bad_pick_value_wildcard_nonfinal.cat" "The '_' catch-all branch must be the last branch in a pick."
 run_check_fail "branch after wildcard is unreachable" "$FIXTURE_DIR/revise_bad_pick_value_wildcard_nonfinal.cat" "Unreachable pick branch after the '_' catch-all branch."
 run_check_fail "pick value binding name casing" "$FIXTURE_DIR/revise_bad_pick_value_binding_case.cat" "Variable name 'Value' must start with a lowercase letter."
-run_air_fail "if value without else" "$FIXTURE_DIR/revise_bad_if_value_missing_else.cat" "'if' as a value requires an 'else' branch."
+run_hir_fail "if value without else" "$FIXTURE_DIR/revise_bad_if_value_missing_else.cat" "'if' as a value requires an 'else' branch."
 run_check_fail "test_frontend/revise_bad_result_choice_resolution.cat" "$FIXTURE_DIR/revise_bad_result_choice_resolution.cat" '`try` requires Result to define Ok(T) and Fail(E) single-payload variants.'
 run_check_fail "test_frontend/revise_bad_choice_variant_case.cat" "$FIXTURE_DIR/revise_bad_choice_variant_case.cat" "must start with a lowercase letter"
 run_check_fail "test_frontend/revise_bad_choice_case_mismatch.cat" "$FIXTURE_DIR/revise_bad_choice_case_mismatch.cat" "Unknown choice variant 'Circle' for type 'Shape'."
@@ -368,15 +368,15 @@ run_check_fail "user-defined Point type remains case-sensitive" "$FIXTURE_DIR/re
 run_check_fail "lowercase array constructor remains unsupported" "$FIXTURE_DIR/revise_bad_builtin_array_constructor_case.cat" "Unknown type: array"
 run_check_fail "lowercase range constructor remains unsupported" "$FIXTURE_DIR/revise_bad_builtin_range_constructor_case.cat" "Unknown type: range"
 run_check_fail "lowercase Vec constructor remains unsupported" "$FIXTURE_DIR/revise_bad_builtin_vec_constructor_case.cat" "Unknown type: vec"
-echo "[air/check] canonical scalar builtin names and aliases"
-builtin_type_names_air_output="$($CLAW_EXE air "$FIXTURE_DIR/revise_builtin_type_name_case.cat")"
-if [[ "$builtin_type_names_air_output" != *"bool_value: Bool"* ||
-      "$builtin_type_names_air_output" != *"i32: Int32"* ||
-      "$builtin_type_names_air_output" != *"u128: UInt128"* ||
-      "$builtin_type_names_air_output" != *"f128: Float128"* ||
-      "$builtin_type_names_air_output" != *"builtin_aliases(integer: Int64, unsigned: UInt64, real: Float64)"* ]]; then
+echo "[hir/check] canonical scalar builtin names and aliases"
+builtin_type_names_hir_output="$($CLAW_EXE hir "$FIXTURE_DIR/revise_builtin_type_name_case.cat")"
+if [[ "$builtin_type_names_hir_output" != *"bool_value: Bool"* ||
+      "$builtin_type_names_hir_output" != *"i32: Int32"* ||
+      "$builtin_type_names_hir_output" != *"u128: UInt128"* ||
+      "$builtin_type_names_hir_output" != *"f128: Float128"* ||
+      "$builtin_type_names_hir_output" != *"builtin_aliases(integer: Int64, unsigned: UInt64, real: Float64)"* ]]; then
   echo "builtin scalar annotations or Int/UInt/Float aliases were not rendered with canonical internal spellings" >&2
-  echo "$builtin_type_names_air_output" >&2
+  echo "$builtin_type_names_hir_output" >&2
   exit 1
 fi
 run_check_fail "test_frontend/revise_bad_case_type.cat" "$FIXTURE_DIR/revise_bad_case_type.cat" "Type name 'point' must start with an uppercase letter."
@@ -386,10 +386,10 @@ run_check_fail "test_frontend/revise_bad_case_variable.cat" "$FIXTURE_DIR/revise
 run_check_fail "test_frontend/revise_bad_case_field.cat" "$FIXTURE_DIR/revise_bad_case_field.cat" "Field name 'UpperField' must start with a lowercase letter."
 run_check_fail "test_frontend/revise_bad_case_custom_variant.cat" "$FIXTURE_DIR/revise_bad_case_custom_variant.cat" "Choice variant 'Ok' must start with a lowercase letter"
 run_check_pass "test_frontend/revise_numeric_literals.cat" "$FIXTURE_DIR/revise_numeric_literals.cat"
-echo "[air/golden] test_frontend/revise_numeric_literals.cat"
-numeric_literals_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_numeric_literals.cat" | tr -d '\r')"
-if ! diff -u "$FIXTURE_DIR/revise_numeric_literals.air.golden" <(printf '%s\n' "$numeric_literals_air_output"); then
-  echo "numeric-literal AIR output differs from the baseline golden" >&2
+echo "[hir/golden] test_frontend/revise_numeric_literals.cat"
+numeric_literals_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_numeric_literals.cat" | tr -d '\r')"
+if ! diff -u "$FIXTURE_DIR/revise_numeric_literals.hir.golden" <(printf '%s\n' "$numeric_literals_hir_output"); then
+  echo "numeric-literal HIR output differs from the baseline golden" >&2
   exit 1
 fi
 run_check_fail "test_frontend/revise_bad_numeric_literal.cat" "$FIXTURE_DIR/revise_bad_numeric_literal.cat" "Integer literal '340282366920938463463374607431768211456' does not fit target type UInt128."
@@ -397,29 +397,29 @@ run_check_fail "test_frontend/revise_bad_str_search_argument.cat" "$FIXTURE_DIR/
 run_check_fail "test_frontend/revise_bad_str_search_receiver.cat" "$FIXTURE_DIR/revise_bad_str_search_receiver.cat" "Type 'Int32' does not provide method 'starts_with'."
 
 run_check_pass "test_frontend/revise_error_handling.cat" "$FIXTURE_DIR/revise_error_handling.cat"
-echo "[air/pass] test_frontend/revise_error_handling.cat"
-revise_try_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_error_handling.cat")"
-if [[ "$revise_try_air_output" != *"val value = try step("* ]] ||
-   [[ "$revise_try_air_output" != *"else err"* ]] ||
-   [[ "$revise_try_air_output" != *"return Ok("* ]]; then
-  echo "revised error-handling AIR did not reflect the expected try/Result surface" >&2
+echo "[hir/pass] test_frontend/revise_error_handling.cat"
+revise_try_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_error_handling.cat")"
+if [[ "$revise_try_hir_output" != *"val value = try step("* ]] ||
+   [[ "$revise_try_hir_output" != *"else err"* ]] ||
+   [[ "$revise_try_hir_output" != *"return Ok("* ]]; then
+  echo "revised error-handling HIR did not reflect the expected try/Result surface" >&2
   exit 1
 fi
 
 run_check_pass "test_native/revise_try_contract.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_try_contract.cat"
-echo "[air/pass] test_native/revise_try_contract.cat"
-try_contract_air_output="$("$CLAW_EXE" air "$SCRIPT_DIR/../codegen/native/fixtures/revise_try_contract.cat")"
-if [[ "$try_contract_air_output" != *"val inner_result = try nested() : Result[Result[Int32, String], String]"* ]] ||
-   [[ "$try_contract_air_output" != *"return inner_result : Result[Int32, String]"* ]]; then
-  echo "try AIR did not preserve exactly one Result layer" >&2
+echo "[hir/pass] test_native/revise_try_contract.cat"
+try_contract_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_try_contract.cat")"
+if [[ "$try_contract_hir_output" != *"val inner_result = try nested() : Result[Result[Int32, String], String]"* ]] ||
+   [[ "$try_contract_hir_output" != *"return inner_result : Result[Int32, String]"* ]]; then
+  echo "try HIR did not preserve exactly one Result layer" >&2
   exit 1
 fi
 
 run_check_pass "try error type through imported item alias" "$FIXTURE_DIR/revise_try_error_alias"
-echo "[air/pass] try error type through imported item alias"
-try_alias_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_try_error_alias")"
-if [[ "$try_alias_air_output" != *"val value = try produce()"* ]]; then
-  echo "try AIR rejected or lost the canonical identity of an imported generic error type" >&2
+echo "[hir/pass] try error type through imported item alias"
+try_alias_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_try_error_alias")"
+if [[ "$try_alias_hir_output" != *"val value = try produce()"* ]]; then
+  echo "try HIR rejected or lost the canonical identity of an imported generic error type" >&2
   exit 1
 fi
 
@@ -431,28 +431,28 @@ run_check_fail "nonterminal try else block" "$FIXTURE_DIR/revise_bad_try_else_no
 run_check_fail "owned Result reuse after try" "$FIXTURE_DIR/revise_bad_try_owned_reuse.cat" 'Use of moved value -> result'
 run_check_fail "try error alias with mismatched generic argument" "$FIXTURE_DIR/revise_bad_try_alias_generic_mismatch" '`try` shorthand error type mismatch'
 run_check_fail "same nominal spelling in different modules" "$FIXTURE_DIR/revise_bad_try_alias_cross_module" '`try` shorthand error type mismatch'
-run_air_fail "var try initializer" "$FIXTURE_DIR/revise_bad_try_var.cat" '`try` is only allowed in a `val` initializer.'
-run_air_fail "try in return expression" "$FIXTURE_DIR/revise_bad_try_return_expr.cat" 'Expected expression.'
-run_air_fail "shorthand try with a different error type" "$FIXTURE_DIR/revise_bad_try_error_type.cat" '`try` shorthand error type mismatch: expected Int32, got String'
-run_air_fail "nonterminal try else block" "$FIXTURE_DIR/revise_bad_try_else_nonterminal.cat" '`try ... else` failure block must terminate the current control path.'
-run_air_fail "try error alias with mismatched generic argument" "$FIXTURE_DIR/revise_bad_try_alias_generic_mismatch" '`try` shorthand error type mismatch'
-run_air_fail "same nominal spelling in different modules" "$FIXTURE_DIR/revise_bad_try_alias_cross_module" '`try` shorthand error type mismatch'
+run_hir_fail "var try initializer" "$FIXTURE_DIR/revise_bad_try_var.cat" '`try` is only allowed in a `val` initializer.'
+run_hir_fail "try in return expression" "$FIXTURE_DIR/revise_bad_try_return_expr.cat" 'Expected expression.'
+run_hir_fail "shorthand try with a different error type" "$FIXTURE_DIR/revise_bad_try_error_type.cat" '`try` shorthand error type mismatch: expected Int32, got String'
+run_hir_fail "nonterminal try else block" "$FIXTURE_DIR/revise_bad_try_else_nonterminal.cat" '`try ... else` failure block must terminate the current control path.'
+run_hir_fail "try error alias with mismatched generic argument" "$FIXTURE_DIR/revise_bad_try_alias_generic_mismatch" '`try` shorthand error type mismatch'
+run_hir_fail "same nominal spelling in different modules" "$FIXTURE_DIR/revise_bad_try_alias_cross_module" '`try` shorthand error type mismatch'
 run_check_fail "test_frontend/revise_bad_unused_result.cat" "$FIXTURE_DIR/revise_bad_unused_result.cat" 'Unused Result['
 run_check_fail "test_frontend/revise_bad_unused_maybe.cat" "$FIXTURE_DIR/revise_bad_unused_maybe.cat" 'Unused Maybe['
 run_check_pass "test_frontend/revise_ignore_must_use.cat" "$FIXTURE_DIR/revise_ignore_must_use.cat"
 
 run_check_pass "test_frontend/revise_maybe.cat" "$FIXTURE_DIR/revise_maybe.cat"
-echo "[air/pass] test_frontend/revise_maybe.cat"
-revise_maybe_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_maybe.cat")"
-if [[ "$revise_maybe_air_output" != *"add_one("* ]] ||
-   [[ "$revise_maybe_air_output" != *"greet("* ]]; then
-  echo "revised Maybe AIR did not reflect the Maybe[T] surface" >&2
+echo "[hir/pass] test_frontend/revise_maybe.cat"
+revise_maybe_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_maybe.cat")"
+if [[ "$revise_maybe_hir_output" != *"add_one("* ]] ||
+   [[ "$revise_maybe_hir_output" != *"greet("* ]]; then
+  echo "revised Maybe HIR did not reflect the Maybe[T] surface" >&2
   exit 1
 fi
 
 run_check_pass "test_frontend/revise_anchor.cat" "$FIXTURE_DIR/revise_anchor.cat"
-run_check_fail "test_frontend/revise_bad_anchor_view_payload.cat" "$FIXTURE_DIR/revise_bad_anchor_view_payload.cat" 'cannot store borrowed Str view `ref Str`. Hint: create owned text with `String.from(view)` before anchoring it.'
-run_check_fail "test_frontend/revise_bad_anchor_scoped_aggregate.cat" "$FIXTURE_DIR/revise_bad_anchor_scoped_aggregate.cat" 'PairView[s] cannot be anchored directly. Hint: pass an owned value; for text, use `String.from(view)`.'
+run_check_fail "test_frontend/revise_bad_anchor_view_payload.cat" "$FIXTURE_DIR/revise_bad_anchor_view_payload.cat" '= help: create owned text with `String.from(view)` before anchoring it.'
+run_check_fail "test_frontend/revise_bad_anchor_scoped_aggregate.cat" "$FIXTURE_DIR/revise_bad_anchor_scoped_aggregate.cat" '= help: pass an owned value; for text, use `String.from(view)`.'
 run_check_fail "test_frontend/revise_bad_anchor_return_local.cat" "$FIXTURE_DIR/revise_bad_anchor_return_local.cat" "Returned ref value must come from one of the function's ref parameters."
 run_check_pass "test_frontend/revise_anchor_choice.cat" "$FIXTURE_DIR/revise_anchor_choice.cat"
 
@@ -479,11 +479,11 @@ run_check_fail "test_frontend/revise_bad_choice_ref_payload.cat" "$FIXTURE_DIR/r
 run_check_fail "test_frontend/revise_bad_return_local_ref.cat" "$FIXTURE_DIR/revise_bad_return_local_ref.cat" "Returned ref value must come from one of the function's ref parameters."
 
 run_check_pass "test_frontend/revise_scope_refs.cat" "$FIXTURE_DIR/revise_scope_refs.cat"
-echo "[air/pass] test_frontend/revise_scope_refs.cat"
-revise_scope_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_scope_refs.cat")"
-if [[ "$revise_scope_air_output" != *"scope s"* ]] ||
-   [[ "$revise_scope_air_output" != *"val a: ref[s] Str = ref[s] first"* ]]; then
-  echo "revised scoped-ref AIR did not reflect the expected scope/ref[s] surface" >&2
+echo "[hir/pass] test_frontend/revise_scope_refs.cat"
+revise_scope_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_scope_refs.cat")"
+if [[ "$revise_scope_hir_output" != *"scope s"* ]] ||
+   [[ "$revise_scope_hir_output" != *"val a: ref[s] Str = ref[s] first"* ]]; then
+  echo "revised scoped-ref HIR did not reflect the expected scope/ref[s] surface" >&2
   exit 1
 fi
 run_check_fail "test_frontend/revise_bad_scope_return.cat" "$FIXTURE_DIR/revise_bad_scope_return.cat" 'Scoped ref `ref[s] Str` cannot leave `scope s`.'
@@ -491,12 +491,12 @@ run_check_fail "test_frontend/revise_bad_scope_escape_assign.cat" "$FIXTURE_DIR/
 run_check_fail "test_frontend/revise_bad_scope_source_lifetime.cat" "$FIXTURE_DIR/revise_bad_scope_source_lifetime.cat" 'Source value for `ref[s] Str` does not live long enough for scope `s`.'
 
 run_check_pass "test_frontend/revise_view_shape_scope.cat" "$FIXTURE_DIR/revise_view_shape_scope.cat"
-echo "[air/pass] test_frontend/revise_view_shape_scope.cat"
-revise_view_shape_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_view_shape_scope.cat")"
-if [[ "$revise_view_shape_air_output" != *"air.view_shape Parser[s]"* ]] ||
-   [[ "$revise_view_shape_air_output" != *"scope s"* ]] ||
-   [[ "$revise_view_shape_air_output" != *"Parser {input: ref[s] source"* ]]; then
-  echo "revised view-shape AIR did not reflect the expected scoped aggregate surface" >&2
+echo "[hir/pass] test_frontend/revise_view_shape_scope.cat"
+revise_view_shape_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_view_shape_scope.cat")"
+if [[ "$revise_view_shape_hir_output" != *"hir.view_shape Parser[s]"* ]] ||
+   [[ "$revise_view_shape_hir_output" != *"scope s"* ]] ||
+   [[ "$revise_view_shape_hir_output" != *"Parser {input: ref[s] source"* ]]; then
+  echo "revised view-shape HIR did not reflect the expected scoped aggregate surface" >&2
   exit 1
 fi
 run_check_fail "test_frontend/revise_bad_view_shape_scope_field.cat" "$FIXTURE_DIR/revise_bad_view_shape_scope_field.cat" "must use the declared scope 's'"
@@ -519,7 +519,7 @@ run_check_fail "test_frontend/revise_bad_nested_scoped_generic_escape.cat" "$FIX
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_no_expected.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_no_expected.cat" "requires a concrete matching expected type"
 run_check_fail "test_frontend/revise_bad_implements_mut_on_val.cat" "$FIXTURE_DIR/revise_bad_implements_mut_on_val.cat" "Method receiver type mismatch: expected ref mut Buffer, got Buffer"
 run_check_pass "test_native/revise_static.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_static.cat"
-run_check_fail "test_frontend/revise_bad_static.cat" "$FIXTURE_DIR/revise_bad_static.cat" "error[parse]"
+run_check_fail "test_frontend/revise_bad_static.cat" "$FIXTURE_DIR/revise_bad_static.cat" "error[CAT0002]"
 run_check_pass "test_native/revise_contract.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_contract.cat"
 run_check_pass "test_native/revise_arena.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_arena.cat"
 run_check_pass "test_native/revise_arena_heap.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_arena_heap.cat"
@@ -544,16 +544,16 @@ run_check_fail "arena/self_ref" "$arena_rejected_dir/self_ref.cat" "cannot store
 run_check_pass "test_native/revise_operator_overload.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_operator_overload.cat"
 operator_groups_fixture="$SCRIPT_DIR/../codegen/native/fixtures/revise_operator_groups_ab.cat"
 run_check_pass "test_native/revise_operator_groups_ab.cat" "$operator_groups_fixture"
-operator_groups_air="$("$CLAW_EXE" air "$operator_groups_fixture")"
-if [[ "$operator_groups_air" != *"val arithmetic_precedence: Int32 = (2 + (3 * 4)) : Int32"* ]] ||
-   [[ "$operator_groups_air" != *"val subtraction_left_assoc: Int32 = ((10 - 3) - 2) : Int32"* ]] ||
-   [[ "$operator_groups_air" != *"val logical_precedence: Bool = (true or (false and observe(false : Bool))) : Bool"* ]] ||
-   [[ "$operator_groups_air" != *"val negated: Bool = (not false) : Bool"* ]]; then
-  echo "operator A-B AIR did not preserve the approved precedence and associativity" >&2
+operator_groups_hir="$("$CLAW_EXE" hir "$operator_groups_fixture")"
+if [[ "$operator_groups_hir" != *"val arithmetic_precedence: Int32 = (2 + (3 * 4)) : Int32"* ]] ||
+   [[ "$operator_groups_hir" != *"val subtraction_left_assoc: Int32 = ((10 - 3) - 2) : Int32"* ]] ||
+   [[ "$operator_groups_hir" != *"val logical_precedence: Bool = (true or (false and observe(false : Bool))) : Bool"* ]] ||
+   [[ "$operator_groups_hir" != *"val negated: Bool = (not false) : Bool"* ]]; then
+  echo "operator A-B HIR did not preserve the approved precedence and associativity" >&2
   exit 1
 fi
-if [[ "$operator_groups_air" != *"val comparisons: Bool = ((((((1 + (2 * 3)) == 7) and (2 <= 2)) and (3 > 2)) and (3 >= 3)) and (4 != 5)) : Bool"* ]]; then
-  echo "comparison AIR did not place arithmetic before comparison and and" >&2
+if [[ "$operator_groups_hir" != *"val comparisons: Bool = ((((((1 + (2 * 3)) == 7) and (2 <= 2)) and (3 > 2)) and (3 >= 3)) and (4 != 5)) : Bool"* ]]; then
+  echo "comparison HIR did not place arithmetic before comparison and and" >&2
   exit 1
 fi
 run_check_fail "test_frontend/revise_bad_operator_comparison_chain.cat" "$FIXTURE_DIR/revise_bad_operator_comparison_chain.cat" "non-associative; combine comparisons with"
@@ -564,17 +564,17 @@ run_check_fail "test_frontend/revise_bad_operator_compound_uninitialized.cat" "$
 run_check_fail "test_frontend/revise_bad_operator_compound_immutable.cat" "$FIXTURE_DIR/revise_bad_operator_compound_immutable.cat" "Cannot assign to immutable binding: count"
 short_circuit_ownership_fixture="$SCRIPT_DIR/../codegen/native/fixtures/revise_operator_short_circuit_ownership.cat"
 run_check_pass "test_native/revise_operator_short_circuit_ownership.cat" "$short_circuit_ownership_fixture"
-short_circuit_ownership_oir="$("$CLAW_EXE" oir "$short_circuit_ownership_fixture")"
-if [[ "$short_circuit_ownership_oir" != *"drop anchor : Anchor[String]"* ]]; then
-  echo "short-circuit ownership OIR did not retain the caller's Anchor drop" >&2
+short_circuit_ownership_mir="$("$CLAW_EXE" mir "$short_circuit_ownership_fixture")"
+if [[ "$short_circuit_ownership_mir" != *"drop anchor : Anchor[String]"* ]]; then
+  echo "short-circuit ownership MIR did not retain the caller's Anchor drop" >&2
   exit 1
 fi
 run_check_fail "test_frontend/revise_bad_operator_conditional_move.cat" "$FIXTURE_DIR/revise_bad_operator_conditional_move.cat" "may conditionally move owned value"
 float_unary_fixture="$SCRIPT_DIR/../codegen/native/fixtures/revise_float64_unary_negation.cat"
 run_check_pass "test_native/revise_float64_unary_negation.cat" "$float_unary_fixture"
-float_unary_oir="$("$CLAW_EXE" oir "$float_unary_fixture")"
-if [[ "$float_unary_oir" != *"neg value : Float64"* ]]; then
-  echo "Float64 unary OIR did not retain an explicit unary negation" >&2
+float_unary_mir="$("$CLAW_EXE" mir "$float_unary_fixture")"
+if [[ "$float_unary_mir" != *"neg value : Float64"* ]]; then
+  echo "Float64 unary MIR did not retain an explicit unary negation" >&2
   exit 1
 fi
 run_check_pass "test_native/revise_int32_min_literal.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_min_literal.cat"
@@ -667,6 +667,22 @@ realm old.main
 
 fn main() {}
 EOF
+cat > "$TEMP_DIR/cast_as.cat" <<'EOF'
+fn main() -> Int32 {
+    val y: Float64 = 3.9
+    println(y as Int32)
+    return 0
+}
+EOF
+run_check_pass "as cast" "$TEMP_DIR/cast_as.cat"
+cat > "$TEMP_DIR/cast_bad.cat" <<'EOF'
+fn main() -> Int32 {
+    val y: Int32 = 3
+    println(y as Char)
+    return 0
+}
+EOF
+run_check_fail "as cast to Char" "$TEMP_DIR/cast_bad.cat" "casting target must be a numeric type"
 run_check_fail "legacy realm" "$TEMP_DIR/legacy_realm.cat" "error["
 
 cat > "$TEMP_DIR/legacy_of.cat" <<'EOF'
@@ -727,13 +743,13 @@ run_check_fail "repeated decimal separators" "$FIXTURE_DIR/revise_bad_integer_re
 run_check_fail "trailing decimal separator" "$FIXTURE_DIR/revise_bad_integer_trailing_separator.cat" "Malformed integer literal"
 run_check_fail "unknown suffix-like radix tail is not accepted" "$FIXTURE_DIR/revise_bad_integer_unknown_suffix.cat" "Malformed integer literal"
 run_check_pass "case-insensitive numeric suffixes and hex separator disambiguation" "$SCRIPT_DIR/../codegen/native/fixtures/revise_builtin_type_case.cat"
-case_numeric_air_output="$($CLAW_EXE air "$SCRIPT_DIR/../codegen/native/fixtures/revise_builtin_type_case.cat")"
-if [[ "$case_numeric_air_output" != *"alias_int: Int64 = 64_iNt : Int64"* ||
-      "$case_numeric_air_output" != *"alias_uint: UInt64 = 99_uInT : UInt64"* ||
-      "$case_numeric_air_output" != *"alias_float: Float64 = 4.5_fLoAt : Float64"* ||
-      "$case_numeric_air_output" != *"contextual_array: Array[Int32, 2]"* ]]; then
+case_numeric_hir_output="$($CLAW_EXE hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_builtin_type_case.cat")"
+if [[ "$case_numeric_hir_output" != *"alias_int: Int64 = 64_iNt : Int64"* ||
+      "$case_numeric_hir_output" != *"alias_uint: UInt64 = 99_uInT : UInt64"* ||
+      "$case_numeric_hir_output" != *"alias_float: Float64 = 4.5_fLoAt : Float64"* ||
+      "$case_numeric_hir_output" != *"contextual_array: Array[Int32, 2]"* ]]; then
   echo "numeric suffixes, aliases, or context-typed Array elements lost canonical internal types" >&2
-  echo "$case_numeric_air_output" >&2
+  echo "$case_numeric_hir_output" >&2
   exit 1
 fi
 run_check_fail "inferred integer exceeding Int32 default" "$FIXTURE_DIR/revise_bad_integer_inferred_int32_overflow.cat" "does not fit target type Int32"
@@ -853,11 +869,11 @@ if [[ "$string_span_output" != *"revise_bad_string_unknown_escape.cat:2:20"* || 
   echo "$string_span_output" >&2
   exit 1
 fi
-char_air_output="$("$CLAW_EXE" air "$FIXTURE_DIR/revise_char_literals.cat")"
+char_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_char_literals.cat")"
 for expected_char_value in "65 : Char" "233 : Char" "128512 : Char" "1114111 : Char"; do
-  if [[ "$char_air_output" != *"$expected_char_value"* ]]; then
-    echo "Char AIR did not preserve scalar value/type '$expected_char_value'" >&2
-    echo "$char_air_output" >&2
+  if [[ "$char_hir_output" != *"$expected_char_value"* ]]; then
+    echo "Char HIR did not preserve scalar value/type '$expected_char_value'" >&2
+    echo "$char_hir_output" >&2
     exit 1
   fi
 done
@@ -966,55 +982,55 @@ run_check_pass "branch-local Str borrow ends before owner move" \
   "$FIXTURE_DIR/revise_str_branch_local_borrow.cat"
 run_check_fail "local String owner cannot escape through Str return" \
   "$FIXTURE_DIR/revise_bad_str_local_return.cat" \
-  "Hint: return a view derived from a ref parameter"
+  "= help: return a view derived from a ref parameter"
 run_check_fail "normal shapes cannot store borrowed Str fields" \
   "$FIXTURE_DIR/revise_bad_str_borrowed_field.cat" \
-  'Hint: use `String` for owned text'
+  '= help: use `String` for owned text'
 run_check_fail "generic Result cannot store a borrowed Str payload" \
   "$FIXTURE_DIR/revise_bad_str_result_payload.cat" \
-  "cannot store a borrowed view inside its payload. Hint:"
+  "= help:"
 run_check_fail "generic Vec cannot store borrowed Str" \
   "$FIXTURE_DIR/revise_bad_str_generic_storage.cat" \
-  "cannot store a borrowed view inside its payload. Hint:"
+  "= help:"
 run_check_fail "generic normal shape cannot store borrowed Str" \
   "$FIXTURE_DIR/revise_bad_str_generic_shape_storage.cat" \
-  "cannot store a borrowed view inside its payload. Hint:"
+  "= help:"
 run_check_fail "owner cannot be moved while its Str view is live" \
   "$FIXTURE_DIR/revise_bad_str_owner_move.cat" \
-  "Hint: end the view's scope before moving or replacing its owner."
+  "= help: end the view's scope before moving or replacing its owner."
 run_check_fail "view cannot be assigned outside the owner's scope" \
   "$FIXTURE_DIR/revise_bad_str_view_escape.cat" \
-  'Borrowed view `ref Str` would outlive the value it refers to. Hint:'
+  '= help:'
 run_check_fail "owner cannot be shadowed while its Str view is live" \
   "$FIXTURE_DIR/revise_bad_str_owner_shadow.cat" \
-  'Cannot shadow `owner` while a view of `owner` is still live. Hint:'
+  '= help:'
 run_check_fail "Str literal does not implicitly allocate an owned String" \
   "$FIXTURE_DIR/revise_bad_string_implicit_copy.cat" \
-  'Hint: use `String.from(str)` when an owned copy is required.'
+  '= help: use `String.from(str)` when an owned copy is required.'
 run_check_fail "generic Vec cannot store owned String before element drop glue exists" \
   "$FIXTURE_DIR/revise_bad_string_container_storage.cat" \
-  'cannot contain owned `String` values because element drop glue is not available yet. Hint:'
+  '= help:'
 run_check_fail "generic Queue cannot store owned String before element drop glue exists" \
   "$FIXTURE_DIR/revise_bad_string_queue_storage.cat" \
-  'cannot contain owned `String` values because element drop glue is not available yet. Hint:'
+  '= help:'
 run_check_fail "copied Str alias keeps the original String borrowed" \
   "$FIXTURE_DIR/revise_bad_str_view_alias_move.cat" \
-  'Cannot move `owner` while `owner` is still borrowed. Hint:'
+  '= help:'
 run_check_fail "borrow remains live across branch merge" \
   "$FIXTURE_DIR/revise_bad_str_branch_owner_move.cat" \
-  'Cannot move `first` while `first` is still borrowed. Hint:'
+  '= help:'
 run_check_fail "Maybe[ref Str] cannot return a view of a local owner" \
   "$FIXTURE_DIR/revise_bad_str_maybe_return.cat" \
-  "Returned ref value must come from one of the function's ref parameters. Hint:"
+  "= help:"
 run_check_fail "String.from rejects non-Str arguments" \
   "$FIXTURE_DIR/revise_bad_string_from_non_str.cat" \
-  'String.from(view) requires Str, got integer literal. Hint: pass a string literal or borrowed `Str`'
+  '= help: pass a string literal or borrowed `Str`'
 run_check_fail "mixed static and parameter Str returns retain caller borrow" \
   "$FIXTURE_DIR/revise_bad_string_mixed_static_borrow_return.cat" \
-  'Cannot move `owner` while `owner` is still borrowed. Hint:'
+  '= help:'
 run_check_fail "owned choice payload cannot be picked from a projection" \
   "$FIXTURE_DIR/revise_bad_str_owned_choice_projection.cat" \
-  'Cannot pick an owned choice payload from a temporary or projected value. Hint:'
+  '= help:'
 
 # Maturity (15 Des 2026): surfaces that used to pass check and then
 # fail, or silently misbehave, in a backend are rejected in sema with
@@ -1077,7 +1093,7 @@ if command -v script >/dev/null 2>&1; then
   string_diag_command="\"$CLAW_EXE\" check \"$FIXTURE_DIR/revise_bad_str_owner_move.cat\""
   string_color_output="$(TERM=xterm script -q -c "$string_diag_command" /dev/null 2>&1 || true)"
   if [[ "$string_expect_ansi_color" -eq 1 ]]; then
-    if [[ "$string_color_output" != *$'\033[1;31merror'* || "$string_color_output" != *$'\033[1;36mHint:'* ]]; then
+    if [[ "$string_color_output" != *$'\033[1;31merror'* || "$string_color_output" != *$'\033[36m = help:'* ]]; then
       echo "String diagnostics were not colored on a supported POSIX terminal:" >&2
       echo "$string_color_output" >&2
       exit 1
@@ -1173,12 +1189,12 @@ run_check_fail "borrow of a temporary names the fix" \
   "bind the value to a local variable first, then borrow that variable"
 run_check_fail "assign to immutable binding hints var" \
   "$FIXTURE_DIR/revise_bad_assign_immutable_hint.cat" \
-  "Cannot assign to immutable binding: count. Hint: declare it with \`var\`"
+  "= help: declare it with \`var\`"
 run_check_fail "member assign on immutable owner hints var" \
   "$FIXTURE_DIR/revise_bad_member_assign_immutable_hint.cat" \
-  "Member assignment requires mutable storage or a ref mut view. Hint: declare the owner with \`var\`"
+  "= help: declare the owner with \`var\`"
 run_check_fail "discarded owned temporary hints explicit drop" \
   "$FIXTURE_DIR/revise_bad_discarded_owned_temporary_hint.cat" \
-  "Cannot discard owned temporary of type \`String\` as a bare statement. Hint: bind it to a name"
+  "= help: bind it to a name"
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

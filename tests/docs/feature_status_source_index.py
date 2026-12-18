@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-_INDEX_RELATIVE = Path("cat-northstar/feature-status-source-index.json")
+_INDEX_RELATIVE = Path("design/feature-status-source-index.json")
 _TOP_KEYS = {"schema_version", "authority", "maintenance", "boundaries", "atoms"}
 _ATOM_KEYS = {"id", "source", "source_anchor", "requirement_description", "source_excerpt"}
 _ID_RE = re.compile(r"^G2-[A-Z0-9-]+$")

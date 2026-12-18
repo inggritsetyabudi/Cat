@@ -100,7 +100,7 @@ void populatePredecessors(LirFunction& function) {
     }
 }
 
-LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::string>& knownFunctions) {
+LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::string>& knownFunctions) {
     LirFunction lowered;
     lowered.name = fn.name;
     lowered.returnType = fn.returnType;
@@ -125,7 +125,7 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
             const bool hasTrailingInsts = instIndex + 1 < block.insts.size();
             const auto& inst = block.insts[instIndex];
             std::visit(Overloaded{
-                [&](const OirBindingInst& value) {
+                [&](const MirBindingInst& value) {
                     currentBlock.insts.push_back(LirObjectInst{
                         value.isMutable, value.name, value.type, "stack", value.bindingKey});
                     if (value.init.has_value()) {
@@ -133,12 +133,12 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                             value.name, lowerValue(*value.init), value.bindingKey});
                     }
                 },
-                [&](const OirStoreInst& value) {
+                [&](const MirStoreInst& value) {
                     currentBlock.insts.push_back(LirStoreInst{
                         value.target, lowerValue(value.value), value.targetBindingKey,
                         value.throughBorrow});
                 },
-                [&](const OirStoreFieldInst& value) {
+                [&](const MirStoreFieldInst& value) {
                     currentBlock.insts.push_back(LirStoreFieldInst{
                         lowerValue(value.object),
                         value.field,
@@ -146,22 +146,22 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                         LirSafetyTag::ProvenSafe,
                     });
                 },
-                [&](const OirReturnInst& value) {
+                [&](const MirReturnInst& value) {
                     currentBlock.insts.push_back(LirReturnInst{lowerValue(value.value)});
                 },
-                [&](const OirDiscardInst& value) {
+                [&](const MirDiscardInst& value) {
                     currentBlock.insts.push_back(LirDiscardInst{lowerValue(value.value)});
                 },
-                [&](const OirDropInst& value) {
+                [&](const MirDropInst& value) {
                     currentBlock.insts.push_back(LirDropInst{value.name, value.type, value.bindingKey});
                 },
-                [&](const OirBranchInst& value) {
+                [&](const MirBranchInst& value) {
                     currentBlock.insts.push_back(LirBranchInst{lowerValue(value.condition), value.trueLabel, value.falseLabel});
                 },
-                [&](const OirGotoInst& value) {
+                [&](const MirGotoInst& value) {
                     currentBlock.insts.push_back(LirGotoInst{value.targetLabel});
                 },
-                [&](const OirScanInitInst& value) {
+                [&](const MirScanInitInst& value) {
                     currentBlock.insts.push_back(LirScanInitInst{
                         value.stateKey,
                         value.itemName,
@@ -171,7 +171,7 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                         value.itemBindingKey,
                         value.indexBindingKey});
                 },
-                [&](const OirScanInst& value) {
+                [&](const MirScanInst& value) {
                     currentBlock.insts.push_back(LirIterNextInst{
                         value.itemName,
                         value.indexName,
@@ -182,9 +182,9 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                         value.itemBindingKey,
                         value.indexBindingKey});
                 },
-                [&](const OirPickInst& value) {
+                [&](const MirPickInst& value) {
                     // Defensive: a lone irrefutable case is a plain
-                    // block even if an OIR producer emits it as a pick
+                    // block even if an MIR producer emits it as a pick
                     // (the frontend already lowers it to a goto).
                     if (value.cases.size() == 1 && value.cases.front().tag == "_" &&
                         value.cases.front().bindings.empty()) {
@@ -194,7 +194,7 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                     }
                     LirSwitchInst loweredSwitch;
                     loweredSwitch.value = lowerValue(value.value);
-                    const auto wildcard = std::find_if(value.cases.begin(), value.cases.end(), [](const OirPickCase& item) {
+                    const auto wildcard = std::find_if(value.cases.begin(), value.cases.end(), [](const MirPickCase& item) {
                         return item.tag == "_";
                     });
                     for (const auto& item : value.cases) {
@@ -214,7 +214,7 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                         defectBlocks.push_back(std::move(defectBlock));
                     }
                 },
-                [&](const OirTryInst& value) {
+                [&](const MirTryInst& value) {
                     std::string successLabel;
                     if (hasTrailingInsts) {
                         successLabel = currentBlock.label + ".try_ok." + std::to_string(nextTry++);
@@ -235,7 +235,7 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                         currentBlock.rawRegion = block.rawRegion;
                     }
                 },
-                [&](const OirChoiceMakeInst& value) {
+                [&](const MirChoiceMakeInst& value) {
                     std::vector<LirValue> payloads;
                     payloads.reserve(value.payloads.size());
                     for (const auto& payload : value.payloads) {
@@ -243,13 +243,13 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                     }
                     currentBlock.insts.push_back(LirChoiceMakeInst{value.result, value.type, value.variantName, std::move(payloads)});
                 },
-                [&](const OirStopInst& value) {
+                [&](const MirStopInst& value) {
                     currentBlock.insts.push_back(LirBreakInst{value.targetLabel.empty() ? std::string("<unresolved-break>") : value.targetLabel});
                 },
-                [&](const OirSkipInst& value) {
+                [&](const MirSkipInst& value) {
                     currentBlock.insts.push_back(LirContinueInst{value.targetLabel.empty() ? std::string("<unresolved-continue>") : value.targetLabel});
                 },
-                [&](const OirCallInst& value) {
+                [&](const MirCallInst& value) {
                     const LirCallKind kind = classifyCallKind(value, knownFunctions);
                     std::vector<LirValue> args;
                     args.reserve(value.args.size());
@@ -307,10 +307,10 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                             : std::nullopt,
                     });
                 },
-                [&](const OirFieldInst& value) {
+                [&](const MirFieldInst& value) {
                     currentBlock.insts.push_back(LirFieldInst{value.result, lowerValue(value.object), value.field, value.type, LirSafetyTag::ProvenSafe, value.address});
                 },
-                [&](const OirIndexInst& value) {
+                [&](const MirIndexInst& value) {
                     const LirValue object = lowerValue(value.object);
                     const LirValue index = lowerValue(value.index);
                     if (!value.address && isStrTypeText(object.type) && isInt32RangeTypeText(index.type)) {
@@ -321,14 +321,14 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
                             value.result, object, index, value.type, value.address});
                     }
                 },
-                [&](const OirStoreIndexInst& value) {
+                [&](const MirStoreIndexInst& value) {
                     currentBlock.insts.push_back(LirStoreIndexInst{
                         lowerValue(value.object), lowerValue(value.index), lowerValue(value.value)});
                 },
-                [&](const OirUnaryInst& value) {
+                [&](const MirUnaryInst& value) {
                     currentBlock.insts.push_back(LirUnaryInst{value.result, value.op, lowerValue(value.operand), value.type});
                 },
-                [&](const OirBinaryInst& value) {
+                [&](const MirBinaryInst& value) {
                     currentBlock.insts.push_back(LirBinaryInst{value.result, value.op, lowerValue(value.left), lowerValue(value.right), value.type});
                 }
             }, inst);
@@ -345,11 +345,11 @@ LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::s
     return lowered;
 }
 
-std::unordered_set<std::string> collectKnownFunctions(const OirProgram& program) {
+std::unordered_set<std::string> collectKnownFunctions(const MirProgram& program) {
     std::unordered_set<std::string> names;
-    for (const auto& realm : program.realms) {
-        for (const auto& decl : realm.decls) {
-            if (const auto* fn = std::get_if<OirFunction>(&decl)) {
+    for (const auto& module : program.modules) {
+        for (const auto& decl : module.decls) {
+            if (const auto* fn = std::get_if<MirFunction>(&decl)) {
                 names.insert(fn->name);
             }
         }

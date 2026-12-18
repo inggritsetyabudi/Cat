@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ir/mir/oir.h"
+#include "ir/mir/mir.h"
 #include "driver/workspace/workspace.h"
 
 #include <filesystem>
@@ -15,12 +15,12 @@ enum class NativeBuildBackend { Clang, LlvmObject, LlvmDirect, LlvmDirectLld };
 
 enum class NativeBuildStage { Resolving, Checking, Ownership, Lowering, Emitting, Linking };
 
-std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project);
+std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project, NativeBuildProfile profile = NativeBuildProfile::Debug);
 
 std::filesystem::path buildNativeExecutable(
     const claw::workspace::LoadedProject& project,
-    std::string_view entryRealm,
-    const std::vector<claw::frontend::OirUnitView>& units,
+    std::string_view entryModule,
+    const std::vector<claw::frontend::MirUnitView>& units,
     const std::filesystem::path& compilerBinaryPath,
     const std::filesystem::path& outputPath,
     NativeBuildProfile profile,

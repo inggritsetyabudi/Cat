@@ -16,7 +16,7 @@ Setiap fixture positif harus lolos `check`, emisi LLVM, native build, dan ekseku
 
 Dua companion **wajib ada**, bukan skip opsional:
 
-1. `run_negative_composition_tests.py`: 13 fixture × `check`/OIR/LLVM/build = **52 pemeriksaan**. Tiap penolakan memerlukan pesan diagnostik lengkap yang cocok, lokasi file/baris/kolom, exit bukan nol, stdout kosong, dan tidak ada LLVM/executable. Termasuk shape borrowed field dan owned tuple projection/partial move yang belum didukung. `try_shorthand_unit_function.cat` menolak `val value = try ...` dalam fungsi Unit; fixture ini bukan pengujian syntax `return try`.
+1. `run_negative_composition_tests.py`: 13 fixture × `check`/MIR/LLVM/build = **52 pemeriksaan**. Tiap penolakan memerlukan pesan diagnostik lengkap yang cocok, lokasi file/baris/kolom, exit bukan nol, stdout kosong, dan tidak ada LLVM/executable. Termasuk shape borrowed field dan owned tuple projection/partial move yang belum didukung. `try_shorthand_unit_function.cat` menolak `val value = try ...` dalam fungsi Unit; fixture ini bukan pengujian syntax `return try`.
 2. `run_pattern_oracle.py`: **100 kasus deterministik**, seed `0xC0FFEE`, dengan matcher struktur independen atas domain choice dan nested tuple terbatas (44 accepted, 56 rejected, 13 build/run native). Mencakup accepted, missing coverage, duplicate/unreachable, wildcard ordering dan catch-all ganda, serta build/run subset accepted dengan stdout persis. Ini bukan bukti matematis exhaustiveness untuk seluruh bahasa.
 
 ## Menjalankan

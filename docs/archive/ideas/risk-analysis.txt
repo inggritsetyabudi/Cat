@@ -63,7 +63,7 @@ Impact
 
 Mitigation
 - Freeze semantics before IR
-- Build AIR/OIR/LIR in sequence
+- Build HIR/MIR/LIR in sequence
 - keep v1 feature set narrow
 - prioritize compiler test infrastructure early
 

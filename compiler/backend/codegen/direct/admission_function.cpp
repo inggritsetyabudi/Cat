@@ -640,6 +640,10 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         operand.text = "-" + operand.text;
                     }
                     validate_value(context, operand, result_type, "unary operand");
+                } else if (unary->op.rfind("as:", 0) == 0) {
+                    require_admitted_type(context, unary->operand.type, "cast operand");
+                    validate_value(context, unary->operand,
+                        strip_direct_ref(normalize_direct_type(unary->operand.type)), "cast operand");
                 } else if (unary->op == "not") {
                     if (result_type != "Bool") {
                         reject_admission(context.where() + ": unary 'not' result type '" +

@@ -1,0 +1,30 @@
+mir.module revise_scope_refs
+mir.choice Result of T, E [abi=claw link=internal symbol=revise_scope_refs::Result ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case Ok(T)
+  case Fail(E)
+mir.choice Maybe of T [abi=claw link=internal symbol=revise_scope_refs::Maybe ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case None
+  case Some(T)
+mir.fn identity(input: ref Str [direct]) -> ref Str [direct] [abi=claw link=internal symbol=revise_scope_refs::identity ffi=false]
+  block entry:
+    return input : ref Str
+mir.fn inspect(left: ref Str [direct], right: ref Str [direct]) -> Unit [void] [abi=claw link=internal symbol=revise_scope_refs::inspect ffi=false]
+  block entry:
+    call println(left) : Unit
+    call println(right) : Unit
+    return unit : Unit
+mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_scope_refs::main ffi=false]
+  block entry:
+    val first: ref Str = "alpha"
+    val second: ref Str = "beta"
+    goto scope_s_0
+  block scope_s_0:
+    val a: ref[s] Str = first
+    val b: ref[s] Str = second
+    %t0 = call identity(a) : ref[s] Str
+    val again: ref[s] Str = %t0
+    call inspect(again, b) : Unit
+    goto scope_cont_1
+  block scope_cont_1:

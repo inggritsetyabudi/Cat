@@ -29,7 +29,7 @@ size_t ProjectLoader::loadUnitRecursive(const std::filesystem::path& sourcePath)
     if (unit.ast && unit.ast->name.empty() && !project.structuredPackage) {
         unit.ast->name = normalized.stem().string();
     }
-    validateRealmPath(unit);
+    validateModulePath(unit);
 
     project.units.push_back(std::move(unit));
     const size_t index = project.units.size() - 1;
@@ -42,12 +42,16 @@ size_t ProjectLoader::loadUnitRecursive(const std::filesystem::path& sourcePath)
 }
 
 std::filesystem::path ProjectLoader::resolveWorkspaceEntryPath(const std::filesystem::path& workspaceRoot) const {
-    const auto candidate = normalizePath(workspaceRoot / "main.cat");
+    auto candidate = normalizePath(workspaceRoot / "main.cat");
+    if (!std::filesystem::exists(candidate)) {
+        const auto srcCandidate = normalizePath(workspaceRoot / "src" / "main.cat");
+        if (std::filesystem::exists(srcCandidate)) candidate = srcCandidate;
+    }
     if (!std::filesystem::exists(candidate) || !std::filesystem::is_regular_file(candidate)) {
         throwDiagnostic(
             workspaceRoot,
             "workspace",
-            "Workspace root must contain main.cat as the entry source file.");
+            "Workspace must contain main.cat or src/main.cat as the entry source file. Hint: run `claw init` or add src/main.cat.");
     }
     return candidate;
 }

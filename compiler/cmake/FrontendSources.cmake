@@ -7,14 +7,14 @@ set(CLAW_FRONTEND_SOURCES
     compiler/frontend/parser/parser_declarations.cpp
     compiler/frontend/parser/parser_statements.cpp
     compiler/frontend/parser/parser_expressions.cpp
-    compiler/ir/hir/air.cpp
-    compiler/ir/mir/oir_helpers.cpp
-    compiler/ir/mir/oir_blocks.cpp
-    compiler/ir/mir/oir_expressions.cpp
-    compiler/ir/mir/oir_statements.cpp
-    compiler/ir/mir/oir_termination.cpp
-    compiler/ir/mir/oir_emitter.cpp
-    compiler/ir/mir/oir_format.cpp
+    compiler/ir/hir/hir.cpp
+    compiler/ir/mir/mir_helpers.cpp
+    compiler/ir/mir/mir_blocks.cpp
+    compiler/ir/mir/mir_expressions.cpp
+    compiler/ir/mir/mir_statements.cpp
+    compiler/ir/mir/mir_termination.cpp
+    compiler/ir/mir/mir_emitter.cpp
+    compiler/ir/mir/mir_format.cpp
     compiler/ir/lir/lir_helpers.cpp
     compiler/ir/lir/lir_calls.cpp
     compiler/ir/lir/lir_lower.cpp
@@ -59,7 +59,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/ownership/ownership_state.cpp
     compiler/driver/workspace/workspace_helpers.cpp
     compiler/driver/workspace/workspace_paths.cpp
-    compiler/driver/workspace/workspace_realm.cpp
+    compiler/driver/workspace/workspace_module.cpp
     compiler/driver/workspace/workspace_exports.cpp
     compiler/driver/workspace/workspace_imports.cpp
     compiler/driver/workspace/workspace_load.cpp

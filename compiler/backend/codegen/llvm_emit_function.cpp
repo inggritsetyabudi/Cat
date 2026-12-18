@@ -262,6 +262,24 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         } else {
                             line << "sub " << resultType << " 0, " << operand;
                         }
+                    } else if (value.op.rfind("as:", 0) == 0) {
+                        const std::string srcBase = canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(value.operand.type)));
+                        const std::string srcType = llvmType(value.operand.type);
+                        const bool srcFloat = isFloatingType(srcBase);
+                        const bool dstFloat = isFloatingType(baseType);
+                        const bool srcSigned = srcBase.rfind("Int",0)==0;
+                        const bool dstSigned = baseType.rfind("Int",0)==0;
+                        std::string opcode;
+                        if (srcFloat && dstFloat) opcode = (srcType=="float" ? "fpext" : "fptrunc");
+                        else if (srcFloat) opcode = dstSigned ? "fptosi" : "fptoui";
+                        else if (dstFloat) opcode = srcSigned ? "sitofp" : "uitofp";
+                        else {
+                            auto bits = [](const std::string& t){ return t=="i8"?8:t=="i16"?16:t=="i32"?32:t=="i64"?64:t=="i128"?128:0; };
+                            opcode = bits(resultType) < bits(srcType) ? "trunc" : (srcSigned ? "sext" : "zext");
+                            if (bits(resultType) == bits(srcType)) opcode = "add";
+                        }
+                        if (opcode == "add") line << "add " << resultType << " " << operand << ", 0";
+                        else line << opcode << " " << srcType << " " << operand << " to " << resultType;
                     } else if (value.op == "not") {
                         line << "xor i1 " << operand << ", true";
                     } else {

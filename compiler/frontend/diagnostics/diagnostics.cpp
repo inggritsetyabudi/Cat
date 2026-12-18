@@ -7,6 +7,21 @@ namespace claw::frontend {
 
 namespace {
 
+std::string diagnosticCode(const Diagnostic& d) {
+    // Stable CATxxxx codes by stage; message text stays tutor-style.
+    if (d.stage == "lexer") return "CAT0001";
+    if (d.stage == "parse") return "CAT0002";
+    if (d.stage == "module") return "CAT0003";
+    if (d.stage == "entry") return "CAT0004";
+    if (d.stage == "ownership") {
+        if (d.message.find("mov") != std::string::npos || d.message.find("Move") != std::string::npos) return "CAT0201";
+        if (d.message.find("borrow") != std::string::npos) return "CAT0202";
+        return "CAT0200";
+    }
+    if (d.stage == "semantic") return "CAT0006";
+    if (d.stage == "doc") return "CAT0007";
+    return "CAT0000";
+}
 std::string severityName(DiagnosticSeverity severity) {
     switch (severity) {
     case DiagnosticSeverity::Error:
@@ -85,11 +100,14 @@ std::string formatDiagnostic(
     std::ostringstream out;
     const std::string effectivePath = diagnostic.path.empty() ? std::string(path) : diagnostic.path;
 
-    out << severityName(diagnostic.severity);
-    if (!diagnostic.stage.empty()) {
-        out << "[" << diagnostic.stage << "]";
+    out << severityName(diagnostic.severity) << "[" << diagnosticCode(diagnostic) << "]: ";
+    std::string message = diagnostic.message;
+    std::string help;
+    if (const size_t pos = message.find(" Hint: "); pos != std::string::npos) {
+        help = message.substr(pos + 7);
+        message = message.substr(0, pos);
     }
-    out << ": " << diagnostic.message;
+    out << message;
 
     if (!diagnostic.span.isValid()) {
         out << "\n --> " << effectivePath;
@@ -104,6 +122,7 @@ std::string formatDiagnostic(
         out << "\n " << lineNumber << " | " << lineText;
         out << "\n " << std::string(lineNumber.size(), ' ') << " | " << caretLine(diagnostic.span);
     }
+    if (!help.empty()) out << "\n = help: " << help;
 
     return out.str();
 }
@@ -114,7 +133,9 @@ std::string formatBuildDiagnostic(
     std::string_view source) {
     std::ostringstream out;
     const std::string effectivePath = diagnostic.path.empty() ? std::string(path) : diagnostic.path;
-    out << severityName(diagnostic.severity) << ": " << diagnostic.message;
+    std::string message = diagnostic.message; std::string help;
+    if (const size_t pos = message.find(" Hint: "); pos != std::string::npos) { help = message.substr(pos + 7); message = message.substr(0, pos); }
+    out << severityName(diagnostic.severity) << "[" << diagnosticCode(diagnostic) << "]: " << message;
 
     auto render = [&](const SourceSpan& span, std::string_view label,
                       std::string_view labelPath, bool primary) {
@@ -145,6 +166,7 @@ std::string formatBuildDiagnostic(
         render(secondary.span, secondary.label, secondary.path, false);
     }
     if (!diagnostic.span.isValid()) out << "\n --> " << effectivePath;
+    if (!help.empty()) out << "\n = help: " << help;
     return out.str();
 }
 

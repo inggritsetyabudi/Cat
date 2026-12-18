@@ -258,7 +258,7 @@ def main() -> int:
             [claw, "build", "--native-backend=llvm-object", NEGATIVE, negative_out],
             negative_out,
             "borrowed ordinary-shape negative",
-            diagnostic="Hint: use `String` for owned text",
+            diagnostic="= help: use `String` for owned text",
         )
 
         # Spaces, '$', ';', and marker text are argv data, not shell syntax.

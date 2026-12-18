@@ -104,14 +104,14 @@ The runner executes:
 1. PRD documentation tests: `bash tests/docs/run_doc_tests.sh`
 2. Documentation command tests: `python3 tests/docs/run_doc_command_tests.py`
 3. Frontend tests: `bash tests/semantic/run_frontend_tests.sh`
-4. OIR formatter golden tests: `bash tests/ir/run_oir_tests.sh`
+4. MIR formatter golden tests: `bash tests/ir/run_mir_tests.sh`
 5. Backend LLVM tests: `bash tests/codegen/backend/run_backend_tests.sh`
 6. Native executable tests: `bash tests/codegen/native/run_native_tests.sh`
 7. CLI build-status tests: `bash tests/cli/run_cli_status_tests.sh`
 
 A successful run ends with `All C@ test suites passed successfully!`. The scripts use `set -euo pipefail` where applicable and return non-zero on missing tools/compiler, unexpected diagnostics, golden-output differences, or failed runtime assertions.
 
-The PRD documentation runner also validates the [G2 inventory](../../cat-northstar/FEATURE-STATUS.md) and runs its unit/end-to-end negative tests. These checks require one canonical label per row, unique stable IDs, classified source headings, well-formed fields, and bounded implementation/evidence metadata. They do not infer language semantics from prose or prove that a cited fixture is sufficient: independent review must still check the claim against the fixture and runner assertions. Skipped PRD fences remain explicitly untested compiler examples.
+The PRD documentation runner also validates the [G2 inventory](../../design/FEATURE-STATUS.md) and runs its unit/end-to-end negative tests. These checks require one canonical label per row, unique stable IDs, classified source headings, well-formed fields, and bounded implementation/evidence metadata. They do not infer language semantics from prose or prove that a cited fixture is sufficient: independent review must still check the claim against the fixture and runner assertions. Skipped PRD fences remain explicitly untested compiler examples.
 
 ## Running one suite
 
@@ -120,7 +120,7 @@ All runners accept the same `CLAW_EXE` environment variable. For example:
 ```bash
 export CLAW_EXE="$PWD/build-ci/claw"
 bash tests/semantic/run_frontend_tests.sh
-bash tests/ir/run_oir_tests.sh
+bash tests/ir/run_mir_tests.sh
 bash tests/codegen/backend/run_backend_tests.sh
 bash tests/codegen/native/run_native_tests.sh
 bash tests/cli/run_cli_status_tests.sh

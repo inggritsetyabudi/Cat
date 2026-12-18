@@ -516,18 +516,22 @@ int runClangLink(
 
 namespace claw::driver {
 
-std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project) {
+std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project, NativeBuildProfile profile) {
     const std::string preferredName =
         project.config.has_value() && !project.config->name.empty()
             ? project.config->name
             : project.units[project.entryIndex].path.stem().string();
+    if (project.structuredPackage) {
+        return project.packageRoot / "target" /
+            (profile == NativeBuildProfile::Release ? "release" : "debug") / sanitizeStem(preferredName);
+    }
     return project.packageRoot / "build" / (sanitizeStem(preferredName) + ".exe");
 }
 
 std::filesystem::path buildNativeExecutable(
     const claw::workspace::LoadedProject& project,
-    std::string_view entryRealm,
-    const std::vector<claw::frontend::OirUnitView>& units,
+    std::string_view entryModule,
+    const std::vector<claw::frontend::MirUnitView>& units,
     const std::filesystem::path& compilerBinaryPath,
     const std::filesystem::path& outputPath,
     claw::driver::NativeBuildProfile profile,
@@ -575,7 +579,7 @@ std::filesystem::path buildNativeExecutable(
     if (onStage) {
         onStage(claw::driver::NativeBuildStage::Lowering);
     }
-    const auto lir = claw::frontend::buildLirProgram(entryRealm, units);
+    const auto lir = claw::frontend::buildLirProgram(entryModule, units);
     if (onStage) {
         onStage(claw::driver::NativeBuildStage::Emitting);
     }

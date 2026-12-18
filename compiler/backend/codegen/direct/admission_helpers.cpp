@@ -1,6 +1,7 @@
 #include "backend/codegen/direct/admission_internal.h"
 
 #include <cctype>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -69,21 +70,61 @@ DirectTypeInfo require_admitted_type(
     const auto mentions = [&](std::string_view name) {
         return base == name || type_text_str.find(name) != std::string::npos;
     };
+    // Tutor contract: every boundary rejection names the cause (also when
+    // nested) and the way that works today. No lifetime talk, ever.
+    const auto mentionsAny = [&](std::initializer_list<std::string_view> names) {
+        for (const std::string_view name : names) {
+            if (mentions(name)) return true;
+        }
+        return false;
+    };
     if (mentions("Float128")) {
-        detail += " (Float128 is staged for v0.4 and has no native lowering yet)";
-    } else if (base == "Vec" || base == "Map" || base == "Set" || base == "Queue") {
-        detail += " (collections have no native lowering yet; collection literals are staged)";
-    } else if (base == "Span") {
-        detail += " (only Span[Int32] and Span[UInt8] are admitted; Span construction is not implemented yet)";
-    } else if (base == "Array") {
-        detail += " (only Array[Int32, N] and Array[UInt8, N] are admitted)";
-    } else if (base == "Addr" || base == "RawPtr" || base == "RawMut" || base == "Fn" ||
-               base == "CStr" || base == "OwnedCStr") {
-        detail += " (raw/foreign handle types are staged; the PRD foreign declaration is not implemented yet)";
+        detail += " (Float128 is staged for v0.4 and has no native lowering yet)"
+                  ". Hint: use Float64 for floating-point values today";
+    } else if (mentionsAny({"Vec", "Map", "Set", "Queue"})) {
+        detail += " (collections have no native lowering yet; collection literals are staged)"
+                  ". Hint: use Array[Int32, N] or Array[UInt8, N] for a fixed-size "
+                  "sequence today; there is no dynamic-collection replacement yet";
+    } else if (mentions("Span")) {
+        detail += " (only Span[Int32] and Span[UInt8] are admitted)"
+                  ". Hint: pass Span[Int32]/Span[UInt8], or the owning Array/String "
+                  "itself, instead of this element type";
+    } else if (mentions("Array")) {
+        detail += " (only Array[Int32, N] and Array[UInt8, N] are admitted)"
+                  ". Hint: use one of those element types, or a shape with named fields";
+    } else if (mentionsAny({"Addr", "RawPtr", "RawMut", "Fn", "CStr", "OwnedCStr"})) {
+        detail += " (raw/foreign handle types are staged; the PRD foreign declaration "
+                  "is not implemented yet). Hint: keep the value in owned Cat types "
+                  "(String, shape, Result) at this boundary today";
     } else if (context.program.shapes_by_name.contains(base)) {
         detail += " (references shape declaration '" + base + "')";
+        // Name the field that actually blocks admission, when findable.
+        const LirShape* shape = context.program.shapes_by_name.at(base);
+        for (const LirShapeField& field : shape->fields) {
+            if (!resolve_direct_type(context.program, field.type).has_value()) {
+                detail += ". Hint: field '" + base + "." + field.name + ": " + field.type +
+                          "' is what blocks this shape; change that field to an "
+                          "admitted type";
+                break;
+            }
+        }
     } else if (context.program.choices_by_name.contains(base)) {
         detail += " (references choice declaration '" + base + "')";
+        const LirChoice* choice = context.program.choices_by_name.at(base);
+        bool named = false;
+        for (const LirChoiceCase& choice_case : choice->cases) {
+            for (const std::string& payload : choice_case.payloadTypes) {
+                if (!resolve_direct_type(context.program, payload).has_value()) {
+                    detail += ". Hint: case '" + base + "." + choice_case.name +
+                              "' payload '" + payload +
+                              "' is what blocks this choice; change that payload "
+                              "to an admitted type";
+                    named = true;
+                    break;
+                }
+            }
+            if (named) break;
+        }
     }
     reject_admission(detail + ".");
 }

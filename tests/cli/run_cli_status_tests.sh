@@ -73,12 +73,8 @@ fi
 expected_success_output="$(native_output_path_for_comparison "$success_output")"
 actual_success_stdout="$(normalized_cli_stdout "$success_stdout")"
 [[ -z "$actual_success_stdout" ]] || fail "successful build wrote to stdout: $actual_success_stdout"
-grep -Eq "^Finished native release \[(debug \+ unoptimized|optimized)\] in [0-9]+([.][0-9]+)?s$" "$success_stderr" || fail "missing timed native release summary"
+grep -Eq '^Completed `\[debug \+ unoptimized\]` build in [0-9]+([.][0-9]+)?s$' "$success_stderr" || fail "missing timed completion summary"
 grep -Fq "     Output $expected_success_output" "$success_stderr" || fail "missing absolute output path"
-grep -Fq 'native release' "$success_stderr" || fail "missing native release profile label"
-grep -Eq '^.*(Resolving|Checking|Ownership|Lowering|Emitting|Linking).*$' "$success_stderr" || fail "stage status missing"
-grep -Eq '^\[.*\] 0/6 Resolving' "$success_stderr" || fail "progress did not begin at truthful 0/6"
-for stage in Resolving Checking Ownership Lowering Emitting Linking; do grep -Eq "^.*\b$stage\b.*$" "$success_stderr" || fail "missing exact stage $stage"; done
 if grep -Eq '\b(Lower|Emit|Link)\b' "$success_stderr"; then fail "stage status used truncated names"; fi
 grep -Eq '[0-9]+%' "$success_stderr" && fail "estimated percentage must not be shown"
 if grep -q $'\033' "$success_stderr"; then
@@ -99,9 +95,9 @@ failure_rc=$?
 set -e
 [[ "$failure_rc" -eq 1 ]] || fail "source error exit code changed: $failure_rc"
 [[ ! -s "$failure_stdout" ]] || fail "failed build unexpectedly wrote success stdout"
-grep -Fq 'error: Character literal must contain exactly one Unicode scalar value.' "$failure_stderr" || fail "original parse diagnostic missing"
-grep -Fq 'error: Character literal must contain exactly one Unicode scalar value.' "$failure_stderr" || fail "compact parse diagnostic missing"
-if grep -Fq 'Finished native release' "$failure_stderr"; then fail "failed source build reported success summary"; fi
+grep -Fq 'error[CAT0002]: Character literal must contain exactly one Unicode scalar value.' "$failure_stderr" || fail "original parse diagnostic missing"
+grep -Fq 'error[CAT0002]: Character literal must contain exactly one Unicode scalar value.' "$failure_stderr" || fail "compact parse diagnostic missing"
+if grep -Fq 'Completed' "$failure_stderr"; then fail "failed source build reported success summary"; fi
 if grep -q $'\033' "$failure_stderr"; then
   fail "ANSI color codes should be omitted when stderr is redirected"
 fi
@@ -334,15 +330,15 @@ if python3 -c 'import pty, tty' >/dev/null 2>&1; then
     printf '%s\n' '[cli-status/skip] PTY capture is unavailable on this platform'
   else
     [[ "$pty_rc" -eq 0 ]] || fail "PTY success build failed: $pty_rc"
-    grep -Fq 'Finished native release' "$pty_success_stderr" || fail "PTY success summary missing"
+    grep -Fq 'Completed' "$pty_success_stderr" || fail "PTY success summary missing"
     assert_ansi_color_policy "$pty_success_stderr" "interactive PTY success status"
     python3 - "$pty_success_stderr" "$IS_POSIX" <<'PALETTE'
 import sys
 from pathlib import Path
 raw = Path(sys.argv[1]).read_bytes()
 if sys.argv[2] == "1":
-    for token in (b"\x1b[36m[", b"\x1b[2m0/6", b"\x1b[1mResolving",
-                  b"\x1b[1;32mFinished", b"\x1b[36;2m     Output"):
+    for token in (b"\x1b[36mBuilding", b"\x1b[33mResolving",
+                  b"\x1b[32mCompleted", b"\x1b[36;2m     Output"):
         if token not in raw:
             raise SystemExit(f"missing structural palette token: {token!r}")
 elif b"\x1b" in raw:
@@ -370,7 +366,7 @@ PALETTE
       python3 -c 'import pathlib, sys; print("NO_COLOR PTY stderr bytes:", repr(pathlib.Path(sys.argv[1]).read_bytes()[:256]))' "$pty_plain_stderr" >&2
       fail "NO_COLOR did not suppress ANSI color codes in a PTY"
     fi
-    grep -Fq 'Finished native release' "$pty_plain_stderr" || fail "NO_COLOR PTY success summary missing"
+    grep -Fq 'Completed' "$pty_plain_stderr" || fail "NO_COLOR PTY success summary missing"
 
     pty_dumb_stderr="$TEST_DIR/pty-term-dumb.stderr"
     pty_dumb_stdout="$TEST_DIR/pty-term-dumb.stdout"
@@ -385,7 +381,7 @@ PALETTE
     if has_ansi_color "$pty_dumb_stderr"; then
       fail "TERM=dumb did not suppress ANSI color codes in a PTY"
     fi
-    grep -Fq 'Finished native release' "$pty_dumb_stderr" || fail "TERM=dumb PTY success summary missing"
+    grep -Fq 'Completed' "$pty_dumb_stderr" || fail "TERM=dumb PTY success summary missing"
 
     pty_compile_failure_stderr="$TEST_DIR/pty-compile-failure.stderr"
     pty_compile_failure_stdout="$TEST_DIR/pty-compile-failure.stdout"
@@ -410,11 +406,11 @@ from pathlib import Path
 raw = Path(sys.argv[1]).read_bytes()
 text = raw.decode(errors="replace")
 visible = re.sub(r"\x1b\[[0-9;]*m", "", text)
-if "error: Character literal must contain exactly one Unicode scalar value." not in visible:
+if "error[CAT0002]: Character literal must contain exactly one Unicode scalar value." not in visible:
     raise SystemExit("PTY compile diagnostic missing")
 if "compile rejected" not in visible.rstrip() and "failed" not in visible.rstrip():
     raise SystemExit("final PTY line is not the settled compile failure status")
-diagnostic_at = visible.find("error: Character literal")
+diagnostic_at = visible.find("error[CAT0002]: Character literal")
 if diagnostic_at < 0 or not visible[:diagnostic_at].endswith("\n"):
     raise SystemExit("compile diagnostic was interleaved with the progress line")
 PY

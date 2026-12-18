@@ -1591,10 +1591,10 @@ if ! grep -q '%claw.buffer = type { ptr, i64, i64 }' "$string_owner_ll" ||
   echo "Str/String LLVM ABI did not expose {ptr,len} view and {ptr,len,cap} owner layouts" >&2
   exit 1
 fi
-string_owner_oir="$("$CLAW_EXE" oir "$NATIVE_FIXTURE_DIR/revise_string_owner.cat")"
-if ! grep -Fq 'oir.fn identity_view(text: ref Str [direct]) -> ref Str [direct]' <<<"$string_owner_oir" ||
-   ! grep -Fq 'oir.fn relay_owned(value: String [indirect]) -> String [indirect]' <<<"$string_owner_oir"; then
-  echo "Str/String OIR parameter and return ABI classifications were unexpected" >&2
+string_owner_mir="$("$CLAW_EXE" mir "$NATIVE_FIXTURE_DIR/revise_string_owner.cat")"
+if ! grep -Fq 'mir.fn identity_view(text: ref Str [direct]) -> ref Str [direct]' <<<"$string_owner_mir" ||
+   ! grep -Fq 'mir.fn relay_owned(value: String [indirect]) -> String [indirect]' <<<"$string_owner_mir"; then
+  echo "Str/String MIR parameter and return ABI classifications were unexpected" >&2
   exit 1
 fi
 string_alloc_calls="$(grep -c 'call ptr @"claw.runtime.string.alloc"' "$string_owner_ll" || true)"

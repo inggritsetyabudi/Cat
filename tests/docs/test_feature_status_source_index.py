@@ -17,12 +17,12 @@ from validate_feature_status import validate  # noqa: E402
 
 
 def canonical_inputs():
-    lines = (ROOT / "cat-northstar/FEATURE-STATUS.md").read_text(encoding="utf-8").splitlines()
+    lines = (ROOT / "design/FEATURE-STATUS.md").read_text(encoding="utf-8").splitlines()
     rows = []
     for number, line in enumerate(lines, 1):
         if line.startswith("| G2-"):
             rows.append((number, [cell.strip() for cell in line.strip()[1:-1].split("|")]))
-    manifest = json.loads((ROOT / "cat-northstar/feature-status-atoms.json").read_text(encoding="utf-8"))
+    manifest = json.loads((ROOT / "design/feature-status-atoms.json").read_text(encoding="utf-8"))
     return rows, manifest
 
 
@@ -31,12 +31,12 @@ class TestFeatureStatusSourceIndex(unittest.TestCase):
         self.rows, self.manifest = canonical_inputs()
         self.temp = Path(tempfile.mkdtemp(prefix="feature-status-source-index-"))
         self.addCleanup(shutil.rmtree, self.temp)
-        (self.temp / "cat-northstar").mkdir()
-        for name in ("feature-status-source-index.json", "PRD.md", "PRD-CHANGES-v0.1-to-v1.0.md", "ROADMAP-v1-plus.md"):
-            shutil.copy(ROOT / "cat-northstar" / name, self.temp / "cat-northstar" / name)
+        (self.temp / "design/prd").mkdir(parents=True); (self.temp / "design/roadmap").mkdir()
+        for name in ("feature-status-source-index.json", "prd/PRD.md", "prd/PRD-CHANGES-v0.1-to-v1.0.md", "roadmap/ROADMAP-v1-plus.md"):
+            shutil.copy(ROOT / "design" / name, self.temp / "design" / name)
 
     def index(self):
-        path = self.temp / "cat-northstar/feature-status-source-index.json"
+        path = self.temp / "design/feature-status-source-index.json"
         return json.loads(path.read_text(encoding="utf-8")), path
 
     def write_index(self, value):
@@ -47,11 +47,11 @@ class TestFeatureStatusSourceIndex(unittest.TestCase):
         self.assertEqual(validate_source_index(self.temp, self.rows, self.manifest), [])
 
     def test_missing_canonical_crosswalk_fails(self):
-        (self.temp / "cat-northstar/feature-status-source-index.json").unlink()
+        (self.temp / "design/feature-status-source-index.json").unlink()
         self.assertTrue(any("missing authoritative source index" in error for error in validate_source_index(self.temp, self.rows, self.manifest)))
 
     def test_malformed_json_fails(self):
-        (self.temp / "cat-northstar/feature-status-source-index.json").write_text("{", encoding="utf-8")
+        (self.temp / "design/feature-status-source-index.json").write_text("{", encoding="utf-8")
         self.assertTrue(any("invalid authoritative source index" in error for error in validate_source_index(self.temp, self.rows, self.manifest)))
 
     def test_source_cell_remapping_is_detected_independently(self):
@@ -63,7 +63,7 @@ class TestFeatureStatusSourceIndex(unittest.TestCase):
 
     def test_manifest_anchor_remapping_is_detected_independently(self):
         value, _ = self.index()
-        value["atoms"][0]["source_anchor"] = "cat-northstar/PRD.md#2-literal-koleksi-dan-panjang-array"
+        value["atoms"][0]["source_anchor"] = "design/prd/PRD.md#2-literal-koleksi-dan-panjang-array"
         self.write_index(value)
         errors = validate_source_index(self.temp, self.rows, self.manifest)
         self.assertTrue(any("source_anchor does not match manifest" in error for error in errors))
@@ -103,13 +103,13 @@ class TestFeatureStatusSourceIndex(unittest.TestCase):
     def test_real_validate_detects_id_removed_from_ledger_and_manifest(self):
         """Exercise validate(root) against a copied repository, not hand-built rows."""
         ignore = shutil.ignore_patterns("artifacts", "__pycache__")
-        for directory in ("cat-northstar", "tests", "compiler", "changelog"):
+        for directory in ("design", "tests", "compiler", "changelog"):
             shutil.copytree(ROOT / directory, self.temp / directory, ignore=ignore, dirs_exist_ok=True)
         shutil.copy(ROOT / "AGENTS.md", self.temp / "AGENTS.md")
-        status = self.temp / "cat-northstar/FEATURE-STATUS.md"
+        status = self.temp / "design/FEATURE-STATUS.md"
         status.write_text("\n".join(line for line in status.read_text(encoding="utf-8").splitlines()
                                       if "G2-PRD-2-ARRAY-I32" not in line) + "\n", encoding="utf-8")
-        manifest_path = self.temp / "cat-northstar/feature-status-atoms.json"
+        manifest_path = self.temp / "design/feature-status-atoms.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         del manifest["G2-PRD-2-ARRAY-I32"]
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")

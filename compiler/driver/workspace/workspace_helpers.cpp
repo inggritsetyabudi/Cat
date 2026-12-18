@@ -164,13 +164,13 @@ std::optional<FunctionSignature> parseDependencyFunctionSignature(
     try {
         Lexer lexer(contract.declaration);
         Parser parser(lexer.tokenize());
-        auto realm = parser.parseFile();
-        if (!realm || realm->declarations.size() != 1) {
+        auto module = parser.parseFile();
+        if (!module || module->declarations.size() != 1) {
             pushContractDiagnostic(diagnostics, configPath, dependencyRoot, itemName, "must contain exactly one function declaration.");
             return std::nullopt;
         }
 
-        auto* fn = dynamic_cast<FnDecl*>(realm->declarations.front().get());
+        auto* fn = dynamic_cast<FnDecl*>(module->declarations.front().get());
         if (!fn) {
             pushContractDiagnostic(diagnostics, configPath, dependencyRoot, itemName, "must declare a function.");
             return std::nullopt;

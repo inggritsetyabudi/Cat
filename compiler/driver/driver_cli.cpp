@@ -18,18 +18,22 @@ void printUsage(bool toStderr) {
     std::ostream& out = toStderr ? std::cerr : std::cout;
     out << "Usage: claw <command> <file.cat|workspace|config> [output.exe]\n"
               << "Commands:\n"
+              << "  clean         Remove build artifacts\n"
+              << "  fmt           Format .cat sources (idempotent)\n"
               << "  doc           Generate Markdown documentation for shared items\n"
               << "  check         Parse and validate semantics + ownership\n"
               << "  validate      Validate a workspace entry graph rooted at main.cat\n"
-              << "  air           Emit analyzed AIR after semantic analysis\n"
-              << "  oir           Emit lowered OIR closer to backend\n"
-              << "  lir           Emit backend-facing lowering IR derived from OIR\n"
+              << "  hir           Emit analyzed HIR after semantic analysis\n"
+              << "  mir           Emit lowered MIR closer to backend\n"
+              << "  lir           Emit backend-facing lowering IR derived from MIR\n"
               << "  llvm          Emit LLVM IR lowered from LIR\n"
+              << "  run           Build and run: claw.toml project, or single .cat file\n"
+              << "  init          Create claw.toml + main.cat in a folder\n"
               << "  build         Compile a validated entry graph into a native executable\n"
               << "Build options: --release, --native-backend=llvm-direct-lld|clang|llvm-object|llvm-direct "
               "(default: llvm-direct-lld, no external clang; --native-backend=clang is the explicit legacy path)\n"
               << "Aliases:\n"
-              << "  emit-air, emit-oir, emit-lir, emit-llvm, build-native\n"
+              << "  emit-hir, emit-mir, emit-lir, emit-llvm, build-native\n"
               << "  --help, --version\n";
 }
 
@@ -43,11 +47,11 @@ std::string canonicalizeCommand(std::string_view rawCommand) {
     if (rawCommand == "validate") {
         return "validate";
     }
-    if (rawCommand == "air" || rawCommand == "emit-air") {
-        return "air";
+    if (rawCommand == "hir" || rawCommand == "emit-hir") {
+        return "hir";
     }
-    if (rawCommand == "oir" || rawCommand == "emit-oir") {
-        return "oir";
+    if (rawCommand == "mir" || rawCommand == "emit-mir") {
+        return "mir";
     }
     if (rawCommand == "lir" || rawCommand == "emit-lir") {
         return "lir";
@@ -55,7 +59,7 @@ std::string canonicalizeCommand(std::string_view rawCommand) {
     if (rawCommand == "llvm" || rawCommand == "emit-llvm") {
         return "llvm";
     }
-    if (rawCommand == "build" || rawCommand == "build-native") {
+    if (rawCommand == "build" || rawCommand == "build-native" || rawCommand == "run") {
         return "build";
     }
     return {};

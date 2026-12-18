@@ -9,12 +9,12 @@ import sys
 import tempfile
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-MODES = ("check", "validate", "air", "emit-air", "oir", "emit-oir",
+MODES = ("check", "validate", "hir", "emit-hir", "mir", "emit-mir",
          "lir", "emit-lir", "llvm", "emit-llvm", "build", "build-native", "doc")
 BUILDS = ("build", "build-native")
 ENV = dict(os.environ, NO_COLOR="1", TERM="xterm")
-HEADER = "error[lexer]: Unterminated block comment."
-BUILD_SOURCE = "error: Unterminated block comment."
+HEADER = "error[CAT0001]: Unterminated block comment."
+BUILD_SOURCE = HEADER
 WINDOWS_NATIVE = os.name == "nt" or sys.platform.startswith(("msys", "cygwin"))
 
 
@@ -67,7 +67,9 @@ def main() -> int:
             for mode in MODES:
                 args = [compiler, mode, str(path)]
                 if mode in BUILDS:
-                    args.append(str(case / "output.exe"))
+                    # Lexer diagnostics, not backend default: pin legacy so
+                    # the no-LLVM variant reaches the lexer too.
+                    args += ["--native-backend=clang", str(case / "output.exe")]
                 result = run(args, case)
                 stderr = result.stderr.decode("utf-8").replace("\r", "")
                 location = f"{diagnostic_path(path)}:{line}:{column}"
@@ -105,7 +107,7 @@ def main() -> int:
             args = [compiler, mode, str(source)]
             exe = valid / f"{mode}.exe"
             if mode in BUILDS:
-                args.append(str(exe))
+                args += ["--native-backend=clang", str(exe)]
             result = run(args, valid)
             if result.returncode != 0 or (mode not in BUILDS and result.stderr):
                 raise AssertionError(f"valid/{mode}: {result.returncode}\n{result.stdout!r}\n{result.stderr!r}")

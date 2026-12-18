@@ -37,7 +37,7 @@ void SemanticAnalyzer::registerPrelude() {
     registerBuiltin("println");
 }
 
-void SemanticAnalyzer::analyze(RealmDecl* realm) {
+void SemanticAnalyzer::analyze(ModuleDecl* module) {
     analysisResult = AnalysisResult{};
     diagnostics.clear();
     currentFunction = nullptr;
@@ -54,7 +54,7 @@ void SemanticAnalyzer::analyze(RealmDecl* realm) {
     // Inject built-in choices if not already declared by the user
     bool hasMaybe = false;
     bool hasResult = false;
-    for (const auto& decl : realm->declarations) {
+    for (const auto& decl : module->declarations) {
         if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
             if (choice->name == "Maybe") hasMaybe = true;
             if (choice->name == "Result") hasResult = true;
@@ -76,7 +76,7 @@ void SemanticAnalyzer::analyze(RealmDecl* realm) {
         someVar.payloads.push_back(std::move(somePayload));
         maybeChoice->variants.push_back(std::move(noneVar));
         maybeChoice->variants.push_back(std::move(someVar));
-        realm->declarations.insert(realm->declarations.begin(), std::move(maybeChoice));
+        module->declarations.insert(module->declarations.begin(), std::move(maybeChoice));
     }
 
     if (!hasResult) {
@@ -99,19 +99,19 @@ void SemanticAnalyzer::analyze(RealmDecl* realm) {
         failVar.payloads.push_back(std::move(failPayload));
         resultChoice->variants.push_back(std::move(okVar));
         resultChoice->variants.push_back(std::move(failVar));
-        realm->declarations.insert(realm->declarations.begin(), std::move(resultChoice));
+        module->declarations.insert(module->declarations.begin(), std::move(resultChoice));
     }
 
-    validateNameCasing(realm);
+    validateNameCasing(module);
 
     enterSemanticScope();
     registerPrelude();
-    registerImports(realm);
-    declareTopLevel(realm);
-    resolveTopLevelTypes(realm);
-    validateNamedLayouts(realm);
+    registerImports(module);
+    declareTopLevel(module);
+    resolveTopLevelTypes(module);
+    validateNamedLayouts(module);
 
-    for (auto& decl : realm->declarations) {
+    for (auto& decl : module->declarations) {
         analyzeDecl(decl.get());
     }
 
@@ -151,7 +151,7 @@ void SemanticAnalyzer::analyze(RealmDecl* realm) {
     }
 }
 
-void SemanticAnalyzer::validateNameCasing(const RealmDecl* realm) {
+void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
     const auto requireCase = [this](
                                 const std::string& name,
                                 const SourceSpan& span,
@@ -315,7 +315,7 @@ void SemanticAnalyzer::validateNameCasing(const RealmDecl* realm) {
         requireBlock(fn->body.get());
     };
 
-    for (const auto& decl : realm->declarations) {
+    for (const auto& decl : module->declarations) {
         if (const auto* shape = dynamic_cast<const ShapeDecl*>(decl.get())) {
             requireCase(shape->name, shape->span, true, "Type name");
             requireTypeParameters(shape->typeParams, shape->span);
@@ -362,7 +362,7 @@ void SemanticAnalyzer::validateNameCasing(const RealmDecl* realm) {
     }
 }
 
-void SemanticAnalyzer::registerImports(const RealmDecl* realm) {
+void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
     auto defineModule = [&](const std::string& name, std::shared_ptr<ModuleInfo> moduleInfo = {}) {
         auto sym = std::make_shared<Symbol>();
         sym->name = name;
@@ -457,7 +457,7 @@ void SemanticAnalyzer::registerImports(const RealmDecl* realm) {
         }
     };
 
-    for (const auto& imp : realm->imports) {
+    for (const auto& imp : module->imports) {
         if (!imp.items.empty()) {
             for (const auto& item : imp.items) {
                 registerImportedName(item.alias.empty() ? item.name : item.alias);

@@ -29,7 +29,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             diffutils
-            python
+            mingw-w64-ucrt-x86_64-python
             git
       - name: Record exact source and toolchain provenance
         env:
@@ -40,7 +40,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD_SHA"
           git diff --exit-code
           uname -a
-          pacman -Q msys2-runtime python
+          pacman -Q msys2-runtime mingw-w64-ucrt-x86_64-python
           clang++ --version
       - name: Configure and build exact head compiler
         run: |

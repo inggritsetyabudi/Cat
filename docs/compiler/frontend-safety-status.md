@@ -11,7 +11,7 @@ The frontend currently enforces these core rules:
 - validation for safe borrow returns
 - raw-address fencing in safe code paths
 - typed dependency function contracts through `claw.toml`, including `raw` and `safe` external call boundaries
-- canonical type layout, aggregate ABI pass classification, and linkage metadata across OIR and LIR
+- canonical type layout, aggregate ABI pass classification, and linkage metadata across MIR and LIR
 - foreign ABI hardening so non-`claw` safe external contracts only accept FFI-stable boundary types
 - explicit drop scheduling for reassignment, block exit, `return`, and loop-control exits
 
@@ -57,8 +57,8 @@ bash tests/run_all_tests.sh
 
 ## Current Notes
 
-- OIR and LIR preserve explicit raw-region tagging across nested control-flow blocks, so unsafe boundaries remain visible before backend lowering.
+- MIR and LIR preserve explicit raw-region tagging across nested control-flow blocks, so unsafe boundaries remain visible before backend lowering.
 - dependency-backed external calls without shared signatures still lower as opaque external results, require explicit `raw`, and are only allowed as standalone statements.
-- dependency-backed external calls with shared `claw.toml` contracts carry typed signatures plus ABI, dependency-root, and symbol metadata through OIR and LIR.
+- dependency-backed external calls with shared `claw.toml` contracts carry typed signatures plus ABI, dependency-root, and symbol metadata through MIR and LIR.
 - safe external contracts that target non-`claw` ABIs are forced onto FFI-stable boundary types, so internal string/view types and handles cannot masquerade as foreign safe values.
 - the frontend is strong enough to support the current first LLVM backend path, but the revised surface migration still needs more cleanup before we call that story settled.

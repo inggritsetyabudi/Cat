@@ -4,6 +4,7 @@
 #include "frontend/diagnostics/diagnostics.h"
 #include "driver/workspace/workspace.h"
 
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,15 +20,16 @@ bool isRootMainEntryUnit(
     const claw::workspace::LoadedUnit& unit) {
     return project.structuredPackage &&
         unit.path.filename() == "main.cat" &&
-        unit.path.parent_path().lexically_normal() == project.packageRoot.lexically_normal();
+        (std::filesystem::weakly_canonical(unit.path.parent_path()) == std::filesystem::weakly_canonical(project.packageRoot) ||
+         std::filesystem::weakly_canonical(unit.path.parent_path()) == std::filesystem::weakly_canonical(project.packageRoot / "src"));
 }
 
-const claw::frontend::FnDecl* findDeclaredMain(const claw::frontend::RealmDecl* realm) {
-    if (!realm) {
+const claw::frontend::FnDecl* findDeclaredMain(const claw::frontend::ModuleDecl* module) {
+    if (!module) {
         return nullptr;
     }
 
-    for (const auto& decl : realm->declarations) {
+    for (const auto& decl : module->declarations) {
         if (auto* fn = dynamic_cast<const claw::frontend::FnDecl*>(decl.get())) {
             if (fn->name == "main") {
                 return fn;
@@ -38,13 +40,13 @@ const claw::frontend::FnDecl* findDeclaredMain(const claw::frontend::RealmDecl* 
     return nullptr;
 }
 
-size_t countDeclaredMains(const claw::frontend::RealmDecl* realm) {
-    if (!realm) {
+size_t countDeclaredMains(const claw::frontend::ModuleDecl* module) {
+    if (!module) {
         return 0;
     }
 
     size_t count = 0;
-    for (const auto& decl : realm->declarations) {
+    for (const auto& decl : module->declarations) {
         if (auto* fn = dynamic_cast<const claw::frontend::FnDecl*>(decl.get())) {
             if (fn->name == "main") {
                 ++count;
@@ -351,9 +353,9 @@ void validateEntryPoint(
         return;
     }
 
-    const auto* realm = unit.ast.get();
+    const auto* module = unit.ast.get();
     const claw::frontend::FnDecl* entryFn = nullptr;
-    for (const auto& decl : realm->declarations) {
+    for (const auto& decl : module->declarations) {
         if (auto* fn = dynamic_cast<const claw::frontend::FnDecl*>(decl.get())) {
             if (fn->name == "main") {
                 entryFn = fn;
@@ -366,7 +368,7 @@ void validateEntryPoint(
         claw::frontend::Diagnostic diagnostic;
         diagnostic.stage = "entry";
         diagnostic.message = "Entry module must define `fn main()` with no parameters.";
-        diagnostic.span = realm->span;
+        diagnostic.span = module->span;
         diagnostic.path = unit.path.string();
         throw claw::frontend::DiagnosticError("Entry point validation failed.", {diagnostic});
     }

@@ -111,13 +111,13 @@ def main() -> int:
         result = run(compiler, "doc", str(nonshare_source))
         require(result.returncode == 0, "a non-share documentation warning must be non-fatal", result)
         require(result.stdout == "", "an undocumented shared item or non-share item must not render", result)
-        require("warning[doc]" in result.stderr and "non-share declaration 'private_fn'" in result.stderr,
+        require("warning[CAT0007]" in result.stderr and "non-share declaration 'private_fn'" in result.stderr,
                 "expected warning for documentation attached to a non-share declaration", result)
         require(f"{nonshare_source}:1:1" in result.stderr, "warning should point to the doc comment location", result)
         require("# public_without_docs" not in result.stdout,
                 "documentation must not falsely attach across an intervening declaration", result)
         check = run(compiler, "check", str(nonshare_source))
-        require(check.returncode == 0 and "warning[doc]" in check.stderr,
+        require(check.returncode == 0 and "warning[CAT0007]" in check.stderr,
                 "parser documentation warnings should also be surfaced by `claw check`", check)
         print("[doc-cli/pass] non-share warning is non-fatal and docs do not jump declarations")
 
@@ -126,7 +126,7 @@ def main() -> int:
         result = run(compiler, "doc", str(orphan_source))
         require(result.returncode == 0, "orphan documentation must warn rather than fail", result)
         require(result.stdout == "", "orphan documentation must not produce Markdown", result)
-        require("warning[doc]" in result.stderr and "no following top-level declaration" in result.stderr,
+        require("warning[CAT0007]" in result.stderr and "no following top-level declaration" in result.stderr,
                 "expected orphan documentation warning", result)
         require(f"{orphan_source}:2:1" in result.stderr, "orphan warning should point to its first doc line", result)
         print("[doc-cli/pass] orphan docs warn non-fatally with source location")
@@ -135,7 +135,7 @@ def main() -> int:
         malformed_source.write_text("/// malformed declaration\nshare fn broken( { }\n", encoding="utf-8")
         result = run(compiler, "doc", str(malformed_source))
         require(result.returncode == 1, "parse errors in `claw doc` must fail", result)
-        require(result.stdout == "" and "error[parse]" in result.stderr,
+        require(result.stdout == "" and "error[CAT0002]" in result.stderr,
                 "parse errors should be reported without Markdown output", result)
         print("[doc-cli/pass] malformed source exits nonzero")
 

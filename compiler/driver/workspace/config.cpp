@@ -316,11 +316,7 @@ ProjectConfig parseTomlConfig(
                 pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), "Invalid project key: '" + key + "'.");
                 continue;
             }
-            if (key == "entry") {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Project config key 'entry' is not allowed. Root main.cat is the fixed workspace entry.");
-                continue;
-            }
-            if (key != "name" && key != "version" && key != "edition") {
+            if (key != "name" && key != "version" && key != "edition" && key != "license" && key != "entry") {
                 pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), "Unknown project config key: '" + key + "'.");
                 continue;
             }
@@ -334,12 +330,13 @@ ProjectConfig parseTomlConfig(
             }
 
             const std::string parsedValue = unquoteString(value);
-            if (key == "name") {
-                config.name = parsedValue;
-            } else if (key == "version") {
-                config.version = parsedValue;
-            } else {
-                config.edition = parsedValue;
+            if (key == "name") config.name = parsedValue;
+            else if (key == "version") config.version = parsedValue;
+            else if (key == "edition") config.edition = parsedValue;
+            else if (key == "license") config.license = parsedValue;
+            else if (key == "entry") {
+                config.entry = parsedValue;
+                if (parsedValue != "main.cat" && parsedValue != "src/main.cat") pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Project entry must be \"main.cat\" or \"src/main.cat\". Hint: set entry = \"src/main.cat\" for the standard layout.");
             }
             continue;
         }
@@ -474,11 +471,7 @@ ProjectConfig parseYamlConfig(
                 pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Invalid project key: '" + key + "'.");
                 continue;
             }
-            if (key == "entry") {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, entry.size(), "Project config key 'entry' is not allowed. Root main.cat is the fixed workspace entry.");
-                continue;
-            }
-            if (key != "name" && key != "version" && key != "edition") {
+            if (key != "name" && key != "version" && key != "edition" && key != "license" && key != "entry") {
                 pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Unknown project config key: '" + key + "'.");
                 continue;
             }
@@ -492,12 +485,13 @@ ProjectConfig parseYamlConfig(
             }
 
             const std::string parsedValue = unquoteString(value);
-            if (key == "name") {
-                config.name = parsedValue;
-            } else if (key == "version") {
-                config.version = parsedValue;
-            } else {
-                config.edition = parsedValue;
+            if (key == "name") config.name = parsedValue;
+            else if (key == "version") config.version = parsedValue;
+            else if (key == "edition") config.edition = parsedValue;
+            else if (key == "license") config.license = parsedValue;
+            else if (key == "entry") {
+                config.entry = parsedValue;
+                if (parsedValue != "main.cat" && parsedValue != "src/main.cat") pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Project entry must be \"main.cat\" or \"src/main.cat\". Hint: set entry = \"src/main.cat\" for the standard layout.");
             }
             continue;
         }

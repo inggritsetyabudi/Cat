@@ -30,6 +30,7 @@ public:
           color_(enabled && diagnosticColorEnabled()) {}
 
     void setContext(std::string context) { context_ = std::move(context); }
+    void setPackage(std::string name, std::string version) { package_ = std::move(name); version_ = std::move(version); }
     void setTotal(size_t total) { total_ = total; }
 
     void begin() {
@@ -63,9 +64,12 @@ public:
 
     void succeed() {
         if (!enabled_ || finished_) return;
-        advance(); // Native linking has now returned successfully.
-        render();
-        beforeMessage();
+        advance();
+        if (terminal_) {
+            std::cerr << "\r\033[K" << styled("Completed", "32") << " " << styled(package_, "1")
+                      << " " << styled("v" + version_, "2") << "\n";
+            lineOpen_ = false;
+        }
         finished_ = true;
     }
 
@@ -84,22 +88,18 @@ private:
     }
 
     void render() {
+        if (!terminal_) return; // Non-interactive: no animation.
         constexpr size_t width = 20;
-        const size_t filled = width * completed_ / total_;
-        const std::string bar = "[" + std::string(filled, '/') + std::string(width - filled, ':') + "]";
-        const std::string counter = std::to_string(completed_) + "/" + std::to_string(total_);
-        const auto label = kStages[static_cast<size_t>(activeStage_)];
-        const std::string plain = bar + " " + counter + " " + std::string(label) + " " + context_;
-        if (terminal_ && lineOpen_) std::cerr << '\r';
-        std::cerr << styled(bar, "36") << " " << styled(counter, "2") << " "
-                  << styled(label, "1") << " " << styled(context_, "2");
-        if (terminal_) {
-            if (lastWidth_ > plain.size()) std::cerr << std::string(lastWidth_ - plain.size(), ' ');
-            lastWidth_ = plain.size();
-            lineOpen_ = true;
-        } else {
-            std::cerr << '\n';
-        }
+        const size_t filled = total_ ? width * completed_ / total_ : width;
+        const bool done = completed_ >= total_;
+        const std::string bar = "[" + std::string(filled, '=') + (filled < width ? ">" : "") +
+            std::string(width > filled ? width - filled - (filled < width ? 1 : 0) : 0, ' ') + "]";
+        const auto pass = kStages[static_cast<size_t>(activeStage_)];
+        const std::string counter = "[" + std::to_string(completed_) + "/" + std::to_string(total_) + "]";
+        std::cerr << "\r\033[K" << styled("Building", "36") << " " << styled(package_, "1;37")
+                  << " " << styled("v" + version_, "2") << " " << styled(bar, done ? "32" : "36")
+                  << " " << styled(pass, "33") << " " << styled(counter, "2");
+        lineOpen_ = true;
         std::cerr.flush();
     }
 
@@ -114,6 +114,8 @@ private:
     size_t lastWidth_ = 0;
     claw::driver::NativeBuildStage activeStage_ = claw::driver::NativeBuildStage::Resolving;
     std::string context_;
+    std::string package_ = "app";
+    std::string version_ = "0.1.0";
 };
 
 std::string colorizeDiagnosticToken(std::string text, std::string_view token, std::string_view color);
@@ -155,9 +157,9 @@ bool isRootMainEntryUnit(
     const claw::workspace::LoadedProject& project,
     const claw::workspace::LoadedUnit& unit);
 
-const claw::frontend::FnDecl* findDeclaredMain(const claw::frontend::RealmDecl* realm);
+const claw::frontend::FnDecl* findDeclaredMain(const claw::frontend::ModuleDecl* module);
 
-size_t countDeclaredMains(const claw::frontend::RealmDecl* realm);
+size_t countDeclaredMains(const claw::frontend::ModuleDecl* module);
 
 bool containsMainCallExpr(const claw::frontend::Expr* expr);
 
@@ -177,7 +179,7 @@ void validateEntryPoint(
     const claw::frontend::SemanticAnalyzer& sema,
     bool requireEntry);
 
-std::string renderDocumentation(const claw::frontend::RealmDecl& realm);
+std::string renderDocumentation(const claw::frontend::ModuleDecl& module);
 
 void printUsage(bool toStderr = false);
 

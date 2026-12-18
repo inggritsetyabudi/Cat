@@ -24,7 +24,7 @@ std::string indentText(int indent);
 
 std::string formatValue(const LirValue& value);
 
-LirValue lowerValue(const OirValue& value);
+LirValue lowerValue(const MirValue& value);
 
 std::string tailSegment(std::string_view text);
 
@@ -36,7 +36,7 @@ std::string receiverSegment(std::string_view text);
 
 std::string sanitizeHookSegment(std::string_view text);
 
-std::optional<LirExternalCallInfo> lowerExternalInfo(const OirCallInst& call);
+std::optional<LirExternalCallInfo> lowerExternalInfo(const MirCallInst& call);
 
 std::string externalInfoSuffix(const std::optional<LirExternalCallInfo>& info);
 
@@ -60,11 +60,11 @@ bool requiresBoundsCheck(std::string_view name);
 
 bool isOpaqueExternalType(std::string_view type);
 
-LirCallKind classifyCallKind(const OirCallInst& call, const std::unordered_set<std::string>& knownFunctions);
+LirCallKind classifyCallKind(const MirCallInst& call, const std::unordered_set<std::string>& knownFunctions);
 
-LirSafetyTag classifyCallSafety(const OirCallInst& call);
+LirSafetyTag classifyCallSafety(const MirCallInst& call);
 
-std::string classifyHook(const OirCallInst& call, LirCallKind kind);
+std::string classifyHook(const MirCallInst& call, LirCallKind kind);
 
 std::string callKindName(LirCallKind kind);
 
@@ -79,9 +79,9 @@ void addEdge(
 
 void populatePredecessors(LirFunction& function);
 
-LirFunction lowerFunction(const OirFunction& fn, const std::unordered_set<std::string>& knownFunctions);
+LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::string>& knownFunctions);
 
-std::unordered_set<std::string> collectKnownFunctions(const OirProgram& program);
+std::unordered_set<std::string> collectKnownFunctions(const MirProgram& program);
 
 std::string formatInst(const LirInst& inst, int indent);
 

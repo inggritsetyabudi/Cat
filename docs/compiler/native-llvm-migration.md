@@ -17,7 +17,7 @@ CMake produk default = LLVM: configure polos menuntut SDK tepat 23.1.3 lewat `-D
 Jalur opt-in ini adalah **jembatan transisi**, bukan backend direct-LIR yang sudah selesai:
 
 ```text
-Cat source → parser → sema → ownership → OIR → LIR
+Cat source → parser → sema → ownership → MIR → LIR
   → emitter LLVM text Cat yang sudah ada
   → LLVM 23.1.3 di dalam proses: parse → verify → DataLayout
   → O0 atau pipeline LLVM O2 → native ELF object
@@ -66,7 +66,7 @@ Tes API memeriksa object ELF O0/O2, parser, verifier, target, DataLayout, pelest
 1. Selesaikan bukti jembatan object dan jalur default pada snapshot sama; perluas matriks fitur Cat, ABI runtime, target sanitizer, serta kegagalan emisi/link. Pastikan fixture Safe tetap ditolak sebelum artefak native.
 2. Ganti emitter teks dengan konstruksi LLVM API langsung dari LIR Cat secara modular. Admission per irisan harus eksplisit; tidak boleh mengubah identitas binding, cleanup, kontrol alur, atau semantik agar sesuai kemudahan backend. Perbandingan output dan diagnostik dengan baseline tetap wajib.
 3. Ambil alih kompilasi runtime dan perencanaan linker/platform. Pilihan LLD/driver linker memerlukan bukti startup, CRT, simbol, dependensi, diagnostics, dan failure behavior; object-only tidak menyelesaikannya.
-4. Tutup gap v0.1–v0.3 menurut [matriks penerimaan](v0.1-v0.3-acceptance-matrix.md) dan tiga otoritas `cat-northstar`, bukan dari jumlah tes yang hijau. Koleksi/pattern/slicing yang belum lengkap tetap belum lengkap.
+4. Tutup gap v0.1–v0.3 menurut [matriks penerimaan](v0.1-v0.3-acceptance-matrix.md) dan tiga otoritas `design`, bukan dari jumlah tes yang hijau. Koleksi/pattern/slicing yang belum lengkap tetap belum lengkap.
 5. Sebelum mempertimbangkan merge: review independen; full suite Release dan sanitizer compiler/target; Linux dan Windows pada SHA sama; bukti Fast/Safe/Simple; tidak ada regresi native/CLI; seluruh blocker terbuka diklasifikasi jujur. Merge tetap menunggu kematangan, bukan otomatis setelah irisan pertama.
 
 PR #36 hanya referensi eksperimen. Kegagalan stack Windows `0xC0000005` versus `0xC00000FD` belum terbukti penyebabnya dan tidak diselesaikan oleh jalur Linux ini. PR #37 tidak menjadi basis kode atau otoritas yang sudah digabungkan. Arena self-reference dan borrowed ordinary shape fields tetap ditunda; tidak disentuh. Ledger PRD tidak dinaikkan labelnya oleh tersedianya opsi backend ini.

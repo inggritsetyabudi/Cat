@@ -3,6 +3,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
+# Variant contract: product claw defaults to llvm-direct-lld; the no-LLVM
+# legacy-only variant rejects that default honestly. Suites that assert the
+# product default must only do so for the product variant; every other
+# native build in this suite pins --native-backend=clang explicitly.
+CLAW_VARIANT="product"
+if [[ -n "${CLAW_EXE:-}" ]] && "$CLAW_EXE" --version 2>/dev/null | grep -q "no-LLVM legacy-only"; then
+    CLAW_VARIANT="no-llvm"
+fi
+export CLAW_VARIANT
+echo "=== C@ test suite variant: $CLAW_VARIANT (CLAW_EXE=${CLAW_EXE:-unset}) ==="
+
 echo "=== Running C@ PRD Doc-Test Suite (tagged slice) ==="
 bash "$SCRIPT_DIR/docs/run_doc_tests.sh"
 
@@ -31,8 +42,8 @@ echo "=== Running C@ Lexer Comment Regression Suite ==="
 bash "$SCRIPT_DIR/semantic/run_lexer_comment_tests.sh"
 
 echo ""
-echo "=== Running C@ OIR Formatter Golden Test Suite ==="
-bash "$SCRIPT_DIR/ir/run_oir_tests.sh"
+echo "=== Running C@ MIR Formatter Golden Test Suite ==="
+bash "$SCRIPT_DIR/ir/run_mir_tests.sh"
 
 echo ""
 echo "=== Running C@ Backend LLVM Test Suite ==="

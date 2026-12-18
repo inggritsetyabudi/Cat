@@ -329,10 +329,10 @@ std::string formatDecl(const LirDecl& decl) {
 
 } // namespace lir_detail
 
-std::string formatLirRealm(const LirRealm& realm) {
+std::string formatLirModule(const LirModule& module) {
     std::ostringstream out;
-    out << "lir.module " << (realm.name.empty() ? std::string("<unknown>") : realm.name) << "\n";
-    for (const auto& decl : realm.decls) {
+    out << "lir.module " << (module.name.empty() ? std::string("<unknown>") : module.name) << "\n";
+    for (const auto& decl : module.decls) {
         out << formatDecl(decl);
     }
     return out.str();
@@ -340,13 +340,13 @@ std::string formatLirRealm(const LirRealm& realm) {
 
 std::string formatLirProgram(const LirProgram& program) {
     std::ostringstream out;
-    out << "lir.program entry " << (program.entryRealm.empty() ? std::string("<unknown>") : program.entryRealm)
+    out << "lir.program entry " << (program.entryModule.empty() ? std::string("<unknown>") : program.entryModule)
         << " symbol " << (program.entrySymbol.empty() ? std::string("<unknown>::main") : program.entrySymbol) << "\n";
-    for (size_t i = 0; i < program.realms.size(); ++i) {
+    for (size_t i = 0; i < program.modules.size(); ++i) {
         if (i > 0) {
             out << "\n";
         }
-        out << formatLirRealm(program.realms[i]);
+        out << formatLirModule(program.modules[i]);
     }
     return out.str();
 }

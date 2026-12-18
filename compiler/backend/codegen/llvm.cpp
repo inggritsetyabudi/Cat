@@ -26,16 +26,16 @@ std::string emitLlvmIr(const LirProgram& program) {
     return LlvmEmitter(program).emit();
 }
 
-std::string emitLlvmIr(std::string_view entryRealm, const std::vector<OirUnitView>& units) {
-    return emitLlvmIr(buildLirProgram(entryRealm, units));
+std::string emitLlvmIr(std::string_view entryModule, const std::vector<MirUnitView>& units) {
+    return emitLlvmIr(buildLirProgram(entryModule, units));
 }
 
 std::string emitNativeLlvmIr(const LirProgram& program) {
     return LlvmEmitter(program, true).emit();
 }
 
-std::string emitNativeLlvmIr(std::string_view entryRealm, const std::vector<OirUnitView>& units) {
-    return emitNativeLlvmIr(buildLirProgram(entryRealm, units));
+std::string emitNativeLlvmIr(std::string_view entryModule, const std::vector<MirUnitView>& units) {
+    return emitNativeLlvmIr(buildLirProgram(entryModule, units));
 }
 
 } // namespace claw::codegen

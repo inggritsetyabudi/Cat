@@ -11,21 +11,21 @@
 #include <vector>
 
 namespace claw::frontend {
-struct RealmDecl;
+struct ModuleDecl;
 }
 
 namespace claw::workspace {
 
 using claw::frontend::Diagnostic;
 using claw::frontend::ImportedBinding;
-using RealmDecl = claw::frontend::RealmDecl;
+using ModuleDecl = claw::frontend::ModuleDecl;
 using claw::frontend::SourceSpan;
 using claw::frontend::TargetSpec;
 
 struct LoadedUnit {
     std::filesystem::path path;
     std::string source;
-    std::unique_ptr<RealmDecl> ast;
+    std::unique_ptr<ModuleDecl> ast;
     std::vector<ImportedBinding> importedBindings;
 };
 
@@ -45,6 +45,8 @@ struct ProjectConfig {
     std::string name;
     std::string version;
     std::string edition;
+    std::string license;
+    std::string entry;
     std::unordered_map<std::string, std::string> dependencies;
     std::unordered_map<std::string, DependencySpec> dependencySpecs;
 };
@@ -80,20 +82,20 @@ private:
     bool isSupportedConfigFile(const std::filesystem::path& path) const;
     std::string readFileText(const std::filesystem::path& path) const;
     ProjectConfig loadProjectConfig(const std::filesystem::path& path) const;
-    std::unique_ptr<RealmDecl> parseSourceFile(const std::filesystem::path& path, const std::string& source) const;
-    void validateRealmPath(LoadedUnit& unit) const;
+    std::unique_ptr<ModuleDecl> parseSourceFile(const std::filesystem::path& path, const std::string& source) const;
+    void validateModulePath(LoadedUnit& unit) const;
     ExportSummary buildExportSummary(const LoadedUnit& unit);
     size_t loadUnitRecursive(const std::filesystem::path& sourcePath);
     std::vector<ImportedBinding> resolveImports(const LoadedUnit& unit);
 
     std::filesystem::path resolveWorkspaceEntryPath(const std::filesystem::path& workspaceRoot) const;
-    std::optional<std::filesystem::path> tryResolveRealmFile(const std::vector<std::string>& segments);
+    std::optional<std::filesystem::path> tryResolveModuleFile(const std::vector<std::string>& segments);
     std::optional<std::filesystem::path> tryResolveNamespaceDir(const std::vector<std::string>& segments);
     std::filesystem::path resolveSiblingModule(const std::filesystem::path& importerPath, const std::string& name, SourceSpan span = {});
-    std::vector<std::string> splitRealmPath(const std::string& realmPath) const;
+    std::vector<std::string> splitModulePath(const std::string& modulePath) const;
     bool isExternalRoot(const std::vector<std::string>& segments) const;
     bool isWorkspaceEntrySource(const std::filesystem::path& path) const;
-    bool refersToWorkspaceEntryRealm(const std::vector<std::string>& segments) const;
+    bool refersToWorkspaceEntryModule(const std::vector<std::string>& segments) const;
     void throwDiagnostic(
         const std::filesystem::path& path,
         const std::string& stage,

@@ -27,12 +27,12 @@ def main() -> int:
         for case in cases:
             name = case["name"]
             source = NEGATIVE / f"{name}.cat"
-            for mode in ("check", "oir", "llvm", "build"):
+            for mode in ("check", "mir", "llvm", "build"):
                 copied = root / f"{name}-{mode}.cat"
                 copied.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
                 exe = root / f"{name}-{mode}.exe"
                 args = [str(compiler), mode, str(copied)]
-                if mode == "build": args.append(str(exe))
+                if mode == "build": args += ["--native-backend=clang", str(exe)]
                 result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
                 stderr = result.stderr.replace("\r", "")
                 location = f"{copied.name}:{case['line']}:{case['column']}"
@@ -57,7 +57,7 @@ def main() -> int:
                     print(f"exit={result.returncode}\nstdout={result.stdout!r}\nstderr={stderr}", file=sys.stderr)
                     return 1
                 passed += 1
-            print(f"[negative/pass] {name}: check/OIR/LLVM/native-build")
+            print(f"[negative/pass] {name}: check/MIR/LLVM/native-build")
     print(f"Negative composition matrix: {len(cases)} cases, {passed} command checks passed.")
     return 0
 

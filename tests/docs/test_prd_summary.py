@@ -17,12 +17,12 @@ assert spec and spec.loader
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 CANONICAL = (
-    "cat-northstar/README.md",
-    "cat-northstar/PRD.md",
-    "cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md",
-    "cat-northstar/ROADMAP-v1-plus.md",
-    "cat-northstar/legacy/cat-language-design-summary.md",
-    "cat-northstar/legacy/cat-language-design-summary_all.md",
+    "design/README.md",
+    "design/prd/PRD.md",
+    "design/prd/PRD-CHANGES-v0.1-to-v1.0.md",
+    "design/roadmap/ROADMAP-v1-plus.md",
+    "design/archive/cat-language-design-summary.md",
+    "design/archive/cat-language-design-summary_all.md",
 )
 VALID = "# PRD\n\n## Satu\n\nRingkas: Teks café → aman.\n\nDetail bukan ringkasan.\n\n## Dua\n\nRingkas: Keputusan kedua.\n"
 

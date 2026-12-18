@@ -1,12 +1,12 @@
 # C@ Implementation Specification (Baseline Subset)
 
-**Baseline:** local maturity state of 2026-12-15 on top of the Arena heap profile (historical G2 inventory baseline `e7789c6efedff677b81c2f883fe8498e32c30554`, 2026-10-18)
+**Baseline:** local maturity state of 2026-12-18 on top of the Arena heap profile (historical G2 inventory baseline `e7789c6efedff677b81c2f883fe8498e32c30554`, 2026-10-18)
 
-**Document date:** 2026-12-15
+**Document date:** 2026-12-18
 
 **Status:** implementation reference for the supported subset; not an amended PRD and not a frozen v1 language specification
 
-This document is a practical reference for the C@ surface that is implemented and tested in this repository. It keeps design intent separate from implementation status: approved decisions remain in [`cat-northstar/PRD.md`](cat-northstar/PRD.md), the v0.1–v1.0 change plan, and the post-v1 roadmap. A feature is described as supported only when compiler paths and tests cover the stated form. The subset is deliberately bounded; pending and incomplete areas remain explicit.
+This document is a practical reference for the C@ surface that is implemented and tested in this repository. It keeps design intent separate from implementation status: approved decisions remain in [`design/prd/PRD.md`](design/prd/PRD.md), the v0.1–v1.0 change plan, and the post-v1 roadmap. A feature is described as supported only when compiler paths and tests cover the stated form. The subset is deliberately bounded; pending and incomplete areas remain explicit.
 
 ## Scope and evidence
 
@@ -57,7 +57,7 @@ Function types, closures, broad generic function surfaces, and arbitrary ABI com
 
 `if` and `pick` values may be passed directly as call arguments; no intermediate `val` is required. Concrete parameter types still guide branch and literal checking. The dynamic parameter of builtin `print`/`println` supplies no expected type, so its argument must infer its own type. The [inline composition regression](tests/codegen/native/fixtures/revise_inline_value_composition.cat) covers direct and nested branches, `UInt8` parameters, typed tuple/array arguments, terminating branches, and owned `String` cleanup.
 
-Builtin `print` and `println` require exactly one argument and only accept the current native runtime's scalar, string/slice, buffer, and pointer-handle domains; this is not general aggregate formatting. `Unit`, tuple, array, range, shape, choice, and `Float128` values are rejected at the argument's source location before LLVM/native generation. Unsupported print arguments must not merely pass `check` and fail later at the LLVM compiler or linker. A `Never` argument may terminate without making the print call. The [rejection matrix](tests/semantic/run_inline_value_errors.py) checks diagnostics, source locations, and absence of generated artifacts across `check`, OIR, LLVM, and native build. This boundary does not prohibit supported aggregates as arguments to ordinary typed functions.
+Builtin `print` and `println` require exactly one argument and only accept the current native runtime's scalar, string/slice, buffer, and pointer-handle domains; this is not general aggregate formatting. `Unit`, tuple, array, range, shape, choice, and `Float128` values are rejected at the argument's source location before LLVM/native generation. Unsupported print arguments must not merely pass `check` and fail later at the LLVM compiler or linker. A `Never` argument may terminate without making the print call. The [rejection matrix](tests/semantic/run_inline_value_errors.py) checks diagnostics, source locations, and absence of generated artifacts across `check`, MIR, LLVM, and native build. This boundary does not prohibit supported aggregates as arguments to ordinary typed functions.
 
 ## Operators and expression boundaries
 
@@ -157,7 +157,9 @@ The complete ownership and local-error form is exercised by [`revise_try_contrac
 
 ## Modules and workspaces
 
-A standalone `.cat` file can be checked or built directly. A workspace contains `claw.toml` and exactly one root `main.cat`; directories below the root form namespaces. Each source file is one module. There is **no required `src/modules.cat` index**, and `main.cat` is entry-only: it cannot be imported and its `main` function is not an ordinary callable module function.
+A standalone `.cat` file can be checked or built directly. A workspace contains `claw.toml` (project name, version, edition, license, entry, and packages used) and exactly one root `main.cat`, declared as `entry = "main.cat"`; `main.cat` must not live in a subfolder and `fn main` must not be declared in any other file; directories below the root form namespaces. Each source file is one module. There is **no required `src/modules.cat` index**, and `main.cat` is entry-only: it cannot be imported and its `main` function is not an ordinary callable module function.
+
+Legacy syntax (`realm`, `hold`, `slot`, `give`, `look`, `edit`, `when`, `otherwise`, generic `of`, `Rune` and other legacy type names) is not part of the language and is rejected. Export is `share` (`share fn`, `share shape`, `share choice`); only shared declarations can be imported. Imported shape/choice (enum) names must start with an uppercase letter. `work` names the workspace root: `import work.module.name`, `import work.module.{ name, Shape }`, and `import work.module.Shape` import shared items; every shared item is available under `work`. `as` is the import alias keyword and, with a type, the numeric casting operator (`value as Int64`, float-to-integer truncates toward zero; casting to `Char` uses `Char.from(n)`).
 
 Imports are explicit and path-based. `import src.math as math_ops` imports the module at `src/math.cat` under an alias; `import super.{ sibling }` addresses a sibling module from a file in the same directory. An import alias must be unique in its file. A declaration is importable only when marked `share`; private declarations do not leak through an import. Imported names are used through the module alias, and unresolved paths, duplicate names, cycles, and visibility violations are errors. The workspace must have one valid root entry and must not define a second entry through an imported file.
 
@@ -167,7 +169,7 @@ The tracked module fixture is [`revise_module_aliases`](tests/semantic/fixtures/
 
 The compiler has tested LLVM emission and native linking for single-file revised programs, root-entry workspaces, direct calls, arithmetic, tuples, fixed arrays, integer/character ranges, `Result`/`Maybe` control flow, scoped references, and `Anchor` paths named by the suites. The product default backend is `llvm-direct-lld` without external clang; it admits only its proven subset and rejects anything outside it with a named boundary diagnostic and no fallback. `--native-backend=clang` is the explicit legacy path and may lower a few forms the default admission rejects; that divergence does not widen the proven default subset. This document does not promise selectable debug/release profiles.
 
-The PR #21 borrowed `Str` / owned `String` foundation is on this baseline. String literals are static borrowed `Str`; `String.from` explicitly copies into owned storage, `as_str` borrows from the owner, and clone/move/cleanup follow the tested [ownership slice](changelog/2026-10-17-str-string-ownership.md). Generic collection storage of `Str`/`String` remains rejected pending borrow/drop propagation. No implicit borrowed-to-owned conversion, interpolation, or arbitrary owned projection is implied. Per-slice labels and evidence are maintained in the [G2 inventory](cat-northstar/FEATURE-STATUS.md).
+The PR #21 borrowed `Str` / owned `String` foundation is on this baseline. String literals are static borrowed `Str`; `String.from` explicitly copies into owned storage, `as_str` borrows from the owner, and clone/move/cleanup follow the tested [ownership slice](changelog/2026-10-17-str-string-ownership.md). Generic collection storage of `Str`/`String` remains rejected pending borrow/drop propagation. No implicit borrowed-to-owned conversion, interpolation, or arbitrary owned projection is implied. Per-slice labels and evidence are maintained in the [G2 inventory](design/FEATURE-STATUS.md).
 
 The following remain bounded, incomplete, or staged: fixed-pool Arena; general lifetime inference; borrowed fields in normal shapes; `ref mut[s]`; full `Vec`/`Map`/`Set`/`Queue` literal and method surfaces; Float128 lowering (v0.4); complete imported-workspace native coverage; broad raw/FFI lowering and the PRD `foreign c` declaration; threading, channels, macros, and self-hosting. Arena's experimental heap profile (plain payloads only, `alloc` returning a read-only `ref T`, lexical `reset`, abort on allocation failure) is implemented in the default and legacy backends; it has no supported API guarantee here, and the fixed-pool/`ref[a]` profile plus self-referential payloads remain staged.
 

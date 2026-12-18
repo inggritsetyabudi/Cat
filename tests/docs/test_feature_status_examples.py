@@ -51,23 +51,23 @@ fn good[T with Comparable](arg: Int32) -> Int32 { val value = arg }
     def test_expected_error_excludes_declaration_checks_but_reports_category(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "cat-northstar").mkdir(parents=True)
-            (root / "cat-northstar/PRD.md").write_text("```cat error: stale\nval Bad = 1\n```\n", encoding="utf-8")
+            (root / "design/prd").mkdir(parents=True)
+            (root / "design/prd/PRD.md").write_text("```cat error: stale\nval Bad = 1\n```\n", encoding="utf-8")
             report = scanner.scan_repository(root)
-            self.assertEqual(report.excluded["expected-error"], ["cat-northstar/PRD.md:1"])
+            self.assertEqual(report.excluded["expected-error"], ["design/prd/PRD.md:1"])
             self.assertFalse(report.findings)
 
     def test_tilde_fences_and_explicit_inventory_skip_history(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "cat-northstar").mkdir(parents=True)
-            (root / "cat-northstar/PRD.md").write_text("~~~cat\nval Bad = 1\n~~~\n", encoding="utf-8")
+            (root / "design/prd").mkdir(parents=True)
+            (root / "design/prd/PRD.md").write_text("~~~cat\nval Bad = 1\n~~~\n", encoding="utf-8")
             (root / "changelog").mkdir()
             (root / "changelog/old.md").write_text("```cat\nval Bad = 1\n```\n", encoding="utf-8")
             report = scanner.scan_repository(root)
             self.assertEqual(len(report.findings), 1)
             self.assertEqual(report.findings[0].rule, "G4")
-            self.assertEqual(report.inventory, ["cat-northstar/PRD.md"])
+            self.assertEqual(report.inventory, ["design/prd/PRD.md"])
 
     def test_g8_checks_exact_modules_cat_but_ignores_strings_comments_and_near_matches(self):
         self.assertEqual([item.rule for item in scanner.scan_fence(fence("import modules.cat\n"))], ["G8"])

@@ -89,6 +89,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
         case TokenKind::Star:
         case TokenKind::Slash:
         case TokenKind::Percent: return 50;
+        case TokenKind::KwAs: return 55;
         case TokenKind::DotDot:
         case TokenKind::DotDotEqual: return 5;
         default: return -1;
@@ -125,6 +126,15 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
         }
 
         const Token opToken = advance();
+        if (kind == TokenKind::KwAs) {
+            auto cast = std::make_unique<UnaryExpr>();
+            cast->span = left->span;
+            auto target = parseType();
+            cast->op = "as:" + target->name;
+            cast->operand = std::move(left);
+            left = std::move(cast);
+            continue;
+        }
         auto expr = std::make_unique<BinaryExpr>();
         expr->span = left->span;
         expr->op = opToken.text;

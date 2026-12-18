@@ -184,26 +184,28 @@ std::string formatDiagnosticsWithSources(
         return formatted;
     }
 
-    if (!compact) {
-        formatted = colorizeDiagnosticToken(std::move(formatted), "error[", "\033[1;31m");
-        formatted = colorizeDiagnosticToken(std::move(formatted), "error:", "\033[1;31m");
-        formatted = colorizeDiagnosticToken(std::move(formatted), "warning[", "\033[1;33m");
-        formatted = colorizeDiagnosticToken(std::move(formatted), "warning:", "\033[1;33m");
-        formatted = colorizeDiagnosticToken(std::move(formatted), "Hint:", "\033[1;36m");
-        formatted = colorizeDiagnosticToken(std::move(formatted), "hint:", "\033[1;36m");
-        return formatted;
+    {
+        std::ostringstream colored;
+        std::istringstream lines(formatted);
+        std::string line;
+        while (std::getline(lines, line)) {
+            auto paint_header = [&](const char* prefix, const char* color) {
+                if (line.rfind(prefix, 0) == 0) {
+                    const size_t close = line.find("]:");
+                    if (close != std::string::npos) line = std::string(color) + line.substr(0, close + 2) + "\033[0m" + line.substr(close + 2);
+                    else line = std::string(color) + line + "\033[0m";
+                    return true;
+                }
+                return false;
+            };
+            if (!paint_header("error[", "\033[1;31m") && !paint_header("warning[", "\033[1;33m")) {
+                if (line.rfind(" = help:", 0) == 0) line = "\033[36m = help:\033[0m" + line.substr(8);
+                else if (line.rfind(" = note:", 0) == 0) line = "\033[2;34m" + line + "\033[0m";
+            }
+            colored << line << '\n';
+        }
+        return colored.str();
     }
-    std::ostringstream colored;
-    std::istringstream lines(formatted);
-    std::string line;
-    while (std::getline(lines, line)) {
-        if (line.rfind("error:", 0) == 0) line = "\033[1;31m" + line + "\033[0m";
-        else if (line.rfind("warning:", 0) == 0) line = "\033[1;33m" + line + "\033[0m";
-        else if (line.rfind(" = note:", 0) == 0 || line.rfind("hint:", 0) == 0)
-            line = "\033[1;36m" + line + "\033[0m";
-        colored << line << '\n';
-    }
-    return colored.str();
 }
 
 std::vector<claw::frontend::Diagnostic> attachPath(

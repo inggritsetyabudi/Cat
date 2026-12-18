@@ -1,0 +1,56 @@
+mir.program entry main symbol main::main
+mir.module main
+mir.choice Result of T, E [abi=claw link=internal symbol=main::Result ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case Ok(T)
+  case Fail(E)
+mir.choice Maybe of T [abi=claw link=internal symbol=main::Maybe ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case None
+  case Some(T)
+mir.fn main() -> Unit [void] [abi=claw link=internal symbol=main::main ffi=false]
+  block entry:
+    val source: ref Str = "workspace"
+    val second: ref Str = "cross-module"
+    goto scope_actual_0
+  block scope_actual_0:
+    val %t0: Name[actual]
+    store_field %t0.text <- source : ref[actual] Str
+    val name: Name[actual] = %t0
+    val %t1: Name[actual]
+    store_field %t1.text <- second : ref[actual] Str
+    val other: Name[actual] = %t1
+    %t2 = call identity_name(name) : Name[actual]
+    val same: Name[actual] = %t2
+    %t3 = call choose_name(same, other) : Name[actual]
+    val selected: Name[actual] = %t3
+    %t4 = call first_text(selected) : ref[actual] Str
+    val text: ref[actual] Str = %t4
+    call println(text) : Unit
+    goto scope_cont_1
+  block scope_cont_1:
+
+mir.module src.nested
+mir.choice Result of T, E [abi=claw link=internal symbol=src.nested::Result ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case Ok(T)
+  case Fail(E)
+mir.choice Maybe of T [abi=claw link=internal symbol=src.nested::Maybe ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case None
+  case Some(T)
+mir.view_shape Name[s] [abi=claw link=shared symbol=src.nested::Name ffi=false]
+  layout repr=claw-internal kind=aggregate size=16 align=8 pass=direct ffi=false
+  field text: ref[s] Str @offset=0 size=16 align=8
+mir.fn identity_name(value: Name[borrow] [direct]) -> Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::identity_name ffi=false]
+  block entry:
+    return value : Name[borrow]
+mir.fn choose_name(left: Name[borrow] [direct], right: Name[borrow] [direct]) -> Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::choose_name ffi=false]
+  block entry:
+    drop right : Name[borrow]
+    return left : Name[borrow]
+mir.fn first_text(value: Name[borrow] [direct]) -> ref[borrow] Str [direct] [abi=claw link=shared symbol=src.nested::first_text ffi=false]
+  block entry:
+    %t0 = field value.text : ref[borrow] Str
+    drop value : Name[borrow]
+    return %t0 : ref[borrow] Str

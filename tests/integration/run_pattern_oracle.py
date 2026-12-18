@@ -226,7 +226,7 @@ def run(compiler: str, case: Case, root: Path) -> tuple[bool, str]:
         return True, output
     if case.build:
         exe = root / f"{case.name}.exe"
-        built = subprocess.run([compiler, "build", str(path), str(exe)], capture_output=True, text=True, timeout=30, env=env)
+        built = subprocess.run([compiler, "build", "--native-backend=clang", str(path), str(exe)], capture_output=True, text=True, timeout=30, env=env)
         if built.returncode != 0:
             return False, "check accepted but bounded build failed\n" + (built.stdout + built.stderr)
         native = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30, env=env)

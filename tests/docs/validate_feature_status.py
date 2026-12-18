@@ -44,8 +44,8 @@ def heading_numbers(path: Path) -> dict[str, set[str]]:
     return result
 
 def _manifest_source(root: Path, source: str, anchor: str, line: int) -> str | None:
-    if not source or not anchor or not source.startswith("cat-northstar/"):
-        raise ValidationError(f"line {line}: source_anchor must be a relative cat-northstar path with #heading-slug")
+    if not source or not anchor or not source.startswith("design/"):
+        raise ValidationError(f"line {line}: source_anchor must be a relative design path with #heading-slug")
     raw_path, actual_anchor = source.split("#", 1) if "#" in source else (source, "")
     if actual_anchor != anchor:
         raise ValidationError(f"line {line}: source_anchor has inconsistent anchor")
@@ -83,7 +83,7 @@ def _source_anchor_ok(root: Path, source_cell: str, source_anchor: str, line: in
     path = (root / raw_path).resolve()
     if source_cell.startswith("ROADMAP:"):
         expected = source_cell.split(":", 1)[1]
-        roadmap = (root / "cat-northstar/ROADMAP-v1-plus.md").resolve()
+        roadmap = (root / "design/roadmap/ROADMAP-v1-plus.md").resolve()
         if path != roadmap:
             raise ValidationError(f"line {line}: {source_cell} source_anchor must target ROADMAP-v1-plus.md")
         if not anchor.startswith(expected + "-"):
@@ -99,7 +99,7 @@ def _source_anchor_ok(root: Path, source_cell: str, source_anchor: str, line: in
     # These two atoms keep M02 as staging, but their normative rule is §3/S76.
     # Do not extend this exception to the milestone itself or other PLAN rows.
     if atom_id in {"G2-PLAN-M02-IMPLICIT-TAIL", "G2-PLAN-M02-IMPLICIT-WARNING"}:
-        normative_anchor = "cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md#3-perubahan-per-bagian-prd"
+        normative_anchor = "design/prd/PRD-CHANGES-v0.1-to-v1.0.md#3-perubahan-per-bagian-prd"
         if source_cell != "PLAN:M02" or source_anchor != normative_anchor:
             raise ValidationError(f"line {line}: {atom_id} requires PLAN:M02 staging and normative §3 implicit-return source")
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -111,7 +111,7 @@ def _source_anchor_ok(root: Path, source_cell: str, source_anchor: str, line: in
         return
     numbers = heading_numbers(path).get(anchor, set())
     expected = _source_number(source_cell)
-    if not source_cell.startswith("PLAN:") and (path != (root / "cat-northstar/PRD.md").resolve() or not anchor.startswith(expected + "-")):
+    if not source_cell.startswith("PLAN:") and (path != (root / "design/prd/PRD.md").resolve() or not anchor.startswith(expected + "-")):
         raise ValidationError(f"line {line}: source_anchor heading number does not match {source_cell}: {source_anchor}")
     if source_cell.startswith("PLAN:"):
         if path.name != "PRD-CHANGES-v0.1-to-v1.0.md":
@@ -169,7 +169,7 @@ def _fixture_assertion_matches(lines: list[str], token: str, assertion: str) -> 
     return False
 
 def _validate_manifest(root: Path, rows: list[tuple[int, list[str]]], errors: list[str]) -> None:
-    path = root / "cat-northstar/feature-status-atoms.json"
+    path = root / "design/feature-status-atoms.json"
     if not path.is_file():
         errors.append(f"missing feature atom manifest: {path.relative_to(root)}")
         return
@@ -205,14 +205,14 @@ def _validate_manifest(root: Path, rows: list[tuple[int, list[str]]], errors: li
         if not assertions_ok: errors.append(f"line {line}: manifest atom {key} assertions must be path/text objects")
         evidence_links = set()
         for link in LINK_RE.finditer(cells[6]):
-            try: evidence_links.add(local_link_target(root, root / "cat-northstar", link.group(2), line))
+            try: evidence_links.add(local_link_target(root, root / "design", link.group(2), line))
             except ValidationError: pass
         if isinstance(source_anchor, str) and "#" in source_anchor:
             raw_path, anchor = source_anchor.split("#", 1)
             if ((root / raw_path).resolve(), anchor) not in evidence_links:
                 errors.append(f"line {line}: source_anchor is not linked by ledger evidence")
         if cells[1].startswith("PLAN:S") and SOURCE_RE.fullmatch(cells[1]):
-            index_path = root / "cat-northstar/feature-status-source-index.json"
+            index_path = root / "design/feature-status-source-index.json"
             try:
                 index_atoms = json.loads(index_path.read_text(encoding="utf-8")).get("atoms", [])
             except (OSError, json.JSONDecodeError, AttributeError):
@@ -220,7 +220,7 @@ def _validate_manifest(root: Path, rows: list[tuple[int, list[str]]], errors: li
             indexed = next((item for item in index_atoms if isinstance(item, dict) and item.get("id") == key), None)
             if indexed is not None:
                 source_line = int(cells[1].split("S", 1)[1])
-                source_file = root / "cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md"
+                source_file = root / "design/prd/PRD-CHANGES-v0.1-to-v1.0.md"
                 source_lines = source_file.read_text(encoding="utf-8").splitlines() if source_file.is_file() else []
                 excerpt = indexed.get("source_excerpt")
                 if source_line < 1 or source_line > len(source_lines):
@@ -233,7 +233,7 @@ def _validate_manifest(root: Path, rows: list[tuple[int, list[str]]], errors: li
         if not assertions: errors.append(f"line {line}: accepted manifest atom {key} assertions must be nonempty")
         evidence_paths = set()
         for link in LINK_RE.finditer(cells[6]):
-            try: evidence_paths.add(local_link_target(root, root / "cat-northstar", link.group(2), line)[0])
+            try: evidence_paths.add(local_link_target(root, root / "design", link.group(2), line)[0])
             except ValidationError: pass
         for fixture in fixtures if isinstance(fixtures, list) else []:
             target = (root / fixture).resolve()
@@ -304,7 +304,7 @@ def _bounded_text(text: str) -> str:
     return NEGATED_UNIVERSAL_RE.sub("", text)
 
 def validate(root: Path) -> list[str]:
-    doc, prd = root / "cat-northstar/FEATURE-STATUS.md", root / "cat-northstar/PRD.md"
+    doc, prd = root / "design/FEATURE-STATUS.md", root / "design/prd/PRD.md"
     if not doc.is_file(): return [f"missing status document: {doc.relative_to(root)}"]
     if not prd.is_file(): return [f"missing PRD source: {prd.relative_to(root)}"]
     lines = doc.read_text(encoding="utf-8").replace("\r\n", "\n").splitlines()

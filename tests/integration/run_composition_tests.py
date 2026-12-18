@@ -20,6 +20,8 @@ fallback = ROOT / "build" / "claw"
 if not fallback.is_file():
     fallback = ROOT / "build-ucrt64-clang" / "claw.exe"
 CLAW = Path(os.environ.get("CLAW_EXE", str(fallback))).resolve()
+_version = subprocess.run([str(CLAW), "--version"], capture_output=True, text=True, check=False)
+PRODUCT = "no-LLVM legacy-only" not in (_version.stdout + _version.stderr)
 CASES = [
     ("composition_core", FIX / "composition_core.cat", "9\n11\n15\n12\n15\n8\nA\n2\n"),
     ("composition_workspace", FIX / "composition_workspace", "9\n5\n"),
@@ -102,15 +104,21 @@ def main() -> int:
         runs += 1
         # Product default (no flag): llvm-direct-lld must accept every
         # composition fixture, including the local-module workspace, with
-        # the same exact stdout as the legacy path.
-        default_exe = ART / f"{name}.default.exe"
-        default_exe.unlink(missing_ok=True)
-        p = run([str(CLAW), "build", str(source), str(default_exe)])
-        if p.returncode or not default_exe.is_file():
-            fail(f"default build failed for {name}", p)
-        execute(default_exe, expected)
-        runs += 1
-        print(f"[composition/default/pass] {name}: exact stdout", flush=True)
+        # the same exact stdout as the legacy path. The no-LLVM legacy-only
+        # variant rejects that default by design, so this assertion is
+        # product-only (also registered in product ctest); the skip is
+        # recorded, never silent.
+        if PRODUCT:
+            default_exe = ART / f"{name}.default.exe"
+            default_exe.unlink(missing_ok=True)
+            p = run([str(CLAW), "build", str(source), str(default_exe)])
+            if p.returncode or not default_exe.is_file():
+                fail(f"default build failed for {name}", p)
+            execute(default_exe, expected)
+            runs += 1
+            print(f"[composition/default/pass] {name}: exact stdout", flush=True)
+        else:
+            print(f"[composition/default/skip] {name}: no-LLVM legacy-only variant", flush=True)
         for optimization in ("O0", "O2"):
             for instrumented in ([False, True] if sanitized else [False]):
                 variant = ART / f"{name}.{optimization}{'.san' if instrumented else ''}.exe"
@@ -140,6 +148,22 @@ def main() -> int:
                 runs += 1
                 print(f"[composition/cleanup/pass] {observed.name}: exact free timeline", flush=True)
         print(f"[composition/pass] {name}: check/LLVM/native + O0/O2 targets", flush=True)
+    # Same-named functions in two modules: bare-name backend resolution
+    # cannot tell them apart yet, so BOTH backends must reject honestly.
+    # Regression: legacy used to last-wins and silently print 440/120
+    # instead of 42/120.
+    dup_source = FIX / "duplicate_module_names" / "main.cat"
+    for label, extra in (("legacy", ["--native-backend=clang"]),
+                         ("default", [] if PRODUCT else None)):
+        if extra is None:
+            print("[composition/duplicate/skip] default: no-LLVM legacy-only variant", flush=True)
+            continue
+        dup_exe = ART / f"duplicate_module_names.{label}.exe"
+        dup_exe.unlink(missing_ok=True)
+        p = run([str(CLAW), "build", *extra, str(dup_source), str(dup_exe)])
+        if p.returncode == 0 or dup_exe.exists() or "duplicate function name 'add'" not in p.stderr:
+            fail(f"duplicate module names must be rejected on {label} backend", p)
+        print(f"[composition/duplicate/pass] {label}: honest rejection, no artifact", flush=True)
     for companion in (HERE / "run_negative_composition_tests.py", HERE / "run_pattern_oracle.py"):
         if not companion.is_file():
             fail(f"required companion runner missing: {companion}")

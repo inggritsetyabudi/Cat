@@ -5,8 +5,8 @@ namespace claw::codegen {
 std::string LlvmEmitter::emitFunctionDefs() {
     std::ostringstream out;
     bool first = true;
-    for (const auto& realm : program.realms) {
-        for (const auto& decl : realm.decls) {
+    for (const auto& module : program.modules) {
+        for (const auto& decl : module.decls) {
             if (const auto* fn = std::get_if<LirFunction>(&decl)) {
                 if (!first) {
                     out << "\n";

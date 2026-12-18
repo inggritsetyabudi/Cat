@@ -26,7 +26,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         binding.kind = SymbolKind::Module;
 
         auto moduleInfo = std::make_shared<ModuleInfo>();
-        moduleInfo->realmName = project.units[unitIndex].ast ? project.units[unitIndex].ast->name : std::string{};
+        moduleInfo->moduleName = project.units[unitIndex].ast ? project.units[unitIndex].ast->name : std::string{};
         moduleInfo->exportedItems = buildExportSummary(project.units[unitIndex]).sharedItems;
         binding.moduleInfo = std::move(moduleInfo);
         return binding;
@@ -83,7 +83,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         }
 
         auto moduleInfo = std::make_shared<ModuleInfo>();
-        moduleInfo->realmName = dependencyRoot;
+        moduleInfo->moduleName = dependencyRoot;
         std::vector<Diagnostic> diagnostics;
         for (const auto& [functionName, contract] : specIt->second.functions) {
             ImportedBinding exported;
@@ -120,7 +120,22 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             continue;
         }
 
-        const auto baseSegments = splitRealmPath(imp.modulePath);
+        auto baseSegments = splitModulePath(imp.modulePath);
+        // `work` names the workspace root: import work.module.item
+        const bool workPrefixed = !baseSegments.empty() && baseSegments.front() == "work";
+        if (workPrefixed) {
+            baseSegments.erase(baseSegments.begin());
+            if (baseSegments.empty()) {
+                throwDiagnostic(importerPath, "module", "Import 'work' alone names the workspace; add a module, e.g. `import work.math.{ add }`.", imp.span);
+            }
+        }
+        // Direct item form: import work.module.Item (capital = shape/choice item)
+        std::vector<ImportItem> directItems = imp.items;
+        if (workPrefixed && directItems.empty() && baseSegments.size() >= 2 && hasUppercaseInitial(baseSegments.back())) {
+            ImportItem item; item.name = baseSegments.back(); item.alias = imp.alias;
+            directItems.push_back(item);
+            baseSegments.pop_back();
+        }
         for (const auto& segment : baseSegments) {
             if (!hasLowercaseInitial(segment)) {
                 throwDiagnostic(
@@ -130,15 +145,15 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                     imp.span);
             }
         }
-        if (refersToWorkspaceEntryRealm(baseSegments)) {
+        if (refersToWorkspaceEntryModule(baseSegments)) {
             throwDiagnostic(
                 importerPath,
                 "module",
                 "Workspace entry 'main.cat' cannot be imported or treated as a module surface.",
                 imp.span);
         }
-        if (imp.items.empty()) {
-            const auto resolved = tryResolveRealmFile(baseSegments);
+        if (directItems.empty()) {
+            const auto resolved = tryResolveModuleFile(baseSegments);
             if (resolved.has_value()) {
                 const size_t moduleIndex = loadUnitRecursive(resolved.value());
                 const std::string bindingName = imp.alias.empty() ? baseSegments.back() : imp.alias;
@@ -153,14 +168,30 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 bindings.push_back(std::move(binding));
                 continue;
             }
+            // Direct item form: import work.module.name
+            if (baseSegments.size() >= 2) {
+                std::vector<std::string> parent(baseSegments.begin(), baseSegments.end() - 1);
+                if (const auto parentFile = tryResolveModuleFile(parent)) {
+                    const size_t parentIndex = loadUnitRecursive(parentFile.value());
+                    const auto summary = buildExportSummary(project.units[parentIndex]);
+                    const auto it = summary.sharedItems.find(baseSegments.back());
+                    if (it != summary.sharedItems.end()) {
+                        auto binding = it->second;
+                        binding.name = imp.alias.empty() ? baseSegments.back() : imp.alias;
+                        bindings.push_back(std::move(binding));
+                        continue;
+                    }
+                    throwDiagnostic(importerPath, "module", "Module does not share item '" + baseSegments.back() + "'. Hint: mark it `share` in its file to import it.", imp.span);
+                }
+            }
             throwDiagnostic(importerPath, "module", "Unable to resolve imported module '" + imp.modulePath + "'.", imp.span);
         }
 
-        const auto baseModule = tryResolveRealmFile(baseSegments);
+        const auto baseModule = tryResolveModuleFile(baseSegments);
         if (baseModule.has_value()) {
             const size_t baseIndex = loadUnitRecursive(baseModule.value());
             const auto summary = buildExportSummary(project.units[baseIndex]);
-            for (const auto& item : imp.items) {
+            for (const auto& item : directItems) {
                 const auto it = summary.sharedItems.find(item.name);
                 if (it == summary.sharedItems.end()) {
                     throwDiagnostic(
@@ -178,7 +209,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
 
         std::vector<std::string> namespaceSegments = baseSegments;
         if (const auto namespaceDir = tryResolveNamespaceDir(namespaceSegments)) {
-            for (const auto& item : imp.items) {
+            for (const auto& item : directItems) {
                 if (!hasLowercaseInitial(item.name)) {
                     throwDiagnostic(
                         importerPath,
@@ -199,7 +230,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         }
 
         if (isExternalRoot(baseSegments)) {
-            for (const auto& item : imp.items) {
+            for (const auto& item : directItems) {
                 ImportedBinding binding;
                 if (!item.name.empty() && std::isupper(static_cast<unsigned char>(item.name.front())) != 0) {
                     binding = ImportedBinding{item.name, SymbolKind::Shape};

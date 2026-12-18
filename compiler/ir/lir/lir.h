@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ir/mir/oir.h"
+#include "ir/mir/mir.h"
 
 #include <optional>
 #include <string>
@@ -86,7 +86,7 @@ struct LirStoreInst {
     std::string target;
     LirValue value;
     std::string targetBindingKey;
-    // Assignment through a `ref mut` view (see OirStoreInst): write
+    // Assignment through a `ref mut` view (see MirStoreInst): write
     // the inner value through the borrow instead of rebinding the slot.
     bool throughBorrow = false;
 };
@@ -202,7 +202,7 @@ struct LirFieldInst {
     std::string field;
     std::string type;
     LirSafetyTag safety = LirSafetyTag::ProvenSafe;
-    // Place address for a `ref mut` projection borrow (see OirFieldInst).
+    // Place address for a `ref mut` projection borrow (see MirFieldInst).
     bool address = false;
 };
 
@@ -319,22 +319,22 @@ struct LirStatic {
 
 using LirDecl = std::variant<LirFunction, LirShape, LirChoice, LirStatic>;
 
-struct LirRealm {
+struct LirModule {
     std::string name;
     std::vector<LirDecl> decls;
 };
 
 struct LirProgram {
-    std::string entryRealm;
+    std::string entryModule;
     std::string entrySymbol;
-    std::vector<LirRealm> realms;
+    std::vector<LirModule> modules;
 };
 
-LirProgram buildLirProgram(const OirProgram& program);
-LirProgram buildLirProgram(std::string_view entryRealm, const std::vector<OirUnitView>& units);
-std::string formatLirRealm(const LirRealm& realm);
+LirProgram buildLirProgram(const MirProgram& program);
+LirProgram buildLirProgram(std::string_view entryModule, const std::vector<MirUnitView>& units);
+std::string formatLirModule(const LirModule& module);
 std::string formatLirProgram(const LirProgram& program);
-std::string emitLirProgram(const OirProgram& program);
-std::string emitLirProgram(std::string_view entryRealm, const std::vector<OirUnitView>& units);
+std::string emitLirProgram(const MirProgram& program);
+std::string emitLirProgram(std::string_view entryModule, const std::vector<MirUnitView>& units);
 
 } // namespace claw::frontend

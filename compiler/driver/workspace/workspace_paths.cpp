@@ -73,7 +73,7 @@ std::string ProjectLoader::readFileText(const std::filesystem::path& path) const
     return buffer.str();
 }
 
-std::unique_ptr<RealmDecl> ProjectLoader::parseSourceFile(
+std::unique_ptr<ModuleDecl> ProjectLoader::parseSourceFile(
     const std::filesystem::path& path,
     const std::string& source) const {
     try {

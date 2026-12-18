@@ -11,23 +11,23 @@ namespace claw::frontend {
 
 using namespace lir_detail;
 
-LirProgram buildLirProgram(const OirProgram& program) {
+LirProgram buildLirProgram(const MirProgram& program) {
     LirProgram lowered;
-    lowered.entryRealm = program.entryRealm;
+    lowered.entryModule = program.entryModule;
     lowered.entrySymbol = program.entrySymbol;
 
     const auto knownFunctions = collectKnownFunctions(program);
-    lowered.realms.reserve(program.realms.size());
-    for (const auto& realm : program.realms) {
-        LirRealm loweredRealm;
-        loweredRealm.name = realm.name;
-        loweredRealm.decls.reserve(realm.decls.size());
-        for (const auto& decl : realm.decls) {
+    lowered.modules.reserve(program.modules.size());
+    for (const auto& module : program.modules) {
+        LirModule loweredModule;
+        loweredModule.name = module.name;
+        loweredModule.decls.reserve(module.decls.size());
+        for (const auto& decl : module.decls) {
             std::visit(Overloaded{
-                [&](const OirFunction& fn) {
-                    loweredRealm.decls.push_back(lowerFunction(fn, knownFunctions));
+                [&](const MirFunction& fn) {
+                    loweredModule.decls.push_back(lowerFunction(fn, knownFunctions));
                 },
-                [&](const OirShape& shape) {
+                [&](const MirShape& shape) {
                     LirShape loweredShape;
                     loweredShape.name = shape.name;
                     loweredShape.isViewShape = shape.isViewShape;
@@ -39,9 +39,9 @@ LirProgram buildLirProgram(const OirProgram& program) {
                     for (const auto& field : shape.fields) {
                         loweredShape.fields.push_back(LirShapeField{field.name, field.type});
                     }
-                    loweredRealm.decls.push_back(std::move(loweredShape));
+                    loweredModule.decls.push_back(std::move(loweredShape));
                 },
-                [&](const OirChoice& choice) {
+                [&](const MirChoice& choice) {
                     LirChoice loweredChoice;
                     loweredChoice.name = choice.name;
                     loweredChoice.typeParams = choice.typeParams;
@@ -51,35 +51,35 @@ LirProgram buildLirProgram(const OirProgram& program) {
                     for (const auto& item : choice.cases) {
                         loweredChoice.cases.push_back(LirChoiceCase{item.name, item.payloadTypes});
                     }
-                    loweredRealm.decls.push_back(std::move(loweredChoice));
+                    loweredModule.decls.push_back(std::move(loweredChoice));
                 },
-                [&](const OirStatic& stat) {
+                [&](const MirStatic& stat) {
                     LirStatic loweredStatic;
                     loweredStatic.name = stat.name;
                     loweredStatic.type = stat.type;
                     loweredStatic.value = stat.value;
                     loweredStatic.passKind = stat.passKind;
                     loweredStatic.link = stat.link;
-                    loweredRealm.decls.push_back(std::move(loweredStatic));
+                    loweredModule.decls.push_back(std::move(loweredStatic));
                 }
             }, decl);
         }
-        lowered.realms.push_back(std::move(loweredRealm));
+        lowered.modules.push_back(std::move(loweredModule));
     }
 
     return lowered;
 }
 
-LirProgram buildLirProgram(std::string_view entryRealm, const std::vector<OirUnitView>& units) {
-    return buildLirProgram(buildOirProgram(entryRealm, units));
+LirProgram buildLirProgram(std::string_view entryModule, const std::vector<MirUnitView>& units) {
+    return buildLirProgram(buildMirProgram(entryModule, units));
 }
 
-std::string emitLirProgram(const OirProgram& program) {
+std::string emitLirProgram(const MirProgram& program) {
     return formatLirProgram(buildLirProgram(program));
 }
 
-std::string emitLirProgram(std::string_view entryRealm, const std::vector<OirUnitView>& units) {
-    return formatLirProgram(buildLirProgram(entryRealm, units));
+std::string emitLirProgram(std::string_view entryModule, const std::vector<MirUnitView>& units) {
+    return formatLirProgram(buildLirProgram(entryModule, units));
 }
 
 } // namespace claw::frontend

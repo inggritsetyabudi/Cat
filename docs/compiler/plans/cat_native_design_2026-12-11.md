@@ -1,7 +1,7 @@
 # Desain beku identitas native Cat — untuk Setya, 11 Des 2026
 
 Status: BEKU untuk irisan pertama. Acuan: ide + PRD Setya
-(`cat-northstar/PRD.md`, `PRD-CHANGES-v0.1-to-v1.0.md`, `ROADMAP-v1-plus.md`),
+(`design/prd/PRD.md`, `PRD-CHANGES-v0.1-to-v1.0.md`, `ROADMAP-v1-plus.md`),
 lalu `SPEC.md`, `docs/compiler/native-llvm-migration.md`, matriks v0.1–v0.3.
 Baseline Fase A (HEAD 830f4b3) tercatat di `~/workspace/cat-e2e-20261211/`:
 build default/object/baseline exit 0; `run_all_tests.sh` 16 suite exit 0
@@ -152,7 +152,7 @@ kegagalan link sengaja bersih; klaim dibatasi persis yang teruji
 Fakta terverifikasi ulang: compiler 46 file, 24.145 baris, folder
 analysis/ast/codegen/diagnostics/driver/ir/lexer/parser/workspace.
 File terbesar: analysis/sema.cpp 5.077, ownership.cpp 1.792,
-ir/oir.cpp 1.783, parser.cpp 1.282, types.cpp 1.253, driver/main.cpp
+ir/mir.cpp 1.783, parser.cpp 1.282, types.cpp 1.253, driver/main.cpp
 1.107, ir/lir.cpp 1.090, workspace.cpp 928, codegen/llvm_emit.cpp 914,
 llvm_values.cpp 862, llvm_types.cpp 753, llvm_control.cpp 706,
 llvm_internal.h 607. CMake: CMakeLists.txt 54 baris (daftar source
@@ -223,9 +223,9 @@ ult/non-empty/slice, fail ke blok defect trap tanpa pesan). Validator
 baru `admission_iteration.cpp` dan builder baru
 `builder_iteration.cpp`, modular di bawah 900 baris per file.
 
-Bug re-entry scan Array/Span/Str diperbaiki bersama di OIR/LIR +
+Bug re-entry scan Array/Span/Str diperbaiki bersama di MIR/LIR +
 emitter teks + direct, bukan direplikasi: `RangeScanInit` digeneralisasi
-menjadi `ScanInit` (`scan_init` di format OIR/LIR, golden diperbarui)
+menjadi `ScanInit` (`scan_init` di format MIR/LIR, golden diperbarui)
 yang diemit untuk semua iterable dan mereset index/visible-index tiap
 masuk scan; Range tetap mereset start/end/inclusive/index/finished.
 Fixture baru `revise_scan_reentry` membuktikan scan Str/Array/indexed
@@ -316,7 +316,7 @@ dynamic/rename, kegagalan link); (7) ekspor Cat ke C masuk v1
 atau ditunda; (8) nasib legacy kontrak TOML (hapus/migrasi/
 transisi); (9) kontrak thread/effect/callback/unwind. Urutan
 implementasi sesudah keputusan: parser/AST foreign c -> sema
-external contract yang sama -> ownership/raw boundary -> OIR/LIR
+external contract yang sama -> ownership/raw boundary -> MIR/LIR
 -> emitter teks + direct paritas -> link options driver ->
 fixture positif link pustaka C kecil + suite negatif FFI.
 
@@ -390,7 +390,7 @@ ditutup; Arena/view shape/ref[s] tetap ditolak menunggu desain Setya.
 Duplicate binding: akar di sema, bukan admission. backendBindingKey
 hanya diberikan bila binding men-shadow nama yang sedang terlihat,
 sehingga nama sama di cabang disjoint sama-sama beridentitas nama dan
-bertabrakan di konsumen OIR/LIR. Sekarang setiap binding lokal yang
+bertabrakan di konsumen MIR/LIR. Sekarang setiap binding lokal yang
 mencapai backend menerima identitas unik $local.binding.N.
 
 Literal float eksponen: 0e9999_Float64 salah diklasifikasi direct

@@ -19,7 +19,7 @@ class TestShellStdoutEvidence(unittest.TestCase):
     def repo(self):
         root = Path(tempfile.mkdtemp(prefix='g2-stdout-mutation-'))
         self.addCleanup(shutil.rmtree, root)
-        for directory in ('cat-northstar', 'tests', 'compiler', 'changelog'):
+        for directory in ('design', 'tests', 'compiler', 'changelog'):
             shutil.copytree(ROOT / directory, root / directory,
                             ignore=shutil.ignore_patterns('artifacts', '__pycache__'))
         shutil.copy(ROOT / 'AGENTS.md', root / 'AGENTS.md')
@@ -49,7 +49,7 @@ class TestShellStdoutEvidence(unittest.TestCase):
     def test_expected_output_declaration_is_not_an_assertion(self):
         from validate_feature_status import validate
         root = self.repo()
-        path = root / 'cat-northstar/feature-status-atoms.json'
+        path = root / 'design/feature-status-atoms.json'
         manifest = json.loads(path.read_text(encoding='utf-8'))
         assertion = manifest['G2-PRD-2-ARRAY-I32']['assertions'][0]
         assertion['text'] = next(line for line in (root / NATIVE).read_text(encoding='utf-8').splitlines()

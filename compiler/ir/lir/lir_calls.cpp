@@ -54,7 +54,7 @@ bool isOpaqueExternalType(std::string_view type) {
     return type.starts_with("opaque external result");
 }
 
-LirCallKind classifyCallKind(const OirCallInst& call, const std::unordered_set<std::string>& knownFunctions) {
+LirCallKind classifyCallKind(const MirCallInst& call, const std::unordered_set<std::string>& knownFunctions) {
     if (isRuntimeCall(call.callee)) {
         return LirCallKind::Runtime;
     }
@@ -83,7 +83,7 @@ LirCallKind classifyCallKind(const OirCallInst& call, const std::unordered_set<s
     return LirCallKind::Foreign;
 }
 
-LirSafetyTag classifyCallSafety(const OirCallInst& call) {
+LirSafetyTag classifyCallSafety(const MirCallInst& call) {
     if (isRuntimeCall(call.callee)) {
         return LirSafetyTag::ProvenSafe;
     }
@@ -105,7 +105,7 @@ LirSafetyTag classifyCallSafety(const OirCallInst& call) {
     return requiresBoundsCheck(builtinName) ? LirSafetyTag::BoundsCheckRequired : LirSafetyTag::ProvenSafe;
 }
 
-std::string classifyHook(const OirCallInst& call, LirCallKind kind) {
+std::string classifyHook(const MirCallInst& call, LirCallKind kind) {
     const std::string tail = tailSegment(call.callee);
     switch (kind) {
     case LirCallKind::Runtime:

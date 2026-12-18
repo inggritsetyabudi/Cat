@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = ROOT / 'cat-northstar'
+BASE = ROOT / 'design'
 PREFIX = 'G2-ROADMAP-4-REWRITE-'
-ANCHOR = 'cat-northstar/ROADMAP-v1-plus.md#4-v13-rewrite-macro'
+ANCHOR = 'design/roadmap/ROADMAP-v1-plus.md#4-v13-rewrite-macro'
 # Static reviewed ownership, deliberately not generated from the ledger/manifest.
 OWNERS = {
     'EXPANSION-ORDER': 'Ekspansi terjadi **sebelum** pengecekan tipe',
@@ -48,7 +48,7 @@ class TestRewriteSourceOwnership(unittest.TestCase):
     def test_each_proposed_rule_has_one_canonical_owner_and_verbatim_source(self):
         expected = {PREFIX + suffix for suffix in OWNERS}
         self.assertEqual({key for key in self.rows if key.startswith(PREFIX)}, expected)
-        roadmap = (BASE / 'ROADMAP-v1-plus.md').read_text(encoding='utf-8')
+        roadmap = (BASE / 'roadmap/ROADMAP-v1-plus.md').read_text(encoding='utf-8')
         section = roadmap.split('## 4. v1.3 `rewrite` (macro)', 1)[1].split('\n## 5.', 1)[0]
         for suffix, phrase in OWNERS.items():
             ident = PREFIX + suffix
@@ -70,7 +70,7 @@ class TestRewriteSourceOwnership(unittest.TestCase):
         self.assertEqual(row[3], '[diputuskan]')
         self.assertIn('Hanya staging/keberadaan rewrite', row[4])
         self.assertIn('✅ Diputuskan: masuk **v1.x**, bukan v1.', self.index[ident]['source_excerpt'])
-        self.assertEqual(self.manifest[ident]['source_anchor'], 'cat-northstar/PRD.md#15-foreign-c-annotation-dan-rewrite')
+        self.assertEqual(self.manifest[ident]['source_anchor'], 'design/prd/PRD.md#15-foreign-c-annotation-dan-rewrite')
         self.assertIn('header ROADMAP', row[6])
         self.assertIn('S80 hanya provenance migrasi historis', row[7])
         self.assertEqual(self.rows['G2-PLAN-M10'][1], 'PLAN:M10')
@@ -78,9 +78,9 @@ class TestRewriteSourceOwnership(unittest.TestCase):
         self.assertNotIn('Discrepancy untuk rekonsiliasi terpisah', self.ledger)
 
     def test_roadmap_header_and_historical_migration_are_not_rewritten(self):
-        roadmap = (BASE / 'ROADMAP-v1-plus.md').read_text(encoding='utf-8')
+        roadmap = (BASE / 'roadmap/ROADMAP-v1-plus.md').read_text(encoding='utf-8')
         self.assertIn('Belum ada yang diputuskan kecuali: `rewrite` (macro) ada di v1.x', roadmap)
-        plan = (BASE / 'PRD-CHANGES-v0.1-to-v1.0.md').read_text(encoding='utf-8')
+        plan = (BASE / 'prd/PRD-CHANGES-v0.1-to-v1.0.md').read_text(encoding='utf-8')
         self.assertIn('Label `[diusulkan]`, dipindah ke dokumen roadmap v1+', plan)
         self.assertIn('tidak ada contoh `cat` di bagian ini', plan)
 

@@ -37,16 +37,16 @@ Current fixtures:
 - `revise_bad_try_owned_reuse.cat`
   Expected to fail because `try` consumes an owned `Result`; its source binding cannot be used again.
 - `../native/fixtures/revise_try_contract.cat`
-  Locks in AIR typing for exactly one Result layer, alongside native success/failure coverage.
+  Locks in HIR typing for exactly one Result layer, alongside native success/failure coverage.
 - `../native/fixtures/revise_try_owned_result.cat`
-  Locks in OIR drop behavior and native owned-`Result` propagation/temporary paths, including AddressSanitizer and LeakSanitizer checks when available.
+  Locks in MIR drop behavior and native owned-`Result` propagation/temporary paths, including AddressSanitizer and LeakSanitizer checks when available.
 
-Ownership-specific invalid reuse is asserted by `check` and OIR; the current AIR command emits after semantic analysis and does not run the ownership pass.
+Ownership-specific invalid reuse is asserted by `check` and MIR; the current HIR command emits after semantic analysis and does not run the ownership pass.
 
 Coverage focus:
 - revised parser surface
 - revised module/workspace rules
-- revised AIR printing
+- revised HIR printing
 - revised `Result` / `try` semantic validation
 - `Range[Char]` typing, membership, indexed/plain scans, and Unicode scalar boundaries
 - canonical nominal identity through imported item aliases

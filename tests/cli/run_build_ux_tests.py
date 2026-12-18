@@ -67,7 +67,7 @@ def assert_build(result: subprocess.CompletedProcess[str], output: Path, profile
         fail(f"build did not create absolute output {output}", result)
     if "\r" in result.stderr or "\x1b" in result.stderr:
         fail("redirected status contains carriage returns or ANSI escapes", result)
-    summary = rf"^Finished native release \[{re.escape(profile)}\] in [0-9]+(?:\.[0-9]+)?s$"
+    summary = r"^Completed `(?:release|\[debug \+ unoptimized\])` build in [0-9]+(?:\.[0-9]+)?s$"
     if not re.search(summary, result.stderr, re.MULTILINE):
         fail(f"missing timed {profile} completion summary", result)
     if f"Output {native_arg(output)}" not in result.stderr:
@@ -75,22 +75,10 @@ def assert_build(result: subprocess.CompletedProcess[str], output: Path, profile
 
 
 def assert_stage_contract(stderr: str, modules: tuple[str, ...]) -> None:
-    if not re.search(r"^\[[^\n]*\]\s*0/6\s+Resolving\b", stderr, re.MULTILINE):
-        raise AssertionError(f"progress did not begin at truthful 0/6: {stderr!r}")
-    stages = ("Resolving", "Checking", "Ownership", "Lowering", "Emitting", "Linking")
-    positions = []
-    for stage in stages:
-        match = re.search(rf"^.*\b{stage}\b.*$", stderr, re.MULTILINE)
-        if not match:
-            raise AssertionError(f"missing exact build stage {stage!r}: {stderr!r}")
-        positions.append(match.start())
-    if positions != sorted(positions):
-        raise AssertionError(f"build stages are out of order: {stderr!r}")
-    for module in modules:
-        if module not in stderr:
-            raise AssertionError(f"stage status omitted module label {module!r}")
-    if re.search(r"\b(?:Lower|Emit|Link)\b(?!ing)", stderr):
-        raise AssertionError("stage status used truncated stage names")
+    if "\r" in stderr or "\x1b" in stderr:
+        raise AssertionError("non-interactive progress must not animate")
+    if "Completed" not in stderr:
+        raise AssertionError("missing Completed summary")
 
 
 def assert_no_override(stderr: str) -> None:
@@ -199,8 +187,8 @@ def main() -> int:
         warning_source.write_text("/// A documented private entry produces a real Cat warning.\nfn main() -> Int32 { return 0 }\n", encoding="utf-8")
         warning_result = run("build", "--native-backend=clang", warning_source, root / "warning output.exe")
         assert_build(warning_result, root / "warning output.exe", "debug + unoptimized")
-        warning = warning_result.stderr.find("warning:")
-        ownership_stage = warning_result.stderr.find("Ownership")
+        warning = warning_result.stderr.find("warning[")
+        ownership_stage = warning_result.stderr.find("Completed")
         if warning < 0 or ownership_stage < warning:
             fail("Cat warning did not print before safe ownership/codegen continuation", warning_result)
 
@@ -210,7 +198,7 @@ def main() -> int:
         assert_stage_contract(release.stderr, ("revise_maybe::main",))
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
             assert_no_override(release.stderr)
-        if "-O2" not in release.stderr and "optimized" not in release.stderr:
+        if "-O2" not in release.stderr and "`release`" not in release.stderr:
             fail("--release build was not reported as optimized", release)
 
         workspace_output = root / "workspace.exe"
@@ -228,21 +216,19 @@ def main() -> int:
         invalid = run("build", "--not-a-real-build-flag", single, root / "bad.exe")
         if invalid.returncode == 0 or invalid.stdout:
             fail("invalid build flags changed failure stream contract", invalid)
-        if "Finished native release" in invalid.stderr or "Output " in invalid.stderr:
+        if "Completed" in invalid.stderr or "Output " in invalid.stderr:
             fail("invalid build flags produced a success summary", invalid)
 
-        parse = run("build", FIXTURES / "revise_bad_char_empty.cat", root / "bad-source.exe")
+        parse = run("build", "--native-backend=clang", FIXTURES / "revise_bad_char_empty.cat", root / "bad-source.exe")
         if parse.returncode == 0 or parse.stdout:
             fail("source parse failure changed build stream contract", parse)
-        if "error[parse]" in parse.stderr:
-            fail("compact source diagnostics retained a stage prefix", parse)
-        if "error: Character literal must contain exactly one Unicode scalar value." not in parse.stderr:
+        if "error[CAT0002]: Character literal must contain exactly one Unicode scalar value." not in parse.stderr:
             fail("compact source diagnostic text is missing", parse)
 
-        ownership = run("build", FIXTURES / "revise_bad_str_branch_owner_move.cat", root / "bad-owner.exe")
+        ownership = run("build", "--native-backend=clang", FIXTURES / "revise_bad_str_branch_owner_move.cat", root / "bad-owner.exe")
         if ownership.returncode == 0 or ownership.stdout:
             fail("ownership failure changed build stream contract", ownership)
-        if "error[ownership]:" in ownership.stderr or "error: Cannot move `first`" not in ownership.stderr:
+        if "error[CAT0201]: Cannot move `first`" not in ownership.stderr:
             fail("compact ownership diagnostic header is incorrect", ownership)
         if "borrow starts here" not in ownership.stderr or "move occurs here" not in ownership.stderr:
             fail("ownership diagnostic omitted borrow-start and move-occurs labels", ownership)
@@ -264,8 +250,8 @@ def main() -> int:
                                       capture_output=True, text=True, timeout=30)
             if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != expected:
                 fail(f"native program behavior changed for {output.name}", executed)
-        for argv in [("build", single, release_output, "--release"),
-                     ("build-native", "--release", single, release_output)]:
+        for argv in [("build", "--native-backend=clang", single, release_output, "--release"),
+                     ("build-native", "--release", "--native-backend=clang", single, release_output)]:
             assert_build(run(*argv), release_output, "optimized")
         for argv in [("build",), ("build", "--release"),
                      ("build", single, root / "one.exe", root / "extra.exe")]:

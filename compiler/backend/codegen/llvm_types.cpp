@@ -2,15 +2,54 @@
 
 namespace claw::codegen {
 
+namespace {
+// Identical per-module copies of the builtin Result/Maybe templates are
+// not user duplicates (mirrors direct admission).
+bool isSyntheticBuiltinChoice(const LirChoice& choice) {
+    const auto caseIs = [](const LirChoiceCase& c, const char* name,
+                           std::vector<std::string> payload) {
+        return c.name == name && c.payloadTypes == payload;
+    };
+    if (choice.name == "Result") {
+        return choice.typeParams == std::vector<std::string>{"T", "E"} &&
+            choice.cases.size() == 2 && caseIs(choice.cases[0], "Ok", {"T"}) &&
+            caseIs(choice.cases[1], "Fail", {"E"});
+    }
+    if (choice.name == "Maybe") {
+        return choice.typeParams == std::vector<std::string>{"T"} &&
+            choice.cases.size() == 2 && caseIs(choice.cases[0], "None", {}) &&
+            caseIs(choice.cases[1], "Some", {"T"});
+    }
+    return false;
+}
+
+[[noreturn]] void rejectDuplicateBareName(const char* kind, const std::string& name) {
+    // Bare-name resolution cannot tell same-named declarations in
+    // different modules apart; last-wins here silently called the wrong
+    // function. Reject honestly, matching direct admission, until call
+    // identity is carried from semantic analysis to the backends.
+    throw std::runtime_error(
+        std::string("duplicate ") + kind + " name '" + name +
+        "' across modules makes unqualified references ambiguous. "
+        "Hint: rename one of the '" + name + "' declarations so each "
+        "module exports a distinct name.");
+}
+} // namespace
+
 void LlvmEmitter::collectDecls() {
-    for (const auto& realm : program.realms) {
-        for (const auto& decl : realm.decls) {
+    for (const auto& module : program.modules) {
+        for (const auto& decl : module.decls) {
             std::visit(Overloaded{
                 [&](const LirFunction& fn) {
-                    functionsByName[fn.name] = &fn;
+                    if (!functionsByName.emplace(fn.name, &fn).second) {
+                        rejectDuplicateBareName("function", fn.name);
+                    }
                 },
                 [&](const LirShape& shape) {
-                    shapesByName[shape.name] = &shape;
+                    if (choicesByName.contains(shape.name) ||
+                        !shapesByName.emplace(shape.name, &shape).second) {
+                        rejectDuplicateBareName("shape", shape.name);
+                    }
                     const std::string canonicalName = canonicalBackendTypeBase(shape.name);
                     if (canonicalName != shape.name) {
                         shapesByName[canonicalName] = &shape;
@@ -25,14 +64,25 @@ void LlvmEmitter::collectDecls() {
                     }
                 },
                 [&](const LirChoice& choice) {
-                    choicesByName[choice.name] = &choice;
+                    if (const auto existing = choicesByName.find(choice.name);
+                        existing != choicesByName.end() &&
+                        isSyntheticBuiltinChoice(*existing->second) &&
+                        isSyntheticBuiltinChoice(choice)) {
+                        return;
+                    }
+                    if (shapesByName.contains(choice.name) ||
+                        !choicesByName.emplace(choice.name, &choice).second) {
+                        rejectDuplicateBareName("choice", choice.name);
+                    }
                     const std::string canonicalName = canonicalBackendTypeBase(choice.name);
                     if (canonicalName != choice.name) {
                         choicesByName[canonicalName] = &choice;
                     }
                 },
                 [&](const LirStatic& stat) {
-                    staticsByName[stat.name] = &stat;
+                    if (!staticsByName.emplace(stat.name, &stat).second) {
+                        rejectDuplicateBareName("static", stat.name);
+                    }
                 }
             }, decl);
         }
@@ -40,8 +90,8 @@ void LlvmEmitter::collectDecls() {
 }
 
 const LirFunction* LlvmEmitter::entryFunction() const {
-    for (const auto& realm : program.realms) {
-        for (const auto& decl : realm.decls) {
+    for (const auto& module : program.modules) {
+        for (const auto& decl : module.decls) {
             if (const auto* fn = std::get_if<LirFunction>(&decl)) {
                 if (fn->linkage.symbol == program.entrySymbol) {
                     return fn;
@@ -156,8 +206,8 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
 std::string LlvmEmitter::emitTypeDecls() const {
     std::ostringstream out;
     bool first = true;
-    for (const auto& realm : program.realms) {
-        for (const auto& decl : realm.decls) {
+    for (const auto& module : program.modules) {
+        for (const auto& decl : module.decls) {
             if (const auto* shape = std::get_if<LirShape>(&decl)) {
                 if (!shape->layout.has_value() || shape->layout->isTemplate || !shape->typeParams.empty()) {
                     continue;
@@ -202,8 +252,8 @@ std::string LlvmEmitter::emitTypeDecls() const {
 std::string LlvmEmitter::emitStaticGlobals() {
     std::ostringstream out;
     bool first = true;
-    for (const auto& realm : program.realms) {
-        for (const auto& decl : realm.decls) {
+    for (const auto& module : program.modules) {
+        for (const auto& decl : module.decls) {
             if (const auto* stat = std::get_if<LirStatic>(&decl)) {
                 if (!first) {
                     out << "\n";
@@ -280,8 +330,8 @@ std::string LlvmEmitter::emitStringGlobals() {
             internString(value.text);
         }
     };
-    for (const auto& realm : program.realms) {
-        for (const auto& decl : realm.decls) {
+    for (const auto& module : program.modules) {
+        for (const auto& decl : module.decls) {
             if (const auto* fn = std::get_if<LirFunction>(&decl)) {
                 for (const auto& block : fn->blocks) {
                     for (const auto& inst : block.insts) {

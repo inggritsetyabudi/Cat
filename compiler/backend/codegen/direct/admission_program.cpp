@@ -62,8 +62,8 @@ void validate_static(const LirStatic& static_decl) {
 namespace {
 
 // Semantic analysis injects the builtin Result/Maybe choice templates into
-// every module (realm) that does not declare them, so a workspace program
-// carries one identical copy per module, differing only in its realm-local
+// every module (module) that does not declare them, so a workspace program
+// carries one identical copy per module, differing only in its module-local
 // linkage symbol. Those copies are one type: admission keeps the first and
 // drops later identical copies. A user choice that merely reuses the name
 // with a different shape is not the synthetic template and stays an
@@ -118,8 +118,8 @@ DirectProgram admit_direct_program(const LirProgram& program) {
     DirectProgram admitted;
     std::unordered_set<std::string> global_symbols;
     std::unordered_set<std::string> named_struct_symbols;
-    for (const LirRealm& realm : program.realms) {
-        for (const LirDecl& decl : realm.decls) {
+    for (const LirModule& module : program.modules) {
+        for (const LirDecl& decl : module.decls) {
             if (const auto* function = std::get_if<LirFunction>(&decl)) {
                 if (!admitted.functions_by_name.emplace(function->name, function).second) {
                     reject_admission("duplicate function name '" + function->name +

@@ -1,3 +1,3 @@
 # compiler/ir/mir/builder
 
-Staged penanda: builder MIR (OIR) saat ini di compiler/ir/mir/oir_*.cpp.
+Staged penanda: builder MIR (MIR) saat ini di compiler/ir/mir/mir_*.cpp.

@@ -35,8 +35,8 @@ std::string reservedBuiltinTypeMessage(const std::string& name, const std::strin
 
 } // namespace
 
-void SemanticAnalyzer::declareTopLevel(const RealmDecl* realm) {
-    for (const auto& decl : realm->declarations) {
+void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
+    for (const auto& decl : module->declarations) {
         if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, false)) {
                 continue;
@@ -46,17 +46,17 @@ void SemanticAnalyzer::declareTopLevel(const RealmDecl* realm) {
             } else {
                 typeCatalog.registerShapeName(shape->name, shape->typeParams.size());
             }
-            typeCatalog.registerNominalIdentity(shape->name, nominalTypeIdentity(realm->name, shape->name));
+            typeCatalog.registerNominalIdentity(shape->name, nominalTypeIdentity(module->name, shape->name));
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, true)) {
                 continue;
             }
             typeCatalog.registerChoiceName(choice->name, choice->typeParams.size());
-            typeCatalog.registerNominalIdentity(choice->name, nominalTypeIdentity(realm->name, choice->name));
+            typeCatalog.registerNominalIdentity(choice->name, nominalTypeIdentity(module->name, choice->name));
         }
     }
 
-    for (const auto& decl : realm->declarations) {
+    for (const auto& decl : module->declarations) {
         auto sym = std::make_shared<Symbol>();
 
         if (auto* fn = dynamic_cast<FnDecl*>(decl.get())) {
@@ -111,8 +111,8 @@ void SemanticAnalyzer::declareTopLevel(const RealmDecl* realm) {
     }
 }
 
-void SemanticAnalyzer::resolveTopLevelTypes(const RealmDecl* realm) {
-    for (const auto& decl : realm->declarations) {
+void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
+    for (const auto& decl : module->declarations) {
         if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
             if (!isReservedBuiltinTypeDecl(typeCatalog, shape->name, false)) {
                 analyzeShapeDecl(shape);
@@ -216,7 +216,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const RealmDecl* realm) {
         }
     }
 
-    for (const auto& decl : realm->declarations) {
+    for (const auto& decl : module->declarations) {
         if (auto* fn = dynamic_cast<FnDecl*>(decl.get())) {
             FunctionSignature signature;
             std::unordered_set<std::string> typeParams;
@@ -376,8 +376,8 @@ void SemanticAnalyzer::validateContractImplementation(
     }
 }
 
-void SemanticAnalyzer::validateNamedLayouts(const RealmDecl* realm) {
-    for (const auto& decl : realm->declarations) {
+void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
+    for (const auto& decl : module->declarations) {
         if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, false)) {
                 continue;

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class TestGlobalEvidence(unittest.TestCase):
     def test_entrypoints_are_distinct_executable_fences(self):
-        path = ROOT / 'cat-northstar/PRD.md'
+        path = ROOT / 'design/prd/PRD.md'
         fences = list(read_fences(path))
         canonical = [(line, body) for line, info, body in fences
                      if info == 'cat' and body.strip() == 'fn main() -> Int32 { return 0 }']
@@ -23,9 +23,9 @@ class TestGlobalEvidence(unittest.TestCase):
 
     def test_g7_is_three_documentation_obligations(self):
         import json
-        path = ROOT / 'cat-northstar/feature-status-atoms.json'
+        path = ROOT / 'design/feature-status-atoms.json'
         manifest = json.loads(path.read_text(encoding='utf-8'))
-        ledger = (ROOT / 'cat-northstar/FEATURE-STATUS.md').read_text(encoding='utf-8')
+        ledger = (ROOT / 'design/FEATURE-STATUS.md').read_text(encoding='utf-8')
         for ident in ('G2-PLAN-G7', 'G2-PLAN-G7-RINGKAS-SOURCE',
                       'G2-PLAN-G7-GENERATOR-PROVENANCE'):
             self.assertIn(ident, manifest)
@@ -36,7 +36,7 @@ class TestGlobalEvidence(unittest.TestCase):
 
     def test_archival_encoding_is_not_generated_output_evidence(self):
         for name in ('cat-language-design-summary.md', 'cat-language-design-summary_all.md'):
-            raw = (ROOT / 'cat-northstar/legacy' / name).read_bytes()
+            raw = (ROOT / 'design/archive' / name).read_bytes()
             self.assertEqual(raw.decode('utf-8').encode('utf-8'), raw)
         # This checks archival bytes only. Generator availability is a residual,
         # not a requirement that prevents a future generator from being added.

@@ -24,7 +24,7 @@ implementation; it is not a second public surface. Start from the
 - `frontend/` — lexer, parser, AST, diagnostics.
 - `semantic/` — name resolution and type checking.
 - `ownership/` — ownership and borrow checking.
-- `ir/` — AIR, OIR, and LIR.
+- `ir/` — HIR, MIR, and LIR.
 - `backend/` — LLVM code generation (direct module construction and the
   textual-IR legacy path).
 - `driver/` — command dispatch, workspace loading, native build/link.

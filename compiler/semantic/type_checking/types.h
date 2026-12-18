@@ -207,7 +207,7 @@ struct ImportedBinding {
 };
 
 struct ModuleInfo {
-    std::string realmName;
+    std::string moduleName;
     std::unordered_map<std::string, ImportedBinding> exportedItems;
 };
 

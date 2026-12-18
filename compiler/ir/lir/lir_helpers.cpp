@@ -20,7 +20,7 @@ std::string formatValue(const LirValue& value) {
     return value.text;
 }
 
-LirValue lowerValue(const OirValue& value) {
+LirValue lowerValue(const MirValue& value) {
     return LirValue{value.text, value.type, value.isUnit, value.bindingKey};
 }
 
@@ -89,7 +89,7 @@ std::string sanitizeHookSegment(std::string_view text) {
     return sanitized;
 }
 
-std::optional<LirExternalCallInfo> lowerExternalInfo(const OirCallInst& call) {
+std::optional<LirExternalCallInfo> lowerExternalInfo(const MirCallInst& call) {
     if (call.externalInfo.has_value()) {
         const auto& info = *call.externalInfo;
         return LirExternalCallInfo{info.dependencyRoot, info.abi, info.linkageName, info.rawOnly, info.opaqueResult};

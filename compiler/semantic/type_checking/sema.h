@@ -14,7 +14,7 @@ namespace claw::frontend {
 struct AstNode;
 struct Decl;
 struct ImplementsDecl;
-struct RealmDecl;
+struct ModuleDecl;
 struct FnDecl;
 struct ShapeDecl;
 struct ChoiceDecl;
@@ -42,7 +42,7 @@ class SemanticAnalyzer {
 public:
     explicit SemanticAnalyzer(std::vector<ImportedBinding> importedBindings = {}, TargetSpec target = defaultTargetSpec());
 
-    void analyze(RealmDecl* realm);
+    void analyze(ModuleDecl* module);
     const std::vector<Diagnostic>& warnings() const;
 
     const AnalysisResult& result() const;
@@ -98,12 +98,12 @@ private:
     const Symbol* resolveBorrowSourceSymbol(const Expr* expr) const;
     bool validateScopedBorrowSource(const Expr* expr, const ResolvedType& targetType, const AstNode* node, std::string_view context);
     void registerPrelude();
-    void registerImports(const RealmDecl* realm);
-    void declareTopLevel(const RealmDecl* realm);
-    void resolveTopLevelTypes(const RealmDecl* realm);
+    void registerImports(const ModuleDecl* module);
+    void declareTopLevel(const ModuleDecl* module);
+    void resolveTopLevelTypes(const ModuleDecl* module);
     void validateContractImplementation(const ImplementsDecl& impl, const std::unordered_map<std::string, FunctionSignature>& implMethods);
-    void validateNamedLayouts(const RealmDecl* realm);
-    void validateNameCasing(const RealmDecl* realm);
+    void validateNamedLayouts(const ModuleDecl* module);
+    void validateNameCasing(const ModuleDecl* module);
     bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<std::string>& stack);
 
     void analyzeDecl(Decl* decl);

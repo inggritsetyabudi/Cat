@@ -18,7 +18,7 @@ Use the optional output argument only with `build`. `doc` explicitly rejects an 
 claw (C@ compiler) 0.3.0 (development build, v0.1-v0.3 surface, product LLVM backend)
 ```
 
-A no-LLVM build prints `no-LLVM legacy-only variant` instead of `product LLVM backend`. The number is a development version matching the documented v0.1–v0.3 surface, not a tagged or stable release claim; see [implementation status](../compiler/STATUS.md). There is no implemented `run`, `fmt`, `test`, or package-install command in this CLI. Calling Claw without sufficient arguments, or with an unknown command, prints usage to stderr and exits 1.
+A no-LLVM build prints `no-LLVM legacy-only variant` instead of `product LLVM backend`. The number is a development version matching the documented v0.1–v0.3 surface, not a tagged or stable release claim; see [implementation status](../compiler/STATUS.md). There is no implemented `test` or package-install command in this CLI. Mandatory commands: `build`, `build --release` (optimized; warnings are errors), `check`, `run`, `clean`, `fmt`, `doc`. Calling Claw without sufficient arguments, or with an unknown command, prints usage to stderr and exits 1.
 
 ## Commands and stages
 
@@ -26,18 +26,22 @@ A no-LLVM build prints `no-LLVM legacy-only variant` instead of `product LLVM ba
 | --- | --- | --- |
 | `check` | Load input/import graph; parse; analyze types and entry rules; check ownership and borrows | Success summary on stdout; diagnostics on stderr |
 | `validate` | The same checks, requiring a valid entry point | Workspace graph summary on stdout |
-| `air` | Load and semantically analyze input, then render the entry module's analyzed representation | AIR text on stdout; **returns before ownership checking** |
-| `oir` | Run ownership checks and lower to OIR | Ownership-aware IR on stdout |
-| `lir` | Lower through OIR into backend-facing LIR | LIR on stdout |
+| `hir` | Load and semantically analyze input, then render the entry module's analyzed representation | HIR text on stdout; **returns before ownership checking** |
+| `mir` | Run ownership checks and lower to MIR | Ownership-aware IR on stdout |
+| `lir` | Lower through MIR into backend-facing LIR | LIR on stdout |
 | `llvm` | Lower through LIR and emit LLVM IR | LLVM IR on stdout; does not link an executable |
 | `build` | Validate entry, check ownership, lower through LIR, and build natively with the default `llvm-direct-lld` backend (direct LLVM module construction, IR runtime, in-process LLD; no external `clang`) | Native executable, sibling `.ll` and `.cat.o` artifacts, progress and success path on stderr; stdout empty |
+| `run` | Build and run: folder with `claw.toml` runs the project entry; a single `.cat` file (or folder with exactly one) builds and runs directly; multiple files without `claw.toml` are rejected with a `claw init` hint |
+| `init` | Create minimal `claw.toml` (name, version, edition, license, entry) + `main.cat` in a folder |
+| `clean` | Remove the project `build/` artifacts |
+| `fmt` | Idempotent brace-indent formatter for `.cat` files/folders (`--check` reports only) |
 | `doc` | Parse one regular `.cat` file only; render documented shared top-level declarations | Deterministic UTF-8 Markdown on stdout |
 
-Aliases are `emit-air`, `emit-oir`, `emit-lir`, `emit-llvm`, and `build-native`. They select the corresponding command above.
+Aliases are `emit-hir`, `emit-mir`, `emit-lir`, `emit-llvm`, and `build-native`. They select the corresponding command above.
 
 `check` does not require a `main` in an ordinary standalone library source. A structured workspace's root entry is validated even by `check`; `validate` and `build` always require an entry point. `main` must take no parameters and return `Unit` or `Int32`.
 
-For structured packages rooted at `main.cat`, OIR/LIR/LLVM output includes the loaded program graph; ordinary standalone entry rendering has a narrower module context. These are internal inspection formats, not stable interchange APIs.
+For structured packages rooted at `main.cat`, MIR/LIR/LLVM output includes the loaded program graph; ordinary standalone entry rendering has a narrower module context. These are internal inspection formats, not stable interchange APIs.
 
 ## Typical use
 
@@ -46,8 +50,8 @@ claw check ./hello.cat
 claw validate ./my-app
 claw build ./my-app ./out/my-app.exe
 claw build --release ./my-app ./out/my-app-release.exe
-claw air ./hello.cat > ./hello.air
-claw oir ./hello.cat > ./hello.oir
+claw hir ./hello.cat > ./hello.hir
+claw mir ./hello.cat > ./hello.mir
 claw lir ./hello.cat > ./hello.lir
 claw llvm ./hello.cat > ./hello.ll
 claw doc ./library.cat > ./library-api.md
@@ -77,7 +81,7 @@ CMake's `Debug`/`Release` controls how Claw itself is built. Independently, plai
 
 ## Compact build progress
 
-`build` writes progress, warnings, errors, and its final summary to stderr; stdout remains empty. The six stages are Resolving (input/package/module loading), Checking (semantics/types and entry validation), Ownership (ownership/borrow checking), Lowering (OIR/LIR), Emitting (LLVM code generation), and Linking (in-process LLD on the default backend; native Clang invocation on the legacy path).
+`build` writes progress, warnings, errors, and its final summary to stderr; stdout remains empty. The six stages are Resolving (input/package/module loading), Checking (semantics/types and entry validation), Ownership (ownership/borrow checking), Lowering (MIR/LIR), Emitting (LLVM code generation), and Linking (in-process LLD on the default backend; native Clang invocation on the legacy path).
 
 ```text
 [///:::::::::::::::::] 1/6 Checking hello::main
@@ -123,4 +127,4 @@ Only documented shared functions, shapes, and choices are rendered, in source or
 
 Compiler diagnostics carry a stage, source path/span, and message; warnings are non-fatal. Successful commands return `0`. Invalid usage, unresolved input, compilation rejection, and caught native-build failures return `1`. On the legacy path the native driver reports whether `clang` failed to launch, exited unsuccessfully, or was terminated on POSIX, but Claw's own CLI still returns its failure status rather than promising transparent child exit-code propagation. Default-backend admission and link failures are reported as Claw diagnostics with the same failure status.
 
-A `doc` parse success or an `air` result is not equivalent to `check` success. Likewise, `check` success is not native-backend certification. To demonstrate end-to-end support, include LLVM/native tests and execution evidence as described in [Testing](../compiler/TESTING.md).
+A `doc` parse success or an `hir` result is not equivalent to `check` success. Likewise, `check` success is not native-backend certification. To demonstrate end-to-end support, include LLVM/native tests and execution evidence as described in [Testing](../compiler/TESTING.md).

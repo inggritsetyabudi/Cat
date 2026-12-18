@@ -514,6 +514,21 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 reportError(unary, "Unary operator '-' requires a numeric operand, got " + operandType.describe() + ".");
                 type = makeUnknownType();
             }
+        } else if (unary->op.rfind("as:", 0) == 0) {
+            const std::string targetName = unary->op.substr(3);
+            const bool targetNumeric = targetName.rfind("Int",0)==0 || targetName.rfind("UInt",0)==0 ||
+                targetName.rfind("Float",0)==0 || targetName=="USize";
+            const bool sourceNumeric = operandType.isUnknown() || isNumericTypeName(operandType.name) ||
+                isNumericLiteralType(operandType) || operandType.name=="Char";
+            if (!targetNumeric) {
+                reportError(unary, "`as` casting target must be a numeric type, got " + targetName + ". Hint: cast between integer/float types, e.g. `value as Int64`; use `Char.from(n)` for Char.");
+                type = makeUnknownType();
+            } else if (!sourceNumeric) {
+                reportError(unary, "`as` casting requires a numeric operand, got " + operandType.describe() + ". Hint: only integer, float, and Char values can be cast with `as`.");
+                type = makeUnknownType();
+            } else {
+                type = makePlainType(targetName);
+            }
         } else if (unary->op == "not") {
             if (!operandType.isUnknown() && operandType.name != "Bool") {
                 reportError(unary, "Unary operator 'not' requires Bool, got " + operandType.describe() + ".");
