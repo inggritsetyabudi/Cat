@@ -513,7 +513,14 @@ void FunctionBuilder::build() {
                     const bool dst_signed = is_signed_direct_integer_type(result_type);
                     const std::string name = sanitize_local_name(unary->result);
                     if (src_float && dst_float) result = builder.CreateFPCast(operand, target, name);
-                    else if (src_float) result = dst_signed ? builder.CreateFPToSI(operand, target, name) : builder.CreateFPToUI(operand, target, name);
+                    else if (src_float) {
+                        // Saturating cast: out-of-range clamps, NaN -> 0.
+                        llvm::Function* sat = llvm::Intrinsic::getOrInsertDeclaration(
+                            module_builder.module.get(),
+                            dst_signed ? llvm::Intrinsic::fptosi_sat : llvm::Intrinsic::fptoui_sat,
+                            {target, operand->getType()});
+                        result = builder.CreateCall(sat, {operand}, name);
+                    }
                     else if (dst_float) result = src_signed ? builder.CreateSIToFP(operand, target, name) : builder.CreateUIToFP(operand, target, name);
                     else result = builder.CreateIntCast(operand, target, src_signed, name);
                 } else if (unary->op == "-") {

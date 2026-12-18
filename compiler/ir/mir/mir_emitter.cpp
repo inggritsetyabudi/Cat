@@ -55,6 +55,7 @@ MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, s
     context.emitter = this;
     context.function.name = !overrideName.empty() ? std::string(overrideName) : (fn ? fn->name : std::string("<unknown>"));
     context.function.linkage = localLinkInfo(moduleName, context.function.name, fn && fn->isShared);
+    if (fn) { context.function.spanLine = fn->span.line; context.function.spanColumn = fn->span.column; }
 
     const auto* signature = !overrideName.empty() ? sema.lookupFunctionSignature(std::string(overrideName)) : sema.lookupFunctionSignature(fn);
     if (fn) {

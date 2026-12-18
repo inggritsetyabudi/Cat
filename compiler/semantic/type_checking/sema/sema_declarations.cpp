@@ -182,7 +182,12 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
     };
 
     const auto requireTypeParameters = [&](const std::vector<std::string>& names, const SourceSpan& span) {
+        std::unordered_set<std::string> seen;
         for (const auto& name : names) {
+            if (!seen.insert(name).second) {
+                reportError(span, "Duplicate type parameter '" + name + "'. Hint: each type parameter needs its own name, for example [T, U].");
+                continue;
+            }
             if (typeCatalog.isBuiltinTypeName(name)) {
                 reportError(
                     span,

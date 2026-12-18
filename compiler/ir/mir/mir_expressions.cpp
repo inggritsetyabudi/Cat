@@ -414,10 +414,25 @@ MirValue lowerExpr(
             if (right.terminates) {
                 return right;
             }
-            const std::string result = context.tempName();
+            std::string result = context.tempName();
             const std::string type = exprType(sema, expr);
             std::vector<MirValue> args{left, right};
-            appendInst(context, blockIndex, MirCallInst{result, fullMethodName, std::move(args), type});
+            const bool negate = binary->op == "!=";
+            const bool ordering = opMethod == "compare";
+            const std::string callType = ordering ? "Int32" : type;
+            appendInst(context, blockIndex, MirCallInst{result, fullMethodName, std::move(args), callType});
+            if (negate) {
+                const std::string negated = context.tempName();
+                appendInst(context, blockIndex,
+                    MirUnaryInst{negated, "not", MirValue{result, "Bool", false}, "Bool"});
+                result = negated;
+            } else if (ordering) {
+                const std::string compared = context.tempName();
+                appendInst(context, blockIndex,
+                    MirBinaryInst{compared, binaryOpName(binary->op),
+                        MirValue{result, "Int32", false}, MirValue{"0", "Int32", false}, "Bool"});
+                result = compared;
+            }
             std::vector<MirTemporaryDrop> borrowedOwners = left.borrowedOwners;
             for (const auto& owner : right.borrowedOwners) {
                 appendUniqueTemporaryDrop(borrowedOwners, owner);
