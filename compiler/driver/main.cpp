@@ -1,0 +1,507 @@
+#include "driver/driver_internal.h"
+
+#include "ownership/ownership.h"
+#include "semantic/type_checking/sema.h"
+#include "backend/codegen/llvm.h"
+#include "frontend/diagnostics/diagnostics.h"
+#include "driver/native_build.h"
+#include "ir/hir/hir.h"
+#include "ir/lir/lir.h"
+#include "ir/mir/mir.h"
+#include "frontend/lexer/lexer.h"
+#include "frontend/parser/parser.h"
+#include "driver/workspace/workspace.h"
+
+#include <chrono>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <cstdlib>
+#include <fstream>
+
+using namespace claw::driver::driver_detail;
+
+int main(int argc, char** argv) {
+    const bool requestedBuild = argc > 1 &&
+        (std::string_view(argv[1]) == "build" || std::string_view(argv[1]) == "build-native");
+    BuildProgress buildProgress(requestedBuild);
+
+    if (argc == 2) {
+        const std::string_view only(argv[1]);
+        if (only == "--help" || only == "-h" || only == "help") {
+            printUsage();
+            return 0;
+        }
+        if (only == "--version" || only == "-V" || only == "version") {
+#ifndef CLAW_VERSION
+#define CLAW_VERSION "unknown"
+#endif
+            // Version comes from CMake project(VERSION ...) in the root
+            // CMakeLists.txt (single source); the surface note is a
+            // milestone claim, kept separate from the version number.
+#ifdef CLAW_ENABLE_LLVM_OBJECT
+            std::cout << "claw (C@ compiler) " CLAW_VERSION
+                         " (development build, v0.1-v0.3 surface, product LLVM backend)\n";
+#else
+            std::cout << "claw (C@ compiler) " CLAW_VERSION
+                         " (development build, v0.1-v0.3 surface, no-LLVM legacy-only variant)\n";
+#endif
+            return 0;
+        }
+    }
+    const bool isRun = argc > 1 && std::string_view(argv[1]) == "run";
+    if (argc > 1 && (std::string_view(argv[1]) == "clean" || std::string_view(argv[1]) == "fmt")) {
+        namespace fs = std::filesystem;
+        const std::string_view cmd(argv[1]);
+        fs::path target = argc > 2 ? argv[2] : ".";
+        if (cmd == "clean") {
+            std::string mode = "default";
+            if (argc > 2 && std::string_view(argv[2]).rfind("--", 0) == 0) { mode = argv[2]; target = argc > 3 ? argv[3] : "."; }
+            fs::path root = fs::is_regular_file(target) ? target.parent_path() : target;
+            std::error_code ec; size_t removed = 0;
+            const fs::path buildDir = root / "target" / "build";
+            if (mode == "--cache") {
+                const fs::path cacheDir = buildDir / "cache";
+                if (fs::exists(cacheDir)) removed += fs::remove_all(cacheDir, ec);
+            } else if (mode == "--all") {
+                if (fs::exists(root / "target")) removed += fs::remove_all(root / "target", ec);
+                if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
+            } else {
+                // Default: artifacts, keep cache for incremental builds.
+                for (const char* sub : {"debug", "release"}) {
+                    if (fs::exists(root / "target" / sub)) removed += fs::remove_all(root / "target" / sub, ec);
+                }
+                if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
+            }
+            std::cout << "Cleaned " << removed << " build artifact(s) from " << buildDir.string() << "\n";
+            return ec ? 1 : 0;
+        }
+        // fmt: idempotent brace-indent formatter, preserves strings/comments text.
+        bool checkOnly = argc > 3 && std::string_view(argv[3]) == "--check";
+        std::vector<fs::path> files;
+        if (fs::is_directory(target)) {
+            for (const auto& e : fs::recursive_directory_iterator(target))
+                if (e.is_regular_file() && e.path().extension() == ".cat") files.push_back(e.path());
+        } else files.push_back(target);
+        int changed = 0;
+        for (const auto& file : files) {
+            std::ifstream in(file); std::string line, out; int depth = 0; bool blank = false;
+            auto braceDelta = [](const std::string& l) {
+                int d = 0; bool str = false;
+                for (size_t i = 0; i < l.size(); ++i) {
+                    if (l[i] == '"' && (i == 0 || l[i-1] != '\\')) str = !str;
+                    if (str) continue;
+                    if (l[i] == '/' && i + 1 < l.size() && l[i+1] == '/') break;
+                    if (l[i] == '{') ++d; else if (l[i] == '}') --d;
+                }
+                return d;
+            };
+            while (std::getline(in, line)) {
+                size_t b = line.find_first_not_of(" \t\r");
+                std::string trimmed = b == std::string::npos ? "" : line.substr(b);
+                while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\t' || trimmed.back() == '\r')) trimmed.pop_back();
+                if (trimmed.empty()) { if (!blank && !out.empty()) out += "\n"; blank = true; continue; }
+                blank = false;
+                int useDepth = depth - (trimmed[0] == '}' ? 1 : 0);
+                if (useDepth < 0) useDepth = 0;
+                out += std::string(useDepth * 4, ' ') + trimmed + "\n";
+                depth += braceDelta(trimmed);
+                if (depth < 0) depth = 0;
+            }
+            std::ifstream orig(file); std::string original((std::istreambuf_iterator<char>(orig)), std::istreambuf_iterator<char>());
+            if (original != out) {
+                ++changed;
+                if (!checkOnly) { std::ofstream o(file); o << out; }
+            }
+        }
+        std::cout << (checkOnly ? "Would format " : "Formatted ") << changed << " file(s)\n";
+        return (checkOnly && changed > 0) ? 1 : 0;
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "init") {
+        const std::filesystem::path dir = argc > 2 ? argv[2] : ".";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        const auto manifest = dir / "claw.toml";
+        const auto entry = dir / "src" / "main.cat";
+        if (std::filesystem::exists(manifest)) {
+            std::cerr << "claw init: " << manifest.string() << " already exists; this folder is already a project.\n";
+            return 1;
+        }
+        std::string name = std::filesystem::absolute(dir).filename().string();
+        if (name.empty()) name = "app";
+        { std::filesystem::create_directories(dir / "src", ec); std::ofstream out(manifest); out << "[project]\nname = \"" << name << "\"\nversion = \"0.1.0\"\nedition = \"2025\"\nlicense = \"MIT\"\nentry = \"src/main.cat\"\n\n[dependencies]\n"; }
+        if (!std::filesystem::exists(entry)) {
+            std::ofstream out(entry);
+            out << "fn main() -> Int32 {\n    println(\"Hello, Cat!\")\n    return 0\n}\n";
+        }
+        std::cout << "Created project " << name << " (" << manifest.string() << ", " << entry.string() << ")\n";
+        return 0;
+    }
+    if (argc < 3 && !isRun) {
+        if (requestedBuild) {
+            printBuildError("usage: claw build [--release] <input> [output]");
+            printBuildFailure("<input>");
+        } else {
+            printUsage(true);
+        }
+        return 1;
+    }
+
+    const std::string rawCommand = argv[1];
+    const std::string command = canonicalizeCommand(rawCommand);
+    if (command.empty()) {
+        std::cerr << "Unknown command: " << rawCommand << "\n";
+        printUsage(true);
+        return 1;
+    }
+    claw::driver::NativeBuildProfile buildProfile = claw::driver::NativeBuildProfile::Debug;
+        // Product default (Setya, 13 Dec 2026): llvm-direct-lld, no external
+    // clang. --native-backend=clang is the explicit legacy path.
+    claw::driver::NativeBuildBackend buildBackend = claw::driver::NativeBuildBackend::LlvmDirectLld;
+    std::vector<std::string> positional;
+    bool backendFlagSeen = false;
+    bool releaseFlagSeen = false;
+    for (int i = 2; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        const bool isBackendFlag = command == "build" &&
+            (arg == "--native-backend=llvm-object" ||
+             arg == "--native-backend=llvm-direct" ||
+             arg == "--native-backend=llvm-direct-lld" ||
+             arg == "--native-backend=clang");
+        if (command == "build" && arg == "--release" && releaseFlagSeen) {
+            printBuildError("duplicate build option --release");
+            printBuildFailure(positional.empty() ? "<input>" : positional[0]);
+            return 1;
+        } else if (isBackendFlag && backendFlagSeen) {
+            // A wrapper appending its own backend must not silently
+            // change the toolchain the user asked for.
+            printBuildError("duplicate build option " + std::string(arg) +
+                            " (--native-backend given more than once)");
+            printBuildFailure(positional.empty() ? "<input>" : positional[0]);
+            return 1;
+        } else if (command == "build" && arg == "--release") {
+            releaseFlagSeen = true;
+            buildProfile = claw::driver::NativeBuildProfile::Release;
+        } else if (command == "build" && arg == "--native-backend=llvm-object") {
+            backendFlagSeen = true;
+            buildBackend = claw::driver::NativeBuildBackend::LlvmObject;
+        } else if (command == "build" && arg == "--native-backend=llvm-direct") {
+            backendFlagSeen = true;
+            buildBackend = claw::driver::NativeBuildBackend::LlvmDirect;
+        } else if (command == "build" && arg == "--native-backend=llvm-direct-lld") {
+            backendFlagSeen = true;
+            buildBackend = claw::driver::NativeBuildBackend::LlvmDirectLld;
+        } else if (command == "build" && arg == "--native-backend=clang") {
+            backendFlagSeen = true;
+            buildBackend = claw::driver::NativeBuildBackend::Clang;
+        } else if (command == "build" && arg.size() > 1 && arg.front() == '-') {
+            printBuildError("unknown build option " + std::string(arg));
+            printBuildFailure(positional.empty() ? "<input>" : positional[0]);
+            return 1;
+        } else {
+            positional.emplace_back(arg);
+        }
+    }
+    if ((!isRun && positional.empty()) || positional.size() > 2) {
+        if (command == "build") {
+            printBuildError("usage: claw build [--release] <input> [output]");
+            printBuildFailure(positional.empty() ? "<input>" : positional[0]);
+        } else {
+            printUsage(true);
+        }
+        return 1;
+    }
+    std::string filepath = positional.empty() ? "." : positional[0];
+    if (isRun) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        fs::path target = filepath;
+        if (fs::is_directory(target, ec)) {
+            if (fs::exists(target / "claw.toml")) {
+                filepath = fs::absolute(target).lexically_normal().string();
+            } else {
+                std::vector<fs::path> sources;
+                for (const auto& e : fs::recursive_directory_iterator(target, ec)) {
+                    if (e.is_regular_file() && e.path().extension() == ".cat") sources.push_back(e.path());
+                }
+                if (sources.size() == 1) {
+                    filepath = sources.front().string();
+                } else {
+                    std::cerr << "claw run: no claw.toml in " << target.string()
+                              << ", and " << sources.size() << " .cat files found, so the entry point is unknown.\n"
+                              << "Hint: run `claw init " << target.string()
+                              << "` to create a project (claw.toml + main.cat), or run a single file: `claw run file.cat`.\n";
+                    return 1;
+                }
+            }
+        }
+    }
+    const std::string outputArg = positional.size() == 2 ? positional[1] : std::string{};
+
+    if (command == "doc" && argc != 3) {
+        std::cerr << "Usage: claw doc <source.cat>\n";
+        return 1;
+    }
+
+    const auto buildStarted = std::chrono::steady_clock::now();
+    buildProgress.setContext(std::filesystem::path(filepath).stem().string() + "::main");
+    buildProgress.begin();
+
+    std::filesystem::path openedPath;
+    std::vector<std::filesystem::path> triedPaths;
+    std::string source;
+    std::string diagnosticPath;
+    std::string buildName = std::filesystem::path(filepath).stem().string();
+    try {
+        if (!resolveInputPath(filepath, &openedPath, &triedPaths)) {
+            buildProgress.beforeMessage();
+            printOpenFailure(filepath, triedPaths);
+            if (command == "build") printBuildFailure(buildName);
+            buildProgress.fail("input path unresolved; see details");
+            return 1;
+        }
+
+        source = std::filesystem::is_regular_file(openedPath)
+            ? readFileBestEffort(openedPath.string())
+            : std::string{};
+        diagnosticPath = openedPath.empty() ? filepath : openedPath.string();
+    } catch (const std::filesystem::filesystem_error& e) {
+        buildProgress.beforeMessage();
+        std::cerr << "Input path check failed: " << e.what() << "\n";
+        if (command == "build") printBuildFailure(buildName);
+        buildProgress.fail("input path check failed; see error above");
+        return 1;
+    }
+
+    try {
+        if (command == "doc") {
+            if (!std::filesystem::is_regular_file(openedPath) || openedPath.extension() != ".cat") {
+                std::cerr << "claw doc expects a regular .cat source file.\n";
+                return 1;
+            }
+
+            claw::frontend::Lexer lexer(source);
+            claw::frontend::Parser parser(lexer.tokenize());
+            auto module = parser.parseFile();
+            auto warnings = attachPath(module->warnings, openedPath);
+            if (!warnings.empty()) {
+                std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, command == "build") << "\n";
+            }
+            std::cout << renderDocumentation(*module);
+            return 0;
+        }
+
+        claw::workspace::ProjectLoader loader;
+        auto project = loader.load(openedPath.empty() ? std::filesystem::path(filepath) : openedPath);
+        const std::string projectName = project.config.has_value() && !project.config->name.empty()
+            ? project.config->name : project.units[project.entryIndex].ast->name;
+        if (command == "build") {
+            buildName = projectName;
+            buildProgress.setPackage(projectName, project.config.has_value() && !project.config->version.empty() ? project.config->version : "0.1.0");
+            buildProgress.setTotal(2 * project.units.size() + 4);
+            buildProgress.setContext(buildUnitContext(project, project.units[project.entryIndex], projectName));
+        }
+        buildProgress.advance();
+        buildProgress.stage(claw::driver::NativeBuildStage::Checking);
+
+        const auto warnings = collectProjectWarnings(project);
+        if (!warnings.empty() && command == "build" && buildProfile == claw::driver::NativeBuildProfile::Release) {
+            buildProgress.beforeMessage();
+            std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, true) << "\n";
+            std::cerr << "error[CAT0008]: release build does not tolerate warnings. Hint: fix the warnings above, or build without --release while iterating.\n";
+            return 1;
+        }
+        if (!warnings.empty()) {
+            buildProgress.beforeMessage();
+            std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, command == "build") << "\n";
+        }
+        neutralizeRootEntrySharedDecls(project);
+        validateMainDeclarations(project);
+        validateMainCalls(project);
+
+        std::vector<std::unique_ptr<claw::frontend::SemanticAnalyzer>> analyzers;
+        analyzers.reserve(project.units.size());
+
+        for (const auto& unit : project.units) {
+            if (command == "build") {
+                buildProgress.setContext(buildUnitContext(project, unit, projectName));
+                buildProgress.stage(claw::driver::NativeBuildStage::Checking);
+            }
+            auto sema = std::make_unique<claw::frontend::SemanticAnalyzer>(unit.importedBindings, project.target);
+            const auto emitSemanticWarnings = [&]() {
+                const auto semanticWarnings = attachPath(sema->warnings(), unit.path);
+                if (!semanticWarnings.empty()) {
+                    buildProgress.beforeMessage();
+                    std::cerr << formatDiagnosticsWithSources(semanticWarnings, diagnosticPath, source, command == "build") << "\n";
+                }
+            };
+            try {
+                sema->analyze(unit.ast.get());
+            } catch (const claw::frontend::DiagnosticError& error) {
+                emitSemanticWarnings();
+                throw claw::frontend::DiagnosticError(error.what(), attachPath(error.diagnostics(), unit.path));
+            }
+            emitSemanticWarnings();
+            analyzers.push_back(std::move(sema));
+            if (command == "build") buildProgress.advance();
+        }
+
+        validateEntryPoint(project, *analyzers[project.entryIndex], command == "validate" || command == "build");
+
+        if (command == "hir") {
+            claw::frontend::HirEmitter hir(*analyzers[project.entryIndex]);
+            std::cout << hir.emit(project.units[project.entryIndex].ast.get());
+            return 0;
+        }
+
+        std::vector<std::unique_ptr<claw::frontend::OwnershipChecker>> ownershipCheckers;
+        ownershipCheckers.reserve(project.units.size());
+        for (size_t i = 0; i < project.units.size(); ++i) {
+            if (command == "build") {
+                buildProgress.setContext(buildUnitContext(project, project.units[i], projectName));
+                buildProgress.stage(claw::driver::NativeBuildStage::Ownership);
+            }
+            auto ownership = std::make_unique<claw::frontend::OwnershipChecker>();
+            try {
+                ownership->check(project.units[i].ast.get(), *analyzers[i]);
+            } catch (const claw::frontend::DiagnosticError& error) {
+                throw claw::frontend::DiagnosticError(error.what(), attachPath(error.diagnostics(), project.units[i].path));
+            }
+            ownershipCheckers.push_back(std::move(ownership));
+            if (command == "build") buildProgress.advance();
+        }
+
+        if (command == "mir" || command == "lir" || command == "llvm" || command == "build") {
+            std::vector<claw::frontend::MirUnitView> units;
+            units.reserve(project.units.size());
+            for (size_t i = 0; i < project.units.size(); ++i) {
+                units.push_back(claw::frontend::MirUnitView{project.units[i].ast.get(), analyzers[i].get(), &ownershipCheckers[i]->result()});
+            }
+
+            const bool emitWholeProject = project.structuredPackage &&
+                project.units[project.entryIndex].path.filename() == "main.cat" &&
+                project.units[project.entryIndex].path.parent_path().lexically_normal() == project.packageRoot.lexically_normal();
+
+            if (command == "mir") {
+                if (emitWholeProject) {
+                    std::cout << claw::frontend::emitMirProgram(project.units[project.entryIndex].ast->name, units);
+                } else {
+                    claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
+                    std::cout << mir.emit(project.units[project.entryIndex].ast.get());
+                }
+            } else if (command == "lir") {
+                if (emitWholeProject) {
+                    std::cout << claw::frontend::emitLirProgram(project.units[project.entryIndex].ast->name, units);
+                } else {
+                    claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
+                    const std::string entryModule = project.units[project.entryIndex].ast->name;
+                    const claw::frontend::MirProgram program{entryModule, entryModule + "::main", {mir.lowerModule(project.units[project.entryIndex].ast.get())}};
+                    std::cout << claw::frontend::emitLirProgram(program);
+                }
+            } else if (command == "llvm") {
+                if (emitWholeProject) {
+                    std::cout << claw::codegen::emitLlvmIr(project.units[project.entryIndex].ast->name, units);
+                } else {
+                    claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
+                    const std::string entryModule = project.units[project.entryIndex].ast->name;
+                    const claw::frontend::MirProgram program{entryModule, entryModule + "::main", {mir.lowerModule(project.units[project.entryIndex].ast.get())}};
+                    std::cout << claw::codegen::emitLlvmIr(claw::frontend::buildLirProgram(program));
+                }
+            } else {
+                std::filesystem::path outputPath = outputArg.empty()
+                    ? claw::driver::defaultNativeOutputPath(project, buildProfile)
+                    : resolveOutputPath(outputArg);
+                if (!outputPath.has_extension() && !outputArg.empty()) {
+                    outputPath += ".exe";
+                }
+                buildProgress.setContext(buildUnitContext(project, project.units[project.entryIndex], projectName));
+                const auto builtPath = claw::driver::buildNativeExecutable(
+                    project,
+                    project.units[project.entryIndex].ast->name,
+                    units,
+                    std::filesystem::path(argv[0]),
+                    outputPath,
+                    buildProfile,
+                    [&buildProgress](claw::driver::NativeBuildStage stage) {
+                        buildProgress.stage(stage);
+                    },
+                    [&buildProgress]() { buildProgress.beforeMessage(); },
+                    buildBackend);
+                const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - buildStarted).count();
+                if (project.structuredPackage) {
+                    namespace fs = std::filesystem;
+                    const fs::path infoDir = builtPath.parent_path() / "build-info";
+                    std::error_code ec;
+                    fs::create_directories(builtPath.parent_path() / "deps", ec);
+                    fs::create_directories(builtPath.parent_path() / "examples", ec);
+                    fs::create_directories(infoDir, ec);
+                    for (const char* sub : {"target/build/cache/source","target/build/cache/dependency","target/build/cache/metadata","target/build/intermediate/ast","target/build/intermediate/hir","target/build/intermediate/mir","target/build/intermediate/lir","target/build/objects","target/build/diagnostics","target/build/fingerprints","target/build/incremental"})
+                        fs::create_directories(project.packageRoot / sub, ec);
+                    if (buildProfile == claw::driver::NativeBuildProfile::Debug)
+                        fs::create_directories(builtPath.parent_path() / "symbols", ec);
+                    { std::ofstream o(infoDir / "build.json"); o << "{\"name\":\"" << projectName << "\",\"profile\":\"" << (buildProfile == claw::driver::NativeBuildProfile::Release ? "release" : "debug") << "\",\"entry\":\"" << (project.config.has_value() && !project.config->entry.empty() ? project.config->entry : "main.cat") << "\"}\n"; }
+                    { std::ofstream o(infoDir / "compiler-version");
+#ifndef CLAW_VERSION
+#define CLAW_VERSION "unknown"
+#endif
+                      o << CLAW_VERSION << "\n"; }
+                    { std::ofstream o(infoDir / "dependency-info");
+                      if (project.config.has_value()) for (const auto& [n, v] : project.config->dependencies) o << n << " " << v << "\n"; }
+                }
+                buildProgress.succeed();
+                if (isRun) {
+                    std::cerr.flush(); std::cout.flush();
+                    const std::string cmd = "\"" + std::filesystem::absolute(builtPath).string() + "\"";
+                    const int rc = std::system(cmd.c_str());
+                    return rc == 0 ? 0 : 1;
+                }
+                const std::string finished = std::string("Completed ") +
+                    (buildProfile == claw::driver::NativeBuildProfile::Release ? "`release`" : "`[debug + unoptimized]`") +
+                    " build in " + std::to_string(elapsed) + "s";
+                const std::string output = "     Output " + std::filesystem::absolute(builtPath).string();
+                if (diagnosticColorEnabled()) {
+                    std::cerr << "\033[1;32m" << finished << "\033[0m\n"
+                              << "\033[36;2m" << output << "\033[0m\n";
+                } else {
+                    std::cerr << finished << "\n" << output << "\n";
+                }
+            }
+            return 0;
+        }
+        if (command == "validate") {
+            std::cout << "Workspace graph validated";
+            if (project.config.has_value()) {
+                std::cout << " for project " << project.config->name
+                          << " (edition " << project.config->edition << ")";
+            }
+            std::cout << ", entry module: "
+                      << project.units[project.entryIndex].ast->name << "\n";
+            return 0;
+        }
+
+        std::cout << "Check passed for module: " << project.units[project.entryIndex].ast->name
+                  << "\n";
+    } catch (const claw::frontend::DiagnosticError& e) {
+        buildProgress.beforeMessage();
+        std::cerr << formatDiagnosticsWithSources(e.diagnostics(), diagnosticPath, source, command == "build") << "\n";
+        if (command == "build") printBuildFailure(buildName);
+        buildProgress.fail("compile rejected; see diagnostics");
+        return 1;
+    } catch (const std::exception& e) {
+        buildProgress.beforeMessage();
+        if (command == "build") {
+            printBuildError(e.what());
+            printBuildFailure(buildName);
+        } else {
+            std::cerr << "Compilation failed: " << e.what() << "\n";
+        }
+        buildProgress.fail("native build failed; see error above");
+        return 1;
+    }
+
+    return 0;
+}

@@ -1,0 +1,149 @@
+// Arena heap profile (experimental): plain payloads only, alloc returns
+// a read-only ref T, reset is lexical, allocation failure aborts.
+shape Node {
+    value: Int32
+}
+
+shape Wide {
+    value: Int128
+}
+
+shape Holder {
+    arena: Arena
+    tag: Int32
+}
+
+choice Tag {
+    small(value: Int32)
+    big(value: Int32)
+}
+
+fn alloc_node(arena: ref Arena, value: Int32) -> ref Node {
+    val temp = Node { value: value }
+    arena.alloc(temp)
+}
+
+fn wipe(arena: ref mut Arena) {
+    arena.reset()
+}
+
+fn make_arena() -> Arena {
+    var arena = Arena.new()
+    arena
+}
+
+fn main() -> Int32 {
+    var arena = Arena.new()
+
+    // Reset after the alloc ref scope ends, then realloc.
+    scope first {
+        val n = alloc_node(ref arena, 100)
+        println(n.value)
+    }
+    arena.reset()
+    scope second {
+        val n = alloc_node(ref arena, 111)
+        println(n.value)
+    }
+    arena.reset()
+    println("reset-done")
+
+    // Two arenas: resetting one while a ref into the other is live.
+    var other = Arena.new()
+    scope both {
+        val kept = alloc_node(ref other, 222)
+        val temp = Node { value: 333 }
+        val dropped = arena.alloc(temp)
+        println(dropped.value)
+    }
+    scope kept_scope {
+        val kept = alloc_node(ref other, 444)
+        arena.reset()
+        println(kept.value)
+    }
+    wipe(ref mut other)
+    scope after_wipe {
+        val n = alloc_node(ref other, 555)
+        println(n.value)
+    }
+
+    // Arena returned by value.
+    var returned = make_arena()
+    scope returned_scope {
+        val n = alloc_node(ref returned, 666)
+        println(n.value)
+    }
+
+    // Arena stored in a normal shape field; drop frees it.
+    var holder = Holder { arena: Arena.new(), tag: 7 }
+    scope holder_scope {
+        val n = alloc_node(ref holder.arena, 777)
+        println(n.value)
+        println(holder.tag)
+    }
+
+    // Plain tuple / choice / array payloads.
+    scope plain_scope {
+        val pair: (Int32, Int32) = (30, 12)
+        val pair_ref = arena.alloc(pair)
+        println(pair_ref.0 + pair_ref.1)
+        val tag: Tag = small(7)
+        val tag_ref = arena.alloc(tag)
+        pick tag_ref {
+            small(value) {
+                println(value)
+            }
+            big(value) {
+                println(value)
+            }
+        }
+        val numbers: Array[Int32, 3] = [10, 20, 30]
+        val numbers_ref = arena.alloc(numbers)
+        scan item over numbers_ref {
+            println(item)
+        }
+    }
+    arena.reset()
+
+    // Scalar literal payloads and plain scalar payloads.
+    scope scalar_scope {
+        val literal_ref = arena.alloc(123)
+        println(literal_ref)
+        val flag: Bool = true
+        val flag_ref = arena.alloc(flag)
+        println(flag_ref)
+        val letter: Char = 'A'
+        val letter_ref = arena.alloc(letter)
+        println(letter_ref)
+        val ratio: Float64 = 3.5
+        val ratio_ref = arena.alloc(ratio)
+        println(ratio_ref)
+    }
+    arena.reset()
+
+    // Int128 alignment after a small allocation.
+    scope wide_scope {
+        val small_ref = arena.alloc(1)
+        val wide = Wide { value: 170141183460469231731687303715884105727 }
+        val wide_ref = arena.alloc(wide)
+        println(small_ref)
+        println(wide_ref.value)
+    }
+    arena.reset()
+
+    // Grow far past one 64 KiB block; earlier refs stay valid.
+    var total: Int32 = 0
+    scope grow_scope {
+        val first = alloc_node(ref arena, 1000)
+        scan i over 0..20000 {
+            val node = Node { value: i }
+            val ref_node = arena.alloc(node)
+            total = total + ref_node.value
+        }
+        println(first.value)
+        println(total)
+    }
+    arena.reset()
+    println("arena-heap-ok")
+    return 0
+}

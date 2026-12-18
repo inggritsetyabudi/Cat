@@ -1,0 +1,25 @@
+fn step() -> Result[Int32, Int32] {
+    return Ok(1)
+}
+
+fn ignore(_: Int32) {
+    println(0)
+}
+
+fn main() {
+    val _ = 5
+    val _ = step()
+    ignore(9)
+    val value: Maybe[Int32] = Some(3)
+    pick value {
+        Some(_) {
+            println(1)
+        }
+        None {
+            println(0)
+        }
+    }
+    scan _ over 0..2 {
+        println(2)
+    }
+}

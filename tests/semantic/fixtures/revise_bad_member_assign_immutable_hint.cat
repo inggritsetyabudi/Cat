@@ -1,0 +1,9 @@
+shape Meter {
+    value: Int32
+}
+
+fn main() {
+    val meter = Meter { value: 1 }
+    meter.value = 2
+    println(meter.value)
+}

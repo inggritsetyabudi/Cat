@@ -1,0 +1,7 @@
+fn check(values: Vec[Int32]) {
+    println(values.has_capacity(8))
+}
+
+fn main() {
+    println(1)
+}

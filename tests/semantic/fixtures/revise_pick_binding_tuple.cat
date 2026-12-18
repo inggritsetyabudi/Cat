@@ -1,0 +1,8 @@
+fn main() {
+    val pair = (3, 4)
+    pick pair {
+        whole {
+            println(whole.0 + whole.1)
+        }
+    }
+}

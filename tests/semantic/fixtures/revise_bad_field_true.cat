@@ -1,0 +1,7 @@
+shape Flag {
+    true: Int32
+}
+
+fn main() {
+    println(1)
+}

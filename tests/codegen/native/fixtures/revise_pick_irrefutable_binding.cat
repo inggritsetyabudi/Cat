@@ -1,0 +1,42 @@
+shape Meter {
+    value: Int32
+}
+
+fn main() {
+    val x = 5
+    pick x {
+        y {
+            println(y)
+        }
+    }
+    println(x)
+    val r = pick x {
+        y {
+            y + 1
+        }
+    }
+    println(r)
+    pick x {
+        _ {
+            println(9)
+        }
+    }
+    val text = String.from("hi")
+    pick text {
+        owned {
+            println(owned.as_str())
+        }
+    }
+    val meter = Meter { value: 7 }
+    pick meter {
+        bound {
+            println(bound.value)
+        }
+    }
+    val pair = (3, 4)
+    pick pair {
+        whole {
+            println(whole.0 + whole.1)
+        }
+    }
+}

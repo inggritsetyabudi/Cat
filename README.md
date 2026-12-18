@@ -35,15 +35,15 @@ fn main() -> Int32 {
 
 ## Build and run
 
-The commands below run from the repository root using a C++20-capable Clang, CMake 3.20 or newer, Ninja, and Bash. Native program compilation also needs `clang` on `PATH` and the bundled C runtime. See [Building Claw](docs/BUILDING.md) for Linux dependencies, Windows MSYS2 UCRT64 setup, and troubleshooting.
+The commands below run from the repository root using a C++20-capable Clang, CMake 3.20 or newer, Ninja, and Bash. The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK and `claw build` defaults to `llvm-direct-lld` with no external `clang`; `-DCLAW_WITHOUT_LLVM=ON` is the explicit legacy-only variant. See [Building Claw](docs/getting_started/BUILDING.md) for Linux dependencies, Windows MSYS2 UCRT64 setup, and troubleshooting.
 
 ```bash
-cmake -S claw -B claw/build-ci -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
-cmake --build claw/build-ci --target claw --parallel 4
+cmake -S . -B build-product -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
+  -DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config
+cmake --build build-product --target claw --parallel 4
 
-# Linux; use claw.exe instead on Windows UCRT64.
-export CLAW_EXE="$PWD/claw/build-ci/claw"
+export CLAW_EXE="$PWD/build-product/claw"
 "$CLAW_EXE" check /path/to/hello.cat
 "$CLAW_EXE" build /path/to/hello.cat ./hello.exe
 ./hello.exe
@@ -91,7 +91,7 @@ my-app/
 
 Each file is one module; directories form namespaces. `share` makes declarations importable. Imports are explicit, for example `import src.math as math_ops`; `import super.{ sibling }` addresses a sibling file in the same directory. A workspace must have exactly one `fn main` in root `main.cat`. That file is entry-only: it cannot be imported, and `main` cannot be called like an ordinary function. No `modules.cat` index is required.
 
-See [workspace and module rules](SPEC.md#modules-and-workspaces) and the [CLI reference](docs/CLI.md) for validation and build commands.
+See [workspace and module rules](SPEC.md#modules-and-workspaces) and the [CLI reference](docs/getting_started/CLI.md) for validation and build commands.
 
 ## Compiler tools
 
@@ -100,21 +100,21 @@ See [workspace and module rules](SPEC.md#modules-and-workspaces) and the [CLI re
 | `claw check <input>` | Check parsing, types, ownership, and borrows |
 | `claw validate <input>` | Check a program's entry graph and entry contract |
 | `claw build [--release] <input> [output]` | Lower and link a native executable |
-| `claw air <input>` | Inspect analyzed AIR, before ownership checking |
-| `claw oir <input>` | Inspect ownership-aware OIR |
+| `claw hir <input>` | Inspect analyzed HIR, before ownership checking |
+| `claw mir <input>` | Inspect ownership-aware MIR |
 | `claw lir <input>` | Inspect backend-facing LIR |
 | `claw llvm <input>` | Emit LLVM IR |
 | `claw doc <source.cat>` | Emit Markdown for documented shared top-level declarations |
 
-`<input>` can be a source file, workspace directory, or `claw.toml`, except that `doc` accepts one source file only. The [CLI reference](docs/CLI.md) covers aliases, output paths, diagnostics, and the compact build status display. Native builds default to debug/unoptimized (`-O0`); add `--release` for optimized (`-O2`) output. These select native optimization, not complete PRD debug/release language semantics.
+`<input>` can be a source file, workspace directory, or `claw.toml`, except that `doc` accepts one source file only. The [CLI reference](docs/getting_started/CLI.md) covers aliases, output paths, diagnostics, and the compact build status display. Native builds default to debug/unoptimized (`-O0`); add `--release` for optimized (`-O2`) output. These select native optimization, not complete PRD debug/release language semantics.
 
 ## Project status
 
-The active CI matrix builds Release Claw with Clang on **Linux** and **Windows MSYS2 UCRT64**, then runs the complete test runner. These are the automated targets, not a claim of support for every operating system or LLVM target.
+The active CI matrix builds Release Claw with Clang on **Linux** (product LLVM backend plus the explicit no-LLVM variant) and **Windows MSYS2 UCRT64** (no-LLVM legacy-only variant; the product backend is GNU/Linux x86_64 only today), then runs the complete test runner. These are the automated targets, not a claim of support for every operating system or LLVM target.
 
-Implemented slices include revised syntax, workspace checks, typed errors, tested ownership and scoped-type paths, LLVM/native compilation, integer and character ranges, selected fixed arrays, string escapes, and documentation comments. The [implementation status](docs/STATUS.md) records the boundaries and points to evidence.
+Implemented slices include revised syntax, workspace checks, typed errors, tested ownership and scoped-type paths, LLVM/native compilation, integer and character ranges, selected fixed arrays, string escapes, and documentation comments. The [implementation status](docs/compiler/STATUS.md) records the boundaries and points to evidence.
 
-Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena remains pending/experimental**; this documentation does not promote it to a supported feature. The borrowed `Str` / owned `String` foundation from PR #21 is present on main `e7789c6`; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](cat-northstar/FEATURE-STATUS.md), not a claim of full string-library acceptance.
+Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena's heap profile is experimental** (plain payloads only, ratified 2026-12-14; see `docs/compiler/STATUS.md`); this documentation does not promote it to a supported feature, and the fixed-pool profile remains staged. The borrowed `Str` / owned `String` foundation from PR #21 is present; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](design/FEATURE-STATUS.md), not a claim of full string-library acceptance.
 
 ## Documentation
 
@@ -123,30 +123,30 @@ Still incomplete are the full approved collection and builtin surface, general d
 | [Documentation index](docs/README.md) | Find the right guide and understand source authority |
 | [Language reference](SPEC.md) | Understand the current supported surface and its limits |
 | [Architecture](ARCHITECTURE.md) | Follow the compiler pipeline, runtime, and ABI boundaries |
-| [Building](docs/BUILDING.md) | Configure a local toolchain and compile Claw |
-| [CLI reference](docs/CLI.md) | Use commands and inspect compiler output |
-| [Testing](docs/TESTING.md) | Run suites, reproduce failures, and inspect artifacts |
+| [Building](docs/getting_started/BUILDING.md) | Configure a local toolchain and compile Claw |
+| [CLI reference](docs/getting_started/CLI.md) | Use commands and inspect compiler output |
+| [Testing](docs/compiler/TESTING.md) | Run suites, reproduce failures, and inspect artifacts |
 | [Contributing](CONTRIBUTING.md) | Propose and validate a focused change |
-| [Implementation status](docs/STATUS.md) | Separate available features from remaining work |
-| [Approved design](cat-northstar/README.md) | Read the PRD and staged acceptance criteria |
+| [Implementation status](docs/compiler/STATUS.md) | Separate available features from remaining work |
+| [Approved design](design/README.md) | Read the PRD and staged acceptance criteria |
 | [Changelog](changelog/README.md) | Trace individual implementation and documentation changes |
 
-Existing [compiler notes](claw/README.md), [builtin audit](claw/docs/builtin-methods.md), and [safety notes](claw/docs/frontend-safety-status.md) remain available for deeper context.
+Existing [compiler notes](compiler/README.md), [builtin audit](docs/compiler/builtin-methods.md), and [safety notes](docs/compiler/frontend-safety-status.md) remain available for deeper context.
 
 ## Development
 
 ```bash
 # From the repository root, after the build above.
-export CLAW_EXE="$PWD/claw/build-ci/claw"
-bash claw/tests/run_all_tests.sh
+export CLAW_EXE="$PWD/build-product/claw"
+bash tests/run_all_tests.sh
 ```
 
-On Windows UCRT64, set `CLAW_EXE` to the corresponding `claw.exe`. Tests include PRD examples, frontend/ownership checks, OIR, LLVM/backend regressions, native integration, and CLI behavior. Backend/native suites intentionally keep generated artifacts for inspection. See [Testing](docs/TESTING.md) before changing fixtures or interpreting sanitizer results.
+On Windows UCRT64, set `CLAW_EXE` to the corresponding `claw.exe`. Tests include PRD examples, frontend/ownership checks, MIR, LLVM/backend regressions, native integration, and CLI behavior. Backend/native suites intentionally keep generated artifacts for inspection. See [Testing](docs/compiler/TESTING.md) before changing fixtures or interpreting sanitizer results.
 
 Contributions should follow the approved design, add positive and negative evidence for their supported slice, and include a separate Markdown file in `changelog/` for every individual repository change. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ## Design authority and license
 
-[PRD.md](cat-northstar/PRD.md), the [v0.1–v1.0 change plan](cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md), and the [post-v1 roadmap](cat-northstar/ROADMAP-v1-plus.md) define approved direction and staging. Approval is not proof that a feature is implemented. The former `revise/` summaries are preserved under [cat-northstar/legacy/](cat-northstar/legacy/); [ideas/](ideas/README.md) is historical background, not current language authority.
+[PRD.md](design/prd/PRD.md), the [v0.1–v1.0 change plan](design/prd/PRD-CHANGES-v0.1-to-v1.0.md), and the [post-v1 roadmap](design/roadmap/ROADMAP-v1-plus.md) define approved direction and staging. Approval is not proof that a feature is implemented. The former `revise/` summaries are preserved under [design/archive/](design/archive/); [docs/archive/ideas/](docs/archive/ideas/README.md) is historical background, not current language authority.
 
 Cat is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE).

@@ -1,0 +1,7 @@
+fn main() -> Int32 {
+    var arena = Arena.new()
+    val text = String.from("hello-arena")
+    val stored = arena.alloc(text)
+    println(stored.as_str())
+    return 0
+}

@@ -1,0 +1,8 @@
+choice String {
+    text(value: Int32)
+    empty
+}
+
+fn main() {
+    println(1)
+}

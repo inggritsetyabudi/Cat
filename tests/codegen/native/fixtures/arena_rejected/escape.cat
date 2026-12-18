@@ -1,0 +1,10 @@
+shape Node { value: Int32 }
+fn leak() -> ref Node {
+    var arena = Arena.new()
+    val temp = Node { value: 100 }
+    arena.alloc(temp)
+}
+fn main() -> Int32 {
+    println(leak().value)
+    return 0
+}

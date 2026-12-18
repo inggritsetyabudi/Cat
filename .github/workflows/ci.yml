@@ -40,16 +40,19 @@ jobs:
 
       - name: Configure clean Release build
         run: |
-          rm -rf claw/build-ci
-          cmake -S claw -B claw/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+          rm -rf build-ci
+          cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCLAW_WITHOUT_LLVM=ON
 
       - name: Build compiler
-        run: cmake --build claw/build-ci --target claw --parallel 4
+        run: cmake --build build-ci --target claw --parallel 4
+
+      - name: Run no-LLVM rejection ctest
+        run: ctest --test-dir build-ci --output-on-failure
 
       - name: Run complete test suite
         env:
-          CLAW_EXE: ${{ github.workspace }}/claw/build-ci/claw
-        run: bash claw/tests/run_all_tests.sh
+          CLAW_EXE: ${{ github.workspace }}/build-ci/claw
+        run: bash tests/run_all_tests.sh
 
   linux-sanitizers:
     name: Linux (Clang, ASan UBSan LSan)
@@ -71,20 +74,106 @@ jobs:
 
       - name: Configure clean instrumented compiler
         run: |
-          cmake -S claw -B claw/build-ci-sanitizers -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
+          cmake -S . -B build-ci-sanitizers -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCLAW_WITHOUT_LLVM=ON \
             '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer' \
             '-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined'
 
       - name: Build compiler
-        run: cmake --build claw/build-ci-sanitizers --target claw --parallel 4
+        run: cmake --build build-ci-sanitizers --target claw --parallel 4
 
       - name: Run complete suite with compiler leak detection
         env:
-          CLAW_EXE: ${{ github.workspace }}/claw/build-ci-sanitizers/claw
+          CLAW_EXE: ${{ github.workspace }}/build-ci-sanitizers/claw
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: bash claw/tests/run_all_tests.sh
+        run: bash tests/run_all_tests.sh
+
+  linux-product:
+    name: Linux (product LLVM backend, Release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Record exact source commit
+        run: git rev-parse HEAD
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang cmake ninja-build libzstd-dev
+
+      - name: Provision exact LLVM 23.1.3 SDK
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/LLVM-23.1.3-Linux-X64.tar.xz" \
+            https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.3/LLVM-23.1.3-Linux-X64.tar.xz
+          echo "ca9fe385a5d9e2d88132dc0e23a00e9f87f38fa75f67207b5e457d208e71d013  $RUNNER_TEMP/LLVM-23.1.3-Linux-X64.tar.xz" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/llvm-23.1.3"
+          tar -xJf "$RUNNER_TEMP/LLVM-23.1.3-Linux-X64.tar.xz" -C "$RUNNER_TEMP/llvm-23.1.3" --strip-components=1
+          "$RUNNER_TEMP/llvm-23.1.3/bin/llvm-config" --version
+
+      - name: Configure product Release build
+        run: |
+          cmake -S . -B build-product -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
+            -DCLAW_LLVM_CONFIG="$RUNNER_TEMP/llvm-23.1.3/bin/llvm-config"
+
+      - name: Build compiler
+        run: cmake --build build-product --parallel 4
+
+      - name: Run product ctest (object, direct, LLD, sweep)
+        run: ctest --test-dir build-product --output-on-failure
+
+  linux-product-sanitizers:
+    name: Linux (product LLVM backend, ASan UBSan LSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Record exact source commit
+        run: git rev-parse HEAD
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang cmake ninja-build libzstd-dev
+
+      - name: Provision exact LLVM 23.1.3 SDK
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/LLVM-23.1.3-Linux-X64.tar.xz" \
+            https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.3/LLVM-23.1.3-Linux-X64.tar.xz
+          echo "ca9fe385a5d9e2d88132dc0e23a00e9f87f38fa75f67207b5e457d208e71d013  $RUNNER_TEMP/LLVM-23.1.3-Linux-X64.tar.xz" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/llvm-23.1.3"
+          tar -xJf "$RUNNER_TEMP/LLVM-23.1.3-Linux-X64.tar.xz" -C "$RUNNER_TEMP/llvm-23.1.3" --strip-components=1
+          "$RUNNER_TEMP/llvm-23.1.3/bin/llvm-config" --version
+
+      # Cat's own product code (admission, builder, runtime IR, CRT
+      # discovery, LLD driver) is instrumented; the prebuilt LLVM/LLD
+      # static archives are not.
+      - name: Configure instrumented product build
+        run: |
+          cmake -S . -B build-product-sanitizers -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
+            -DCLAW_LLVM_CONFIG="$RUNNER_TEMP/llvm-23.1.3/bin/llvm-config" \
+            '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer' \
+            '-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined'
+
+      - name: Build compiler
+        run: cmake --build build-product-sanitizers --parallel 4
+
+      - name: Run product ctest with leak detection
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build-product-sanitizers --output-on-failure -E native-direct-sweep
 
   windows-ucrt64:
     name: Windows (MSYS2 UCRT64, Clang, Release)
@@ -117,7 +206,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             diffutils
-            python
+            mingw-w64-ucrt-x86_64-python
 
       - name: Record toolchain versions
         run: |
@@ -129,14 +218,14 @@ jobs:
 
       - name: Configure clean Release build
         run: |
-          rm -rf claw/build-ci
-          cmake -S claw -B claw/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+          rm -rf build-ci
+          cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCLAW_WITHOUT_LLVM=ON
 
       - name: Build compiler
-        run: cmake --build claw/build-ci --target claw --parallel 4
+        run: cmake --build build-ci --target claw --parallel 4
 
       - name: Run complete test suite
         run: |
-          export CLAW_EXE="$(cygpath -u "$GITHUB_WORKSPACE")/claw/build-ci/claw.exe"
+          export CLAW_EXE="$(cygpath -u "$GITHUB_WORKSPACE")/build-ci/claw.exe"
           printf 'Using compiler: %s\n' "$CLAW_EXE"
-          bash claw/tests/run_all_tests.sh
+          bash tests/run_all_tests.sh

@@ -1,0 +1,166 @@
+#include "semantic/type_checking/builtin_methods.h"
+
+namespace claw::frontend::builtin_methods {
+namespace {
+
+ResolvedType makePlainType(const std::string& name) {
+    ResolvedType type;
+    type.name = name;
+    type.category = TypeCategory::Plain;
+    return type;
+}
+
+ResolvedType makeOwnedType(const std::string& name) {
+    ResolvedType type;
+    type.name = name;
+    type.category = TypeCategory::Owned;
+    return type;
+}
+
+ResolvedType makeStrViewType() {
+    ResolvedType type;
+    type.name = "Str";
+    type.viewKind = "look";
+    type.category = TypeCategory::View;
+    return type;
+}
+
+ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind) {
+    ResolvedType adapted = base;
+    adapted.viewKind = viewKind;
+    adapted.viewScope = base.viewScope;
+    adapted.category = viewKind.empty() ? base.category : TypeCategory::View;
+    return adapted;
+}
+
+} // namespace
+
+const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
+    static const std::vector<BuiltinMethodSpec> specs = [] {
+        std::vector<BuiltinMethodSpec> entries;
+        auto addSizedLookMethods = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "len", "look", {}, makePlainType("USize")});
+            entries.push_back(BuiltinMethodSpec{receiverName, "is_empty", "look", {}, makePlainType("Bool")});
+        };
+        auto addByteIndexMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{
+                receiverName,
+                "byte_at",
+                "look",
+                {makePlainType("USize")},
+                makePlainType("UInt8")});
+        };
+        auto addByteEdgeMethods = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "first_byte", "look", {}, makePlainType("UInt8")});
+            entries.push_back(BuiltinMethodSpec{receiverName, "last_byte", "look", {}, makePlainType("UInt8")});
+            // find_byte/count_byte: semantics (not-found value) are not
+            // ratified; rejected in sema, see unratifiedBuiltinMethodMessage.
+            entries.push_back(BuiltinMethodSpec{receiverName, "find_byte", "look", {makePlainType("UInt8")}, makePlainType("Int64"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "count_byte", "look", {makePlainType("UInt8")}, makePlainType("USize"), std::nullopt, false, true});
+        };
+        auto addTextSearchMethods = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "starts_with", "look", {asViewType(makeOwnedType(receiverName), "look")}, makePlainType("Bool")});
+            entries.push_back(BuiltinMethodSpec{receiverName, "ends_with", "look", {asViewType(makeOwnedType(receiverName), "look")}, makePlainType("Bool")});
+        };
+        auto addCapacityLookMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "capacity", "look", {}, makePlainType("USize")});
+            // has_capacity: capacity policy is not ratified; rejected in sema.
+            entries.push_back(BuiltinMethodSpec{receiverName, "has_capacity", "look", {makePlainType("USize")}, makePlainType("Bool"), std::nullopt, false, true});
+        };
+        auto addClearEditMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "clear", "edit", {}, makePlainType("Unit")});
+        };
+        auto addReserveEditMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "reserve", "edit", {makePlainType("USize")}, makePlainType("Unit")});
+        };
+        auto addShrinkToFitEditMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "shrink_to_fit", "edit", {}, makePlainType("Unit")});
+        };
+        // Span.slice: sub-span bounds/defect semantics are not ratified;
+        // rejected in sema.
+        auto addSliceViewMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{
+                receiverName,
+                "slice",
+                "look",
+                {makePlainType("USize"), makePlainType("USize")},
+                asViewType(makeOwnedType(receiverName), "look"),
+                std::nullopt,
+                true,
+                true});
+        };
+
+        addSizedLookMethods("Str");
+        addSizedLookMethods("String");
+        addSizedLookMethods("Span");
+        addSizedLookMethods("Vec");
+        addSizedLookMethods("Map");
+        addSizedLookMethods("Set");
+        addSizedLookMethods("Queue");
+
+        addByteIndexMethod("Str");
+        addByteEdgeMethods("Str");
+        addTextSearchMethods("Str");
+
+        addCapacityLookMethod("String");
+        entries.push_back(BuiltinMethodSpec{"String", "as_str", "look", {}, makeStrViewType(), std::nullopt, true});
+        entries.push_back(BuiltinMethodSpec{"String", "clone", "look", {}, makeOwnedType("String")});
+
+        entries.push_back(BuiltinMethodSpec{"Str", "contains", "look", {asViewType(makeOwnedType("Str"), "look")}, makePlainType("Bool")});
+        entries.push_back(BuiltinMethodSpec{"Str", "contains_byte", "look", {makePlainType("UInt8")}, makePlainType("Bool"), std::nullopt, false, true});
+
+        ResolvedType int32Type = makePlainType("Int32");
+        ResolvedType byteRange = makePlainType("Range");
+        byteRange.params.push_back(int32Type);
+        ResolvedType safeStrRange = makePlainType("Maybe");
+        safeStrRange.params.push_back(asViewType(makeOwnedType("Str"), "look"));
+        entries.push_back(BuiltinMethodSpec{
+            "Str", "get", "look", {byteRange}, safeStrRange, std::nullopt, true});
+
+        addSliceViewMethod("Span");
+
+        addCapacityLookMethod("Vec");
+        addCapacityLookMethod("Map");
+        addCapacityLookMethod("Set");
+        addCapacityLookMethod("Queue");
+
+        addClearEditMethod("Vec");
+        addClearEditMethod("Map");
+        addClearEditMethod("Set");
+        addClearEditMethod("Queue");
+
+        addReserveEditMethod("Vec");
+        addReserveEditMethod("Map");
+        addReserveEditMethod("Set");
+        addReserveEditMethod("Queue");
+
+        addShrinkToFitEditMethod("Vec");
+        addShrinkToFitEditMethod("Map");
+        addShrinkToFitEditMethod("Set");
+        addShrinkToFitEditMethod("Queue");
+        return entries;
+    }();
+    return specs;
+}
+
+std::string unratifiedBuiltinMethodMessage(
+    const std::string& receiverName,
+    const std::string& methodName) {
+    const std::string call = "`" + receiverName + "." + methodName + "(...)`";
+    std::string hint;
+    if (methodName == "find_byte" || methodName == "count_byte" || methodName == "contains_byte") {
+        hint = "Hint: walk the bytes with `scan byte over text { ... }` and compare each `UInt8` yourself; "
+               "the not-found convention for a search builtin has not been decided yet.";
+    } else if (methodName == "has_capacity") {
+        hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "
+               "has not been decided yet.";
+    } else if (methodName == "slice") {
+        hint = "Hint: index or `scan` the span elements directly; sub-span slicing bounds "
+               "have not been decided yet.";
+    } else {
+        hint = "Hint: use the supported methods on `" + receiverName + "` instead.";
+    }
+    return call + " is not part of the ratified Cat surface yet, so it cannot be used. " + hint;
+}
+
+} // namespace claw::frontend::builtin_methods

@@ -1,0 +1,281 @@
+#include "backend/codegen/direct/admission_internal.h"
+
+#include <utility>
+
+namespace claw::codegen::direct {
+
+using namespace claw::frontend;
+using namespace admission_detail;
+
+namespace admission_detail {
+namespace {
+
+// The admitted iterable forms and their item types, mirroring the text
+// emitter's emitIterNext / materializeIterBinding dispatch.
+struct IterableInfo {
+    DirectTypeKind kind = DirectTypeKind::Unit; // Range, Array, Span or Str
+    std::string stripped_type;                  // normalized, ref stripped
+    std::string element_type;                   // normalized item type
+    std::size_t array_length = 0;
+};
+
+IterableInfo require_iterable(
+    FunctionContext& context, const LirValue& iterable, const std::string& role) {
+    const DirectTypeInfo info = require_admitted_type(context, iterable.type, role);
+    IterableInfo result;
+    result.stripped_type = strip_direct_ref(info.normalized);
+    const auto stripped = resolve_direct_type(context.program, result.stripped_type);
+    if (!stripped.has_value()) {
+        reject_admission(context.where() + ": " + role + " type '" + iterable.type +
+            "' is outside the direct admission.");
+    }
+    result.kind = stripped->kind;
+    if (result.kind == DirectTypeKind::Range || result.kind == DirectTypeKind::Array ||
+        result.kind == DirectTypeKind::Span) {
+        result.element_type = stripped->element_type;
+        result.array_length = stripped->array_length;
+    } else if (result.kind == DirectTypeKind::Str) {
+        result.element_type = "UInt8";
+    } else {
+        reject_admission(context.where() + ": " + role + " type '" + iterable.type +
+            "' is not an admitted iterable (only Range, Array[Int32/UInt8, N], "
+            "Span[Int32/UInt8] and Str).");
+    }
+    // A borrowed fixed array scans through its address, exactly as
+    // the builder materializes it (proven by the Arena.alloc fixture).
+    validate_value(context, iterable, iterable.type, role);
+    return result;
+}
+
+void require_scan_shape(
+    FunctionContext& context, const IterableInfo& iterable, std::string_view item_type,
+    std::string_view index_name, const std::string& role) {
+    if (normalize_direct_type(item_type) != iterable.element_type) {
+        reject_admission(context.where() + ": " + role + " item type '" +
+            std::string(item_type) + "' does not match iterable element type '" +
+            iterable.element_type + "'.");
+    }
+    if (!index_name.empty() && iterable.kind != DirectTypeKind::Range &&
+        iterable.kind != DirectTypeKind::Array) {
+        // The frontend rejects indexed Str/Span scans; keep that boundary
+        // explicit here instead of inventing an index binding.
+        reject_admission(context.where() + ": " + role +
+            " indexed scan over '" + iterable.stripped_type +
+            "' is outside the direct admission (only Range and Array).");
+    }
+}
+
+} // namespace
+
+void validate_scan_init(FunctionContext& context, const LirScanInitInst& init) {
+    if (init.stateKey.empty() || init.itemName.empty()) {
+        reject_admission(context.where() + ": scan init has an empty state key or item name.");
+    }
+    if (context.scan_states.contains(init.stateKey)) {
+        reject_admission(context.where() + ": duplicate scan init state key '" +
+            init.stateKey + "'.");
+    }
+    const IterableInfo iterable = require_iterable(context, init.iterable, "scan iterable");
+    require_scan_shape(context, iterable, init.itemType, init.indexName, "scan init");
+    const std::string item_identity = binding_identity(init.itemBindingKey, init.itemName);
+    const std::string index_identity = init.indexName.empty()
+        ? std::string()
+        : binding_identity(init.indexBindingKey, init.indexName);
+    if (!index_identity.empty() && index_identity == item_identity) {
+        reject_admission(context.where() + ": scan item and index share binding identity '" +
+            item_identity + "'.");
+    }
+    for (const std::string& identity : {item_identity, index_identity}) {
+        if (identity.empty()) {
+            continue;
+        }
+        if (context.definitions.contains(identity) ||
+            !context.scan_binding_identities.insert(identity).second) {
+            reject_admission(context.where() + ": scan binding identity '" + identity +
+                "' collides with another definition.");
+        }
+    }
+    ScanStateInfo state;
+    state.iterable_type = iterable.stripped_type;
+    state.item_type = iterable.element_type;
+    state.index_name = init.indexName;
+    state.item_identity = item_identity;
+    state.index_identity = index_identity;
+    context.scan_states.emplace(init.stateKey, std::move(state));
+}
+
+void validate_iter_next(FunctionContext& context, const LirIterNextInst& iter) {
+    const std::string state_key = context.block_label + "::" + iter.itemName;
+    const auto found = context.scan_states.find(state_key);
+    if (found == context.scan_states.end()) {
+        reject_admission(context.where() + ": iterator next for '" + iter.itemName +
+            "' has no matching scan init '" + state_key + "'.");
+    }
+    ScanStateInfo& state = found->second;
+    if (state.has_next) {
+        reject_admission(context.where() + ": scan '" + state_key +
+            "' has more than one iterator next.");
+    }
+    const IterableInfo iterable = require_iterable(context, iter.iterable, "scan iterable");
+    require_scan_shape(context, iterable, iter.itemType, iter.indexName, "iterator next");
+    const std::string item_identity = binding_identity(iter.itemBindingKey, iter.itemName);
+    const std::string index_identity = iter.indexName.empty()
+        ? std::string()
+        : binding_identity(iter.indexBindingKey, iter.indexName);
+    if (iterable.stripped_type != state.iterable_type ||
+        iterable.element_type != state.item_type || iter.indexName != state.index_name ||
+        item_identity != state.item_identity || index_identity != state.index_identity) {
+        reject_admission(context.where() + ": iterator next for '" + iter.itemName +
+            "' does not match its scan init.");
+    }
+    if (iter.bodyLabel.empty() || iter.exitLabel.empty() ||
+        iter.bodyLabel == iter.exitLabel || iter.bodyLabel == context.block_label ||
+        iter.exitLabel == context.block_label) {
+        reject_admission(context.where() + ": scan '" + state_key +
+            "' has invalid body/exit labels.");
+    }
+    const auto body = context.block_indices.find(iter.bodyLabel);
+    if (body == context.block_indices.end() ||
+        context.function.blocks[body->second].predecessors.size() != 1 ||
+        context.function.blocks[body->second].predecessors.front() != context.block_label) {
+        reject_admission(context.where() + ": scan body block '" + iter.bodyLabel +
+            "' is not reached only from its header block.");
+    }
+    state.has_next = true;
+    state.header_label = context.block_label;
+}
+
+void validate_index(FunctionContext& context, const LirIndexInst& index) {
+    const IterableInfo object = require_iterable(context, index.object, "index object");
+    if (object.kind == DirectTypeKind::Range) {
+        reject_admission(context.where() + ": index object type '" + index.object.type +
+            "' is outside the direct admission (only Array, Span and Str).");
+    }
+    if (index.address) {
+        // Place address of a ref mut element borrow: Str is read-only,
+        // a shared ref cannot lend a mutable place, and a by-value
+        // Array parameter would lend a spill copy's element.
+        if (!starts_with(normalize_direct_type(index.type), "ref mut ")) {
+            reject_admission(context.where() + ": index address result type '" +
+                index.type + "' is not a ref mut view.");
+        }
+        if (object.kind != DirectTypeKind::Array &&
+            object.kind != DirectTypeKind::Span) {
+            reject_admission(context.where() + ": index address object type '" +
+                index.object.type +
+                "' is outside the direct admission (only Array and Span).");
+        }
+        const std::string object_type = normalize_direct_type(index.object.type);
+        if (starts_with(object_type, "ref ") &&
+            !starts_with(object_type, "ref mut ")) {
+            reject_admission(context.where() + ": index address through shared ref '" +
+                index.object.text + "' is outside the direct admission.");
+        }
+        if (object.kind == DirectTypeKind::Array) {
+            const std::string identity =
+                binding_identity(index.object.bindingKey, index.object.text);
+            const auto definition = context.definitions.find(identity);
+            if (definition == context.definitions.end() ||
+                (definition->second.kind != Definition::Kind::Object &&
+                 !definition->second.is_address)) {
+                reject_admission(context.where() + ": index address object '" +
+                    index.object.text + "' does not resolve to a stack object or "
+                    "address definition (a by-value copy would lose the store).");
+            }
+        }
+    }
+    if (!direct_types_compatible(index.type, object.element_type)) {
+        reject_admission(context.where() + ": index result type '" + index.type +
+            "' does not match element type '" + object.element_type + "'.");
+    }
+    require_admitted_type(context, index.type, "index result");
+    validate_value(context, index.index, "USize", "index");
+}
+
+void validate_store_index(FunctionContext& context, const LirStoreIndexInst& store) {
+    const IterableInfo object = require_iterable(context, store.object, "index store object");
+    if (object.kind != DirectTypeKind::Array && object.kind != DirectTypeKind::Span) {
+        reject_admission(context.where() + ": index store object type '" + store.object.type +
+            "' is outside the direct admission (only Array and Span; Str is read-only).");
+    }
+    // Mutability/address, mirroring field store: a shared ref is
+    // read-only, and a by-value Array parameter is a spill copy.
+    // A Span value copy still points at the caller's elements, so
+    // Span stores are real through any admitted definition.
+    const std::string object_type = normalize_direct_type(store.object.type);
+    if (object_type.rfind("ref ", 0) == 0 &&
+        object_type.rfind("ref mut ", 0) != 0) {
+        reject_admission(context.where() + ": index store through shared ref '" +
+            store.object.text + "' is outside the direct admission.");
+    }
+    if (object.kind == DirectTypeKind::Array) {
+        const std::string identity =
+            binding_identity(store.object.bindingKey, store.object.text);
+        const auto definition = context.definitions.find(identity);
+        if (definition == context.definitions.end() ||
+            (definition->second.kind != Definition::Kind::Object &&
+             definition->second.kind != Definition::Kind::Param) ||
+            (definition->second.kind == Definition::Kind::Param &&
+             !definition->second.is_address &&
+             object_type.rfind("ref mut ", 0) != 0)) {
+            reject_admission(context.where() + ": index store object '" +
+                store.object.text + "' does not resolve to a stack object or "
+                "address parameter (a by-value copy would lose the store).");
+        }
+    }
+    validate_value(context, store.index, "USize", "index store index");
+    validate_value(context, store.value, object.element_type, "index store value");
+}
+
+void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& check) {
+    const bool is_byte = check.kind == "byte_at" || check.kind == "first_byte" ||
+        check.kind == "last_byte";
+    if (!is_byte && check.kind != "slice") {
+        reject_admission(context.where() + ": bounds check kind '" + check.kind +
+            "' is outside the direct admission.");
+    }
+    if (!check.receiver.has_value()) {
+        reject_admission(context.where() + ": bounds check '" + check.kind +
+            "' has no explicit receiver value.");
+    }
+    const DirectTypeInfo receiver =
+        require_admitted_type(context, check.receiver->type, "bounds check receiver");
+    const std::string stripped = strip_direct_ref(receiver.normalized);
+    const auto receiver_info = resolve_direct_type(context.program, stripped);
+    const bool receiver_ok = receiver_info.has_value() &&
+        (receiver_info->kind == DirectTypeKind::Str ||
+         (check.kind == "slice" && receiver_info->kind == DirectTypeKind::Span));
+    if (!receiver_ok) {
+        reject_admission(context.where() + ": bounds check '" + check.kind +
+            "' receiver type '" + check.receiver->type +
+            "' is outside the direct admission.");
+    }
+    validate_value(context, *check.receiver, check.receiver->type, "bounds check receiver");
+    const std::size_t expected_args =
+        check.kind == "byte_at" ? 1 : check.kind == "slice" ? 2 : 0;
+    if (check.args.size() != expected_args) {
+        reject_admission(context.where() + ": bounds check '" + check.kind + "' takes " +
+            std::to_string(expected_args) + " argument(s), got " +
+            std::to_string(check.args.size()) + ".");
+    }
+    for (const LirValue& arg : check.args) {
+        validate_value(context, arg, "USize", "bounds check argument");
+    }
+    const auto fail = context.block_indices.find(check.failLabel);
+    if (fail == context.block_indices.end()) {
+        reject_admission(context.where() + ": bounds check '" + check.kind +
+            "' fail label '" + check.failLabel + "' is unknown.");
+    }
+    const LirBlock& fail_block = context.function.blocks[fail->second];
+    const LirDefectInst* defect = fail_block.insts.empty()
+        ? nullptr
+        : std::get_if<LirDefectInst>(&fail_block.insts.back());
+    if (defect == nullptr || defect->kind != "bounds" || fail_block.insts.size() > 2) {
+        reject_admission(context.where() + ": bounds check '" + check.kind +
+            "' fail block '" + check.failLabel + "' is not a bounds defect block.");
+    }
+}
+
+} // namespace admission_detail
+
+} // namespace claw::codegen::direct

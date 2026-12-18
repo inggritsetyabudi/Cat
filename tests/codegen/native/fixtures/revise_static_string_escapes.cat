@@ -1,0 +1,8 @@
+static quoted: Str = "\"abc\""
+static tabbed: Str = "a\tb"
+
+fn main() {
+    println(quoted)
+    println("abc")
+    println(tabbed)
+}

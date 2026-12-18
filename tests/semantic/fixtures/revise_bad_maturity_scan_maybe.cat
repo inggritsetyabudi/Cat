@@ -1,0 +1,7 @@
+fn main() -> Int32 {
+    val maybe_value: Maybe[Int32] = Maybe.Some(3)
+    scan item over maybe_value {
+        println(item)
+    }
+    return 0
+}

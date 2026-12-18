@@ -1,0 +1,11 @@
+shape Node {
+    value: Int32
+    next: Maybe[ref Node]
+}
+fn main() -> Int32 {
+    var arena = Arena.new()
+    val node = Node { value: 1, next: None }
+    val stored = arena.alloc(node)
+    println(stored.value)
+    return 0
+}

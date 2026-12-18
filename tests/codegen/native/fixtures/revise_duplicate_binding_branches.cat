@@ -1,0 +1,30 @@
+fn choose(flag: Bool) -> Int32 {
+    if flag {
+        val item = String.from("yes")
+        println(item.as_str())
+        1
+    } else {
+        val item = String.from("no")
+        println(item.as_str())
+        2
+    }
+}
+fn main() {
+    scan i over 0..3 {
+        if i % 2 == 0 {
+            val label = String.from("even")
+            println(label.as_str())
+        } else {
+            val label = String.from("odd")
+            println(label.as_str())
+        }
+    }
+    val item = 10
+    if true {
+        val item = 20
+        println(item)
+    }
+    println(item)
+    println(choose(true))
+    println(choose(false))
+}

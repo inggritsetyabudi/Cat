@@ -1,0 +1,7 @@
+shape Bad {
+    text: ref Str,
+}
+
+fn main() {
+    println("unreachable")
+}

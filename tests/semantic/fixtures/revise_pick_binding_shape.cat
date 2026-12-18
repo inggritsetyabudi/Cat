@@ -1,0 +1,12 @@
+shape Meter {
+    value: Int32
+}
+
+fn main() {
+    val meter = Meter { value: 7 }
+    pick meter {
+        bound {
+            println(bound.value)
+        }
+    }
+}

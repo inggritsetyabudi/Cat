@@ -1,21 +1,21 @@
 # AGENTS.md
 
-This repository is the language project for **C@** and the compiler implementation in `claw/`.
+This repository is the language project for **C@** and **Claw**, its compiler (C++20, in `compiler/`).
 
 ## Primary Rule
 
-Work from the approved decision documents in `cat-northstar/`:
+Work from the approved decision documents in `design/`:
 
-1. `cat-northstar/PRD.md` — approved language-design decisions.
-2. `cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md` — PRD update plan and acceptance evidence.
-3. `cat-northstar/ROADMAP-v1-plus.md` — post-v1 sequencing and explicitly staged proposals.
+1. `design/prd/PRD.md` — approved language-design decisions.
+2. `design/prd/PRD-CHANGES-v0.1-to-v1.0.md` — PRD update plan and acceptance evidence.
+3. `design/roadmap/ROADMAP-v1-plus.md` — post-v1 sequencing and explicitly staged proposals.
 
-The former revised PRDs are preserved under `cat-northstar/legacy/`; `ideas/` is historical background only. Neither may override the approved documents above. Preserve the source documents' own version/staging boundaries; do not silently promote a post-v1 item into v1.
+The former revised PRDs are preserved under `design/archive/`; `docs/archive/ideas/` is historical background only. Neither may override the approved documents above. Preserve the source documents' own version/staging boundaries; do not silently promote a post-v1 item into v1.
 
 Design approval is not evidence of implementation. Confirm implementation status from compiler code, tests, and `changelog/`; do not infer it from `[sudah]` labels in legacy documents.
 
 If documents conflict:
-- prefer the latest explicit user decision represented in `cat-northstar/`
+- prefer the latest explicit user decision represented in `design/`
 - if it remains unresolved, mark the relevant design point with `[conflict]` and explain why
 - do not silently invent a third design
 
@@ -53,67 +53,55 @@ If a feature is intentionally staged, document the boundary clearly and keep tes
 ## Repo Layout
 
 Important directories:
-- `claw/src/parser/`
-- `claw/src/analysis/`
-- `claw/src/ir/`
-- `claw/src/codegen/`
-- `claw/src/driver/`
-- `claw/src/workspace/`
-- `claw/runtime/`
-- `claw/tests/frontend/`
-- `claw/tests/backend/`
-- `claw/tests/native/`
-- `claw/test/`
-- `cat-northstar/`
-- `cat-northstar/legacy/`
+- `compiler/frontend/parser/`
+- `compiler/semantic/type_checking/`
+- `compiler/ir/`
+- `compiler/backend/codegen/`
+- `compiler/driver/`
+- `compiler/driver/workspace/`
+- `runtime/legacy/`
+- `tests/semantic/`
+- `tests/codegen/backend/`
+- `tests/codegen/native/`
+- `tests/docs/`
+- `tests/cli/`
+- `design/`
+- `design/archive/`
 - `changelog/`
 
 The outer `README.md` is the professional user-facing language overview. Keep it aligned with the revised surface and the actual supported subset.
 
 ## Build And Test
 
-Use the MSYS2 UCRT64 toolchain. The most reliable flow is to build with CMake and run the scripts through UCRT64 bash.
+The product build is the CMake default on GNU/Linux x86_64: LLVM 23.1.3 is linked into Claw and `claw build` defaults to `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback). `--native-backend=clang` is the explicit legacy path. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit legacy-only variant — the only variant on Windows MSYS2 UCRT64 — and rejects the default/`llvm-*` backends with a diagnostic.
 
-Build:
+Canonical commands live in `docs/getting_started/BUILDING.md` (build) and `docs/compiler/TESTING.md` (suites); do not copy them here. In short, from the repository root:
+
 ```bash
-C:/msys64/ucrt64/bin/cmake.exe --build claw/build-ucrt64-clang --target claw -- -j 4
+cmake -S . -B build-product -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=clang++ \
+  -DCLAW_LLVM_CONFIG=/path/to/llvm-23.1.3/bin/llvm-config
+cmake --build build-product --target claw --parallel 4
+export CLAW_EXE="$PWD/build-product/claw"
+ctest --test-dir build-product --output-on-failure
+bash tests/run_all_tests.sh
 ```
 
-Frontend tests:
-```bash
-bash claw/tests/frontend/run_frontend_tests.sh
-```
-
-Backend tests:
-```bash
-bash claw/tests/backend/run_backend_tests.sh
-```
-
-Native tests:
-```bash
-bash claw/tests/native/run_native_tests.sh
-```
-
-All suites at once:
-```bash
-bash claw/tests/run_all_tests.sh
-```
-
-The old entry point `bash claw/test/run_frontend_tests.sh` remains as a compatibility shim.
-
-When invoking from PowerShell, prefer launching through MSYS2 UCRT64 shell if plain `bash.exe` behaves badly.
+For the no-LLVM variant use a separate directory (e.g. `build-ci`) with `-DCLAW_WITHOUT_LLVM=ON` instead of `CLAW_LLVM_CONFIG`. Always set `CLAW_EXE` explicitly so runners do not pick a stale binary. The compiler version has one source: `project(claw VERSION ...)` in the root `CMakeLists.txt`; `claw --version` prints it with the build variant.
 
 ## Artifacts
 
 Do not remove the intentional test artifacts behavior:
-- backend tests keep `.ll` files in `claw/tests/backend/artifacts/`
-- native tests keep `.ll` and `.exe` files in `claw/tests/native/artifacts/`
+- backend tests keep `.ll` files in `tests/codegen/backend/artifacts/`
+- native tests keep `.ll` and `.exe` files in `tests/codegen/native/artifacts/`
 
-These are part of the workflow for inspection and debugging.
+These are part of the workflow for inspection and debugging. They are
+generated outputs, gitignored and untracked (nothing compares against a
+committed copy); suites rewrite them every run.
 
 ## Documentation Discipline
 
-Use `cat-northstar/FEATURE-STATUS.md` as the canonical G2 ledger: exactly one label per independently testable slice, `[diusulkan]` for unratified design, `[diputuskan]` for ratified semantics not yet accepted by the compiler, or `[diterima compiler]` for the implemented/tested slice only. Record implementation scope, evidence, unresolved items, and non-compiler checks separately. Never infer bug-free or production-grade quality from compiler acceptance.
+Use `design/FEATURE-STATUS.md` as the canonical G2 ledger: exactly one label per independently testable slice, `[diusulkan]` for unratified design, `[diputuskan]` for ratified semantics not yet accepted by the compiler, or `[diterima compiler]` for the implemented/tested slice only. Record implementation scope, evidence, unresolved items, and non-compiler checks separately. Never infer bug-free or production-grade quality from compiler acceptance.
 Historical `[sudah]`, `[parsial]`, ✅/🟦, and version targets retain their explanatory history but are not additional canonical labels. Staged ratified semantics are not new proposals. Explain genuine conflicts without inventing ratification.
 Proactive language-design reasoning and proposals are authorized; approved decisions and PRDs remain authoritative. Clearly mark new proposals, and obtain Setya's ratification before implementing material semantic changes.
 
@@ -132,8 +120,11 @@ At the time of this file:
 - `Anchor.new(value)` and `anchor.get()` are active
 - borrowed fields in normal `shape` are rejected
 - must-use for `Result` and `Maybe` statement values is enforced
-- LLVM IR and native `.exe` generation exist for the supported subset
+- LLVM IR and native executable generation exist for the supported subset
+- product default backend `llvm-direct-lld` (no external `clang`); explicit legacy `--native-backend=clang`
+- Arena heap profile is experimental (plain payloads only); fixed-pool Arena remains staged
+- implementation status: `docs/compiler/STATUS.md` (dated); do not restate status here
 
 ## Near-Term Roadmap
 
-Follow the sequencing and acceptance criteria in `cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md` and `cat-northstar/ROADMAP-v1-plus.md`. Do not treat post-v1 roadmap items as current implementation requirements. Record completed implementation work in `changelog/` only after verifying the corresponding code and tests.
+Follow the sequencing and acceptance criteria in `design/prd/PRD-CHANGES-v0.1-to-v1.0.md` and `design/roadmap/ROADMAP-v1-plus.md`. Do not treat post-v1 roadmap items as current implementation requirements. Record completed implementation work in `changelog/` only after verifying the corresponding code and tests.

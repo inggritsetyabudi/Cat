@@ -1,0 +1,28 @@
+fn forward(value: ref Int32) {
+    show(value)
+}
+fn show(value: ref Int32) {
+    println(if true { value } else { value })
+}
+fn main() {
+    var x: Int32 = 41
+    val borrowed: ref Int32 = ref x
+    println(borrowed)
+    forward(ref x)
+    forward(borrowed)
+    show(ref x)
+    val wide: Int64 = 123456789
+    val wide_ref: ref Int64 = ref wide
+    println(wide_ref)
+    val pi: Float64 = 3.5
+    val pi_ref: ref Float64 = ref pi
+    println(pi_ref)
+    val flag: Bool = true
+    val flag_ref: ref Bool = ref flag
+    println(flag_ref)
+    val letter: Char = 'A'
+    val letter_ref: ref Char = ref letter
+    println(letter_ref)
+    val chosen: ref Int32 = if true { ref x } else { ref x }
+    println(chosen)
+}

@@ -1,0 +1,8 @@
+choice Toggle {
+    true
+    off
+}
+
+fn main() {
+    println(1)
+}

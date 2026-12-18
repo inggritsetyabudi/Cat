@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+"""Integration checks for the explicit direct LIR -> LLVM API native backend.
+
+Admitted fixtures must execute identically to the llvm-object (text IR)
+path in debug and release. A rejected fixture must fail with an admission
+diagnostic, leave prior artifacts byte-identical, and never fall back.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+FIXTURES = HERE / "fixtures"
+INTEGRATION = HERE.parent.parent / "integration" / "fixtures"
+FRONTEND = HERE.parent.parent / "semantic" / "fixtures"
+
+ADMITTED = {
+    "single-file": (FIXTURES / "revise_single_file.cat", "3\n"),
+    "implicit-return": (FIXTURES / "revise_implicit_return.cat", "42\n"),
+    # Ownership slice: aggregate (shape/tuple) + choice + try + owned drop
+    # as one admission unit. Expected stdout is the llvm-object reference
+    # output; the direct run must match the reference run exactly.
+    "tuples": (FIXTURES / "revise_tuples.cat",
+               "42\n42\n42\n42\n42\n42\n42\nfloat-ok\n"),
+    "tuple-destructuring": (FIXTURES / "revise_tuple_destructuring.cat",
+                            "1\n2\n3\n5\n6\n6\n7\n7\n"),
+    "tuple-nested-destructuring": (
+        FIXTURES / "revise_tuple_nested_destructuring.cat",
+        "nested-factory\n1\n2\n3\n6\n5\n6\n7\n6\n8\n9\n8\n2\n3\n4\n2\n1\n"),
+    "tuple-pick": (FIXTURES / "revise_tuple_pick.cat",
+                   "selector-once\n18\nselector-once\n19\n0\n7\n"),
+    "tuple-owned-destructuring": (
+        FIXTURES / "revise_tuple_owned_destructuring.cat",
+        "factory\n11\n22\nafter-multi-wildcard\nfactory\n11\n22\n11\n22\n"
+        "factory\n11\n22\n22\n22\nfactory\n11\n22\n11\n0\n31\n32\n32\n"
+        "41\n42\n43\nfactory\n11\n22\n22\n"),
+    "anchor": (FIXTURES / "revise_anchor.cat", "anchor\n"),
+    "anchor-choice": (FIXTURES / "revise_anchor_choice.cat", "choice\nnone\n"),
+    "string-shape-drop": (FIXTURES / "revise_string_shape_drop.cat", "after\n"),
+    "string-choice-drop": (FIXTURES / "revise_string_choice_drop.cat", "drop-ok\n"),
+    "string-owner": (
+        FIXTURES / "revise_string_owner.cat",
+        "static literal\nstatic literal\nstatic literal\nstatic literal\n"
+        "static literal\nowned return\nowned return\nowned return\n\u00e9\n"),
+    "try-contract": (FIXTURES / "revise_try_contract.cat",
+                     "37\nstep-failed\n-1\n37\nstep-failed\n41\n"),
+    "try-owned-result": (
+        FIXTURES / "revise_try_owned_result.cat",
+        "temporary-ok\nno-anchor\nowned\nno-anchor\nowned\nouter\nno-anchor\n"),
+    "try-result-shadowing": (FIXTURES / "revise_try_result_shadowing.cat",
+                             "7\n99\ninner\n0\n"),
+    "if-pick-values": (
+        FIXTURES / "revise_if_pick_values.cat",
+        "11\n22\n33\n44\n55\n77\n101\n202\n303\n404\n505\n606\n0\n-1\n"
+        "inner\nouter\n"),
+    "pick-payload-shadowing": (
+        FIXTURES / "revise_pick_payload_shadowing.cat",
+        "7\n99\n8\n99\n12\n99\n14\n99\n"),
+    # Iteration/index slice: Range/Array/Str/Span scan, index/store,
+    # bounds checks and safe Str views as one admission unit. Expected
+    # stdout is the llvm-object reference output (native runner values).
+    "int32-range": (FIXTURES / "revise_int32_range.cat",
+                    "10\n1\n1\n1\n1\nstart\nend\n0\n1\n1\n0\n1\n1\n0\n0\n0\n0\n1\n1\n1\n0\n1\n"),
+    "int32-range-scan": (FIXTURES / "revise_int32_range_scan.cat",
+                         "1\n2\n3\n6\n7\nscan-start\nscan-end\n2\n3\n3\n100\n4\n101\n5\n102\n"
+                         "10\n100\n12\n102\n13\n199\nempty\nexclusive-max\n2147483646\n100\n"
+                         "inclusive-max\n2147483647\n100\n"),
+    "range-scan-shadowing": (FIXTURES / "revise_int32_range_scan_shadowing.cat",
+                             "shadow\n20\n0\n7\n1\n0\n7\n2\n1\n20\n0\n21\n1\n7\n1\n0\n7\n2\n1\n21\n1\n"),
+    "char-range": (FIXTURES / "revise_char_range.cat",
+                   "1\n1\n0\n1\n0\n0\n0\n0\n1\n10\n11\n12\n13\n20\n21\n22\nscan-start\n"
+                   "scan-end\n30\n31\nmembership-start\nmembership-end\n1\n40\n41\n42\n43\n"
+                   "50\n51\n52\n1\n0\n"),
+    "uint8-range": (FIXTURES / "revise_uint8_range.cat",
+                    "1\n1\n0\n0\n1\n0\n1\n0\n0\nmembership-start\nmembership-end\n1\n1\n2\n3\n"
+                    "254\n254\n0\n255\n1\n7\nscan-start\nscan-end\n254\n255\n255\n0\n255\n256\n"),
+    "int8-range": (FIXTURES / "revise_int8_range.cat",
+                   "1\n0\n1\n1\n1\n1\n0\n-2\nordinary-negative\n-1\n0\nordinary-zero\n1\n"
+                   "ordinary-positive\n4\n-1\n0\nindex-zero-value\n0\n1\nindex-one-value\n1\n2\n"
+                   "index-two-value\nempty-exclusive\nempty-reversed\nequal-inclusive\nequal-item\n"
+                   "start-once\nend-once\n1\n-128\nminimum-edge\n127\nmaximum-edge\n256\n"),
+    "int16-range": (FIXTURES / "revise_int16_range.cat",
+                    "1\n1\n1\n0\n0\n-2\n-1\n0\n1\n2\n5\n-1\n0\n0\n1\n1\n2\nempty-exclusive\n"
+                    "empty-reversed\nequal-inclusive\nequal-item\nstart-once\nend-once\n1\n-32768\n"
+                    "32767\n65536\n-32768\n0\n0\n32768\n32767\n65535\n65536\n"),
+    "wide-ranges": (FIXTURES / "revise_wide_integer_ranges.cat",
+                    "1\n1\n0\n1\n0\n1\n0\n1\n0\n1\n0\n1\n2\n1\n1\n2\n1\n1\n2\n1\n1\n2\n1\n1\n2\n1\n"),
+    "int128-ranges": (FIXTURES / "revise_int128_uint128_ranges.cat",
+                      "1\n1\n0\n0\n1\n1\n1\n0\n1\n0\n1\n1\n0\n0\n1\n1\n1\n0\n1\n0\n1\n1\n0\n1\n"
+                      "41\n1\n42\n2\n1\n2\n1\n2\n1\n2\n1\n2\n"),
+    "fixed-array": (FIXTURES / "revise_fixed_array.cat",
+                    "1\n2\n3\n10\n20\n30\n10\narray-once\nindex-once\n8\n10\n20\n30\n0\n10\n1\n"
+                    "20\n2\n30\narray-once\n7\n8\n9\n"),
+    "fixed-array-uint8": (FIXTURES / "revise_fixed_array_uint8.cat",
+                          "0\n128\n255\n255\narray-once\nindex-once\n255\n0\n128\n255\n0\n0\n1\n"
+                          "128\n2\n255\narray-once\n0\n7\n1\n128\n2\n255\n255\n"),
+    "fixed-array-large": (FIXTURES / "revise_fixed_array_large.cat", "15\n"),
+    "fixed-array-index-assignment": (
+        FIXTURES / "revise_fixed_array_index_assignment.cat",
+        "index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254\n"),
+    "str-index-read": (FIXTURES / "revise_operator_str_index_read.cat", "66\n"),
+    "str-bounds-shadowing": (FIXTURES / "revise_str_bounds_shadowing.cat", "89\n89\n89\nY\n"),
+    "str-range-views": (FIXTURES / "revise_str_range_views.cat",
+                        "A\nA\n\u00e9\n\u00e9\n\u00e9\n\u00e9\n\n\nA\u00e9B\nA\n\u00e9B\n\nnone\nnone\nnone\nnone\nnone\nnone\nA\n"),
+    "scan-reentry": (FIXTURES / "revise_scan_reentry.cat",
+                     "97\n98\n10\n20\n30\n0\n7\n1\n8\n97\n98\n10\n20\n30\n0\n7\n1\n8\n"
+                     "15\n16\n120\n121\n25\n26\n120\n121\n"),
+    # Span functions admitted and code-generated; Span execution
+    # through main is proven separately by maturity-array-span.
+    "span-update": (FIXTURES / "revise_span_update.cat", "42\n"),
+    "composition-core": (INTEGRATION / "composition_core.cat",
+                         "9\n11\n15\n12\n15\n8\nA\n2\n"),
+    "composition-ownership-ranges": (
+        INTEGRATION / "composition_ownership_ranges.cat",
+        "left\n10\nright\n20\nmissing\n\u00e9\nboundary\nA\u00e9B\n0\n1\n1\n2\n254\n0\n255\n1\n1\n3\n"),
+    "composition-owned-result-loops": (
+        INTEGRATION / "composition_owned_result_loops.cat",
+        "scan-success\nnext\nscan-guard\nbypass\nnext\nscan-guard\nhalt\nscan-after\n2\n"
+        "report-after\nscan-failure\nnext\nscan-guard\nbypass\nfailure\nreport-after\n"
+        "loop-success\nnext\nloop-guard\nbypass\nnext\nloop-guard\nhalt\n4\nreport-after\n"
+        "loop-failure\nnext\nloop-guard\nbypass\nloop-error\nfailure\nreport-after\nall-after\n"),
+    "try-cleanup-paths": (
+        INTEGRATION / "try_cleanup_paths.cat",
+        "param-success\nowned-local\n10\nparam-failure\nowned-failure-local\nowned-param-failure\n"
+        "anchor-success\nanchor-failure\nanchor-success\nbundle-label\nanchor-failure\nchoice-text\n99\n"
+        "prior-owner\nanchor-success\n21\nanchor-failure\nchanged-success\nnumber-failure\n"
+        "anchor-success\nouter-owner\nbranch-owner\n32\nanchor-failure\nanchor-failure\n"
+        "7\nnumber-failure\nborrowed-view\n41\nnumber-failure\n"
+        "loop-guard\n0\nloop-guard\n1\n2\nloop-guard\nnumber-failure\nnumber-failure\n"),
+    "lexer-nested-valid": (FRONTEND / "lexer_nested_valid.cat",
+                           "4\n7\n2\n/* not a comment */\n"),
+    # Builtin slice: only families proven native on the text path.
+    "builtin-methods": (FIXTURES / "revise_builtin_methods.cat", ""),
+    "str-search-methods": (FRONTEND / "revise_str_search_methods.cat",
+                           "str-search-ok\n"),
+    "string-escapes": (FIXTURES / "revise_string_escapes.cat",
+                       "A\"'\\\n\t\n\x00\U0001f600\U0001f600!\n"),  # \r normalized by text capture
+    "string-temporary-cleanup": (
+        FIXTURES / "revise_string_temporary_cleanup.cat",
+        "3\n5\ntemporary\nborrowed\n8\n97\nretained\nretained\n"),
+    "builtin-string-span": (
+        FIXTURES / "revise_builtin_string_span.cat",
+        "5\nfalse\n5\n0\ntrue\n1\n17\ntrue\ntrue\ntrue\ntrue\nfalse\n"),
+    "print-wide-integers": (
+        FIXTURES / "revise_print_wide_integers.cat",
+        "-12345678901234567890|170141183460469231731687303715884105727\n"
+        "0|340282366920938463463374607431768211455\n-1\n"
+        "170141183460469231731687303715884105728\n"),
+    # Foreign slice: only the safe dependency-contract scalar boundary
+    # proven on the text path (claw.toml contract, abi = "c", libc
+    # symbols). This is not the PRD `foreign c` syntax (K v0.6).
+    "foreign-safe-contract": (
+        FIXTURES / "revise_foreign_safe_contract" / "main.cat",
+        "42\n123456789\ntrue\nfalse\n65\n7\n"),
+    # Cheap-REJECTED slice: same-name bindings in disjoint branches,
+    # zero/exponent float literals, and borrowed scalar objects. These
+    # were the last sweep rejections outside Arena/view/ref[s].
+    "fixed-alloca-condition": (
+        FIXTURES / "revise_fixed_alloca_condition.cat", "200000\n200006\n"),
+    "str-branch-escape-safe": (
+        FIXTURES / "revise_str_branch_escape_safe.cat",
+        "outer owner\nouter owner\nstatic second\nouter owner\nnested true\n"
+        "literal safe\nowned true\nowned false\nouter owner\n"),
+    "duplicate-binding-branches": (
+        FIXTURES / "revise_duplicate_binding_branches.cat",
+        "even\nodd\neven\n20\n10\nyes\n1\nno\n2\n"),
+    "float-target-direct": (
+        FIXTURES / "revise_float_target_direct.cat", "float-target-direct-ok\n"),
+    "float-zero-exponent": (
+        FIXTURES / "revise_float_zero_exponent.cat",
+        "float-zero-exponent-ok\n100\n2.5\n"),
+    "fixed-alloca-stress": (
+        FIXTURES / "revise_fixed_alloca_stress.cat", "625023\n"),
+    "inline-value-composition": (
+        FIXTURES / "revise_inline_value_composition.cat",
+        "1\n3\n5\n40\n7\n8\n9\n109\n10\n110\n11\n13\n120\nmark\n21\n"
+        "if-owned-left\n1\npick-owned-left\n1\npick-owned-right\n1\n"
+        "borrowed-left\nborrowed-right\nowned-right\n2\n3\n14\nmark\n2\n"
+        "33\n7\n15\nmark\n4\ndirect-borrow-left\ndirect-consume-left\n1\n"
+        "direct-if-left\n1\ndirect-borrow-right\ndirect-consume-right\n1\n"
+        "direct-if-right\n1\n31\n5\nprint-if-pick\n5\n17\n9\n17\n42\n"
+        "1.5\n3.5\n23\n23\n24\n1.5\n4.5\n7.5\n"),
+    "ref-scalar-borrow": (
+        FIXTURES / "revise_ref_scalar_borrow.cat",
+        "41\n41\n41\n41\n123456789\n3.5\ntrue\n65\n41\n"),
+    # Irrefutable single-branch pick over a non-choice value lowers to
+    # a plain block (owned String moves into the binding exactly once).
+    "pick-irrefutable-binding": (
+        FIXTURES / "revise_pick_irrefutable_binding.cat",
+        "5\n5\n6\n9\nhi\n7\n7\n"),
+    # ref mut scalar write-through: parameter, local alias, plain
+    # assignment, forwarding, field/index place borrows.
+    "ref-mut-scalar-write-through": (
+        FIXTURES / "revise_ref_mut_scalar_write_through.cat",
+        "2\n3\n5\n5\n16\n42\ntrue\n11\n12\n11\n11\n2\n"),
+    # View + ref[s] slice: scoped borrows and view shapes as one unit.
+    # Expected stdout is the llvm-object reference output.
+    "view-shape": (FIXTURES / "revise_view_shape_scope.cat", "hello\n"),
+    "scope-refs": (FIXTURES / "revise_scope_refs.cat", "scope\n"),
+    "scoped-type-propagation": (
+        FRONTEND / "revise_scoped_type_propagation.cat", "alpha\n"),
+    "nested-scoped-generic": (
+        FRONTEND / "revise_nested_scoped_generic.cat", "alpha\n"),
+    "view-refs-edge": (
+        FIXTURES / "revise_view_refs_edge.cat",
+        "alpha\n5\nfalse\ntrue\n41\n7\n8\n10\nalpha\n41\nalpha\n"
+        "beta\nalpha\nalpha\nafter\n"),
+    # Review fixes: spill cache must not leak across sibling branches,
+    # and static Str escapes decode exactly like string literals.
+    "spill-branch-payload": (
+        FIXTURES / "revise_spill_branch_payload.cat",
+        "payload-ok\n42\npayload-ok\n42\n"),
+    "static-string-escapes": (
+        FIXTURES / "revise_static_string_escapes.cat",
+        "\"abc\"\nabc\na\tb\n"),
+    # Arena heap slice (experimental): plain payloads only, alloc ->
+    # read-only ref T, lexical reset, grow past one block, drop frees.
+    "arena": (FIXTURES / "revise_arena.cat", "100\n200\n300\n"),
+    # Maturity (15 Des 2026): local ref mut mutation reaches the
+    # owner, static integer widths materialize exactly, and
+    # Array.span constructs a Span executed through main.
+    "maturity-ref-mut-local": (
+        FIXTURES / "revise_maturity_ref_mut_local.cat", "9\n10\n10\n7\n"),
+    "maturity-static-widths": (
+        FIXTURES / "revise_maturity_static_widths.cat",
+        "42\n-7\n200\n18446744073709551615\n43981\n"
+        "-170141183460469231731687303715884105728\n"),
+    "maturity-array-span": (
+        FIXTURES / "revise_maturity_array_span.cat", "10\n3\n60\n30\n66\n"),
+    "arena-heap": (
+        FIXTURES / "revise_arena_heap.cat",
+        "100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"
+        "10\n20\n30\n123\ntrue\n65\n3.5\n1\n"
+        "170141183460469231731687303715884105727\n"
+        "1000\n199990000\narena-heap-ok\n"),
+}
+# Bounds defects trap (llvm.trap + unreachable, no message): the direct
+# run must match the llvm-object run exactly, including the signal exit.
+DEFECTS = {
+    "fixed-array-oob": FIXTURES / "revise_fixed_array_oob.cat",
+    "fixed-array-uint8-oob": FIXTURES / "revise_fixed_array_uint8_oob.cat",
+    "fixed-array-index-assignment-oob":
+        FIXTURES / "revise_fixed_array_index_assignment_oob.cat",
+    "str-range-negative": FIXTURES / "revise_str_range_negative_defect.cat",
+    "str-range-reversed": FIXTURES / "revise_str_range_reversed_defect.cat",
+    "str-range-oob": FIXTURES / "revise_str_range_oob_defect.cat",
+    "str-range-utf8": FIXTURES / "revise_str_range_utf8_defect.cat",
+    "str-range-inclusive-overflow":
+        FIXTURES / "revise_str_range_inclusive_overflow_defect.cat",
+    "string-view-utf8": FIXTURES / "revise_string_view_utf8_defect.cat",
+    "str-byte-at-discard": FIXTURES / "revise_str_byte_at_discard_defect.cat",
+}
+# Still rejected before any artifact: find_byte/has_capacity/slice are
+# not part of the ratified surface, so sema rejects them with a tutor
+# diagnostic before admission ever sees them. Each rejection pins the
+# specific diagnostic: a fixture rejected for the wrong reason must fail.
+REJECTED = {
+    "builtin-find-byte": (FIXTURES / "revise_builtin_rejected_find_byte.cat",
+                          "`Str.find_byte(...)` is not part of the ratified "
+                          "Cat surface yet"),
+    "builtin-has-capacity": (
+        FIXTURES / "revise_builtin_rejected_has_capacity.cat",
+        "`String.has_capacity(...)` is not part of the ratified "
+        "Cat surface yet"),
+    "builtin-span-slice": (FIXTURES / "revise_builtin_rejected_span_slice.cat",
+                           "`Span.slice(...)` is not part of the ratified "
+                           "Cat surface yet"),
+    # Raw-only external contracts have no text-path lowering either;
+    # non-"c" ABI contracts are outside the proven foreign boundary.
+    "foreign-raw-contract": (
+        FIXTURES / "revise_foreign_raw_rejected" / "main.cat",
+        "carries a raw region, outside the direct admission"),
+    "foreign-aggregate-contract": (
+        FIXTURES / "revise_foreign_aggregate_rejected" / "main.cat",
+        "external call 'measure' linkage 'measure' (abi 'claw') is "
+        "outside the direct admission"),
+}
+# The PRD `foreign c` declaration syntax is not accepted by the parser
+# yet (K v0.6); it must fail before any artifact is written.
+REJECTED_PARSE = {
+    "foreign-c-syntax": (FIXTURES / "revise_foreign_syntax_rejected" / "main.cat",
+                         "Unexpected token at top level"),
+    # Nonzero float overflow is a semantic rejection (PRD: overflow and
+    # nonzero-rounds-to-zero literals are rejected; zero with any
+    # exponent is accepted). Same sentinel guarantee.
+    "float-overflow": (FIXTURES / "revise_float_overflow_rejected.cat",
+                       "Float literal '1e9999' does not fit target type Float64"),
+    # PRD Bagian 9: ref mut[s] is rejected in v1 (parser), and normal
+    # shapes may not store borrowed fields (sema). Same sentinel guarantee.
+    "ref-mut-scope": (FIXTURES / "revise_ref_mut_scope_rejected.cat",
+                      "`ref mut[s]` is not supported"),
+    "normal-borrowed-field": (
+        FIXTURES / "revise_normal_borrowed_field_rejected.cat",
+        "shape 'Bad' cannot store borrowed field 'text'"),
+    # No implicit Array -> Span coercion; construction is the explicit
+    # Array.span() borrow (maturity-array-span). Pin the bound.
+    "span-construction": (
+        FIXTURES / "revise_span_construction_rejected.cat",
+        "Call argument type mismatch: expected Span[Int32], got Array[Int32, 4]"),
+    # Arena heap contract rejections (sema/ownership, before any
+    # artifact): plain payloads only, no temporary receiver, no
+    # discarded Arena, reset is a statement, self-reference stays
+    # rejected pending a separate Setya decision.
+    "arena-reset-live": (
+        FIXTURES / "arena_rejected" / "reset_live.cat",
+        "Cannot create ref mut view of `arena` while `arena` is still borrowed"),
+    "arena-escape": (
+        FIXTURES / "arena_rejected" / "escape.cat",
+        "Returned ref value must come from one of the function's ref parameters"),
+    "arena-move-borrowed": (
+        FIXTURES / "arena_rejected" / "move_borrowed.cat",
+        "Cannot move `arena` while `arena` is still borrowed"),
+    "arena-payload-string": (
+        FIXTURES / "arena_rejected" / "payload_string.cat",
+        "Arena.alloc(...) requires a plain payload"),
+    "arena-payload-shape-string": (
+        FIXTURES / "arena_rejected" / "payload_shape_string.cat",
+        "Arena.alloc(...) requires a plain payload"),
+    "arena-payload-anchor": (
+        FIXTURES / "arena_rejected" / "payload_anchor.cat",
+        "Arena.alloc(...) requires a plain payload"),
+    "arena-payload-arena": (
+        FIXTURES / "arena_rejected" / "payload_arena.cat",
+        "Arena.alloc(...) requires a plain payload"),
+    "arena-payload-str": (
+        FIXTURES / "arena_rejected" / "payload_str.cat",
+        "Arena.alloc(...) requires a plain payload"),
+    "arena-payload-ref": (
+        FIXTURES / "arena_rejected" / "payload_ref.cat",
+        "Arena.alloc(...) requires a plain payload"),
+    "arena-temporary-alloc": (
+        FIXTURES / "arena_rejected" / "temporary_alloc.cat",
+        "Arena.alloc receiver must be a named Arena binding or field, "
+        "not a temporary"),
+    "arena-temporary-reset": (
+        FIXTURES / "arena_rejected" / "temporary_reset.cat",
+        "Arena.reset receiver must be a named Arena binding or field, "
+        "not a temporary"),
+    "arena-discard-new": (
+        FIXTURES / "arena_rejected" / "discard_new.cat",
+        "Cannot discard owned temporary of type `Arena`"),
+    "arena-reset-value": (
+        FIXTURES / "arena_rejected" / "reset_value.cat",
+        "Arena.reset(...) is a statement, not a value"),
+    "arena-self-ref": (
+        FIXTURES / "arena_rejected" / "self_ref.cat",
+        "cannot store a borrowed view inside its payload"),
+}
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser()
+    p.add_argument("--compiler", required=True, type=Path)
+    p.add_argument("--artifacts", required=True, type=Path)
+    return p
+
+
+class TestRun:
+    def __init__(self, artifacts: Path) -> None:
+        self.artifacts = artifacts
+        self.records: list[dict[str, Any]] = []
+        artifacts.mkdir(parents=True, exist_ok=True)
+
+    def run(self, argv: list[object]) -> subprocess.CompletedProcess[str]:
+        command = [str(x) for x in argv]
+        result = subprocess.run(
+            command,
+            cwd=str(self.artifacts),
+            shell=False,
+            timeout=180,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self.records.append({
+            "argv": command,
+            "returncode": result.returncode,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+        })
+        return result
+
+    def save(self) -> None:
+        (self.artifacts / "llvm-direct-test-results.json").write_text(
+            json.dumps(self.records, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+
+def compiler_path(path: Path) -> Path:
+    path = path.resolve()
+    if not path.is_file() or (os.name != "nt" and not os.access(path, os.X_OK)):
+        raise AssertionError(f"compiler is not executable: {path}")
+    return path
+
+
+def object_path(output: Path) -> Path:
+    return Path(str(output) + ".cat.o")
+
+
+def remove_outputs(output: Path) -> None:
+    for path in (output, output.with_suffix(".ll"), object_path(output)):
+        path.unlink(missing_ok=True)
+
+
+def build(runner: TestRun, claw: Path, backend: str, source: Path, output: Path,
+          *, release: bool = False) -> subprocess.CompletedProcess[str]:
+    args: list[object] = [claw, "build", f"--native-backend={backend}"]
+    if release:
+        args.append("--release")
+    args.extend([source, output])
+    return runner.run(args)
+
+
+def execute(runner: TestRun, output: Path, label: str) -> tuple[int, str, str]:
+    result = runner.run([output])
+    stdout = result.stdout.replace("\r\n", "\n").replace("\r", "\n")
+    stderr = result.stderr.replace("\r\n", "\n").replace("\r", "\n")
+    return result.returncode, stdout, stderr
+
+
+def main() -> int:
+    if sys.platform != "linux" or os.uname().machine not in {"x86_64", "amd64"}:
+        print("SKIP: LLVM direct backend tests require Linux x86_64")
+        return 0
+    args = parser().parse_args()
+    claw = compiler_path(args.compiler)
+    artifacts = args.artifacts.resolve()
+    runner = TestRun(artifacts)
+    try:
+        for release in (False, True):
+            mode = "release" if release else "debug"
+            for name, (source, expected) in ADMITTED.items():
+                reference = artifacts / f"llvm-object-{mode}-{name}.exe"
+                remove_outputs(reference)
+                result = build(runner, claw, "llvm-object", source, reference, release=release)
+                assert result.returncode == 0, (
+                    f"{mode}/{name} llvm-object reference failed: {result.stdout}{result.stderr}")
+                reference_run = execute(runner, reference, f"{mode}/{name} reference")
+                assert reference_run == (0, expected, ""), (
+                    f"{mode}/{name} reference run mismatch: {reference_run!r}")
+
+                direct = artifacts / f"llvm-direct-{mode}-{name}.exe"
+                remove_outputs(direct)
+                result = build(runner, claw, "llvm-direct", source, direct, release=release)
+                assert result.returncode == 0, (
+                    f"{mode}/{name} llvm-direct failed: {result.stdout}{result.stderr}")
+                assert direct.is_file(), f"{mode}/{name} missing direct executable"
+                ll = direct.with_suffix(".ll")
+                obj = object_path(direct)
+                assert ll.is_file(), f"{mode}/{name} missing direct LLVM IR artifact"
+                assert obj.is_file(), f"{mode}/{name} missing direct object artifact"
+                data = obj.read_bytes()
+                assert data[:6] == b"\x7fELF\x02\x01", f"{mode}/{name} object is not ELF64 LE"
+                assert int.from_bytes(data[16:18], "little") == 1, f"{mode}/{name} object not relocatable"
+                assert int.from_bytes(data[18:20], "little") == 62, f"{mode}/{name} object not x86_64"
+                text = ll.read_text(encoding="utf-8")
+                assert "target datalayout" in text, f"{mode}/{name} direct IR has no DataLayout"
+                assert "define i32 @main" in text, f"{mode}/{name} direct IR has no main wrapper"
+                direct_run = execute(runner, direct, f"{mode}/{name} direct")
+                assert direct_run == reference_run, (
+                    f"{mode}/{name} direct run {direct_run!r} != llvm-object run {reference_run!r}")
+
+        # Bounds defects: both backends build, both runs trap identically.
+        for name, source in DEFECTS.items():
+            reference = artifacts / f"llvm-object-defect-{name}.exe"
+            remove_outputs(reference)
+            result = build(runner, claw, "llvm-object", source, reference)
+            assert result.returncode == 0, (
+                f"defect/{name} llvm-object reference failed: {result.stdout}{result.stderr}")
+            reference_run = execute(runner, reference, f"defect/{name} reference")
+            # llvm.trap lowers to ud2: SIGILL (or SIGTRAP), no output.
+            assert reference_run[0] in (-4, -5) and reference_run[1:] == ("", ""), (
+                f"defect/{name} reference run did not trap cleanly: {reference_run!r}")
+            direct = artifacts / f"llvm-direct-defect-{name}.exe"
+            remove_outputs(direct)
+            result = build(runner, claw, "llvm-direct", source, direct)
+            assert result.returncode == 0, (
+                f"defect/{name} llvm-direct failed: {result.stdout}{result.stderr}")
+            direct_run = execute(runner, direct, f"defect/{name} direct")
+            assert direct_run == reference_run, (
+                f"defect/{name} direct run {direct_run!r} != llvm-object run {reference_run!r}")
+
+        # Admission rejection: prior artifacts stay byte-identical (sentinels),
+        # which also proves no fallback rewrote .ll/object/executable.
+        for name, (source, needle) in REJECTED.items():
+            rejected = artifacts / f"llvm-direct-rejected-{name}.exe"
+            remove_outputs(rejected)
+            sentinels = {
+                rejected: b"sentinel-executable\n",
+                rejected.with_suffix(".ll"): b"sentinel-llvm-ir\n",
+                object_path(rejected): b"sentinel-object\n",
+            }
+            for path, content in sentinels.items():
+                path.write_bytes(content)
+            result = build(runner, claw, "llvm-direct", source, rejected)
+            diagnostics = result.stdout + result.stderr
+            assert result.returncode != 0, (
+                f"rejected fixture {name} unexpectedly succeeded via llvm-direct")
+            assert needle in diagnostics, (
+                f"rejection diagnostic for {name} does not pin {needle!r}: "
+                f"{diagnostics}")
+            for path, content in sentinels.items():
+                assert path.read_bytes() == content, (
+                    f"rejection of {name} overwrote prior artifact: {path}")
+
+        # Parse rejection (PRD foreign syntax, not yet implemented):
+        # same sentinel guarantee, diagnostic is a parse error.
+        for name, (source, needle) in REJECTED_PARSE.items():
+            rejected = artifacts / f"llvm-direct-rejected-{name}.exe"
+            remove_outputs(rejected)
+            sentinels = {
+                rejected: b"sentinel-executable\n",
+                rejected.with_suffix(".ll"): b"sentinel-llvm-ir\n",
+                object_path(rejected): b"sentinel-object\n",
+            }
+            for path, content in sentinels.items():
+                path.write_bytes(content)
+            result = build(runner, claw, "llvm-direct", source, rejected)
+            assert result.returncode != 0, (
+                f"parse-rejected fixture {name} unexpectedly succeeded")
+            assert needle in result.stdout + result.stderr, (
+                f"parse rejection diagnostic for {name} does not pin {needle!r}: "
+                f"{result.stdout}{result.stderr}")
+            for path, content in sentinels.items():
+                assert path.read_bytes() == content, (
+                    f"parse rejection of {name} overwrote prior artifact: {path}")
+    finally:
+        runner.save()
+    print(f"[llvm-direct/pass] results recorded in {artifacts / 'llvm-direct-test-results.json'}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (AssertionError, OSError, subprocess.SubprocessError) as exc:
+        print(f"[llvm-direct/fail] {exc}", file=sys.stderr)
+        raise SystemExit(1)

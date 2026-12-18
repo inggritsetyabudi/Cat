@@ -1,21 +1,21 @@
 # C@ Implementation Specification (Baseline Subset)
 
-**Baseline:** `main` at `e7789c6efedff677b81c2f883fe8498e32c30554`
+**Baseline:** local maturity state of 2026-12-18 on top of the Arena heap profile (historical G2 inventory baseline `e7789c6efedff677b81c2f883fe8498e32c30554`, 2026-10-18)
 
-**Document date:** 2026-10-18
+**Document date:** 2026-12-18
 
 **Status:** implementation reference for the supported subset; not an amended PRD and not a frozen v1 language specification
 
-This document is a practical reference for the C@ surface that is implemented and tested in this repository. It keeps design intent separate from implementation status: approved decisions remain in [`cat-northstar/PRD.md`](cat-northstar/PRD.md), the v0.1–v1.0 change plan, and the post-v1 roadmap. A feature is described as supported only when compiler paths and tests cover the stated form. The subset is deliberately bounded; pending and incomplete areas remain explicit.
+This document is a practical reference for the C@ surface that is implemented and tested in this repository. It keeps design intent separate from implementation status: approved decisions remain in [`design/prd/PRD.md`](design/prd/PRD.md), the v0.1–v1.0 change plan, and the post-v1 roadmap. A feature is described as supported only when compiler paths and tests cover the stated form. The subset is deliberately bounded; pending and incomplete areas remain explicit.
 
 ## Scope and evidence
 
-The implementation is in [`claw/src/`](claw/src/). Run the tracked scripts rather than relying on generated output directories:
+The implementation is in [`compiler/`](compiler/). Run the tracked scripts rather than relying on generated output directories:
 
-- Frontend parsing, typing, ownership, and diagnostics: [`claw/tests/frontend/run_frontend_tests.sh`](claw/tests/frontend/run_frontend_tests.sh), with fixtures under [`claw/tests/frontend/fixtures/`](claw/tests/frontend/fixtures/).
-- LLVM/backend checks: [`claw/tests/backend/run_backend_tests.sh`](claw/tests/backend/run_backend_tests.sh), with source fixtures under [`claw/tests/backend/fixtures/`](claw/tests/backend/fixtures/).
-- Native execution and exact output: [`claw/tests/native/run_native_tests.sh`](claw/tests/native/run_native_tests.sh), with fixtures under [`claw/tests/native/fixtures/`](claw/tests/native/fixtures/).
-- Documentation examples and command behavior: [`claw/tests/docs/run_doc_tests.py`](claw/tests/docs/run_doc_tests.py) and [`claw/tests/docs/run_doc_command_tests.py`](claw/tests/docs/run_doc_command_tests.py).
+- Frontend parsing, typing, ownership, and diagnostics: [`tests/semantic/run_frontend_tests.sh`](tests/semantic/run_frontend_tests.sh), with fixtures under [`tests/semantic/fixtures/`](tests/semantic/fixtures/).
+- LLVM/backend checks: [`tests/codegen/backend/run_backend_tests.sh`](tests/codegen/backend/run_backend_tests.sh), with source fixtures under [`tests/codegen/backend/fixtures/`](tests/codegen/backend/fixtures/).
+- Native execution and exact output: [`tests/codegen/native/run_native_tests.sh`](tests/codegen/native/run_native_tests.sh), with fixtures under [`tests/codegen/native/fixtures/`](tests/codegen/native/fixtures/).
+- Documentation examples and command behavior: [`tests/docs/run_doc_tests.py`](tests/docs/run_doc_tests.py) and [`tests/docs/run_doc_command_tests.py`](tests/docs/run_doc_command_tests.py).
 
 Generated `.ll` and executable files are test outputs, not language evidence that should be linked from this reference. A frontend fixture proves only the checked frontend path; it does not by itself promise LLVM or native support.
 
@@ -35,7 +35,7 @@ Numeric literals support decimal, hexadecimal (`0x`), binary (`0b`), octal (`0o`
 
 Borrow checking is path-based and scoped. Ordinary `shape` declarations cannot contain borrowed fields; local view-shapes and the tested scoped forms are narrower exceptions. General interprocedural lifetime inference is not part of this reference, and `ref mut[s]` remains staged. `Vec` element borrows require a `Span` rather than direct element borrowing.
 
-For a focused `Span[Int32]` borrow-return case, see [`revise_span_borrow.cat`](claw/tests/frontend/fixtures/revise_span_borrow.cat); native mutable indexing has separate evidence in the [Span compound-assignment slice](changelog/2026-10-11-v0.2-index-compound-span.md). Do not mutate a `Vec` while its span is live. `scope s`, `ref[s]`, and local `view shape Name[s]` carriers have tested direct and nested generic paths. Nested generic shape literals require an expected concrete type. `Anchor.new(value)` creates a stable owned cell and `get()` yields `ref T`, within the [nested payload restrictions](changelog/2026-10-12-anchor-nested-payload-safety.md).
+For a focused `Span[Int32]` borrow-return case, see [`revise_span_borrow.cat`](tests/semantic/fixtures/revise_span_borrow.cat); native mutable indexing has separate evidence in the [Span compound-assignment slice](changelog/2026-10-11-v0.2-index-compound-span.md). Do not mutate a `Vec` while its span is live. `scope s`, `ref[s]`, and local `view shape Name[s]` carriers have tested direct and nested generic paths. Nested generic shape literals require an expected concrete type. `Anchor.new(value)` creates a stable owned cell and `get()` yields `ref T`, within the [nested payload restrictions](changelog/2026-10-12-anchor-nested-payload-safety.md).
 
 ## Functions and signatures
 
@@ -55,9 +55,9 @@ fn main() -> Int32 {
 
 Function types, closures, broad generic function surfaces, and arbitrary ABI combinations are outside this bounded reference unless a named fixture covers them. Direct calls, the signatures used by ownership/scoped tests, and the native paths above are supported.
 
-`if` and `pick` values may be passed directly as call arguments; no intermediate `val` is required. Concrete parameter types still guide branch and literal checking. The dynamic parameter of builtin `print`/`println` supplies no expected type, so its argument must infer its own type. The [inline composition regression](claw/tests/native/fixtures/revise_inline_value_composition.cat) covers direct and nested branches, `UInt8` parameters, typed tuple/array arguments, terminating branches, and owned `String` cleanup.
+`if` and `pick` values may be passed directly as call arguments; no intermediate `val` is required. Concrete parameter types still guide branch and literal checking. The dynamic parameter of builtin `print`/`println` supplies no expected type, so its argument must infer its own type. The [inline composition regression](tests/codegen/native/fixtures/revise_inline_value_composition.cat) covers direct and nested branches, `UInt8` parameters, typed tuple/array arguments, terminating branches, and owned `String` cleanup.
 
-Builtin `print` and `println` require exactly one argument and only accept the current native runtime's scalar, string/slice, buffer, and pointer-handle domains; this is not general aggregate formatting. `Unit`, tuple, array, range, shape, choice, and `Float128` values are rejected at the argument's source location before LLVM/native generation. Unsupported print arguments must not merely pass `check` and fail later at the LLVM compiler or linker. A `Never` argument may terminate without making the print call. The [rejection matrix](claw/tests/frontend/run_inline_value_errors.py) checks diagnostics, source locations, and absence of generated artifacts across `check`, OIR, LLVM, and native build. This boundary does not prohibit supported aggregates as arguments to ordinary typed functions.
+Builtin `print` and `println` require exactly one argument and only accept the current native runtime's scalar, string/slice, buffer, and pointer-handle domains; this is not general aggregate formatting. `Unit`, tuple, array, range, shape, choice, and `Float128` values are rejected at the argument's source location before LLVM/native generation. Unsupported print arguments must not merely pass `check` and fail later at the LLVM compiler or linker. A `Never` argument may terminate without making the print call. The [rejection matrix](tests/semantic/run_inline_value_errors.py) checks diagnostics, source locations, and absence of generated artifacts across `check`, MIR, LLVM, and native build. This boundary does not prohibit supported aggregates as arguments to ordinary typed functions.
 
 ## Operators and expression boundaries
 
@@ -76,11 +76,11 @@ Assignment is a statement, not a chainable value expression. `+=`, `-=`, `*=`, `
 
 Built-in integer `/` and `%`, including the supported `/=` and `%=` paths, check the evaluated divisor before division or remainder, for `Int8`–`Int128`, `UInt8`–`UInt128`, `USize`, and the `Int`/`UInt` aliases. A zero divisor is a non-recoverable runtime defect: stderr receives `fatal: integer division or remainder by zero; divisor must be nonzero`, followed by a newline, and the process aborts with a nonzero status. No result is produced, execution does not continue, and there is no stack unwinding or promised destructor cleanup. The numeric exit code is platform-dependent. This also applies to literal or locally constant zero expressions when executed; an unevaluated short-circuit operand or branch does not fail. Static initializers still require a single literal, so a static arithmetic expression is rejected at compile time by the existing rule.
 
-The current native target has only the optimized `clang -O2` profile. Its signed `MIN / -1` result wraps to `MIN`, and `MIN % -1` is `0`, including compound forms, without passing an invalid pair to LLVM `sdiv`/`srem`. This follows the PRD's release-overflow policy; ordinary nonzero results and unsigned arithmetic are unchanged. The PRD's debug-overflow defect requirement remains staged with target debug profiles: building the compiler itself with CMake Debug or relinking its IR at `-O0` does **not** select a Cat debug profile. No profile flag or debug/unwind implementation is added here. Floating-point division retains IEEE-754 behavior without integer guards; valid `Float32`/`Float64` arithmetic remains unchanged. `Float128` lowering remains outside the supported backend subset. Custom operator methods are not changed. See the [integer division/remainder change](changelog/2026-10-18-integer-division-by-zero.md) for evidence and boundaries.
+The product default is `llvm-direct-lld` (direct LLVM construction, IR runtime, in-process LLD, no external clang) on GNU/Linux x86_64; `--native-backend=clang` is the explicit legacy path. There is no selectable debug/release language profile. Its signed `MIN / -1` result wraps to `MIN`, and `MIN % -1` is `0`, including compound forms, without passing an invalid pair to LLVM `sdiv`/`srem`. This follows the PRD's release-overflow policy; ordinary nonzero results and unsigned arithmetic are unchanged. The PRD's debug-overflow defect requirement remains staged with target debug profiles: building the compiler itself with CMake Debug or relinking its IR at `-O0` does **not** select a Cat debug profile. No profile flag or debug/unwind implementation is added here. Floating-point division retains IEEE-754 behavior without integer guards; valid `Float32`/`Float64` arithmetic remains unchanged. `Float128` lowering remains outside the supported backend subset. Custom operator methods are not changed. See the [integer division/remainder change](changelog/2026-10-18-integer-division-by-zero.md) for evidence and boundaries.
 
 `..` creates an exclusive range and `..=` an inclusive range. `in` and `scan` require compatible element and endpoint types. `if` used as a value requires `else`, and all reachable branch values must have a compatible type. `pick` used as a value must be exhaustive. The implementation supports the tested short-circuit and ownership boundaries; arbitrary expression combinations, dynamic dispatch, and a complete operator-overload library are not promised.
 
-`loop { ... }` repeats unconditionally; `loop condition { ... }` repeats while its condition is true. `stop` exits and `skip` advances to the next iteration. `scan item over iterable` visits a supported iterable; the optional second binding in `scan item, i over iterable` is its zero-based `USize` index.
+`loop { ... }` repeats unconditionally; `loop condition { ... }` repeats while its condition is true. `stop` exits and `skip` advances to the next iteration. `scan item over iterable` visits a supported iterable — only Range, `Array[Int32/UInt8, N]`, `Span[Int32/UInt8]`, and `Str`; scanning any other parameterized type (Maybe, Result, Anchor, collections, shapes) is a semantic error. The optional second binding in `scan item, i over iterable` is its zero-based `USize` index. Comparisons: numeric scalars and `Char` support all comparison operators; `Bool` and `Str` support `==`/`!=` only; aggregates, `String`, `Span`, `Unit`, and collections have no comparison operators (a custom `equal`/`compare` method must return `Bool`). Char arithmetic (`+`, `-`, `*`, `/`, `%`, unary `-`, compound assignment) is rejected: Char is a Unicode scalar value, not an integer. Stored `Unit` values (binding, parameter, field, payload, tuple/generic element, borrow) are rejected; `Unit` is a function return type only. `static` supports Bool, Char, Str, every integer width, USize, Float32, and Float64 with a literal initializer (including a negated numeric literal); other static types are semantic errors. A borrowed fixed array constructs a span with `borrowed.span()` (`Span[Int32]`/`Span[UInt8]`); returning a Span derived from a local array is rejected, and there is no implicit Array-to-Span coercion.
 
 ## Shapes, choices, and casing
 
@@ -123,7 +123,7 @@ fn main() -> Int32 {
 }
 ```
 
-The fixed-array evidence includes [`revise_fixed_array.cat`](claw/tests/native/fixtures/revise_fixed_array.cat) and [`revise_fixed_array_uint8.cat`](claw/tests/native/fixtures/revise_fixed_array_uint8.cat). The UTF-8 boundary evidence is in [`revise_str_range_views.cat`](claw/tests/native/fixtures/revise_str_range_views.cat) and its negative companions; that fixture does not establish `Span` behavior.
+The fixed-array evidence includes [`revise_fixed_array.cat`](tests/codegen/native/fixtures/revise_fixed_array.cat) and [`revise_fixed_array_uint8.cat`](tests/codegen/native/fixtures/revise_fixed_array_uint8.cat). The UTF-8 boundary evidence is in [`revise_str_range_views.cat`](tests/codegen/native/fixtures/revise_str_range_views.cat) and its negative companions; that fixture does not establish `Span` behavior.
 
 ## `Result`, `Maybe`, `try`, and `pick`
 
@@ -132,14 +132,14 @@ The fixed-array evidence includes [`revise_fixed_array.cat`](claw/tests/native/f
 The shorthand `val value = try expression` requires the enclosing function to return `Result` with an **identical error type**; it performs no implicit error conversion. In `val value = try expression else err { ... }`, the error is handled locally and the handler must terminate the current control path. The local handler is not subject to the shorthand's enclosing-error-type rule. Each `try` unwraps one `Result`; `var x = try ...`, `return try ...`, and nested expression chaining are rejected.
 
 ```cat
-fn read_value(ok: Bool) -> Result[Int32, Str] {
+fn read_value(ok: Bool) -> Result[Int32, String] {
     if ok {
         return Ok(37)
     }
-    return Fail("read-failed")
+    return Fail(String.from("read-failed"))
 }
 
-fn use_value(ok: Bool) -> Result[Int32, Str] {
+fn use_value(ok: Bool) -> Result[Int32, String] {
     val value = try read_value(ok)
     return Ok(value + 1)
 }
@@ -148,27 +148,29 @@ fn main() {
     val result = use_value(true)
     pick result {
         Ok(value) { println(value) }
-        Fail(error) { println(error) }
+        Fail(error) { println(error.as_str()) }
     }
 }
 ```
 
-The complete ownership and local-error form is exercised by [`revise_try_contract.cat`](claw/tests/native/fixtures/revise_try_contract.cat) and [`revise_try_owned_result.cat`](claw/tests/native/fixtures/revise_try_owned_result.cat). `if` and `pick` value lowering and ownership joins are covered by [`revise_if_pick_values.cat`](claw/tests/native/fixtures/revise_if_pick_values.cat).
+The complete ownership and local-error form is exercised by [`revise_try_contract.cat`](tests/codegen/native/fixtures/revise_try_contract.cat) and [`revise_try_owned_result.cat`](tests/codegen/native/fixtures/revise_try_owned_result.cat). `if` and `pick` value lowering and ownership joins are covered by [`revise_if_pick_values.cat`](tests/codegen/native/fixtures/revise_if_pick_values.cat).
 
 ## Modules and workspaces
 
-A standalone `.cat` file can be checked or built directly. A workspace contains `claw.toml` and exactly one root `main.cat`; directories below the root form namespaces. Each source file is one module. There is **no required `src/modules.cat` index**, and `main.cat` is entry-only: it cannot be imported and its `main` function is not an ordinary callable module function.
+A standalone `.cat` file can be checked or built directly. A workspace contains `claw.toml` (project name, version, edition, license, entry, and packages used) and exactly one root `main.cat`, declared as `entry = "main.cat"`; `main.cat` must not live in a subfolder and `fn main` must not be declared in any other file; directories below the root form namespaces. Each source file is one module. There is **no required `src/modules.cat` index**, and `main.cat` is entry-only: it cannot be imported and its `main` function is not an ordinary callable module function.
+
+Legacy syntax (`realm`, `hold`, `slot`, `give`, `look`, `edit`, `when`, `otherwise`, generic `of`, `Rune` and other legacy type names) is not part of the language and is rejected. Export is `share` (`share fn`, `share shape`, `share choice`); only shared declarations can be imported. Imported shape/choice (enum) names must start with an uppercase letter. `work` names the workspace root: `import work.module.name`, `import work.module.{ name, Shape }`, and `import work.module.Shape` import shared items; every shared item is available under `work`. `as` is the import alias keyword and, with a type, the numeric casting operator (`value as Int64`, float-to-integer truncates toward zero; casting to `Char` uses `Char.from(n)`).
 
 Imports are explicit and path-based. `import src.math as math_ops` imports the module at `src/math.cat` under an alias; `import super.{ sibling }` addresses a sibling module from a file in the same directory. An import alias must be unique in its file. A declaration is importable only when marked `share`; private declarations do not leak through an import. Imported names are used through the module alias, and unresolved paths, duplicate names, cycles, and visibility violations are errors. The workspace must have one valid root entry and must not define a second entry through an imported file.
 
-The tracked module fixture is [`revise_module_aliases`](claw/tests/frontend/fixtures/revise_module_aliases/), and the workspace checks are run by the frontend/native scripts. The fixture's two module files demonstrate explicit aliases and `share`; generated build artifacts are intentionally not part of this reference.
+The tracked module fixture is [`revise_module_aliases`](tests/semantic/fixtures/revise_module_aliases/), and the workspace checks are run by the frontend/native scripts. The fixture's two module files demonstrate explicit aliases and `share`; generated build artifacts are intentionally not part of this reference.
 
 ## Backend and implementation boundary
 
-The compiler has tested LLVM emission and native linking for single-file revised programs, root-entry workspaces, direct calls, arithmetic, tuples, fixed arrays, integer/character ranges, `Result`/`Maybe` control flow, scoped references, and `Anchor` paths named by the suites. The native profile is the tested `clang -O2` path; this document does not promise selectable debug/release profiles or alternate backends.
+The compiler has tested LLVM emission and native linking for single-file revised programs, root-entry workspaces, direct calls, arithmetic, tuples, fixed arrays, integer/character ranges, `Result`/`Maybe` control flow, scoped references, and `Anchor` paths named by the suites. The product default backend is `llvm-direct-lld` without external clang; it admits only its proven subset and rejects anything outside it with a named boundary diagnostic and no fallback. `--native-backend=clang` is the explicit legacy path and may lower a few forms the default admission rejects; that divergence does not widen the proven default subset. This document does not promise selectable debug/release profiles.
 
-The PR #21 borrowed `Str` / owned `String` foundation is on this baseline. String literals are static borrowed `Str`; `String.from` explicitly copies into owned storage, `as_str` borrows from the owner, and clone/move/cleanup follow the tested [ownership slice](changelog/2026-10-17-str-string-ownership.md). Generic collection storage of `Str`/`String` remains rejected pending borrow/drop propagation. No implicit borrowed-to-owned conversion, interpolation, or arbitrary owned projection is implied. Per-slice labels and evidence are maintained in the [G2 inventory](cat-northstar/FEATURE-STATUS.md).
+The PR #21 borrowed `Str` / owned `String` foundation is on this baseline. String literals are static borrowed `Str`; `String.from` explicitly copies into owned storage, `as_str` borrows from the owner, and clone/move/cleanup follow the tested [ownership slice](changelog/2026-10-17-str-string-ownership.md). Generic collection storage of `Str`/`String` remains rejected pending borrow/drop propagation. No implicit borrowed-to-owned conversion, interpolation, or arbitrary owned projection is implied. Per-slice labels and evidence are maintained in the [G2 inventory](design/FEATURE-STATUS.md).
 
-The following remain bounded, incomplete, or staged: Arena; general lifetime inference; borrowed fields in normal shapes; `ref mut[s]`; full `Vec`/`Map`/`Set`/`Queue` literal and method surfaces; complete imported-workspace native coverage; broad raw/FFI lowering; threading, channels, macros, and self-hosting. Arena has no supported API guarantee here. Open PRs #22–#26 are not part of this implementation baseline.
+The following remain bounded, incomplete, or staged: fixed-pool Arena; general lifetime inference; borrowed fields in normal shapes; `ref mut[s]`; full `Vec`/`Map`/`Set`/`Queue` literal and method surfaces; Float128 lowering (v0.4); complete imported-workspace native coverage; broad raw/FFI lowering and the PRD `foreign c` declaration; threading, channels, macros, and self-hosting. Arena's experimental heap profile (plain payloads only, `alloc` returning a read-only `ref T`, lexical `reset`, abort on allocation failure) is implemented in the default and legacy backends; it has no supported API guarantee here, and the fixed-pool/`ref[a]` profile plus self-referential payloads remain staged.
 
 Future documentation changes must first be backed by implementation and tests, then recorded in a dated changelog entry. This reference intentionally describes the current supported subset rather than declaring v1 complete.

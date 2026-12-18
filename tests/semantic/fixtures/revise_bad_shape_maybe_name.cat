@@ -1,0 +1,7 @@
+shape Maybe {
+    value: Int32
+}
+
+fn main() {
+    println(1)
+}

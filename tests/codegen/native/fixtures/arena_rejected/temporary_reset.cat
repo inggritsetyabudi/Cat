@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    Arena.new().reset()
+    println("reset")
+    return 0
+}

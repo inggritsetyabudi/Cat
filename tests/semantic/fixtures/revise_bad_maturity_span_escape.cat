@@ -1,0 +1,10 @@
+fn make() -> Span[Int32] {
+    val numbers: Array[Int32, 2] = [1, 2]
+    val borrowed: ref Array[Int32, 2] = ref numbers
+    return borrowed.span()
+}
+
+fn main() -> Int32 {
+    println(make()[0])
+    return 0
+}

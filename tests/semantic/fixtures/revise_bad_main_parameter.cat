@@ -1,0 +1,3 @@
+fn main(code: Int32) {
+    println(code)
+}

@@ -6,14 +6,14 @@ Thank you for contributing to C@ and the Claw compiler. This repository is an ac
 
 Read the repository rules in [`AGENTS.md`](./AGENTS.md) first. The design authority is, in order of practical use:
 
-1. [`cat-northstar/PRD.md`](./cat-northstar/PRD.md) — approved language-design decisions.
-2. [`cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md`](./cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md) — staged changes and acceptance evidence.
-3. [`cat-northstar/ROADMAP-v1-plus.md`](./cat-northstar/ROADMAP-v1-plus.md) — explicitly staged post-v1 work.
+1. [`design/prd/PRD.md`](./design/prd/PRD.md) — approved language-design decisions.
+2. [`design/prd/PRD-CHANGES-v0.1-to-v1.0.md`](./design/prd/PRD-CHANGES-v0.1-to-v1.0.md) — staged changes and acceptance evidence.
+3. [`design/roadmap/ROADMAP-v1-plus.md`](./design/roadmap/ROADMAP-v1-plus.md) — explicitly staged post-v1 work.
 4. Compiler code, tests, and [`changelog/`](./changelog/) — evidence of what is actually implemented.
 
 The PRD describes intended design; it is not, by itself, proof that a feature is implemented. Do not promote a roadmap item, legacy syntax, or an idea into the current language without an approved decision. If approved documents conflict, follow the latest explicit decision; if the conflict is unresolved, document it as a conflict rather than inventing a third design.
 
-For the public project overview, see [`README.md`](./README.md). The documentation also provides the [language reference](./SPEC.md), [build guide](./docs/BUILDING.md), [CLI reference](./docs/CLI.md), and [implementation status](./docs/STATUS.md).
+For the public project overview, see [`README.md`](./README.md). The documentation also provides the [language reference](./SPEC.md), [build guide](./docs/getting_started/BUILDING.md), [CLI reference](./docs/getting_started/CLI.md), and [implementation status](./docs/compiler/STATUS.md).
 
 ## What makes a good change
 
@@ -48,75 +48,21 @@ A useful pull request description should state:
 
 ## Local build
 
-### Linux (Clang + Ninja)
+[Building Claw](./docs/getting_started/BUILDING.md) is the single canonical build guide — toolchain requirements, the exact LLVM 23.1.3 SDK, and per-platform commands live there and are not copied here. The short version:
 
-The CI Linux job uses Ubuntu 24.04, Clang, CMake, and Ninja. From the repository root:
-
-```bash
-sudo apt-get update
-sudo apt-get install --yes --no-install-recommends clang cmake ninja-build
-rm -rf claw/build-ci
-cmake -S claw -B claw/build-ci -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CXX_COMPILER=clang++
-cmake --build claw/build-ci --target claw --parallel 4
-```
-
-Use the resulting compiler explicitly when running tests:
-
-```bash
-export CLAW_EXE="$PWD/claw/build-ci/claw"
-bash claw/tests/run_all_tests.sh
-```
-
-### Windows (MSYS2 UCRT64)
-
-Use an MSYS2 **UCRT64** shell, not a generic MSYS shell. Install or update the same toolchain used by CI:
-
-```bash
-pacman -Syu
-pacman -S --needed \
-  mingw-w64-ucrt-x86_64-clang \
-  mingw-w64-ucrt-x86_64-cmake \
-  mingw-w64-ucrt-x86_64-ninja \
-  diffutils \
-  python
-```
-
-From the repository root in that UCRT64 shell:
-
-```bash
-rm -rf claw/build-ci
-cmake -S claw -B claw/build-ci -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CXX_COMPILER=clang++
-cmake --build claw/build-ci --target claw --parallel 4
-export CLAW_EXE="$(cygpath -u "$PWD")/claw/build-ci/claw.exe"
-printf 'Using compiler: %s\n' "$CLAW_EXE"
-bash claw/tests/run_all_tests.sh
-```
-
-If starting from PowerShell, open the installed MSYS2 UCRT64 launcher, then run the build/test commands in that shell. A generic `bash.exe` login shell does not by itself select UCRT64. For a standard installation, the launcher is:
-
-```powershell
-C:\msys64\msys2_shell.cmd -defterm -here -no-start -ucrt64
-```
+- **Product build (CMake default, GNU/Linux x86_64):** configure from the repository root with `-DCLAW_LLVM_CONFIG=/path/to/llvm-23.1.3/bin/llvm-config`; `claw build` then defaults to `llvm-direct-lld` with no external `clang`.
+- **Explicit no-LLVM legacy-only variant:** configure with `-DCLAW_WITHOUT_LLVM=ON`. This is the only variant on Windows (MSYS2 UCRT64) and is also built by CI on Linux. Configuring without either the SDK path or that flag fails on purpose — there is no silent fallback.
+- Set `CLAW_EXE` to the absolute path of the binary you just built before running tests, so a runner never picks an older binary from another build directory.
 
 CI sets `core.autocrlf=input` before checkout. Prefer a repository-local setting when needed (`git config --local core.autocrlf input`), inspect existing line endings, and avoid unrelated normalization or global configuration changes.
 
-For a quick one-command build against the repository's existing UCRT64 build directory, the compatibility command documented by `AGENTS.md` is:
-
-```bash
-C:/msys64/ucrt64/bin/cmake.exe --build claw/build-ucrt64-clang --target claw -- -j 4
-```
-
 ## Tests and evidence
 
-The complete test entry point is [`claw/tests/run_all_tests.sh`](./claw/tests/run_all_tests.sh). It runs documentation tests, documentation-command tests, frontend tests, OIR golden tests, backend LLVM tests, native executable tests, and CLI build-status tests. Layer-specific commands and artifact handling are documented in [`docs/TESTING.md`](./docs/TESTING.md).
+The complete test entry point is [`tests/run_all_tests.sh`](./tests/run_all_tests.sh). It runs documentation tests, documentation-command tests, frontend tests, OIR golden tests, backend LLVM tests, native executable tests, and CLI build-status tests. Layer-specific commands and artifact handling are documented in [`docs/compiler/TESTING.md`](./docs/compiler/TESTING.md).
 
 Before submitting, run at least the suite relevant to the change and preferably the complete suite. Set `CLAW_EXE` when the compiler is not in the script's default build location. The scripts fail fast and return a non-zero status for missing executables, unexpected diagnostics, output mismatches, or failed assertions.
 
-Backend tests intentionally retain LLVM output in `claw/tests/backend/artifacts/`. Native tests intentionally retain LLVM and executable output in `claw/tests/native/artifacts/`. These directories are generated locally, not published documentation links. Inspect these files when diagnosing a failure; do not treat their presence as accidental clutter.
+Backend tests intentionally retain LLVM output in `tests/codegen/backend/artifacts/`. Native tests intentionally retain LLVM and executable output in `tests/codegen/native/artifacts/`. These directories are generated locally, not published documentation links. Inspect these files when diagnosing a failure; do not treat their presence as accidental clutter.
 
 ## Review checklist
 

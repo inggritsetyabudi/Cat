@@ -1,0 +1,4 @@
+fn main() {
+    String.from("hi")
+    println(1)
+}

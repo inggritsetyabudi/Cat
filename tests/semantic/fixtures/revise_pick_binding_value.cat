@@ -1,0 +1,10 @@
+fn main() -> Int32 {
+    val x = 5
+    val y = pick x {
+        bound {
+            bound + 1
+        }
+    }
+    println(y)
+    return 0
+}

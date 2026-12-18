@@ -1,0 +1,192 @@
+#pragma once
+
+#include "semantic/name_resolution/scope.h"
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace claw::frontend {
+
+struct AstNode;
+struct Decl;
+struct ImplementsDecl;
+struct ModuleDecl;
+struct FnDecl;
+struct ShapeDecl;
+struct ChoiceDecl;
+struct Stmt;
+struct BlockStmt;
+struct Expr;
+struct ExprStmt;
+struct TypeNode;
+struct ScopeStmt;
+struct ShapeInitExpr;
+struct PickPattern;
+struct CallExpr;
+struct IfExpr;
+struct PickExpr;
+struct PickBranch;
+
+struct NamedBorrowScope {
+    std::string name;
+    SourceSpan span;
+    int lexicalDepth = 0;
+    bool isFormalParameter = false;
+};
+
+class SemanticAnalyzer {
+public:
+    explicit SemanticAnalyzer(std::vector<ImportedBinding> importedBindings = {}, TargetSpec target = defaultTargetSpec());
+
+    void analyze(ModuleDecl* module);
+    const std::vector<Diagnostic>& warnings() const;
+
+    const AnalysisResult& result() const;
+    const FunctionSignature* lookupFunctionSignature(const FnDecl* fn) const;
+    const FunctionSignature* lookupFunctionSignature(const std::string& name) const;
+    const FunctionSignature* lookupCallableSignature(const Expr* callee) const;
+    std::optional<MethodSignature> lookupMethodSignature(const Expr* callee) const;
+    const ResolvedType* lookupExprType(const Expr* expr) const;
+    bool isPlaceExpression(const Expr* expr) const;
+    const ShapeInfo* lookupShape(const std::string& name) const;
+    const ChoiceInfo* lookupChoice(const std::string& name) const;
+    const TargetSpec& targetSpec() const;
+
+private:
+    ScopeTree scopes;
+    TypeCatalog typeCatalog;
+    AnalysisResult analysisResult;
+    std::vector<Diagnostic> diagnostics;
+    std::vector<Diagnostic> semanticWarnings;
+    std::vector<ImportedBinding> importedBindings;
+    TargetSpec target;
+    const FnDecl* currentFunction = nullptr;
+    const FunctionSignature* currentSignature = nullptr;
+    const ExprStmt* implicitTailExpr = nullptr;
+    std::optional<size_t> currentViewReturnSourceParam;
+    bool currentViewReturnSeen = false;
+    int loopDepth = 0;
+    int rawDepth = 0;
+    // Set only while analyzing a call that is itself an expression
+    // statement (or a Unit function tail); consumed by that call so
+    // nested calls never inherit statement context. Arena.reset is a
+    // statement, not a value.
+    bool statementCallPending = false;
+    int nextScanBindingIdentity = 0;
+    int nextLocalBindingIdentity = 0;
+    std::vector<std::string> activeNamedScopes;
+    int lexicalScopeDepth = 0;
+    std::vector<NamedBorrowScope> namedBorrowScopes;
+
+    void reportError(const std::string& msg);
+    void reportError(const SourceSpan& span, const std::string& msg);
+    void reportError(const AstNode* node, const std::string& msg);
+    void reportWarning(const AstNode* node, const std::string& msg);
+    void warnNonTailValueExpression(const Stmt* stmt);
+    void enterSemanticScope();
+    void exitSemanticScope();
+    bool enterNamedBorrowScope(const std::string& name, const SourceSpan& span, bool isFormalParameter = false);
+    void exitNamedBorrowScope();
+    const NamedBorrowScope* lookupNamedBorrowScope(const std::string& name) const;
+    bool validateScopedViewType(const ResolvedType& type, const AstNode* node, std::string_view context);
+    bool validateAnchorPayloadType(const ResolvedType& type, const AstNode* node, std::string_view context);
+    bool validateArenaPayloadType(const ResolvedType& type, const AstNode* node);
+    const Symbol* resolveBorrowSourceSymbol(const Expr* expr) const;
+    bool validateScopedBorrowSource(const Expr* expr, const ResolvedType& targetType, const AstNode* node, std::string_view context);
+    void registerPrelude();
+    void registerImports(const ModuleDecl* module);
+    void declareTopLevel(const ModuleDecl* module);
+    void resolveTopLevelTypes(const ModuleDecl* module);
+    void validateContractImplementation(const ImplementsDecl& impl, const std::unordered_map<std::string, FunctionSignature>& implMethods);
+    void validateNamedLayouts(const ModuleDecl* module);
+    void validateNameCasing(const ModuleDecl* module);
+    bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<std::string>& stack);
+
+    void analyzeDecl(Decl* decl);
+    void analyzeFnDecl(FnDecl* fn, const std::string& receiverTypeName = "");
+    void analyzeShapeDecl(ShapeDecl* shape);
+    void analyzeChoiceDecl(ChoiceDecl* choice);
+
+    void analyzeBlock(BlockStmt* block);
+    ResolvedType analyzeBlockValue(BlockStmt* block, const ResolvedType* expectedType);
+    void validateInferredIntegerLiteral(const Expr* expr, const std::string& targetName);
+    bool analyzeTuplePickPattern(const PickPattern* pattern, const ResolvedType& type, const std::string& path);
+    void bindTuplePickPattern(PickPattern* pattern, const ResolvedType& type);
+    // Binding pattern in a non-choice pick position (`pick x { y { ... } }`):
+    // rewrites the branch to the catch-all with `val y = x` at the top of
+    // its body, so ownership and lowering see an ordinary binding. Returns
+    // true when the branch was a binding-style branch (rewritten, or
+    // rejected with a tutor diagnostic); false for variant/tuple/wildcard
+    // branches and for choice or unknown scrutinees.
+    bool preparePickBindingBranch(PickBranch& branch, Expr* scrutinee, const ResolvedType& pickedType);
+    ResolvedType unifyBranchTypes(
+        const AstNode* owner,
+        const std::vector<ResolvedType>& branchTypes,
+        const ResolvedType* expectedType,
+        std::string_view construct);
+    void applyBlockTailType(BlockStmt* block, const ResolvedType& type);
+    void analyzeStmt(Stmt* stmt);
+    ResolvedType analyzeExpr(
+        Expr* expr,
+        const ResolvedType* expectedType = nullptr,
+        bool allowNegativeIntegerMagnitude = false,
+        bool valueRequired = true);
+    ResolvedType analyzeIfExpr(IfExpr* ifExpr, const ResolvedType* expectedType, bool valueRequired);
+    ResolvedType analyzePickExpr(PickExpr* pickExpr, const ResolvedType* expectedType, bool valueRequired);
+    // Mengembalikan true bila cabang call mengambil early-return analyzeExpr
+    // (tanpa mencatat exprTypes), persis perilaku sebelum split.
+    bool analyzeCallExpr(CallExpr* call, const ResolvedType* expectedType, ResolvedType& type);
+    ResolvedType resolveTypeNode(const TypeNode* node, const std::unordered_set<std::string>& localTypeParams);
+    std::unordered_map<std::string, ResolvedType> buildTypeBindingsChecked(
+        const std::vector<std::string>& paramNames,
+        const std::vector<ResolvedType>& argTypes,
+        const std::string& context);
+    ResolvedType instantiateGenericType(
+        const ResolvedType& type,
+        const std::vector<std::string>& paramNames,
+        const std::vector<ResolvedType>& argTypes,
+        const std::string& context);
+    std::optional<MethodSignature> lookupMethodSignature(const ResolvedType& receiverType, const std::string& methodName) const;
+    std::optional<size_t> resolveViewSourceParam(const Expr* expr) const;
+    bool canBorrowAsView(const ResolvedType& from, const ResolvedType& to) const;
+    bool canPassArgumentType(Expr* expr, const ResolvedType& from, const ResolvedType& to) const;
+    bool canBorrowExprAsEdit(const Expr* expr) const;
+    bool isRawAddressType(const ResolvedType& type) const;
+    bool typeContainsBorrowedStorage(const ResolvedType& type) const;
+    bool typeUsesOnlyNamedScope(const ResolvedType& type, std::string_view scopeName) const;
+    bool typeContainsScopeName(const ResolvedType& type) const;
+    bool typeIsMustUse(const ResolvedType& type) const;
+    bool isImplicitTailExpr(const ExprStmt* stmt) const;
+    bool isNamedScopeActive(std::string_view scopeName) const;
+    bool symbolCanStoreNamedScope(const Symbol& symbol, std::string_view scopeName) const;
+    ResolvedType bindFormalScopeName(const ResolvedType& type, std::string_view formalScope, std::string_view actualScope) const;
+    bool bindSignatureScopes(
+        const ResolvedType& expected,
+        const ResolvedType& actual,
+        const FunctionSignature& signature,
+        std::unordered_map<std::string, std::string>& bindings,
+        const AstNode* node);
+    ResolvedType instantiateSignatureType(
+        const ResolvedType& type,
+        const std::unordered_map<std::string, std::string>& bindings) const;
+
+    std::shared_ptr<Symbol> lookupSymbol(const std::string& name) const;
+    void defineVariable(
+        const std::string& name,
+        const ResolvedType& type,
+        bool isMutable,
+        const std::string& duplicateMessage,
+        const SourceSpan& duplicateSpan = {},
+        std::optional<size_t> viewSourceParamIndex = std::nullopt,
+        BindingStmt* bindingDecl = nullptr,
+        std::string* backendBindingKeyOut = nullptr);
+    bool isConditionLike(const ResolvedType& type) const;
+    bool blockDefinitelyTerminates(const BlockStmt* block) const;
+    bool stmtDefinitelyTerminates(const Stmt* stmt) const;
+};
+
+} // namespace claw::frontend

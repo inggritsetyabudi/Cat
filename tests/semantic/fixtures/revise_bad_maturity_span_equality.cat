@@ -1,0 +1,8 @@
+share fn equal(left: Span[Int32], right: Span[Int32]) -> Bool {
+    return left == right
+}
+
+fn main() -> Int32 {
+    println(42)
+    return 0
+}

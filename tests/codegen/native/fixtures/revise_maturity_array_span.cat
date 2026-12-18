@@ -1,0 +1,21 @@
+fn identity(values: Span[Int32]) -> Span[Int32] {
+    return values
+}
+
+fn main() -> Int32 {
+    var numbers: Array[Int32, 3] = [10, 20, 30]
+    val borrowed: ref Array[Int32, 3] = ref numbers
+    val span = borrowed.span()
+    println(span[0])
+    println(span.len())
+    var total: Int32 = 0
+    scan item over span {
+        total += item
+    }
+    println(total)
+    println(identity(span)[2])
+    var bytes: Array[UInt8, 2] = [65_UInt8, 66_UInt8]
+    val byte_borrow: ref Array[UInt8, 2] = ref bytes
+    println(byte_borrow.span()[1])
+    return 0
+}

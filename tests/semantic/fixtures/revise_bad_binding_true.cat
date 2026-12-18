@@ -1,0 +1,4 @@
+fn main() {
+    val true = 1
+    println(true)
+}

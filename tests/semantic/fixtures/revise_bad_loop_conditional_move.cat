@@ -1,0 +1,11 @@
+fn main() {
+    val s = String.from("hi")
+    var n = 0
+    loop n < 2 {
+        n += 1
+        if n == 1 {
+            val t = s
+            println(t.as_str())
+        }
+    }
+}

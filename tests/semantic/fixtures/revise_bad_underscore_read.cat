@@ -1,0 +1,4 @@
+fn main() {
+    val _ = 5
+    println(_)
+}

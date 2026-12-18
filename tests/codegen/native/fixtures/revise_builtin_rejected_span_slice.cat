@@ -1,0 +1,8 @@
+fn span_slice_len(s: Span[Int32]) -> USize {
+    return s.slice(0, 1).len()
+}
+
+fn main() -> Int32 {
+    println("span-slice")
+    return 0
+}

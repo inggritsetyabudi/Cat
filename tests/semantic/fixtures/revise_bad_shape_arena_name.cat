@@ -1,0 +1,7 @@
+shape Arena {
+    value: Int32
+}
+
+fn main() {
+    println(1)
+}

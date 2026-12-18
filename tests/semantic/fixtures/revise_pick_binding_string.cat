@@ -1,0 +1,8 @@
+fn main() {
+    val text = String.from("hi")
+    pick text {
+        owned {
+            println(owned.as_str())
+        }
+    }
+}

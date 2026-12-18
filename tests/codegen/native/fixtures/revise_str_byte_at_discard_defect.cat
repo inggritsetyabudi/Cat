@@ -1,0 +1,7 @@
+fn main() -> Int32 {
+    val text: Str = "hi"
+    // Discarded result still bounds-checks and traps.
+    text.byte_at(99)
+    println("survived")
+    return 0
+}

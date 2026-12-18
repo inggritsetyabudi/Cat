@@ -1,0 +1,18 @@
+shape Meter {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var meter: Meter = Meter { value: 1 }
+    var edit: ref mut Meter = ref mut meter
+    edit.value = 9
+    println(meter.value)
+    edit.value += 1
+    println(meter.value)
+    println(edit.value)
+    var other: Meter = Meter { value: 2 }
+    val view: ref mut Meter = ref mut other
+    view.value = 7
+    println(other.value)
+    return 0
+}
