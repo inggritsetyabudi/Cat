@@ -180,6 +180,18 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_direct_sweep.py"
         --compiler "$<TARGET_FILE:claw>"
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-direct-sweep-artifacts")
+    # Allocation-failure contracts executed by LD_PRELOAD fault
+    # injection into generated programs (default + legacy backends).
+    set(claw_alloc_fault_cc_args "")
+    if(EXISTS "${bindir}/clang")
+        set(claw_alloc_fault_cc_args --cc "${bindir}/clang")
+    endif()
+    add_test(NAME native-alloc-fault COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_alloc_fault_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-alloc-fault-artifacts"
+        ${claw_alloc_fault_cc_args})
+    set_tests_properties(native-alloc-fault PROPERTIES TIMEOUT 240)
     set_tests_properties(native-object-api native-object-integration native-direct-integration native-direct-lld-integration PROPERTIES TIMEOUT 240)
     set_tests_properties(native-direct-sweep PROPERTIES TIMEOUT 1200)
 endif()

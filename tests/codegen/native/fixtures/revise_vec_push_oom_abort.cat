@@ -1,0 +1,9 @@
+// Allocation-failure evidence for infallible Vec.push: the runner
+// fails the 32-byte growth realloc (cap 4 -> 8 of Int32), so push
+// must abort with its fatal diagnostic instead of returning.
+fn main() -> Int32 {
+    var values = vec[10, 20, 30, 40]
+    values.push(50)
+    println("unreachable")
+    return 0
+}

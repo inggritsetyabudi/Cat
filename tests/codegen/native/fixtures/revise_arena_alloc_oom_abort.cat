@@ -1,0 +1,15 @@
+// Allocation-failure evidence for infallible Arena.alloc: the runner
+// fails the 65552-byte first block request (see
+// revise_arena_try_alloc_oom.cat for the size derivation), so alloc
+// must abort with its fatal diagnostic instead of returning.
+shape Label {
+    text: String
+    weight: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Label] = Arena[Label].new()
+    val id = arena.alloc(Label { text: String.from("cat"), weight: 42 })
+    println(arena.get(id).weight)
+    return 0
+}

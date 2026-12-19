@@ -1,0 +1,27 @@
+// Allocation-failure evidence for Arena.try_alloc with an owned
+// payload. Label has stride 32, so one arena block holds 2048 slots
+// and the block request is 65536 + alignment 8 + raw-pointer stash 8
+// = 65552 bytes; the first block directory is an 8-byte realloc. The
+// runner fails each allocation in separate runs. The failed payload
+// must be dropped exactly once (its 3-byte String buffer is counted
+// by the fault-injection harness), the arena must stay empty, and the
+// retry must store the payload.
+shape Label {
+    text: String
+    weight: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Label] = Arena[Label].new()
+    pick arena.try_alloc(Label { text: String.from("cat"), weight: 42 }) {
+        Some(id) { println(arena.get(id).weight) }
+        None { println("out of memory") }
+    }
+    println(arena.len())
+    pick arena.try_alloc(Label { text: String.from("cat"), weight: 42 }) {
+        Some(id) { println(arena.get(id).text.as_str()) }
+        None { println("out of memory") }
+    }
+    println(arena.len())
+    return 0
+}
