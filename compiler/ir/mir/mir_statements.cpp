@@ -1,5 +1,7 @@
 #include "ir/mir/mir_internal.h"
 
+#include <algorithm>
+
 namespace claw::frontend {
 
 using namespace mir_detail;

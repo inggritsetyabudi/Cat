@@ -1,4 +1,6 @@
 #include "backend/codegen/llvm_internal.h"
+
+#include <algorithm>
 #include "semantic/type_checking/numeric_literals.h"
 
 #include <bit>

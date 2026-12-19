@@ -1,5 +1,7 @@
 #include "backend/codegen/llvm_internal.h"
 
+#include <algorithm>
+
 namespace claw::codegen {
 
 bool LlvmEmitter::typeHasOwnedDrop(std::string_view typeText) const {
