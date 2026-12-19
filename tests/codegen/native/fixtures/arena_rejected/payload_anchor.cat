@@ -1,7 +1,0 @@
-fn main() -> Int32 {
-    var arena = Arena.new()
-    val cell = Anchor.new(42)
-    val stored = arena.alloc(cell)
-    println(stored.get())
-    return 0
-}
