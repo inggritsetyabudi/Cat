@@ -152,6 +152,16 @@ val first = v[0]                        // indexing: ada operan kiri
 - Argumen tipe boleh berupa literal integer (`Array[UInt8, 4]`).
 - LLVM: `Array` menjadi `[N x T]`. `Vec` mengalokasikan heap sekali sebesar jumlah elemen lalu membentuk `{ ptr, len, cap }`.
 
+**Pertumbuhan `Vec`: `push`/`try_push`/`pop` (diratifikasi Setya, 19 Des 2026)**
+
+- `push(value: T)` pada receiver `ref mut`, tanpa nilai return. Bila alokasi gagal, program abort, sama seperti `Arena.alloc` dan konstruksi `vec[...]`.
+- `try_push(value: T) -> Maybe[T]` pada receiver `ref mut`: `None` berarti elemen tersimpan; `Some(value)` berarti alokasi gagal dan elemen dikembalikan ke pemanggil, `Vec` tidak berubah. Hasilnya must-use.
+- `pop() -> Maybe[T]` pada receiver `ref mut`: `Some(value)` memindahkan elemen terakhir keluar ke pemanggil; `None` berarti `Vec` kosong dan tidak pernah panic. Hasilnya must-use.
+- Pertumbuhan geometrik: kapasitas 0 menjadi 4, selain itu kapasitas digandakan. `capacity()` boleh diamati, tetapi angka persisnya bukan kontrak program; yang dijamin hanya `capacity() >= len()`.
+- Elemen yang di-`pop` berpindah keluar dan tidak di-drop di dalam `Vec`. Elemen yang tersisa di-drop tepat sekali dalam urutan terbalik saat `Vec` di-drop. Slice elemen saat ini plain scalar dan `Id[T]` (tanpa drop glue); aturan ini mengikat sejak awal.
+- `Span` yang masih hidup memblokir `push`/`try_push`/`pop` lewat aturan borrow biasa (receiver `ref mut` eksklusif), termasuk span hasil reborrow dari `ref mut` yang sama, karena pertumbuhan bisa realokasi buffer.
+- `truncate`/`clear`/`reserve`/`shrink_to_fit` tetap staged dan ditolak bernama dengan hint sampai kebutuhan nyata meratifikasinya; satu cara best practice saja (Fast, Safe, Simple).
+
 **Risiko → penutup**
 
 | Risiko | Penutup |

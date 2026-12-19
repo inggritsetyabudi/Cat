@@ -900,7 +900,12 @@ bool LlvmEmitter::usesBorrowPointerAbi(std::string_view typeText, AbiPassKind pa
     if (passKind != AbiPassKind::Borrow) {
         return false;
     }
-    if (findShape(baseType) != nullptr || findChoice(baseType) != nullptr) {
+    // A borrowed Vec carries the owner's buffer-header address, not a
+    // by-value copy: push/try_push/pop write ptr/len/cap back into
+    // the owner slot, and a copy would lose the growth.
+    // (Mirrors direct_param_is_address in the direct backend.)
+    if (baseType == "Vec" || findShape(baseType) != nullptr ||
+        findChoice(baseType) != nullptr) {
         return true;
     }
     // A ref mut scalar view must carry the owner's address so

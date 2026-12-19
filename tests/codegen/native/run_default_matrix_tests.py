@@ -139,10 +139,12 @@ ROWS = [
                          "duplicate-module-identity"]),
     # Section 3: Char scalar slice only; Float128 stays staged.
     ("S3 Char slice", ["char-range", "nan-cast-char-from"]),
+    # Vec growth (ratified 2026-12-19) rides the S4 plain slice:
+    # push/try_push/pop over plain scalar and Id[T] elements.
     ("S4 fixed-array/tuple/Vec plain slice",
      ["fixed-array", "fixed-array-uint8", "tuples",
       "fixed-array-index-assignment", "vec-literal",
-      "vec-span-param", "vec-span-return"]),
+      "vec-span-param", "vec-span-return", "vec-push-pop"]),
     ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
     ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
                              "duplicate-module-identity"]),
@@ -205,7 +207,8 @@ DEFECT_CASES = list(DEFECTS)
 # Ownership-heavy subset relinked under target ASan/UBSan/LSan.
 SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "arena-final-owned-payload", "arena-final-try-get",
-                   "tuple-owned-destructuring", "composition-owned-result-loops"]
+                   "tuple-owned-destructuring", "composition-owned-result-loops",
+                   "vec-push-pop"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]

@@ -710,6 +710,20 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                     "it to `_` explicitly if you intend to ignore it.";
                             }
                         }
+                        if (receiverType && receiverType->name == "Vec") {
+                            if (member->member == "pop") {
+                                arenaMustUse =
+                                    "the `Maybe` from `pop` must be used; handle "
+                                    "`None` for an empty Vec with `pick`, or bind "
+                                    "it to `_` explicitly if you intend to ignore it.";
+                            } else if (member->member == "try_push") {
+                                arenaMustUse =
+                                    "the `Maybe` from `try_push` must be used; handle "
+                                    "`Some(value)` for allocation failure with `pick`, "
+                                    "or bind it to `_` explicitly if you intend to "
+                                    "ignore it.";
+                            }
+                        }
                     }
                 }
                 reportError(

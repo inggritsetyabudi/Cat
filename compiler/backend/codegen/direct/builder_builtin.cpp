@@ -105,6 +105,105 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         addresses_by_identity.erase(*call.result);
         return;
     }
+    if (tag == "Vec.push" || tag == "Vec.try_push" || tag == "Vec.pop") {
+        // Growth writes the buffer header back into the owner slot;
+        // admission proved the receiver resolves to a real address.
+        const LirValue& vec_receiver = *call.builtinReceiver;
+        const DirectTypeInfo vec = type_info(
+            strip_direct_ref(normalize_direct_type(vec_receiver.type)));
+        const DirectTypeInfo element = type_info(vec.element_type);
+        llvm::Value* buffer = materialize_address(vec_receiver, vec_receiver.type);
+        const auto runtime_call = [&](const char* symbol, llvm::Type* result_type,
+                                      std::vector<llvm::Type*> params,
+                                      std::vector<llvm::Value*> args,
+                                      const char* name) {
+            return builder.CreateCall(
+                module_builder.runtime_function(symbol, result_type, params),
+                args, temp_name(name));
+        };
+        if (tag == "Vec.push") {
+            llvm::Value* slot = runtime_call(
+                "claw.runtime.vec.reserve", pointer_type,
+                {pointer_type, i64_type, i64_type},
+                {buffer, builder.getInt64(element.size_bytes),
+                 builder.getInt64(element.align_bytes)},
+                "vec.push.slot");
+            llvm::Value* operand =
+                materialize_for(call.args.front(), vec.element_type);
+            store_to_align(slot, vec.element_type, element.align_bytes, operand);
+            builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.vec.commit", void_type, {pointer_type}),
+                {buffer});
+            return;
+        }
+        if (!call.result.has_value()) {
+            return;
+        }
+        // Maybe[T]: try_push is None when stored and Some(value) when
+        // allocation failed; pop is Some(element) or None when empty.
+        const DirectTypeInfo maybe = type_info(call.type);
+        llvm::Value* result_slot = create_entry_alloca(
+            abi_type(call.type), maybe.align_bytes,
+            temp_name(sanitize_local_name(*call.result) + ".vec.growth.addr"));
+        const bool fallible_push = tag == "Vec.try_push";
+        llvm::Value* slot = runtime_call(
+            fallible_push ? "claw.runtime.vec.try_reserve"
+                          : "claw.runtime.vec.pop_slot",
+            pointer_type,
+            fallible_push
+                ? std::vector<llvm::Type*>{pointer_type, i64_type, i64_type}
+                : std::vector<llvm::Type*>{pointer_type, i64_type},
+            fallible_push
+                ? std::vector<llvm::Value*>{buffer,
+                                            builder.getInt64(element.size_bytes),
+                                            builder.getInt64(element.align_bytes)}
+                : std::vector<llvm::Value*>{buffer,
+                                            builder.getInt64(element.size_bytes)},
+            fallible_push ? "vec.try_push.slot" : "vec.pop.slot");
+        llvm::Value* has_slot = builder.CreateICmpNE(
+            slot, llvm::ConstantPointerNull::get(
+                      llvm::PointerType::getUnqual(module_builder.context)),
+            temp_name("vec.growth.ok"));
+        llvm::BasicBlock* slot_block = inline_block("vec.growth.slot");
+        llvm::BasicBlock* empty_block = inline_block("vec.growth.empty");
+        llvm::BasicBlock* join_block = inline_block("vec.growth.join");
+        builder.CreateCondBr(has_slot, slot_block, empty_block);
+        builder.SetInsertPoint(slot_block);
+        if (fallible_push) {
+            llvm::Value* operand =
+                materialize_for(call.args.front(), vec.element_type);
+            store_to_align(slot, vec.element_type, element.align_bytes, operand);
+            builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.vec.commit", void_type, {pointer_type}),
+                {buffer});
+            construct_choice(result_slot, call.type, "None", {});
+        } else {
+            // Move the element out; plain scalar and Id[T] elements
+            // carry no drop glue, so the load is the whole transfer.
+            const std::string element_name = temp_name("vec.pop.element");
+            values_by_identity[element_name] = load_from_align(
+                slot, vec.element_type, element.align_bytes, element_name);
+            construct_choice(
+                result_slot, call.type, "Some",
+                {LirValue{element_name, vec.element_type, false}});
+            values_by_identity.erase(element_name);
+        }
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(empty_block);
+        if (fallible_push) {
+            construct_choice(
+                result_slot, call.type, "Some", {call.args.front()});
+        } else {
+            construct_choice(result_slot, call.type, "None", {});
+        }
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(join_block);
+        addresses_by_identity[*call.result] = result_slot;
+        values_by_identity.erase(*call.result);
+        return;
+    }
     if (tag == "String.from") {
         if (!call.result.has_value()) {
             return;

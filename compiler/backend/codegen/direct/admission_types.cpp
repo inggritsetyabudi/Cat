@@ -851,7 +851,11 @@ bool direct_param_is_address(
     const std::string base = bracket == std::string::npos
         ? stripped
         : stripped.substr(0, bracket);
-    return find_direct_shape(program, base) != nullptr ||
+    // A borrowed Vec carries the owner's buffer-header address, not a
+    // by-value copy: push/try_push/pop write ptr/len/cap back into
+    // the owner slot, and a copy would lose the growth.
+    return base == "Vec" ||
+        find_direct_shape(program, base) != nullptr ||
         find_direct_choice(program, base) != nullptr;
 }
 

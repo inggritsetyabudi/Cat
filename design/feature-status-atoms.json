@@ -3030,5 +3030,26 @@
         "text": "run_check_pass \"arena_final/id_collections\" \"$arena_final_dir/revise_arena_final_id_collections.cat\""
       }
     ]
+  },
+  "G2-PRD-2-VEC-GROWTH": {
+    "source_anchor": "design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_vec_push_pop.cat",
+      "tests/semantic/fixtures/revise_bad_vec_push_span_reborrow_ref_mut.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"vec push/pop/try_push growth checks\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"push while a span reborrowed from the same ref mut is live is rejected\""
+      },
+      {
+        "path": "tests/codegen/native/run_native_tests.sh",
+        "text": "\"$CLAW_EXE\" build --native-backend=clang \"$NATIVE_FIXTURE_DIR/revise_vec_push_pop.cat\" \"$vec_push_pop_output\" >/dev/null"
+      }
+    ]
   }
 }

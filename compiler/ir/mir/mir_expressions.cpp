@@ -14,24 +14,38 @@ namespace {
 // Lowers a `ref mut` projection place (`local.db.port`, `values[0]`)
 // to explicit place-address instructions. The ordinary field/index
 // lowering loads a copy, so a borrow of that copy would write through
-// to a spill instead of the owner. Returns nullopt for non-places,
-// which keep the existing lowering.
+// to a spill instead of the owner. The object may also be an edit
+// view value itself (`arena.get_mut(id).items`), whose address
+// identity already names the owner slot. Returns nullopt for
+// non-places, which keep the existing lowering.
 std::optional<MirValue> lowerRefMutPlace(
     const SemanticAnalyzer& sema,
     const Expr* expr,
     const std::string& viewType,
     FunctionLoweringContext& context,
     size_t& blockIndex) {
-    if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
-        const std::string objectViewType =
-            "ref mut " + exprType(sema, member->object.get());
-        std::optional<MirValue> object;
-        if (dynamic_cast<const IdentExpr*>(member->object.get())) {
-            object = lowerExpr(sema, member->object.get(), context, blockIndex);
-        } else {
-            object = lowerRefMutPlace(
-                sema, member->object.get(), objectViewType, context, blockIndex);
+    const auto lowerObject = [&](const Expr* objectExpr) -> std::optional<MirValue> {
+        if (dynamic_cast<const IdentExpr*>(objectExpr)) {
+            return lowerExpr(sema, objectExpr, context, blockIndex);
         }
+        if (dynamic_cast<const MemberExpr*>(objectExpr) ||
+            dynamic_cast<const IndexExpr*>(objectExpr)) {
+            const std::string objectType = exprType(sema, objectExpr);
+            const std::string objectViewType =
+                objectType.rfind("ref mut ", 0) == 0
+                    ? objectType
+                    : "ref mut " + objectType;
+            return lowerRefMutPlace(
+                sema, objectExpr, objectViewType, context, blockIndex);
+        }
+        const ResolvedType* objectType = sema.lookupExprType(objectExpr);
+        if (objectType && objectType->isView() && objectType->viewKind == "edit") {
+            return lowerExpr(sema, objectExpr, context, blockIndex);
+        }
+        return std::nullopt;
+    };
+    if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+        std::optional<MirValue> object = lowerObject(member->object.get());
         if (!object.has_value() || object->terminates) {
             return object;
         }
@@ -44,15 +58,7 @@ std::optional<MirValue> lowerRefMutPlace(
         return placeValue;
     }
     if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
-        const std::string objectViewType =
-            "ref mut " + exprType(sema, index->object.get());
-        std::optional<MirValue> object;
-        if (dynamic_cast<const IdentExpr*>(index->object.get())) {
-            object = lowerExpr(sema, index->object.get(), context, blockIndex);
-        } else {
-            object = lowerRefMutPlace(
-                sema, index->object.get(), objectViewType, context, blockIndex);
-        }
+        std::optional<MirValue> object = lowerObject(index->object.get());
         if (!object.has_value() || object->terminates) {
             return object;
         }
@@ -612,12 +618,41 @@ MirValue lowerExpr(
         const Expr* methodReceiverExpr = nullptr;
         const ResolvedType* methodReceiverType = nullptr;
         std::optional<MethodSignature> methodSignature;
+        // Receiver lowered to a borrowed place address (Vec growth):
+        // it names the owner's slot, so it is never a temporary to drop.
+        bool receiverIsBorrowedPlace = false;
         if (auto* memberCallee = dynamic_cast<const MemberExpr*>(call->callee.get())) {
             methodSignature = sema.lookupMethodSignature(call->callee.get());
             if (methodSignature.has_value()) {
                 methodReceiverExpr = memberCallee->object.get();
                 methodReceiverType = sema.lookupExprType(methodReceiverExpr);
-                const MirValue receiver = lowerExpr(sema, memberCallee->object.get(), context, blockIndex);
+                // Vec push/try_push/pop write the buffer header back
+                // into the owner slot, so a projection receiver must
+                // lower to its place address, not a loaded copy whose
+                // growth would be lost (and whose old buffer would be
+                // freed twice). Ident and edit-view receivers already
+                // name the owner slot.
+                const bool vecGrowthReceiver = methodSignature->isBuiltin &&
+                    methodSignature->receiverType.name == "Vec" &&
+                    (methodSignature->name == "push" ||
+                     methodSignature->name == "try_push" ||
+                     methodSignature->name == "pop");
+                std::optional<MirValue> placeReceiver;
+                if (vecGrowthReceiver &&
+                    (dynamic_cast<const MemberExpr*>(methodReceiverExpr) ||
+                     dynamic_cast<const IndexExpr*>(methodReceiverExpr))) {
+                    const std::string receiverType = exprType(sema, methodReceiverExpr);
+                    const std::string viewType =
+                        receiverType.rfind("ref mut ", 0) == 0
+                            ? receiverType
+                            : "ref mut " + receiverType;
+                    placeReceiver = lowerRefMutPlace(
+                        sema, methodReceiverExpr, viewType, context, blockIndex);
+                }
+                receiverIsBorrowedPlace = placeReceiver.has_value();
+                const MirValue receiver = placeReceiver.has_value()
+                    ? *placeReceiver
+                    : lowerExpr(sema, memberCallee->object.get(), context, blockIndex);
                 if (receiver.terminates) {
                     return receiver;
                 }
@@ -664,6 +699,7 @@ MirValue lowerExpr(
                 }
                 if (methodSignature.has_value() && methodSignature->receiverType.isView() &&
                     methodReceiverType->name != "Arena" && hasOwnedTupleField(*methodReceiverType) &&
+                    !receiverIsBorrowedPlace &&
                     !sema.isPlaceExpression(methodReceiverExpr)) {
                     appendUniqueTemporaryDrop(
                         receiverPostCallDrops,

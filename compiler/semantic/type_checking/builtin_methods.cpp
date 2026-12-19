@@ -71,8 +71,9 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
             entries.push_back(BuiltinMethodSpec{receiverName, "has_capacity", "look", {makePlainType("USize")}, makePlainType("Bool"), std::nullopt, false, true});
         };
         // clear/reserve/shrink_to_fit have no lowering and no ratified
-        // element-destruction or capacity contract on any collection;
-        // staged on every receiver (Vec included).
+        // contract on any collection; staged on every receiver (Vec
+        // included). Vec push/try_push/pop are ratified and live in
+        // lookupMethodSignature with element-shaped signatures.
         auto addClearEditMethod = [&](const std::string& receiverName) {
             entries.push_back(BuiltinMethodSpec{receiverName, "clear", "edit", {}, makePlainType("Unit"), std::nullopt, false, true});
         };
@@ -168,17 +169,16 @@ std::string unratifiedBuiltinMethodMessage(
         hint = "Hint: walk the bytes with `scan byte over text { ... }` and compare each `UInt8` yourself; "
                "the not-found convention for a search builtin has not been decided yet.";
     } else if (receiverName == "Vec" &&
-               (methodName == "push" || methodName == "pop" || methodName == "truncate" ||
-                methodName == "clear" || methodName == "reserve" ||
-                methodName == "shrink_to_fit")) {
-        hint = "Hint: Vec growth is not decided yet (the capacity and element-removal "
-               "rules are still open), so build a fresh vec[...] value and assign it, "
-               "or store into an existing element with values[i] = ... today.";
+               (methodName == "truncate" || methodName == "clear" ||
+                methodName == "reserve" || methodName == "shrink_to_fit")) {
+        hint = "Hint: grow and shrink a Vec with push, try_push and pop today; "
+               "truncate, clear, reserve and shrink_to_fit are still staged "
+               "until a real need ratifies them.";
     } else if (receiverName == "Vec" || receiverName == "Map" ||
                receiverName == "Set" || receiverName == "Queue") {
-        hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), indexing "
-               "and scan over a Vec with plain scalar or Id[T] elements today; Set, Map and Queue have "
-               "no native lowering yet.";
+        hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), push(), "
+               "try_push(), pop(), indexing and scan over a Vec with plain scalar or "
+               "Id[T] elements today; Set, Map and Queue have no native lowering yet.";
     } else if (methodName == "has_capacity") {
         hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "
                "has not been decided yet.";

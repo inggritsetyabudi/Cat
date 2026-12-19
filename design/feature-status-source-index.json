@@ -3328,6 +3328,13 @@
       "source_anchor": "design/prd/PRD.md#21-arena-final-arenat-dan-idt",
       "requirement_description": "Arena final Arena[T]/Id[T] keputusan Setya 2026-12-19.",
       "source_excerpt": "Arena final bertipe homogen `Arena[T]`"
+    },
+    {
+      "id": "G2-PRD-2-VEC-GROWTH",
+      "source": "PRD:2",
+      "source_anchor": "design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
+      "requirement_description": "Pertumbuhan Vec push/try_push/pop ratifikasi Setya 2026-12-19.",
+      "source_excerpt": "Pertumbuhan `Vec`: `push`/`try_push`/`pop` (diratifikasi Setya, 19 Des 2026)"
     }
   ]
 }

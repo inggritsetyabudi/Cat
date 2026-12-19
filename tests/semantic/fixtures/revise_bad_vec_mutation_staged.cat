@@ -1,10 +1,4 @@
 fn trim(values: ref mut Vec[Int32]) {
-    values.push(4)
-    val last = values.pop()
-    pick last {
-        Some(item) { println(item) }
-        None { println(0) }
-    }
     values.truncate(1)
     values.clear()
     values.reserve(8)

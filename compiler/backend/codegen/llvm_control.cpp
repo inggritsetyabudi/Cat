@@ -611,6 +611,10 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         throw std::runtime_error("internal compiler error: native code generation could not resolve builtin receiver type for '" + receiver.text + "'.");
     }
 
+    if (emitVecGrowthCall(value, state, lines)) {
+        return;
+    }
+
     const std::string receiverValue = ensureValue(receiver, state, lines);
     const std::string baseType = canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(receiverType)));
 

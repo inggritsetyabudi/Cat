@@ -193,6 +193,16 @@ std::vector<MirOperandEvent> mirInstEvents(
     } else if (const auto* call = std::get_if<MirCallInst>(&inst)) {
         if (call->builtinReceiver.has_value()) {
             out.value(*call->builtinReceiver, Context::Read);
+            // Vec push/try_push/pop mutate the receiver place and may
+            // reallocate its buffer, so the borrow analysis must see a
+            // mutation, not only a read: a live Span carrier over the
+            // same owner conflicts with it.
+            const std::string tag = call->builtinTag.value_or("");
+            if (tag == "Vec.push" || tag == "Vec.try_push" || tag == "Vec.pop") {
+                out.simple(MirEventKind::Mutate, call->builtinReceiver->bindingKey,
+                           call->builtinReceiver->text,
+                           call->builtinReceiver->placeKind);
+            }
         }
         const MirFunction* callee = nullptr;
         if (!call->calleeSymbol.empty()) {

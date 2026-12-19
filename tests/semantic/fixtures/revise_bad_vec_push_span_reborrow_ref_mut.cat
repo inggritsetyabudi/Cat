@@ -1,0 +1,8 @@
+// Audit case: the span is reborrowed from the same ref mut receiver.
+// Indexed stores through that receiver stay legal, but push may
+// reallocate, so the live span must block it.
+fn bad(values: ref mut Vec[Int32]) {
+    val view: Span[Int32] = values.span()
+    values.push(4)
+    println(view[0])
+}
