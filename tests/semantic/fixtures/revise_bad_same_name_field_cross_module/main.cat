@@ -1,0 +1,7 @@
+import support.right.{ Point }
+import src.left as left
+
+fn main() {
+    val lp = left.make_point()
+    println(lp.y)
+}

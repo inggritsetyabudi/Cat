@@ -62,7 +62,7 @@
     "assertions": [
       {
         "path": "tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"test_frontend/revise_bad_nested_scoped_generic_field_mismatch.cat\" \"$FIXTURE_DIR/revise_bad_nested_scoped_generic_field_mismatch.cat\" \"Shape literal field type mismatch for 'value': expected Name[outer], got Name[inner]\""
+        "text": "run_check_fail \"test_frontend/revise_bad_nested_scoped_generic_field_mismatch.cat\" \"$FIXTURE_DIR/revise_bad_nested_scoped_generic_field_mismatch.cat\" \"Shape literal field type mismatch for 'value': expected Name[outer] (from revise_bad_nested_scoped_generic_field_mismatch), got Name[inner] (from revise_bad_nested_scoped_generic_field_mismatch)\""
       }
     ]
   },

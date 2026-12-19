@@ -79,7 +79,7 @@ ResolvedType SemanticAnalyzer::analyzePickExpr(PickExpr* pickExpr, const Resolve
 
     const ChoiceInfo* choiceInfo = (pickedType.isUnknown() || pickedType.isOpaqueExternal())
         ? nullptr
-        : lookupChoice(pickedType.name);
+        : lookupChoiceForType(pickedType);
     // A binding branch or '_' catch-all over a non-choice value is
     // irrefutable, so it proves exhaustiveness just like a full set of
     // choice variants.

@@ -46,7 +46,7 @@ std::vector<MirModule> canonicalizeModuleOrder(std::vector<MirModule> modules, s
 
 std::string exprType(const SemanticAnalyzer& sema, const Expr* expr) {
     const auto* type = sema.lookupExprType(expr);
-    return type ? type->describe() : std::string("<unknown>");
+    return type ? type->describeQualified() : std::string("<unknown>");
 }
 
 const std::vector<DropAction>* dropsBeforeStmt(const OwnershipResult* ownership, const Stmt* stmt) {
@@ -264,15 +264,15 @@ void appendDropForValue(
                 blockIndex,
                 MirFieldInst{
                     fieldName,
-                    MirValue{name, type.describe(), false, false, bindingKey},
+                    MirValue{name, type.describeQualified(), false, false, bindingKey},
                     std::to_string(i),
-                    fieldType.describe()});
+                    fieldType.describeQualified()});
             appendDropForValue(context, blockIndex, fieldName, fieldType);
         }
         return;
     }
     if (type.isOwned()) {
-        appendInst(context, blockIndex, MirDropInst{name, type.describe(), bindingKey});
+        appendInst(context, blockIndex, MirDropInst{name, type.describeQualified(), bindingKey});
     }
 }
 
@@ -289,7 +289,7 @@ void lowerTuplePickPattern(
     for (size_t i = 0; i < pattern->elements.size() && i < tupleType.params.size(); ++i) {
         const PickPattern* element = pattern->elements[i].get();
         const ResolvedType& fieldType = tupleType.params[i];
-        const std::string type = fieldType.describe();
+        const std::string type = fieldType.describeQualified();
         if (!element || element->kind == PickPatternKind::Wildcard) {
             continue;
         }
@@ -352,7 +352,7 @@ void lowerTupleBindingPattern(
     for (size_t i = 0; i < pattern->elements.size() && i < tupleType.params.size(); ++i) {
         const PickPattern* element = pattern->elements[i].get();
         const ResolvedType& fieldType = tupleType.params[i];
-        const std::string type = fieldType.describe();
+        const std::string type = fieldType.describeQualified();
         if (!element) {
             continue;
         }

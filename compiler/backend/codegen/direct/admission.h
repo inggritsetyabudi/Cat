@@ -27,8 +27,17 @@ struct DirectProgram {
     // stores nullptr so an identity-less call rejects as ambiguous
     // instead of silently picking one module's function.
     std::unordered_map<std::string, const frontend::LirFunction*> functions_by_name;
+    // Same identity discipline for statics/shapes/choices: the
+    // module-qualified symbol is the identity (type spellings in LIR
+    // carry it, e.g. "src.left::Point"); the bare-name maps keep a
+    // declaration only while unique and store nullptr once a second
+    // module reuses the name, so identity-less references reject as
+    // ambiguous instead of silently picking one module's declaration.
+    std::unordered_map<std::string, const frontend::LirStatic*> statics_by_symbol;
     std::unordered_map<std::string, const frontend::LirStatic*> statics_by_name;
+    std::unordered_map<std::string, const frontend::LirShape*> shapes_by_symbol;
     std::unordered_map<std::string, const frontend::LirShape*> shapes_by_name;
+    std::unordered_map<std::string, const frontend::LirChoice*> choices_by_symbol;
     std::unordered_map<std::string, const frontend::LirChoice*> choices_by_name;
     // Safe external symbols admitted so far, linkage name -> signature,
     // so conflicting redeclarations reject during admission.
@@ -42,6 +51,19 @@ DirectProgram admit_direct_program(const frontend::LirProgram& program);
 // A carried callee symbol resolves exactly by identity. Without one,
 // exact unique bare name first, then unique tail segment, mirroring
 // the text emitter; ambiguous bare names resolve to nullptr.
+// A qualified base ("src.left::Point") resolves by symbol; a bare
+// base resolves only while unique across the program.
+const frontend::LirShape* find_direct_shape(
+    const DirectProgram& program, std::string_view base);
+const frontend::LirChoice* find_direct_choice(
+    const DirectProgram& program, std::string_view base);
+// A static reference is always to the referencing function's own
+// module (statics are not shared); resolve module::name first, then
+// a unique bare name for hand-built LIR without module context.
+const frontend::LirStatic* find_direct_static(
+    const DirectProgram& program, std::string_view module_name,
+    std::string_view name);
+
 const frontend::LirFunction* resolve_direct_callee(
     const DirectProgram& program, std::string_view callee,
     std::string_view callee_symbol = {});

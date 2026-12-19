@@ -495,7 +495,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             })) {
             consumePatternSource(pick->value.get());
         }
-        const ChoiceInfo* choiceInfo = pickedType.isUnknown() ? nullptr : semantic->lookupChoice(pickedType.name);
+        const ChoiceInfo* choiceInfo = pickedType.isUnknown() ? nullptr : semantic->lookupChoiceForType(pickedType);
         const auto choiceBindings = choiceInfo
             ? buildTypeBindings(choiceInfo->typeParams, pickedType.params)
             : std::unordered_map<std::string, ResolvedType>{};

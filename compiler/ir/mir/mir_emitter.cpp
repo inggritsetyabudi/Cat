@@ -79,12 +79,12 @@ MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, s
             const auto layout = computeTypeLayout(paramType, sema.result(), sema.targetSpec());
             context.function.params.push_back(MirParam{
                 fn->params[i].name,
-                paramType.describe(),
+                paramType.describeQualified(),
                 layout.has_value() ? layout->passKind : AbiPassKind::Unknown});
         }
     }
     const ResolvedType returnType = signature ? signature->returnType : makeUnknownType();
-    context.function.returnType = returnType.describe();
+    context.function.returnType = returnType.describeQualified();
     const auto returnLayout = computeTypeLayout(returnType, sema.result(), sema.targetSpec());
     context.function.returnPassKind = returnLayout.has_value() ? returnLayout->passKind : AbiPassKind::Unknown;
 
@@ -154,6 +154,7 @@ MirShape MirEmitter::lowerShape(const ShapeDecl* shape, std::string_view moduleN
     lowered.typeParams = info->typeParams;
     ResolvedType namedType = makeUnknownType();
     namedType.name = shape->name;
+    namedType.nominalIdentity = nominalTypeIdentity(moduleName, shape->name);
     namedType.category = TypeCategory::Owned;
     lowered.layout = computeTypeLayout(namedType, sema.result(), sema.targetSpec());
 
@@ -162,7 +163,7 @@ MirShape MirEmitter::lowerShape(const ShapeDecl* shape, std::string_view moduleN
         if (it == info->fields.end()) {
             continue;
         }
-        lowered.fields.push_back(MirShapeField{fieldName, it->second.describe()});
+        lowered.fields.push_back(MirShapeField{fieldName, it->second.describeQualified()});
     }
     return lowered;
 }
@@ -183,6 +184,7 @@ MirChoice MirEmitter::lowerChoice(const ChoiceDecl* choice, std::string_view mod
     lowered.typeParams = info->typeParams;
     ResolvedType namedType = makeUnknownType();
     namedType.name = choice->name;
+    namedType.nominalIdentity = nominalTypeIdentity(moduleName, choice->name);
     namedType.category = TypeCategory::Owned;
     lowered.layout = computeTypeLayout(namedType, sema.result(), sema.targetSpec());
 
@@ -192,7 +194,7 @@ MirChoice MirEmitter::lowerChoice(const ChoiceDecl* choice, std::string_view mod
         const auto it = info->variants.find(variantName);
         if (it != info->variants.end()) {
             for (const auto& payloadType : it->second.payloadTypes) {
-                item.payloadTypes.push_back(payloadType.describe());
+                item.payloadTypes.push_back(payloadType.describeQualified());
             }
         }
         lowered.cases.push_back(std::move(item));

@@ -315,6 +315,12 @@ fi
 run_validate_pass "test_frontend/revise_pkg" "$FIXTURE_DIR/revise_pkg"
 run_check_pass "test_frontend/revise_pkg" "$FIXTURE_DIR/revise_pkg"
 run_check_pass "test_frontend/revise_module_aliases" "$FIXTURE_DIR/revise_module_aliases"
+run_check_pass "same shape/choice/static names in different modules" "$FIXTURE_DIR/revise_same_name_cross_module"
+run_check_fail "field access does not borrow a same-named shape from another module" "$FIXTURE_DIR/revise_bad_same_name_field_cross_module" "Point (from src.left) does not expose its fields here"
+run_check_fail "pick does not borrow a same-named choice from another module" "$FIXTURE_DIR/revise_bad_same_name_pick_cross_module" "Tag (from src.left), whose variants are not visible here"
+run_check_fail "same-spelled shape from another module is a different type" "$FIXTURE_DIR/revise_bad_same_name_assign_cross_module" "expected Point (from support.right), got Point (from src.left)"
+run_check_fail "method does not cross to a same-named shape from another module" "$FIXTURE_DIR/revise_bad_same_name_method_cross_module" "does not provide method 'get'"
+run_check_fail "static stays private to its module" "$FIXTURE_DIR/revise_bad_module_static_access" "does not expose a value member 'secret'"
 run_check_fail "test_frontend/revise_bad_duplicate_module_aliases" "$FIXTURE_DIR/revise_bad_duplicate_module_aliases" "Duplicate imported name: math"
 run_check_pass "test_frontend/revise_super_import" "$FIXTURE_DIR/revise_super_import"
 run_check_fail "test_frontend/revise_bad_super_directory" "$FIXTURE_DIR/revise_bad_super_directory" "Unable to resolve sibling module 'ghost' via super import."
@@ -533,10 +539,10 @@ run_check_fail "test_frontend/revise_bad_scoped_signature_unbound_return.cat" "$
 run_check_pass "test_frontend/revise_nested_scoped_generic.cat" "$FIXTURE_DIR/revise_nested_scoped_generic.cat"
 run_check_pass "test_frontend/revise_nested_scoped_workspace" "$FIXTURE_DIR/revise_nested_scoped_workspace"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_mismatch.cat" "scope name 'borrow' refers to two different scopes here"
-run_check_fail "test_frontend/revise_bad_nested_scoped_generic_field_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_field_mismatch.cat" "Shape literal field type mismatch for 'value': expected Name[outer], got Name[inner]"
-run_check_fail "test_frontend/revise_bad_nested_scoped_generic_escape.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_escape.cat" "Return type mismatch in function 'leak': expected Box[Name[borrow]], got Box[Name[inner]]"
+run_check_fail "test_frontend/revise_bad_nested_scoped_generic_field_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_field_mismatch.cat" "Shape literal field type mismatch for 'value': expected Name[outer] (from revise_bad_nested_scoped_generic_field_mismatch), got Name[inner] (from revise_bad_nested_scoped_generic_field_mismatch)"
+run_check_fail "test_frontend/revise_bad_nested_scoped_generic_escape.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_escape.cat" "Return type mismatch in function 'leak': expected Box[Name[borrow]] (from revise_bad_nested_scoped_generic_escape), got Box[Name[inner]] (from revise_bad_nested_scoped_generic_escape)"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_no_expected.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_no_expected.cat" "requires a concrete matching expected type"
-run_check_fail "test_frontend/revise_bad_implements_mut_on_val.cat" "$FIXTURE_DIR/revise_bad_implements_mut_on_val.cat" "Method receiver type mismatch: expected ref mut Buffer, got Buffer"
+run_check_fail "test_frontend/revise_bad_implements_mut_on_val.cat" "$FIXTURE_DIR/revise_bad_implements_mut_on_val.cat" "Method receiver type mismatch: expected ref mut Buffer (from revise_bad_implements_mut_on_val), got Buffer (from revise_bad_implements_mut_on_val)"
 run_check_pass "test_native/revise_static.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_static.cat"
 run_check_fail "test_frontend/revise_bad_static.cat" "$FIXTURE_DIR/revise_bad_static.cat" "error[CAT0002]"
 run_check_pass "test_native/revise_contract.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_contract.cat"
@@ -1221,7 +1227,7 @@ run_check_pass "pick binding pattern as a value" \
   "$FIXTURE_DIR/revise_pick_binding_value.cat"
 run_check_fail "pick variant pattern over Int32 names the mismatch" \
   "$FIXTURE_DIR/revise_bad_pick_variant_on_int.cat" \
-  "is a choice variant pattern, but the picked value has type Int32, which is not a choice"
+  "is a choice variant pattern, but the picked value has type Int32, whose variants are not visible here"
 run_check_fail "pick branch after a binding branch is unreachable" \
   "$FIXTURE_DIR/revise_bad_pick_binding_unreachable.cat" \
   "Unreachable pick branch after an irrefutable binding"

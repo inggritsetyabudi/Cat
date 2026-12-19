@@ -425,6 +425,10 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
                     : std::nullopt);
             if (binding.choiceInfo.has_value()) {
                 analysisResult.choicesByName[binding.name] = *binding.choiceInfo;
+                if (!binding.nominalIdentity.empty()) {
+                    analysisResult.choicesByIdentity[binding.nominalIdentity] =
+                        *binding.choiceInfo;
+                }
             }
         } else {
             if (binding.shapeInfo.has_value() && binding.shapeInfo->isViewShape) {
@@ -438,6 +442,10 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
             }
             if (binding.shapeInfo.has_value()) {
                 analysisResult.shapesByName[binding.name] = *binding.shapeInfo;
+                if (!binding.nominalIdentity.empty()) {
+                    analysisResult.shapesByIdentity[binding.nominalIdentity] =
+                        *binding.shapeInfo;
+                }
             }
         }
         typeCatalog.registerNominalIdentity(binding.name, binding.nominalIdentity);

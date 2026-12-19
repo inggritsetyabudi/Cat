@@ -32,7 +32,7 @@ std::optional<size_t> lowerStmt(
 
         const auto bindingIt = sema.result().bindingTypes.find(bind);
         const std::string type = bindingIt != sema.result().bindingTypes.end()
-            ? bindingIt->second.describe()
+            ? bindingIt->second.describeQualified()
             : std::string("<unknown>");
         std::optional<MirValue> init;
         if (bind->value) {
@@ -168,7 +168,7 @@ std::optional<size_t> lowerStmt(
             appendTemporaryDrops(context, currentBlockIndex, value.borrowedOwners);
             if (exprType && exprType->isOwned() && exprType->name == "Anchor" &&
                 !sema.isPlaceExpression(exprStmt->expr.get())) {
-                appendInst(context, currentBlockIndex, MirDropInst{value.text, exprType->describe()});
+                appendInst(context, currentBlockIndex, MirDropInst{value.text, exprType->describeQualified()});
             }
         }
         return currentBlockIndex;
@@ -229,7 +229,7 @@ std::optional<size_t> lowerStmt(
         }
         const auto itemTypeIt = sema.result().scanItemTypes.find(scan);
         const std::string itemType = itemTypeIt != sema.result().scanItemTypes.end()
-            ? itemTypeIt->second.describe()
+            ? itemTypeIt->second.describeQualified()
             : std::string("<unknown>");
         const std::string headerLabel = context.blockName("scan_header");
         const std::string bodyLabel = context.blockName("scan_body");
@@ -377,7 +377,7 @@ std::optional<size_t> lowerStmt(
                 value, tryStmt->name, failName, failLabel, false, tryStmt->backendBindingKey, {}});
             const size_t failIndex = context.addBlock(failLabel);
             const auto* outcomeType = sema.lookupExprType(tryStmt->expr.get());
-            const std::string failType = outcomeType->params[1].describe();
+            const std::string failType = outcomeType->params[1].describeQualified();
             const std::string result = context.tempName();
             appendInst(context, failIndex, MirChoiceMakeInst{
                 result, context.function.returnType, "Fail", {MirValue{failName, failType, false}}});

@@ -54,6 +54,12 @@ public:
     bool isPlaceExpression(const Expr* expr) const;
     const ShapeInfo* lookupShape(const std::string& name) const;
     const ChoiceInfo* lookupChoice(const std::string& name) const;
+    // Identity-aware lookup for a resolved type: an identity-carrying
+    // type resolves only to its own declaration (nullptr when that
+    // declaration was not imported, so its fields/variants stay
+    // private); a bare type keeps the name lookup.
+    const ShapeInfo* lookupShapeForType(const ResolvedType& type) const;
+    const ChoiceInfo* lookupChoiceForType(const ResolvedType& type) const;
     const TargetSpec& targetSpec() const;
 
 private:

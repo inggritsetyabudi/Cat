@@ -108,6 +108,22 @@ const ShapeInfo* SemanticAnalyzer::lookupShape(const std::string& name) const {
     return nullptr;
 }
 
+const ShapeInfo* SemanticAnalyzer::lookupShapeForType(const ResolvedType& type) const {
+    if (!type.nominalIdentity.empty()) {
+        const auto it = analysisResult.shapesByIdentity.find(type.nominalIdentity);
+        return it != analysisResult.shapesByIdentity.end() ? &it->second : nullptr;
+    }
+    return lookupShape(type.name);
+}
+
+const ChoiceInfo* SemanticAnalyzer::lookupChoiceForType(const ResolvedType& type) const {
+    if (!type.nominalIdentity.empty()) {
+        const auto it = analysisResult.choicesByIdentity.find(type.nominalIdentity);
+        return it != analysisResult.choicesByIdentity.end() ? &it->second : nullptr;
+    }
+    return lookupChoice(type.name);
+}
+
 std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(const Expr* callee) const {
     auto* member = dynamic_cast<const MemberExpr*>(callee);
     if (!member) {

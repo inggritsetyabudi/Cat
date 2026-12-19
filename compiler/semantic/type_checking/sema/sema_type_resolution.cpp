@@ -152,6 +152,15 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         if (!it->second.receiverType.has_value()) {
             return std::nullopt;
         }
+        // A method belongs to one nominal declaration: a same-spelled
+        // shape from another module must not inherit this module's
+        // methods (its layout may differ field by field).
+        const ResolvedType& declaredReceiver = *it->second.receiverType;
+        if (!receiverType.nominalIdentity.empty() &&
+            !declaredReceiver.nominalIdentity.empty() &&
+            receiverType.nominalIdentity != declaredReceiver.nominalIdentity) {
+            return std::nullopt;
+        }
         MethodSignature signature;
         signature.name = methodName;
         signature.receiverType = it->second.receiverType.value();

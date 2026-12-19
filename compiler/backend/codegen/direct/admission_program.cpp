@@ -119,6 +119,38 @@ const LirFunction* resolve_direct_callee(
     return nullptr;
 }
 
+
+const LirShape* find_direct_shape(const DirectProgram& program, std::string_view base) {
+    if (const auto found = program.shapes_by_symbol.find(std::string(base));
+        found != program.shapes_by_symbol.end()) {
+        return found->second;
+    }
+    const auto found = program.shapes_by_name.find(std::string(base));
+    return found != program.shapes_by_name.end() ? found->second : nullptr;
+}
+
+const LirChoice* find_direct_choice(const DirectProgram& program, std::string_view base) {
+    if (const auto found = program.choices_by_symbol.find(std::string(base));
+        found != program.choices_by_symbol.end()) {
+        return found->second;
+    }
+    const auto found = program.choices_by_name.find(std::string(base));
+    return found != program.choices_by_name.end() ? found->second : nullptr;
+}
+
+const LirStatic* find_direct_static(
+    const DirectProgram& program, std::string_view module_name, std::string_view name) {
+    if (!module_name.empty()) {
+        const std::string symbol = std::string(module_name) + "::" + std::string(name);
+        if (const auto found = program.statics_by_symbol.find(symbol);
+            found != program.statics_by_symbol.end()) {
+            return found->second;
+        }
+    }
+    const auto found = program.statics_by_name.find(std::string(name));
+    return found != program.statics_by_name.end() ? found->second : nullptr;
+}
+
 DirectProgram admit_direct_program(const LirProgram& program) {
     DirectProgram admitted;
     std::unordered_set<std::string> global_symbols;
@@ -141,55 +173,70 @@ DirectProgram admit_direct_program(const LirProgram& program) {
                 } else {
                     admitted.functions_by_name.emplace(function->name, function);
                 }
-                if (admitted.statics_by_name.contains(function->name)) {
-                    reject_admission("function name '" + function->name +
-                        "' duplicates a static name.");
-                }
                 admitted.functions.push_back(function);
             } else if (const auto* static_decl = std::get_if<LirStatic>(&decl)) {
-                if (!admitted.statics_by_name.emplace(static_decl->name, static_decl).second) {
-                    reject_admission("duplicate static name '" + static_decl->name + "'.");
-                }
-                if (admitted.functions_by_name.contains(static_decl->name)) {
-                    reject_admission("static name '" + static_decl->name +
-                        "' duplicates a function name.");
-                }
                 if (!global_symbols.insert(static_decl->link.symbol).second) {
-                    reject_admission("duplicate global symbol '" + static_decl->link.symbol + "'.");
+                    reject_admission("duplicate global symbol '" + static_decl->link.symbol +
+                        "'. Hint: two modules with the same module name cannot both define '" +
+                        static_decl->name + "'; rename one module or one static.");
+                }
+                admitted.statics_by_symbol.emplace(static_decl->link.symbol, static_decl);
+                if (const auto existing = admitted.statics_by_name.find(static_decl->name);
+                    existing != admitted.statics_by_name.end()) {
+                    existing->second = nullptr;
+                } else {
+                    admitted.statics_by_name.emplace(static_decl->name, static_decl);
                 }
                 admitted.statics.push_back(static_decl);
             } else if (const auto* shape = std::get_if<LirShape>(&decl)) {
                 // Declarations are collected for type resolution, including
                 // the template decls every real program carries; an
                 // unreferenced declaration is never emitted or validated.
-                if (admitted.choices_by_name.contains(shape->name) ||
-                    !admitted.shapes_by_name.emplace(shape->name, shape).second) {
-                    reject_admission("duplicate or ambiguous shape declaration '" +
-                        shape->name + "'.");
-                }
                 if (!shape->linkage.symbol.empty() &&
                     !named_struct_symbols.insert(shape->linkage.symbol).second) {
                     reject_admission("duplicate named struct symbol '" +
-                        shape->linkage.symbol + "'.");
+                        shape->linkage.symbol + "'. Hint: two modules with the same module "
+                        "name cannot both define '" + shape->name +
+                        "'; rename one module or one shape.");
+                }
+                if (!shape->linkage.symbol.empty()) {
+                    admitted.shapes_by_symbol.emplace(shape->linkage.symbol, shape);
+                }
+                if (const auto existing = admitted.shapes_by_name.find(shape->name);
+                    existing != admitted.shapes_by_name.end()) {
+                    existing->second = nullptr;
+                } else {
+                    admitted.shapes_by_name.emplace(shape->name, shape);
                 }
             } else if (const auto* choice = std::get_if<LirChoice>(&decl)) {
-                if (const auto existing = admitted.choices_by_name.find(choice->name);
+                const auto existing = admitted.choices_by_name.find(choice->name);
+                const bool identical_synthetic_copy =
                     existing != admitted.choices_by_name.end() &&
+                    existing->second != nullptr &&
                     is_synthetic_builtin_choice(*existing->second) &&
-                    is_synthetic_builtin_choice(*choice)) {
-                    // Identical per-module copy of the builtin Result/Maybe
-                    // template; the first copy already resolves the type.
-                    continue;
-                }
-                if (admitted.shapes_by_name.contains(choice->name) ||
-                    !admitted.choices_by_name.emplace(choice->name, choice).second) {
-                    reject_admission("duplicate or ambiguous choice declaration '" +
-                        choice->name + "'.");
-                }
-                if (!choice->linkage.symbol.empty() &&
+                    is_synthetic_builtin_choice(*choice);
+                if (!identical_synthetic_copy && !choice->linkage.symbol.empty() &&
                     !named_struct_symbols.insert(choice->linkage.symbol).second) {
                     reject_admission("duplicate named struct symbol '" +
-                        choice->linkage.symbol + "'.");
+                        choice->linkage.symbol + "'. Hint: two modules with the same module "
+                        "name cannot both define '" + choice->name +
+                        "'; rename one module or one choice.");
+                }
+                if (!choice->linkage.symbol.empty()) {
+                    // Register every copy by symbol, including synthetic
+                    // Result/Maybe copies, so a qualified spelling of
+                    // any module's copy resolves to that copy.
+                    admitted.choices_by_symbol.emplace(choice->linkage.symbol, choice);
+                }
+                if (identical_synthetic_copy) {
+                    // Identical per-module copy of the builtin Result/Maybe
+                    // template; the first copy already resolves the bare name.
+                    continue;
+                }
+                if (existing != admitted.choices_by_name.end()) {
+                    existing->second = nullptr;
+                } else {
+                    admitted.choices_by_name.emplace(choice->name, choice);
                 }
             }
         }

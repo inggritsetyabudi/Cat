@@ -23,17 +23,15 @@ bool isSyntheticBuiltinChoice(const LirChoice& choice) {
     return false;
 }
 
-[[noreturn]] void rejectDuplicateBareName(const char* kind, const std::string& name) {
-    // Bare-name resolution cannot tell same-named declarations in
-    // different modules apart. Functions now carry call identity by
-    // symbol; shapes/choices/statics still resolve by bare name, so
-    // reject those honestly, matching direct admission, until their
-    // identity is carried the same way.
+[[noreturn]] void rejectDuplicateSymbol(
+    const char* kind, const std::string& name, const std::string& symbol) {
+    // Identity is the module-qualified symbol; a duplicate symbol
+    // means two modules share one module name (or hand-built LIR
+    // redeclared the same declaration).
     throw std::runtime_error(
-        std::string("duplicate ") + kind + " name '" + name +
-        "' across modules makes unqualified references ambiguous. "
-        "Hint: rename one of the '" + name + "' declarations so each "
-        "module exports a distinct name.");
+        std::string("duplicate ") + kind + " symbol '" + symbol +
+        "'. Hint: two modules with the same module name cannot both "
+        "define '" + name + "'; rename one module or one " + kind + ".");
 }
 } // namespace
 
@@ -59,47 +57,92 @@ void LlvmEmitter::collectDecls() {
                     }
                 },
                 [&](const LirShape& shape) {
-                    if (choicesByName.contains(shape.name) ||
-                        !shapesByName.emplace(shape.name, &shape).second) {
-                        rejectDuplicateBareName("shape", shape.name);
+                    if (!shape.linkage.symbol.empty() &&
+                        !shapesBySymbol.emplace(shape.linkage.symbol, &shape).second) {
+                        rejectDuplicateSymbol("shape", shape.name, shape.linkage.symbol);
                     }
-                    const std::string canonicalName = canonicalBackendTypeBase(shape.name);
-                    if (canonicalName != shape.name) {
-                        shapesByName[canonicalName] = &shape;
+                    if (const auto existing = shapesByName.find(shape.name);
+                        existing != shapesByName.end()) {
+                        existing->second = nullptr;
+                    } else {
+                        shapesByName.emplace(shape.name, &shape);
                     }
                     std::unordered_map<std::string, size_t> fields;
                     for (size_t i = 0; i < shape.fields.size(); ++i) {
                         fields[shape.fields[i].name] = i;
                     }
-                    shapeFieldIndices[shape.name] = fields;
-                    if (canonicalName != shape.name) {
-                        shapeFieldIndices[canonicalName] = fields;
+                    if (!shape.linkage.symbol.empty()) {
+                        shapeFieldIndices[shape.linkage.symbol] = fields;
                     }
+                    shapeFieldIndices[shape.name] = fields;
                 },
                 [&](const LirChoice& choice) {
-                    if (const auto existing = choicesByName.find(choice.name);
+                    const auto existing = choicesByName.find(choice.name);
+                    const bool identicalSyntheticCopy =
                         existing != choicesByName.end() &&
+                        existing->second != nullptr &&
                         isSyntheticBuiltinChoice(*existing->second) &&
-                        isSyntheticBuiltinChoice(choice)) {
+                        isSyntheticBuiltinChoice(choice);
+                    if (!choice.linkage.symbol.empty() &&
+                        !choicesBySymbol.emplace(choice.linkage.symbol, &choice).second &&
+                        !identicalSyntheticCopy) {
+                        rejectDuplicateSymbol("choice", choice.name, choice.linkage.symbol);
+                    }
+                    if (identicalSyntheticCopy) {
                         return;
                     }
-                    if (shapesByName.contains(choice.name) ||
-                        !choicesByName.emplace(choice.name, &choice).second) {
-                        rejectDuplicateBareName("choice", choice.name);
-                    }
-                    const std::string canonicalName = canonicalBackendTypeBase(choice.name);
-                    if (canonicalName != choice.name) {
-                        choicesByName[canonicalName] = &choice;
+                    if (existing != choicesByName.end()) {
+                        existing->second = nullptr;
+                    } else {
+                        choicesByName.emplace(choice.name, &choice);
                     }
                 },
                 [&](const LirStatic& stat) {
-                    if (!staticsByName.emplace(stat.name, &stat).second) {
-                        rejectDuplicateBareName("static", stat.name);
+                    if (!staticsBySymbol.emplace(stat.link.symbol, &stat).second) {
+                        rejectDuplicateSymbol("static", stat.name, stat.link.symbol);
+                    }
+                    if (const auto existing = staticsByName.find(stat.name);
+                        existing != staticsByName.end()) {
+                        existing->second = nullptr;
+                    } else {
+                        staticsByName.emplace(stat.name, &stat);
                     }
                 }
             }, decl);
         }
     }
+}
+
+const LirShape* LlvmEmitter::findShape(std::string_view base) const {
+    if (const auto it = shapesBySymbol.find(std::string(base));
+        it != shapesBySymbol.end()) {
+        return it->second;
+    }
+    const auto it = shapesByName.find(std::string(base));
+    return it != shapesByName.end() ? it->second : nullptr;
+}
+
+const LirChoice* LlvmEmitter::findChoice(std::string_view base) const {
+    if (const auto it = choicesBySymbol.find(std::string(base));
+        it != choicesBySymbol.end()) {
+        return it->second;
+    }
+    const auto it = choicesByName.find(std::string(base));
+    return it != choicesByName.end() ? it->second : nullptr;
+}
+
+const LirStatic* LlvmEmitter::findStatic(
+    std::string_view moduleName, std::string_view name) const {
+    if (!moduleName.empty()) {
+        const std::string symbol =
+            std::string(moduleName) + "::" + std::string(name);
+        if (const auto it = staticsBySymbol.find(symbol);
+            it != staticsBySymbol.end()) {
+            return it->second;
+        }
+    }
+    const auto it = staticsByName.find(std::string(name));
+    return it != staticsByName.end() ? it->second : nullptr;
 }
 
 const LirFunction* LlvmEmitter::entryFunction() const {
@@ -180,9 +223,8 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
         return "{ " + scalarType + ", " + scalarType + ", i1 }";
     }
 
-    const auto shapeIt = shapesByName.find(base);
-    if (shapeIt != shapesByName.end()) {
-        const LirShape& shape = *shapeIt->second;
+    if (const LirShape* foundShape = findShape(base)) {
+        const LirShape& shape = *foundShape;
         if (shape.typeParams.empty() && shape.layout.has_value() && !shape.layout->isTemplate) {
             return quoteType(shape.linkage.symbol);
         }
@@ -640,7 +682,7 @@ std::optional<AbiLayout> LlvmEmitter::abiLayoutForType(std::string_view typeText
         return AbiLayout{roundUpTo(size, align), align};
     }
 
-    if (shapesByName.contains(base)) {
+    if (findShape(base) != nullptr) {
         if (const TypeLayoutInfo* layout = resolveShapeLayout(typeText)) {
             return AbiLayout{layout->sizeBytes, layout->alignBytes};
         }
@@ -655,12 +697,12 @@ std::optional<AbiLayout> LlvmEmitter::abiLayoutForType(std::string_view typeText
 
 const TypeLayoutInfo* LlvmEmitter::resolveShapeLayout(std::string_view typeText) const {
     const ParsedTypeName parsed = parseTypeName(typeText);
-    const auto shapeIt = shapesByName.find(parsed.base);
-    if (shapeIt == shapesByName.end()) {
+    const LirShape* foundShape = findShape(parsed.base);
+    if (foundShape == nullptr) {
         return nullptr;
     }
 
-    const LirShape& shape = *shapeIt->second;
+    const LirShape& shape = *foundShape;
     if (shape.typeParams.empty()) {
         return shape.layout.has_value() && !shape.layout->isTemplate ? &*shape.layout : nullptr;
     }
@@ -715,12 +757,10 @@ const TypeLayoutInfo* LlvmEmitter::resolveShapeLayout(std::string_view typeText)
 
 std::optional<ConcreteChoiceInfo> LlvmEmitter::resolveChoiceType(std::string_view typeText) const {
     const ParsedTypeName parsed = parseTypeName(typeText);
-    const auto it = choicesByName.find(parsed.base);
-    if (it == choicesByName.end()) {
+    const auto* choice = findChoice(parsed.base);
+    if (choice == nullptr) {
         return std::nullopt;
     }
-
-    const auto* choice = it->second;
     if (!choice->layout.has_value()) {
         return std::nullopt;
     }
@@ -827,7 +867,7 @@ bool LlvmEmitter::usesBorrowPointerAbi(std::string_view typeText, AbiPassKind pa
     if (passKind != AbiPassKind::Borrow) {
         return false;
     }
-    if (shapesByName.contains(baseType) || choicesByName.contains(baseType)) {
+    if (findShape(baseType) != nullptr || findChoice(baseType) != nullptr) {
         return true;
     }
     // A ref mut scalar view must carry the owner's address so

@@ -104,7 +104,7 @@ ResolvedType SemanticAnalyzer::unifyBranchTypes(
                 reportError(
                     owner,
                     "Branch type mismatch in " + std::string(construct) + ": expected " +
-                        expectedType->describe() + ", got " + branchType.describe() + ".");
+                        expectedType->describeWithOrigin() + ", got " + branchType.describeWithOrigin() + ".");
             }
             commonType = *expectedType;
             hasValueBranch = true;
@@ -213,7 +213,7 @@ bool SemanticAnalyzer::preparePickBindingBranch(
     if (pickedType.isUnknown() || pickedType.isOpaqueExternal()) {
         return false;
     }
-    if (lookupChoice(pickedType.name) != nullptr) {
+    if (lookupChoiceForType(pickedType) != nullptr) {
         // Choice scrutinee: the tag names a variant, handled by the
         // ordinary variant path (including unknown-variant errors).
         return false;
@@ -222,8 +222,10 @@ bool SemanticAnalyzer::preparePickBindingBranch(
         reportError(
             branch.span,
             "Pick branch '" + branch.tag + "(...)' is a choice variant pattern, but the "
-            "picked value has type " + pickedType.describe() +
-                ", which is not a choice. Hint: bind the whole value with a lowercase name, "
+            "picked value has type " + pickedType.describeWithOrigin() +
+                ", whose variants are not visible here. Hint: if it is a choice from "
+                "another module, import that choice type by name first; otherwise bind "
+                "the whole value with a lowercase name, "
                 "for example `value { ... }`, or use the '_' catch-all.");
         return true;
     }
@@ -238,8 +240,10 @@ bool SemanticAnalyzer::preparePickBindingBranch(
         reportError(
             branch.span,
             "Pick branch '" + branch.tag + "' is a choice variant pattern, but the picked "
-            "value has type " + pickedType.describe() +
-                ", which is not a choice. Hint: bind the whole value with a lowercase name, "
+            "value has type " + pickedType.describeWithOrigin() +
+                ", whose variants are not visible here. Hint: if it is a choice from "
+                "another module, import that choice type by name first; otherwise bind "
+                "the whole value with a lowercase name, "
                 "for example `value { ... }`, or use the '_' catch-all.");
         return true;
     }

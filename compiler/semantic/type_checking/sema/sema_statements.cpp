@@ -158,7 +158,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 bind,
                 "Initializer type mismatch for '" + bind->name + "': expected " +
-                    finalType.describe() + ", got " + valueType.describe());
+                    finalType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
         }
 
         if (!bind->type && bind->value && isIntegerLiteralType(valueType)) {
@@ -232,7 +232,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             if (outcomeType.name != "Result" || outcomeType.params.size() != 2) {
                 reportError(tryStmt->expr.get(), "`try` requires a Result value, got " + outcomeType.describe());
             } else {
-                const auto* outcomeInfo = lookupChoice(outcomeType.name);
+                const auto* outcomeInfo = lookupChoiceForType(outcomeType);
                 if (!outcomeInfo || !choice_utils::isOutcomeLikeChoice(*outcomeInfo)) {
                     reportError(tryStmt->expr.get(), "`try` requires Result to define Ok(T) and Fail(E) single-payload variants.");
                 }
@@ -250,7 +250,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     tryStmt,
                     "`try` binding type mismatch for '" + tryStmt->name + "': expected " +
-                        finalType.describe() + ", got " + okType.describe());
+                        finalType.describeWithOrigin() + ", got " + okType.describeWithOrigin());
             }
         }
 
@@ -263,7 +263,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     reportError(
                         tryStmt,
                         "`try` shorthand error type mismatch: expected " +
-                            currentFailType.describe() + ", got " + failType.describe());
+                            currentFailType.describeWithOrigin() + ", got " + failType.describeWithOrigin());
                 }
             }
         } else {
@@ -457,7 +457,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             reportError(
                                 assign,
                                 "Assigned value type mismatch for '" + ident->name + "': expected " +
-                                    sym->type.describe() + ", got " + valueType.describe());
+                                    sym->type.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
                         }
                     }
                     if (!writeThroughEditScalar && sym->type.isView() && !sym->type.viewScope.empty()) {
@@ -534,7 +534,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     assign,
                     "Assigned value type mismatch for member access: expected " +
-                        targetType.describe() + ", got " + valueType.describe());
+                        targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
             }
         } else if (auto* index = dynamic_cast<IndexExpr*>(assign->target.get())) {
             const auto* indexObjectType = lookupExprType(index->object.get());
@@ -579,7 +579,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     assign,
                     "Assigned value type mismatch for index access: expected " +
-                        targetType.describe() + ", got " + valueType.describe());
+                        targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
             }
         } else {
             reportError(assign, "Unsupported assignment target.");
@@ -629,7 +629,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     returnStmt,
                     "Return type mismatch in function '" + currentFunction->name + "': expected " +
-                        currentSignature->returnType.describe() + ", got " + valueType.describe());
+                        currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
             }
             const auto sourceParamIndex = returnStmt->value ? resolveViewSourceParam(returnStmt->value.get()) : std::nullopt;
             if (!sourceParamIndex.has_value()) {
@@ -649,7 +649,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 returnStmt,
                 "Return type mismatch in function '" + currentFunction->name + "': expected " +
-                    currentSignature->returnType.describe() + ", got " + valueType.describe());
+                    currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
         }
 
         if (rawDepth == 0 && isRawAddressType(valueType)) {
@@ -671,7 +671,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // Choice constructors need the declared return type, just as they
             // do in an explicit return. Preserve other tail inference paths.
             const bool needsChoiceReturnContext = valueTail && currentSignature->returnType.viewKind.empty() &&
-                                                  lookupChoice(currentSignature->returnType.name) != nullptr;
+                                                  lookupChoiceForType(currentSignature->returnType) != nullptr;
             // An empty `vec[]` tail needs the declared Vec return
             // type, exactly as an explicit return provides it.
             const bool needsVecReturnContext = valueTail &&
@@ -905,7 +905,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
             return;
         }
-        const ChoiceInfo* choiceInfo = (valueType.isUnknown() || valueType.isOpaqueExternal()) ? nullptr : lookupChoice(valueType.name);
+        const ChoiceInfo* choiceInfo = (valueType.isUnknown() || valueType.isOpaqueExternal()) ? nullptr : lookupChoiceForType(valueType);
         std::unordered_set<std::string> seenTags;
         bool wildcardSeen = false;
         bool bindingSeen = false;

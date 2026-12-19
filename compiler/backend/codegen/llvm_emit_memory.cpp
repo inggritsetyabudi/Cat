@@ -23,8 +23,8 @@ bool LlvmEmitter::typeHasOwnedDrop(std::string_view typeText) const {
             found = std::any_of(parsed.args.begin(), parsed.args.end(), [&](const std::string& arg) {
                 return self(self, arg);
             });
-        } else if (const auto shapeIt = shapesByName.find(base); shapeIt != shapesByName.end()) {
-            const LirShape& shape = *shapeIt->second;
+        } else if (const LirShape* foundShape = findShape(base)) {
+            const LirShape& shape = *foundShape;
             std::unordered_map<std::string, std::string> bindings;
             // A view shape's single argument is its scope name, not a
             // type argument; its fields still carry owned drops.
@@ -117,8 +117,8 @@ void LlvmEmitter::emitOwnedDropAtAddress(
         return;
     }
 
-    if (const auto shapeIt = shapesByName.find(base); shapeIt != shapesByName.end()) {
-        const LirShape& shape = *shapeIt->second;
+    if (const LirShape* foundShape = findShape(base)) {
+        const LirShape& shape = *foundShape;
         std::unordered_map<std::string, std::string> bindings;
         // A view shape's single argument is its scope name, not a type
         // argument; its owned fields still drop.
@@ -240,8 +240,8 @@ void LlvmEmitter::emitStoreField(const LirStoreFieldInst& value, FunctionState& 
         size_t expectedFieldCount = 0;
         if (objectType.base == "Tuple") {
             expectedFieldCount = objectType.args.size();
-        } else if (const auto shapeIt = shapesByName.find(objectType.base); shapeIt != shapesByName.end()) {
-            expectedFieldCount = shapeIt->second->fields.size();
+        } else if (const LirShape* foundShape = findShape(objectType.base)) {
+            expectedFieldCount = foundShape->fields.size();
         }
         if (expectedFieldCount > 0 && initializedFields.size() >= expectedFieldCount) {
             state.uninitializedOwnedAggregates.erase(objectKey);
