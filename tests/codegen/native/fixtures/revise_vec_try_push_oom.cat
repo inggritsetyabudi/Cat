@@ -1,0 +1,21 @@
+// Allocation-failure evidence for Vec.try_push. The runner fails the
+// first 32-byte realloc: this Vec[Int32] starts at len == cap == 4,
+// so storing a fifth element grows to cap 8 (8 * 4 bytes). The failed
+// try_push must return the element and leave len/contents unchanged;
+// the retry then stores it.
+fn main() -> Int32 {
+    var values = vec[10, 20, 30, 40]
+    pick values.try_push(50) {
+        Some(item) { println(item) }
+        None { println("stored") }
+    }
+    println(values.len())
+    println(values[0] + values[1] + values[2] + values[3])
+    pick values.try_push(50) {
+        Some(item) { println(item) }
+        None { println("stored") }
+    }
+    println(values.len())
+    println(values[4])
+    return 0
+}

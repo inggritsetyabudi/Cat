@@ -67,6 +67,16 @@ else()
             --compiler "$<TARGET_FILE:claw>"
             --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-no-llvm-rejection-artifacts")
         set_tests_properties(native-no-llvm-rejection PROPERTIES TIMEOUT 240)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            # Same allocation-failure contracts on the explicit legacy
+            # backend; the runner detects the no-LLVM variant and
+            # reports legacy-only scope.
+            add_test(NAME native-alloc-fault COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_alloc_fault_tests.py"
+                --compiler "$<TARGET_FILE:claw>"
+                --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-alloc-fault-artifacts")
+            set_tests_properties(native-alloc-fault PROPERTIES TIMEOUT 240)
+        endif()
     endif()
 endif()
 
