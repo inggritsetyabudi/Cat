@@ -81,4 +81,4 @@ add_custom_command(TARGET claw POST_BUILD
     VERBATIM
 )
 
-message(STATUS "::error::configure reached end")
+message("::error::configure reached end")
