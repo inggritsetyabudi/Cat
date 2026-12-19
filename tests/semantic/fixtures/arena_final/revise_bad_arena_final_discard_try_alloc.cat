@@ -1,0 +1,11 @@
+// Arena final: the Maybe[Id[T]] from try_alloc is must-use.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    arena.try_alloc(Node { value: 1 })
+    println(arena.len())
+    return 0
+}

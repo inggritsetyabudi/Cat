@@ -514,6 +514,26 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
             }
         }
+        // A picked borrow carrier (try_get's Result[ref T, ArenaError])
+        // keeps the arena borrowed for the whole pick: the branch
+        // binding is that borrow. A named carrier binding already
+        // holds its lexical borrow; a direct call acquires one here.
+        std::optional<BorrowToken> pickBorrow;
+        std::optional<BorrowToken> carrierBorrow;
+        if (isBorrowCarrierType(pickedType)) {
+            if (auto* ident = dynamic_cast<IdentExpr*>(pick->value.get())) {
+                const auto it = varStates.find(ident->name);
+                if (it != varStates.end()) {
+                    carrierBorrow = it->second.lexicalBorrow;
+                }
+            } else if (auto token = resolveBorrowToken(pick->value.get(), pickedType)) {
+                token->borrowId = nextBorrowId++;
+                if (acquireBorrowToken(*token, pick->value.get())) {
+                    pickBorrow = token;
+                    carrierBorrow = token;
+                }
+            }
+        }
         const auto baseline = varStates;
         const bool baselineReachable = pathReachable;
 
@@ -558,7 +578,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 // drops discarded payload temporaries itself.
                 registerPickPatternBindings(
                     branch.pattern.get(), pickedType, 0,
-                    !pickUsesDecisionTree);
+                    !pickUsesDecisionTree,
+                    carrierBorrow.has_value() ? &*carrierBorrow : nullptr);
             }
 
             for (auto& stmtInBlock : branch.body->statements) {
@@ -582,6 +603,9 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
 
         pathReachable = mergedState.has_value() || (pick->branches.empty() && baselineReachable);
         varStates = mergedState.has_value() ? std::move(*mergedState) : baseline;
+        if (pickBorrow.has_value()) {
+            releaseBorrowToken(*pickBorrow);
+        }
         return;
     }
 
@@ -642,9 +666,23 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             }
         }
 
-        defineTrackedVar(
-            tryStmt->name,
-            TrackedVar{okType, false, StorageState::Initialized, {}, std::nullopt, tryStmt->backendBindingKey});
+        TrackedVar tryState{okType, false, StorageState::Initialized, {}, std::nullopt, tryStmt->backendBindingKey};
+        if (isBorrowCarrierType(okType)) {
+            // `val node = try arena.try_get(id)`: the Ok payload is a
+            // borrow of the arena and stays live with this binding.
+            if (auto* ident = dynamic_cast<IdentExpr*>(tryStmt->expr.get())) {
+                const auto it = varStates.find(ident->name);
+                if (it != varStates.end() && it->second.lexicalBorrow.has_value()) {
+                    tryState.lexicalBorrow = it->second.lexicalBorrow;
+                }
+            } else if (auto token = resolveBorrowToken(tryStmt->expr.get(), outcomeType)) {
+                token->borrowId = nextBorrowId++;
+                if (acquireBorrowToken(*token, tryStmt->expr.get())) {
+                    tryState.lexicalBorrow = token;
+                }
+            }
+        }
+        defineTrackedVar(tryStmt->name, tryState);
         return;
     }
 

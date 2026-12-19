@@ -21,6 +21,28 @@ void OwnershipChecker::releaseView(Expr* expr, const ResolvedType& viewType, boo
     }
 }
 
+void OwnershipChecker::acquireReceiverView(Expr* expr, const ResolvedType& viewType) {
+    auto token = resolveBorrowToken(expr, viewType);
+    if (!token.has_value()) {
+        return;
+    }
+    const ResolvedType receiverExprType = typeOfExpr(expr);
+    if (receiverExprType.isView()) {
+        if (const auto source = resolveSpanReborrowSource(expr);
+            source.has_value() && source->hasLexicalChain &&
+            !(token->viewKind == "edit" && source->viewKind != "edit")) {
+            token->reborrowAncestorIds = source->ancestorIds;
+        }
+    }
+    acquireBorrowToken(*token, expr);
+}
+
+void OwnershipChecker::releaseReceiverView(Expr* expr, const ResolvedType& viewType) {
+    if (const auto token = resolveBorrowToken(expr, viewType)) {
+        releaseBorrowToken(*token);
+    }
+}
+
 bool OwnershipChecker::isStaticBorrowExpr(Expr* expr) const {
     if (!expr) return false;
     const auto cached = borrowProvenance.find(expr);
@@ -185,7 +207,8 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
         // or replacing the owner frees the buffer under the Span.
         if (!signature ||
             !(signature->returnType.isView() || signature->returnType.name == "Span" ||
-              isBorrowedStrMaybeType(signature->returnType)) ||
+              isBorrowedStrMaybeType(signature->returnType) ||
+              isBorrowedArenaResultType(signature->returnType)) ||
             !signature->viewReturnSourceParam.has_value()) {
             return std::nullopt;
         }
@@ -268,7 +291,9 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
         return std::nullopt;
     }
 
-    token->viewKind = viewType.isView() ? viewType.viewKind : "look";
+    token->viewKind = viewType.isView() ? viewType.viewKind
+        : isBorrowedArenaResultType(viewType) ? viewType.params.front().viewKind
+                                              : "look";
     if (auto* borrowExpr = dynamic_cast<BorrowExpr*>(expr)) {
         token->viewKind = borrowExpr->isMutable ? "edit" : "look";
     }

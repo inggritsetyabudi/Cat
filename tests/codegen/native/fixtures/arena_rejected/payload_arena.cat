@@ -1,7 +1,0 @@
-fn main() -> Int32 {
-    var arena = Arena.new()
-    var inner = Arena.new()
-    val stored = arena.alloc(inner)
-    println("nested")
-    return 0
-}

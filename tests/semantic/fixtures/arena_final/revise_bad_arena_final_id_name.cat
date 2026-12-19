@@ -1,0 +1,9 @@
+// Arena final: Id is a reserved built-in name and cannot be redeclared.
+shape Id {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    println(1)
+    return 0
+}

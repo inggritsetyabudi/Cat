@@ -629,7 +629,7 @@ std::filesystem::path buildNativeExecutable(
     } else
 #endif
     {
-        const std::string llvmIr = claw::codegen::emitNativeLlvmIr(lir);
+        const std::string llvmIr = claw::codegen::emitNativeLlvmIr(lir, profile == NativeBuildProfile::Release);
         ensureOutputDir();
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
         if (backend == NativeBuildBackend::LlvmObject) {

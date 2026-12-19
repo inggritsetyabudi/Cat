@@ -1,0 +1,27 @@
+// Arena final S1: self-referential payloads through Id[T], including a cycle.
+// get/get_mut return borrows directly; Maybe only wraps the optional link.
+shape Node {
+    value: Int32
+    next: Maybe[Id[Node]]
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val tail = arena.alloc(Node { value: 2, next: None })
+    val head = arena.alloc(Node { value: 1, next: Some(tail) })
+    scope link {
+        val tail_node = arena.get_mut(tail)
+        tail_node.next = Some(head)
+    }
+    scope walk {
+        val head_node = arena.get(head)
+        println(head_node.value)
+        pick head_node.next {
+            Some(next_id) {
+                println(arena.get(next_id).value)
+            }
+            None { println("end") }
+        }
+    }
+    return 0
+}

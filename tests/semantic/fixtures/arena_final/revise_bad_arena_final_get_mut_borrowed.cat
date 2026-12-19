@@ -1,0 +1,13 @@
+// Arena final: get_mut while a get borrow is live is rejected.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 1 })
+    val node = arena.get(id)
+    val mutable_node = arena.get_mut(id)
+    println(node.value + mutable_node.value)
+    return 0
+}

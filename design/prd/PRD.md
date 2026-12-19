@@ -2,6 +2,8 @@
 
 **Dasar:** `Proposal_PRD___Sintaks_C__yang_Janggal...md` (15 temuan, 19 keputusan terbuka), `cat-language-design-summary_all.md`, dan `cat-language-design-summary.md`. **Slogan acuan:** Fast, Safe, Simple (PRD utama baris 3–4). **Status:** REVISI FINAL. Memuat keputusan terbaru: koleksi `vec[]`/`set()`/`map{}`, dataflow borrow checking, `super` dipertahankan, kebijakan release, aturan huruf kecil, dan `rewrite` di v1.x.
 
+**Slogan (Setya): Fast, Safe, Simple.** Fast = secepat kilat dikompilasi native ke mesin. Safe = memory safety lewat ownership. Simple = hanya satu cara best practice untuk melakukan sesuatu. Kriteria desain yang mengikat: fitur yang memberi dua cara untuk hal yang sama ditolak atau digabung ke cara yang sudah ada.
+
 **Ratifikasi Setya — 11 Oktober 2026:** Setya secara eksplisit meratifikasi seluruh keputusan pada tabel ringkasan, termasuk entri yang saat dokumen disusun bertanda 🟦. Simbol 🟦 hanya merekam status penyusunan saat itu, bukan isu terbuka saat ini. Ratifikasi ini tidak mengubah substansi desain maupun batas versi dan staging pada roadmap.
 
 **Cara membaca**
@@ -716,7 +718,7 @@ Ringkas: Bagian ini menetapkan import super, overflow release, noalias untuk ref
 
 Ringkas: Keputusan penutup menetapkan bentuk Maybe, aturan penyempitan as, nama kontrak, batas Fast v1, perilaku closure, dan casing konstanta static.
 
-1. **`Maybe`**: sudah dipakai PRD sendiri (`Maybe[ref Node]`, `Some`, `None`), jadi final: `Maybe[T]` dengan varian `Some(T)` dan `None`.
+1. **`Maybe`**: sudah dipakai PRD sendiri (`Maybe[Id[Node]]` untuk tautan Arena opsional, `Some`, `None`), jadi final: `Maybe[T]` dengan varian `Some(T)` dan `None`.
 2. **`as` untuk penyempitan**: integer → integer yang tidak muat = defect di debug dan terpotong (*truncate*) di release; float → integer memakai saturasi (di luar rentang menjadi nilai batas, NaN menjadi 0; LLVM `llvm.fptosi.sat`); `UInt32` → `Char` hanya lewat `Char.from(n)` yang mengembalikan `Maybe`. Konversi yang aman untuk nilai dari luar: `x.to[Int8]()` mengembalikan `Maybe`.
 3. **Nama kontrak**: konversi teks untuk f-string = `Show`; nilai awal = `Default`; thread = `Send` dan `Sync`.
 4. **Batas Fast untuk gerbang v1**: selisih waktu ≤ 10% dari C setara (dikompilasi dengan clang -O3) pada benchmark inti.
@@ -738,3 +740,69 @@ fn main() {}
 ```
 
 Bukti ini hanya `claw check` untuk dua signature di atas, bukan matriks exit-code native atau semua aturan entrypoint. [Contoh migrasi bernama](../GLOBAL-EXAMPLES.md) merupakan pendamping dokumentasi, bukan acceptance compiler.
+
+---
+
+## 21. Arena final: `Arena[T]` dan `Id[T]`
+
+Ringkas: Arena final bertipe homogen `Arena[T]`; `alloc` (receiver `ref mut`, abort saat OOM) mengembalikan pegangan polos `Id[T]`, `try_alloc` mengembalikan `Maybe[Id[T]]`, dan `get`/`get_mut` mengembalikan borrow langsung `ref T`/`ref mut T` — bukan `Maybe`. `Id` basi atau milik arena lain adalah bug logika: debug memeriksa generasi+tag lalu panic, release hanya bounds check, tidak pernah `None` dan tidak pernah memory-unsafe. Payload owned di-drop urutan terbalik saat `reset`/drop; pool/bump dicadangkan v1.x.
+
+Bagian ini menutup ambiguitas Arena yang tersisa (bagian 19 butir 3, audit v0.9): profil heap eksperimental hari ini (`Arena` tanpa tipe, `alloc` mengembalikan `ref T`, payload polos saja, lihat `changelog/2026-12-14-arena-heap-plain.md`) adalah irisan penerimaan pertama, bukan permukaan final. Permukaan final di bawah menggantikannya; karena profil heap dinyatakan eksperimental tanpa jaminan API, penggantian ini boleh breaking. Semantik bagian ini berstatus **[diputuskan]**; penerimaan compiler berjalan per irisan (butir 9) dan label G2 yang ada (`G2-ARENA-HEAP-PLAIN` [diterima compiler]) tidak naik oleh dokumen ini. Kontrak normatif rinci: [`spec/memory_model/arena.md`](../../spec/memory_model/arena.md). Fixture positif/negatif: `tests/semantic/fixtures/arena_final/`.
+
+1. **Homogen dan bertipe.** Satu arena menyimpan satu tipe payload: `Arena[T]`. `Arena` tanpa parameter tipe bukan bentuk final dan ditolak dengan petunjuk menulis `Arena[T]`. Heterogen memakai beberapa arena, atau satu arena atas `choice` payload. `Arena` dan `Id` adalah nama bawaan cadangan; pengguna tidak dapat mendeklarasikan tipe bernama itu.
+2. **`Id[T]` adalah pegangan, bukan referensi.** `alloc`/`try_alloc` mengembalikan `Id[T]`: nilai polos yang bebas disalin, disimpan di field `shape`/`choice`/tuple, dibungkus `Maybe[Id[T]]`, dan dibandingkan dengan `==`/`!=` (tag arena, generasi, slot). Inilah yang membuka struktur self-referential dan siklik yang profil heap tolak hari ini: payload boleh memuat `Id[T]`/`Maybe[Id[T]]` yang menunjuk payload lain di arena yang sama, termasuk siklus. `Id[T]` buram (opaque): tidak ada literal, konstruktor, field, aritmetika, urutan (`<`), atau pencetakan; satu-satunya cara memperolehnya adalah `alloc`/`try_alloc`. `Id[T]` bukan borrow: ia tidak memblokir `reset`, tidak memperpanjang umur apa pun, dan tidak membawa parameter lifetime ke permukaan.
+3. **API final.** Tepat permukaan berikut; tidak ada indexing `arena[id]`, tidak ada `remove` per elemen, tidak ada iterasi `scan` atas arena (iterasi memakai koleksi `Id[T]` milik pemakai).
+
+   | Operasi | Receiver | Hasil | Arti |
+   | --- | --- | --- | --- |
+   | `Arena[T].new()` | — | `Arena[T]` | Arena heap yang tumbuh; kegagalan alokasi adalah abort |
+   | `arena.alloc(value)` | `ref mut Arena[T]` | `Id[T]` | Pindahkan `value: T` masuk; pegangan baru; OOM abort |
+   | `arena.try_alloc(value)` | `ref mut Arena[T]` | `Maybe[Id[T]]` | Seperti `alloc`, tetapi kegagalan alokasi adalah `None`, bukan abort |
+   | `arena.get(id)` | `ref Arena[T]` | `ref T` | Borrow baca langsung atas payload `id` |
+   | `arena.get_mut(id)` | `ref mut Arena[T]` | `ref mut T` | Borrow eksklusif langsung untuk mutasi |
+   | `arena.try_get(id)` | `ref Arena[T]` | `Result[ref T, ArenaError]` | Tidak pernah panic; `Fail(ArenaError)` untuk id basi/arena lain/di luar batas, cek generasi+tag semua profil |
+   | `arena.try_get_mut(id)` | `ref mut Arena[T]` | `Result[ref mut T, ArenaError]` | Seperti `try_get`, borrow eksklusif |
+   | `arena.reset()` | `ref mut Arena[T]` | pernyataan | Drop semua payload urutan terbalik, naikkan generasi, kapasitas dipertahankan |
+   | `arena.len()` | `ref Arena[T]` | `USize` | Jumlah payload hidup sejak `reset` terakhir |
+
+   `alloc`/`try_alloc`/`get_mut`/`reset` memakai receiver `ref mut` (bukan `ref` seperti profil heap): mutasi arena terlihat di permukaan, tanpa interior mutability, dan pola yang benar adalah melepas borrow hasil `get`/`get_mut` sebelum `alloc` berikutnya lalu mengambil ulang lewat `Id`. `get`/`get_mut` mengembalikan borrow langsung, bukan `Maybe[ref T]`/`Maybe[ref mut T]`; satu-satunya `Maybe` yang must-use di permukaan ini adalah hasil `try_alloc`, sama seperti `Result`/`Maybe` lain. Pada `try_alloc` yang menghasilkan `None`, `value` yang sudah dipindahkan di-drop tepat sekali.
+4. **`Id` tidak sah adalah bug logika, bukan `None`.** `get(id)`/`get_mut(id)` mensyaratkan `id` diterbitkan arena penerima ini sejak `reset` terakhirnya. `Id` basi (sebelum `reset`) atau `Id` arena lain melanggar prasyarat itu: **debug** memeriksa tag arena dan generasi lalu **panic**; **release** menghilangkan pemeriksaan tag/generasi dan hanya menyisakan **bounds check** slot terhadap `len()` arena penerima — slot di luar batas panic, slot di dalam batas menghasilkan borrow sah atas payload hidup yang kini menempati slot itu. Hasil release itu salah secara logika tetapi tidak pernah dangling, use-after-free, atau undefined behavior, dan tidak pernah `None`. Tag arena tidak dipakai ulang selama proses hidup sehingga pemeriksaan debug tidak mengalami ABA. `Id[T]` dengan `T` yang salah tetap error compile biasa. Diagnostik compile dan pesan panic berbahasa Inggris, tanpa istilah lifetime.
+5. **Borrow tetap aturan yang ada.** `ref T` dari `get` dan `ref mut T` dari `get_mut` adalah borrow biasa atas arena: selama borrow hidup, `alloc`/`try_alloc`/`reset`/`get_mut` atas arena yang sama ditolak compiler dengan diagnostik tutor berbahasa Inggris tanpa istilah lifetime (kontrak `spec/ownership/`); borrow baca boleh hidup bersamaan. Arena yang bisa ditulis tidak lagi menunggu `ref mut[s]`: eksklusivitas datang dari receiver `ref mut Arena[T]` pada `get_mut`, dan pegangan yang disimpan adalah `Id`, bukan referensi.
+6. **Payload owned, tanpa borrow.** `T` boleh tipe owned apa pun yang tidak mengandung borrow: skalar, `shape`/`choice`/tuple/`Array`, `String`, `Anchor`, koleksi, `Id[...]` lain (termasuk `Id[T]` sendiri), dan `Arena[...]` bersarang. `ref`/`ref mut`/`Span`/`Str`/`Unit`/fungsi sebagai payload ditolak. `reset` dan drop arena men-drop setiap payload hidup tepat sekali, urutan terbalik dari alokasi; siklus lewat `Id` tidak menyebabkan double-drop karena `Id` polos. Ini menggantikan batas payload-polos profil heap, yang ada hanya karena reset hari ini tidak men-drop isi.
+7. **Kepemilikan dan thread.** `Arena[T]` owned dan hanya bisa di-move, tidak bisa disalin; membuang arena sebagai statement ditolak seperti owned temporary lain. Move arena tidak menginvalidasi `Id` yang sudah diterbitkan. `Arena[T]` dan `Id[T]` tidak `Send`/`Sync` pada bentuk final ini: arena hidup di thread pemiliknya; pemindahan antar thread adalah keputusan threading tersendiri, bukan celah lewat `Id` polos.
+8. **Pool/bump dicadangkan v1.x.** Profil pool tetap di atas buffer pemakai dan bump allocation tanpa heap dicadangkan untuk v1.x: namanya dicadangkan, konstruktor dan tanda tangannya belum normatif, dan keduanya tidak boleh dikarang sebelum desainnya diratifikasi. `try_alloc` bukan lagi nama cadangan: ia sudah normatif untuk arena heap (`Maybe[Id[T]]`, `None` saat OOM), dan `alloc` heap yang abort saat OOM tidak berubah oleh profil v1.x itu.
+9. **Irisan penerimaan compiler.** (S1) `Arena[T]`/`Id[T]` dengan payload polos: `new`/`alloc`/`try_alloc`/`get`/`get_mut`/`reset`/`len`, borrow langsung dari `get`/`get_mut`, panic debug generasi+tag untuk `Id` basi/arena lain dan bounds check release, fixture `arena_final/` terdaftar di runner. (S2) Payload owned dengan drop tepat-sekali urutan terbalik saat `reset`/drop. Pool/bump bukan irisan penerimaan sekarang; ia menunggu v1.x (butir 8). Setiap irisan mendapat label G2 sendiri saat diterima; dokumen ini tidak mengklaim irisan mana pun sudah diterima.
+
+```cat proposal
+shape Node {
+    value: Int32
+    next: Maybe[Id[Node]]
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val tail = arena.alloc(Node { value: 2, next: None })
+    val head = arena.alloc(Node { value: 1, next: Some(tail) })
+    println(arena.get(head).value)
+    scope link {
+        val tail_node = arena.get_mut(tail)
+        tail_node.next = Some(head)
+    }
+    arena.reset()
+    println(arena.len())
+    return 0
+}
+```
+
+**Migrasi dari profil heap eksperimental:** `Arena` → `Arena[T]`; `val r = arena.alloc(v)` (dulu `ref T`) → `val id = arena.alloc(v)` lalu `arena.get(id)` yang mengembalikan `ref T` langsung; field `Maybe[ref Node]` → `Maybe[Id[Node]]`; `alloc`/`reset` lewat `ref Arena` → lewat `ref mut Arena[T]`; payload `String`/owned yang dulu ditolak menjadi sah pada irisan S2.
+
+**Risiko → penutup**
+
+| Risiko | Penutup |
+| --- | --- |
+| `Id` basi dipakai setelah `reset` | Bug logika: debug panic generasi, release bounds check saja; tidak pernah `None`, tidak pernah memory-unsafe |
+| `Id` arena lain tertukar | Bug logika: debug panic tag, release bounds check saja; `T` salah tetap error compile |
+| OOM saat alokasi | `alloc` abort; `try_alloc` mengembalikan `None` must-use |
+| Siklus `Id` bocor/double-drop | Payload dimiliki arena, di-drop sekali urutan terbalik; `Id` polos |
+| Borrow hasil `get` hidup saat `reset` | Ditolak borrow checker yang ada, diagnostik Inggris tanpa istilah lifetime |
+| Permukaan membengkak (indexing, remove, iterasi, pool/bump dini) | Ditolak eksplisit di butir 3; koleksi `Id` milik pemakai untuk iterasi; pool/bump dicadangkan v1.x |

@@ -1,5 +1,5 @@
+shape Node { value: Int32 }
 fn main() -> Int32 {
-    Arena.new().reset()
-    println("reset")
+    Arena[Node].new().reset()
     return 0
 }

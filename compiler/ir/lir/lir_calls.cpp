@@ -36,6 +36,12 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "reserve",
         "shrink_to_fit",
         "clear",
+        "alloc",
+        "try_alloc",
+        "get_mut",
+        "try_get",
+        "try_get_mut",
+        "reset",
     };
     return methods.contains(std::string(name));
 }

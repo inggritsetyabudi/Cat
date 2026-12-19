@@ -1,0 +1,18 @@
+// Arena final: alloc while a try_get_mut result is live is rejected;
+// the exclusive borrow blocks arena mutation until it is dropped.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 1 })
+    val outcome = arena.try_get_mut(id)
+    val other = arena.alloc(Node { value: 2 })
+    pick outcome {
+        Ok(node) { println(node.value) }
+        Fail(error) { println("stale") }
+    }
+    println(arena.len())
+    return 0
+}

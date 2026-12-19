@@ -1,0 +1,7 @@
+// Float128 is staged; as an arena payload it is rejected at check
+// time instead of passing check and failing in the backend.
+fn main() -> Int32 {
+    var arena: Arena[Float128] = Arena[Float128].new()
+    println(arena.len())
+    return 0
+}

@@ -1,0 +1,11 @@
+// Arena methods take exactly one argument; wrong arity is a semantic
+// diagnostic at check time, never an internal compiler error at build.
+shape Node {
+    value: Int32
+}
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc()
+    println(arena.get(id, id).value)
+    return 0
+}

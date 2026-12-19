@@ -361,7 +361,31 @@ std::optional<DirectTypeInfo> resolve_choice(
             std::string payload_type =
                 normalize_direct_type(substitute_type(item.payloadTypes[i], bindings));
             if (is_direct_ref_type(payload_type)) {
-                return std::nullopt;
+                // Borrow payload (Result[ref T, ArenaError] from
+                // Arena.try_get): stored as the owner's address, one
+                // pointer slot, no drop. ref Str never reaches here;
+                // normalization folds it to the Str slice. The inner
+                // type is validated unless it is the recursive type
+                // currently being resolved.
+                const std::string inner = strip_direct_ref(payload_type);
+                if (!active.contains(inner)) {
+                    const auto inner_info = resolve_type(program, inner, active);
+                    if (!inner_info.has_value() ||
+                        inner_info->kind == DirectTypeKind::Ref ||
+                        inner_info->kind == DirectTypeKind::Unit) {
+                        return std::nullopt;
+                    }
+                }
+                offset = round_up_to(offset, 8);
+                if (offset > kMaxTypeSizeBytes - 8) {
+                    return std::nullopt;
+                }
+                case_info.payload_fields.push_back(DirectFieldInfo{
+                    "payload" + std::to_string(i), payload_type, offset, 8, 8});
+                case_info.payload_types.push_back(std::move(payload_type));
+                offset += 8;
+                variant_align = std::max(variant_align, std::size_t{8});
+                continue;
             }
             const auto payload = resolve_type(program, payload_type, active);
             if (!payload.has_value()) {
@@ -543,11 +567,61 @@ std::optional<DirectTypeInfo> resolve_type(
             info.owned_drop = true;
             return scalar(DirectTypeKind::String, 24, 8);
         }
-        if (base == "Arena") {
-            // Opaque heap handle (ptr), exactly the text emitter ABI.
-            info.owned_drop = true;
-            return scalar(DirectTypeKind::Arena, 8, 8);
+        if (base == "ArenaError" && find_direct_choice(program, base) == nullptr) {
+            // Builtin error choice when the frontend emits no
+            // declaration for it: three payload-less cases, tag only.
+            // A declared ArenaError resolves through resolve_choice.
+            info.kind = DirectTypeKind::Choice;
+            info.tag_size_bytes = 4;
+            info.payload_offset_bytes = 4;
+            info.payload_size_bytes = 0;
+            info.size_bytes = 4;
+            info.align_bytes = 4;
+            for (const char* name : {"StaleId", "ForeignId", "OutOfBounds"}) {
+                DirectCaseInfo item;
+                item.name = name;
+                info.cases.push_back(std::move(item));
+            }
+            return finish(info);
         }
+    }
+    if (base == "Arena" && parsed->args.size() == 1) {
+        // Typed heap arena: opaque header pointer, owned drop drops
+        // payloads in reverse order then frees storage. The payload
+        // is validated unless it is the recursive type currently
+        // being resolved (Node { inner: Arena[Node] } shapes).
+        const std::string& payload_type = parsed->args.front();
+        if (is_direct_ref_type(payload_type)) {
+            return finish(std::nullopt);
+        }
+        if (!active.contains(payload_type)) {
+            const auto payload = resolve_type(program, payload_type, active);
+            if (!payload.has_value() ||
+                payload->kind == DirectTypeKind::Ref ||
+                payload->kind == DirectTypeKind::Str ||
+                payload->kind == DirectTypeKind::Span ||
+                payload->kind == DirectTypeKind::Unit) {
+                return finish(std::nullopt);
+            }
+        }
+        info.kind = DirectTypeKind::Arena;
+        info.element_type = payload_type;
+        info.size_bytes = 8;
+        info.align_bytes = 8;
+        info.owned_drop = true;
+        return finish(info);
+    }
+    if (base == "Id" && parsed->args.size() == 1) {
+        // Plain handle {index, generation, tag}: freely copyable, no
+        // drop, and the payload type is never resolved here so
+        // self-referential payloads (Node { next: Maybe[Id[Node]] })
+        // resolve without recursion.
+        info.kind = DirectTypeKind::Id;
+        info.element_type = parsed->args.front();
+        info.size_bytes = 24;
+        info.align_bytes = 8;
+        info.owned_drop = false;
+        return finish(info);
     }
     if (base == "Anchor" && parsed->args.size() == 1) {
         const auto payload = resolve_type(program, parsed->args.front(), active);

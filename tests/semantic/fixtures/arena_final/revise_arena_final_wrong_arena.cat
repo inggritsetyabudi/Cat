@@ -1,0 +1,21 @@
+// Arena final S1: each arena reads its own Ids; Ids from different arenas are
+// never equal. Passing one arena's Id to another arena's get is a logic bug
+// (debug panic; see revise_arena_final_foreign_debug_panic.cat), never None.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var left: Arena[Node] = Arena[Node].new()
+    var right: Arena[Node] = Arena[Node].new()
+    val left_id = left.alloc(Node { value: 7 })
+    val right_id = right.alloc(Node { value: 9 })
+    println(left.get(left_id).value)
+    println(right.get(right_id).value)
+    if left_id == right_id {
+        println("same")
+    } else {
+        println("different")
+    }
+    return 0
+}

@@ -104,6 +104,7 @@ private:
     bool validateScopedViewType(const ResolvedType& type, const AstNode* node, std::string_view context);
     bool validateAnchorPayloadType(const ResolvedType& type, const AstNode* node, std::string_view context);
     bool validateArenaPayloadType(const ResolvedType& type, const AstNode* node);
+    bool validateArenaTypesInType(const ResolvedType& type, const AstNode* node);
     const Symbol* resolveBorrowSourceSymbol(const Expr* expr) const;
     bool validateScopedBorrowSource(const Expr* expr, const ResolvedType& targetType, const AstNode* node, std::string_view context);
     void registerPrelude();

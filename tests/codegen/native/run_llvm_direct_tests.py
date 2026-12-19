@@ -324,10 +324,7 @@ REJECTED_PARSE = {
     "span-construction": (
         FIXTURES / "revise_span_construction_rejected.cat",
         "Call argument type mismatch: expected Span[Int32], got Array[Int32, 4]"),
-    # Arena heap contract rejections (sema/ownership, before any
-    # artifact): plain payloads only, no temporary receiver, no
-    # discarded Arena, reset is a statement, self-reference stays
-    # rejected pending a separate Setya decision.
+    # Arena final contract rejections (sema/ownership, before any artifact).
     "arena-reset-live": (
         FIXTURES / "arena_rejected" / "reset_live.cat",
         "Cannot create ref mut view of `arena` while `arena` is still borrowed"),
@@ -337,38 +334,26 @@ REJECTED_PARSE = {
     "arena-move-borrowed": (
         FIXTURES / "arena_rejected" / "move_borrowed.cat",
         "Cannot move `arena` while `arena` is still borrowed"),
-    "arena-payload-string": (
-        FIXTURES / "arena_rejected" / "payload_string.cat",
-        "Arena.alloc(...) requires a plain payload"),
-    "arena-payload-shape-string": (
-        FIXTURES / "arena_rejected" / "payload_shape_string.cat",
-        "Arena.alloc(...) requires a plain payload"),
-    "arena-payload-anchor": (
-        FIXTURES / "arena_rejected" / "payload_anchor.cat",
-        "Arena.alloc(...) requires a plain payload"),
-    "arena-payload-arena": (
-        FIXTURES / "arena_rejected" / "payload_arena.cat",
-        "Arena.alloc(...) requires a plain payload"),
     "arena-payload-str": (
         FIXTURES / "arena_rejected" / "payload_str.cat",
-        "Arena.alloc(...) requires a plain payload"),
+        "arena payloads must be owned and cannot borrow"),
     "arena-payload-ref": (
         FIXTURES / "arena_rejected" / "payload_ref.cat",
-        "Arena.alloc(...) requires a plain payload"),
+        "arena payloads must be owned and cannot borrow"),
     "arena-temporary-alloc": (
         FIXTURES / "arena_rejected" / "temporary_alloc.cat",
-        "Arena.alloc receiver must be a named Arena binding or field, "
+        "receiver must be a named Arena binding or field, "
         "not a temporary"),
     "arena-temporary-reset": (
         FIXTURES / "arena_rejected" / "temporary_reset.cat",
-        "Arena.reset receiver must be a named Arena binding or field, "
+        "receiver must be a named Arena binding or field, "
         "not a temporary"),
     "arena-discard-new": (
         FIXTURES / "arena_rejected" / "discard_new.cat",
-        "Cannot discard owned temporary of type `Arena`"),
+        "Cannot discard owned temporary of type `Arena[Node]`"),
     "arena-reset-value": (
         FIXTURES / "arena_rejected" / "reset_value.cat",
-        "Arena.reset(...) is a statement, not a value"),
+        "`arena.reset()` is a statement, not a value"),
     "arena-self-ref": (
         FIXTURES / "arena_rejected" / "self_ref.cat",
         "cannot store a borrowed view inside its payload"),

@@ -431,6 +431,13 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
             const auto* info = lookupShape(shape->name);
             if (info) {
                 for (const auto& field : shape->fields) {
+                    // Re-validate arena payloads now that every shape
+                    // is registered (a field may name a shape declared
+                    // later); identical diagnostics are deduplicated.
+                    const auto fieldTypeIt = info->fields.find(field.name);
+                    if (fieldTypeIt != info->fields.end()) {
+                        validateArenaTypesInType(fieldTypeIt->second, shape);
+                    }
                     const auto fieldIt = info->fields.find(field.name);
                     if (fieldIt == info->fields.end()) {
                         continue;
@@ -458,6 +465,11 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
             std::vector<std::string> stack{choice->name};
             const auto* info = lookupChoice(choice->name);
             if (info) {
+                for (const auto& [variantName, variantInfo] : info->variants) {
+                    for (const auto& payloadType : variantInfo.payloadTypes) {
+                        validateArenaTypesInType(payloadType, choice);
+                    }
+                }
                 for (const auto& variant : choice->variants) {
                     const auto variantIt = info->variants.find(variant.tag);
                     if (variantIt == info->variants.end()) {
@@ -488,7 +500,8 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
     }
     if (type.name == "Str" || type.name == "Span" || type.name == "CStr" ||
         type.name == "OwnedCStr" || type.name == "Vec" || type.name == "Map" || type.name == "Set" ||
-        type.name == "Queue" || type.name == "Arena" || type.name == "Anchor" ||
+        type.name == "Queue" || type.name == "Arena" || type.name == "Id" ||
+        type.name == "ArenaError" || type.name == "Anchor" ||
         type.name == "Addr" || type.name == "RawPtr" || type.name == "RawMut" ||
         type.name == "Fn") {
         return false;

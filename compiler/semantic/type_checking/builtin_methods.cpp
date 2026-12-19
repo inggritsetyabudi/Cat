@@ -158,6 +158,12 @@ std::string unratifiedBuiltinMethodMessage(
     const std::string& methodName) {
     const std::string call = "`" + receiverName + "." + methodName + "(...)`";
     std::string hint;
+    if (receiverName == "Arena" && (methodName == "pool" || methodName == "bump")) {
+        return "`Arena." + methodName +
+            "(...)` is reserved for a future pool/bump arena profile and cannot be used yet. "
+            "Hint: use `Arena[T].new()` for a heap arena today; `alloc` aborts on allocation "
+            "failure and `try_alloc` returns `Maybe[Id[T]]`.";
+    }
     if (methodName == "find_byte" || methodName == "count_byte" || methodName == "contains_byte") {
         hint = "Hint: walk the bytes with `scan byte over text { ... }` and compare each `UInt8` yourself; "
                "the not-found convention for a search builtin has not been decided yet.";

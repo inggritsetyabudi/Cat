@@ -1,0 +1,22 @@
+// Arena final S1: reset drops payloads and bumps the generation, so a fresh
+// Id in the same slot is a different handle. Using the stale Id with get is a
+// logic bug (debug panic; see revise_arena_final_stale_debug_panic.cat),
+// never None.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val old = arena.alloc(Node { value: 1 })
+    arena.reset()
+    println(arena.len())
+    val fresh = arena.alloc(Node { value: 2 })
+    println(arena.get(fresh).value)
+    if old == fresh {
+        println("same")
+    } else {
+        println("different")
+    }
+    return 0
+}

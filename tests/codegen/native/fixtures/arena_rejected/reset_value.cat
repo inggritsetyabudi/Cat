@@ -1,12 +1,6 @@
 shape Node { value: Int32 }
 fn main() -> Int32 {
-    var arena = Arena.new()
-    scope s {
-        val temp = Node { value: 100 }
-        val n = arena.alloc(temp)
-        println(n.value)
-    }
-    val done = arena.reset()
-    println("after")
+    var arena: Arena[Node] = Arena[Node].new()
+    val value = arena.reset()
     return 0
 }

@@ -312,7 +312,8 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         const std::string builtin_tag =
                             call->builtinTag.value_or(tail_segment(call->callee));
                         result_is_address = builtin_tag == "Anchor.get" ||
-                            builtin_tag == "Arena.alloc";
+                            builtin_tag == "Arena.get" ||
+                            builtin_tag == "Arena.get_mut";
                     }
                     register_definition(
                         context, *call->result,
@@ -411,7 +412,8 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                                 identity,
                                 Definition{
                                     Definition::Kind::Binding, case_info->payload_types[k],
-                                    target->second, 0});
+                                    target->second, 0,
+                                    is_direct_ref_type(case_info->payload_types[k])});
                         }
                     }
                 }
@@ -431,7 +433,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                                 binding_identity(try_inst->okBindingKey, try_inst->okName),
                                 Definition{
                                     Definition::Kind::Binding, ok->payload_types.front(), i, j,
-                                    false, true});
+                                    is_direct_ref_type(ok->payload_types.front()), true});
                         } else if (const auto target = block_indices.find(try_inst->successLabel);
                                    target != block_indices.end()) {
                             if (function.blocks[target->second].predecessors.size() != 1 ||
@@ -446,7 +448,8 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                                 binding_identity(try_inst->okBindingKey, try_inst->okName),
                                 Definition{
                                     Definition::Kind::Binding, ok->payload_types.front(),
-                                    target->second, 0});
+                                    target->second, 0,
+                                    is_direct_ref_type(ok->payload_types.front())});
                         }
                     }
                     if (fail != nullptr && fail->payload_types.size() == 1) {
@@ -549,39 +552,42 @@ void validate_function(const DirectProgram& program, const LirFunction& function
             } else if (const auto* store = std::get_if<LirStoreInst>(&inst)) {
                 const std::string identity =
                     binding_identity(store->targetBindingKey, store->target);
-                const auto found = context.definitions.find(identity);
+                const auto found_it = context.definitions.find(identity);
+                const auto binding_found = lookup_definition(context, identity);
                 if (store->throughBorrow) {
+                    const auto& found = binding_found;
                     // Write-through assignment: target is a ref mut
                     // view (local borrow object or address parameter)
                     // and the value is the inner type. A shared ref
                     // or a by-value parameter has no real store target.
-                    if (found == context.definitions.end() ||
-                        !context.defined_so_far.contains(identity) ||
-                        (found->second.kind != Definition::Kind::Object &&
-                         !(found->second.kind == Definition::Kind::Param &&
-                           found->second.is_address))) {
+                    if (!found.has_value() ||
+                        (found->kind != Definition::Kind::Object &&
+                         !(found->kind == Definition::Kind::Param &&
+                           found->is_address) &&
+                         !(found->kind == Definition::Kind::Binding &&
+                           found->is_address))) {
                         reject_admission(context.where() +
                             ": store-through target '" + store->target +
                             "' does not resolve to a borrow object or "
                             "address parameter.");
                     }
-                    if (!starts_with(found->second.normalized_type, "ref mut ")) {
+                    if (!starts_with(found->normalized_type, "ref mut ")) {
                         reject_admission(context.where() +
                             ": store-through target '" + store->target +
-                            "' has type '" + found->second.normalized_type +
+                            "' has type '" + found->normalized_type +
                             "', not a ref mut view.");
                     }
                     validate_value(
                         context, store->value,
-                        strip_direct_ref(found->second.normalized_type), "store");
+                        strip_direct_ref(found->normalized_type), "store");
                 } else {
-                    if (found == context.definitions.end() ||
+                    if (found_it == context.definitions.end() ||
                         !context.defined_so_far.contains(identity) ||
-                        found->second.kind != Definition::Kind::Object) {
+                        found_it->second.kind != Definition::Kind::Object) {
                         reject_admission(context.where() + ": store target '" + store->target +
                             "' does not resolve to a supported stack object.");
                     }
-                    validate_value(context, store->value, found->second.normalized_type, "store");
+                    validate_value(context, store->value, found_it->second.normalized_type, "store");
                 }
             } else if (const auto* return_inst = std::get_if<LirReturnInst>(&inst)) {
                 validate_value(context, return_inst->value, return_type, "return");

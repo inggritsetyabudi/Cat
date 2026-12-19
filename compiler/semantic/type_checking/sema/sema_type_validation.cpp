@@ -314,56 +314,78 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
     return validateNested(validateNested, type, false);
 }
 
-// Arena heap profile (experimental, ratified by Setya 2026-12-14):
-// alloc stores plain payloads only. Reset/free never drop contents,
-// so any owned or borrowed storage inside the payload would leak or
-// dangle silently; it is rejected here instead. Plain means scalar,
-// Char, Bool and float leaves, and shape/tuple/choice/array values
-// whose fields, payloads and elements are recursively plain.
+// Arena final payload rule: T must be owned with no borrowed
+// storage anywhere inside it, recursively. String, Anchor[...],
+// collections over valid payloads, nested Arena[...] and Id[...]
+// (including Id[T] itself, for self-referential and cyclic payloads)
+// are valid; ref/ref mut/Span/Str/Unit/function types are not. A
+// normal shape or choice can never store a borrowed field, so borrow
+// can only enter through the payload spelling itself or a generic
+// instantiation such as Box[Str], which the expansion below catches.
 bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const AstNode* node) {
     std::unordered_set<std::string> visitedTypes;
-    auto reject = [&](const ResolvedType& current, const std::string& reason) {
-        reportError(
-            node,
-            "Arena.alloc(...) requires a plain payload type with no owned or borrowed storage; got `" +
-                type.describe() + "` (" + reason + " in `" + current.describe() +
-                "`). Hint: store plain data in the arena; keep owned values such as `String` "
-                "outside it, or store an index instead.");
+    auto reject = [&](const ResolvedType& current) {
+        const std::string base = canonicalTypeName(current.name);
+        const auto display = [](const ResolvedType& shown) {
+            return shown.name == "Str" ? std::string("Str") : shown.describe();
+        };
+        const std::string message = base == "Float128"
+            ? "`Float128` cannot be an arena payload in `" + display(type) +
+                  "` yet; `Float128` is staged, so store `Float64` or an integer type for now."
+            : (base == "Unit" || base == "Fn")
+            ? "`" + display(current) + "` cannot be an arena payload in `" +
+                  display(type) +
+                  "`; store a real owned value, or use `Id[...]` to link payloads."
+            : "arena payloads must be owned and cannot borrow (`" + display(current) +
+                  "` in `" + display(type) +
+                  "`); use `String` for owned text or `Id[...]` to link payloads";
+        // The same payload is often spelled twice (annotation and
+        // constructor); report it once.
+        for (const auto& diagnostic : diagnostics) {
+            if (diagnostic.message == message) {
+                return false;
+            }
+        }
+        reportError(node, message);
         return false;
     };
     auto validate = [&](const auto& self, const ResolvedType& current) -> bool {
-        if (current.isUnknown()) {
-            return true; // an earlier diagnostic already covers this type
+        if (current.isUnknown() || current.isGeneric) {
+            return true; // an earlier diagnostic, or a generic parameter
         }
-        if (current.isOpaqueExternal()) {
-            return reject(current, "opaque external value");
-        }
-        if (current.isView() || !current.scopeName.empty() || !current.viewScope.empty()) {
-            return reject(current, "borrowed view");
-        }
-        if (current.isGeneric) {
-            return reject(current, "unresolved generic type");
+        if (current.isOpaqueExternal() || current.isView() ||
+            !current.scopeName.empty() || !current.viewScope.empty()) {
+            return reject(current);
         }
         const std::string base = canonicalTypeName(current.name);
-        static const std::unordered_set<std::string> plainScalars = {
+        static const std::unordered_set<std::string> validLeaves = {
             "Bool", "Char", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32",
             "Int64", "UInt64", "Int128", "UInt128", "USize", "Float32", "Float64",
-            "Float128"};
-        if (plainScalars.contains(base) && current.params.empty()) {
+            "String", "ArenaError"};
+        if (validLeaves.contains(base) && current.params.empty()) {
             return true;
         }
-        if (base == "Tuple" || base == "Maybe" || base == "Result") {
-            return std::all_of(current.params.begin(), current.params.end(),
-                               [&](const ResolvedType& param) { return self(self, param); });
+        if (base == "Float128" || base == "Str" || base == "Span" || base == "Unit" || base == "Fn" ||
+            base == "CStr" || base == "OwnedCStr" || isRawAddressTypeName(base)) {
+            return reject(current);
         }
         if (base == "Array" && current.params.size() == 2) {
             return self(self, current.params.front());
         }
+        if (base == "Tuple" || base == "Maybe" || base == "Result" ||
+            base == "Vec" || base == "Map" || base == "Set" || base == "Queue" ||
+            base == "Range" || base == "Anchor" || base == "Arena" || base == "Id") {
+            return std::all_of(current.params.begin(), current.params.end(),
+                               [&](const ResolvedType& param) { return self(self, param); });
+        }
         const std::string visitKey = current.nominalIdentity + "|" + current.describe();
         if (!visitedTypes.insert(visitKey).second) {
-            return true;
+            return true; // self-referential payload through Id[T]
         }
         if (const ShapeInfo* shape = lookupShapeForType(current)) {
+            if (shape->isViewShape) {
+                return reject(current);
+            }
             const auto bindings = buildTypeBindings(shape->typeParams, current.params);
             for (const auto& fieldName : shape->fieldOrder) {
                 const auto fieldIt = shape->fields.find(fieldName);
@@ -391,9 +413,28 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
             }
             return true;
         }
-        return reject(current, "not a plain type");
+        // A named shape/choice whose declaration is not registered
+        // yet (self-referential field) or not imported: its own
+        // declaration was validated for borrowed fields, so do not
+        // reject the payload for being unexpandable here.
+        return true;
     };
     return validate(validate, type);
+}
+
+// Every Arena[T]/Id[T] spelled in a type position validates its
+// payload there, so `Arena[Str]` is rejected at the annotation, not
+// only at alloc. Nested spellings (Maybe[Id[Str]], Arena[Arena[Str]])
+// are found by walking type arguments.
+bool SemanticAnalyzer::validateArenaTypesInType(const ResolvedType& type, const AstNode* node) {
+    bool valid = true;
+    if ((type.name == "Arena" || type.name == "Id") && type.params.size() == 1) {
+        valid = validateArenaPayloadType(type.params.front(), node) && valid;
+    }
+    for (const auto& param : type.params) {
+        valid = validateArenaTypesInType(param, node) && valid;
+    }
+    return valid;
 }
 const Symbol* SemanticAnalyzer::resolveBorrowSourceSymbol(const Expr* expr) const {
     if (!expr) {
@@ -439,7 +480,7 @@ const Symbol* SemanticAnalyzer::resolveBorrowSourceSymbol(const Expr* expr) cons
 
         if (signature &&
             (signature->returnType.isView() || signature->returnType.name == "Span" ||
-             isBorrowedStrMaybeType(signature->returnType)) &&
+             (isBorrowedStrMaybeType(signature->returnType) || isBorrowedArenaResultType(signature->returnType))) &&
             signature->viewReturnSourceParam.has_value()) {
             const size_t sourceIndex = *signature->viewReturnSourceParam;
             if (sourceIndex < call->args.size()) {

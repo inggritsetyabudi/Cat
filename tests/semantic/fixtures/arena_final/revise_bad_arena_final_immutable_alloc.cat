@@ -1,0 +1,11 @@
+// Arena final: alloc needs a mutable arena (var or ref mut), not val.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    val arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 1 })
+    println(arena.len())
+    return 0
+}

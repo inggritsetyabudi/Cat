@@ -181,6 +181,14 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
         base == "Set" || base == "Queue") {
         return "ptr";
     }
+    if (base == "Id") {
+        // Plain handle {index, generation, tag}.
+        return "{ i64, i64, i64 }";
+    }
+    if (base == "ArenaError" && findChoice(base) == nullptr) {
+        // Builtin error choice with no frontend declaration: tag only.
+        return "{ i32 }";
+    }
 
     if (base == "Tuple") {
         if (parsedType.args.empty()) {
@@ -640,6 +648,8 @@ std::optional<AbiLayout> LlvmEmitter::abiLayoutForType(std::string_view typeText
         base == "Set" || base == "Queue") {
         return AbiLayout{8, 8};
     }
+    if (base == "Id") return AbiLayout{24, 8};
+    if (base == "ArenaError" && findChoice(base) == nullptr) return AbiLayout{4, 4};
 
     if (base == "Tuple") {
         if (parsed.args.empty()) {
@@ -759,6 +769,25 @@ std::optional<ConcreteChoiceInfo> LlvmEmitter::resolveChoiceType(std::string_vie
     const ParsedTypeName parsed = parseTypeName(typeText);
     const auto* choice = findChoice(parsed.base);
     if (choice == nullptr) {
+        if (parsed.base == "ArenaError" && parsed.args.empty()) {
+            // Builtin error choice when the frontend emits no
+            // declaration: three payload-less cases, tag only. A
+            // declared ArenaError resolves through the normal path.
+            ConcreteChoiceInfo info;
+            info.typeText = "ArenaError";
+            info.llvmTypeText = "{ i32 }";
+            info.tagSizeBytes = 4;
+            info.payloadOffsetBytes = 4;
+            info.payloadSizeBytes = 0;
+            info.sizeBytes = 4;
+            info.alignBytes = 4;
+            for (const char* name : {"StaleId", "ForeignId", "OutOfBounds"}) {
+                ConcreteChoiceCaseInfo caseInfo;
+                caseInfo.name = name;
+                info.cases.push_back(std::move(caseInfo));
+            }
+            return info;
+        }
         return std::nullopt;
     }
     if (!choice->layout.has_value()) {
@@ -813,7 +842,11 @@ std::optional<ConcreteChoiceInfo> LlvmEmitter::resolveChoiceType(std::string_vie
         size_t variantAlign = 1;
         for (size_t payloadIndex = 0; payloadIndex < item.payloadTypes.size(); ++payloadIndex) {
             const std::string payloadType = substituteTypeText(item.payloadTypes[payloadIndex], bindings);
-            const auto layout = abiLayoutForType(payloadType);
+            // Borrow payloads store the owner's address (one pointer
+            // slot), not a copy of the inner value.
+            const auto layout = isBorrowPayloadType(payloadType)
+                ? std::optional<AbiLayout>{AbiLayout{8, 8}}
+                : abiLayoutForType(payloadType);
             if (!layout.has_value()) {
                 throw std::runtime_error(
                     "The native backend does not yet support payload type '" + payloadType +

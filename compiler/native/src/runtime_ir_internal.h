@@ -29,9 +29,10 @@ struct RuntimeIr {
     llvm::PointerType* ptrTy;
     llvm::StructType* sliceTy;  // {ptr, i64}
     llvm::StructType* bufferTy; // {ptr, i64, i64}
-    llvm::StructType* arenaTy;  // {ptr, ptr, ptr, ptr}
+    llvm::StructType* arenaTy;  // {ptr blocks, i64 len, cap, generation, tag, stride, alignment, block_slots}
 
     llvm::Function* mallocFn;
+    llvm::Function* reallocFn;
     llvm::Function* freeFn;
     llvm::Function* memcpyFn;
     llvm::Function* memcmpFn;

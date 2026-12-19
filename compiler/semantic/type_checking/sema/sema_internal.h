@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <memory>
 #include <string_view>
 
 namespace claw::frontend {
@@ -14,6 +15,7 @@ struct BlockStmt;
 struct CallExpr;
 struct Expr;
 struct PickPattern;
+struct TypeNode;
 
 namespace sema_detail {
 
@@ -23,6 +25,7 @@ ResolvedType makeStrViewType();
 bool isInt32RangeType(const ResolvedType& type);
 bool isSupportedFixedArrayType(const ResolvedType& type);
 bool isBorrowedStrMaybeType(const ResolvedType& type);
+bool isBorrowedArenaResultType(const ResolvedType& type);
 bool hasBorrowedStorageType(const ResolvedType& type);
 std::string stringOwnershipHint(const ResolvedType& expected, const ResolvedType& actual);
 void inheritMaybeStrViewScope(ResolvedType& maybeType, const ResolvedType& sourceType);
@@ -36,7 +39,22 @@ bool startsWithLowercase(const std::string& name);
 bool isRawAddressTypeName(const std::string& name);
 bool isRuntimePrintableType(const ResolvedType& type);
 std::string describeCalleeExpr(const Expr* expr);
+// Arena final static spelling, encoded by the parser (see
+// encodeTypeAsExpr): `Arena[T].member(...)` is
+// Call(Member(Index(Ident("Arena"), encode(T)), member)) and the
+// untyped legacy spelling is Call(Member(Ident("Arena"), member)).
+// arenaStaticCall matches both and reports the head name ("Arena" or
+// "Id"), the member, and the encoded payload type expression
+// (nullptr for the untyped spelling).
+bool arenaStaticCall(
+    const Expr* callee,
+    std::string& headName,
+    std::string& memberName,
+    const Expr*& payloadExpr);
 bool isArenaNewCall(const Expr* callee);
+// Decode a parser-encoded type expression back into a TypeNode;
+// nullptr when the expression is not a type encoding.
+std::unique_ptr<TypeNode> decodeTypeExpr(const Expr* expr);
 bool isAnchorStaticConstructorCall(const Expr* callee);
 bool isStringFromCall(const Expr* callee);
 bool isCharFromCall(const Expr* callee);

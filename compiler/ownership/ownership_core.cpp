@@ -165,7 +165,8 @@ void OwnershipChecker::registerTuplePatternBindings(const PickPattern* pattern, 
 
 
 void OwnershipChecker::registerPickPatternBindings(
-    const PickPattern* pattern, const ResolvedType& type, int depth, bool dropFlatWildcards) {
+    const PickPattern* pattern, const ResolvedType& type, int depth, bool dropFlatWildcards,
+    const BorrowToken* carrierBorrow) {
     if (!pattern) {
         return;
     }
@@ -183,9 +184,11 @@ void OwnershipChecker::registerPickPatternBindings(
         return;
     }
     if (pattern->kind == PickPatternKind::Binding) {
-        defineTrackedVar(
-            pattern->name,
-            TrackedVar{type, false, StorageState::Initialized, {}, std::nullopt, pattern->backendBindingKey});
+        TrackedVar state{type, false, StorageState::Initialized, {}, std::nullopt, pattern->backendBindingKey};
+        if (carrierBorrow && isBorrowCarrierType(type)) {
+            state.lexicalBorrow = *carrierBorrow;
+        }
+        defineTrackedVar(pattern->name, state);
         return;
     }
     if (pattern->kind == PickPatternKind::Tuple) {
@@ -193,7 +196,7 @@ void OwnershipChecker::registerPickPatternBindings(
             return;
         }
         for (size_t i = 0; i < pattern->elements.size() && i < type.params.size(); ++i) {
-            registerPickPatternBindings(pattern->elements[i].get(), type.params[i], depth + 1, dropFlatWildcards);
+            registerPickPatternBindings(pattern->elements[i].get(), type.params[i], depth + 1, dropFlatWildcards, carrierBorrow);
         }
         return;
     }
@@ -210,7 +213,7 @@ void OwnershipChecker::registerPickPatternBindings(
     for (size_t i = 0; i < pattern->elements.size() && i < payloadTypes.size(); ++i) {
         registerPickPatternBindings(
             pattern->elements[i].get(), substituteType(payloadTypes[i], choiceBindings), depth + 1,
-            dropFlatWildcards);
+            dropFlatWildcards, carrierBorrow);
     }
 }
 
@@ -218,6 +221,11 @@ bool OwnershipChecker::pickTypeContainsOwned(
     const ResolvedType& type, std::unordered_set<std::string>& visiting) {
     // Choice and tuple types carry the Owned category as containers;
     // what matters is whether a payload inside them owns data.
+    if (type.name == "Id") {
+        // A plain handle: the payload type argument is not stored in
+        // the value, so Maybe[Id[T]] owns nothing.
+        return false;
+    }
     const bool container = type.name == "Tuple" ||
         (semantic && semantic->lookupChoiceForType(type) != nullptr);
     if (!container && type.isOwned()) {

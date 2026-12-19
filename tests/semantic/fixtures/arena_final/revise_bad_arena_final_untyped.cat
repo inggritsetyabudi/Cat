@@ -1,0 +1,12 @@
+// Arena final: untyped Arena is not the final surface.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena = Arena.new()
+    val node = Node { value: 1 }
+    val id = arena.alloc(node)
+    println(arena.len())
+    return 0
+}

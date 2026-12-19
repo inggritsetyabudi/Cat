@@ -52,6 +52,13 @@ llvm::Type* ModuleBuilder::llvm_type(std::string_view normalized_type) {
     case DirectTypeKind::Ref:
         result = llvm::PointerType::getUnqual(context);
         break;
+    case DirectTypeKind::Id:
+        // Plain handle {index, generation, tag}.
+        result = llvm::StructType::get(
+            context, {llvm::Type::getInt64Ty(context),
+                      llvm::Type::getInt64Ty(context),
+                      llvm::Type::getInt64Ty(context)});
+        break;
     case DirectTypeKind::Tuple:
     case DirectTypeKind::Shape: {
         std::vector<llvm::Type*> elements;

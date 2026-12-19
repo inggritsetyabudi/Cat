@@ -32,6 +32,9 @@ using namespace claw::frontend;
 
 struct ModuleBuilder {
     const DirectProgram& program;
+    // Release profile: Arena get/get_mut keep only the bounds check;
+    // debug also checks the id tag and generation and panics.
+    bool release = false;
     llvm::LLVMContext& context;
     std::unique_ptr<llvm::Module> module;
     llvm::StructType* slice_type = nullptr;
@@ -210,6 +213,12 @@ struct FunctionBuilder {
     // Returns true when try terminated the block (success label present).
     bool build_try(const LirTryInst& try_inst);
     void emit_owned_drop(std::string_view type_text, llvm::Value* address);
+    // Drop every live arena payload in reverse allocation order.
+    void emit_arena_drop_payloads(llvm::Value* handle, std::string_view payload_type);
+    // Types whose owned-drop glue is currently being expanded; a
+    // cycle through Arena payloads cannot be outlined here and is
+    // rejected instead of recursing without bound.
+    std::unordered_set<std::string> drop_expansion_active;
     void build_drop(const LirDropInst& drop);
     void build_str_range_view(const LirStrRangeViewInst& view);
     IteratorState& ensure_iterator_state(

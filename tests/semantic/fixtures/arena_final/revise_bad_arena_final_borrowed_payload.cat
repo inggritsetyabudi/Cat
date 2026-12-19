@@ -1,0 +1,8 @@
+// Arena final: borrowed payload types are rejected; use String or Id links.
+fn main() -> Int32 {
+    var arena: Arena[Str] = Arena[Str].new()
+    val text: Str = "cat"
+    val id = arena.alloc(text)
+    println(arena.len())
+    return 0
+}

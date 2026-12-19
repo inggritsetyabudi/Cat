@@ -90,6 +90,7 @@ enum class DirectTypeKind {
     String,
     Anchor,
     Arena,
+    Id,
     Tuple,
     Shape,
     Choice,

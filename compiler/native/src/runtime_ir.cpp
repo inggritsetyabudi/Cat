@@ -34,9 +34,11 @@ RuntimeIr::RuntimeIr(llvm::Module& moduleRef)
     ptrTy = llvm::PointerType::get(context, 0);
     sliceTy = llvm::StructType::create(context, {ptrTy, i64Ty}, "claw.slice");
     bufferTy = llvm::StructType::create(context, {ptrTy, i64Ty, i64Ty}, "claw.buffer");
-    arenaTy = llvm::StructType::create(context, {ptrTy, ptrTy, ptrTy, ptrTy}, "claw.arena");
+    arenaTy = llvm::StructType::create(
+        context, {ptrTy, i64Ty, i64Ty, i64Ty, i64Ty, i64Ty, i64Ty, i64Ty}, "claw.arena");
 
     mallocFn = declareLibc("malloc", ptrTy, {i64Ty});
+    reallocFn = declareLibc("realloc", ptrTy, {ptrTy, i64Ty});
     freeFn = declareLibc("free", voidTy, {ptrTy});
     memcpyFn = declareLibc("memcpy", ptrTy, {ptrTy, ptrTy, i64Ty});
     memcmpFn = declareLibc("memcmp", i32Ty, {ptrTy, ptrTy, i64Ty});

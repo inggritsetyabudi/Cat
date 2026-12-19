@@ -1,0 +1,10 @@
+// Arena final: Id[T] is opaque and cannot be constructed by the user.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    val id: Id[Node] = Id[Node].new(0)
+    println(1)
+    return 0
+}

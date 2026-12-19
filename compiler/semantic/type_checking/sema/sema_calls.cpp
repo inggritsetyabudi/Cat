@@ -22,6 +22,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     bool opaqueExternalCall = false;
     bool skipCalleeAnalysis = false;
     std::string opaqueExternalCallee;
+    // Arena method context for tutor argument diagnostics below.
+    std::string arenaMethodName;
+    std::optional<ResolvedType> arenaReceiverType;
 
     if (isCharFromCall(call->callee.get())) {
         // PRD section 20: UInt32 -> Char only through Char.from(n),
@@ -64,13 +67,97 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         return true;
     }
 
-    if (isArenaNewCall(call->callee.get())) {
-        if (!call->args.empty()) {
-            reportError(call, "Arena.new() expects exactly 0 arguments.");
+    {
+        std::string arenaHead;
+        std::string arenaMember;
+        const Expr* arenaPayloadExpr = nullptr;
+        if (arenaStaticCall(call->callee.get(), arenaHead, arenaMember, arenaPayloadExpr)) {
+            for (auto& arg : call->args) {
+                analyzeExpr(arg.get());
+            }
+            ResolvedType payloadType = makeUnknownType();
+            bool payloadKnown = false;
+            if (arenaPayloadExpr) {
+                if (const auto* marker = dynamic_cast<const CallExpr*>(arenaPayloadExpr);
+                    marker && dynamic_cast<const IdentExpr*>(marker->callee.get()) &&
+                    dynamic_cast<const IdentExpr*>(marker->callee.get())->name ==
+                        "__arena_type_args") {
+                    reportError(
+                        call,
+                        "`" + arenaHead + "` needs exactly one payload type, for example `" +
+                            arenaHead + "[Node]`; got " +
+                            std::to_string(marker->args.size()) + " type arguments.");
+                } else if (auto payloadNode = decodeTypeExpr(arenaPayloadExpr)) {
+                    payloadType = resolveTypeNode(payloadNode.get(), {});
+                    payloadKnown = true;
+                }
+            }
+            const std::string spelled = payloadKnown
+                ? arenaHead + "[" + payloadType.describe() + "]"
+                : arenaHead;
+            if (arenaMember == "pool" || arenaMember == "bump") {
+                reportError(
+                    call,
+                    "`" + spelled + "." + arenaMember +
+                        "(...)` is reserved for a future pool/bump arena profile and cannot "
+                        "be used yet. Hint: use `Arena[T].new()` for a heap arena today; "
+                        "`alloc` aborts on allocation failure and `try_alloc` returns "
+                        "`Maybe[Id[T]]`.");
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
+            if (arenaHead == "Id") {
+                if (!payloadKnown) {
+                    reportError(
+                        call,
+                        "`Id` needs a payload type, for example `Id[Node]`, and cannot be "
+                        "constructed directly; handles only come from `arena.alloc(...)` "
+                        "or `arena.try_alloc(...)`.");
+                } else {
+                    reportError(
+                        call,
+                        "`" + spelled +
+                            "` cannot be constructed directly; handles only come from "
+                            "`arena.alloc(...)` or `arena.try_alloc(...)`.");
+                }
+                type = makePlainType("Id");
+                if (payloadKnown) {
+                    type.params.push_back(payloadType);
+                }
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
+            if (arenaMember != "new") {
+                reportError(
+                    call,
+                    "`" + spelled + "` has no constructor `" + spelled + "." + arenaMember +
+                        "(...)`. Hint: construct an arena with `Arena[T].new()`, then call "
+                        "`alloc`, `try_alloc`, `get`, `get_mut`, `try_get`, `try_get_mut`, "
+                        "`reset` or `len` on the binding.");
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
+            if (!call->args.empty()) {
+                reportError(call, "`Arena[T].new()` expects exactly 0 arguments.");
+            }
+            if (!payloadKnown) {
+                reportError(
+                    call,
+                    "`Arena` needs a payload type, for example `Arena[Node]`; write "
+                    "`Arena[Node].new()` so `alloc` and `get` know the payload type.");
+            } else {
+                validateArenaPayloadType(payloadType, call);
+            }
+            type = makeOwnedType("Arena");
+            type.params.push_back(payloadType);
+            if (const auto* member = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+                analysisResult.exprTypes[member->object.get()] = type;
+            }
+            analysisResult.exprTypes[call] = type;
+            return true;
         }
-        type = makeOwnedType("Arena");
-        analysisResult.exprTypes[call] = type;
-        return true;
     }
 
     if (const auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
@@ -312,54 +399,68 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             builtin_methods::unratifiedBuiltinMethodMessage(
                                 receiverType.name, member->member));
                     }
-                    if (receiverType.name == "Arena" &&
-                        (member->member == "alloc" || member->member == "reset") &&
-                        !isPlaceExpression(member->object.get())) {
-                        // A temporary Arena has no owner to free it and
-                        // no binding the borrow checker can root refs in.
-                        reportError(
-                            member->object.get(),
-                            "Arena." + member->member +
-                                " receiver must be a named Arena binding or field, not a temporary. "
-                                "Hint: bind `var arena = Arena.new()` first, then call `arena." +
-                                member->member + "(...)`.");
-                    }
-                    if (receiverType.name == "Arena" && member->member == "reset" &&
-                        !statementCall) {
-                        reportError(
-                            call,
-                            "Arena.reset(...) is a statement, not a value. "
-                            "Hint: call `arena.reset()` as its own statement.");
-                    }
-                    if (receiverType.name == "Arena" && member->member == "alloc") {
-                        ResolvedType payloadType = makeUnknownType();
-                        if (call->args.size() == 1) {
-                            payloadType = analyzeExpr(call->args.front().get(), nullptr);
-                            if (isIntegerLiteralType(payloadType)) {
-                                validateInferredIntegerLiteral(call->args.front().get(), "Int32");
-                            }
-                            if (isNumericLiteralType(payloadType)) {
-                                payloadType = normalizeInferredLiteralType(payloadType);
-                                analysisResult.exprTypes[call->args.front().get()] = payloadType;
-                            }
-                            if (!payloadType.isUnknown() && !payloadType.isOpaqueExternal()) {
-                                validateArenaPayloadType(payloadType, call->args.front().get());
-                            }
-                        } else {
-                            reportError(call, "Arena.alloc(...) expects exactly 1 argument.");
+                    signature = &methodSignature->function;
+                    if (receiverType.name == "Arena") {
+                        arenaMethodName = member->member;
+                        arenaReceiverType = receiverType;
+                        // A borrow of a nested arena payload
+                        // (`outer.get_mut(id).alloc(...)`) is rooted in
+                        // a named arena, not a temporary arena value.
+                        bool borrowedReceiver = false;
+                        if (const auto* receiverCall =
+                                dynamic_cast<const CallExpr*>(member->object.get())) {
+                            const auto receiverMethod =
+                                lookupMethodSignature(receiverCall->callee.get());
+                            borrowedReceiver = receiverMethod.has_value() &&
+                                receiverMethod->viewReturnFromReceiver &&
+                                receiverType.isView();
                         }
-                        methodSignature->function.paramTypes.push_back(payloadType);
-                        methodSignature->function.returnType = asViewType(payloadType, "look");
-                        signature = &methodSignature->function;
-                    } else {
-                        signature = &methodSignature->function;
+                        if (const auto* borrow =
+                                dynamic_cast<const BorrowExpr*>(member->object.get())) {
+                            borrowedReceiver = isPlaceExpression(borrow->target.get());
+                        }
+                        if (!borrowedReceiver && !isPlaceExpression(member->object.get())) {
+                            // A temporary Arena has no owner to free it
+                            // and no binding the borrow checker can
+                            // root the returned borrow in.
+                            const std::string payload = receiverType.params.size() == 1
+                                ? receiverType.params.front().describe()
+                                : "T";
+                            reportError(
+                                member->object.get(),
+                                "`Arena[" + payload + "]." + member->member +
+                                    "(...)` receiver must be a named Arena binding or field, "
+                                    "not a temporary. Hint: bind `var arena = Arena[" +
+                                    payload + "].new()` first, then call `arena." +
+                                    member->member + "(...)`.");
+                        }
+                        if (member->member == "reset" && !statementCall) {
+                            reportError(
+                                call,
+                                "`arena.reset()` is a statement, not a value. "
+                                "Hint: call `arena.reset()` as its own statement.");
+                        }
                     }
-                    
+
                     if (!canPassArgumentType(member->object.get(), receiverType, methodSignature->receiverType)) {
-                        reportError(
-                            member->object.get(),
-                            "Method receiver type mismatch: expected " + methodSignature->receiverType.describeWithOrigin() +
-                                ", got " + receiverType.describeWithOrigin());
+                        if (receiverType.name == "Arena" &&
+                            methodSignature->receiverType.viewKind == "edit") {
+                            const bool readOnlyRef = receiverType.isView() &&
+                                receiverType.viewKind == "look";
+                            reportError(
+                                member->object.get(),
+                                "`" + member->member +
+                                    "` needs a mutable arena (`var` or `ref mut`), not " +
+                                    (readOnlyRef ? "a read-only `ref`" : "`val`") +
+                                    ". Hint: declare the arena with `var`, or pass "
+                                    "`ref mut arena` so the mutation is visible at the "
+                                    "call site.");
+                        } else {
+                            reportError(
+                                member->object.get(),
+                                "Method receiver type mismatch: expected " + methodSignature->receiverType.describeWithOrigin() +
+                                    ", got " + receiverType.describeWithOrigin());
+                        }
                     }
                 } else if (!receiverType.isUnknown() && !lookupShapeForType(receiverType)) {
                     reportError(call, "Type '" + receiverType.name + "' does not provide method '" + member->member + "'.");
@@ -388,7 +489,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
 
     if (signature) {
         if (call->args.size() != signature->paramTypes.size()) {
-            if (isBuiltinPrint || !signature->isExternal || signature->paramTypes.size() != 1) {
+            if (isBuiltinPrint || !arenaMethodName.empty() || !signature->isExternal || signature->paramTypes.size() != 1) {
                 const std::string calleeName = dynamic_cast<IdentExpr*>(call->callee.get())
                     ? dynamic_cast<IdentExpr*>(call->callee.get())->name
                     : describeCalleeExpr(call->callee.get());
@@ -434,10 +535,34 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 ? instantiateSignatureType(*paramType, scopeBindings)
                 : makeUnknownType();
             if (paramType && scopesBound && !canPassArgumentType(call->args[i].get(), argType, instantiatedParam)) {
-                reportError(
-                    call->args[i].get(),
-                    "Call argument type mismatch: expected " + instantiatedParam.describeWithOrigin() +
-                        ", got " + argType.describeWithOrigin() + stringOwnershipHint(instantiatedParam, argType));
+                if (!arenaMethodName.empty() && arenaReceiverType.has_value() &&
+                    arenaReceiverType->params.size() == 1) {
+                    const ResolvedType& payload = arenaReceiverType->params.front();
+                    const std::string got = isNumericLiteralType(argType)
+                        ? normalizeInferredLiteralType(argType).describe()
+                        : argType.describe();
+                    if (arenaMethodName == "alloc" || arenaMethodName == "try_alloc") {
+                        reportError(
+                            call->args[i].get(),
+                            "`" + arenaMethodName + "` needs `" + payload.describe() +
+                                "`, but got `" + got +
+                                "`. Hint: this arena stores `" + payload.describe() +
+                                "` payloads; convert the value first or use an `Arena[" +
+                                got + "]`.");
+                    } else {
+                        reportError(
+                            call->args[i].get(),
+                            "this arena's `" + arenaMethodName + "` needs `Id[" +
+                                payload.describe() + "]`, but got `" + got +
+                                "`. Hint: pass a handle from this arena's `alloc` or "
+                                "`try_alloc`.");
+                    }
+                } else {
+                    reportError(
+                        call->args[i].get(),
+                        "Call argument type mismatch: expected " + instantiatedParam.describeWithOrigin() +
+                            ", got " + argType.describeWithOrigin() + stringOwnershipHint(instantiatedParam, argType));
+                }
             }
         }
 
@@ -493,6 +618,15 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             }
             if (sourceType) {
                 inheritMaybeStrViewScope(type, *sourceType);
+            }
+        }
+        if (isBorrowedArenaResultType(type) && methodSignature.has_value() &&
+            methodSignature->viewReturnFromReceiver &&
+            type.params.front().viewScope.empty()) {
+            if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
+                if (const auto* receiverType = lookupExprType(member->object.get())) {
+                    type.params.front().viewScope = receiverType->viewScope;
+                }
             }
         }
     } else {

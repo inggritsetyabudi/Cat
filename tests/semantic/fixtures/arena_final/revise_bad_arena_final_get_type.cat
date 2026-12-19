@@ -1,0 +1,17 @@
+// Arena final: get with Id of another payload type is a compile error,
+// not a runtime check and not None.
+shape Node {
+    value: Int32
+}
+
+shape Edge {
+    weight: Int32
+}
+
+fn main() -> Int32 {
+    var nodes: Arena[Node] = Arena[Node].new()
+    var edges: Arena[Edge] = Arena[Edge].new()
+    val edge = edges.alloc(Edge { weight: 1 })
+    println(nodes.get(edge).value)
+    return 0
+}

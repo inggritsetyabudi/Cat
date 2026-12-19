@@ -1,0 +1,19 @@
+// Arena final S1 runtime: a stale Id (issued before reset) passed to get is a
+// logic bug. Debug builds panic on the generation check:
+//   panic: arena id is stale: it was issued before the last `reset()`
+// Release builds keep only the bounds check, so after the slot is refilled
+// this reads the new payload instead; that result must not be relied on.
+// This fixture compiles; it is a debug-runtime expectation, not a rejection.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val old = arena.alloc(Node { value: 1 })
+    arena.reset()
+    val fresh = arena.alloc(Node { value: 2 })
+    println(arena.get(fresh).value)
+    println(arena.get(old).value)
+    return 0
+}

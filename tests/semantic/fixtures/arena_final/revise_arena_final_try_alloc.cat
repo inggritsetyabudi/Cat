@@ -1,0 +1,14 @@
+// Arena final S1: try_alloc returns Maybe[Id[T]]; None means allocation failed.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    pick arena.try_alloc(Node { value: 42 }) {
+        Some(id) { println(arena.get(id).value) }
+        None { println("out of memory") }
+    }
+    println(arena.len())
+    return 0
+}

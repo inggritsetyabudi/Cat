@@ -1,8 +1,0 @@
-shape Held { text: String }
-fn main() -> Int32 {
-    var arena = Arena.new()
-    val held = Held { text: String.from("held") }
-    val stored = arena.alloc(held)
-    println(stored.text.as_str())
-    return 0
-}

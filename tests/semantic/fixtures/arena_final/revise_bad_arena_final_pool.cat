@@ -1,0 +1,10 @@
+// Arena final: the pool profile is reserved for v1.x and rejected by name.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].pool()
+    println(arena.len())
+    return 0
+}

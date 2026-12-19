@@ -13,7 +13,8 @@ TypeCatalog::TypeCatalog()
     : builtinPlainTypes{
           "Bool", "Char", "Int8", "Int16", "Int32", "Int64", "Int128",
           "UInt8", "UInt16", "UInt32", "UInt64", "UInt128",
-          "Float32", "Float64", "Float128", "USize", "Unit", "Tuple", "Range", "Array"},
+          "Float32", "Float64", "Float128", "USize", "Unit", "Tuple", "Range", "Array",
+          "Id", "ArenaError"},
       builtinOwnedTypes{
           "String", "Span", "CStr", "OwnedCStr", "Vec", "Map", "Queue",
           "Set", "Arena", "Anchor", "Addr",
@@ -37,6 +38,8 @@ TypeCatalog::TypeCatalog()
     registerKnownTypeArity("Anchor", 1);
     registerKnownTypeArity("Range", 1);
     registerKnownTypeArity("Maybe", 1);
+    registerKnownTypeArity("Arena", 1);
+    registerKnownTypeArity("Id", 1);
     registerKnownTypeArity("Map", 2);
     registerKnownTypeArity("Result", 2);
 }
@@ -189,11 +192,16 @@ ResolvedType TypeCatalog::resolveType(
                 viewShapeIt->second + "]'.",
             node->span});
     } else if (!isViewShape && expectedArity.has_value() && node->params.size() != *expectedArity && diagnostics) {
+        const bool arenaTyped = type.name == "Arena" || type.name == "Id";
         diagnostics->push_back(Diagnostic{
             "semantic",
-            "Type '" + node->name + "' expects " + std::to_string(*expectedArity) +
-                (*expectedArity == 1 ? " type argument, got " : " type arguments, got ") +
-                std::to_string(node->params.size()) + ".",
+            arenaTyped
+                ? "`" + type.name + "` needs a payload type, for example `" + type.name +
+                      "[Node]`; got " + std::to_string(node->params.size()) +
+                      " type arguments."
+                : "Type '" + node->name + "' expects " + std::to_string(*expectedArity) +
+                      (*expectedArity == 1 ? " type argument, got " : " type arguments, got ") +
+                      std::to_string(node->params.size()) + ".",
             node->span});
     }
 
@@ -288,7 +296,19 @@ ResolvedType TypeCatalog::resolveType(
         type.params.front().name == "Str" && type.params.front().isView() &&
         type.params.front().viewKind == "look" && type.params.front().params.empty() &&
         type.params.front().scopeName.empty() && type.params.front().viewScope.empty();
-    if (!trackedMaybeStr && std::any_of(type.params.begin(), type.params.end(), [&](const ResolvedType& param) {
+    // Arena final: `Result[ref T, ArenaError]` / `Result[ref mut T,
+    // ArenaError]` is the one tracked borrowed payload besides
+    // Maybe[Str]; it is the try_get/try_get_mut result and its borrow
+    // provenance is checked like a plain ref. Arena[T]/Id[T] payloads
+    // are validated by sema with the arena tutor diagnostic instead of
+    // this generic one.
+    const bool trackedArenaResult = type.name == "Result" && type.params.size() == 2 &&
+        type.params.front().isView() && type.params.front().viewScope.empty() &&
+        type.params[1].name == "ArenaError" && type.params[1].params.empty() &&
+        type.params[1].viewKind.empty();
+    const bool arenaTyped = type.name == "Arena" || type.name == "Id";
+    if (!trackedMaybeStr && !trackedArenaResult && !arenaTyped &&
+        std::any_of(type.params.begin(), type.params.end(), [&](const ResolvedType& param) {
             return containsBorrowedPayload(containsBorrowedPayload, param);
         })) {
         if (diagnostics) {

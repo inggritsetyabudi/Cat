@@ -234,6 +234,28 @@ private:
         }
         if (type.name == "Int128" || type.name == "UInt128" || type.name == "Float128") return scalarLayout(type.describe(), 16, 16);
 
+        if (type.name == "ArenaError") {
+            // Opaque failure tag of try_get/try_get_mut (stale, foreign
+            // or out-of-bounds id); one word-sized discriminant.
+            return scalarLayout(type.describe(), 4, 4);
+        }
+        if (type.name == "Id") {
+            // Plain handle: owning-arena tag, generation and slot, one
+            // USize each. Equality compares all three words.
+            TypeLayoutInfo layout;
+            layout.typeName = type.describe();
+            layout.repr = "claw-arena-id";
+            layout.abi = "claw";
+            layout.kind = TypeLayoutKind::Aggregate;
+            layout.ffiStable = false;
+            layout.alignBytes = pointerSizeBytes(target);
+            layout.sizeBytes = pointerSizeBytes(target) * 3;
+            layout.fields.push_back(LayoutFieldInfo{"arena_tag", makeUnknownType("USize"), 0, pointerSizeBytes(target), pointerSizeBytes(target)});
+            layout.fields.push_back(LayoutFieldInfo{"generation", makeUnknownType("USize"), pointerSizeBytes(target), pointerSizeBytes(target), pointerSizeBytes(target)});
+            layout.fields.push_back(LayoutFieldInfo{"slot", makeUnknownType("USize"), pointerSizeBytes(target) * 2, pointerSizeBytes(target), pointerSizeBytes(target)});
+            layout.passKind = classifyAggregatePass(layout);
+            return layout;
+        }
         if (type.name == "Addr" || type.name == "RawPtr" || type.name == "RawMut") {
             return pointerLayout(type.describe(), target, true, TypeLayoutKind::Pointer, AbiPassKind::Direct);
         }

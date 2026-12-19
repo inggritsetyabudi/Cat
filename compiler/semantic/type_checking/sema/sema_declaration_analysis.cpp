@@ -46,7 +46,9 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     rawDepth = 0;
 
     if (currentSignature) {
-        if (currentSignature->returnType.viewKind == "edit") {
+        if (currentSignature->returnType.viewKind == "edit" ||
+            (isBorrowedArenaResultType(currentSignature->returnType) &&
+             currentSignature->returnType.params.front().viewKind == "edit")) {
             reportError(fn, "Safe functions cannot return ref mut views. Return an owned value or a ref view derived from a parameter.");
         }
         std::vector<std::string> returnScopes;
@@ -105,7 +107,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
             false,
             "Duplicate parameter name: " + fn->params[i].name,
             fn->params[i].span,
-            (type.isView() || type.name == "Span" || typeContainsScopeName(type) || isBorrowedStrMaybeType(type))
+            (type.isView() || type.name == "Span" || typeContainsScopeName(type) || (isBorrowedStrMaybeType(type) || isBorrowedArenaResultType(type)))
                 ? std::optional<size_t>(i)
                 : std::nullopt);
     }
@@ -153,7 +155,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                                 "` leave that scope because it contains a view tied to `scope " + scopeName + "`.");
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
-                           (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType) ||
+                           (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
          currentSignature->returnType.name == "Span")) {
                     const bool returnTypeMatches = currentSignature->returnType.isView()
                         ? canBorrowAsView(valueType, currentSignature->returnType)
@@ -200,7 +202,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         currentSignature->returnType.name == "Unit";
 
     if (currentSignature &&
-        (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType) ||
+        (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
          currentSignature->returnType.name == "Span")) {
         auto signatureIt = analysisResult.functionSignatures.find(fn);
         if (signatureIt != analysisResult.functionSignatures.end()) {

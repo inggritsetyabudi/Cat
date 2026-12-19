@@ -34,6 +34,10 @@ std::string emitNativeLlvmIr(const LirProgram& program) {
     return LlvmEmitter(program, true).emit();
 }
 
+std::string emitNativeLlvmIr(const LirProgram& program, bool release) {
+    return LlvmEmitter(program, true, release).emit();
+}
+
 std::string emitNativeLlvmIr(std::string_view entryModule, const std::vector<MirUnitView>& units) {
     return emitNativeLlvmIr(buildLirProgram(entryModule, units));
 }

@@ -51,6 +51,16 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
         type.params.front().viewKind == "look" && type.params.front().params.empty();
 }
 
+bool isBorrowedArenaResultType(const ResolvedType& type) {
+    // try_get / try_get_mut result: the borrow lives in the Ok
+    // payload, so provenance and must-use handling treat the whole
+    // Result as a borrow carrier, like Maybe[Str].
+    return type.name == "Result" && type.params.size() == 2 &&
+        type.params.front().isView() && type.params.front().viewScope.empty() &&
+        type.params[1].name == "ArenaError" && type.params[1].params.empty() &&
+        type.params[1].viewKind.empty();
+}
+
 bool hasBorrowedStorageType(const ResolvedType& type) {
     if (type.isView() || !type.scopeName.empty() || !type.viewScope.empty() || type.name == "Span") {
         return true;
@@ -77,6 +87,10 @@ void inheritMaybeStrViewScope(ResolvedType& maybeType, const ResolvedType& sourc
 }
 
 bool isPlainTupleDestructuringField(const ResolvedType& type) {
+    if (type.name == "Id" && type.isPlain() && type.params.size() == 1 &&
+        type.viewKind.empty() && type.scopeName.empty() && type.viewScope.empty()) {
+        return true;
+    }
     if (!type.isPlain() || type.isOwned() || type.isView() || type.name == "Span" || type.isUnknown() ||
         type.isOpaqueExternal() || type.isGeneric || !type.scopeName.empty() || !type.viewScope.empty()) {
         return false;
@@ -159,7 +173,7 @@ bool isRuntimePrintableType(const ResolvedType& type) {
     // Span/Vec/Map/Set/Queue are aggregates, not text: printing one
     // would dump raw element bytes on the legacy buffer path and be
     // rejected by the direct admission, so reject it here instead.
-    if (type.name == "CStr" || type.name == "OwnedCStr" || type.name == "Arena" ||
+    if (type.name == "CStr" || type.name == "OwnedCStr" ||
         type.name == "Addr" || type.name == "RawPtr" || type.name == "RawMut" ||
         type.name == "Fn" || type.name == "Anchor") {
         return true;
@@ -189,13 +203,111 @@ std::string describeCalleeExpr(const Expr* expr) {
     return "<callee>";
 }
 
-bool isArenaNewCall(const Expr* callee) {
+bool arenaStaticCall(
+    const Expr* callee,
+    std::string& headName,
+    std::string& memberName,
+    const Expr*& payloadExpr) {
     const auto* member = dynamic_cast<const MemberExpr*>(callee);
     if (!member) {
         return false;
     }
-    const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get());
-    return objectIdent && objectIdent->name == "Arena" && member->member == "new";
+    memberName = member->member;
+    payloadExpr = nullptr;
+    if (const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get())) {
+        if (objectIdent->name != "Arena" && objectIdent->name != "Id") {
+            return false;
+        }
+        headName = objectIdent->name;
+        return true;
+    }
+    if (const auto* index = dynamic_cast<const IndexExpr*>(member->object.get())) {
+        const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
+        if (!headIdent || (headIdent->name != "Arena" && headIdent->name != "Id")) {
+            return false;
+        }
+        headName = headIdent->name;
+        payloadExpr = index->index.get();
+        return true;
+    }
+    return false;
+}
+
+bool isArenaNewCall(const Expr* callee) {
+    std::string headName;
+    std::string memberName;
+    const Expr* payloadExpr = nullptr;
+    return arenaStaticCall(callee, headName, memberName, payloadExpr) &&
+        headName == "Arena" && memberName == "new";
+}
+
+std::unique_ptr<TypeNode> decodeTypeExpr(const Expr* expr) {
+    if (!expr) {
+        return nullptr;
+    }
+    if (const auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
+        auto type = std::make_unique<TypeNode>();
+        type->span = ident->span;
+        type->name = ident->name;
+        return type;
+    }
+    if (const auto* literal = dynamic_cast<const IntExpr*>(expr)) {
+        auto type = std::make_unique<TypeNode>();
+        type->span = literal->span;
+        type->name = literal->value;
+        type->isIntegerConst = true;
+        type->integerConstValue = literal->value;
+        return type;
+    }
+    if (const auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
+        auto type = std::make_unique<TypeNode>();
+        type->span = tuple->span;
+        type->name = "Tuple";
+        type->isTuple = true;
+        for (const auto& element : tuple->elements) {
+            auto param = decodeTypeExpr(element.get());
+            if (!param) {
+                return nullptr;
+            }
+            type->params.push_back(std::move(param));
+        }
+        return type;
+    }
+    if (const auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+        const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
+        if (!headIdent) {
+            return nullptr;
+        }
+        auto type = std::make_unique<TypeNode>();
+        type->span = index->span;
+        type->name = headIdent->name;
+        if (const auto* tuple = dynamic_cast<const TupleExpr*>(index->index.get())) {
+            for (const auto& element : tuple->elements) {
+                auto param = decodeTypeExpr(element.get());
+                if (!param) {
+                    return nullptr;
+                }
+                type->params.push_back(std::move(param));
+            }
+        } else {
+            auto param = decodeTypeExpr(index->index.get());
+            if (!param) {
+                return nullptr;
+            }
+            type->params.push_back(std::move(param));
+        }
+        return type;
+    }
+    if (const auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
+        auto type = decodeTypeExpr(borrow->target.get());
+        if (!type) {
+            return nullptr;
+        }
+        type->viewKind = borrow->isMutable ? "edit" : "look";
+        type->viewScope = borrow->scopeName;
+        return type;
+    }
+    return nullptr;
 }
 
 bool isAnchorStaticConstructorCall(const Expr* callee) {
@@ -231,7 +343,7 @@ bool isStaticStringLiteral(const Expr* expr) {
 
 bool isOwnedTemporaryExpression(const SemanticAnalyzer& sema, const Expr* expr) {
     const auto* type = sema.lookupExprType(expr);
-    return type && type->isOwned() && type->name != "Arena" &&
+    return type && type->isOwned() &&
         !sema.isPlaceExpression(expr) && !isStaticStringLiteral(expr);
 }
 
@@ -247,7 +359,7 @@ bool projectsFromOwnedTemporary(const SemanticAnalyzer& sema, const Expr* expr) 
         return false;
     }
     const auto* ownerType = sema.lookupExprType(owner);
-    return ownerType && ownerType->isOwned() && ownerType->name != "Arena";
+    return ownerType && ownerType->isOwned();
 }
 
 bool callsBorrowingMethodOnOwnedTemporary(const SemanticAnalyzer& sema, const Expr* expr) {

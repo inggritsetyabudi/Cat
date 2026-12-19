@@ -67,7 +67,7 @@ class TestRoadmapInventory(unittest.TestCase):
         # 55 + 4 promoted 2026-12-18 (Char.from, float saturating cast,
         # NaN-to-zero, fptosi.sat lowering; fixture-gated in the ledger)
         # + 1 nested pick pattern payload (G2-PRD-4-PATTERN-PAYLOAD).
-        self.assertEqual(counts['[diterima compiler]'], 60)
+        self.assertEqual(counts['[diterima compiler]'], 61)
         self.assertEqual(counts['[diputuskan]'], 290)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

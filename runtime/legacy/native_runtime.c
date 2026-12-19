@@ -115,109 +115,223 @@ void claw_runtime_string_free(void* ptr) {
     free(ptr);
 }
 
-// Arena Runtime Support
+// Arena Runtime Support (final Arena[T] / Id[T], spec/memory_model/arena.md)
+//
+// The arena value is a pointer to this header. Payloads live in
+// fixed-size slots inside heap blocks; blocks are never moved, so a
+// payload address is stable for the payload's whole life. The block
+// directory may realloc, payloads do not. `tag` is unique per arena
+// for the life of the process (never reused, so the debug foreign-id
+// check has no ABA); `generation` starts at 1 and rises on reset.
+// Typed drop of payloads is codegen glue: reset/free here only move
+// counters and release storage after the glue has dropped payloads
+// in reverse allocation order.
 typedef struct claw_arena {
-    unsigned char* start;
-    unsigned char* current;
-    unsigned char* end;
-    struct claw_arena* next;
+    unsigned char** blocks;
+    int64_t len;
+    int64_t cap;        // slots across all blocks
+    int64_t generation;
+    int64_t tag;
+    int64_t stride;     // payload size rounded up to alignment, >= 1
+    int64_t alignment;
+    int64_t block_slots;
 } claw_arena;
 
-#define CLAW_ARENA_BLOCK_SIZE 65536
+static _Atomic int64_t claw_arena_next_tag = 1;
 
-static claw_arena* claw_arena_allocate_block(size_t min_size) {
-    size_t request = min_size > CLAW_ARENA_BLOCK_SIZE ? min_size : CLAW_ARENA_BLOCK_SIZE;
-    // Mirror the runtime IR overflow check (maturity K19): reject
-    // requests whose header+payload total would wrap.
-    if (request > (size_t)INT64_MAX - sizeof(claw_arena)) {
-        fputs("fatal: Arena memory allocation failed.\n", stderr);
-        fflush(stderr);
-        abort();
-    }
-    // We allocate the header plus the space in one go
-    claw_arena* block = (claw_arena*)malloc(sizeof(claw_arena) + request);
-    if (!block) {
-        fputs("fatal: Arena memory allocation failed.\n", stderr);
-        fflush(stderr);
-        abort();
-    }
-    block->start = (unsigned char*)(block + 1);
-    block->current = block->start;
-    block->end = block->start + request;
-    block->next = NULL;
-    return block;
+static _Noreturn void claw_arena_oom(void) {
+    fputs("fatal: Arena memory allocation failed.\n", stderr);
+    fflush(stderr);
+    abort();
 }
 
-void* claw_runtime_arena_new(void) __asm__(CLAW_RT_ASM(claw.runtime.arena.new));
-void claw_runtime_arena_free(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.free));
-void* claw_runtime_arena_alloc(void* arena_ptr, int64_t size, int64_t alignment) __asm__(CLAW_RT_ASM(claw.runtime.arena.alloc));
-void claw_runtime_arena_reset(void* arena_ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.reset));
+static _Noreturn void claw_arena_panic(const char* message) {
+    fputs(message, stderr);
+    fflush(stderr);
+    abort();
+}
 
-void* claw_runtime_arena_new(void) {
-    return claw_arena_allocate_block(CLAW_ARENA_BLOCK_SIZE);
+// One block: over-allocate by the alignment, align the slot base up,
+// and stash the raw malloc pointer in the word just before it so
+// free can recover it. Slot i sits at base + i * stride.
+static unsigned char* claw_arena_allocate_block(claw_arena* arena) {
+    if (arena->block_slots > INT64_MAX / arena->stride) {
+        return NULL;
+    }
+    const int64_t bytes = arena->block_slots * arena->stride;
+    if (bytes > INT64_MAX - arena->alignment - 8) {
+        return NULL;
+    }
+    unsigned char* raw = (unsigned char*)malloc((size_t)(bytes + arena->alignment + 8));
+    if (raw == NULL) {
+        return NULL;
+    }
+    uintptr_t addr = (uintptr_t)(raw + 8);
+    const uintptr_t align = (uintptr_t)arena->alignment;
+    addr = (addr + align - 1) & ~(align - 1);
+    ((void**)addr)[-1] = raw;
+    return (unsigned char*)addr;
+}
+
+// Grow capacity by one block. Returns false on allocation failure
+// with the arena unchanged (try_alloc reports None).
+static bool claw_arena_grow(claw_arena* arena) {
+    const int64_t blocks_now = arena->cap / arena->block_slots;
+    if (blocks_now + 1 > INT64_MAX / (int64_t)sizeof(unsigned char*)) {
+        return false;
+    }
+    unsigned char** directory = (unsigned char**)realloc(
+        arena->blocks, (size_t)(blocks_now + 1) * sizeof(unsigned char*));
+    if (directory == NULL) {
+        return false;
+    }
+    arena->blocks = directory;
+    unsigned char* block = claw_arena_allocate_block(arena);
+    if (block == NULL) {
+        return false; // directory keeps one spare entry; cap unchanged
+    }
+    arena->blocks[blocks_now] = block;
+    arena->cap += arena->block_slots;
+    return true;
+}
+
+static unsigned char* claw_arena_slot(claw_arena* arena, int64_t index) {
+    return arena->blocks[index / arena->block_slots] +
+           (index % arena->block_slots) * arena->stride;
+}
+
+void* claw_runtime_arena_new(int64_t elem_size, int64_t elem_align) __asm__(CLAW_RT_ASM(claw.runtime.arena.new));
+void claw_runtime_arena_free(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.free));
+int64_t claw_runtime_arena_len(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.len));
+int64_t claw_runtime_arena_generation(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.generation));
+int64_t claw_runtime_arena_tag(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.tag));
+void* claw_runtime_arena_reserve(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.reserve));
+void* claw_runtime_arena_try_reserve(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.try_reserve));
+void claw_runtime_arena_commit(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.commit));
+void* claw_runtime_arena_slot_at(void* ptr, int64_t index) __asm__(CLAW_RT_ASM(claw.runtime.arena.slot));
+void claw_runtime_arena_reset(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.arena.reset));
+void* claw_runtime_arena_check(void* ptr, int64_t index, int64_t generation, int64_t tag, int64_t debug) __asm__(CLAW_RT_ASM(claw.runtime.arena.check));
+int64_t claw_runtime_arena_try_check(void* ptr, int64_t index, int64_t generation, int64_t tag) __asm__(CLAW_RT_ASM(claw.runtime.arena.try_check));
+
+void* claw_runtime_arena_new(int64_t elem_size, int64_t elem_align) {
+    if (elem_size < 1) elem_size = 1;
+    if (elem_align < 1) elem_align = 1;
+    // Alignment from codegen is a power of two; round the stride up
+    // to it so every slot is aligned. Reject wraps as OOM (abort).
+    if (elem_size > INT64_MAX - (elem_align - 1)) {
+        claw_arena_oom();
+    }
+    const int64_t stride = (elem_size + elem_align - 1) & ~(elem_align - 1);
+    claw_arena* arena = (claw_arena*)malloc(sizeof(claw_arena));
+    if (arena == NULL) {
+        claw_arena_oom();
+    }
+    arena->blocks = NULL;
+    arena->len = 0;
+    arena->cap = 0;
+    arena->generation = 1;
+    arena->tag = claw_arena_next_tag++;
+    arena->stride = stride;
+    arena->alignment = elem_align;
+    // Roughly 64 KiB of payload per block, at least one slot.
+    arena->block_slots = stride >= 65536 ? 1 : 65536 / stride;
+    return arena;
 }
 
 void claw_runtime_arena_free(void* ptr) {
-    claw_arena* current = (claw_arena*)ptr;
-    while (current != NULL) {
-        claw_arena* next = current->next;
-        free(current);
-        current = next;
+    claw_arena* arena = (claw_arena*)ptr;
+    if (arena == NULL) {
+        return;
     }
+    const int64_t blocks_now = arena->cap / arena->block_slots;
+    for (int64_t i = 0; i < blocks_now; ++i) {
+        free(((void**)arena->blocks[i])[-1]);
+    }
+    free(arena->blocks);
+    free(arena);
 }
 
-void* claw_runtime_arena_alloc(void* arena_ptr, int64_t size, int64_t alignment) {
-    claw_arena* head = (claw_arena*)arena_ptr;
-    if (size <= 0) size = 1;
-    if (alignment <= 0) alignment = 1;
-    
-    // Find the first block that can satisfy the allocation
-    claw_arena* current = head;
-    while (current != NULL) {
-        uintptr_t current_addr = (uintptr_t)current->current;
-        uintptr_t offset = current_addr % (uintptr_t)alignment;
-        uintptr_t padding = offset == 0 ? 0 : (uintptr_t)alignment - offset;
-        
-        // A wrapped padding+size must not fit (runtime IR parity, K19):
-        // oversized requests fall through to the checked grow path.
-        if (padding <= SIZE_MAX - (size_t)size &&
-            (size_t)(current->end - current->current) >= padding + (size_t)size) {
-            void* result = current->current + padding;
-            current->current += padding + (size_t)size;
-            return result;
-        }
-        
-        if (current->next == NULL) {
-            break; // No more blocks, 'current' is the tail
-        }
-        current = current->next;
-    }
-    
-    // Need a new block; check size+alignment before it can overflow
-    // int64 (runtime IR parity, maturity K19).
-    if (size > INT64_MAX - alignment) {
-        fputs("fatal: Arena memory allocation failed.\n", stderr);
-        fflush(stderr);
-        abort();
-    }
-    claw_arena* new_block = claw_arena_allocate_block((size_t)(size + alignment));
-    current->next = new_block;
-    
-    uintptr_t current_addr = (uintptr_t)new_block->current;
-    uintptr_t offset = current_addr % (uintptr_t)alignment;
-    uintptr_t padding = offset == 0 ? 0 : (uintptr_t)alignment - offset;
-    
-    void* result = new_block->current + padding;
-    new_block->current += padding + (size_t)size;
-    return result;
+int64_t claw_runtime_arena_len(void* ptr) {
+    return ((claw_arena*)ptr)->len;
 }
 
-void claw_runtime_arena_reset(void* arena_ptr) {
-    claw_arena* current = (claw_arena*)arena_ptr;
-    while (current != NULL) {
-        current->current = current->start;
-        current = current->next;
+int64_t claw_runtime_arena_generation(void* ptr) {
+    return ((claw_arena*)ptr)->generation;
+}
+
+int64_t claw_runtime_arena_tag(void* ptr) {
+    return ((claw_arena*)ptr)->tag;
+}
+
+// Slot for the next payload, growing if needed; len moves only on
+// commit, after codegen has stored the payload. reserve aborts on
+// OOM (alloc); try_reserve returns NULL (try_alloc -> None).
+void* claw_runtime_arena_reserve(void* ptr) {
+    claw_arena* arena = (claw_arena*)ptr;
+    if (arena->len == arena->cap && !claw_arena_grow(arena)) {
+        claw_arena_oom();
     }
+    return claw_arena_slot(arena, arena->len);
+}
+
+void* claw_runtime_arena_try_reserve(void* ptr) {
+    claw_arena* arena = (claw_arena*)ptr;
+    if (arena->len == arena->cap && !claw_arena_grow(arena)) {
+        return NULL;
+    }
+    return claw_arena_slot(arena, arena->len);
+}
+
+void claw_runtime_arena_commit(void* ptr) {
+    ((claw_arena*)ptr)->len += 1;
+}
+
+void* claw_runtime_arena_slot_at(void* ptr, int64_t index) {
+    return claw_arena_slot((claw_arena*)ptr, index);
+}
+
+// Payloads were already dropped (reverse order) by codegen glue.
+void claw_runtime_arena_reset(void* ptr) {
+    claw_arena* arena = (claw_arena*)ptr;
+    arena->len = 0;
+    arena->generation += 1;
+}
+
+// get/get_mut: debug checks tag then generation then bounds and
+// panics in English; release keeps only the bounds check, so a stale
+// or foreign in-bounds slot reads the live payload now in that slot
+// (logically wrong, never memory-unsafe).
+void* claw_runtime_arena_check(void* ptr, int64_t index, int64_t generation, int64_t tag, int64_t debug) {
+    claw_arena* arena = (claw_arena*)ptr;
+    if (debug != 0) {
+        if (tag != arena->tag) {
+            claw_arena_panic("panic: arena id belongs to a different arena\n");
+        }
+        if (generation != arena->generation) {
+            claw_arena_panic("panic: arena id is stale: it was issued before the last `reset()`\n");
+        }
+    }
+    if (index < 0 || index >= arena->len) {
+        claw_arena_panic("panic: arena id is out of bounds for this arena\n");
+    }
+    return claw_arena_slot(arena, index);
+}
+
+// try_get/try_get_mut: never panics; tag and generation are checked
+// in every profile. 0 = ok, 1 = StaleId, 2 = ForeignId,
+// 3 = OutOfBounds (ArenaError case names; codegen maps by name).
+int64_t claw_runtime_arena_try_check(void* ptr, int64_t index, int64_t generation, int64_t tag) {
+    claw_arena* arena = (claw_arena*)ptr;
+    if (tag != arena->tag) {
+        return 2;
+    }
+    if (generation != arena->generation) {
+        return 1;
+    }
+    if (index < 0 || index >= arena->len) {
+        return 3;
+    }
+    return 0;
 }
 
 static void claw_finish_print(bool newline) {

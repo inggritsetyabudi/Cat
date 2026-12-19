@@ -87,14 +87,27 @@ void LlvmEmitter::materializeChoiceBinding(
         lines.push_back(
             "  " + fieldPtr + " = getelementptr inbounds i8, ptr " + payloadBase +
             ", i64 " + std::to_string(layoutField.offsetBytes));
-        const std::string loadedValue = state.temp("choice.payload.field");
-        lines.push_back(
-            "  " + loadedValue + " = load " + llvmType(caseIt->payloadTypes[i]) + ", ptr " + fieldPtr +
-            ", align " + std::to_string(layoutField.alignBytes));
         const std::string& bindingKey =
             i < binding.bindingKeys.size() && !binding.bindingKeys[i].empty()
                 ? binding.bindingKeys[i]
                 : binding.bindingNames[i];
+        if (isBorrowPayloadType(caseIt->payloadTypes[i])) {
+            // Borrow payload (try_get Ok): binding is the owner
+            // address, so field access/write-through reach the slot.
+            const std::string ownerPtr = state.temp("choice.payload.borrow");
+            lines.push_back(
+                "  " + ownerPtr + " = load ptr, ptr " + fieldPtr +
+                ", align " + std::to_string(layoutField.alignBytes));
+            state.namedAddresses[bindingKey] = ownerPtr;
+            state.namedValues.erase(bindingKey);
+            state.spillAddresses.erase(bindingKey);
+            state.valueTypes[bindingKey] = caseIt->payloadTypes[i];
+            continue;
+        }
+        const std::string loadedValue = state.temp("choice.payload.field");
+        lines.push_back(
+            "  " + loadedValue + " = load " + llvmType(caseIt->payloadTypes[i]) + ", ptr " + fieldPtr +
+            ", align " + std::to_string(layoutField.alignBytes));
         state.namedValues[bindingKey] = loadedValue;
         state.namedAddresses.erase(bindingKey);
         state.spillAddresses.erase(bindingKey);
@@ -372,6 +385,13 @@ void LlvmEmitter::constructChoiceValueAtAddress(
         lines.push_back(
             "  " + fieldPtr + " = getelementptr inbounds i8, ptr " + payloadBase +
             ", i64 " + std::to_string(layoutField.offsetBytes));
+        if (isBorrowPayloadType(caseIt->payloadTypes[i])) {
+            const std::string ownerPtr = ensureAddress(payloads[i], state, lines);
+            lines.push_back(
+                "  store ptr " + ownerPtr + ", ptr " + fieldPtr +
+                ", align " + std::to_string(layoutField.alignBytes));
+            continue;
+        }
         const std::string operand = ensureValue(payloads[i], state, lines);
         storeValueToAddress(fieldPtr, caseIt->payloadTypes[i], operand, layoutField.alignBytes, lines);
     }
