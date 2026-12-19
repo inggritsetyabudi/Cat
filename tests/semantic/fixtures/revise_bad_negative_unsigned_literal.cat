@@ -1,0 +1,4 @@
+fn main() {
+    val x: UInt8 = -1
+    println(x)
+}

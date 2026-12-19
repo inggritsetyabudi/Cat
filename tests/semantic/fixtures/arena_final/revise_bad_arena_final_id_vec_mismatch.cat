@@ -1,0 +1,18 @@
+// Arena final: one Vec[Id[T]] holds handles for one payload type.
+shape Node {
+    value: Int32
+}
+
+shape Edge {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var nodes: Arena[Node] = Arena[Node].new()
+    var edges: Arena[Edge] = Arena[Edge].new()
+    val node_id = nodes.alloc(Node { value: 1 })
+    val edge_id = edges.alloc(Edge { value: 2 })
+    val ids = vec[node_id, edge_id]
+    println(ids.len())
+    return 0
+}

@@ -6,6 +6,8 @@ fn once(value: Int32) -> Int32 {
 fn make_nested() -> ((Int32, Int32), Int32) {
     println("nested-factory")
     val ready = true
+    if ready {
+    }
     return ((once(1), once(2)), once(3))
 }
 

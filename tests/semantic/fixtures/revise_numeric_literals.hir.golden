@@ -1,4 +1,8 @@
 hir.module revise_numeric_literals
+hir.choice ArenaError
+  StaleId
+  ForeignId
+  OutOfBounds
 hir.choice Result
   Ok(T)
   Fail(E)

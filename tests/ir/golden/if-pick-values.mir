@@ -1,4 +1,9 @@
 mir.module revise_if_pick_values
+mir.choice ArenaError [abi=claw link=internal symbol=revise_if_pick_values::ArenaError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case StaleId @payload_offset=4 size=0 align=1
+  case ForeignId @payload_offset=4 size=0 align=1
+  case OutOfBounds @payload_offset=4 size=0 align=1
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_if_pick_values::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
@@ -43,7 +48,7 @@ mir.fn if_initializer(flag: Bool [scalar]) -> Int32 [scalar] [abi=claw link=inte
     goto if_join_2
   block if_else_1:
     var %t1: Int32
-    branch false -> if_then_3, if_else_4
+    branch flag -> if_then_3, if_else_4
   block if_then_3:
     store %t1 <- 66 : Int32
     goto if_join_5
@@ -230,8 +235,12 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_if_pick_value
     call println(%t23) : Unit
     drop %t23 : String
     %t24 = call anchor_ownership_join(false) : Anchor[String]
-    val dropped_anchor: Anchor[String] = %t24
+    val _: Anchor[String] = %t24
     %t25 = call anchor_ownership_join(true) : Anchor[String]
-    val returned_anchor: Anchor[String] = %t25
-    drop returned_anchor : Anchor[String]
-    drop dropped_anchor : Anchor[String]
+    val _: Anchor[String] = %t25
+    call terminal_if_initializer(true) : Unit
+    %t26 = left(1) : revise_if_pick_values::Route
+    call terminal_pick_initializer(%t26) : Unit
+    drop _ : Anchor[String]
+    drop _ : Anchor[String]
+    return unit : Unit

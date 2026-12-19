@@ -13,18 +13,20 @@ fn choose_owned(flag: Bool) -> String {
     }
 }
 fn main() -> Int32 {
+    val yes: Bool = true
+    val no: Bool = false
     val outer = String.from("outer owner")
     val outer_view = choose_view(true, outer.as_str())
     println(outer_view)
     val borrowed_view = choose_view(false, outer.as_str())
     println(borrowed_view)
-    val static_view = if false {
+    val static_view = if no {
         "static first"
     } else {
         "static second"
     }
     println(static_view)
-    val alias_view = if true {
+    val alias_view = if yes {
         val alias = outer.as_str()
         alias
     } else {
@@ -32,8 +34,8 @@ fn main() -> Int32 {
         alias
     }
     println(alias_view)
-    val nested = if true {
-        if false {
+    val nested = if yes {
+        if no {
             "nested false"
         } else {
             "nested true"
@@ -42,9 +44,10 @@ fn main() -> Int32 {
         "nested outer"
     }
     println(nested)
-    val safe = if true {
+    val safe = if yes {
         val local = String.from("dropped local")
         val literal = "literal safe"
+        val _ = local
         literal
     } else {
         "literal other"

@@ -74,7 +74,39 @@ bool isBuiltinChoiceTemplateDecl(const ChoiceDecl& choice) {
             choice.variants.size() == 2 && caseIs(0, "None", {}) &&
             caseIs(1, "Some", {"T"});
     }
+    if (choice.name == "ArenaError") {
+        // Builtin failure choice of Arena.try_get/try_get_mut: the
+        // cause is discriminated with an ordinary `pick`, exactly
+        // like any other payload-less choice.
+        return choice.typeParams.empty() && choice.variants.size() == 3 &&
+            caseIs(0, "StaleId", {}) && caseIs(1, "ForeignId", {}) &&
+            caseIs(2, "OutOfBounds", {});
+    }
     return false;
+}
+
+// Element types that lower end to end in Array[T, N] / Vec[T] /
+// Span[T] today: the plain Int32/UInt8 slice plus Id[T], the plain
+// arena handle. Id elements need no per-element drop, so Vec[Id[T]]
+// drop is exactly the buffer free and Array[Id[T], N] stays plain.
+bool isSupportedCollectionElementType(const ResolvedType& type) {
+    if (!type.isPlain() || type.isGeneric || !type.viewKind.empty() ||
+        !type.scopeName.empty() || !type.viewScope.empty()) {
+        return false;
+    }
+    if ((type.name == "Int32" || type.name == "UInt8") && type.params.empty()) {
+        return true;
+    }
+    return type.name == "Id" && type.params.size() == 1 &&
+        !type.params.front().isUnknown() && !type.params.front().isView();
+}
+
+bool isSupportedSequenceElementType(const ResolvedType& type) {
+    return isPlainScalarElementType(type) ||
+        (type.isPlain() && !type.isGeneric && type.viewKind.empty() &&
+         type.scopeName.empty() && type.viewScope.empty() &&
+         type.name == "Id" && type.params.size() == 1 &&
+         !type.params.front().isUnknown() && !type.params.front().isView());
 }
 
 bool isSupportedRangeElementType(const ResolvedType& type) {
@@ -82,6 +114,17 @@ bool isSupportedRangeElementType(const ResolvedType& type) {
         (type.name == "Int8" || type.name == "Int16" || type.name == "Int32" || type.name == "Int64" || type.name == "Int128" ||
          type.name == "UInt8" || type.name == "UInt16" || type.name == "UInt32" || type.name == "UInt64" || type.name == "UInt128" ||
          type.name == "USize" || type.name == "Char");
+}
+
+bool isPlainScalarElementType(const ResolvedType& type) {
+    return type.isPlain() && !type.isGeneric && type.params.empty() &&
+        type.viewKind.empty() &&
+        (type.name == "Bool" || type.name == "Char" ||
+         type.name == "Int8" || type.name == "Int16" || type.name == "Int32" ||
+         type.name == "Int64" || type.name == "Int128" ||
+         type.name == "UInt8" || type.name == "UInt16" || type.name == "UInt32" ||
+         type.name == "UInt64" || type.name == "UInt128" || type.name == "USize" ||
+         type.name == "Float32" || type.name == "Float64");
 }
 
 bool isSupportedRangeType(const ResolvedType& type) {

@@ -28,7 +28,8 @@ using namespace claw::driver::driver_detail;
 
 int main(int argc, char** argv) {
     const bool requestedBuild = argc > 1 &&
-        (std::string_view(argv[1]) == "build" || std::string_view(argv[1]) == "build-native");
+        (std::string_view(argv[1]) == "build" || std::string_view(argv[1]) == "build-native" ||
+         std::string_view(argv[1]) == "run");
     BuildProgress buildProgress(requestedBuild);
 
     if (argc == 2) {
@@ -354,8 +355,21 @@ int main(int argc, char** argv) {
         const auto warnings = collectProjectWarnings(project);
         if (!warnings.empty() && command == "build" && buildProfile == claw::driver::NativeBuildProfile::Release) {
             buildProgress.beforeMessage();
-            std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, true) << "\n";
-            std::cerr << "error[CAT0008]: warnings are treated as errors in a release build. Hint: fix the warnings above, or build without --release while iterating.\n";
+            // Release treats warnings as errors: show them as errors,
+            // and name dead code (CAT0301) explicitly so it is clear
+            // it must be fixed, not merely noted, before release.
+            auto releaseDiagnostics = warnings;
+            bool hasDeadCode = false;
+            for (auto& diagnostic : releaseDiagnostics) {
+                if (diagnostic.stage == "dead-code") hasDeadCode = true;
+                diagnostic.severity = claw::frontend::DiagnosticSeverity::Error;
+            }
+            std::cerr << formatDiagnosticsWithSources(releaseDiagnostics, diagnosticPath, source, true) << "\n";
+            if (hasDeadCode) {
+                std::cerr << "error[CAT0008]: warnings are treated as errors in a release build, and dead code (CAT0301) must be fixed before release. Hint: fix the diagnostics above, or build without --release while iterating.\n";
+            } else {
+                std::cerr << "error[CAT0008]: warnings are treated as errors in a release build. Hint: fix the warnings above, or build without --release while iterating.\n";
+            }
             return 1;
         }
         if (!warnings.empty()) {
@@ -510,15 +524,37 @@ int main(int argc, char** argv) {
                       if (project.config.has_value()) for (const auto& [n, v] : project.config->dependencies) o << n << " " << v << "\n"; }
                 }
                 buildProgress.succeed();
-                if (isRun) {
-                    std::cerr.flush(); std::cout.flush();
-                    const std::string cmd = "\"" + std::filesystem::absolute(builtPath).string() + "\"";
-                    const int rc = std::system(cmd.c_str());
-                    return rc == 0 ? 0 : 1;
-                }
                 const std::string finished = std::string("Completed ") +
                     (buildProfile == claw::driver::NativeBuildProfile::Release ? "`release`" : "`[debug + unoptimized]`") +
                     " build in " + std::to_string(elapsed) + "s";
+                if (isRun) {
+                    // Completed first, then the green Running line with
+                    // the binary path (relative to the working directory
+                    // when it lives under it, e.g. target/debug/<name>),
+                    // then the program's own output below it. Status goes
+                    // to stderr; color only on a color terminal.
+                    const std::filesystem::path absoluteBuilt =
+                        std::filesystem::absolute(builtPath);
+                    std::error_code relativeEc;
+                    const std::filesystem::path relativeBuilt =
+                        std::filesystem::relative(absoluteBuilt, relativeEc);
+                    const std::string shownPath =
+                        (!relativeEc && !relativeBuilt.empty() &&
+                         *relativeBuilt.begin() != "..")
+                            ? relativeBuilt.generic_string()
+                            : absoluteBuilt.string();
+                    if (diagnosticColorEnabled()) {
+                        std::cerr << "\033[1;32m" << finished << "\033[0m\n"
+                                  << "\033[1;32m     Running\033[0m " << shownPath << "\n";
+                    } else {
+                        std::cerr << finished << "\n"
+                                  << "     Running " << shownPath << "\n";
+                    }
+                    std::cerr.flush(); std::cout.flush();
+                    const std::string cmd = "\"" + absoluteBuilt.string() + "\"";
+                    const int rc = std::system(cmd.c_str());
+                    return rc == 0 ? 0 : 1;
+                }
                 const std::string output = "     Output " + std::filesystem::absolute(builtPath).string();
                 if (diagnosticColorEnabled()) {
                     std::cerr << "\033[1;32m" << finished << "\033[0m\n"

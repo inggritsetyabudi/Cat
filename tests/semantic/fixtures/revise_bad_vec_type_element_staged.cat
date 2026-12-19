@@ -1,4 +1,4 @@
-fn size(values: Vec[Float64]) -> USize {
+fn size(values: Vec[Float128]) -> USize {
     return values.len()
 }
 

@@ -38,8 +38,8 @@ IterableInfo require_iterable(
         result.element_type = "UInt8";
     } else {
         reject_admission(context.where() + ": " + role + " type '" + iterable.type +
-            "' is not an iterable type supported by the native backend yet (only Range, Array[Int32/UInt8, N], "
-            "Vec[Int32/UInt8], Span[Int32/UInt8] and Str).");
+            "' is not an iterable type supported by the native backend yet (only Range, Array[Int32/UInt8/Id[T], N], "
+            "Vec and Span over plain scalar or Id[T] elements, and Str).");
     }
     // A borrowed fixed array scans through its address, exactly as
     // the builder materializes it (proven by the Arena.alloc fixture).

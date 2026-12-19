@@ -1,4 +1,9 @@
 mir.module revise_discarded_binary_anchor_temporary
+mir.choice ArenaError [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::ArenaError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case StaleId @payload_offset=4 size=0 align=1
+  case ForeignId @payload_offset=4 size=0 align=1
+  case OutOfBounds @payload_offset=4 size=0 align=1
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)

@@ -492,9 +492,10 @@ std::optional<std::size_t> parse_array_length(std::string_view text) {
 std::optional<DirectTypeInfo> resolve_type(
     const DirectProgram& program, const std::string& normalized,
     std::unordered_set<std::string>& active) {
-    // A type that contains itself by value (even through Anchor/choice
-    // payloads) makes the emitter's owned-drop expansion recurse without
-    // bound; admission rejects it instead of replicating that failure.
+    // A type that contains itself by value (even through choice
+    // payloads) has no finite layout; admission rejects it. The one
+    // cycle that resolves is through Arena[T], a heap indirection
+    // whose drop glue is outlined (see the re-entry case below).
     // Expansion budget: Pair[T]{a:T,b:T} nested to depth d otherwise
     // resolves in 2^d expansions per type_info call.
     thread_local int resolve_depth = 0;
@@ -504,9 +505,25 @@ std::optional<DirectTypeInfo> resolve_type(
         return std::nullopt;
     }
     ++resolve_depth;
+    const auto parsed = parse_type(normalized);
     if (!active.insert(normalized).second) {
         --resolve_depth;
         if (resolve_depth == 0) resolve_expansions = 0;
+        // Re-entering the same Arena[T] is the recursive-payload
+        // shape (Node { children: Arena[Node] }): the arena is a
+        // heap indirection with outlined drop glue, so resolution
+        // stops here; the outer frame validates the payload.
+        if (parsed.has_value() && !parsed->is_ref && parsed->base == "Arena" &&
+            parsed->args.size() == 1 && !is_direct_ref_type(parsed->args.front())) {
+            DirectTypeInfo info;
+            info.normalized = normalized;
+            info.kind = DirectTypeKind::Arena;
+            info.element_type = parsed->args.front();
+            info.size_bytes = 8;
+            info.align_bytes = 8;
+            info.owned_drop = true;
+            return info;
+        }
         return std::nullopt;
     }
     const auto finish = [&](std::optional<DirectTypeInfo> info) {
@@ -515,7 +532,6 @@ std::optional<DirectTypeInfo> resolve_type(
         if (resolve_depth == 0) resolve_expansions = 0;
         return info;
     };
-    const auto parsed = parse_type(normalized);
     if (!parsed.has_value()) {
         return finish(std::nullopt);
     }
@@ -665,9 +681,10 @@ std::optional<DirectTypeInfo> resolve_type(
         return finish(info);
     }
     if (base == "Array" && parsed->args.size() == 2 &&
-        (parsed->args.front() == "Int32" || parsed->args.front() == "UInt8")) {
+        is_direct_collection_element_type(parsed->args.front())) {
         const auto length = parse_array_length(parsed->args[1]);
-        const std::size_t element_size = parsed->args.front() == "UInt8" ? 1 : 4;
+        const std::size_t element_size =
+            direct_collection_element_size(parsed->args.front());
         if (!length.has_value() ||
             *length > kMaxTypeSizeBytes / element_size) {
             return finish(std::nullopt);
@@ -676,11 +693,11 @@ std::optional<DirectTypeInfo> resolve_type(
         info.element_type = parsed->args.front();
         info.array_length = *length;
         info.size_bytes = *length * element_size;
-        info.align_bytes = element_size;
+        info.align_bytes = direct_collection_element_align(parsed->args.front());
         return finish(info);
     }
     if (base == "Span" && parsed->args.size() == 1 &&
-        (parsed->args.front() == "Int32" || parsed->args.front() == "UInt8")) {
+        is_direct_plain_scalar_type(parsed->args.front())) {
         info.kind = DirectTypeKind::Span;
         info.element_type = parsed->args.front();
         info.size_bytes = 16;
@@ -688,9 +705,9 @@ std::optional<DirectTypeInfo> resolve_type(
         return finish(info);
     }
     if (base == "Vec" && parsed->args.size() == 1 &&
-        (parsed->args.front() == "Int32" || parsed->args.front() == "UInt8")) {
+        is_direct_plain_scalar_type(parsed->args.front())) {
         // Owned heap buffer {ptr, len, cap}, the String layout;
-        // plain elements need no per-element drop glue.
+        // plain scalar or Id[T] elements need no per-element drop glue.
         info.kind = DirectTypeKind::Vec;
         info.element_type = parsed->args.front();
         info.size_bytes = 24;

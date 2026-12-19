@@ -1,6 +1,7 @@
 fn calculate() -> Int32 {
     9
-    if true {
+    val flag: Bool = true
+    if flag {
         7
         40 + 2
     } else {

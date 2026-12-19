@@ -4,5 +4,6 @@ fn span_len(values: Vec[Int32]) -> USize {
 }
 
 fn main() {
+    val _ = span_len(vec[1])
     println(1)
 }

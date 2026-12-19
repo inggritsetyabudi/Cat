@@ -1,0 +1,6 @@
+fn main() {
+    if true {
+        Anchor.new(String.from("hi"))
+    }
+    println(1)
+}

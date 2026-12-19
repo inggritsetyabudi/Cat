@@ -697,6 +697,7 @@ std::unique_ptr<llvm::Module> build_direct_module(
         FunctionBuilder function_builder(module_builder, *function);
         function_builder.build();
     }
+    module_builder.build_drop_functions();
 
     // Native entry wrapper, same contract as the text emitter.
     auto* main_type = llvm::FunctionType::get(llvm::Type::getInt32Ty(context), {}, false);

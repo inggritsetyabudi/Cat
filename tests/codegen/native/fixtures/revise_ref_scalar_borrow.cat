@@ -2,7 +2,8 @@ fn forward(value: ref Int32) {
     show(value)
 }
 fn show(value: ref Int32) {
-    println(if true { value } else { value })
+    val flag: Bool = true
+    println(if flag { value } else { value })
 }
 fn main() {
     var x: Int32 = 41
@@ -23,6 +24,6 @@ fn main() {
     val letter: Char = 'A'
     val letter_ref: ref Char = ref letter
     println(letter_ref)
-    val chosen: ref Int32 = if true { ref x } else { ref x }
+    val chosen: ref Int32 = if flag { ref x } else { ref x }
     println(chosen)
 }

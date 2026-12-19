@@ -314,6 +314,15 @@ bool isNumericTypeName(const std::string& name);
 bool isIntegerLikeTypeName(const std::string& name);
 bool isIntegerLiteralType(const ResolvedType& type);
 bool isSupportedRangeElementType(const ResolvedType& type);
+// Plain scalar element admitted in Vec[T]/Span[T]: Bool, Char, every
+// integer width, USize, Float32 and Float64. Float128 stays staged
+// with its lowering; owned/borrowed/generic elements need drop glue.
+// Array[T, N] boundary: Int32, UInt8 and Id[T].
+bool isSupportedCollectionElementType(const ResolvedType& type);
+bool isPlainScalarElementType(const ResolvedType& type);
+// Vec[T]/Span[T] boundary: plain scalars plus the plain arena
+// handle Id[T] (no per-element drop glue for either).
+bool isSupportedSequenceElementType(const ResolvedType& type);
 bool isSupportedRangeType(const ResolvedType& type);
 bool canAssignType(const ResolvedType& from, const ResolvedType& to);
 bool canCompareTypes(const ResolvedType& left, const ResolvedType& right);

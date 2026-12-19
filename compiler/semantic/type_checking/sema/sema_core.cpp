@@ -184,7 +184,7 @@ void SemanticAnalyzer::reportWarning(const AstNode* node, const std::string& msg
     semanticWarnings.push_back(std::move(diagnostic));
 }
 
-void SemanticAnalyzer::warnNonTailValueExpression(const Stmt* stmt) {
+void SemanticAnalyzer::warnNonTailValueExpression(const Stmt* stmt, bool isDiscardedTail) {
     const auto* expressionStmt = dynamic_cast<const ExprStmt*>(stmt);
     if (!expressionStmt || !expressionStmt->expr) {
         return;
@@ -213,16 +213,25 @@ void SemanticAnalyzer::warnNonTailValueExpression(const Stmt* stmt) {
         return;
     }
 
+    // A bare-statement Anchor temporary is dropped by the cleanup
+    // schedule, so it only warns; as a discarded block tail nothing
+    // drops it, so Anchor is rejected there like every owned type.
     if (type->isOwned() && !isPlaceExpression(expr) && !isStaticStringLiteral(expr) &&
-        type->name != "Anchor") {
+        (isDiscardedTail || type->name != "Anchor")) {
         reportError(
             expressionStmt,
             "Cannot discard owned temporary of type `" + type->describe() +
-                "` as a bare statement. Hint: bind it to a name if you need it, or write "
-                "`val _ = ...` to drop it explicitly.");
+                (isDiscardedTail
+                     ? "` as the final expression of a block whose value is discarded. Hint: bind it to a name if you need it, or write "
+                       "`val _ = ...` to drop it explicitly."
+                     : "` as a bare statement. Hint: bind it to a name if you need it, or write "
+                       "`val _ = ...` to drop it explicitly."));
         return;
     }
 
+    if (isDiscardedTail) {
+        return;
+    }
     reportWarning(
         expressionStmt,
         "Non-final expression value is ignored; only the final expression in a block returns implicitly.");

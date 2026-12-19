@@ -442,10 +442,15 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
             return;
         }
         const ParsedTypeName vecType = parseTypeName(value.type);
+        static const std::unordered_set<std::string> plainScalarElements = {
+            "Bool", "Char", "Int8", "Int16", "Int32", "Int64", "Int128",
+            "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize",
+            "Float32", "Float64"};
         if (vecType.base != "Vec" || vecType.args.size() != 1 ||
-            (vecType.args.front() != "Int32" && vecType.args.front() != "UInt8")) {
+            !(plainScalarElements.contains(vecType.args.front()) ||
+              isCollectionElementTypeText(vecType.args.front()))) {
             throw std::runtime_error(
-                "LLVM lowering expected Vec[Int32] or Vec[UInt8] result type for Vec.literal, got '" +
+                "LLVM lowering expected a Vec over a plain scalar or Id[T] element for Vec.literal, got '" +
                 value.type + "'.");
         }
         const std::string elementType = vecType.args.front();

@@ -1,0 +1,8 @@
+// Arena final: ArenaError is a built-in choice name.
+choice ArenaError {
+    stale
+}
+
+fn main() -> Int32 {
+    return 0
+}

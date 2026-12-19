@@ -1,0 +1,661 @@
+#include "driver/driver_internal.h"
+
+#include "frontend/ast/ast.h"
+#include "frontend/diagnostics/diagnostics.h"
+#include "driver/workspace/workspace.h"
+
+#include <algorithm>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+// Dead-code analysis (CAT0301). Deliberately conservative: every
+// diagnostic here is provable from the AST alone, with no type or
+// value information beyond literal Bool conditions. Anything that
+// needs semantic knowledge is left out rather than guessed:
+//
+//   * statements after an unconditional return/stop/skip, after an
+//     if/else or pick whose every branch leaves the block, or after
+//     a `loop`/`loop true` with no `stop` that targets it;
+//   * the dead branch of `if true` / `if false` (and `not` of a
+//     literal) and the body of `loop false`;
+//   * local `val`/`var` bindings that are never read (a plain `=`
+//     assignment is a write, not a read; compound assignment reads);
+//   * private top-level functions unreachable from `main`, `share`
+//     functions, methods, contract methods, or static initializers.
+//
+// Not covered, on purpose: unused parameters, pattern/scan/try
+// bindings, shapes/choices/statics, duplicate or covered pick
+// branches (semantic analysis already rejects those as errors in
+// every profile), constant conditions beyond Bool literals, and
+// anything inside `raw` blocks beyond counting name uses there.
+// `share`, `main`, body-less (foreign/contract) declarations, and
+// the '_' binding are never reported.
+
+namespace claw::driver {
+
+using namespace driver_detail;
+using namespace claw::frontend;
+
+namespace {
+
+std::optional<bool> literalBool(const Expr* expr) {
+    if (const auto* literal = dynamic_cast<const BoolExpr*>(expr)) {
+        return literal->value;
+    }
+    if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
+        if (unary->op == "not") {
+            if (const auto inner = literalBool(unary->operand.get())) {
+                return !*inner;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+bool blockDiverges(const BlockStmt* block);
+bool stmtDiverges(const Stmt* stmt);
+bool exprDiverges(const Expr* expr);
+
+// True when a `stop` inside `stmt` would leave the loop whose body
+// is being examined (stops inside nested loops/scans target those).
+bool containsTargetedStop(const Stmt* stmt);
+bool containsTargetedStopInExpr(const Expr* expr);
+bool containsTargetedStopInBlock(const BlockStmt* block) {
+    if (!block) return false;
+    for (const auto& stmt : block->statements) {
+        if (containsTargetedStop(stmt.get())) return true;
+    }
+    return false;
+}
+bool containsTargetedStopInExpr(const Expr* expr) {
+    if (!expr) return false;
+    if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+        return containsTargetedStopInExpr(ifExpr->condition.get()) ||
+               containsTargetedStopInBlock(ifExpr->thenBlock.get()) ||
+               containsTargetedStopInBlock(ifExpr->elseBlock.get());
+    }
+    if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
+        if (containsTargetedStopInExpr(pick->value.get())) return true;
+        for (const auto& branch : pick->branches) {
+            if (containsTargetedStopInBlock(branch.body.get())) return true;
+        }
+        return false;
+    }
+    if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
+        return containsTargetedStopInExpr(binary->left.get()) ||
+               containsTargetedStopInExpr(binary->right.get());
+    }
+    if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
+        return containsTargetedStopInExpr(unary->operand.get());
+    }
+    if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        if (containsTargetedStopInExpr(call->callee.get())) return true;
+        for (const auto& arg : call->args) {
+            if (containsTargetedStopInExpr(arg.get())) return true;
+        }
+        return false;
+    }
+    if (const auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+        return containsTargetedStopInExpr(member->object.get());
+    }
+    if (const auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+        return containsTargetedStopInExpr(index->object.get()) ||
+               containsTargetedStopInExpr(index->index.get());
+    }
+    if (const auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
+        return containsTargetedStopInExpr(borrow->target.get());
+    }
+    if (const auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
+        for (const auto& element : tuple->elements) {
+            if (containsTargetedStopInExpr(element.get())) return true;
+        }
+    }
+    if (const auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
+        for (const auto& element : array->elements) {
+            if (containsTargetedStopInExpr(element.get())) return true;
+        }
+    }
+    if (const auto* shape = dynamic_cast<const ShapeInitExpr*>(expr)) {
+        for (const auto& field : shape->fields) {
+            if (containsTargetedStopInExpr(field.value.get())) return true;
+        }
+    }
+    return false;
+}
+bool containsTargetedStop(const Stmt* stmt) {
+    if (!stmt) return false;
+    if (dynamic_cast<const StopStmt*>(stmt)) return true;
+    if (const auto* block = dynamic_cast<const BlockStmt*>(stmt)) {
+        return containsTargetedStopInBlock(block);
+    }
+    if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
+        return containsTargetedStopInExpr(ifStmt->condition.get()) ||
+               containsTargetedStopInBlock(ifStmt->thenBlock.get()) ||
+               containsTargetedStopInBlock(ifStmt->elseBlock.get());
+    }
+    if (const auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
+        if (containsTargetedStopInExpr(pick->value.get())) return true;
+        for (const auto& branch : pick->branches) {
+            if (containsTargetedStopInBlock(branch.body.get())) return true;
+        }
+        return false;
+    }
+    if (const auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
+        return containsTargetedStopInExpr(tryStmt->expr.get()) ||
+               containsTargetedStopInBlock(tryStmt->failBlock.get());
+    }
+    if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
+        return containsTargetedStopInBlock(scope->body.get());
+    }
+    if (const auto* raw = dynamic_cast<const RawStmt*>(stmt)) {
+        return containsTargetedStopInBlock(raw->body.get());
+    }
+    // Nested loop/scan bodies own their stops; other statements can
+    // only hide a stop inside an if/pick expression.
+    if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
+        return containsTargetedStopInExpr(exprStmt->expr.get());
+    }
+    if (const auto* binding = dynamic_cast<const BindingStmt*>(stmt)) {
+        return containsTargetedStopInExpr(binding->value.get());
+    }
+    if (const auto* assign = dynamic_cast<const AssignStmt*>(stmt)) {
+        return containsTargetedStopInExpr(assign->value.get());
+    }
+    if (const auto* ret = dynamic_cast<const ReturnStmt*>(stmt)) {
+        return containsTargetedStopInExpr(ret->value.get());
+    }
+    return false;
+}
+
+bool pickDiverges(const std::vector<PickBranch>& branches) {
+    // Only a '_' catch-all proves coverage without type information;
+    // a bare binding pattern may still be a choice variant tag here
+    // (semantic analysis rewrites it later), so it proves nothing.
+    bool hasCatchAll = false;
+    for (const auto& branch : branches) {
+        if (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard) {
+            hasCatchAll = true;
+        }
+        if (!blockDiverges(branch.body.get())) return false;
+    }
+    return hasCatchAll && !branches.empty();
+}
+
+bool exprDiverges(const Expr* expr) {
+    if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+        if (const auto condition = literalBool(ifExpr->condition.get())) {
+            return blockDiverges(*condition ? ifExpr->thenBlock.get()
+                                            : ifExpr->elseBlock.get());
+        }
+        return ifExpr->elseBlock && blockDiverges(ifExpr->thenBlock.get()) &&
+               blockDiverges(ifExpr->elseBlock.get());
+    }
+    if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
+        return pickDiverges(pick->branches);
+    }
+    return false;
+}
+
+bool stmtDiverges(const Stmt* stmt) {
+    if (!stmt) return false;
+    if (dynamic_cast<const ReturnStmt*>(stmt) ||
+        dynamic_cast<const StopStmt*>(stmt) ||
+        dynamic_cast<const SkipStmt*>(stmt)) {
+        return true;
+    }
+    if (const auto* block = dynamic_cast<const BlockStmt*>(stmt)) {
+        return blockDiverges(block);
+    }
+    if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
+        if (const auto condition = literalBool(ifStmt->condition.get())) {
+            return blockDiverges(*condition ? ifStmt->thenBlock.get()
+                                            : ifStmt->elseBlock.get());
+        }
+        return ifStmt->elseBlock && blockDiverges(ifStmt->thenBlock.get()) &&
+               blockDiverges(ifStmt->elseBlock.get());
+    }
+    if (const auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
+        return pickDiverges(pick->branches);
+    }
+    if (const auto* loop = dynamic_cast<const LoopStmt*>(stmt)) {
+        const bool endless = !loop->condition ||
+            literalBool(loop->condition.get()) == std::optional<bool>(true);
+        return endless && !containsTargetedStopInBlock(loop->body.get());
+    }
+    if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
+        return blockDiverges(scope->body.get());
+    }
+    if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
+        return exprDiverges(exprStmt->expr.get());
+    }
+    if (const auto* binding = dynamic_cast<const BindingStmt*>(stmt)) {
+        return exprDiverges(binding->value.get());
+    }
+    if (const auto* assign = dynamic_cast<const AssignStmt*>(stmt)) {
+        return exprDiverges(assign->value.get());
+    }
+    return false;
+}
+
+bool blockDiverges(const BlockStmt* block) {
+    if (!block) return false;
+    for (const auto& stmt : block->statements) {
+        if (stmtDiverges(stmt.get())) return true;
+    }
+    return false;
+}
+
+struct BindingInfo {
+    std::string name;
+    SourceSpan span;
+    bool reportable = false;
+    bool used = false;
+    // A borrow binding (`val alias: ref mut T = ref mut x`) is read
+    // by an assignment through it, unlike a plain variable.
+    bool isBorrow = false;
+};
+
+bool exprIsBorrow(const Expr* expr) {
+    if (dynamic_cast<const BorrowExpr*>(expr)) return true;
+    if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+        auto blockTailIsBorrow = [](const BlockStmt* block) {
+            if (!block || block->statements.empty()) return false;
+            const auto* tail =
+                dynamic_cast<const ExprStmt*>(block->statements.back().get());
+            return tail && exprIsBorrow(tail->expr.get());
+        };
+        return blockTailIsBorrow(ifExpr->thenBlock.get()) ||
+               blockTailIsBorrow(ifExpr->elseBlock.get());
+    }
+    return false;
+}
+
+class UnitAnalyzer {
+public:
+    explicit UnitAnalyzer(std::string path) : path_(std::move(path)) {}
+
+    std::vector<Diagnostic> run(const ModuleDecl& module) {
+        struct FnWork {
+            const FnDecl* fn = nullptr;
+            std::set<std::string> identUses;
+            bool root = false;
+        };
+        std::vector<FnWork> functions;
+        std::set<std::string> rootUses;
+
+        for (const auto& decl : module.declarations) {
+            if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
+                FnWork work;
+                work.fn = fn;
+                work.root = fn->isShared || fn->name == "main" || !fn->body;
+                if (fn->body) {
+                    currentUses_ = &work.identUses;
+                    walkFunction(*fn);
+                    currentUses_ = nullptr;
+                }
+                functions.push_back(std::move(work));
+            } else if (const auto* impl = dynamic_cast<const ImplementsDecl*>(decl.get())) {
+                for (const auto& method : impl->methods) {
+                    if (method && method->body) {
+                        currentUses_ = &rootUses;
+                        walkFunction(*method);
+                        currentUses_ = nullptr;
+                    }
+                }
+            } else if (const auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
+                for (const auto& method : contract->methods) {
+                    if (method && method->body) {
+                        currentUses_ = &rootUses;
+                        walkFunction(*method);
+                        currentUses_ = nullptr;
+                    }
+                }
+            } else if (const auto* stat = dynamic_cast<const StaticDecl*>(decl.get())) {
+                currentUses_ = &rootUses;
+                walkExpr(stat->init.get());
+                currentUses_ = nullptr;
+                flushBindings();
+            }
+        }
+
+        // Reachability over private functions: a helper called only
+        // from dead code is itself dead. Name-based edges can only
+        // over-approximate use (a shadowing local with the same name
+        // counts as a use), never invent a false positive.
+        std::unordered_map<std::string, size_t> byName;
+        for (size_t i = 0; i < functions.size(); ++i) {
+            byName.emplace(functions[i].fn->name, i);
+        }
+        std::vector<bool> reachable(functions.size(), false);
+        std::vector<size_t> worklist;
+        auto markUsed = [&](const std::set<std::string>& uses) {
+            for (const auto& name : uses) {
+                const auto it = byName.find(name);
+                if (it != byName.end() && !reachable[it->second]) {
+                    reachable[it->second] = true;
+                    worklist.push_back(it->second);
+                }
+            }
+        };
+        markUsed(rootUses);
+        for (size_t i = 0; i < functions.size(); ++i) {
+            if (functions[i].root && !reachable[i]) {
+                reachable[i] = true;
+                worklist.push_back(i);
+            }
+        }
+        while (!worklist.empty()) {
+            const size_t index = worklist.back();
+            worklist.pop_back();
+            markUsed(functions[index].identUses);
+        }
+        for (size_t i = 0; i < functions.size(); ++i) {
+            const FnDecl* fn = functions[i].fn;
+            if (reachable[i] || fn->isShared || fn->name == "main" || !fn->body ||
+                (!fn->name.empty() && fn->name.front() == '_')) {
+                continue;
+            }
+            report(fn->span,
+                   "unused private function '" + fn->name +
+                       "': it is not reachable from 'main', a 'share' function, "
+                       "or any other entry point in this module. Hint: remove it, "
+                       "call it from reachable code, or mark it 'share' if other "
+                       "modules should use it.");
+        }
+
+        std::sort(diagnostics_.begin(), diagnostics_.end(),
+                  [](const Diagnostic& a, const Diagnostic& b) {
+                      if (a.span.line != b.span.line) return a.span.line < b.span.line;
+                      if (a.span.column != b.span.column) return a.span.column < b.span.column;
+                      return a.message < b.message;
+                  });
+        return std::move(diagnostics_);
+    }
+
+private:
+    void report(SourceSpan span, std::string message) {
+        if (suppress_ > 0) return;
+        Diagnostic diagnostic;
+        diagnostic.severity = DiagnosticSeverity::Warning;
+        diagnostic.stage = "dead-code";
+        diagnostic.message = std::move(message);
+        diagnostic.span = span;
+        diagnostic.path = path_;
+        diagnostics_.push_back(std::move(diagnostic));
+    }
+
+    void define(const std::string& name, SourceSpan span, bool reportable,
+                bool isBorrow = false) {
+        if (name.empty() || scopes_.empty()) return;
+        auto info = std::make_unique<BindingInfo>();
+        info->name = name;
+        info->span = span;
+        info->isBorrow = isBorrow;
+        info->reportable = reportable && suppress_ == 0 &&
+            name.front() != '_';
+        scopes_.back().push_back(info.get());
+        bindings_.push_back(std::move(info));
+    }
+
+    void definePattern(const PickPattern* pattern) {
+        if (!pattern) return;
+        if (pattern->kind == PickPatternKind::Binding) {
+            define(pattern->name, pattern->span, false);
+        }
+        for (const auto& element : pattern->elements) {
+            definePattern(element.get());
+        }
+    }
+
+    // Marks the innermost binding of `name` used; returns it, if any.
+    BindingInfo* resolve(const std::string& name) {
+        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
+            for (auto binding = scope->rbegin(); binding != scope->rend(); ++binding) {
+                if ((*binding)->name == name) return *binding;
+            }
+        }
+        return nullptr;
+    }
+
+    void useName(const std::string& name) {
+        if (currentUses_) currentUses_->insert(name);
+        if (BindingInfo* binding = resolve(name)) binding->used = true;
+    }
+
+    void walkFunction(const FnDecl& fn) {
+        scopes_.emplace_back();
+        for (const auto& param : fn.params) {
+            define(param.name, param.span, false);
+        }
+        walkBlock(fn.body.get());
+        scopes_.pop_back();
+        flushBindings();
+    }
+
+    void flushBindings() {
+        for (const auto& binding : bindings_) {
+            if (binding->reportable && !binding->used) {
+                report(binding->span,
+                       "unused variable '" + binding->name +
+                           "': its value is never read. Hint: remove the binding, "
+                           "use the value, or rename it to '_' if it is "
+                           "intentionally unused.");
+            }
+            binding->reportable = false; // reported once, per function
+        }
+    }
+
+    void walkBlock(const BlockStmt* block) {
+        if (!block) return;
+        scopes_.emplace_back();
+        const Stmt* diverger = nullptr;
+        for (const auto& stmt : block->statements) {
+            if (diverger) {
+                reportUnreachable(stmt.get(), diverger);
+                break; // one diagnostic per dead tail, no cascade
+            }
+            walkStmt(stmt.get());
+            if (stmtDiverges(stmt.get())) diverger = stmt.get();
+        }
+        scopes_.pop_back();
+    }
+
+    void reportUnreachable(const Stmt* stmt, const Stmt* diverger) {
+        std::string cause = "every path through the code above it leaves this block";
+        std::string fix = "remove this statement, or change the code above it "
+                          "if this statement was meant to run";
+        if (dynamic_cast<const ReturnStmt*>(diverger)) {
+            cause = "the 'return' above it always leaves the function";
+            fix = "remove this statement, or move it above the 'return' "
+                  "if it was meant to run";
+        } else if (dynamic_cast<const StopStmt*>(diverger)) {
+            cause = "the 'stop' above it always leaves the loop";
+            fix = "remove this statement, or move it above the 'stop' "
+                  "if it was meant to run";
+        } else if (dynamic_cast<const SkipStmt*>(diverger)) {
+            cause = "the 'skip' above it always moves to the next iteration";
+            fix = "remove this statement, or move it above the 'skip' "
+                  "if it was meant to run";
+        }
+        report(stmt->span,
+               "unreachable code: this statement can never run because " + cause +
+                   ". Hint: " + fix + ".");
+    }
+
+    void walkBranch(const BlockStmt* block, bool dead, const std::string& message) {
+        if (!block) return;
+        if (dead) {
+            if (!block->statements.empty()) report(block->span, message);
+            return; // do not analyze (or count uses in) dead branches
+        }
+        walkBlock(block);
+    }
+
+    void walkIf(const Expr* condition, const BlockStmt* thenBlock,
+                const BlockStmt* elseBlock) {
+        walkExpr(condition);
+        const auto literal = literalBool(condition);
+        walkBranch(thenBlock, literal == std::optional<bool>(false),
+                   "unreachable code: this branch can never run because the "
+                   "condition above is always false. Hint: remove this branch, "
+                   "or change the condition if both paths were meant to run.");
+        walkBranch(elseBlock, literal == std::optional<bool>(true),
+                   "unreachable code: this 'else' branch can never run because "
+                   "the condition above is always true. Hint: remove the 'else' "
+                   "branch, or change the condition if both paths were meant "
+                   "to run.");
+    }
+
+    void walkPickBranches(const std::vector<PickBranch>& branches) {
+        for (const auto& branch : branches) {
+            scopes_.emplace_back();
+            definePattern(branch.pattern.get());
+            walkBlock(branch.body.get());
+            scopes_.pop_back();
+        }
+    }
+
+    void walkStmt(const Stmt* stmt) {
+        if (!stmt) return;
+        if (const auto* block = dynamic_cast<const BlockStmt*>(stmt)) {
+            walkBlock(block);
+        } else if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
+            walkExpr(exprStmt->expr.get());
+        } else if (const auto* ret = dynamic_cast<const ReturnStmt*>(stmt)) {
+            walkExpr(ret->value.get());
+        } else if (const auto* assign = dynamic_cast<const AssignStmt*>(stmt)) {
+            walkExpr(assign->value.get());
+            if (const auto* ident = dynamic_cast<const IdentExpr*>(assign->target.get())) {
+                // A plain '=' to a plain variable is a write, not a
+                // read; compound assignment ('+=', ...) reads it
+                // first, and assigning through a borrow binding
+                // (`alias = true` where alias is `ref mut Bool`)
+                // reads the borrow itself.
+                BindingInfo* binding = resolve(ident->name);
+                if (assign->op != "=" || (binding && binding->isBorrow)) {
+                    useName(ident->name);
+                }
+            } else {
+                walkExpr(assign->target.get());
+            }
+        } else if (const auto* binding = dynamic_cast<const BindingStmt*>(stmt)) {
+            walkExpr(binding->value.get());
+            if (binding->tuplePattern) {
+                definePattern(binding->tuplePattern.get());
+            } else {
+                // An initializer that always leaves the block never
+                // produces a value to read; the unreachable-code
+                // diagnostic for what follows is the one to fix.
+                define(binding->name, binding->span,
+                       !exprDiverges(binding->value.get()),
+                       exprIsBorrow(binding->value.get()) ||
+                           (binding->type && !binding->type->viewKind.empty()));
+            }
+        } else if (const auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
+            walkExpr(tryStmt->expr.get());
+            if (tryStmt->failBlock) {
+                scopes_.emplace_back();
+                define(tryStmt->failName, tryStmt->span, false);
+                walkBlock(tryStmt->failBlock.get());
+                scopes_.pop_back();
+            }
+            define(tryStmt->name, tryStmt->span, false);
+        } else if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
+            walkIf(ifStmt->condition.get(), ifStmt->thenBlock.get(),
+                   ifStmt->elseBlock.get());
+        } else if (const auto* loop = dynamic_cast<const LoopStmt*>(stmt)) {
+            walkExpr(loop->condition.get());
+            walkBranch(loop->body.get(),
+                       literalBool(loop->condition.get()) ==
+                           std::optional<bool>(false),
+                       "unreachable code: this loop body can never run because "
+                       "the condition is always false. Hint: remove the loop, "
+                       "or change the condition if the body was meant to run.");
+        } else if (const auto* scan = dynamic_cast<const ScanStmt*>(stmt)) {
+            walkExpr(scan->iterable.get());
+            scopes_.emplace_back();
+            define(scan->itemName, scan->span, false);
+            define(scan->indexName, scan->span, false);
+            walkBlock(scan->body.get());
+            scopes_.pop_back();
+        } else if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
+            walkBlock(scope->body.get());
+        } else if (const auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
+            walkExpr(pick->value.get());
+            walkPickBranches(pick->branches);
+        } else if (const auto* raw = dynamic_cast<const RawStmt*>(stmt)) {
+            ++suppress_;
+            walkBlock(raw->body.get());
+            --suppress_;
+        }
+    }
+
+    void walkExpr(const Expr* expr) {
+        if (!expr) return;
+        if (const auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
+            useName(ident->name);
+        } else if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
+            walkExpr(binary->left.get());
+            walkExpr(binary->right.get());
+        } else if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
+            walkExpr(unary->operand.get());
+        } else if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+            walkExpr(call->callee.get());
+            for (const auto& arg : call->args) walkExpr(arg.get());
+        } else if (const auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+            walkExpr(member->object.get());
+        } else if (const auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+            walkExpr(index->object.get());
+            walkExpr(index->index.get());
+        } else if (const auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
+            walkExpr(borrow->target.get());
+        } else if (const auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
+            for (const auto& element : tuple->elements) walkExpr(element.get());
+        } else if (const auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
+            for (const auto& element : array->elements) walkExpr(element.get());
+        } else if (const auto* shape = dynamic_cast<const ShapeInitExpr*>(expr)) {
+            for (const auto& field : shape->fields) walkExpr(field.value.get());
+        } else if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+            walkIf(ifExpr->condition.get(), ifExpr->thenBlock.get(),
+                   ifExpr->elseBlock.get());
+        } else if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
+            walkExpr(pick->value.get());
+            walkPickBranches(pick->branches);
+        }
+    }
+
+    std::string path_;
+    std::vector<Diagnostic> diagnostics_;
+    std::vector<std::unique_ptr<BindingInfo>> bindings_;
+    std::vector<std::vector<BindingInfo*>> scopes_;
+    std::set<std::string>* currentUses_ = nullptr;
+    int suppress_ = 0;
+};
+
+} // namespace
+
+namespace driver_detail {
+
+std::vector<Diagnostic> collectDeadCodeWarnings(
+    const claw::workspace::LoadedProject& project) {
+    std::vector<Diagnostic> warnings;
+    for (const auto& unit : project.units) {
+        if (!unit.ast) continue;
+        UnitAnalyzer analyzer(unit.path.string());
+        auto unitWarnings = analyzer.run(*unit.ast);
+        warnings.insert(warnings.end(),
+                        std::make_move_iterator(unitWarnings.begin()),
+                        std::make_move_iterator(unitWarnings.end()));
+    }
+    return warnings;
+}
+
+} // namespace driver_detail
+
+} // namespace claw::driver

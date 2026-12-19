@@ -5,6 +5,7 @@
 #include "driver/workspace/workspace.h"
 
 #include <filesystem>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -284,6 +285,12 @@ std::vector<claw::frontend::Diagnostic> collectProjectWarnings(
             warnings.push_back(std::move(warning));
         }
     }
+    // Dead code (CAT0301) is a warning while iterating and, like
+    // every warning, an error in a release build (see main.cpp).
+    auto deadCode = collectDeadCodeWarnings(project);
+    warnings.insert(warnings.end(),
+                    std::make_move_iterator(deadCode.begin()),
+                    std::make_move_iterator(deadCode.end()));
     if (project.units.empty()) {
         return warnings;
     }

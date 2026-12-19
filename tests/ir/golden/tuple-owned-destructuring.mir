@@ -1,4 +1,9 @@
 mir.module revise_tuple_owned_destructuring
+mir.choice ArenaError [abi=claw link=internal symbol=revise_tuple_owned_destructuring::ArenaError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case StaleId @payload_offset=4 size=0 align=1
+  case ForeignId @payload_offset=4 size=0 align=1
+  case OutOfBounds @payload_offset=4 size=0 align=1
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_tuple_owned_destructuring::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
@@ -19,7 +24,8 @@ mir.fn make_pair() -> Tuple[Anchor[Int32], Anchor[Int32]] [direct] [abi=claw lin
     val left: Anchor[Int32] = %t0
     %t1 = call allocate(22) : Anchor[Int32]
     val right: Anchor[Int32] = %t1
-    var separator: Int32
+    var separator: Int32 = 0
+    val _: Int32 = separator
     val %t2: Tuple[Anchor[Int32], Anchor[Int32]]
     store_field %t2.0 <- left : Anchor[Int32]
     store_field %t2.1 <- right : Anchor[Int32]

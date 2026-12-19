@@ -14,7 +14,7 @@ namespace admission_detail {
 // Builtins admitted direct are exactly the families proven native on
 // the text path: ownership constructors/accessors, Str byte access,
 // sized len/is_empty (Str/String/Span/Vec), String/Vec capacity,
-// Vec.literal/Vec.span for plain Int32/UInt8 elements, Str search,
+// Vec.literal/Vec.span for plain scalar or Id[T] elements, Str search,
 // and the final Arena[T]/Id[T] surface (new/alloc/try_alloc/get/
 // get_mut/try_get/try_get_mut/reset/len, owned payloads dropped in
 // reverse order). Registered-but-unlowered methods (find_byte,
@@ -46,7 +46,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         const DirectTypeInfo result = require_admitted_type(context, call.type, "builtin result");
         if (result.kind != DirectTypeKind::Vec) {
             reject_admission(context.where() + ": builtin 'Vec.literal' result type '" +
-                call.type + "' is not Vec[Int32] or Vec[UInt8].");
+                call.type + "' is not a Vec over a plain scalar or Id[T] element.");
         }
         for (const LirValue& arg : call.args) {
             validate_value(context, arg, result.element_type, "Vec.literal element");
@@ -200,7 +200,7 @@ if (tag == "Arena.new") {
         const auto array = resolve_direct_type(context.program, receiver_stripped);
         if (!array.has_value() || array->kind != DirectTypeKind::Array) {
             reject_admission(context.where() + ": builtin 'Array.span' receiver type '" +
-                receiver.type + "' is not Array[Int32/UInt8, N].");
+                receiver.type + "' is not Array[Int32/UInt8/Id[T], N].");
         }
         validate_value(context, receiver, receiver.type, "Array.span receiver");
         require_result_type("Span[" + array->element_type + "]");
@@ -210,7 +210,7 @@ if (tag == "Arena.new") {
         const auto vec = resolve_direct_type(context.program, receiver_stripped);
         if (!vec.has_value() || vec->kind != DirectTypeKind::Vec) {
             reject_admission(context.where() + ": builtin 'Vec.span' receiver type '" +
-                receiver.type + "' is not Vec[Int32] or Vec[UInt8].");
+                receiver.type + "' is not a Vec over a plain scalar or Id[T] element.");
         }
         validate_value(context, receiver, receiver.type, "Vec.span receiver");
         require_result_type("Span[" + vec->element_type + "]");

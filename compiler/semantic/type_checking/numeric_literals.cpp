@@ -353,6 +353,13 @@ bool integerLiteralFitsNegatedTarget(const std::string& magnitude, const std::st
         }
         return value <= (UInt128{1} << (*bits - 1));
     }
+    if (targetName.rfind("UInt", 0) == 0 || targetName == "USize") {
+        // A negated literal has no unsigned representation except -0;
+        // checking only the magnitude would silently wrap (-1 as a
+        // UInt8 literal became 255 while 256 was rejected).
+        UInt128 value = 0;
+        return tryParseUnsignedDecimal(magnitude, &value) && value == 0;
+    }
     return integerLiteralFitsTarget(magnitude, targetName, target);
 }
 

@@ -8,6 +8,8 @@ fn fail_produce() -> Result[Int32, String] {
 
 fn read_failure() -> Int32 {
     val err: String = String.from("outer")
+    if err.as_str() == "outer" {
+    }
     val result = try fail_produce() else err {
         println(err.as_str())
         return 0

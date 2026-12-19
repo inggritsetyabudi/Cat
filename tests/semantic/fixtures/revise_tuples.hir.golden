@@ -1,4 +1,8 @@
 hir.module revise_tuples
+hir.choice ArenaError
+  StaleId
+  ForeignId
+  OutOfBounds
 hir.choice Result
   Ok(T)
   Fail(E)

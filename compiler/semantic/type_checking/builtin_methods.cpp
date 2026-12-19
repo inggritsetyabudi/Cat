@@ -100,7 +100,7 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSizedLookMethods("String");
         addSizedLookMethods("Span");
         // Vec.len/is_empty/capacity lower in both backends for the
-        // plain Int32/UInt8 slice. Map/Set/Queue have no storage
+        // plain scalar or Id[T] element slice. Map/Set/Queue have no storage
         // representation or lowering at all, so even len/is_empty
         // are staged there.
         addSizedLookMethods("Vec");
@@ -177,7 +177,7 @@ std::string unratifiedBuiltinMethodMessage(
     } else if (receiverName == "Vec" || receiverName == "Map" ||
                receiverName == "Set" || receiverName == "Queue") {
         hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), indexing "
-               "and scan over Vec[Int32] or Vec[UInt8] today; Set, Map and Queue have "
+               "and scan over a Vec with plain scalar or Id[T] elements today; Set, Map and Queue have "
                "no native lowering yet.";
     } else if (methodName == "has_capacity") {
         hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "

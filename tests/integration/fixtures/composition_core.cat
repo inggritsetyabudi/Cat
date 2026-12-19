@@ -37,7 +37,8 @@ fn sum_array(values: Array[Int32, 3]) -> Int32 {
 
 fn mutate_array() -> Int32 {
     var values: Array[Int32, 3] = [1, 2, 3]
-    values[1] = if true { 8 } else { 9 }
+    val yes: Bool = true
+    values[1] = if yes { 8 } else { 9 }
     var total: Int32 = 0
     scan item over values { total += item }
     return total
@@ -65,6 +66,7 @@ fn main() -> Int32 {
         Some(part) { println(part) }
         None { println("none") }
     }
-    println(if false { 1 } else { 2 })
+    val no: Bool = false
+    println(if no { 1 } else { 2 })
     return 0
 }

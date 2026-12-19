@@ -31,7 +31,7 @@ A no-LLVM build prints `no-LLVM legacy-only variant` instead of `LLVM backend`. 
 | `lir` | Lower through MIR into backend-facing LIR | LIR on stdout |
 | `llvm` | Lower through LIR and emit LLVM IR | LLVM IR on stdout; does not link an executable |
 | `build` | Validate entry, check ownership, lower through LIR, and build natively with the default `llvm-direct-lld` backend (direct LLVM module construction, IR runtime, in-process LLD; no external `clang`) | Native executable, sibling `.ll` and `.cat.o` artifacts, progress and success path on stderr; stdout empty |
-| `run` | Build and run: folder with `claw.toml` runs the project entry; a single `.cat` file (or folder with exactly one) builds and runs directly; multiple files without `claw.toml` are rejected with a `claw init` hint |
+| `run` | Build and run: folder with `claw.toml` runs the project entry; a single `.cat` file (or folder with exactly one) builds and runs directly; multiple files without `claw.toml` are rejected with a `claw init` hint. After the `Completed` summary it prints a green `Running <binary path>` line on stderr, then the program's own output |
 | `init` | Create minimal `claw.toml` (name, version, edition, license, entry) + `main.cat` in a folder |
 | `clean` | Remove the project `build/` artifacts |
 | `fmt` | Idempotent brace-indent formatter for `.cat` files/folders (`--check` reports only) |
@@ -61,7 +61,7 @@ The examples assume you have created the referenced source files/workspace. Pass
 
 ## Build output and runtime
 
-Without an output argument, Claw writes `build/<name>.exe` under the package root. `<name>` comes from the manifest project name when available, otherwise the entry file stem; unsupported filename characters are sanitized. An explicit output without an extension receives `.exe`. The extension is a naming convention, not cross-compilation: Linux builds remain Linux binaries.
+The output path must not be one of the program's own source files: `claw build main.cat main.cat` (including `./main.cat`, a symlink, or a hard link to a loaded unit) is refused before anything is written, instead of replacing the source with the executable. Without an output argument, Claw writes `build/<name>.exe` under the package root. `<name>` comes from the manifest project name when available, otherwise the entry file stem; unsupported filename characters are sanitized. An explicit output without an extension receives `.exe`. The extension is a naming convention, not cross-compilation: Linux builds remain Linux binaries.
 
 On the LLVM backends a sibling `.ll` file (verified IR) and `.cat.o` object are retained after success or link failure; the legacy `clang` path retains only the `.ll`. A rejection for an unsupported program writes neither and does not create the output directory. Output parent directories are created as needed once emission begins. Artifacts are published through unique staging files renamed over the destination: a symlinked destination is replaced rather than written through, hardlinks are broken rather than mutated, a prior executable's permission bits are preserved (owner-execute added if absent, never widened to group/other), and a failed link leaves the prior executable byte-identical on every backend. Giving `--native-backend=` (or `--release`) more than once is an error, never silent last-wins.
 
@@ -92,13 +92,23 @@ The exact counter depends on loaded modules: one resolving task, one semantic ta
 A successful debug build ends with:
 
 ```text
-Finished native release [debug + unoptimized] in 0.123s
+Completed `[debug + unoptimized]` build in 0.123s
      Output /absolute/path/to/hello.exe
 ```
 
-`--release` uses `[optimized]` instead. Time is measured with a monotonic clock and the output path is the actual absolute artifact path. The word `release` in the requested summary is retained even for the debug optimization profile; the bracketed profile disambiguates it.
+`--release` prints ``Completed `release` build in ...`` instead. Time is measured with a monotonic clock and the output path is the actual absolute artifact path.
 
-Build diagnostics use `warning:`/`error:` headers, source locations/snippets, and available ownership labels. Other commands retain their existing stage-qualified diagnostic headers. A failed build ends with `error: build failed for ` followed by the project/input name in backticks. Compilation stops when later stages would be invalid; warnings do not prevent continuing. Internal Cat diagnostics print when discovered. POSIX Clang stderr is still captured through the existing hardened descriptor and replayed after Clang exits; live streaming and restyling of external diagnostics are not implemented.
+`claw run` shows the same build progress and `Completed` summary, then a green `Running` line naming the target binary, then the program's own output below it:
+
+```text
+Completed `[debug + unoptimized]` build in 0.123s
+     Running target/debug/my_project
+Hello, Cat!
+```
+
+The `Running` path is relative to the working directory when the binary lives under it (a project run from its root shows `target/debug/<name>`, a single file shows `build/<name>.exe`), and absolute otherwise. Status lines go to stderr and program output stays on stdout, so redirecting stdout captures only the program. Non-interactive stderr has no animation and no ANSI; on a color terminal the `Completed` summary and the `Running` label are green. `NO_COLOR` or `TERM=dumb` disables color, as for build progress.
+
+Build diagnostics use `warning[CATxxxx]:`/`error[CATxxxx]:` headers with stable codes, source locations/snippets, tutor `= help:` lines, and available ownership labels. Warning headers are amber (orange-yellow) and error headers red on a color terminal. Other commands retain their existing stage-qualified diagnostic headers. A failed build ends with `error: build failed for ` followed by the project/input name in backticks. Compilation stops when later stages would be invalid; warnings do not prevent continuing. Internal Cat diagnostics print when discovered. POSIX Clang stderr is still captured through the existing hardened descriptor and replayed after Clang exits; live streaming and restyling of external diagnostics are not implemented.
 
 ## Documentation comments
 
@@ -125,6 +135,6 @@ Only documented shared functions, shapes, and choices are rendered, in source or
 
 ## Diagnostics and exit status
 
-Compiler diagnostics carry a stage, source path/span, and message; warnings are non-fatal. Successful commands return `0`. Invalid usage, unresolved input, compilation rejection, and caught native-build failures return `1`. On the legacy path the native driver reports whether `clang` failed to launch, exited unsuccessfully, or was terminated on POSIX, but Claw's own CLI still returns its failure status rather than promising transparent child exit-code propagation. Default-backend admission and link failures are reported as Claw diagnostics with the same failure status.
+Compiler diagnostics carry a stage, source path/span, and message; warnings are non-fatal while iterating. Dead code is `warning[CAT0301]` in `check` and debug builds (amber on a color terminal): unreachable statements after `return`/`stop`/`skip` or after an `if`/`else`/`pick` whose every branch leaves the block, the dead branch of `if true`/`if false`, a `loop false` body, local `val`/`var` bindings that are never read, and private functions unreachable from `main`, `share` functions, methods, or static initializers. `share`, `main`, body-less foreign/contract declarations, and the `_` binding is exempt; unused parameters and pattern/scan/try bindings are not reported, and duplicate or covered `pick` branches remain semantic errors in every profile. In a `--release` build warnings are errors: dead code prints as `error[CAT0301]` with an `error[CAT0008]` summary stating it must be fixed before release, and no executable is produced. Successful commands return `0`. Invalid usage, unresolved input, compilation rejection, and caught native-build failures return `1`. On the legacy path the native driver reports whether `clang` failed to launch, exited unsuccessfully, or was terminated on POSIX, but Claw's own CLI still returns its failure status rather than promising transparent child exit-code propagation. Default-backend admission and link failures are reported as Claw diagnostics with the same failure status.
 
 A `doc` parse success or an `hir` result is not equivalent to `check` success. Likewise, `check` success is not native-backend certification. To demonstrate end-to-end support, include LLVM/native tests and execution evidence as described in [Testing](../compiler/TESTING.md).

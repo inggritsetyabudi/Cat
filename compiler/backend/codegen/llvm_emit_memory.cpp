@@ -60,7 +60,79 @@ bool LlvmEmitter::typeHasOwnedDrop(std::string_view typeText) const {
     return visit(visit, typeText);
 }
 
+std::string LlvmEmitter::arenaDropSymbol(std::string_view payloadType) {
+    const std::string key = trim(payloadType);
+    if (const auto found = arenaDropSymbols.find(key); found != arenaDropSymbols.end()) {
+        return found->second;
+    }
+    const std::string symbol =
+        "claw.drop.arena." + std::to_string(arenaDropSymbols.size());
+    arenaDropSymbols.emplace(key, symbol);
+    dropFunctionQueue.emplace_back(true, key);
+    return symbol;
+}
+
+std::string LlvmEmitter::anchorDropSymbol(std::string_view payloadType) {
+    const std::string key = trim(payloadType);
+    if (const auto found = anchorDropSymbols.find(key); found != anchorDropSymbols.end()) {
+        return found->second;
+    }
+    const std::string symbol =
+        "claw.drop.anchor." + std::to_string(anchorDropSymbols.size());
+    anchorDropSymbols.emplace(key, symbol);
+    dropFunctionQueue.emplace_back(false, key);
+    return symbol;
+}
+
+std::string LlvmEmitter::emitDropFunctions() {
+    std::ostringstream out;
+    // Drain until empty: a glue body can queue the glue for a
+    // nested Arena/Anchor payload type it drops.
+    for (std::size_t i = 0; i < dropFunctionQueue.size(); ++i) {
+        const auto [isArena, payloadType] = dropFunctionQueue[i];
+        const std::string symbol = isArena
+            ? arenaDropSymbols.at(payloadType)
+            : anchorDropSymbols.at(payloadType);
+        LirFunction synthetic;
+        synthetic.name = symbol;
+        FunctionState state{synthetic};
+        std::vector<std::string> lines;
+        if (isArena) {
+            emitArenaDropPayloadsLoop("%handle", payloadType, state, lines);
+        } else {
+            emitOwnedDropAtAddress(payloadType, "%handle", state, lines);
+            const std::string freeSymbol = quoteGlobal("claw.runtime.anchor.free");
+            addRuntimeDecl("declare void " + freeSymbol + "(ptr)");
+            lines.push_back("  call void " + freeSymbol + "(ptr %handle)");
+        }
+        out << "\ndefine internal void " << quoteGlobal(symbol) << "(ptr %handle) {\n";
+        out << "entry:\n";
+        for (const std::string& allocaLine : state.entryAllocas) {
+            out << allocaLine << "\n";
+        }
+        for (const std::string& line : lines) {
+            out << line << "\n";
+        }
+        out << "  ret void\n}\n";
+    }
+    dropFunctionQueue.clear();
+    return out.str();
+}
+
 void LlvmEmitter::emitArenaDropPayloads(
+    std::string_view handle,
+    std::string_view payloadType,
+    FunctionState& state,
+    std::vector<std::string>& lines) {
+    if (!typeHasOwnedDrop(payloadType)) {
+        return;
+    }
+    lines.push_back(
+        "  call void " + quoteGlobal(arenaDropSymbol(payloadType)) +
+        "(ptr " + std::string(handle) + ")");
+}
+
+void LlvmEmitter::emitArenaDropPayloadsLoop(
     std::string_view handle,
     std::string_view payloadType,
     FunctionState& state,
@@ -118,17 +190,13 @@ void LlvmEmitter::emitOwnedDropAtAddress(
                 "The native backend requires Arena[T] with a payload type; "
                 "the untyped Arena surface was removed.");
         }
-        if (!arenaDropExpansionActive.insert(normalized).second) {
-            throw std::runtime_error(
-                "The native backend does not yet support drop glue for a payload "
-                "type that contains its own arena type '" + normalized + "'.");
-        }
+        // Outlined glue: a payload containing its own Arena[T]
+        // recurses through the call, exactly once per payload.
         const std::string value = loadValueFromAddress(address, normalized, 8, state, lines);
         emitArenaDropPayloads(value, parsed.args.front(), state, lines);
         const std::string freeSymbol = quoteGlobal("claw.runtime.arena.free");
         addRuntimeDecl("declare void " + freeSymbol + "(ptr)");
         lines.push_back("  call void " + freeSymbol + "(ptr " + value + ")");
-        arenaDropExpansionActive.erase(normalized);
         return;
     }
 
@@ -141,18 +209,24 @@ void LlvmEmitter::emitOwnedDropAtAddress(
             ? state.temp(base == "String" ? "string.drop.data" : "vec.drop.data")
             : value;
         if (isBuffer) {
-            // Vec elements are plain Int32/UInt8 in this slice, so
+            // Vec elements are plain scalars and Id[T] in this slice, so
             // freeing the buffer is the complete element drop.
             lines.push_back("  " + data + " = extractvalue %claw.buffer " + value + ", 0");
+            const std::string freeSymbol = quoteGlobal("claw.runtime.string.free");
+            addRuntimeDecl("declare void " + freeSymbol + "(ptr)");
+            lines.push_back("  call void " + freeSymbol + "(ptr " + data + ")");
         } else if (parsed.args.size() == 1 && typeHasOwnedDrop(parsed.args.front())) {
-            emitOwnedDropAtAddress(parsed.args.front(), value, state, lines);
+            // Same recursion boundary as Arena: Anchor[Node]
+            // inside Node drops through the outlined glue, which
+            // also frees the cell.
+            lines.push_back(
+                "  call void " + quoteGlobal(anchorDropSymbol(parsed.args.front())) +
+                "(ptr " + value + ")");
+        } else {
+            const std::string freeSymbol = quoteGlobal("claw.runtime.anchor.free");
+            addRuntimeDecl("declare void " + freeSymbol + "(ptr)");
+            lines.push_back("  call void " + freeSymbol + "(ptr " + data + ")");
         }
-        const std::string runtimeName = isBuffer
-            ? "claw.runtime.string.free"
-            : "claw.runtime.anchor.free";
-        const std::string freeSymbol = quoteGlobal(runtimeName);
-        addRuntimeDecl("declare void " + freeSymbol + "(ptr)");
-        lines.push_back("  call void " + freeSymbol + "(ptr " + data + ")");
         return;
     }
 

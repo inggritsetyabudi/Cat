@@ -45,6 +45,14 @@ struct ModuleBuilder {
     std::unordered_map<std::string, llvm::Function*> runtime_functions_by_symbol;
     std::unordered_map<std::string, llvm::Type*> llvm_types_by_name;
     std::unordered_map<std::string, llvm::StructType*> named_structs_by_symbol;
+    // Outlined owned-drop glue, keyed by payload type text. Arena
+    // and Anchor are the two heap indirections a recursive owned
+    // type can cycle through (Node { children: Arena[Node] }), so
+    // their drop is a real function call, never inline expansion:
+    // recursion depth follows the data, not the type.
+    std::unordered_map<std::string, llvm::Function*> arena_drop_functions;
+    std::unordered_map<std::string, llvm::Function*> anchor_drop_functions;
+    std::vector<std::pair<bool, std::string>> drop_function_queue;
 
     ModuleBuilder(const DirectProgram& program_, llvm::LLVMContext& context_)
         : program(program_), context(context_) {}
@@ -85,6 +93,12 @@ struct ModuleBuilder {
         std::string_view callee, std::string_view effective_type);
     llvm::Function* division_by_zero_function();
     llvm::Function* str_eq_function();
+    // Declare (once) the outlined drop function for an Arena[T] /
+    // Anchor[T] payload type and queue its body for generation
+    // after the user functions.
+    llvm::Function* arena_drop_function(std::string_view payload_type);
+    llvm::Function* anchor_drop_function(std::string_view payload_type);
+    void build_drop_functions();
 };
 
 struct PendingIterBinding {
@@ -213,12 +227,13 @@ struct FunctionBuilder {
     // Returns true when try terminated the block (success label present).
     bool build_try(const LirTryInst& try_inst);
     void emit_owned_drop(std::string_view type_text, llvm::Value* address);
-    // Drop every live arena payload in reverse allocation order.
+    // Drop every live arena payload in reverse allocation order
+    // (a call to the outlined glue for this payload type).
     void emit_arena_drop_payloads(llvm::Value* handle, std::string_view payload_type);
-    // Types whose owned-drop glue is currently being expanded; a
-    // cycle through Arena payloads cannot be outlined here and is
-    // rejected instead of recursing without bound.
-    std::unordered_set<std::string> drop_expansion_active;
+    // The reverse-order loop itself; only the outlined glue body
+    // calls this, so a payload containing its own Arena[T] recurses
+    // through the function boundary.
+    void emit_arena_drop_payloads_loop(llvm::Value* handle, std::string_view payload_type);
     void build_drop(const LirDropInst& drop);
     void build_str_range_view(const LirStrRangeViewInst& view);
     IteratorState& ensure_iterator_state(

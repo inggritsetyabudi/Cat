@@ -1,0 +1,20 @@
+// Arena final: picking on ArenaError must name every case.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 1 })
+    arena.reset()
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(error) {
+            pick error {
+                StaleId { println("stale") }
+                ForeignId { println("foreign") }
+            }
+        }
+    }
+    return 0
+}

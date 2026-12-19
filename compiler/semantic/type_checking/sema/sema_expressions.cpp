@@ -142,22 +142,19 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
     } else if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
         if (arrayExpr->isVec) {
-            // PRD section 2 `vec[...]` slice: owned Vec[Int32] /
-            // Vec[UInt8] only, mirroring the fixed Array element
-            // boundary. Other element types are staged by name here
-            // instead of passing check and failing in a backend.
+            // PRD section 2 `vec[...]` slice: owned Vec over plain
+            // scalar elements. Other element types are staged by
+            // name here instead of passing check and failing in a
+            // backend.
             const bool expectedVec = expectedType && expectedType->name == "Vec" &&
                 expectedType->params.size() == 1 && expectedType->viewKind.empty() &&
-                (expectedType->params.front().name == "Int32" ||
-                 expectedType->params.front().name == "UInt8") &&
-                expectedType->params.front().isPlain() &&
-                expectedType->params.front().params.empty();
+                isSupportedSequenceElementType(expectedType->params.front());
             if (arrayExpr->elements.empty() && !expectedVec) {
                 reportError(
                     arrayExpr,
                     "Empty `vec[]` needs a type from context. Hint: annotate it, for "
                     "example `val values: Vec[Int32] = vec[]`, or pass it where a "
-                    "Vec[Int32] or Vec[UInt8] parameter or return type is expected.");
+                    "Vec parameter or return type with a plain scalar or Id[T] element is expected.");
             }
             std::vector<ResolvedType> elementTypes;
             elementTypes.reserve(arrayExpr->elements.size());
@@ -174,27 +171,27 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     if (isIntegerLiteralType(candidate) || candidate.isUnknown()) {
                         continue;
                     }
-                    if ((candidate.name != "Int32" && candidate.name != "UInt8") ||
-                        !candidate.isPlain() || !candidate.params.empty()) {
-                        const std::string candidateName = candidate.name == "FloatLiteral"
-                            ? "Float64"
-                            : candidate.describe();
+                    if (candidate.name != "FloatLiteral" &&
+                        !isSupportedSequenceElementType(candidate)) {
                         reportError(
                             arrayExpr->elements[i].get(),
-                            "Vec element type '" + candidateName +
-                                "' is staged: only Vec[Int32] and Vec[UInt8] literals are "
-                                "supported today. Hint: use Int32 or UInt8 elements, or a "
-                                "shape with named fields for other data.");
+                            "Vec element type '" + candidate.describe() +
+                                "' is staged: only plain scalar or Id[T] elements (Bool, Char, an "
+                                "integer width, USize, Float32 or Float64) are supported "
+                                "today. Hint: use a plain scalar or Id[T] element, or a shape with "
+                                "named fields for other data.");
                         elementReported[i] = true;
                         continue;
                     }
+                    const ResolvedType normalizedCandidate =
+                        candidate.name == "FloatLiteral" ? makePlainType("Float64") : candidate;
                     if (elementType.isUnknown()) {
-                        elementType = candidate;
-                    } else if (candidate.describe() != elementType.describe()) {
+                        elementType = normalizedCandidate;
+                    } else if (normalizedCandidate.describe() != elementType.describe()) {
                         reportError(
                             arrayExpr,
                             "Vec literal elements must have one matching element type; expected " +
-                                elementType.describe() + ", got " + candidate.describe() + ".");
+                                elementType.describe() + ", got " + normalizedCandidate.describe() + ".");
                         elementReported[i] = true;
                     }
                 }
@@ -207,6 +204,11 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 ResolvedType& actualType = elementTypes[i];
                 if (isIntegerLiteralType(actualType)) {
                     validateInferredIntegerLiteral(element.get(), elementType.name);
+                    actualType = elementType;
+                    analysisResult.exprTypes[element.get()] = actualType;
+                }
+                if (actualType.name == "FloatLiteral" &&
+                    (elementType.name == "Float32" || elementType.name == "Float64")) {
                     actualType = elementType;
                     analysisResult.exprTypes[element.get()] = actualType;
                 }
@@ -248,7 +250,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                 elementType.describe() + ", got " + candidate.describe() + ".");
                     }
                 }
-                if (elementType.isUnknown() || (elementType.name != "UInt8" && elementType.name != "Int32")) {
+                if (elementType.isUnknown() ||
+                    !isSupportedCollectionElementType(elementType)) {
                     elementType = makePlainType("Int32");
                 }
             }
@@ -300,9 +303,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 shapeInit->name == "Arena"
                     ? "`Arena[T]` cannot be constructed with a shape literal; use "
                       "`Arena[T].new()`."
-                    : "`" + shapeInit->name +
-                          "` cannot be constructed directly; handles only come from "
-                          "`arena.alloc(...)` or `arena.try_alloc(...)`.");
+                    : shapeInit->name == "ArenaError"
+                          ? "`ArenaError` is a choice, not a shape; its cases are "
+                            "`StaleId`, `ForeignId` and `OutOfBounds`, handled with `pick`."
+                          : "`" + shapeInit->name +
+                                "` cannot be constructed directly; handles only come from "
+                                "`arena.alloc(...)` or `arena.try_alloc(...)`.");
             analysisResult.exprTypes[expr] = type;
             return type;
         }
@@ -477,14 +483,20 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             return type;
         }
         const auto sym = lookupSymbol(ident->name);
-        if (!sym && (ident->name == "Arena" || ident->name == "Id" ||
-                     ident->name == "ArenaError")) {
+        if (ident->name == "ArenaError" &&
+            (!sym || sym->kind == SymbolKind::Choice)) {
+            // The injected builtin choice declaration makes the name
+            // resolve; as a value it is still a type, not a case.
             reportError(
                 ident,
-                ident->name == "ArenaError"
-                    ? "`ArenaError` is a type, not a value; it only appears as the "
-                      "failure payload of `try_get` / `try_get_mut`."
-                    : "`" + ident->name +
+                "`ArenaError` is a type, not a value; it only appears as the "
+                "failure payload of `try_get` / `try_get_mut`, and its cases "
+                "(`StaleId`, `ForeignId`, `OutOfBounds`) are handled with `pick`.");
+            type = makeUnknownType(ident->name);
+        } else if (!sym && (ident->name == "Arena" || ident->name == "Id")) {
+            reportError(
+                ident,
+                "`" + ident->name +
                           "` needs a payload type, for example `" + ident->name +
                           "[Node]`" +
                           (ident->name == "Arena"
@@ -989,7 +1001,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         (objectType.name == "Id"
                              ? "pass the handle to `arena.get(id)`, `arena.get_mut(id)`, "
                                "`arena.try_get(id)` or `arena.try_get_mut(id)`."
-                             : "handle it with `pick` on the `try_get` result."));
+                             : "discriminate it with `pick` (`StaleId`, `ForeignId`, `OutOfBounds`)."));
                 type = makeUnknownType(member->member);
             } else if (objectType.isOpaqueExternal()) {
                 reportError(member->object.get(), opaqueExternalValueUseMessage(objectType, "member access"));

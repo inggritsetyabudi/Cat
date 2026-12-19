@@ -16,6 +16,7 @@ std::string LlvmEmitter::emitFunctionDefs() {
             }
         }
     }
+    out << emitDropFunctions();
     return out.str();
 }
 

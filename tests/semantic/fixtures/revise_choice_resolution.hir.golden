@@ -1,4 +1,8 @@
 hir.module revise_choice_resolution
+hir.choice ArenaError
+  StaleId
+  ForeignId
+  OutOfBounds
 hir.choice Maybe
   None
   Some(T)

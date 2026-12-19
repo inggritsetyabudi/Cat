@@ -153,9 +153,30 @@ bool is_direct_ref_mut_scalar_type(
 bool direct_param_is_address(
     const DirectProgram& program, const frontend::LirParam& param);
 
+// Collection element types admitted in Array[T, N] / Vec[T] /
+// Span[T]: plain Int32/UInt8 plus the plain arena handle Id[T]
+// ({index, generation, tag}, 24 bytes, align 8, no element drop).
+inline bool is_direct_collection_element_type(std::string_view normalized_element) {
+    return normalized_element == "Int32" || normalized_element == "UInt8" ||
+        (normalized_element.size() > 4 &&
+         normalized_element.substr(0, 3) == "Id[" &&
+         normalized_element.back() == ']');
+}
+inline std::size_t direct_collection_element_size(std::string_view normalized_element) {
+    return normalized_element == "UInt8" ? 1
+        : normalized_element == "Int32"  ? 4
+                                         : 24;
+}
+inline std::size_t direct_collection_element_align(std::string_view normalized_element) {
+    return normalized_element == "UInt8" ? 1
+        : normalized_element == "Int32"  ? 4
+                                         : 8;
+}
+
 bool is_signed_direct_integer_type(std::string_view normalized_type);
 bool is_unsigned_direct_integer_type(std::string_view normalized_type);
 bool is_direct_integer_type(std::string_view normalized_type);
+bool is_direct_plain_scalar_type(std::string_view normalized_type);
 bool is_direct_floating_type(std::string_view normalized_type);
 unsigned direct_integer_bit_width(std::string_view normalized_type);
 

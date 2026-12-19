@@ -1,0 +1,41 @@
+// Arena final S2, recursive: a payload containing its own
+// Arena[Node] drops exactly once at every level on reset and on
+// arena drop, in reverse allocation order per arena. The
+// sanitizer run in the native suite is the exactly-once proof
+// (leak or double-free would fail it); stdout only proves the
+// values were live. (A nested Anchor payload is still rejected
+// by name in sema; that boundary is unchanged.)
+shape Node {
+    text: String
+    children: Arena[Node]
+}
+
+fn leaf(text: Str) -> Node {
+    return Node { text: String.from(text), children: Arena[Node].new() }
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    var parent = leaf("parent")
+    var first = leaf("first")
+    val grandchild = first.children.alloc(leaf("grandchild"))
+    println(first.children.get(grandchild).text.as_str())
+    val first_id = parent.children.alloc(first)
+    val second_id = parent.children.alloc(leaf("second"))
+    println(parent.children.get(first_id).text.as_str())
+    println(parent.children.get(second_id).text.as_str())
+    val parent_id = arena.alloc(parent)
+    val sibling_id = arena.alloc(leaf("sibling"))
+    println(arena.get(parent_id).text.as_str())
+    println(arena.get(sibling_id).text.as_str())
+    println(arena.len())
+
+    // Reset drops parent (with its nested arena and grandchild)
+    // and sibling exactly once; the arena stays usable.
+    arena.reset()
+    println(arena.len())
+    val fresh_id = arena.alloc(leaf("fresh"))
+    println(arena.get(fresh_id).text.as_str())
+
+    return 0
+}

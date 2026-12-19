@@ -2,10 +2,9 @@
 
 Status: semantik **[diputuskan]** di [`design/prd/PRD.md`](../../design/prd/PRD.md)
 bagian 21; penerimaan compiler per irisan S1–S2 di sana. Dokumen ini adalah
-kontrak normatifnya. Permukaan yang terimplementasi hari ini tetap profil heap
-eksperimental di [`SPEC.md`](../../SPEC.md) (`Arena` tanpa tipe, `alloc`
-mengembalikan `ref T`, payload polos); bila dokumen ini dan SPEC berbeda soal
-keadaan hari ini, SPEC menang, dan dokumen ini menang soal bentuk final.
+kontrak normatifnya, dan permukaan final di bawah adalah yang terimplementasi
+hari ini (profil heap eksperimental lama — `Arena` tanpa tipe, `alloc`
+mengembalikan `ref T` — sudah dihapus).
 Fixture: [`tests/semantic/fixtures/arena_final/`](../../tests/semantic/fixtures/arena_final/README.md).
 
 ## 1. Tipe
@@ -19,7 +18,9 @@ Fixture: [`tests/semantic/fixtures/arena_final/`](../../tests/semantic/fixtures/
   dikembalikan dari fungsi; tidak boleh disalin dan tidak boleh dibuang
   sebagai statement. Ia men-drop payloadnya saat di-drop (bagian 5).
 - `Id[T]` adalah nilai polos (plain): bebas disalin, disimpan di field
-  `shape`/`choice`/tuple/`Array`/koleksi, dibungkus `Maybe[Id[T]]` dan
+  `shape`/`choice`/tuple, di `Array[Id[T], N]`, `Vec[Id[T]]` dan
+  `Span[Id[T]]` (literal, index baca/tulis, `scan`, move dan drop buffer
+  mengikuti kontrak koleksi yang ada), dibungkus `Maybe[Id[T]]` dan
   `Result[Id[T], E]`, diteruskan dan dikembalikan bebas. Menyalin `Id`
   tidak menyalin payload dan tidak memperpanjang umur apa pun.
 - `Id[T]` buram: tidak ada literal, konstruktor, akses field, konversi
@@ -100,6 +101,41 @@ selalu membawa indeks + generasi; arena menyimpan penghitung generasi
 yang naik saat `reset`. `ArenaError` adalah tipe error bawaan must-use
 lewat `Result`.
 
+`ArenaError` adalah `choice` bawaan tanpa payload dengan tepat tiga kasus
+— `StaleId`, `ForeignId`, `OutOfBounds` — dan satu-satunya cara
+mendiskriminasi sebab kegagalan adalah `pick` biasa, langsung pada nilai
+`ArenaError` atau sebagai pola bersarang di dalam `Fail(...)`. Tidak ada
+metode, field, atau perbandingan khusus:
+
+```cat
+pick arena.try_get(id) {
+    Ok(node) { println(node.value) }
+    Fail(error) {
+        pick error {
+            StaleId { println("stale") }
+            ForeignId { println("foreign") }
+            OutOfBounds { println("out of bounds") }
+        }
+    }
+}
+```
+
+`pick` atas `ArenaError` wajib exhaustive seperti `choice` lain: kasus
+yang hilang disebut dalam diagnostik. Nilai `ArenaError` adalah nilai
+polos biasa — boleh disimpan, disalin, diteruskan ke fungsi berparameter
+`ArenaError`, dan di-`pick` di sana; kasusnya juga boleh dikonstruksi
+dengan tipe yang diharapkan (`val e: ArenaError = StaleId`), sama seperti
+`None` pada `Maybe`. Nama `ArenaError` tidak boleh dideklarasikan ulang.
+
+Urutan pemeriksaan `try_get`/`try_get_mut` adalah tag arena, lalu
+generasi, lalu batas slot. Konsekuensinya `OutOfBounds` tidak dapat
+dihasilkan lewat permukaan yang aman: `Id` yang tag dan generasinya
+cocok pasti diterbitkan arena ini sejak `reset` terakhir, jadi slotnya
+di dalam batas; sesudah `reset` generasi berubah sehingga sebabnya
+`StaleId`. Kasus `OutOfBounds` tetap ada agar `pick` exhaustive menyebut
+semua sebab yang mungkin secara kontraktual, dan pemeriksaan batas tetap
+dijalankan di semua profil.
+
 `get(id)`/`get_mut(id)` mensyaratkan `id` diterbitkan oleh arena
 penerima ini sendiri sejak `reset` terakhirnya. Memakai `Id` basi
 (diterbitkan sebelum `reset` terakhir) atau `Id` arena lain adalah bug
@@ -150,6 +186,15 @@ sudah di-drop: `get`/`get_mut` selalu meminjam arena yang masih hidup.
   (termasuk siklus self-referential) tidak di-drop lewat `Id` itu. Drop
   payload tidak boleh meminjam arena yang sedang di-reset/di-drop; drop
   yang dihasilkan compiler tidak melakukannya.
+- Drop bersifat rekursif: payload yang mengandung arena setipenya
+  (`shape Node { text: String, children: Arena[Node] }`) di-drop tepat
+  sekali di setiap tingkat,
+  urutan terbalik per arena, pada `reset` maupun drop arena terluar.
+  `Arena` dan `Anchor` adalah dua indireksi heap tempat tipe owned dapat
+  bersiklus; glue drop-nya adalah fungsi outlined per tipe payload, jadi
+  rekursi menyeberangi batas panggilan, bukan ekspansi inline. Payload
+  `Anchor` yang mengandung `Anchor` lain (termasuk lewat `shape`) tetap
+  ditolak bernama di semantik; batas itu tidak berubah oleh irisan ini.
 - Setelah `reset`, payload lama tidak dapat diakses lewat jalur yang
   sah: borrow lama sudah ditolak compiler, dan `Id` lama melanggar
   prasyarat bagian 4.

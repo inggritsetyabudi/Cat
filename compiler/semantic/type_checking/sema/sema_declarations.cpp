@@ -55,10 +55,12 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
     // Inject built-in choices if not already declared by the user
     bool hasMaybe = false;
     bool hasResult = false;
+    bool hasArenaError = false;
     for (const auto& decl : module->declarations) {
         if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
             if (choice->name == "Maybe") hasMaybe = true;
             if (choice->name == "Result") hasResult = true;
+            if (choice->name == "ArenaError") hasArenaError = true;
         }
     }
 
@@ -101,6 +103,22 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
         resultChoice->variants.push_back(std::move(okVar));
         resultChoice->variants.push_back(std::move(failVar));
         module->declarations.insert(module->declarations.begin(), std::move(resultChoice));
+    }
+
+    if (!hasArenaError) {
+        // ArenaError is an ordinary payload-less choice on the
+        // surface: `pick error { StaleId { ... } ForeignId { ... }
+        // OutOfBounds { ... } }` is the one way to discriminate why
+        // try_get/try_get_mut failed (spec/memory_model/arena.md).
+        auto arenaErrorChoice = std::make_unique<ChoiceDecl>();
+        arenaErrorChoice->name = "ArenaError";
+        for (const char* tag : {"StaleId", "ForeignId", "OutOfBounds"}) {
+            ChoiceVariant variant;
+            variant.tag = tag;
+            arenaErrorChoice->variants.push_back(std::move(variant));
+        }
+        module->declarations.insert(
+            module->declarations.begin(), std::move(arenaErrorChoice));
     }
 
     validateNameCasing(module);

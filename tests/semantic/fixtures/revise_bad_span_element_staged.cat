@@ -1,0 +1,7 @@
+fn size(values: Span[String]) -> USize {
+    return values.len()
+}
+
+fn main() {
+    println(1)
+}

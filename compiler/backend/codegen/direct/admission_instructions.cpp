@@ -326,10 +326,11 @@ DirectFieldInfo require_field(
                 std::string(field) + "' is not a valid element index for type '" +
                 object.type + "'.");
         }
-        const std::size_t element_size = aggregate->element_type == "UInt8" ? 1 : 4;
+        const std::size_t element_size =
+            direct_collection_element_size(aggregate->element_type);
         return DirectFieldInfo{
             std::string(field), aggregate->element_type, index * element_size,
-            element_size, element_size};
+            element_size, direct_collection_element_align(aggregate->element_type)};
     }
     for (const DirectFieldInfo& item : aggregate->fields) {
         if (item.name == field) {

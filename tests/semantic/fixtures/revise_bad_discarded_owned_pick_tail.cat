@@ -1,0 +1,12 @@
+fn main() {
+    val m: Maybe[Int32] = Some(1)
+    pick m {
+        Some(v) {
+            String.from("hi")
+        }
+        None {
+            println(0)
+        }
+    }
+    println(1)
+}

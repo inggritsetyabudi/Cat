@@ -172,6 +172,11 @@ void validateMainCalls(const claw::workspace::LoadedProject& project);
 std::vector<claw::frontend::Diagnostic> collectProjectWarnings(
     const claw::workspace::LoadedProject& project);
 
+// CAT0301 dead-code warnings for every loaded unit (see
+// driver_dead_code.cpp for the exact, conservative scope).
+std::vector<claw::frontend::Diagnostic> collectDeadCodeWarnings(
+    const claw::workspace::LoadedProject& project);
+
 void neutralizeRootEntrySharedDecls(claw::workspace::LoadedProject& project);
 
 void validateEntryPoint(

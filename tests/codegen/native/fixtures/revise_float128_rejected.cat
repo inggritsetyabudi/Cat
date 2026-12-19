@@ -1,0 +1,9 @@
+// Float128 lowering is staged (v0.4): `check` accepts the type, the
+// default backend must reject it by name, never lower it as Float64.
+fn ident(value: Float128) -> Float128 {
+    return value
+}
+
+fn main() -> Int32 {
+    return 0
+}

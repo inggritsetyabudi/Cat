@@ -10,12 +10,18 @@ namespace claw::frontend {
 using namespace numeric_literals;
 using namespace sema_detail;
 
-void SemanticAnalyzer::analyzeBlock(BlockStmt* block) {
+void SemanticAnalyzer::analyzeBlock(BlockStmt* block, bool tailIsDiscarded) {
     for (size_t i = 0; i < block->statements.size(); ++i) {
         Stmt* stmt = block->statements[i].get();
         analyzeStmt(stmt);
         if (i + 1 < block->statements.size()) {
             warnNonTailValueExpression(stmt);
+        } else if (tailIsDiscarded) {
+            // A statement block (if/pick/loop/scan/scope branch) throws
+            // its tail value away, and no drop is scheduled for it:
+            // an owned temporary there leaked. Reject it exactly like
+            // a bare-statement discard instead of dropping silently.
+            warnNonTailValueExpression(stmt, true);
         }
     }
 }
