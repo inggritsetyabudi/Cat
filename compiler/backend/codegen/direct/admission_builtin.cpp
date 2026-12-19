@@ -14,11 +14,13 @@ namespace admission_detail {
 // Builtins admitted direct are exactly the families proven native on
 // the text path: ownership constructors/accessors, Str byte access,
 // sized len/is_empty (Str/String/Span/Vec), String/Vec capacity,
-// Vec.literal/Vec.span for plain scalar or Id[T] elements, Str search,
-// and the final Arena[T]/Id[T] surface (new/alloc/try_alloc/get/
-// get_mut/try_get/try_get_mut/reset/len, owned payloads dropped in
-// reverse order). Registered-but-unlowered methods (find_byte,
-// has_capacity, Span.slice, collection mutation, ...) stay rejected.
+// Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop for plain scalar
+// or Id[T] elements, Str search, and the final Arena[T]/Id[T]
+// surface (new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/
+// reset/len, owned payloads dropped in reverse order).
+// Registered-but-unlowered methods (find_byte, has_capacity,
+// Span.slice, Vec truncate/clear/reserve/shrink_to_fit, ...) stay
+// rejected.
 void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     const std::string tag = call.builtinTag.value_or(tail_segment(call.callee));
     const std::string method = tail_segment(tag);
@@ -50,6 +52,55 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         for (const LirValue& arg : call.args) {
             validate_value(context, arg, result.element_type, "Vec.literal element");
+        }
+        return;
+    }
+    if (tag == "Vec.push" || tag == "Vec.try_push" || tag == "Vec.pop") {
+        if (!call.builtinReceiver.has_value()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' has no explicit receiver value.");
+        }
+        const LirValue& vec_receiver = *call.builtinReceiver;
+        const DirectTypeInfo vec_receiver_type =
+            require_admitted_type(context, vec_receiver.type, "builtin receiver");
+        const auto vec = resolve_direct_type(
+            context.program, strip_direct_ref(vec_receiver_type.normalized));
+        if (!vec.has_value() || vec->kind != DirectTypeKind::Vec) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                vec_receiver.type + "' is not a Vec over a plain scalar or Id[T] element.");
+        }
+        validate_value(context, vec_receiver, vec_receiver.type, "builtin receiver");
+        // Growth writes the buffer header back into the owner slot, so
+        // the receiver must resolve to a real address: a stack object,
+        // an address parameter, or an address identity (field place,
+        // Arena.get_mut result). A by-value copy would lose the growth
+        // and free the old buffer twice.
+        const std::string identity =
+            binding_identity(vec_receiver.bindingKey, vec_receiver.text);
+        const auto definition = lookup_definition(context, identity);
+        if (!definition.has_value() ||
+            (definition->kind != Definition::Kind::Object &&
+             !definition->is_address)) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
+                vec_receiver.text +
+                "' does not resolve to a mutable Vec place; bind the Vec to a "
+                "`var` or pass `ref mut` so growth reaches the owner.");
+        }
+        const std::size_t expected_args = tag == "Vec.pop" ? 0 : 1;
+        if (call.args.size() != expected_args) {
+            reject_admission(context.where() + ": builtin '" + tag + "' takes " +
+                std::to_string(expected_args) +
+                (expected_args == 1 ? " argument, got " : " arguments, got ") +
+                std::to_string(call.args.size()) + ".");
+        }
+        if (tag == "Vec.push") {
+            validate_value(context, call.args.front(), vec->element_type, tag + " argument");
+            require_result_type("Unit");
+        } else {
+            if (tag == "Vec.try_push") {
+                validate_value(context, call.args.front(), vec->element_type, tag + " argument");
+            }
+            require_result_type("Maybe[" + vec->element_type + "]");
         }
         return;
     }
@@ -154,6 +205,7 @@ if (tag == "Arena.new") {
             "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
             "String.clone, String.len, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, "
+            "Vec.push, Vec.try_push, Vec.pop, "
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "

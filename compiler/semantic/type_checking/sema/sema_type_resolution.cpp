@@ -175,34 +175,38 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return signature;
     }
 
-    // Vec growth/mutation names are staged, not ratified: the
-    // canonical PRD fixes the `vec[...]` literal and the
-    // `{ptr, len, cap}` representation but no push/pop/truncate
-    // capacity or element-destruction contract. Register them with
-    // element-shaped signatures only so `check` rejects each call
-    // by name with a tutor hint (like clear/reserve/shrink_to_fit)
-    // instead of a generic unknown-method error; no backend lowers
-    // them. The signature shapes are error-recovery scaffolding,
-    // not a ratified API.
+    // Vec growth (ratified by Setya 2026-12-19, PRD section 2):
+    // push/try_push/pop on a ref mut receiver over the plain scalar
+    // or Id[T] element slice. push aborts on allocation failure like
+    // Arena.alloc; try_push returns Maybe[T] (None stored, Some(value)
+    // hands the element back); pop returns Maybe[T], None when empty,
+    // and moves the element out. The exclusive receiver borrow is
+    // what keeps a live Span from observing a reallocation.
+    // truncate stays staged: register it with an element-shaped
+    // signature only so `check` rejects it by name with a tutor hint
+    // (like clear/reserve/shrink_to_fit); no backend lowers it.
     if (receiverType.name == "Vec" && receiverType.params.size() == 1 &&
-        (methodName == "push" || methodName == "pop" || methodName == "truncate")) {
+        (methodName == "push" || methodName == "try_push" ||
+         methodName == "pop" || methodName == "truncate")) {
         MethodSignature signature;
         signature.name = methodName;
         signature.receiverType = asViewType(receiverType, "edit");
-        if (methodName == "push") {
+        if (methodName == "push" || methodName == "try_push") {
             signature.function.paramTypes.push_back(receiverType.params.front());
+        }
+        if (methodName == "push") {
             signature.function.returnType = makePlainType("Unit");
-        } else if (methodName == "pop") {
-            ResolvedType maybeType = makePlainType("Maybe");
+        } else if (methodName == "try_push" || methodName == "pop") {
+            ResolvedType maybeType = makeOwnedType("Maybe");
             maybeType.params.push_back(receiverType.params.front());
             signature.function.returnType = std::move(maybeType);
         } else {
             signature.function.paramTypes.push_back(makePlainType("USize"));
             signature.function.returnType = makePlainType("Unit");
+            signature.isUnratifiedBuiltin = true;
         }
         signature.function.isExternal = true;
         signature.isBuiltin = true;
-        signature.isUnratifiedBuiltin = true;
         return signature;
     }
 

@@ -31,6 +31,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/backend/codegen/llvm_types.cpp
     compiler/backend/codegen/llvm_values.cpp
     compiler/backend/codegen/llvm_control.cpp
+    compiler/backend/codegen/llvm_vec.cpp
     compiler/backend/codegen/llvm_emit_calls.cpp
     compiler/backend/codegen/llvm_emit_memory.cpp
     compiler/backend/codegen/llvm_emit_function.cpp

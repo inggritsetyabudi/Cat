@@ -334,6 +334,78 @@ int64_t claw_runtime_arena_try_check(void* ptr, int64_t index, int64_t generatio
     return 0;
 }
 
+// Vec growth (ratified 2026-12-19, PRD section 2). The buffer header
+// {ptr, len, cap} lives in the owner's slot; reserve/try_reserve
+// grow it geometrically (cap 0 -> 4, else cap * 2) and return the
+// slot for the next element, commit publishes it (len += 1) after
+// codegen stores the element, and pop_slot moves len down and
+// returns the vacated slot (NULL when empty). Element size/alignment
+// come from codegen; the plain scalar or Id[T] element slice has
+// alignment at most 16, which malloc/realloc guarantee, so growth is
+// a plain realloc and a failed realloc leaves the old buffer
+// untouched for try_push. This mirrors the IR runtime
+// (compiler/native/src/runtime_vec.cpp) exactly.
+static _Noreturn void claw_vec_oom(void) {
+    fputs("fatal: Vec allocation failed.\n", stderr);
+    fflush(stderr);
+    abort();
+}
+
+static bool claw_vec_grow(claw_buffer* buffer, int64_t elem_size, int64_t elem_align) {
+    if (elem_size < 1 || elem_align < 1 || elem_align > 16) {
+        return false;
+    }
+    if (buffer->cap < 0 || buffer->cap > INT64_MAX / 2) {
+        return false;
+    }
+    const int64_t next_cap = buffer->cap == 0 ? 4 : buffer->cap * 2;
+    if (next_cap > INT64_MAX / elem_size) {
+        return false;
+    }
+    unsigned char* moved = (unsigned char*)realloc(
+        buffer->ptr, (size_t)(next_cap * elem_size));
+    if (moved == NULL) {
+        return false;
+    }
+    buffer->ptr = moved;
+    buffer->cap = next_cap;
+    return true;
+}
+
+void* claw_runtime_vec_reserve(void* ptr, int64_t elem_size, int64_t elem_align) __asm__(CLAW_RT_ASM(claw.runtime.vec.reserve));
+void* claw_runtime_vec_try_reserve(void* ptr, int64_t elem_size, int64_t elem_align) __asm__(CLAW_RT_ASM(claw.runtime.vec.try_reserve));
+void claw_runtime_vec_commit(void* ptr) __asm__(CLAW_RT_ASM(claw.runtime.vec.commit));
+void* claw_runtime_vec_pop_slot(void* ptr, int64_t elem_size) __asm__(CLAW_RT_ASM(claw.runtime.vec.pop_slot));
+
+void* claw_runtime_vec_reserve(void* ptr, int64_t elem_size, int64_t elem_align) {
+    claw_buffer* buffer = (claw_buffer*)ptr;
+    if (buffer->len >= buffer->cap && !claw_vec_grow(buffer, elem_size, elem_align)) {
+        claw_vec_oom();
+    }
+    return buffer->ptr + buffer->len * elem_size;
+}
+
+void* claw_runtime_vec_try_reserve(void* ptr, int64_t elem_size, int64_t elem_align) {
+    claw_buffer* buffer = (claw_buffer*)ptr;
+    if (buffer->len >= buffer->cap && !claw_vec_grow(buffer, elem_size, elem_align)) {
+        return NULL;
+    }
+    return buffer->ptr + buffer->len * elem_size;
+}
+
+void claw_runtime_vec_commit(void* ptr) {
+    ((claw_buffer*)ptr)->len += 1;
+}
+
+void* claw_runtime_vec_pop_slot(void* ptr, int64_t elem_size) {
+    claw_buffer* buffer = (claw_buffer*)ptr;
+    if (buffer->len <= 0) {
+        return NULL;
+    }
+    buffer->len -= 1;
+    return buffer->ptr + buffer->len * elem_size;
+}
+
 static void claw_finish_print(bool newline) {
     if (newline) {
         fputc('\n', stdout);

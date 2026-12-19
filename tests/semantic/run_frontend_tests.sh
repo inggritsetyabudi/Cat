@@ -1369,12 +1369,44 @@ run_check_fail "staged Map type is rejected in sema" \
 run_check_fail "staged Queue type is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_queue_clear_staged.cat" \
   "is staged: Queue has no native lowering yet"
-run_check_fail "staged Vec.push is rejected in sema by name" \
-  "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.push(...)\` is not available in Cat yet"
-run_check_fail "staged Vec.pop is rejected in sema by name" \
-  "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.pop(...)\` is not available in Cat yet"
+# Vec growth (ratified 2026-12-19): push/try_push/pop check; a live
+# span, including one reborrowed from the same ref mut, blocks them
+# through the ordinary exclusive borrow.
+run_check_pass "vec push/pop/try_push growth checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_vec_push_pop.cat"
+run_check_fail "push while a span is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_push_while_span.cat" \
+  "still borrowed"
+run_check_fail "pop while a span is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_pop_while_span.cat" \
+  "still borrowed"
+run_check_fail "try_push while a span is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_try_push_while_span.cat" \
+  "still borrowed"
+run_check_fail "push while a span reborrowed from the same ref mut is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_push_span_reborrow_ref_mut.cat" \
+  "still borrowed"
+run_check_fail "push through a ref mut alias while its span is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_push_span_reborrow_local_ref_mut.cat" \
+  "still borrowed"
+run_check_fail "push on an immutable Vec binding is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_push_immutable.cat" \
+  "\`push\` needs a mutable Vec"
+run_check_fail "push through a read-only ref Vec is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_push_shared_ref.cat" \
+  "not a read-only \`ref\`"
+run_check_fail "push on a temporary Vec is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_push_temporary.cat" \
+  "not a temporary Vec"
+run_check_fail "unused pop result is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_pop_unused.cat" \
+  "the \`Maybe\` from \`pop\` must be used"
+run_check_fail "unused try_push result is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_try_push_unused.cat" \
+  "the \`Maybe\` from \`try_push\` must be used"
+run_check_fail "push with the wrong element type is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_push_wrong_type.cat" \
+  "\`push\` needs \`Int32\`"
 run_check_fail "staged Vec.truncate is rejected in sema by name" \
   "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
   "\`Vec.truncate(...)\` is not available in Cat yet"

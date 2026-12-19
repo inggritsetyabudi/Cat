@@ -75,6 +75,7 @@ run_mir_golden "tuples" "$FIXTURE_DIR/codegen/native/fixtures/revise_tuples.cat"
 run_mir_golden "int32-range" "$FIXTURE_DIR/codegen/native/fixtures/revise_int32_range.cat"
 run_mir_golden "int32-range-scan" "$FIXTURE_DIR/codegen/native/fixtures/revise_int32_range_scan.cat"
 run_mir_golden "fixed-array" "$MIR_FIXTURE_DIR/fixed-array.cat"
+run_mir_golden "vec-push-pop" "$MIR_FIXTURE_DIR/vec-push-pop.cat"
 run_mir_golden "fixed-array-uint8" "$MIR_FIXTURE_DIR/fixed-array-uint8.cat"
 run_mir_golden "fixed-array-index-assignment" "$FIXTURE_DIR/codegen/native/fixtures/revise_fixed_array_index_assignment.cat"
 run_mir_fail "fixed-array byte-size overflow is rejected before MIR emission" \

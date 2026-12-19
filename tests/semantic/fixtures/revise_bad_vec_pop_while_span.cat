@@ -1,0 +1,9 @@
+fn bad() {
+    var data = vec[1, 2, 3]
+    val view: Span[Int32] = data.span()
+    pick data.pop() {
+        Some(item) { println(item) }
+        None { println(0) }
+    }
+    println(view[0])
+}

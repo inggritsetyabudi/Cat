@@ -1,0 +1,3 @@
+fn bad(values: ref Vec[Int32]) {
+    values.push(4)
+}

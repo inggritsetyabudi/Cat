@@ -1196,6 +1196,38 @@ if [[ "$vec_span_return_stdout" != $'1\n3\n3\n6' ]]; then
   exit 1
 fi
 
+echo "[build/pass] vec push/pop/try_push growth on legacy clang"
+vec_push_pop_output="$ARTIFACT_DIR/revise_vec_push_pop.exe"
+vec_push_pop_ll="${vec_push_pop_output%.exe}.ll"
+rm -f "$vec_push_pop_output" "$vec_push_pop_ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_vec_push_pop.cat" "$vec_push_pop_output" >/dev/null
+expect_generated_ll "$vec_push_pop_output"
+vec_push_pop_stdout="$(normalize_stdout "$vec_push_pop_output")"
+expected_vec_push_pop_stdout=$'0\ntrue\n10\ntrue\n1\n10\n55\n10\n9\n8\n99\nstored\n10\n100\n7\nempty\n0\n8\n2\n250\n4\n4\n10000000005\n5\n3.75\n2.25\n3\n1000\n2\n2\n2\n3\n6\n3\n2\n2\n20\n20\n1\n10'
+if [[ "$vec_push_pop_stdout" != "$expected_vec_push_pop_stdout" ]]; then
+  echo "vec push/pop native output was unexpected:" >&2
+  printf '%s\n' "$vec_push_pop_stdout" >&2
+  exit 1
+fi
+
+if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/vec_push_pop_sanitizer_probe" >/dev/null 2>&1; then
+  echo "[asan/ubsan/lsan/pass] vec growth reallocation, pop and drop behavior"
+  vec_push_pop_sanitized="$CWD_TEST_DIR/revise_vec_push_pop_sanitized"
+  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
+    "$vec_push_pop_ll" "$CLAW_DIR/runtime/legacy/native_runtime.c" -o "$vec_push_pop_sanitized"
+  ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+  UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+  LSAN_OPTIONS=exitcode=23 \
+    "$vec_push_pop_sanitized" > "$CWD_TEST_DIR/revise_vec_push_pop_sanitized.out"
+  vec_push_pop_sanitized_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_vec_push_pop_sanitized.out")"
+  if [[ "$vec_push_pop_sanitized_stdout" != "$expected_vec_push_pop_stdout" ]]; then
+    echo "sanitized vec push/pop output was unexpected" >&2
+    exit 1
+  fi
+else
+  echo "[sanitizer/skip] clang ASan/UBSan/LSan runtimes are unavailable for vec push/pop"
+fi
+
 echo "[build/pass] test_native/revise_int32_min_literal.cat"
 "$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int32_min_literal.cat" "$int32_min_output" >/dev/null
 expect_generated_ll "$int32_min_output"

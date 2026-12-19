@@ -72,6 +72,7 @@ struct RuntimeIr {
 
 void addPrintDefinitions(RuntimeIr& rt);
 void addMemoryDefinitions(RuntimeIr& rt);
+void addVecDefinitions(RuntimeIr& rt);
 void addStringDefinitions(RuntimeIr& rt);
 
 } // namespace claw::native::runtime::detail

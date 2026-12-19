@@ -1,0 +1,135 @@
+// Vec growth (ratified 2026-12-19): push/try_push/pop on a ref mut
+// receiver over the plain scalar or Id[T] element slice. Growth is
+// geometric; capacity() is observable but its exact value is not a
+// program contract, so this fixture only asserts capacity() >= len().
+shape Bag {
+    items: Vec[Int32]
+}
+
+shape Node {
+    value: Int32
+}
+
+fn append_and_report(values: ref mut Vec[Int32]) {
+    values.push(1000)
+    println(values.len())
+    pick values.pop() {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+    println(values.len())
+}
+
+fn main() -> Int32 {
+    var values: Vec[Int32] = vec[]
+    println(values.len())
+    println(values.is_empty())
+    var next: Int32 = 1
+    loop next <= 10 {
+        values.push(next)
+        next += 1
+    }
+    println(values.len())
+    println(values.capacity() >= values.len())
+    println(values[0])
+    println(values[9])
+    var sum: Int32 = 0
+    scan item over values {
+        sum += item
+    }
+    println(sum)
+    pick values.pop() {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+    pick values.pop() {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+    println(values.len())
+    values.push(99)
+    println(values[8])
+    pick values.try_push(100) {
+        Some(item) { println(item) }
+        None { println("stored") }
+    }
+    println(values.len())
+    println(values[9])
+
+    var small = vec[7]
+    pick small.pop() {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+    pick small.pop() {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+    println(small.len())
+    small.push(8)
+    pick small.pop() {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+
+    var bytes: Vec[UInt8] = vec[]
+    bytes.push(250)
+    bytes.push(4)
+    println(bytes.len())
+    println(bytes[0])
+    println(bytes[1])
+    pick bytes.pop() {
+        Some(item) { println(item) }
+        None { println(0) }
+    }
+
+    var longs: Vec[Int64] = vec[]
+    longs.push(10000000000)
+    longs.push(5)
+    println(longs[0] + longs[1])
+    pick longs.pop() {
+        Some(item) { println(item) }
+        None { println(0) }
+    }
+
+    var weights: Vec[Float64] = vec[]
+    weights.push(1.5)
+    weights.push(2.25)
+    println(weights[0] + weights[1])
+    pick weights.pop() {
+        Some(item) { println(item) }
+        None { println(0.0) }
+    }
+
+    var through_param: Vec[Int32] = vec[1, 2]
+    append_and_report(ref mut through_param)
+    println(through_param.len())
+    println(through_param[1])
+
+    var bag = Bag { items: vec[1] }
+    bag.items.push(2)
+    bag.items.push(3)
+    println(bag.items.len())
+    println(bag.items[0] + bag.items[1] + bag.items[2])
+    pick bag.items.pop() {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+    println(bag.items.len())
+
+    var arena: Arena[Node] = Arena[Node].new()
+    val first = arena.alloc(Node { value: 10 })
+    val second = arena.alloc(Node { value: 20 })
+    var ids: Vec[Id[Node]] = vec[]
+    ids.push(first)
+    ids.push(second)
+    println(ids.len())
+    println(arena.get(ids[1]).value)
+    pick ids.pop() {
+        Some(id) { println(arena.get(id).value) }
+        None { println("empty") }
+    }
+    println(ids.len())
+    println(arena.get(ids[0]).value)
+    return 0
+}

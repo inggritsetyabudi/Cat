@@ -117,6 +117,10 @@ ADMITTED = {
                     "170141183460469231731687303715884105727\n-1\n4\n42\n19\n4\n"),
     "vec-span-return": (FIXTURES / "revise_vec_span_return.cat",
                         "1\n3\n3\n6\n"),
+    "vec-push-pop": (FIXTURES / "revise_vec_push_pop.cat",
+                     "0\ntrue\n10\ntrue\n1\n10\n55\n10\n9\n8\n99\nstored\n10\n100\n"
+                     "7\nempty\n0\n8\n2\n250\n4\n4\n10000000005\n5\n3.75\n2.25\n"
+                     "3\n1000\n2\n2\n2\n3\n6\n3\n2\n2\n20\n20\n1\n10\n"),
     "fixed-array-index-assignment": (
         FIXTURES / "revise_fixed_array_index_assignment.cat",
         "index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254\n"),

@@ -25,6 +25,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     // Arena method context for tutor argument diagnostics below.
     std::string arenaMethodName;
     std::optional<ResolvedType> arenaReceiverType;
+    // Vec growth method context, same purpose.
+    std::string vecMethodName;
+    std::optional<ResolvedType> vecReceiverType;
 
     if (isCharFromCall(call->callee.get())) {
         // PRD section 20: UInt32 -> Char only through Char.from(n),
@@ -400,6 +403,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 receiverType.name, member->member));
                     }
                     signature = &methodSignature->function;
+                    if (receiverType.name == "Vec" &&
+                        (member->member == "push" || member->member == "try_push" ||
+                         member->member == "pop")) {
+                        vecMethodName = member->member;
+                        vecReceiverType = receiverType;
+                    }
                     if (receiverType.name == "Arena") {
                         arenaMethodName = member->member;
                         arenaReceiverType = receiverType;
@@ -455,6 +464,24 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                     ". Hint: declare the arena with `var`, or pass "
                                     "`ref mut arena` so the mutation is visible at the "
                                     "call site.");
+                        } else if (!vecMethodName.empty()) {
+                            const bool readOnlyRef = receiverType.isView() &&
+                                receiverType.viewKind == "look";
+                            const bool temporary = !receiverType.isView() &&
+                                !isPlaceExpression(member->object.get());
+                            reportError(
+                                member->object.get(),
+                                "`" + member->member +
+                                    "` needs a mutable Vec (`var` or `ref mut`), not " +
+                                    (readOnlyRef ? "a read-only `ref`"
+                                                 : temporary ? "a temporary Vec"
+                                                             : "`val`") +
+                                    ". Hint: declare the Vec with `var`, or pass "
+                                    "`ref mut values` so the mutation is visible at "
+                                    "the call site" +
+                                    (temporary
+                                         ? "; growing a temporary would lose the result."
+                                         : "."));
                         } else {
                             reportError(
                                 member->object.get(),
@@ -557,6 +584,20 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 "`. Hint: pass a handle from this arena's `alloc` or "
                                 "`try_alloc`.");
                     }
+                } else if ((vecMethodName == "push" || vecMethodName == "try_push") &&
+                           vecReceiverType.has_value() &&
+                           vecReceiverType->params.size() == 1) {
+                    const ResolvedType& element = vecReceiverType->params.front();
+                    const std::string got = isNumericLiteralType(argType)
+                        ? normalizeInferredLiteralType(argType).describe()
+                        : argType.describe();
+                    reportError(
+                        call->args[i].get(),
+                        "`" + vecMethodName + "` needs `" + element.describe() +
+                            "`, but got `" + got +
+                            "`. Hint: this Vec stores `" + element.describe() +
+                            "` elements; convert the value first or use a `Vec[" +
+                            got + "]`.");
                 } else {
                     reportError(
                         call->args[i].get(),

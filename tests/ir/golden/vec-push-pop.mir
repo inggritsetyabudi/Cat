@@ -1,0 +1,62 @@
+mir.module vec-push-pop
+mir.choice ArenaError [abi=claw link=internal symbol=vec-push-pop::ArenaError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case StaleId @payload_offset=4 size=0 align=1
+  case ForeignId @payload_offset=4 size=0 align=1
+  case OutOfBounds @payload_offset=4 size=0 align=1
+mir.choice Result of T, E [abi=claw link=internal symbol=vec-push-pop::Result ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case Ok(T)
+  case Fail(E)
+mir.choice Maybe of T [abi=claw link=internal symbol=vec-push-pop::Maybe ffi=false]
+  layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
+  case None
+  case Some(T)
+mir.shape Bag [abi=claw link=internal symbol=vec-push-pop::Bag ffi=false]
+  layout repr=claw-internal kind=aggregate size=24 align=8 pass=indirect ffi=false
+  field items: Vec[Int32] @offset=0 size=24 align=8
+mir.fn append(values: ref mut Vec[Int32] [borrow], value: Int32 [scalar]) -> Unit [void] [abi=claw link=internal symbol=vec-push-pop::append ffi=false]
+  block entry:
+    call values.push(value) : Unit
+    return unit : Unit
+mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=vec-push-pop::main ffi=false]
+  block entry:
+    %t0 = call Vec.literal() : Vec[Int32]
+    var values: Vec[Int32] = %t0
+    call values.push(1) : Unit
+    call append(values, 2) : Unit
+    %t1 = call values.try_push(3) : Maybe[Int32]
+    pick %t1 : Maybe[Int32]
+    case None -> pick_None_1
+    case Some(value) -> pick_Some_2
+  block pick_None_1:
+    %t2 = call values.len() : USize
+    call println(%t2) : Unit
+    goto pick_join_0
+  block pick_Some_2:
+    call println(value) : Unit
+    goto pick_join_0
+  block pick_join_0:
+    %t3 = call values.pop() : Maybe[Int32]
+    pick %t3 : Maybe[Int32]
+    case Some(value) -> pick_Some_4
+    case None -> pick_None_5
+  block pick_Some_4:
+    call println(value) : Unit
+    goto pick_join_3
+  block pick_None_5:
+    call println(0) : Unit
+    goto pick_join_3
+  block pick_join_3:
+    val %t4: vec-push-pop::Bag
+    %t5 = call Vec.literal(4) : Vec[Int32]
+    store_field %t4.items <- %t5 : Vec[Int32]
+    var bag: vec-push-pop::Bag = %t4
+    %t6 = field_addr bag.items : ref mut Vec[Int32]
+    call %t6.push(5) : Unit
+    %t7 = field bag.items : Vec[Int32]
+    %t8 = call %t7.len() : USize
+    call println(%t8) : Unit
+    drop bag : vec-push-pop::Bag
+    drop values : Vec[Int32]
+    return 0 : Int32

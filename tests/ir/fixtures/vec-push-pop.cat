@@ -1,0 +1,23 @@
+shape Bag { items: Vec[Int32] }
+
+fn append(values: ref mut Vec[Int32], value: Int32) {
+    values.push(value)
+}
+
+fn main() -> Int32 {
+    var values: Vec[Int32] = vec[]
+    values.push(1)
+    append(ref mut values, 2)
+    pick values.try_push(3) {
+        None { println(values.len()) }
+        Some(value) { println(value) }
+    }
+    pick values.pop() {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    var bag = Bag { items: vec[4] }
+    bag.items.push(5)
+    println(bag.items.len())
+    return 0
+}

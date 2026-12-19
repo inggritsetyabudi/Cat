@@ -688,6 +688,9 @@ private:
     bool emitTry(const LirTryInst& value, FunctionState& state, std::vector<std::string>& lines);
     void emitChoiceMakeInst(const LirChoiceMakeInst& value, FunctionState& state, std::vector<std::string>& lines);
     void emitBuiltinCall(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines);
+    // Vec.push/try_push/pop lowering (llvm_vec.cpp); false when the
+    // call is not Vec growth.
+    bool emitVecGrowthCall(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines);
     void emitCallInst(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines);
     void emitStoreField(const LirStoreFieldInst& value, FunctionState& state, std::vector<std::string>& lines);
     std::string emitIndexAddress(

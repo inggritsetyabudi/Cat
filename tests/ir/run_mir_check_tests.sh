@@ -54,6 +54,7 @@ check_ok "scope-refs" "$CLAW_DIR/tests/semantic/fixtures/revise_scope_refs.cat"
 check_ok "ref-mut-local" "$CLAW_DIR/tests/codegen/native/fixtures/revise_maturity_ref_mut_local.cat"
 check_ok "array-span" "$CLAW_DIR/tests/codegen/native/fixtures/revise_maturity_array_span.cat"
 check_ok "ref-mut-write-through" "$CLAW_DIR/tests/codegen/native/fixtures/revise_ref_mut_scalar_write_through.cat"
+check_ok "vec-push-pop" "$SCRIPT_DIR/fixtures/vec-push-pop.cat"
 
 # The move/borrow analyses must actually see work on a borrow-heavy
 # program, not silently track nothing.
