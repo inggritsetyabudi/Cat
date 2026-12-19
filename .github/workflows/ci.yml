@@ -176,6 +176,8 @@ jobs:
         run: ctest --test-dir build-product-sanitizers --output-on-failure -E native-direct-sweep
 
   windows-ucrt64:
+    # Disabled by Setya (2026-12-19): Linux-first focus; re-enable by removing this line.
+    if: false
     name: Windows (MSYS2 UCRT64, Clang, Release)
     runs-on: windows-latest
     timeout-minutes: 45

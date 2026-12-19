@@ -8,6 +8,8 @@ permissions:
 
 jobs:
   baseline-vs-fixed:
+    # Disabled by Setya (2026-12-19): Linux-first focus; re-enable by removing this line.
+    if: false
     name: Windows (UCRT64 baseline vs fixed stack diagnostic)
     runs-on: windows-latest
     timeout-minutes: 45

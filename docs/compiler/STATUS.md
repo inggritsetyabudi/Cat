@@ -65,3 +65,5 @@ The [post-v1 roadmap](../../design/roadmap/ROADMAP-v1-plus.md) stages tooling ex
 ## How to verify a claim
 
 Start with the relevant fixture and assertions in [frontend](../../tests/semantic/), [backend](../../tests/codegen/backend/), or [native](../../tests/codegen/native/). Run the documented [test workflow](TESTING.md) with an explicit compiler path. For a native claim, check both emitted IR and executable behavior; for a safety rule, include a rejection case. Preserve the tested boundary when updating documentation.
+
+Windows CI jobs are disabled (`if: false`, not deleted) by Setya on 2026-12-19 for a Linux-first focus; Windows remains unproven.
