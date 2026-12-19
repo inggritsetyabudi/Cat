@@ -4,6 +4,7 @@ cmake_minimum_required(VERSION 3.20)
 # below; docs describe how to check it instead of restating a number.
 # 0.3.0 matches the documented v0.1-v0.3 surface; it is a development
 # version, not a tagged/stable release claim (see docs/compiler/STATUS.md).
+set(CMAKE_CXX_COMPILER_LAUNCHER "${CMAKE_CURRENT_SOURCE_DIR}/tools/ci_launcher.sh")
 project(claw VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -83,4 +84,3 @@ add_custom_command(TARGET claw POST_BUILD
 
 message("::error::configure reached end")
 add_custom_command(TARGET claw POST_BUILD COMMAND ${CMAKE_COMMAND} -E echo "::error::claw build finished" VERBATIM)
-set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "sh;${CMAKE_CURRENT_SOURCE_DIR}/tools/ci_launcher.sh")
