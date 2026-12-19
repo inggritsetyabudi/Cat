@@ -1,0 +1,5 @@
+fn main() {
+    var values: Vec[Int32] = vec[1, 2]
+    values.try_span(0, 1)
+    println(values.len())
+}

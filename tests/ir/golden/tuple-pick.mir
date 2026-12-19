@@ -34,7 +34,7 @@ mir.fn statement_pick() -> Unit [void] [abi=claw link=internal symbol=revise_tup
     val right: Int32 = %t3
     goto pick_tuple_0
   block pick_tuple_0:
-    %t4 = add left, right : Int32
+    %t4 = add left, right : Int32 [overflow-check]
     call println(%t4) : Unit
     goto pick_join_1
   block pick_join_1:
@@ -49,7 +49,7 @@ mir.fn expression_pick() -> Int32 [scalar] [abi=claw link=internal symbol=revise
     val right: Int32 = %t4
     goto pick_tuple_0
   block pick_tuple_0:
-    %t5 = add middle, right : Int32
+    %t5 = add middle, right : Int32 [overflow-check]
     store %t1 <- %t5 : Int32
     goto pick_join_1
   block pick_join_1:

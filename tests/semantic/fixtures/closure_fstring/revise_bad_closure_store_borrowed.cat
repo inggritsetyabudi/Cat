@@ -1,0 +1,10 @@
+shape Holder {
+    f: fn(Int32) -> Int32
+}
+
+fn main() -> Int32 {
+    val base = 10
+    val holder = Holder { f: |x| x + base }
+    println(holder.f(1))
+    return 0
+}

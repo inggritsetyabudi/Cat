@@ -1,0 +1,6 @@
+foreign c {
+}
+
+fn main() {
+    println(1)
+}

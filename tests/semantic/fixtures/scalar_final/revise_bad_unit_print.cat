@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val value: Unit = ()
+    println(value)
+    return 0
+}

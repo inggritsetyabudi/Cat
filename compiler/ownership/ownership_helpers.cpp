@@ -15,10 +15,19 @@ bool isDefinitelyInitialized(StorageState state) {
     return state == StorageState::Initialized;
 }
 
+// Borrow-carrier Maybe: Maybe[Str] and Maybe[Span[T]] (try_span).
+// Mirrors the sema helper of the same name.
 bool isBorrowedStrMaybeType(const ResolvedType& type) {
-    return type.name == "Maybe" && type.params.size() == 1 &&
-        type.params.front().name == "Str" && type.params.front().isView() &&
-        type.params.front().viewKind == "look" && type.params.front().params.empty();
+    if (type.name != "Maybe" || type.params.size() != 1) {
+        return false;
+    }
+    const ResolvedType& payload = type.params.front();
+    if (payload.name == "Str") {
+        return payload.isView() && payload.viewKind == "look" &&
+            payload.params.empty();
+    }
+    return payload.name == "Span" && payload.params.size() == 1 &&
+        payload.viewKind.empty();
 }
 
 bool isBorrowedArenaResultType(const ResolvedType& type) {

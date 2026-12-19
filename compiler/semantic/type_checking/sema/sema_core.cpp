@@ -125,6 +125,13 @@ const ChoiceInfo* SemanticAnalyzer::lookupChoiceForType(const ResolvedType& type
 }
 
 std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(const Expr* callee) const {
+    // A signature recorded during analysis wins: it was resolved
+    // with the generic bounds of the enclosing definition active,
+    // which no longer exist when ownership/MIR ask afterwards.
+    const auto recorded = analysisResult.callMethodSignatures.find(callee);
+    if (recorded != analysisResult.callMethodSignatures.end()) {
+        return recorded->second;
+    }
     auto* member = dynamic_cast<const MemberExpr*>(callee);
     if (!member) {
         return std::nullopt;

@@ -248,7 +248,8 @@ std::optional<OwnershipChecker::ReborrowSource> OwnershipChecker::resolveSpanReb
     if (auto* call = dynamic_cast<CallExpr*>(expr)) {
         const auto methodSignature = resolveMethodSignature(call->callee.get());
         if (methodSignature.has_value() && methodSignature->isBuiltin &&
-            methodSignature->name == "span") {
+            (methodSignature->name == "span" ||
+             methodSignature->name == "try_span")) {
             if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
                 return resolveSpanReborrowSource(member->object.get());
             }
@@ -302,7 +303,9 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
     token->borrowId = 0;
     token->reborrowAncestorIds.clear();
 
-    if (viewType.name == "Span" && !viewType.isView()) {
+    const bool spanCarrier = (viewType.name == "Span" && !viewType.isView()) ||
+        isBorrowedStrMaybeType(viewType);
+    if (spanCarrier) {
         // Only a direct builtin `span()` call reborrows: the Span inherits
         // the receiver carrier's kind, so a Span from `ref mut` is the
         // unique mutable view and a Span from a shared `ref` stays shared.
@@ -310,7 +313,8 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
         if (auto* call = dynamic_cast<CallExpr*>(expr)) {
             const auto methodSignature = resolveMethodSignature(call->callee.get());
             if (methodSignature.has_value() && methodSignature->isBuiltin &&
-                methodSignature->name == "span") {
+                (methodSignature->name == "span" ||
+                 methodSignature->name == "try_span")) {
                 if (const auto source = resolveSpanReborrowSource(expr)) {
                     token->viewKind = source->viewKind == "edit" ? "edit" : "look";
                     token->reborrowAncestorIds = source->ancestorIds;

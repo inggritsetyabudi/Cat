@@ -1,0 +1,6 @@
+fn plain(value: Int32) -> Int32 {
+    return value
+}
+fn main() -> Int32 {
+    return plain[Int32](1)
+}

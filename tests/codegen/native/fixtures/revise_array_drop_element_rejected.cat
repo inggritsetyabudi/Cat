@@ -1,0 +1,7 @@
+// Array[T, N] with a drop element is frontend-tracked only in
+// this slice (PRD section 22 point 5): the default backend must
+// reject it by name until general element drop glue lands.
+fn main() {
+    var names: Array[String, 1] = [String.from("a")]
+    println(names[0].len())
+}

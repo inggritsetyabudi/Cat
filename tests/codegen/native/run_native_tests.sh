@@ -659,7 +659,7 @@ if indexed_scan_reject_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$
   echo "indexed scan over Str unexpectedly built a native executable" >&2
   exit 1
 fi
-if [[ "$indexed_scan_reject_diagnostic" != *"An indexed scan is supported only over supported Range values or fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N]."* ]]; then
+if [[ "$indexed_scan_reject_diagnostic" != *"An indexed scan is supported only over supported Range values or a fixed Array[T, N]."* ]]; then
   echo "unsupported indexed scan build failed without the expected sema diagnostic" >&2
   echo "$indexed_scan_reject_diagnostic" >&2
   exit 1

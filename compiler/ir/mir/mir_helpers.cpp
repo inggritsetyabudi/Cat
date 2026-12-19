@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <unordered_set>
 #include <utility>
 
 namespace claw::frontend {
@@ -35,6 +36,52 @@ std::string binaryOpName(const std::string& op) {
     if (op == "..=") return "range_inclusive";
     if (op == "in") return "in";
     return "op";
+}
+
+namespace {
+
+std::string stripRefSpelling(const std::string& type) {
+    if (type.rfind("ref mut ", 0) == 0) return type.substr(8);
+    if (type.rfind("ref ", 0) == 0) return type.substr(4);
+    return type;
+}
+
+bool isIntegerTypeSpelling(const std::string& type) {
+    const std::string base = stripRefSpelling(type);
+    static const std::unordered_set<std::string> integers = {
+        "Int8", "Int16", "Int32", "Int64", "Int128",
+        "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize"};
+    return integers.contains(base);
+}
+
+} // namespace
+
+OverflowCheck overflowCheckForBinary(const std::string& op, const std::string& type) {
+    const bool arithmetic = op == "add" || op == "sub" || op == "mul" ||
+        op == "div" || op == "rem";
+    return arithmetic && isIntegerTypeSpelling(type)
+        ? OverflowCheck::Panic
+        : OverflowCheck::None;
+}
+
+OverflowCheck overflowCheckForUnary(
+    const std::string& op, const std::string& operandType, const std::string& resultType) {
+    if (op == "-") {
+        return isIntegerTypeSpelling(resultType) ? OverflowCheck::Panic
+                                                 : OverflowCheck::None;
+    }
+    if (op.rfind("as:", 0) == 0) {
+        // Integer-to-integer conversion panics when the value does
+        // not fit the target (narrowing, or a sign change the target
+        // cannot represent). Float-to-integer saturates by contract
+        // and integer-to-float cannot overflow, so neither is tagged.
+        const bool sourceInteger = isIntegerTypeSpelling(operandType) ||
+            stripRefSpelling(operandType) == "Char";
+        return sourceInteger && isIntegerTypeSpelling(resultType)
+            ? OverflowCheck::Panic
+            : OverflowCheck::None;
+    }
+    return OverflowCheck::None;
 }
 
 std::vector<MirModule> canonicalizeModuleOrder(std::vector<MirModule> modules, std::string_view entryModule) {
@@ -145,7 +192,8 @@ std::optional<MirExternalCallInfo> externalCallInfo(
                 info.abi.empty() ? std::string("claw") : info.abi,
                 info.linkageName.empty() ? tailSegment(callee) : info.linkageName,
                 info.rawOnly,
-                false};
+                false,
+                info.fromForeignBlock};
         }
     }
 
@@ -166,9 +214,25 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
         return std::nullopt;
     }
 
+    // Generic instantiations and contract calls (PRD section 22
+    // points 1-3) carry distinct tags so MIR/LIR track them and
+    // admission can reject the staged lowering by name.
+    if (sema.result().callInstantiations.contains(call)) {
+        return std::string("Generic.call");
+    }
     if (const auto methodSignature = sema.lookupMethodSignature(call->callee.get());
-        methodSignature.has_value() && methodSignature->isBuiltin) {
-        return methodSignature->receiverType.name + "." + methodSignature->name;
+        methodSignature.has_value()) {
+        if ((methodSignature->contractName == "Show" ||
+             methodSignature->contractName == "Default") &&
+            (methodSignature->isBuiltin || methodSignature->isDerived)) {
+            return methodSignature->contractName + "." + methodSignature->name;
+        }
+        if (methodSignature->isGenericImpl) {
+            return std::string("Generic.method");
+        }
+        if (methodSignature->isBuiltin) {
+            return methodSignature->receiverType.name + "." + methodSignature->name;
+        }
     }
 
     auto* member = dynamic_cast<const MemberExpr*>(call->callee.get());

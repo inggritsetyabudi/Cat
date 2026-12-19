@@ -3344,6 +3344,20 @@
       "source_excerpt": "Arena final bertipe homogen `Arena[T]`"
     },
     {
+      "id": "G2-CLOSURE-FRONTEND",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Closure frontend keputusan Setya 2026-12-19 butir 10.",
+      "source_excerpt": "Sintaks closure adalah `|x| x * 2`"
+    },
+    {
+      "id": "G2-FSTRING-FRONTEND",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "F-string frontend keputusan Setya 2026-12-19 butir 11.",
+      "source_excerpt": "Tidak ada mini-bahasa format"
+    },
+    {
       "id": "G2-PRD-2-VEC-GROWTH",
       "source": "PRD:2",
       "source_anchor": "design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
@@ -3440,6 +3454,13 @@
       "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
       "requirement_description": "Operator biasa dan konversi menyempit diperiksa semua mode termasuk release, di luar rentang panic, bagi nol panic; checked mengembalikan Maybe, wrapping melingkar, saturating tertahan batas; cek keamanan dipertahankan di release; float IEEE tanpa panic; kebijakan wrapping release lama superseded.",
       "source_excerpt": "diperiksa di **semua mode**, termasuk release"
+    },
+    {
+      "id": "G2-SCALAR-FINAL",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Char/String/Unit dan overflow final keputusan Setya 2026-12-19.",
+      "source_excerpt": "Overflow tidak pernah undefined behavior."
     },
     {
       "id": "G2-PRD-22-POOL",

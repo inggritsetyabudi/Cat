@@ -1,3 +1,8 @@
-fn takes(values: Vec[String]) {}
+fn takes(values: Vec[String]) -> USize {
+    return values.len()
+}
 
-fn main() {}
+fn main() {
+    val values: Vec[String] = vec[String.from("a")]
+    println(takes(values))
+}

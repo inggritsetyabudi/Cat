@@ -109,7 +109,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int32_rang
     call println(0) : Unit
     goto if_join_2
   block if_join_2:
-    %t5 = add 2, 3 : Int32
+    %t5 = add 2, 3 : Int32 [overflow-check]
     %t6 = range_exclusive 1, %t5 : Range[Int32]
     val mixed_precedence: Range[Int32] = %t6
     %t7 = call contains(4, mixed_precedence) : Int32
@@ -154,10 +154,10 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int32_rang
     val equal_inclusive: Range[Int32] = %t27
     %t28 = call contains(4, equal_inclusive) : Int32
     call println(%t28) : Unit
-    %t29 = neg 2 : Int32
+    %t29 = neg 2 : Int32 [overflow-check]
     %t30 = range_inclusive %t29, 2 : Range[Int32]
     val signed: Range[Int32] = %t30
-    %t31 = neg 2 : Int32
+    %t31 = neg 2 : Int32 [overflow-check]
     %t32 = call contains(%t31, signed) : Int32
     call println(%t32) : Unit
     %t33 = call contains(2, signed) : Int32

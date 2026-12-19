@@ -1,0 +1,8 @@
+fn bad() -> Maybe[Span[Int32]] {
+    var values: Vec[Int32] = vec[1, 2]
+    return values.try_span(0, 1)
+}
+
+fn main() {
+    println(1)
+}

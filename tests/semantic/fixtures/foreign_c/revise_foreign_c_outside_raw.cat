@@ -1,0 +1,7 @@
+foreign c {
+    fn abs(value: Int32) -> Int32
+}
+
+fn main() {
+    println(abs(0 - 7))
+}

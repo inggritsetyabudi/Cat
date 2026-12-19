@@ -32,6 +32,59 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         require_admitted_type(context, call.type, "builtin result");
     };
+    if (tag == "Generic.call" || tag == "Generic.method") {
+        // Generic functions and generic implements blocks are
+        // checked at the definition and monomorphized in the
+        // frontend (PRD section 22 points 1-2), but native
+        // monomorphization lowering is staged. Reject by name
+        // instead of emitting one shared body or dispatching
+        // dynamically.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: generic "
+            "monomorphization lowering is staged (frontend tracking "
+            "only); call a concrete function or method today.");
+    }
+    if (tag == "Show.show" || tag == "Default.default") {
+        // Builtin and `@derive`d Show/Default are tracked through
+        // the frontend (PRD section 22 point 3); their native
+        // lowering is staged. A hand-written contract method still
+        // lowers as an ordinary method call.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: builtin "
+            "and derived Show/Default lowering is staged (frontend "
+            "tracking only); write the method by hand in an "
+            "`implements ... with " +
+            (tag == "Show.show" ? std::string("Show") : std::string("Default")) +
+            "` block today.");
+    }
+    if (tag == "Array.try_span" || tag == "Vec.try_span" ||
+        tag == "Array.replace" || tag == "Vec.replace" ||
+        ((tag == "Array.span" || tag == "Vec.span") && call.args.size() == 2)) {
+        // Section 22 span(a, b)/try_span(a, b)/replace are tracked
+        // through sema/HIR/MIR/LIR (bounds check required in every
+        // mode for span/replace; try_span returns None), but their
+        // native lowering is not implemented yet. Reject by name
+        // instead of lowering an unchecked sub-span or a swap that
+        // skips element drop.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: bounded "
+            "span(a, b)/try_span(a, b) and replace lowering is staged "
+            "(frontend tracking only); use the whole-collection span() "
+            "over a plain scalar or Id[T] element today.");
+    }
+    if (tag.rfind("Closure.", 0) == 0 || tag.rfind("FString.", 0) == 0) {
+        // Closures and f-strings are tracked through sema/HIR/MIR/LIR
+        // (capture/Show rules checked), but neither has native
+        // lowering yet. Reject by name instead of miscompiling.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: " +
+            (tag.rfind("Closure.", 0) == 0
+                 ? "closure lowering is staged (frontend tracking only); "
+                   "use a named `fn` today."
+                 : "f-string lowering is staged (frontend tracking only); "
+                   "build the text with `String.from(...)` and ordinary "
+                   "methods today."));
+    }
     if (tag.rfind("Pool.", 0) == 0) {
         // Pool[T, N] is tracked through sema/HIR/MIR/LIR with the
         // identical Arena API, but its inline fixed-capacity storage

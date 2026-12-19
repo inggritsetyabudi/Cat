@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val value: Char = 'a'
+    val result = value.wrapping_add('b')
+    return 0
+}

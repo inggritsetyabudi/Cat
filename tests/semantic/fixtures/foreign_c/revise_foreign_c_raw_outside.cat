@@ -1,0 +1,4 @@
+fn main() {
+    val text: raw CStr = "cat"
+    println(1)
+}

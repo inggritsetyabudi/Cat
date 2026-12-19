@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 namespace claw::frontend {
 
@@ -285,6 +286,71 @@ Token Lexer::readString() {
         pos - startPos);
 }
 
+
+Token Lexer::readFStringSegment(bool first) {
+    const size_t startLine = line;
+    const size_t startColumn = column;
+    const size_t startPos = pos;
+    std::string text;
+    const auto error = [&](const std::string& message) {
+        return makeToken(TokenKind::FStringError, message, startLine, startColumn, pos - startPos);
+    };
+    while (!isAtEnd()) {
+        const char c = peek();
+        if (c == '"') {
+            advance();
+            const auto decoded = literal_escapes::decodeStringContent(text);
+            if (!decoded.valid()) {
+                return error(literal_escapes::errorMessage(
+                    decoded.error, literal_escapes::LiteralKind::String));
+            }
+            return makeToken(TokenKind::FStringEnd, text, startLine, startColumn, pos - startPos);
+        }
+        if (c == '\n' || c == '\r') {
+            return error("Unterminated f-string literal; raw line breaks are not allowed.");
+        }
+        if (c == '{') {
+            if (peekAhead(1) == '{') {
+                advance();
+                advance();
+                text += '{';
+                continue;
+            }
+            advance();
+            const auto decoded = literal_escapes::decodeStringContent(text);
+            if (!decoded.valid()) {
+                return error(literal_escapes::errorMessage(
+                    decoded.error, literal_escapes::LiteralKind::String));
+            }
+            return makeToken(
+                first ? TokenKind::FStringStart : TokenKind::FStringMiddle,
+                text, startLine, startColumn, pos - startPos);
+        }
+        if (c == '}') {
+            if (peekAhead(1) == '}') {
+                advance();
+                advance();
+                text += '}';
+                continue;
+            }
+            return error(
+                "Unmatched `}` in f-string: write `}}` for a literal closing "
+                "brace, or close the interpolation with a single `}` after "
+                "an expression.");
+        }
+        if (c == '\\') {
+            text += advance();
+            if (isAtEnd() || peek() == '\n' || peek() == '\r') {
+                return error("Unterminated f-string literal.");
+            }
+            text += advance();
+            continue;
+        }
+        text += advance();
+    }
+    return error("Unterminated f-string literal.");
+}
+
 Token Lexer::readChar() {
     const size_t startLine = line;
     const size_t startColumn = column;
@@ -356,8 +422,20 @@ Token Lexer::readChar() {
 
 std::vector<Token> Lexer::tokenize() {
     std::vector<Token> tokens;
+    // F-string interpolation frames: brace depth inside each open
+    // `{ ... }`. A `}` at depth 0 resumes f-string text mode.
+    std::vector<size_t> interpolationDepths;
+    bool resumeFString = false;
 
     while (!isAtEnd()) {
+        if (resumeFString) {
+            resumeFString = false;
+            tokens.push_back(readFStringSegment(false));
+            if (tokens.back().kind == TokenKind::FStringMiddle) {
+                interpolationDepths.push_back(0);
+            }
+            continue;
+        }
         skipWhitespace();
         if (isAtEnd()) {
             if (unterminatedBlockComment) {
@@ -381,6 +459,15 @@ std::vector<Token> Lexer::tokenize() {
         const size_t startPos = pos;
         const char c = peek();
 
+        if (c == 'f' && peekAhead(1) == '"') {
+            advance();
+            advance();
+            tokens.push_back(readFStringSegment(true));
+            if (tokens.back().kind == TokenKind::FStringStart) {
+                interpolationDepths.push_back(0);
+            }
+            continue;
+        }
         if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
             tokens.push_back(readIdentifierOrKeyword());
             continue;
@@ -397,6 +484,18 @@ std::vector<Token> Lexer::tokenize() {
         if (c == '\'') {
             tokens.push_back(readChar());
             continue;
+        }
+
+        if (!interpolationDepths.empty() && c == '}') {
+            if (interpolationDepths.back() == 0) {
+                advance();
+                interpolationDepths.pop_back();
+                resumeFString = true;
+                continue;
+            }
+            --interpolationDepths.back();
+        } else if (!interpolationDepths.empty() && c == '{') {
+            ++interpolationDepths.back();
         }
 
         advance();

@@ -101,7 +101,14 @@ private:
     // `@constructor` generated `implements` block); parseFile drains
     // them right after the declaration that produced them.
     std::vector<std::unique_ptr<Decl>> pendingDecls;
-    std::unique_ptr<FnDecl> parseFnDeclaration();
+    // `allowGeneric` is true only for a top-level `fn`: generic
+    // methods are not part of the decided surface, so a method
+    // `fn m[T](...)` is rejected by name instead of misparsed.
+    std::unique_ptr<FnDecl> parseFnDeclaration(bool allowGeneric = true);
+    // The `with T: Show, U: Default` bound clause (PRD section 22
+    // point 1), parsed after the parameter list. The caller has
+    // already matched `with`.
+    std::vector<TypeBound> parseBoundClause();
     std::unique_ptr<ShapeDecl> parseShapeDeclaration(bool isViewShape = false);
     std::unique_ptr<ChoiceDecl> parseChoiceDeclaration();
     std::unique_ptr<ImplementsDecl> parseImplementsDeclaration();
@@ -131,6 +138,8 @@ private:
     std::unique_ptr<Expr> parseUnary();
     std::unique_ptr<Expr> parsePostfix();
     std::unique_ptr<Expr> parsePrimary();
+    std::unique_ptr<Expr> parseClosure(bool isMove, SourceSpan span);
+    std::unique_ptr<Expr> parseFString();
     std::unique_ptr<ShapeInitExpr> parseShapeInitExpr(std::string name, std::string scopeName, SourceSpan span);
 };
 

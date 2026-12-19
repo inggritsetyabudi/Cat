@@ -107,7 +107,7 @@ ADMITTED = {
     "fixed-array-large": (FIXTURES / "revise_fixed_array_large.cat", "15\n"),
     "vec-span-param": (FRONTEND / "revise_vec_span_legacy.cat", "1\n"),
     "cast-literal": (FIXTURES / "revise_cast_literal.cat",
-                     "2\n200\n1\n4000000000\n2\n2\n2\n"),
+                     "2\n200\n1\n4000000000\n44\n4294967295\n5000000000\n2\n2\n2\n"),
     "vec-literal": (FIXTURES / "revise_vec_literal.cat",
                     "1\n2\n3\n3\n3\nfalse\n10\n30\n60\n3\n20\n60\n0\n0\ntrue\n0\n0\n3\n7\n9\n4\n5\n42\n0\n18\n2\n12\n3\n2\n41\n2\n1\n2\n3\n3\n"),
     "vec-plain-scalars": (FIXTURES / "revise_vec_plain_scalars.cat",
@@ -329,17 +329,21 @@ REJECTED = {
     # Per-instruction admission span: fn is at line 3, the rejected
     # measure(...) call is at 4:13; where() must name the call site
     # as module:line:col, not the function declaration.
+    # `foreign c` signatures are parsed and tracked by the frontend
+    # (PRD section 22.6) but native lowering/linking is staged, so a
+    # call is rejected by name at admission, never silently linked.
+    "foreign-c-call": (
+        FIXTURES / "revise_foreign_syntax_rejected" / "main.cat",
+        "`foreign c` call 'abs' is not supported by the native "
+        "backend yet (frontend tracking only; lowering and linking "
+        "are not implemented)"),
     "foreign-aggregate-contract": (
         FIXTURES / "revise_foreign_aggregate_rejected" / "main.cat",
         "main:4:13: function 'main' block 'entry': "
         "external call 'measure' linkage 'measure' (abi 'claw') is "
         "not supported by the native backend yet"),
 }
-# The PRD `foreign c` declaration syntax is not accepted by the parser
-# yet (K v0.6); it must fail before any artifact is written.
 REJECTED_PARSE = {
-    "foreign-c-syntax": (FIXTURES / "revise_foreign_syntax_rejected" / "main.cat",
-                         "Unexpected token at top level"),
     # Nonzero float overflow is a semantic rejection (PRD: overflow and
     # nonzero-rounds-to-zero literals are rejected; zero with any
     # exponent is accepted). Same sentinel guarantee.

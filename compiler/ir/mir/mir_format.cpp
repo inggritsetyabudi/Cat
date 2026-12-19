@@ -81,6 +81,75 @@ std::string formatParam(const MirParam& param) {
     return param.name + ": " + param.type + " [" + describeAbiPassKind(param.passKind) + "]";
 }
 
+std::string formatBracketParams(const std::vector<std::string>& params) {
+    if (params.empty()) {
+        return {};
+    }
+    std::ostringstream out;
+    out << "[";
+    for (size_t i = 0; i < params.size(); ++i) {
+        if (i > 0) {
+            out << ", ";
+        }
+        out << params[i];
+    }
+    out << "]";
+    return out.str();
+}
+
+std::string formatBounds(const std::vector<BoundInfo>& bounds) {
+    if (bounds.empty()) {
+        return {};
+    }
+    std::ostringstream out;
+    out << " with ";
+    for (size_t i = 0; i < bounds.size(); ++i) {
+        if (i > 0) {
+            out << ", ";
+        }
+        out << bounds[i].param << ": " << bounds[i].contract;
+        if (!bounds[i].contractArgs.empty()) {
+            out << "[";
+            for (size_t j = 0; j < bounds[i].contractArgs.size(); ++j) {
+                if (j > 0) {
+                    out << ", ";
+                }
+                out << bounds[i].contractArgs[j].describe();
+            }
+            out << "]";
+        }
+    }
+    return out.str();
+}
+
+std::string formatContractFacts(const std::vector<std::string>& derived,
+                                const std::string& sendFact,
+                                const std::string& syncFact) {
+    if (derived.empty() && sendFact.empty() && syncFact.empty()) {
+        return {};
+    }
+    std::ostringstream out;
+    out << "  facts";
+    if (!derived.empty()) {
+        out << " derive=[";
+        for (size_t i = 0; i < derived.size(); ++i) {
+            if (i > 0) {
+                out << ", ";
+            }
+            out << derived[i];
+        }
+        out << "]";
+    }
+    if (!sendFact.empty()) {
+        out << " send=" << sendFact;
+    }
+    if (!syncFact.empty()) {
+        out << " sync=" << syncFact;
+    }
+    out << "\n";
+    return out.str();
+}
+
 std::string formatTypeParams(const std::vector<std::string>& params) {
     if (params.empty()) {
         return {};
@@ -259,7 +328,8 @@ std::string formatInst(const MirInst& inst, int indent) {
             } else {
                 out << pad;
             }
-            out << "call " << value.callee << "(";
+            out << "call " << value.callee
+                << formatBracketParams(value.typeArgs) << "(";
             for (size_t i = 0; i < value.args.size(); ++i) {
                 if (i > 0) {
                     out << ", ";
@@ -267,7 +337,14 @@ std::string formatInst(const MirInst& inst, int indent) {
                 out << formatValue(value.args[i]);
             }
             out << ") : " << value.type << externalCallSuffix(value.externalInfo)
-                << calleeSymbolSuffix(value.callee, value.calleeSymbol) << "\n";
+                << calleeSymbolSuffix(value.callee, value.calleeSymbol);
+            if (value.builtinTag.has_value()) {
+                out << " [builtin=" << *value.builtinTag << "]";
+            }
+            if (!value.contractName.empty()) {
+                out << " [contract=" << value.contractName << "]";
+            }
+            out << "\n";
             return out.str();
         },
         [&](const MirFieldInst& value) {
@@ -280,13 +357,15 @@ std::string formatInst(const MirInst& inst, int indent) {
         [&](const MirUnaryInst& value) {
             std::ostringstream out;
             out << pad << value.result << " = " << (value.op == "-" ? "neg" : value.op) << ' '
-                << formatValue(value.operand) << " : " << value.type << "\n";
+                << formatValue(value.operand) << " : " << value.type
+                << (value.overflow == OverflowCheck::Panic ? " [overflow-check]" : "") << "\n";
             return out.str();
         },
         [&](const MirBinaryInst& value) {
             std::ostringstream out;
             out << pad << value.result << " = " << value.op << " " << formatValue(value.left) << ", "
-                << formatValue(value.right) << " : " << value.type << "\n";
+                << formatValue(value.right) << " : " << value.type
+                << (value.overflow == OverflowCheck::Panic ? " [overflow-check]" : "") << "\n";
             return out.str();
         }
     }, inst);
@@ -296,15 +375,20 @@ std::string formatDecl(const MirDecl& decl) {
     return std::visit(Overloaded{
         [&](const MirFunction& fn) {
             std::ostringstream out;
-            out << "mir.fn " << fn.name << "(";
+            out << "mir.fn " << fn.name << formatBracketParams(fn.typeParams) << "(";
             for (size_t i = 0; i < fn.params.size(); ++i) {
                 if (i > 0) {
                     out << ", ";
                 }
                 out << formatParam(fn.params[i]);
             }
-            out << ") -> " << fn.returnType << " [" << describeAbiPassKind(fn.returnPassKind) << "]"
-                << formatSymbolLinkInfo(fn.linkage) << "\n";
+            out << ") -> " << fn.returnType << formatBounds(fn.bounds)
+                << " [" << describeAbiPassKind(fn.returnPassKind) << "]"
+                << formatSymbolLinkInfo(fn.linkage);
+            if (!fn.contractName.empty()) {
+                out << " [contract=" << fn.contractName << "]";
+            }
+            out << "\n";
             for (const auto& block : fn.blocks) {
                 out << "  block " << block.label;
                 if (block.rawRegion.has_value()) {
@@ -340,6 +424,8 @@ std::string formatDecl(const MirDecl& decl) {
                 }
                 out << "\n";
             }
+            out << formatContractFacts(shape.derivedContracts, shape.sendFact,
+                                       shape.syncFact);
             return out.str();
         },
         [&](const MirChoice& choice) {
@@ -370,6 +456,8 @@ std::string formatDecl(const MirDecl& decl) {
                 }
                 out << "\n";
             }
+            out << formatContractFacts(choice.derivedContracts, choice.sendFact,
+                                       choice.syncFact);
             return out.str();
         },
         [&](const MirStatic& stat) {

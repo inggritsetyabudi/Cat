@@ -21,11 +21,11 @@ mir.fn Vector2.add(self: ref revise_operator_overload::Vector2 [borrow], other: 
     val %t0: revise_operator_overload::Vector2
     %t1 = field self.x : Int32
     %t2 = field other.x : Int32
-    %t3 = add %t1, %t2 : Int32
+    %t3 = add %t1, %t2 : Int32 [overflow-check]
     store_field %t0.x <- %t3 : Int32
     %t4 = field self.y : Int32
     %t5 = field other.y : Int32
-    %t6 = add %t4, %t5 : Int32
+    %t6 = add %t4, %t5 : Int32 [overflow-check]
     store_field %t0.y <- %t6 : Int32
     return %t0 : revise_operator_overload::Vector2
 mir.fn Vector2.equal(self: ref revise_operator_overload::Vector2 [borrow], other: ref revise_operator_overload::Vector2 [borrow]) -> Bool [scalar] [abi=claw link=internal symbol=revise_operator_overload::Vector2.equal ffi=false]

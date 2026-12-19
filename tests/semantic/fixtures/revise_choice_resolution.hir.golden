@@ -3,15 +3,19 @@ hir.choice ArenaError
   StaleId
   ForeignId
   OutOfBounds
-hir.choice Maybe
+  hir.facts ArenaError send=true sync=true
+hir.choice Maybe[T]
   None
   Some(T)
-hir.choice Packet
+  hir.facts Maybe send=if T: Send sync=if T: Sync
+hir.choice Packet[T]
   data(T)
   empty
-hir.choice Result
+  hir.facts Packet send=if T: Send sync=if T: Sync
+hir.choice Result[T, E]
   Ok(T)
   Fail(E)
+  hir.facts Result send=if T: Send, E: Send sync=if T: Sync, E: Sync
 hir.fn packet_value(packet: Packet[Int32]) -> Int32
   pick packet : Packet[Int32]
     data(value)

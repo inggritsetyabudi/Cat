@@ -78,7 +78,11 @@ DirectTypeInfo require_admitted_type(
         }
         return false;
     };
-    if (mentions("Pool")) {
+    if (type_text_str.find("fn(") != std::string::npos) {
+        detail += " (closure lowering is staged; function types and closures "
+                  "are tracked in the frontend only in this slice)"
+                  ". Hint: use a named `fn` today";
+    } else if (mentions("Pool")) {
         detail += " (Pool[T, N] inline storage lowering is staged; it is tracked "
                   "in the frontend only in this slice)"
                   ". Hint: use Arena[T] for a heap arena today";
@@ -87,15 +91,17 @@ DirectTypeInfo require_admitted_type(
                   ". Hint: use Float64 for floating-point values today";
     } else if (mentionsAny({"Vec", "Map", "Set", "Queue"})) {
         detail += " (only Vec over a plain scalar or Id[T] element is admitted; "
-                  "Set, Map and Queue have no native lowering yet)"
+                  "general element drop glue and Set/Map storage lowering are staged)"
                   ". Hint: use vec[...] with plain scalar or Id[T] elements, or "
                   "Array[Int32, N] / Array[UInt8, N] for a fixed-size sequence today";
     } else if (mentions("Span")) {
-        detail += " (only Span over a plain scalar or Id[T] element is supported)"
+        detail += " (only Span over a plain scalar or Id[T] element is admitted; "
+                  "general element lowering is staged)"
                   ". Hint: pass a Span with a plain scalar or Id[T] element, or the owning "
                   "Array/String itself, instead of this element type";
     } else if (mentions("Array")) {
-        detail += " (only Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported)"
+        detail += " (only Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are admitted; "
+                  "general Array[T, N] element drop glue is staged)"
                   ". Hint: use one of those element types, or a shape with named fields";
     } else if (mentionsAny({"Addr", "RawPtr", "RawMut", "Fn", "CStr", "OwnedCStr"})) {
         detail += " (raw/foreign handle types are not supported yet; the PRD foreign declaration "

@@ -37,6 +37,14 @@ enum class TokenKind {
     FloatLiteral,
     StringLiteral,
     StringError,
+    // F-string segments (PRD section 22 point 11): Start/Middle carry
+    // literal text before an interpolation `{`, End carries the
+    // final literal text. Expression tokens between segments are
+    // ordinary tokens; the lexer tracks interpolation brace depth.
+    FStringStart,
+    FStringMiddle,
+    FStringEnd,
+    FStringError,
     CharLiteral,
     CharError,
     DocComment,
@@ -81,6 +89,7 @@ private:
     Token readIdentifierOrKeyword();
     Token readNumber(bool allowFraction);
     Token readString();
+    Token readFStringSegment(bool first);
     Token readChar();
     Token makeToken(
         TokenKind kind,

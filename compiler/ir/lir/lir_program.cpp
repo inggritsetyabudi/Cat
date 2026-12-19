@@ -39,6 +39,9 @@ LirProgram buildLirProgram(const MirProgram& program) {
                     loweredShape.isViewShape = shape.isViewShape;
                     loweredShape.scopeParamName = shape.scopeParamName;
                     loweredShape.typeParams = shape.typeParams;
+                    loweredShape.derivedContracts = shape.derivedContracts;
+                    loweredShape.sendFact = shape.sendFact;
+                    loweredShape.syncFact = shape.syncFact;
                     loweredShape.linkage = shape.linkage;
                     loweredShape.layout = shape.layout;
                     loweredShape.fields.reserve(shape.fields.size());
@@ -51,6 +54,9 @@ LirProgram buildLirProgram(const MirProgram& program) {
                     LirChoice loweredChoice;
                     loweredChoice.name = choice.name;
                     loweredChoice.typeParams = choice.typeParams;
+                    loweredChoice.derivedContracts = choice.derivedContracts;
+                    loweredChoice.sendFact = choice.sendFact;
+                    loweredChoice.syncFact = choice.syncFact;
                     loweredChoice.linkage = choice.linkage;
                     loweredChoice.layout = choice.layout;
                     loweredChoice.cases.reserve(choice.cases.size());

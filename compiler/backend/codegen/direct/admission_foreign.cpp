@@ -14,8 +14,9 @@ namespace {
 // The only external boundary proven on the text path today: a safe
 // dependency contract (claw.toml) whose parameters and return are
 // FFI-stable scalars. Raw-only/opaque contracts have no text lowering,
-// aggregates have no proven C ABI here, and the PRD `foreign c`
-// declaration syntax is not accepted by the parser yet (K v0.6).
+// aggregates have no proven C ABI here. `foreign c` signatures are
+// parsed and tracked by the frontend (PRD section 22.6) but rejected
+// by name above until lowering/linking land.
 bool is_safe_external_scalar(std::string_view normalized_type) {
     // Only widths whose C ABI needs no extension attributes and whose
     // Cat representation matches C exactly. Bool (i1 vs _Bool i8),
@@ -50,6 +51,18 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
     if (call.kind != LirCallKind::External) {
         reject_admission(context.where() + ": call '" + call.callee +
             "' carries external metadata but is not an external call.");
+    }
+    if (info.fromForeignBlock) {
+        // Frontend-first (PRD section 22.6): the signature is tracked
+        // and type-checked, calls are confined to `raw { }`, but
+        // native lowering and library linking for `foreign c` are
+        // not implemented yet, so admission rejects by name instead
+        // of guessing a link line. The legacy claw.toml safe
+        // contract below stays the proven executable boundary.
+        reject_admission(context.where() + ": `foreign c` call '" +
+            call.callee + "' is not supported by the native backend "
+            "yet (frontend tracking only; lowering and linking are "
+            "not implemented).");
     }
     if (info.rawOnly || info.opaqueResult ||
         call.safety == LirSafetyTag::UnsafeBoundary) {

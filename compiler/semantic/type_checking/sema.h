@@ -27,9 +27,12 @@ struct ScopeStmt;
 struct ShapeInitExpr;
 struct PickPattern;
 struct CallExpr;
+struct TypeBound;
 struct IfExpr;
 struct PickExpr;
 struct PickBranch;
+struct ClosureExpr;
+struct FStringExpr;
 
 struct NamedBorrowScope {
     std::string name;
@@ -61,6 +64,12 @@ public:
     const ShapeInfo* lookupShapeForType(const ResolvedType& type) const;
     const ChoiceInfo* lookupChoiceForType(const ResolvedType& type) const;
     const TargetSpec& targetSpec() const;
+    // True when `type` implements `contract` (PRD section 22 points
+    // 2-3): a manual or `@derive`d implementation, a builtin
+    // `Show`/`Default` implementation, or the auto-derived
+    // `Send`/`Sync` facts. Used by HIR/MIR/LIR tracking.
+    bool typeImplementsContract(const ResolvedType& type, const std::string& contract,
+                                const std::vector<BoundInfo>& bounds = {}) const;
 
 private:
     ScopeTree scopes;
@@ -80,11 +89,21 @@ private:
     bool currentViewReturnSeen = false;
     int loopDepth = 0;
     int rawDepth = 0;
+    // True only while resolving a `foreign c` signature, where the
+    // `raw CStr` spelling is legal; everywhere else it is rejected.
+    bool inForeignSignature = false;
     // Set only while analyzing a call that is itself an expression
     // statement (or a Unit function tail); consumed by that call so
     // nested calls never inherit statement context. Arena.reset is a
     // statement, not a value.
     bool statementCallPending = false;
+    // Generic context of the function or method body under analysis
+    // (PRD section 22 points 1-2): its type parameters and contract
+    // bounds. Method calls and operators on a parameter resolve
+    // through these bounds at the definition, never at the call
+    // site. Empty outside a generic declaration.
+    std::vector<std::string> currentTypeParams;
+    std::vector<BoundInfo> currentBounds;
     int nextScanBindingIdentity = 0;
     int nextLocalBindingIdentity = 0;
     std::vector<std::string> activeNamedScopes;
@@ -111,7 +130,40 @@ private:
     void registerImports(const ModuleDecl* module);
     void declareTopLevel(const ModuleDecl* module);
     void resolveTopLevelTypes(const ModuleDecl* module);
-    void validateContractImplementation(const ImplementsDecl& impl, const std::unordered_map<std::string, FunctionSignature>& implMethods);
+    void validateContractImplementation(const ImplementsDecl& impl, const std::unordered_map<std::string, FunctionSignature>& implMethods, const ResolvedType& targetType);
+    // Contract machinery (PRD section 22 points 1-3), in
+    // sema_contracts.cpp: builtin Show/Default/Send/Sync, bound
+    // validation, satisfaction (manual/derived/builtin/auto),
+    // orphan + overlap, and `@derive` registration/field checks.
+    void registerBuiltinContracts();
+    std::vector<BoundInfo> resolveBounds(
+        const std::vector<TypeBound>& bounds,
+        const std::vector<std::string>& typeParams,
+        const SourceSpan& span,
+        const std::string& context);
+    bool satisfiesContract(
+        const ResolvedType& type,
+        const std::string& contract,
+        const std::vector<ResolvedType>& contractArgs,
+        const std::vector<BoundInfo>& activeBounds,
+        int depth = 0) const;
+    bool satisfiesSendSync(const ResolvedType& type, const std::string& contract,
+                           const std::vector<BoundInfo>& activeBounds,
+                           std::vector<std::string>& visiting) const;
+    void checkBoundChecks(const std::vector<BoundCheck>& checks, const AstNode* node,
+                          const std::string& context);
+    void registerContractImpl(ContractImplInfo impl, const AstNode* node);
+    void registerDerives(const ModuleDecl* module);
+    void validateDeriveFields(const ModuleDecl* module);
+    std::optional<MethodSignature> contractMethodSignature(
+        const ResolvedType& receiverType, const std::string& methodName) const;
+    // Generic function calls (inference, explicit type arguments,
+    // bound proofs, instantiation recording) and associated
+    // `Type.default()` calls; in sema_generic_calls.cpp. Each
+    // returns true when it fully handled the call.
+    bool analyzeGenericCall(CallExpr* call, const FunctionSignature& signature,
+                            const ResolvedType* expectedType, ResolvedType& type);
+    bool analyzeDefaultCall(CallExpr* call, ResolvedType& type);
     void validateNamedLayouts(const ModuleDecl* module);
     void validateNameCasing(const ModuleDecl* module);
     bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<std::string>& stack);
@@ -167,6 +219,11 @@ private:
         bool allowNegativeIntegerMagnitude = false,
         bool valueRequired = true);
     ResolvedType analyzeIfExpr(IfExpr* ifExpr, const ResolvedType* expectedType, bool valueRequired);
+    // Closure / f-string (PRD section 22 points 10-11), implemented
+    // in sema_closure_fstring.cpp.
+    ResolvedType analyzeClosureExpr(ClosureExpr* closure, const ResolvedType* expectedType);
+    ResolvedType analyzeFStringExpr(FStringExpr* fstring);
+    bool typeHasShow(const ResolvedType& type) const;
     ResolvedType analyzePickExpr(PickExpr* pickExpr, const ResolvedType* expectedType, bool valueRequired);
     // Mengembalikan true bila cabang call mengambil early-return analyzeExpr
     // (tanpa mencatat exprTypes), persis perilaku sebelum split.

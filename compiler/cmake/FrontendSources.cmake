@@ -57,6 +57,10 @@ set(CLAW_FRONTEND_SOURCES
     compiler/semantic/type_checking/sema/sema_control_expressions.cpp
     compiler/semantic/type_checking/sema/sema_pick_patterns.cpp
     compiler/semantic/type_checking/sema/sema_calls.cpp
+    compiler/semantic/type_checking/sema/sema_contracts.cpp
+    compiler/semantic/type_checking/sema/sema_derive.cpp
+    compiler/semantic/type_checking/sema/sema_generic_calls.cpp
+    compiler/semantic/type_checking/sema/sema_closure_fstring.cpp
     compiler/semantic/type_checking/sema/sema_borrow_checks.cpp
     compiler/ownership/ownership_helpers.cpp
     compiler/ownership/ownership_core.cpp

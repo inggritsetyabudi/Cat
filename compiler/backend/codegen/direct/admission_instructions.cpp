@@ -259,7 +259,8 @@ void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
     }
     const auto effective_info = resolve_direct_type(context.program, effective);
     const bool comparable = effective_info.has_value() &&
-        (effective_info->kind == DirectTypeKind::Bool ||
+        (effective_info->kind == DirectTypeKind::Unit ||
+         effective_info->kind == DirectTypeKind::Bool ||
          effective_info->kind == DirectTypeKind::Integer ||
          effective_info->kind == DirectTypeKind::Float ||
          effective_info->kind == DirectTypeKind::Str ||
@@ -272,6 +273,10 @@ void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
         binary.op != "eq" && binary.op != "neq") {
         reject_admission(context.where() + ": Id order comparison '" + binary.op +
             "' is not supported; Id[T] only compares with == and !=.");
+    }
+    if (effective == "Unit" && binary.op != "eq" && binary.op != "neq") {
+        reject_admission(context.where() + ": Unit order comparison '" + binary.op +
+            "' is not supported; Unit only compares with == and !=.");
     }
     if (effective == "Str" && binary.op != "eq" && binary.op != "neq") {
         reject_admission(context.where() + ": Str order comparison '" + binary.op +

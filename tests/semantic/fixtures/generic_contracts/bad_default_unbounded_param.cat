@@ -1,0 +1,4 @@
+fn make[T]() -> T {
+    return T.default()
+}
+fn main() -> Int32 { return 0 }

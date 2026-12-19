@@ -39,7 +39,7 @@ mir.fn handle_locally(flag: Bool [scalar]) -> Int32 [scalar] [abi=claw link=inte
   block try_fail_0:
     %t1 = call err.as_str() : ref Str
     call println(%t1) : Unit
-    %t2 = neg 1 : Int32
+    %t2 = neg 1 : Int32 [overflow-check]
     drop err : String
     return %t2 : Int32
 mir.fn nested() -> Result[Result[Int32, String], String] [indirect] [abi=claw link=internal symbol=revise_try_contract::nested ffi=false]

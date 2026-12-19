@@ -1,0 +1,10 @@
+fn main() -> Int32 {
+    val text = String.from("owned")
+    val show = move |x: Int32| -> {
+        println(text.as_str())
+        return x
+    }
+    println(text.as_str())
+    println(show(1))
+    return 0
+}

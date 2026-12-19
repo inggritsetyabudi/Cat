@@ -40,14 +40,28 @@ bool isInt32RangeType(const ResolvedType& type) {
         type.params.front().params.empty();
 }
 bool isSupportedFixedArrayType(const ResolvedType& type) {
-    return type.name == "Array" && type.isPlain() && type.params.size() == 2 &&
-        isSupportedCollectionElementType(type.params.front()) &&
-        type.params[1].isPlain();
+    // Array[T, N] with unrestricted T (PRD section 22 point 5):
+    // plain for plain elements, owned when elements drop.
+    return type.name == "Array" &&
+        (type.isPlain() || type.isOwned() || type.isView()) &&
+        type.params.size() == 2 && type.params[1].isPlain();
 }
+// Borrow-carrier Maybe: Maybe[Str] (range view) and
+// Maybe[Span[T]] (try_span, PRD section 22 point 4). The borrow
+// lives in the Some payload, so provenance, escape and must-use
+// handling treat the whole Maybe as a borrow carrier. (The name
+// predates try_span; it covers both payloads.)
 bool isBorrowedStrMaybeType(const ResolvedType& type) {
-    return type.name == "Maybe" && type.params.size() == 1 &&
-        type.params.front().name == "Str" && type.params.front().isView() &&
-        type.params.front().viewKind == "look" && type.params.front().params.empty();
+    if (type.name != "Maybe" || type.params.size() != 1) {
+        return false;
+    }
+    const ResolvedType& payload = type.params.front();
+    if (payload.name == "Str") {
+        return payload.isView() && payload.viewKind == "look" &&
+            payload.params.empty();
+    }
+    return payload.name == "Span" && payload.params.size() == 1 &&
+        payload.viewKind.empty();
 }
 
 bool isBorrowedArenaResultType(const ResolvedType& type) {
@@ -80,7 +94,9 @@ std::string stringOwnershipHint(const ResolvedType& expected, const ResolvedType
 }
 
 void inheritMaybeStrViewScope(ResolvedType& maybeType, const ResolvedType& sourceType) {
-    if (isBorrowedStrMaybeType(maybeType) && maybeType.params.front().viewScope.empty()) {
+    if (isBorrowedStrMaybeType(maybeType) &&
+        maybeType.params.front().name == "Str" &&
+        maybeType.params.front().viewScope.empty()) {
         maybeType.params.front().viewScope = sourceType.viewScope;
     }
 }
@@ -547,7 +563,13 @@ std::string opaqueExternalRawRequirementMessage(const Expr* callee) {
         "' requires an explicit raw block or a shared typed import contract.";
 }
 
-std::string typedExternalRawRequirementMessage(const Expr* callee) {
+std::string typedExternalRawRequirementMessage(const Expr* callee, bool fromForeignBlock) {
+    if (fromForeignBlock) {
+        return "Foreign call '" + describeCalleeExpr(callee) +
+            "' may only be called inside a `raw { }` block, wrapped by a "
+            "safe Cat function. Hint: move the call into `raw { ... }` "
+            "inside a wrapper whose signature stays safe.";
+    }
     return "External call '" + describeCalleeExpr(callee) +
         "' is declared raw-only and requires an explicit raw block.";
 }

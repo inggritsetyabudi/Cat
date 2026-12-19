@@ -20,7 +20,7 @@ mir.fn calculate() -> Int32 [scalar] [abi=claw link=internal symbol=revise_impli
     branch flag -> if_then_0, if_else_1
   block if_then_0:
     discard 7 : integer literal
-    %t1 = add 40, 2 : Int32
+    %t1 = add 40, 2 : Int32 [overflow-check]
     store %t0 <- %t1 : Int32
     goto if_join_2
   block if_else_1:

@@ -343,6 +343,96 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                 continue;
             }
 
+            // Explicit type arguments (PRD section 22 points 1 and
+            // 3): `print_all[Int32](xs)` calls a generic function
+            // with named type arguments, and `Box[Int32].default()`
+            // is an associated call on a parameterized type. A
+            // bracket group after a name is type arguments only when
+            // it starts with a type (uppercase name, `ref`, or a
+            // tuple type) and closes before `(` or `.`; indexing
+            // keeps its ordinary expression form (`xs[0]`, `xs[i]`).
+            if (check(TokenKind::LBracket) && !ident->name.empty()) {
+                const bool lowercaseName =
+                    ident->name.front() >= 'a' && ident->name.front() <= 'z';
+                const bool typeArgStart =
+                    (checkAhead(1, TokenKind::Identifier) &&
+                     !tokens[pos + 1].text.empty() &&
+                     tokens[pos + 1].text.front() >= 'A' &&
+                     tokens[pos + 1].text.front() <= 'Z') ||
+                    checkAhead(1, TokenKind::KwRef) ||
+                    checkAhead(1, TokenKind::LParen);
+                if (typeArgStart) {
+                    size_t depth = 0;
+                    size_t scan = pos;
+                    while (scan < tokens.size()) {
+                        if (tokens[scan].kind == TokenKind::LBracket) {
+                            ++depth;
+                        } else if (tokens[scan].kind == TokenKind::RBracket &&
+                                   --depth == 0) {
+                            break;
+                        }
+                        ++scan;
+                    }
+                    const TokenKind afterBracket =
+                        scan + 1 < tokens.size() ? tokens[scan + 1].kind
+                                                 : TokenKind::Eof;
+                    if (lowercaseName && afterBracket == TokenKind::LParen) {
+                        auto call = std::make_unique<CallExpr>();
+                        call->span = ident->span;
+                        call->typeArgs = parseBracketTypeArguments();
+                        consume(TokenKind::LParen,
+                                "Expected '(' after type arguments");
+                        auto callee = std::make_unique<IdentExpr>();
+                        callee->span = ident->span;
+                        callee->name = ident->name;
+                        call->callee = std::move(callee);
+                        if (!check(TokenKind::RParen)) {
+                            AllowShapeLiteralGuard allow(*this);
+                            do {
+                                if (check(TokenKind::Identifier) &&
+                                    checkAhead(1, TokenKind::Colon)) {
+                                    const Token argName = peek();
+                                    failAt(argName,
+                                           "Named arguments are not part of Cat: arguments "
+                                           "are positional, so write the value only, not `" +
+                                               argName.text + ": value`.");
+                                }
+                                call->args.push_back(parseExpression());
+                            } while (match(TokenKind::Comma));
+                        }
+                        consume(TokenKind::RParen,
+                                "Expected ')' after arguments");
+                        expr = std::move(call);
+                        continue;
+                    }
+                    if (!lowercaseName && afterBracket == TokenKind::Dot) {
+                        auto member = std::make_unique<MemberExpr>();
+                        member->span = ident->span;
+                        member->typeArgs = parseBracketTypeArguments(true);
+                        consume(TokenKind::Dot,
+                                "Expected '.' after type arguments");
+                        consumeNameToken(
+                            "Expected member name after '.'");
+                        member->member = previous().text;
+                        auto object = std::make_unique<IdentExpr>();
+                        object->span = ident->span;
+                        object->name = ident->name;
+                        member->object = std::move(object);
+                        expr = std::move(member);
+                        continue;
+                    }
+                    if (lowercaseName) {
+                        failAtCurrent(
+                            "Type arguments after '" + ident->name +
+                            "' must be followed by a call, for example `" +
+                            ident->name +
+                            "[Int32](value)`. Hint: to index a collection "
+                            "write a value index such as `values[0]`; type "
+                            "names in brackets name a generic instantiation.");
+                    }
+                }
+            }
+
             const bool startsShapeLiteralBody =
                 suppressShapeLiteralDepth == 0 &&
                 checkAhead(0, TokenKind::LBrace) &&
@@ -454,6 +544,86 @@ std::unique_ptr<ShapeInitExpr> Parser::parseShapeInitExpr(std::string name, std:
     return expr;
 }
 
+
+std::unique_ptr<Expr> Parser::parseClosure(bool isMove, SourceSpan span) {
+    // Opening `|` already consumed. PRD section 22 point 10:
+    // `|x| x * 2` and `|x, y| -> { ... }`.
+    auto closure = std::make_unique<ClosureExpr>();
+    closure->span = span;
+    closure->isMove = isMove;
+    if (!check(TokenKind::Pipe)) {
+        do {
+            ClosureParam param;
+            consumeNameToken("Expected closure parameter name between `|` bars.");
+            param.span = spanFromToken(previous());
+            param.name = previous().text;
+            if (match(TokenKind::Colon)) {
+                param.type = parseType();
+            }
+            closure->params.push_back(std::move(param));
+        } while (match(TokenKind::Comma));
+    }
+    consume(TokenKind::Pipe, "Expected closing `|` after closure parameters.");
+    if (match(TokenKind::Arrow)) {
+        if (!check(TokenKind::LBrace)) {
+            failAtCurrent(
+                "A closure arrow starts the block form: write `|x| -> { ... }`. "
+                "Hint: the expression form has no arrow, `|x| x * 2`; a return "
+                "type comes from the expected `fn(...) -> ...` type.");
+        }
+        AllowShapeLiteralGuard allow(*this);
+        closure->bodyBlock = parseBlock();
+    } else {
+        AllowShapeLiteralGuard allow(*this);
+        closure->bodyExpr = parseExpression();
+    }
+    return closure;
+}
+
+std::unique_ptr<Expr> Parser::parseFString() {
+    // First segment token already consumed by parsePrimary via peek
+    // dispatch below; this function consumes from the segment.
+    auto fstring = std::make_unique<FStringExpr>();
+    fstring->span = spanFromToken(peek());
+    while (true) {
+        if (check(TokenKind::FStringError)) {
+            failAtCurrent(peek().text);
+        }
+        if (match(TokenKind::FStringEnd)) {
+            FStringPart part;
+            part.text = previous().text;
+            fstring->parts.push_back(std::move(part));
+            return fstring;
+        }
+        if (!match(TokenKind::FStringStart) && !match(TokenKind::FStringMiddle)) {
+            failAtCurrent(
+                "Unterminated f-string interpolation: expected `}` to close "
+                "the expression, then the closing quote.");
+        }
+        FStringPart literal;
+        literal.text = previous().text;
+        fstring->parts.push_back(std::move(literal));
+        if (check(TokenKind::FStringMiddle) || check(TokenKind::FStringEnd)) {
+            failAtCurrent(
+                "Empty f-string interpolation `{}`: put an expression with a "
+                "`Show` contract between the braces, or write `{{}}` for "
+                "literal braces.");
+        }
+        FStringPart interpolated;
+        {
+            AllowShapeLiteralGuard allow(*this);
+            interpolated.expr = parseExpression();
+        }
+        if (check(TokenKind::Colon)) {
+            failAtCurrent(
+                "F-strings have no format mini-language: `{x:spec}` is not "
+                "part of Cat. Hint: format the value with an ordinary stdlib "
+                "method first, then interpolate the result as `{x}`.");
+        }
+        fstring->parts.push_back(std::move(interpolated));
+    }
+}
+
 std::unique_ptr<Expr> Parser::parsePrimary() {
     if (check(TokenKind::CharError)) {
         failAtCurrent(peek().text);
@@ -463,6 +633,29 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     }
     if (check(TokenKind::Error)) {
         failAtCurrent("Unexpected token in source.");
+    }
+    if (check(TokenKind::FStringError)) {
+        failAtCurrent(peek().text);
+    }
+    if (check(TokenKind::FStringStart) || check(TokenKind::FStringEnd)) {
+        return parseFString();
+    }
+    if (match(TokenKind::Pipe)) {
+        return parseClosure(false, spanFromToken(previous()));
+    }
+    // `move |x| ...` takes ownership of captures. `move` stays an
+    // ordinary identifier elsewhere; only the closure parameter
+    // pattern after it selects this form.
+    if (check(TokenKind::Identifier) && peek().text == "move" &&
+        checkAhead(1, TokenKind::Pipe) &&
+        (checkAhead(2, TokenKind::Pipe) ||
+         (checkAhead(2, TokenKind::Identifier) &&
+          (checkAhead(3, TokenKind::Pipe) || checkAhead(3, TokenKind::Comma) ||
+           checkAhead(3, TokenKind::Colon))))) {
+        const SourceSpan span = spanFromToken(peek());
+        advance();
+        advance();
+        return parseClosure(true, span);
     }
 
     if (match(TokenKind::KwIf)) {
@@ -499,9 +692,10 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     if (match(TokenKind::Identifier) || match(TokenKind::KwSelf) || match(TokenKind::KwView)) {
         const Token identToken = previous();
         // PRD section 2: vec[/set(/map{ are reserved collection
-        // literals. `vec[...]` is implemented for plain scalar
-        // elements; set/map stay staged, named here instead of being
-        // misread as a call or a shape literal.
+        // literals. `vec[...]` is implemented; set/map literals
+        // stay staged (Set/Map types are frontend-tracked, storage
+        // lowering is not), named here instead of being misread as
+        // a call or a shape literal.
         if (identToken.text == "vec" && check(TokenKind::LBracket)) {
             advance();
             auto vec = std::make_unique<ArrayExpr>();
@@ -524,8 +718,8 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
                    "Collection literal `" + identToken.text +
                        (identToken.text == "set" ? "(...)`" : "{...}`") +
                        " is not supported yet: Set and Map cannot be compiled to native code yet. "
-                       "Hint: use vec[...] for an owned Vec with plain scalar elements "
-                       "sequence today; there is no Set or Map replacement yet.");
+                       "Hint: use vec[...] for an owned Vec sequence today; "
+                       "there is no Set or Map replacement yet.");
         }
         auto expr = std::make_unique<IdentExpr>();
         expr->span = spanFromToken(identToken);

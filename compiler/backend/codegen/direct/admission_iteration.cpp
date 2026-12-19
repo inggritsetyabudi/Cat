@@ -230,6 +230,15 @@ void validate_store_index(FunctionContext& context, const LirStoreIndexInst& sto
 }
 
 void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& check) {
+    if (check.kind == "span" || check.kind == "replace") {
+        // The LIR bounds requirement for bounded span(a, b) /
+        // replace reaches admission before the builtin call;
+        // name the staged lowering here too.
+        reject_admission(context.where() + ": bounds check '" + check.kind +
+            "' is not supported by the native backend yet: bounded "
+            "span(a, b)/try_span(a, b) and replace lowering is staged "
+            "(frontend tracking only).");
+    }
     const bool is_byte = check.kind == "byte_at" || check.kind == "first_byte" ||
         check.kind == "last_byte";
     if (!is_byte && check.kind != "slice") {

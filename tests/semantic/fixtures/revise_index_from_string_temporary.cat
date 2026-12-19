@@ -3,6 +3,6 @@ fn make_text() -> String {
 }
 
 fn main() -> Int32 {
-    make_text().as_str()[0]
+    make_text().as_str().byte_at(0)
     0
 }

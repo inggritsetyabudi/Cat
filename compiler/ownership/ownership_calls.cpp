@@ -44,8 +44,14 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
 
     const FunctionSignature* signature = resolveCallSignature(call->callee.get());
     if (!signature && !methodSignature.has_value()) {
-        for (auto& arg : call->args) {
-            checkExpr(arg.get(), false);
+        // Calling a closure / fn-typed value: owned parameters
+        // consume their arguments, borrowed parameters do not.
+        const ResolvedType calleeType = typeOfExpr(call->callee.get());
+        for (size_t i = 0; i < call->args.size(); ++i) {
+            const bool consume = calleeType.name == "Fn" &&
+                i + 1 < calleeType.params.size() &&
+                calleeType.params[i].isOwned();
+            checkExpr(call->args[i].get(), consume);
         }
         return;
     }
@@ -59,8 +65,9 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
     if (methodSignature.has_value()) {
         if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
             if (methodSignature->receiverType.isView()) {
-                const bool spanReceiver =
-                    methodSignature->isBuiltin && methodSignature->name == "span";
+                const bool spanReceiver = methodSignature->isBuiltin &&
+                    (methodSignature->name == "span" ||
+                     methodSignature->name == "try_span");
                 if (spanReceiver) {
                     acquireView(member->object.get(), methodSignature->receiverType, spanReceiver);
                 } else {

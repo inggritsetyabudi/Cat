@@ -92,7 +92,7 @@ std::string sanitizeHookSegment(std::string_view text) {
 std::optional<LirExternalCallInfo> lowerExternalInfo(const MirCallInst& call) {
     if (call.externalInfo.has_value()) {
         const auto& info = *call.externalInfo;
-        return LirExternalCallInfo{info.dependencyRoot, info.abi, info.linkageName, info.rawOnly, info.opaqueResult};
+        return LirExternalCallInfo{info.dependencyRoot, info.abi, info.linkageName, info.rawOnly, info.opaqueResult, info.fromForeignBlock};
     }
 
     if (!isOpaqueExternalType(call.type)) {
@@ -162,6 +162,75 @@ std::string formatTypeParams(const std::vector<std::string>& params) {
         }
         out << params[i];
     }
+    return out.str();
+}
+
+std::string formatBracketParams(const std::vector<std::string>& params) {
+    if (params.empty()) {
+        return {};
+    }
+    std::ostringstream out;
+    out << "[";
+    for (size_t i = 0; i < params.size(); ++i) {
+        if (i > 0) {
+            out << ", ";
+        }
+        out << params[i];
+    }
+    out << "]";
+    return out.str();
+}
+
+std::string formatBounds(const std::vector<BoundInfo>& bounds) {
+    if (bounds.empty()) {
+        return {};
+    }
+    std::ostringstream out;
+    out << " with ";
+    for (size_t i = 0; i < bounds.size(); ++i) {
+        if (i > 0) {
+            out << ", ";
+        }
+        out << bounds[i].param << ": " << bounds[i].contract;
+        if (!bounds[i].contractArgs.empty()) {
+            out << "[";
+            for (size_t j = 0; j < bounds[i].contractArgs.size(); ++j) {
+                if (j > 0) {
+                    out << ", ";
+                }
+                out << bounds[i].contractArgs[j].describe();
+            }
+            out << "]";
+        }
+    }
+    return out.str();
+}
+
+std::string formatContractFacts(const std::vector<std::string>& derived,
+                                const std::string& sendFact,
+                                const std::string& syncFact) {
+    if (derived.empty() && sendFact.empty() && syncFact.empty()) {
+        return {};
+    }
+    std::ostringstream out;
+    out << "  facts";
+    if (!derived.empty()) {
+        out << " derive=[";
+        for (size_t i = 0; i < derived.size(); ++i) {
+            if (i > 0) {
+                out << ", ";
+            }
+            out << derived[i];
+        }
+        out << "]";
+    }
+    if (!sendFact.empty()) {
+        out << " send=" << sendFact;
+    }
+    if (!syncFact.empty()) {
+        out << " sync=" << syncFact;
+    }
+    out << "\n";
     return out.str();
 }
 

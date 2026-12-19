@@ -29,6 +29,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     std::string vecMethodName;
     std::optional<ResolvedType> vecReceiverType;
 
+    // Associated `Type.default()` through the Default contract
+    // (PRD section 22 point 3); a hand-written default method keeps
+    // the ordinary path inside the handler.
+    if (analyzeDefaultCall(call, type)) {
+        return true;
+    }
+
     if (isCharFromCall(call->callee.get())) {
         // PRD section 20: UInt32 -> Char only through Char.from(n),
         // which returns Maybe[Char] (None for surrogates / > U+10FFFF).
@@ -68,6 +75,68 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         type = makeOwnedType("String");
         analysisResult.exprTypes[call] = type;
         return true;
+    }
+
+    {
+        // Calling a function-typed value (PRD section 22 point 10):
+        // a closure binding, a `fn(...) -> ...` parameter, a shape
+        // field holding a closure, or a closure literal directly.
+        std::optional<ResolvedType> fnType;
+        if (auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get())) {
+            const auto symbol = lookupSymbol(calleeIdent->name);
+            if (symbol && symbol->kind == SymbolKind::Variable &&
+                symbol->type.name == "Fn" && !symbol->type.params.empty()) {
+                fnType = symbol->type;
+                analyzeExpr(call->callee.get());
+            }
+        } else if (dynamic_cast<ClosureExpr*>(call->callee.get())) {
+            fnType = analyzeExpr(call->callee.get());
+        } else if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
+            if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
+                const auto symbol = lookupSymbol(objectIdent->name);
+                if (symbol && symbol->kind == SymbolKind::Variable) {
+                    if (const ShapeInfo* shape = lookupShapeForType(symbol->type)) {
+                        const auto field = shape->fields.find(member->member);
+                        if (field != shape->fields.end() &&
+                            field->second.name == "Fn" &&
+                            !field->second.params.empty()) {
+                            fnType = field->second;
+                            analyzeExpr(call->callee.get());
+                        }
+                    }
+                }
+            }
+        }
+        if (fnType.has_value() && fnType->name == "Fn" && !fnType->params.empty()) {
+            const size_t paramCount = fnType->params.size() - 1;
+            if (call->args.size() != paramCount) {
+                reportError(
+                    call,
+                    "Call to '" + describeCalleeExpr(call->callee.get()) +
+                        "' expects " + std::to_string(paramCount) +
+                        (paramCount == 1 ? " argument, got " : " arguments, got ") +
+                        std::to_string(call->args.size()) + ". Hint: the "
+                        "closure type is " + fnType->describe() + ".");
+            }
+            for (size_t i = 0; i < call->args.size(); ++i) {
+                const ResolvedType* paramType =
+                    i < paramCount ? &fnType->params[i] : nullptr;
+                const ResolvedType argType = analyzeExpr(call->args[i].get(), paramType);
+                if (argType.isOpaqueExternal()) {
+                    reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "call argument"));
+                } else if (paramType && !canPassArgumentType(call->args[i].get(), argType, *paramType)) {
+                    reportError(
+                        call->args[i].get(),
+                        "Argument type mismatch: expected " +
+                            paramType->describeWithOrigin() + ", got " +
+                            argType.describeWithOrigin() +
+                            stringOwnershipHint(*paramType, argType));
+                }
+            }
+            type = fnType->params.back();
+            analysisResult.exprTypes[call] = type;
+            return true;
+        }
     }
 
     {
@@ -256,8 +325,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                    "form is still undecided"
                                  : owner + " has no native lowering yet and its "
                                            "collection literal form is staged") +
-                        ". Hint: use vec[...] for an owned Vec with plain scalar or Id[T] elements "
-                        "sequence today.");
+                        ". Hint: use vec[...] for an owned Vec sequence today.");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -470,9 +538,11 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 receiverType.name, member->member));
                     }
                     signature = &methodSignature->function;
-                    if (receiverType.name == "Vec" &&
-                        (member->member == "push" || member->member == "try_push" ||
-                         member->member == "pop")) {
+                    if ((receiverType.name == "Vec" &&
+                         (member->member == "push" || member->member == "try_push" ||
+                          member->member == "pop" || member->member == "replace")) ||
+                        (receiverType.name == "Array" &&
+                         member->member == "replace")) {
                         vecMethodName = member->member;
                         vecReceiverType = receiverType;
                     }
@@ -531,7 +601,20 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         }
                     }
 
-                    if (!canPassArgumentType(member->object.get(), receiverType, methodSignature->receiverType)) {
+                    // A method receiver auto-borrows: `n.describe()`
+                    // on a plain scalar receiver is the same borrow
+                    // as `p.describe()` on a shape, even though a
+                    // plain function argument must write `ref`
+                    // explicitly.
+                    const bool plainReceiverBorrow =
+                        receiverType.isPlain() &&
+                        methodSignature->receiverType.viewKind == "look" &&
+                        receiverType.name ==
+                            methodSignature->receiverType.name &&
+                        receiverType.params.size() ==
+                            methodSignature->receiverType.params.size();
+                    if (!plainReceiverBorrow &&
+                        !canPassArgumentType(member->object.get(), receiverType, methodSignature->receiverType)) {
                         if ((receiverType.name == "Arena" ||
                              receiverType.name == "Pool") &&
                             methodSignature->receiverType.viewKind == "edit") {
@@ -558,15 +641,18 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             reportError(
                                 member->object.get(),
                                 "`" + member->member +
-                                    "` needs a mutable Vec (`var` or `ref mut`), not " +
+                                    "` needs a mutable " + receiverType.name +
+                                    " (`var` or `ref mut`), not " +
                                     (readOnlyRef ? "a read-only `ref`"
-                                                 : temporary ? "a temporary Vec"
-                                                             : "`val`") +
-                                    ". Hint: declare the Vec with `var`, or pass "
+                                                 : temporary
+                                                       ? "a temporary " + receiverType.name
+                                                       : "`val`") +
+                                    ". Hint: declare the " + receiverType.name +
+                                    " with `var`, or pass "
                                     "`ref mut values` so the mutation is visible at "
                                     "the call site" +
                                     (temporary
-                                         ? "; growing a temporary would lose the result."
+                                         ? "; mutating a temporary would lose the result."
                                          : "."));
                         } else {
                             reportError(
@@ -575,12 +661,61 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                     ", got " + receiverType.describeWithOrigin());
                         }
                     }
+                } else if (!receiverType.isUnknown() && receiverType.isGeneric) {
+                    // Definition checking: a parameter only has the
+                    // methods its bounds promise.
+                    reportError(
+                        call,
+                        "Type parameter '" + receiverType.name +
+                            "' has no method '" + member->member +
+                            "' from its bounds. Hint: add a bound that "
+                            "provides it, for example `with " +
+                            receiverType.name + ": Show` for `show()`, or "
+                            "declare a contract with `fn " + member->member +
+                            "(self: ref)` and bound `" + receiverType.name +
+                            "` by it.");
+                    skipCalleeAnalysis = true;
+                } else if (!receiverType.isUnknown() &&
+                           member->member == "show" &&
+                           !satisfiesContract(receiverType, "Show", {},
+                                              currentBounds)) {
+                    reportError(
+                        call,
+                        "Type '" + receiverType.describe() +
+                            "' does not implement contract 'Show', so "
+                            "`show()` is not available. Hint: add "
+                            "`@derive(Show)` to '" + receiverType.name +
+                            "', or write `implements " +
+                            receiverType.describe() +
+                            " with Show { fn show(self: ref) -> String "
+                            "{ ... } }`.");
+                    skipCalleeAnalysis = true;
                 } else if (!receiverType.isUnknown() && !lookupShapeForType(receiverType)) {
                     reportError(call, "Type '" + receiverType.name + "' does not provide method '" + member->member + "'.");
                     skipCalleeAnalysis = true;
                 }
             }
         }
+    }
+
+    if (methodSignature.has_value()) {
+        // Record the resolution made with the current generic
+        // context active, and prove the bounds a generic implements
+        // block carries (PRD section 22 point 2).
+        analysisResult.callMethodSignatures[call->callee.get()] =
+            *methodSignature;
+        checkBoundChecks(
+            methodSignature->boundChecks, call,
+            "method '" + methodSignature->name + "' of '" +
+                methodSignature->receiverType.describe() + "'");
+    }
+
+    if (signature && !methodSignature.has_value() &&
+        (signature->isGeneric() || !call->typeArgs.empty())) {
+        if (!skipCalleeAnalysis) {
+            analyzeExpr(call->callee.get());
+        }
+        return analyzeGenericCall(call, *signature, expectedType, type);
     }
 
     if (!methodSignature.has_value() && !skipCalleeAnalysis && !opaqueExternalCall) {
@@ -598,7 +733,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 "the deprecation points at, or keep it only while migrating.");
     }
     if (signature && signature->externalInfo.has_value() && signature->externalInfo->rawOnly && rawDepth == 0) {
-        reportError(call->callee.get(), typedExternalRawRequirementMessage(call->callee.get()));
+        reportError(call->callee.get(), typedExternalRawRequirementMessage(call->callee.get(), signature->externalInfo->fromForeignBlock));
     }
 
     const auto* calleeIdent = dynamic_cast<const IdentExpr*>(call->callee.get());
@@ -608,11 +743,21 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         (calleeIdent->name == "print" || calleeIdent->name == "println");
 
     if (signature) {
-        if (call->args.size() != signature->paramTypes.size()) {
+        // span() with zero arguments is the retained whole-collection
+        // form; span(a, b) is the section 22 range form. Both share
+        // one signature, so zero is accepted here and every other
+        // count must match exactly.
+        const bool wholeSpanForm = methodSignature.has_value() &&
+            methodSignature->isBuiltin && methodSignature->name == "span" &&
+            call->args.empty();
+        if (!wholeSpanForm && call->args.size() != signature->paramTypes.size()) {
             // Builtin methods carry exact signatures, so their arity
-            // is checked like Arena's; only a one-parameter external
-            // (foreign) signature stays exempt below.
-            if (isBuiltinPrint || !arenaMethodName.empty() ||
+            // is checked like Arena's; the external one-parameter arity
+            // exemption below is for legacy opaque contracts, while a
+            // `foreign c` signature is exact (PRD section 22.6).
+            const bool foreignExactArity = signature->externalInfo.has_value() &&
+                signature->externalInfo->fromForeignBlock;
+            if (isBuiltinPrint || !arenaMethodName.empty() || foreignExactArity ||
                 (methodSignature.has_value() && methodSignature->isBuiltin) ||
                 !signature->isExternal || signature->paramTypes.size() != 1) {
                 const std::string calleeName = dynamic_cast<IdentExpr*>(call->callee.get())
@@ -693,9 +838,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 "`. Hint: pass a handle from this arena's `alloc` or "
                                 "`try_alloc`.");
                     }
-                } else if ((vecMethodName == "push" || vecMethodName == "try_push") &&
+                } else if ((vecMethodName == "push" || vecMethodName == "try_push" ||
+                            (vecMethodName == "replace" && i == 1)) &&
                            vecReceiverType.has_value() &&
-                           vecReceiverType->params.size() == 1) {
+                           !vecReceiverType->params.empty()) {
                     const ResolvedType& element = vecReceiverType->params.front();
                     const std::string got = isNumericLiteralType(argType)
                         ? normalizeInferredLiteralType(argType).describe()
@@ -705,8 +851,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         "`" + vecMethodName + "` needs `" + element.describe() +
                             "`, but got `" + got +
                             "`. Hint: this Vec stores `" + element.describe() +
-                            "` elements; convert the value first or use a `Vec[" +
-                            got + "]`.");
+                            "` elements; convert the value first or use a `" +
+                            vecReceiverType->name + "[" + got +
+                            (vecReceiverType->name == "Array" ? ", N]`." : "]`."));
                 } else {
                     reportError(
                         call->args[i].get(),

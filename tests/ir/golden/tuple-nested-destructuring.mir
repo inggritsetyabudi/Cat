@@ -45,8 +45,8 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_tuple_nested_
     val middle: Int32 = %t3
     %t4 = field input.1 : Int32
     val right: Int32 = %t4
-    %t5 = add left, middle : Int32
-    %t6 = add %t5, right : Int32
+    %t5 = add left, middle : Int32 [overflow-check]
+    %t6 = add %t5, right : Int32 [overflow-check]
     call println(%t6) : Unit
     val %t7: Tuple[Tuple[Int32, Int32], Int32]
     val %t8: Tuple[Int32, Int32]

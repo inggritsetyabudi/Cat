@@ -276,6 +276,90 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         return;
     }
 
+
+    if (auto* fstring = dynamic_cast<FStringExpr*>(expr)) {
+        // Interpolation borrows each value for its Show conversion;
+        // it never consumes the interpolated owner.
+        for (auto& part : fstring->parts) {
+            if (part.expr) {
+                checkExpr(part.expr.get(), false);
+            }
+        }
+        return;
+    }
+
+    if (auto* closure = dynamic_cast<ClosureExpr*>(expr)) {
+        // Captures were resolved by semantic analysis. A move capture
+        // consumes the owner here; a borrow capture holds a lexical
+        // borrow for the rest of the enclosing scope (the current
+        // checker is lexical, so mutating or moving the owner after
+        // creating a borrow-capture closure is rejected even after
+        // the closure's last call).
+        std::vector<std::pair<std::string, TrackedVar>> captureStates;
+        for (const std::string& name : closure->captures) {
+            const auto it = varStates.find(name);
+            if (it == varStates.end()) {
+                continue;
+            }
+            captureStates.push_back({name, it->second});
+            if (!isDefinitelyInitialized(it->second.storageState)) {
+                reportError(
+                    closure,
+                    unavailableValueMessage(it->second.storageState, name));
+                continue;
+            }
+            if (closure->isMove) {
+                IdentExpr captureUse;
+                captureUse.span = closure->span;
+                captureUse.name = name;
+                checkExpr(&captureUse, true);
+            } else {
+                BorrowToken token;
+                token.rootName = name;
+                token.viewKind = "look";
+                token.rootBindingIdentity = it->second.bindingIdentity;
+                token.borrowId = nextBorrowId++;
+                token.originSpan = closure->span;
+                acquireBorrowToken(token, closure);
+            }
+        }
+
+        // Check the body once, in its own state snapshot: moves
+        // inside the body must not consume outer bindings, and the
+        // parameters/captures are the body's tracked variables.
+        const auto outerStates = varStates;
+        const bool outerReachable = pathReachable;
+        enterScope(closure->bodyBlock.get(), ScopeKind::FunctionBoundary);
+        const ResolvedType closureType = typeOfExpr(expr);
+        for (size_t i = 0; i < closure->params.size(); ++i) {
+            TrackedVar paramState;
+            paramState.type = i + 1 < closureType.params.size()
+                ? closureType.params[i]
+                : makeUnknownType();
+            paramState.storageState = StorageState::Initialized;
+            defineTrackedVar(closure->params[i].name, paramState);
+        }
+        for (const auto& [name, state] : captureStates) {
+            TrackedVar captureState = state;
+            captureState.storageState = StorageState::Initialized;
+            captureState.activeBorrows.clear();
+            captureState.lexicalBorrow.reset();
+            defineTrackedVar(name, captureState);
+        }
+        if (closure->bodyExpr) {
+            checkExpr(closure->bodyExpr.get(), false);
+        }
+        if (closure->bodyBlock) {
+            for (auto& statement : closure->bodyBlock->statements) {
+                checkStmt(statement.get());
+            }
+        }
+        exitScope();
+        varStates = outerStates;
+        pathReachable = outerReachable;
+        return;
+    }
+
     if (auto* tuple = dynamic_cast<TupleExpr*>(expr)) {
         const ResolvedType tupleType = typeOfExpr(expr);
         const bool consumeElements = isConsume && tupleType.isOwned();
@@ -418,6 +502,18 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
     }
 
     if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        // Indexing borrows the element (PRD section 22 point 5);
+        // it never moves it out. Consuming an owned element
+        // through an index would leave a dropped hole behind, so
+        // it is rejected with the one way out: replace.
+        const ResolvedType elementType = typeOfExpr(expr);
+        if (isConsume && elementType.isOwned()) {
+            reportError(
+                index,
+                "Indexing borrows the element; it does not move it out. "
+                "Hint: borrow it with `ref values[i]`, or take it out with "
+                "`values.replace(i, new_value)`, which returns the old element.");
+        }
         checkExpr(index->object.get(), false);
         checkExpr(index->index.get(), false);
         return;

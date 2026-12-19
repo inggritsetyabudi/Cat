@@ -1,8 +1,17 @@
+// Casts stay in range: narrowing `as` conversions that do not fit
+// panic in every mode (PRD section 22 point 13); the overflow traps
+// live in run_overflow_tests.py.
 fn main() {
     println(2 as Int64)
     println(200 as UInt8)
     println(1 as UInt32)
     println(4000000000_Int64 as UInt32)
+    val narrow: Int32 = 44
+    println(narrow as UInt8)
+    val big: UInt32 = 4294967295
+    println(big)
+    val wide: Int64 = 5000000000
+    println(wide as UInt64)
     println(2 as Float64)
     println(2.5 as Int32)
     val values = vec[1 as Int32, 2]

@@ -113,6 +113,9 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
     lowered.returnType = fn.returnType;
     lowered.returnPassKind = fn.returnPassKind;
     lowered.linkage = fn.linkage;
+    lowered.typeParams = fn.typeParams;
+    lowered.bounds = fn.bounds;
+    lowered.contractName = fn.contractName;
     lowered.params.reserve(fn.params.size());
     for (const auto& param : fn.params) {
         lowered.params.push_back(LirParam{param.name, param.type, param.passKind});
@@ -326,6 +329,8 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                             : std::nullopt,
                         value.calleeSymbol,
                         value.span,
+                        value.typeArgs,
+                        value.contractName,
                     });
                 },
                 [&](const MirFieldInst& value) {
@@ -347,10 +352,10 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         lowerValue(value.object), lowerValue(value.index), lowerValue(value.value), value.span});
                 },
                 [&](const MirUnaryInst& value) {
-                    currentBlock.insts.push_back(LirUnaryInst{value.result, value.op, lowerValue(value.operand), value.type, value.span});
+                    currentBlock.insts.push_back(LirUnaryInst{value.result, value.op, lowerValue(value.operand), value.type, value.overflow, value.span});
                 },
                 [&](const MirBinaryInst& value) {
-                    currentBlock.insts.push_back(LirBinaryInst{value.result, value.op, lowerValue(value.left), lowerValue(value.right), value.type, value.span});
+                    currentBlock.insts.push_back(LirBinaryInst{value.result, value.op, lowerValue(value.left), lowerValue(value.right), value.type, value.overflow, value.span});
                 }
             }, inst);
         }

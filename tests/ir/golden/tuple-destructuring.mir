@@ -32,7 +32,7 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_tuple_destruc
     val left: Int32 = %t1
     %t2 = field pair.1 : Int32
     val right: Int32 = %t2
-    %t3 = add left, right : Int32
+    %t3 = add left, right : Int32 [overflow-check]
     call println(%t3) : Unit
     val %t4: Tuple[Int32, Int32]
     %t5 = call once(5) : Int32

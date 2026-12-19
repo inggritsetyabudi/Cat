@@ -1,0 +1,36 @@
+// PRD section 22 point 2: generic implements blocks; the bound
+// clause follows the contract name (`with Describe with T: Show`).
+shape Box[T] {
+    value: T
+}
+
+contract Describe {
+    fn describe(self: ref) -> String
+}
+
+implements Box[T] with Describe with T: Show {
+    fn describe(self: ref) -> String {
+        return self.value.show()
+    }
+}
+
+implements Box[T] with T: Show {
+    fn label(self: ref) -> String {
+        return self.value.show()
+    }
+}
+
+fn describe_it[T](value: ref T) -> String with T: Describe {
+    return value.describe()
+}
+
+fn main() -> Int32 {
+    val box: Box[Int32] = Box { value: 7 }
+    val text = box.describe()
+    val label = box.label()
+    val via_bound = describe_it(ref box)
+    println(text)
+    println(label)
+    println(via_bound)
+    return 0
+}

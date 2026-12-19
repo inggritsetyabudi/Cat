@@ -150,7 +150,7 @@ mir.fn pick_statement_with_wildcard(route: revise_if_pick_values::Route [direct]
     store selected <- value : Int32
     goto pick_join_0
   block pick___2:
-    %t0 = neg 1 : Int32
+    %t0 = neg 1 : Int32 [overflow-check]
     store selected <- %t0 : Int32
     goto pick_join_0
   block pick_join_0:

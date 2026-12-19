@@ -1,0 +1,8 @@
+contract Describe {
+    fn describe(self: ref) -> String
+}
+@derive(Describe)
+shape Point {
+    x: Int32
+}
+fn main() -> Int32 { return 0 }

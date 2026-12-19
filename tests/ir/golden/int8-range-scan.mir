@@ -14,13 +14,13 @@ mir.choice Maybe of T [abi=claw link=internal symbol=int8-range-scan::Maybe ffi=
   case Some(T)
 mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=int8-range-scan::main ffi=false]
   block entry:
-    %t0 = neg 128_Int8 : Int8
+    %t0 = neg 128_Int8 : Int8 [overflow-check]
     %t1 = range_inclusive %t0, 127_Int8 : Range[Int8]
     val annotated: Range[Int8] = %t1
-    %t2 = neg 2_Int8 : Int8
+    %t2 = neg 2_Int8 : Int8 [overflow-check]
     %t3 = range_exclusive %t2, 2_Int8 : Range[Int8]
     val inferred: Range[Int8] = %t3
-    %t4 = neg 2_Int8 : Int8
+    %t4 = neg 2_Int8 : Int8 [overflow-check]
     %t5 = in %t4, inferred : Bool
     branch %t5 -> if_then_0, if_join_1
   block if_then_0:

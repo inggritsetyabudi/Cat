@@ -46,6 +46,14 @@ std::string formatSymbolLinkInfo(const SymbolLinkInfo& info);
 
 std::string formatTypeParams(const std::vector<std::string>& params);
 
+std::string formatBracketParams(const std::vector<std::string>& params);
+
+std::string formatBounds(const std::vector<BoundInfo>& bounds);
+
+std::string formatContractFacts(const std::vector<std::string>& derived,
+                                const std::string& sendFact,
+                                const std::string& syncFact);
+
 std::string formatLayoutInfo(const TypeLayoutInfo& layout);
 
 std::string formatParam(const LirParam& param);

@@ -28,7 +28,7 @@ mir.fn contains(value: Int16 [scalar], range: Range[Int16] [direct]) -> Int32 [s
 mir.fn endpoint_start() -> Int16 [scalar] [abi=claw link=internal symbol=revise_int16_range::endpoint_start ffi=false]
   block entry:
     call println("start-once") : Unit
-    %t0 = neg 1_Int16 : Int16
+    %t0 = neg 1_Int16 : Int16 [overflow-check]
     return %t0 : Int16
 mir.fn endpoint_end() -> Int16 [scalar] [abi=claw link=internal symbol=revise_int16_range::endpoint_end ffi=false]
   block entry:
@@ -36,23 +36,23 @@ mir.fn endpoint_end() -> Int16 [scalar] [abi=claw link=internal symbol=revise_in
     return 1_Int16 : Int16
 mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_range::main ffi=false]
   block entry:
-    %t0 = neg 32768_Int16 : Int16
+    %t0 = neg 32768_Int16 : Int16 [overflow-check]
     %t1 = range_inclusive %t0, 32767_Int16 : Range[Int16]
     val whole: Range[Int16] = %t1
-    %t2 = neg 2_Int16 : Int16
+    %t2 = neg 2_Int16 : Int16 [overflow-check]
     %t3 = range_inclusive %t2, 2_Int16 : Range[Int16]
     val inferred: Range[Int16] = %t3
-    %t4 = neg 32768_Int16 : Int16
+    %t4 = neg 32768_Int16 : Int16 [overflow-check]
     %t5 = call contains(%t4, whole) : Int32
     call println(%t5) : Unit
     %t6 = call contains(32767_Int16, whole) : Int32
     call println(%t6) : Unit
-    %t7 = neg 32768_Int16 : Int16
-    %t8 = neg 32768_Int16 : Int16
+    %t7 = neg 32768_Int16 : Int16 [overflow-check]
+    %t8 = neg 32768_Int16 : Int16 [overflow-check]
     %t9 = range_exclusive %t8, 32767_Int16 : Range[Int16]
     %t10 = call contains(%t7, %t9) : Int32
     call println(%t10) : Unit
-    %t11 = neg 32768_Int16 : Int16
+    %t11 = neg 32768_Int16 : Int16 [overflow-check]
     %t12 = range_exclusive %t11, 32767_Int16 : Range[Int16]
     %t13 = call contains(32767_Int16, %t12) : Int32
     call println(%t13) : Unit
@@ -66,12 +66,12 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
     scan item: Int16 over inferred -> scan_body_1, scan_exit_2
   block scan_body_1:
     call println(item) : Unit
-    %t16 = add ordinary_small_count, 1 : Int32
+    %t16 = add ordinary_small_count, 1 : Int32 [overflow-check]
     store ordinary_small_count <- %t16 : Int32
     goto scan_header_0
   block scan_exit_2:
     call println(ordinary_small_count) : Unit
-    %t17 = neg 1_Int16 : Int16
+    %t17 = neg 1_Int16 : Int16 [overflow-check]
     %t18 = range_inclusive %t17, 1_Int16 : Range[Int16]
     scan_init item: Int16, index: USize from %t18 : Range[Int16]
     goto scan_header_3
@@ -130,7 +130,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
   block scan_header_18:
     scan item: Int16 over whole -> scan_body_19, scan_exit_20
   block scan_body_19:
-    %t26 = neg 32768_Int16 : Int16
+    %t26 = neg 32768_Int16 : Int16 [overflow-check]
     %t27 = eq item, %t26 : Bool
     var %t28: Bool
     branch %t27 -> logic_short_22, logic_rhs_21
@@ -147,7 +147,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
     call println(item) : Unit
     goto if_join_25
   block if_join_25:
-    %t30 = add ordinary_full_count, 1 : Int32
+    %t30 = add ordinary_full_count, 1 : Int32 [overflow-check]
     store ordinary_full_count <- %t30 : Int32
     goto scan_header_18
   block scan_exit_20:
@@ -185,7 +185,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int16_rang
     call println(index) : Unit
     goto if_join_36
   block if_join_36:
-    %t36 = add indexed_full_count, 1 : Int32
+    %t36 = add indexed_full_count, 1 : Int32 [overflow-check]
     store indexed_full_count <- %t36 : Int32
     goto scan_header_26
   block scan_exit_28:

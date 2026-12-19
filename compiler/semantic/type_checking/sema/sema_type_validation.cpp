@@ -318,7 +318,8 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
 // storage anywhere inside it, recursively. String, Anchor[...],
 // collections over valid payloads, nested Arena[...] and Id[...]
 // (including Id[T] itself, for self-referential and cyclic payloads)
-// are valid; ref/ref mut/Span/Str/Unit/function types are not. A
+// are valid, as is Unit (a full value since PRD section 22 point
+// 12); ref/ref mut/Span/Str/function types are not. A
 // normal shape or choice can never store a borrowed field, so borrow
 // can only enter through the payload spelling itself or a generic
 // instantiation such as Box[Str], which the expansion below catches.
@@ -332,7 +333,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         const std::string message = base == "Float128"
             ? "`Float128` cannot be an arena payload in `" + display(type) +
                   "` yet; `Float128` is staged, so store `Float64` or an integer type for now."
-            : (base == "Unit" || base == "Fn")
+            : (base == "Fn")
             ? "`" + display(current) + "` cannot be an arena payload in `" +
                   display(type) +
                   "`; store a real owned value, or use `Id[...]` to link payloads."
@@ -361,11 +362,11 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         static const std::unordered_set<std::string> validLeaves = {
             "Bool", "Char", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32",
             "Int64", "UInt64", "Int128", "UInt128", "USize", "Float32", "Float64",
-            "String", "ArenaError"};
+            "String", "ArenaError", "Unit"};
         if (validLeaves.contains(base) && current.params.empty()) {
             return true;
         }
-        if (base == "Float128" || base == "Str" || base == "Span" || base == "Unit" || base == "Fn" ||
+        if (base == "Float128" || base == "Str" || base == "Span" || base == "Fn" ||
             base == "CStr" || base == "OwnedCStr" || isRawAddressTypeName(base)) {
             return reject(current);
         }

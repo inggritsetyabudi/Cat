@@ -125,6 +125,7 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
 
     enterSemanticScope();
     registerPrelude();
+    registerBuiltinContracts();
     registerImports(module);
     declareTopLevel(module);
     resolveTopLevelTypes(module);
@@ -386,6 +387,10 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                 requireFunction(method.get());
             }
         } else if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
+            requireTypeParameters(fn->typeParams, fn->span);
+            for (const auto& bound : fn->bounds) {
+                requireCase(bound.contract, bound.span, true, "Type name");
+            }
             requireFunction(fn);
         } else if (const auto* stat = dynamic_cast<const StaticDecl*>(decl.get())) {
             requireCase(stat->name, stat->span, false, "Variable name");
@@ -394,7 +399,21 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
             if (impl->contractName.has_value()) {
                 requireCase(*impl->contractName, impl->span, true, "Type name");
             }
-            requireTypeParameters(impl->typeParams, impl->span);
+            // Target brackets may name concrete types
+            // (`implements Box[Int32] ...`); only the names that are
+            // not builtin types are type-parameter candidates here.
+            {
+                std::vector<std::string> candidates;
+                for (const auto& name : impl->typeParams) {
+                    if (!typeCatalog.isBuiltinTypeName(name)) {
+                        candidates.push_back(name);
+                    }
+                }
+                requireTypeParameters(candidates, impl->span);
+            }
+            for (const auto& bound : impl->bounds) {
+                requireCase(bound.contract, bound.span, true, "Type name");
+            }
             for (const auto& method : impl->methods) {
                 requireFunction(method.get());
             }

@@ -1,0 +1,5 @@
+fn main() {
+    var values: Vec[Int32] = vec[1, 2]
+    val view = values.span(true, 1)
+    println(view.len())
+}

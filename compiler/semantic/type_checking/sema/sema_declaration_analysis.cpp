@@ -21,6 +21,11 @@ void SemanticAnalyzer::analyzeDecl(Decl* decl) {
 }
 
 void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverTypeName) {
+    if (fn->isForeignC) {
+        // A `foreign c` entry is only a signature; its contract was
+        // registered and validated in resolveTopLevelTypes.
+        return;
+    }
     enterSemanticScope();
 
     const FnDecl* previousFunction = currentFunction;
@@ -44,6 +49,17 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     currentViewReturnSourceParam.reset();
     currentViewReturnSeen = false;
     rawDepth = 0;
+    // Generic definition checking (PRD section 22 point 1): the
+    // body is checked once against the declared bounds, so method
+    // calls and operators on a type parameter resolve through
+    // `currentBounds` here, never through a call site's concrete
+    // type.
+    const std::vector<std::string> previousTypeParams = currentTypeParams;
+    const std::vector<BoundInfo> previousBounds = currentBounds;
+    currentTypeParams = currentSignature ? currentSignature->typeParams
+                                         : std::vector<std::string>{};
+    currentBounds = currentSignature ? currentSignature->bounds
+                                     : std::vector<BoundInfo>{};
 
     if (currentSignature) {
         if (currentSignature->returnType.viewKind == "edit" ||
@@ -226,6 +242,8 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         namedBorrowScopes.pop_back();
     }
     activeNamedScopes.resize(previousActiveNamedScopeCount);
+    currentTypeParams = previousTypeParams;
+    currentBounds = previousBounds;
     currentFunction = previousFunction;
     currentSignature = previousSignature;
     implicitTailExpr = previousImplicitTailExpr;
@@ -251,12 +269,6 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
         }
 
         ResolvedType type = resolveTypeNode(field.type.get(), localTypeParams);
-        if (type.name == "Unit") {
-            reportError(
-                field.span,
-                "Shape '" + shape->name + "' field '" + field.name +
-                    "' cannot have type Unit yet; Unit is supported only as a function return type.");
-        }
         const bool shapeFieldUsesDeclaredScope =
             shape->isViewShape && !shape->scopeParamName.empty() && type.isView() &&
             type.viewScope == shape->scopeParamName;
@@ -331,12 +343,6 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
         ChoiceVariantInfo variantInfo;
         for (const auto& payload : variant.payloads) {
             ResolvedType payloadType = resolveTypeNode(payload.type.get(), localTypeParams);
-            if (payloadType.name == "Unit") {
-                reportError(
-                    payload.span,
-                    "Choice '" + choice->name + "' variant '" + variant.tag +
-                        "' cannot carry a Unit payload yet; Unit is supported only as a function return type.");
-            }
             if (containsOwnedTupleValue(payloadType)) {
                 reportError(
                     payload.span,

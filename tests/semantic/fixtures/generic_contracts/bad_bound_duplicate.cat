@@ -1,0 +1,4 @@
+fn show_it[T](value: ref T) -> String with T: Show, T: Show {
+    return value.show()
+}
+fn main() -> Int32 { return 0 }

@@ -66,7 +66,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
         rt.builder.CreateCall(
             rt.fputsFn,
-            {rt.cstr("fatal: integer overflow; the result is outside the range of the integer type.\n"),
+            {rt.cstr("fatal: integer overflow; the result does not fit the integer type. Use checked_*, wrapping_* or saturating_* to choose another behaviour.\n"),
              rt.loadStderr()});
         rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
         rt.builder.CreateCall(rt.abortFn, {});

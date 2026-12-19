@@ -51,6 +51,25 @@ run_check_warning() {
   fi
 }
 
+run_check_warning_code() {
+  count_case
+  local label="$1"
+  local path="$2"
+  local code="$3"
+  local expect="$4"
+  echo "[check/warning] $label"
+  local output
+  if ! output="$("$CLAW_EXE" check "$path" 2>&1)"; then
+    echo "$label unexpectedly failed:\n$output" >&2
+    exit 1
+  fi
+  if [[ "$output" != *"warning[$code]"* || "$output" != *"$expect"* ]]; then
+    echo "$label did not report the expected nonfatal warning[$code]: $expect" >&2
+    echo "$output" >&2
+    exit 1
+  fi
+}
+
 run_validate_pass() {
   count_case
   local label="$1"
@@ -167,7 +186,7 @@ run_check_pass "try result shadowing preserves binding identity" "$SCRIPT_DIR/..
 run_check_pass "choice payload shadowing preserves binding identity" "$SCRIPT_DIR/../codegen/native/fixtures/revise_pick_payload_shadowing.cat"
 run_check_pass "Anchor choice payload shadowing preserves cleanup identity" "$SCRIPT_DIR/../codegen/native/fixtures/revise_pick_anchor_payload_shadowing.cat"
 run_check_fail "same-scope duplicate local names remain rejected" "$FIXTURE_DIR/revise_bad_same_scope_duplicate_binding.cat" "Duplicate variable declaration: repeated"
-run_check_fail "indexed scans reject Str" "$FIXTURE_DIR/revise_bad_indexed_scan_str.cat" "An indexed scan is supported only over supported Range values or fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N]."
+run_check_fail "indexed scans reject Str" "$FIXTURE_DIR/revise_bad_indexed_scan_str.cat" "An indexed scan is supported only over supported Range values or a fixed Array[T, N]."
 range_scan_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range_scan.cat")"
 if [[ "$range_scan_hir_output" != *"scan item: Int32 over (1 .. 4) : Range[Int32]"* ]] ||
    [[ "$range_scan_hir_output" != *"scan item: Int32, index: USize over (3 ..= 5) : Range[Int32]"* ]]; then
@@ -270,7 +289,7 @@ run_check_fail "Anchor temporary as if-statement branch tail is rejected, not le
 run_check_fail "negative literal does not wrap into UInt8" "$FIXTURE_DIR/revise_bad_negative_unsigned_literal.cat" "does not fit target type UInt8"
 run_check_fail "negative literal does not wrap into USize argument" "$FIXTURE_DIR/revise_bad_negative_usize_literal.cat" "does not fit target type USize"
 run_check_fail "member projection from owned temporary is rejected" "$FIXTURE_DIR/revise_bad_discarded_member_temporary.cat" "Cannot discard an expression projected from an owned temporary"
-run_check_pass "String temporary may be indexed while the expression is live" "$FIXTURE_DIR/revise_index_from_string_temporary.cat"
+run_check_pass "String temporary byte_at while the expression is live" "$FIXTURE_DIR/revise_index_from_string_temporary.cat"
 run_check_fail "discarding a borrowed view from a temporary owner is rejected" "$FIXTURE_DIR/revise_bad_discarded_borrowed_receiver.cat" "Cannot discard a borrowed view whose owner is a temporary"
 run_check_fail "borrowed String view cannot escape a temporary owner" "$FIXTURE_DIR/revise_bad_temporary_string_view.cat" "This view refers to a temporary value that is about to be destroyed"
 run_check_fail "borrowed temporary cannot cross an if-expression branch join" "$FIXTURE_DIR/revise_bad_temporary_string_view_if.cat" 'Borrowed view from a temporary owner cannot cross an `if` expression branch'
@@ -630,6 +649,26 @@ run_check_fail "arena_final/id_order" "$arena_final_dir/revise_bad_arena_final_i
 run_check_fail "arena_final/arity" "$arena_final_dir/revise_bad_arena_final_arity.cat" "expects 1 argument, got 0"
 run_check_fail "arena_final/float128_payload" "$arena_final_dir/revise_bad_arena_final_float128_payload.cat" "\`Float128\` cannot be an arena payload"
 run_check_fail "arena_final/index" "$arena_final_dir/revise_bad_arena_final_index.cat" "indexing \`arena[id]\` is not supported"
+# foreign c (PRD section 22.6): signatures only in code, tracked as
+# raw-only external contracts; calls confined to raw { } behind a
+# safe wrapper. Native lowering/linking is staged and rejected by
+# name at admission (pinned in the native runners), so these are
+# check-level cases only.
+foreign_c_dir="$FIXTURE_DIR/foreign_c"
+run_check_pass "foreign_c/basic" "$foreign_c_dir/revise_foreign_c_basic.cat"
+run_check_pass "foreign_c/cstr" "$foreign_c_dir/revise_foreign_c_cstr.cat"
+run_check_fail "foreign_c/outside_raw" "$foreign_c_dir/revise_foreign_c_outside_raw.cat" "Foreign call 'abs' may only be called inside a \`raw { }\` block"
+run_check_fail "foreign_c/wrong_arg" "$foreign_c_dir/revise_foreign_c_wrong_arg.cat" "Call argument type mismatch: expected Int32"
+run_check_fail "foreign_c/arity" "$foreign_c_dir/revise_foreign_c_arity.cat" "Call to 'abs' expects 1 argument, got 2"
+run_check_fail "foreign_c/body" "$foreign_c_dir/revise_foreign_c_body.cat" "Foreign function 'abs' cannot have a body"
+run_check_fail "foreign_c/wrong_language" "$foreign_c_dir/revise_foreign_c_wrong_language.cat" "Only \`foreign c\` is supported"
+run_check_fail "foreign_c/unsupported_type" "$foreign_c_dir/revise_foreign_c_unsupported_type.cat" "is not a supported \`foreign c\` type yet"
+run_check_fail "foreign_c/small_int" "$foreign_c_dir/revise_foreign_c_small_int.cat" "is not a supported \`foreign c\` type yet"
+run_check_fail "foreign_c/duplicate" "$foreign_c_dir/revise_foreign_c_duplicate.cat" "Duplicate declaration: abs"
+run_check_fail "foreign_c/share" "$foreign_c_dir/revise_foreign_c_share.cat" "\`share\` cannot be combined with \`foreign c\`"
+run_check_fail "foreign_c/empty" "$foreign_c_dir/revise_foreign_c_empty.cat" "must declare at least one function signature"
+run_check_fail "foreign_c/raw_outside" "$foreign_c_dir/revise_foreign_c_raw_outside.cat" "\`raw CStr\` may only appear in a \`foreign c\` signature"
+run_check_warning_code "foreign_c/legacy_toml_signature_deprecated" "$SCRIPT_DIR/../codegen/native/fixtures/revise_foreign_safe_contract/main.cat" "CAT0303" "declares function signatures in claw.toml, which is deprecated"
 run_check_pass "pool/basic" "$arena_final_dir/revise_pool_basic.cat"
 run_check_pass "pool/field_param" "$arena_final_dir/revise_pool_field_param.cat"
 run_check_fail "pool/zero_capacity" "$arena_final_dir/revise_bad_pool_zero_capacity.cat" "Pool capacity must be a positive integer literal"
@@ -666,6 +705,56 @@ for pool_tag in Pool.new Pool.alloc Pool.try_alloc Pool.get Pool.get_mut Pool.tr
     exit 1
   fi
 done
+# Closure + f-string frontend tracking (PRD section 22 points 10-11):
+# borrow/move capture, fn type parameter, Show-checked interpolation
+# without a format mini-language. Native lowering is staged by name
+# at admission, pinned in the default-matrix gate.
+closure_fstring_dir="$FIXTURE_DIR/closure_fstring"
+run_check_pass "closure/basic" "$closure_fstring_dir/revise_closure_basic.cat"
+run_check_pass "fstring/basic" "$closure_fstring_dir/revise_fstring_basic.cat"
+run_check_fail "closure/escape_borrowed" "$closure_fstring_dir/revise_bad_closure_escape.cat" "captures by borrow, so it cannot be returned"
+run_check_fail "closure/mutate_borrowed" "$closure_fstring_dir/revise_bad_closure_mutate_borrowed.cat" "captures 'total' by borrow, so it cannot assign to it"
+run_check_fail "closure/move_reuse" "$closure_fstring_dir/revise_bad_closure_move_reuse.cat" "Use of moved value"
+run_check_fail "closure/param_infer" "$closure_fstring_dir/revise_bad_closure_param_infer.cat" "Cannot infer the type of closure parameter 'x'"
+run_check_fail "closure/call_arity" "$closure_fstring_dir/revise_bad_closure_call_arity.cat" "expects 1 argument, got 2"
+run_check_fail "closure/call_type" "$closure_fstring_dir/revise_bad_closure_call_type.cat" "Argument type mismatch: expected Int32, got ref Str"
+run_check_fail "closure/store_borrowed" "$closure_fstring_dir/revise_bad_closure_store_borrowed.cat" "captures by borrow, so it cannot be stored in field 'f'"
+run_check_fail "fstring/format_spec" "$closure_fstring_dir/revise_bad_fstring_format_spec.cat" "no format mini-language"
+run_check_fail "fstring/no_show" "$closure_fstring_dir/revise_bad_fstring_no_show.cat" "does not implement \`Show\`"
+run_check_fail "fstring/lone_brace" "$closure_fstring_dir/revise_bad_fstring_lone_brace.cat" "Unmatched \`}\` in f-string"
+run_check_fail "fstring/empty_expr" "$closure_fstring_dir/revise_bad_fstring_empty_expr.cat" "Empty f-string interpolation"
+run_check_fail "fstring/unterminated" "$closure_fstring_dir/revise_bad_fstring_unterminated.cat" "Unterminated f-string"
+count_case
+closure_hir="$("$CLAW_EXE" hir "$closure_fstring_dir/revise_closure_basic.cat")"
+if [[ "$closure_hir" != *"fn(Int32) -> Int32"* ||
+      "$closure_hir" != *"captures(factor)"* ||
+      "$closure_hir" != *"move |x| captures(base)"* ]]; then
+  echo "closure HIR did not track fn type / captures" >&2
+  echo "$closure_hir" >&2
+  exit 1
+fi
+count_case
+closure_lir="$("$CLAW_EXE" lir "$closure_fstring_dir/revise_closure_basic.cat")"
+if [[ "$closure_lir" != *"hook builtin.Closure.create"* ||
+      "$closure_lir" != *"hook builtin.Closure.create_move"* ]]; then
+  echo "closure LIR missing Closure.* builtin tags" >&2
+  echo "$closure_lir" >&2
+  exit 1
+fi
+count_case
+fstring_hir="$("$CLAW_EXE" hir "$closure_fstring_dir/revise_fstring_basic.cat")"
+if [[ "$fstring_hir" != *'f"point = {pt : Point}'* ]]; then
+  echo "fstring HIR did not track interpolation" >&2
+  echo "$fstring_hir" >&2
+  exit 1
+fi
+count_case
+fstring_lir="$("$CLAW_EXE" lir "$closure_fstring_dir/revise_fstring_basic.cat")"
+if [[ "$fstring_lir" != *"hook builtin.FString.format"* ]]; then
+  echo "fstring LIR missing FString.format builtin tag" >&2
+  echo "$fstring_lir" >&2
+  exit 1
+fi
 run_check_pass "test_native/revise_operator_overload.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_operator_overload.cat"
 operator_groups_fixture="$SCRIPT_DIR/../codegen/native/fixtures/revise_operator_groups_ab.cat"
 run_check_pass "test_native/revise_operator_groups_ab.cat" "$operator_groups_fixture"
@@ -686,7 +775,7 @@ run_check_fail "test_frontend/revise_bad_operator_not_operand.cat" "$FIXTURE_DIR
 run_check_fail "test_frontend/revise_bad_operator_logical_operand.cat" "$FIXTURE_DIR/revise_bad_operator_logical_operand.cat" "Logical operator 'and' requires Bool operands"
 run_check_fail "test_frontend/revise_bad_operator_modulo_float.cat" "$FIXTURE_DIR/revise_bad_operator_modulo_float.cat" "Modulo operator '%' requires integer operands"
 run_check_pass "overflow checked/wrapping/saturating methods (PRD section 22 point 13)" "$FIXTURE_DIR/revise_overflow_checked_methods.cat"
-run_check_fail "test_frontend/revise_bad_checked_float_receiver.cat" "$FIXTURE_DIR/revise_bad_checked_float_receiver.cat" "does not provide method 'checked_add'"
+run_check_fail "test_frontend/revise_bad_checked_float_receiver.cat" "$FIXTURE_DIR/revise_bad_checked_float_receiver.cat" "is only available on integer types"
 run_check_fail "test_frontend/revise_bad_checked_arg_type.cat" "$FIXTURE_DIR/revise_bad_checked_arg_type.cat" "checked_add"
 run_check_fail "test_frontend/revise_bad_operator_compound_uninitialized.cat" "$FIXTURE_DIR/revise_bad_operator_compound_uninitialized.cat" "Use of uninitialized value -> count"
 run_check_fail "test_frontend/revise_bad_operator_compound_immutable.cat" "$FIXTURE_DIR/revise_bad_operator_compound_immutable.cat" "Cannot assign to immutable binding: count"
@@ -858,10 +947,10 @@ run_check_fail "test_frontend/revise_bad_operator_index_compound_immutable.cat" 
   "Index assignment requires mutable storage or a ref mut view."
 run_check_fail "test_frontend/revise_bad_operator_str_index_literal.cat" \
   "$FIXTURE_DIR/revise_bad_operator_str_index_literal.cat" \
-  "Indexed assignment is not supported for Str; string indexing is read-only."
+  "Indexed assignment is not supported for Str: text is UTF-8 and cannot be indexed by an integer."
 run_check_fail "test_frontend/revise_bad_operator_str_index_owned.cat" \
   "$FIXTURE_DIR/revise_bad_operator_str_index_owned.cat" \
-  "Indexed assignment is not supported for Str; string indexing is read-only."
+  "Indexed assignment is not supported for Str: text is UTF-8 and cannot be indexed by an integer."
 run_check_pass "PRD §11 integer radix, separators, exact suffixes, Int128/UInt128, decimal and tight-range regressions" "$FIXTURE_DIR/revise_integer_radix_literals.cat"
 run_check_fail "empty hexadecimal literal" "$FIXTURE_DIR/revise_bad_integer_empty_radix.cat" "Malformed integer literal"
 run_check_fail "invalid binary digit" "$FIXTURE_DIR/revise_bad_integer_binary_digit.cat" "Malformed integer literal"
@@ -1029,14 +1118,14 @@ run_check_fail "fixed-array byte-size overflow is rejected during type resolutio
   "$FIXTURE_DIR/revise_bad_fixed_array_size_overflow.cat" \
   "Fixed Array byte size overflows the target size limit"
 run_check_fail "heterogeneous fixed-array elements" "$FIXTURE_DIR/revise_bad_fixed_array_heterogeneous.cat" \
-  "Fixed Array literal elements must have type Int32"
+  "borrowed element type 'ref Str' cannot be stored"
 run_check_fail "fixed-array annotation length mismatch" "$FIXTURE_DIR/revise_bad_fixed_array_length_mismatch.cat" \
   "Array literal has 3 elements, but the expected type is Array[Int32, 2]."
-run_check_fail "fixed-array element type outside Int32" "$FIXTURE_DIR/revise_bad_fixed_array_element_type.cat" \
-  "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported"
-run_check_fail "other fixed-array element types remain unsupported" \
+run_check_fail "Unit cannot be stored as an Array element yet" "$FIXTURE_DIR/revise_bad_fixed_array_element_type.cat" \
+  "'Unit' cannot be stored inside 'Array[Unit, 2]' yet"
+run_check_fail "Float128 Array element remains staged" \
   "$FIXTURE_DIR/revise_bad_fixed_array_unsupported_element.cat" \
-  "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported"
+  "Array element type 'Float128' is staged"
 run_check_fail "typed UInt8 fixed-array literal rejects values above 255" \
   "$FIXTURE_DIR/revise_bad_fixed_array_uint8_overflow.cat" \
   "Integer literal '256' does not fit target type UInt8"
@@ -1063,11 +1152,9 @@ run_check_fail "signed fixed-array index" "$FIXTURE_DIR/revise_bad_fixed_array_s
   "Index expression must have type USize, got Int32"
 run_check_fail "negative fixed-array index literal" "$FIXTURE_DIR/revise_bad_fixed_array_negative_index.cat" \
   "Fixed Array index cannot be a negative integer literal."
-run_check_fail "nested fixed arrays remain out of scope" "$FIXTURE_DIR/revise_bad_fixed_array_nested.cat" \
-  "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported"
-run_check_fail "nested UInt8 fixed arrays remain out of scope" \
-  "$FIXTURE_DIR/revise_bad_fixed_array_uint8_nested.cat" \
-  "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported"
+run_check_pass "nested fixed arrays check (unrestricted element T)" "$FIXTURE_DIR/revise_bad_fixed_array_nested.cat"
+run_check_pass "nested UInt8 fixed arrays check" \
+  "$FIXTURE_DIR/revise_bad_fixed_array_uint8_nested.cat"
 run_check_fail "global fixed arrays remain out of scope" "$FIXTURE_DIR/revise_bad_fixed_array_global.cat" \
   "Global fixed Array values are out of scope"
 run_check_fail "global UInt8 fixed arrays remain out of scope" \
@@ -1135,10 +1222,9 @@ run_check_fail "owner cannot be shadowed while its Str view is live" \
 run_check_fail "Str literal does not implicitly allocate an owned String" \
   "$FIXTURE_DIR/revise_bad_string_implicit_copy.cat" \
   '= help: use `String.from(str)` when an owned copy is required.'
-run_check_fail "generic Vec cannot store owned String before element drop glue exists" \
-  "$FIXTURE_DIR/revise_bad_string_container_storage.cat" \
-  '= help:'
-run_check_fail "generic Queue cannot store owned String before element drop glue exists" \
+run_check_pass "Vec[String] checks (unrestricted element T, lowering staged)" \
+  "$FIXTURE_DIR/revise_bad_string_container_storage.cat"
+run_check_fail "Queue remains staged" \
   "$FIXTURE_DIR/revise_bad_string_queue_storage.cat" \
   '= help:'
 run_check_fail "copied Str alias keeps the original String borrowed" \
@@ -1175,9 +1261,8 @@ run_check_fail "String equality comparison is not supported" \
 run_check_fail "Char arithmetic is not supported" \
   "$FIXTURE_DIR/revise_bad_maturity_char_arithmetic.cat" \
   "Arithmetic operator '+' on Char is not supported"
-run_check_fail "Unit binding is not supported yet" \
-  "$FIXTURE_DIR/revise_bad_maturity_unit_binding.cat" \
-  "cannot hold a Unit value yet"
+run_check_pass "Unit binding is a stored value" \
+  "$FIXTURE_DIR/scalar_final/revise_unit_binding.cat"
 run_check_fail "Span equality comparison is not supported" \
   "$FIXTURE_DIR/revise_bad_maturity_span_equality.cat" \
   "Comparison '==' on type 'Span[Int32]' is not supported"
@@ -1224,9 +1309,8 @@ run_check_fail "pick value owned payload from borrowed Maybe is rejected" \
 run_check_fail "try owned payload from borrowed Result is rejected" \
   "$FIXTURE_DIR/revise_bad_try_borrowed_owned_payload.cat" \
   "Cannot \`try\` an owned payload out of a borrowed"
-run_check_fail "Unit tuple element is rejected" \
-  "$FIXTURE_DIR/revise_bad_tuple_unit_element.cat" \
-  "'Unit' cannot be stored inside a tuple yet"
+run_check_pass "Unit tuple element is a stored value" \
+  "$FIXTURE_DIR/scalar_final/revise_unit_tuple_element.cat"
 run_check_fail "nested field assignment is rejected honestly" \
   "$FIXTURE_DIR/revise_bad_nested_field_assignment.cat" \
   "Nested field assignment is not supported yet"
@@ -1389,21 +1473,21 @@ for expect in \
     exit 1
   fi
 done
-run_check_fail "staged vec element type is rejected by name" \
+run_check_fail "borrowed vec element type is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_element_staged.cat" \
-  "Vec element type 'ref Str' is staged"
+  "borrowed element type 'ref Str' cannot be stored"
 run_check_fail "staged Vec type element is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_type_element_staged.cat" \
   "Vec element type 'Float128' is staged"
-run_check_fail "owned Vec element is rejected before element drop glue" \
+run_check_fail "borrowed Span Vec element is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_owned_element.cat" \
-  "Vec element type 'Anchor[Int32]' is staged"
-run_check_fail "staged Span type element is rejected by name" \
+  "cannot store a borrowed view inside its payload"
+run_check_fail "staged Span Float128 element is rejected by name" \
   "$FIXTURE_DIR/revise_bad_span_element_staged.cat" \
-  "Span element type 'String' is staged"
-run_check_fail "nested Vec element is rejected before element drop glue" \
+  "Span element type 'Float128' is staged"
+run_check_fail "nested Float128 Vec element is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_nested_element_staged.cat" \
-  "Vec element type 'Vec[Int32]' is staged"
+  "element type 'Float128' is staged"
 run_check_fail "printing a Vec aggregate is rejected in check" \
   "$FIXTURE_DIR/revise_bad_vec_print.cat" \
   "cannot print value of type Vec[Int32]"
@@ -1422,9 +1506,9 @@ run_check_fail "staged Queue.new is rejected by name" \
 run_check_fail "removed Vec.new is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_new_staged.cat" \
   "\`Vec.new(...)\` cannot be used: Vec is constructed with the \`vec[...]\` literal"
-run_check_fail "staged Map type is rejected in sema" \
+run_check_fail "staged Map method is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_map_len_staged.cat" \
-  "is staged: Map has no native lowering yet"
+  "\`Map.len(...)\` is not available in Cat yet"
 run_check_fail "staged Queue type is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_queue_clear_staged.cat" \
   "is staged: Queue has no native lowering yet"
@@ -1474,6 +1558,72 @@ run_check_fail "replacing a Vec while a returned span is live is rejected" \
   "still borrowed"
 run_check_pass "span returned from a ref Vec parameter checks" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_vec_span_return.cat"
+# Span range + unrestricted collection elements (Setya 2026-12-19,
+# PRD section 22 points 4-5), frontend tracking slice: span(a, b) /
+# try_span(a, b) / replace and Array[T, N]/Vec[T]/Span[T]/Set[T]/
+# Map[K, V] with drop elements check and track through HIR/MIR/LIR;
+# native lowering is staged by name at admission (pinned in the
+# default-matrix gate). Borrow specification is dataflow; the
+# lexical checker is scaffolding that rejects a superset.
+run_check_pass "span(a, b)/try_span/replace and drop-element collections check" \
+  "$FIXTURE_DIR/revise_span_range_frontend.cat"
+run_check_fail "span(a, b) bound type is checked" \
+  "$FIXTURE_DIR/revise_bad_span_range_arg_type.cat" \
+  "expected USize, got Bool"
+run_check_fail "span with one bound is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_range_arity.cat" \
+  "expects 2 arguments, got 1"
+run_check_fail "unused try_span result is rejected" \
+  "$FIXTURE_DIR/revise_bad_try_span_unused.cat" \
+  "the \`Maybe\` from \`try_span\` must be used"
+run_check_fail "push while a bounded span is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_range_push_while_live.cat" \
+  "still borrowed"
+run_check_fail "try_span of a local cannot escape" \
+  "$FIXTURE_DIR/revise_bad_try_span_escape.cat" \
+  "borrowed"
+run_check_fail "replace on an immutable Array is rejected" \
+  "$FIXTURE_DIR/revise_bad_replace_immutable.cat" \
+  "\`replace\` needs a mutable Array"
+run_check_fail "replace value type is checked" \
+  "$FIXTURE_DIR/revise_bad_replace_value_type.cat" \
+  "\`replace\` needs \`String\`"
+run_check_fail "indexing does not move an owned element out" \
+  "$FIXTURE_DIR/revise_bad_index_move_owned.cat" \
+  "Indexing borrows the element; it does not move it out"
+run_check_fail "borrowed Array element is rejected" \
+  "$FIXTURE_DIR/revise_bad_array_borrowed_element.cat" \
+  "cannot store a borrowed view inside its payload"
+count_case
+span_range_hir="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_span_range_frontend.cat")"
+if [[ "$span_range_hir" != *"Array[String, 2]"* ||
+      "$span_range_hir" != *"Span[String]"* ||
+      "$span_range_hir" != *"try_span"* ||
+      "$span_range_hir" != *"replace"* ]]; then
+  echo "span-range HIR did not track Array[String, 2] / Span[String] / try_span / replace" >&2
+  exit 1
+fi
+count_case
+span_range_mir="$("$CLAW_EXE" mir "$FIXTURE_DIR/revise_span_range_frontend.cat")"
+if [[ "$span_range_mir" != *"call names.span"* ||
+      "$span_range_mir" != *"call names.try_span"* ||
+      "$span_range_mir" != *"call names.replace"* ||
+      "$span_range_mir" != *"call words.replace"* ]]; then
+  echo "span-range MIR did not track span/try_span/replace calls" >&2
+  exit 1
+fi
+count_case
+span_range_lir="$("$CLAW_EXE" lir "$FIXTURE_DIR/revise_span_range_frontend.cat")"
+for span_tag in Array.span Array.try_span Array.replace Vec.span Vec.try_span Vec.replace; do
+  if [[ "$span_range_lir" != *"hook builtin.$span_tag"* ]]; then
+    echo "span-range LIR missing builtin tag $span_tag" >&2
+    exit 1
+  fi
+done
+if [[ "$span_range_lir" != *"bounds"* ]]; then
+  echo "span-range LIR missing bounds-check requirement" >&2
+  exit 1
+fi
 run_check_fail "staged Vec.clear is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
   "\`Vec.clear(...)\` is not available in Cat yet"
@@ -1562,7 +1712,7 @@ run_check_warning "deprecated call warns" \
   "is deprecated"
 run_check_fail "unknown annotation is an error" \
   "$FIXTURE_DIR/revise_bad_annotation_unknown.cat" \
-  "Unknown annotation '@derive'"
+  "Unknown annotation '@sparkle'"
 run_check_fail "annotation without @ names the fix" \
   "$FIXTURE_DIR/revise_bad_annotation_no_at.cat" \
   "Annotations start with '@'"
@@ -1605,5 +1755,137 @@ run_check_fail "is unknown variant is rejected" \
 run_check_fail "is binding form is rejected" \
   "$FIXTURE_DIR/revise_bad_is_binding.cat" \
   "does not bind payload values"
+
+# PRD section 22 points 1-3 (keputusan final Setya, 19 Dec 2026):
+# generic functions with `with T: Contract` bounds checked at the
+# definition, generic implements with the orphan rule and no
+# specialization, builtin Show/Default with `@derive`, and
+# auto-derived Send/Sync. Frontend tracking is complete through
+# HIR/MIR/LIR; native monomorphization/derived lowering is staged
+# and rejected by name at admission (default-matrix gate).
+generic_dir="$FIXTURE_DIR/generic_contracts"
+run_check_pass "generic fn bounds inference explicit expected" "$generic_dir/generic_fn_show.cat"
+run_check_pass "generic implements contract and inherent" "$generic_dir/generic_implements.cat"
+run_check_pass "orphan rule local contract builtin type" "$generic_dir/orphan_local_contract.cat"
+run_check_pass "derive Show Default shape generic choice" "$generic_dir/derive_show_default.cat"
+run_check_pass "Send Sync auto-derived bounds" "$generic_dir/send_sync_bounds.cat"
+run_check_pass "generic operator through bound" "$generic_dir/generic_operator.cat"
+run_check_fail "old bound spelling rejected" "$generic_dir/bad_old_bound_spelling.cat" "Contract bounds do not go inside the brackets"
+run_check_fail "bound unknown parameter rejected" "$generic_dir/bad_bound_unknown_param.cat" "names type parameter 'U'"
+run_check_fail "bound unknown contract rejected" "$generic_dir/bad_bound_unknown_contract.cat" "Unknown contract 'Sparkle'"
+run_check_fail "duplicate bound rejected" "$generic_dir/bad_bound_duplicate.cat" "Duplicate bound 'T: Show'"
+run_check_fail "bound method missing rejected" "$generic_dir/bad_bound_method_missing.cat" "has no method 'describe'"
+run_check_fail "bound field access rejected" "$generic_dir/bad_bound_field_access.cat" "only offers what its bounds promise"
+run_check_fail "call bound unsatisfied rejected" "$generic_dir/bad_call_bound_unsatisfied.cat" "does not implement contract 'Show'"
+run_check_fail "explicit type args arity rejected" "$generic_dir/bad_explicit_type_args_arity.cat" "expects 1 type argument(s), got 2"
+run_check_fail "type args on plain fn rejected" "$generic_dir/bad_type_args_on_plain_fn.cat" "is not generic, so it takes no type arguments"
+run_check_fail "cannot infer rejected" "$generic_dir/bad_cannot_infer.cat" "Cannot infer type parameter 'T'"
+run_check_fail "infer conflict rejected" "$generic_dir/bad_infer_conflict.cat" "is inferred as both"
+run_check_fail "generic method rejected" "$generic_dir/bad_generic_method.cat" "Generic methods are not supported yet"
+run_check_fail "generic main rejected" "$generic_dir/bad_generic_main.cat" "cannot be generic"
+run_check_fail "orphan foreign foreign rejected" "$generic_dir/bad_orphan_foreign_foreign.cat" "Orphan implementation"
+run_check_fail "overlap generic concrete rejected" "$generic_dir/bad_overlap_generic_concrete.cat" "Overlapping implementations of contract 'Show'"
+run_check_fail "overlap derive manual rejected" "$generic_dir/bad_overlap_derive_manual.cat" "Overlapping implementations of contract 'Show'"
+run_check_fail "manual Send rejected" "$generic_dir/bad_manual_send.cat" "cannot be implemented by hand"
+run_check_fail "derive Send rejected" "$generic_dir/bad_derive_send.cat" "is not allowed"
+run_check_fail "derive user contract rejected" "$generic_dir/bad_derive_user_contract.cat" "cannot be derived"
+run_check_fail "derive field not Show rejected" "$generic_dir/bad_derive_field_not_show.cat" "does not implement 'Show'"
+run_check_fail "redeclare Show rejected" "$generic_dir/bad_redeclare_show.cat" "builtin stdlib contract"
+run_check_fail "default missing rejected" "$generic_dir/bad_default_missing.cat" "does not implement contract 'Default'"
+run_check_fail "default unbounded param rejected" "$generic_dir/bad_default_unbounded_param.cat" "does not implement contract 'Default'"
+run_check_fail "show missing rejected" "$generic_dir/bad_show_missing.cat" "does not implement contract 'Show'"
+run_check_fail "Send bound unsatisfied rejected" "$generic_dir/bad_send_unsatisfied.cat" "does not implement contract 'Send'"
+count_case
+generic_hir="$("$CLAW_EXE" hir "$generic_dir/generic_fn_show.cat")"
+if [[ "$generic_hir" != *"hir.fn show_it[T]"* ||
+      "$generic_hir" != *"with T: Show"* ||
+      "$generic_hir" != *"show_it[Int32]"* ]]; then
+  echo "generic HIR did not track type parameters, bounds, instantiation" >&2
+  exit 1
+fi
+count_case
+derive_hir="$("$CLAW_EXE" hir "$generic_dir/derive_show_default.cat")"
+if [[ "$derive_hir" != *"hir.annotation @derive(Show, Default)"* ||
+      "$derive_hir" != *"hir.facts Point derive=[Show, Default] send=true sync=true"* ||
+      "$derive_hir" != *"hir.facts Box derive=[Show, Default] send=if T: Send sync=if T: Sync"* ||
+      "$derive_hir" != *"Box[Int32].default()"* ]]; then
+  echo "derive HIR did not track derive facts / default call" >&2
+  exit 1
+fi
+count_case
+generic_mir="$("$CLAW_EXE" mir "$generic_dir/generic_fn_show.cat")"
+if [[ "$generic_mir" != *"mir.fn show_it[T]"* ||
+      "$generic_mir" != *"with T: Show"* ||
+      "$generic_mir" != *"call show_it[Int32]"* ||
+      "$generic_mir" != *"[builtin=Generic.call]"* ||
+      "$generic_mir" != *"[builtin=Show.show]"* ||
+      "$generic_mir" != *"[builtin=Default.default]"* ]]; then
+  echo "generic MIR did not track template, instantiation, tags" >&2
+  exit 1
+fi
+count_case
+generic_lir="$("$CLAW_EXE" lir "$generic_dir/generic_implements.cat")"
+if [[ "$generic_lir" != *"lir.fn Box.describe[T]"* ||
+      "$generic_lir" != *"with T: Show"* ||
+      "$generic_lir" != *"[contract=Describe]"* ||
+      "$generic_lir" != *"hook builtin.Generic.method"* ||
+      "$generic_lir" != *"hook builtin.Generic.call"* ]]; then
+  echo "generic LIR did not track generic implements / tags" >&2
+  exit 1
+fi
+count_case
+derive_mir="$("$CLAW_EXE" mir "$generic_dir/derive_show_default.cat")"
+if [[ "$derive_mir" != *"facts derive=[Show, Default] send=true sync=true"* ||
+      "$derive_mir" != *"facts derive=[Show, Default] send=if T: Send sync=if T: Sync"* ]]; then
+  echo "derive MIR did not track contract facts" >&2
+  exit 1
+fi
+count_case
+
+# Scalar final (PRD section 22 points 12-13): Char scalar, String
+# UTF-8 without integer indexing, Unit as a full value, overflow
+# panic in every mode with checked_*/wrapping_*/saturating_*.
+scalar_final_dir="$FIXTURE_DIR/scalar_final"
+run_check_pass "scalar_final/unit_value" "$scalar_final_dir/revise_unit_value.cat"
+run_check_pass "scalar_final/char_string_scalar" "$scalar_final_dir/revise_char_string_scalar.cat"
+run_check_pass "scalar_final/overflow_methods" "$scalar_final_dir/revise_overflow_methods.cat"
+run_check_fail "scalar_final/str_integer_index" "$scalar_final_dir/revise_bad_str_integer_index.cat" "cannot be indexed by an integer: text is UTF-8"
+run_check_fail "scalar_final/string_integer_index" "$scalar_final_dir/revise_bad_string_integer_index.cat" "cannot be indexed by an integer: text is UTF-8"
+run_check_fail "scalar_final/checked_float" "$scalar_final_dir/revise_bad_checked_float.cat" "is only available on integer types"
+run_check_fail "scalar_final/checked_char" "$scalar_final_dir/revise_bad_checked_char.cat" "is only available on integer types"
+run_check_fail "scalar_final/checked_bool" "$scalar_final_dir/revise_bad_checked_bool.cat" "is only available on integer types"
+run_check_fail "scalar_final/checked_arg_type" "$scalar_final_dir/revise_bad_checked_arg_type.cat" "Int32"
+run_check_fail "scalar_final/checked_arity" "$scalar_final_dir/revise_bad_checked_arity.cat" "expects 1 argument, got 2"
+run_check_fail "scalar_final/checked_neg_arg" "$scalar_final_dir/revise_bad_checked_neg_arg.cat" "expects 0 arguments, got 1"
+run_check_fail "scalar_final/checked_discard" "$scalar_final_dir/revise_bad_checked_discard.cat" "the \`Maybe\` from \`checked_add\` must be used"
+run_check_fail "scalar_final/unit_print" "$scalar_final_dir/revise_bad_unit_print.cat" "Unit"
+run_check_fail "scalar_final/unit_arithmetic" "$scalar_final_dir/revise_bad_unit_arithmetic.cat" "Incompatible arithmetic operands: Unit and Unit"
+run_check_fail "scalar_final/unit_order" "$scalar_final_dir/revise_bad_unit_order.cat" "Bool, Str and Unit support == and != only"
+# Frontend tracking: HIR carries Unit/checked types, MIR/LIR carry
+# the overflow-check tag and Int32.checked_add builtin tag.
+count_case
+scalar_hir="$("$CLAW_EXE" hir "$scalar_final_dir/revise_overflow_methods.cat")"
+if [[ "$scalar_hir" != *"checked_add"* || "$scalar_hir" != *"Maybe[Int32]"* ]]; then
+  echo "scalar HIR did not track checked_add / Maybe[Int32]" >&2
+  exit 1
+fi
+count_case
+scalar_mir="$("$CLAW_EXE" mir "$scalar_final_dir/revise_overflow_methods.cat")"
+if [[ "$scalar_mir" != *"call max32.checked_add"* || "$scalar_mir" != *"[overflow-check]"* ]]; then
+  echo "scalar MIR did not track checked_add / overflow-check" >&2
+  exit 1
+fi
+count_case
+scalar_lir="$("$CLAW_EXE" lir "$scalar_final_dir/revise_overflow_methods.cat")"
+if [[ "$scalar_lir" != *"hook builtin.Int32.checked_add"* || "$scalar_lir" != *"[overflow-check]"* ]]; then
+  echo "scalar LIR did not track Int32.checked_add / overflow-check" >&2
+  exit 1
+fi
+count_case
+unit_hir="$("$CLAW_EXE" hir "$scalar_final_dir/revise_unit_value.cat")"
+if [[ "$unit_hir" != *"Unit"* ]]; then
+  echo "unit HIR did not track Unit values" >&2
+  exit 1
+fi
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

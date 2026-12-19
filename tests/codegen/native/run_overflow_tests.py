@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Execute the overflow contract end to end (PRD section 22 point 13).
 
-Ordinary integer operators (+ - * /), negation, and narrowing `as`
-casts are checked in every mode including --release: out of range is
-a defect, never a wrap. MIN / -1 is overflow; MIN % -1 is 0 (the
-result is in range). checked_* returns Maybe, wrapping_* wraps,
-saturating_* clamps. Cases run on the explicit legacy backend and,
+Ordinary integer operators (+ - * / %), negation, compound
+assignment, and out-of-range `as` casts (including Char sources)
+are checked in every mode including --release: out of range is a
+defect, never a wrap. MIN / -1 is overflow; MIN % -1 is 0 and
+checked_rem(MIN, -1) is Some(0) (ratified by Setya, 2026-12-19).
+checked_* returns Maybe, wrapping_* wraps, saturating_* clamps.
+Unit equality and String byte iteration (point 12) ride along in
+the success program. Cases run on the explicit legacy backend and,
 when the compiler has the product default, on the no-flag default
 too; trap cases also run under --release.
 """
 from __future__ import annotations
 
+import argparse
 import os
 import pathlib
 import subprocess
@@ -18,8 +22,8 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 FATAL = (
-    "fatal: integer overflow; the result is outside the range of "
-    "the integer type.\n"
+    "fatal: integer overflow; the result does not fit the integer type. "
+    "Use checked_*, wrapping_* or saturating_* to choose another behaviour.\n"
 )
 COUNTS = {"success": 0, "traps": 0}
 
@@ -43,8 +47,8 @@ def run(command):
         fail(f"cannot execute {command}: {error}")
 
 
-def compiler():
-    configured = os.environ.get("CLAW_EXE")
+def compiler(configured=None):
+    configured = configured or os.environ.get("CLAW_EXE")
     candidates = [pathlib.Path(configured)] if configured else [
         ROOT / "build" / "claw",
         ROOT / "build-ucrt64-clang" / "claw.exe",
@@ -126,6 +130,32 @@ fn main() -> Int32 {
     var acc: Int32 = 40
     acc += 2
     println(acc)
+    show(max32.checked_sub(0))
+    show(min32.checked_sub(1))
+    show(max32.checked_mul(2))
+    show(max32.checked_rem(0))
+    println(min32.wrapping_rem(0 - 1))
+    println(min32.wrapping_neg())
+    println(min32.saturating_rem(0 - 1))
+    println(200_UInt8.saturating_add(100))
+    println(max32.saturating_mul(2))
+    println(min32.saturating_mul(2))
+    val neg3: Int32 = 0 - 3
+    println(neg3.saturating_mul(max32))
+    println(200_UInt8.saturating_mul(2))
+    val narrow: Int32 = 44
+    println(narrow as UInt8)
+    println(narrow as Int8)
+    val wide: Int64 = 5000000000
+    println(wide as UInt64)
+    val scalar: Char = 'é'
+    println(scalar as UInt32)
+    if () == () { println("unit-eq") } else { println("unit-ne") }
+    val text: String = String.from("a\\u{1F600}b")
+    scan byte over text.as_str() {
+        println(byte)
+    }
+    println(text.len())
     return 0
 }
 """
@@ -136,6 +166,11 @@ VALID_STDOUT = (
     "4294967295\n0\n"
     "2147483647\nnone\nnone\n0\nnone\nnone\n"
     "1000\n-5\n42\n"
+    "2147483647\nnone\nnone\nnone\n"
+    "0\n-2147483648\n0\n255\n"
+    "2147483647\n-2147483648\n-2147483648\n255\n"
+    "44\n44\n5000000000\n233\nunit-eq\n"
+    "97\n240\n159\n152\n128\n98\n6\n"
 )
 
 
@@ -189,6 +224,12 @@ TRAPS = {
     "cast_same_width_sign": trap_source(
         "    val a: UInt32 = 4294967295\n    println(a as Int32)\n"
     ),
+    "cast_narrow_unsigned": trap_source(
+        "    val a: Int32 = 300\n    println(a as UInt8)\n"
+    ),
+    "cast_char_narrow": trap_source(
+        "    val a: Char = 'Ā'\n    println(a as UInt8)\n"
+    ),
     "compound_add": trap_source(
         "    var a: Int32 = 2147483647\n    a += 1\n    println(a)\n"
     ),
@@ -196,40 +237,59 @@ TRAPS = {
 
 
 def main():
-    claw = compiler()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--compiler", default=None)
+    parser.add_argument("--artifacts", default=None)
+    parser.add_argument("--legacy-only", action="store_true")
+    args = parser.parse_args()
+    claw = compiler(args.compiler)
+    if args.artifacts:
+        work = pathlib.Path(args.artifacts)
+        work.mkdir(parents=True, exist_ok=True)
+        run_cases(claw, work, legacy_only=args.legacy_only)
+        return
     with tempfile.TemporaryDirectory(prefix="claw-overflow-") as tmp:
-        work = pathlib.Path(tmp)
-        # The explicit legacy backend is always available.
+        run_cases(claw, pathlib.Path(tmp), legacy_only=args.legacy_only)
+
+
+def run_cases(claw, work, legacy_only=False):
+    # The explicit legacy backend is always available.
+    expect_success(
+        claw, work, "valid_legacy", VALID,
+        ["--native-backend=clang"], VALID_STDOUT,
+    )
+    for stem, source in TRAPS.items():
+        expect_trap(claw, work, f"{stem}_legacy", source,
+                    ["--native-backend=clang"])
+        expect_trap(claw, work, f"{stem}_legacy_release", source,
+                    ["--release", "--native-backend=clang"])
+    # The no-flag default exists only on the product build; the
+    # no-LLVM variant rejects it by name, which is not a failure
+    # of this contract.
+    if legacy_only:
+        print(
+            f"[overflow/pass] {COUNTS['success']} success runs, "
+            f"{COUNTS['traps']} defect traps"
+        )
+        return
+    probe_source = work / "probe.cat"
+    probe_source.write_text(VALID, encoding="utf-8")
+    probe = run([claw, "build", probe_source, work / "probe.exe"])
+    if probe.returncode == 0:
+        expect_success(claw, work, "valid_default", VALID, [], VALID_STDOUT)
         expect_success(
-            claw, work, "valid_legacy", VALID,
-            ["--native-backend=clang"], VALID_STDOUT,
+            claw, work, "valid_default_release", VALID,
+            ["--release"], VALID_STDOUT,
         )
         for stem, source in TRAPS.items():
-            expect_trap(claw, work, f"{stem}_legacy", source,
-                        ["--native-backend=clang"])
-            expect_trap(claw, work, f"{stem}_legacy_release", source,
-                        ["--release", "--native-backend=clang"])
-        # The no-flag default exists only on the product build; the
-        # no-LLVM variant rejects it by name, which is not a failure
-        # of this contract.
-        probe_source = work / "probe.cat"
-        probe_source.write_text(VALID, encoding="utf-8")
-        probe = run([claw, "build", probe_source, work / "probe.exe"])
-        if probe.returncode == 0:
-            expect_success(claw, work, "valid_default", VALID, [], VALID_STDOUT)
-            expect_success(
-                claw, work, "valid_default_release", VALID,
-                ["--release"], VALID_STDOUT,
-            )
-            for stem, source in TRAPS.items():
-                expect_trap(claw, work, f"{stem}_default", source, [])
-                expect_trap(claw, work, f"{stem}_default_release", source,
-                            ["--release"])
-        elif "without LLVM" not in probe.stderr and "no-LLVM" not in probe.stderr:
-            fail("default build probe failed unexpectedly", probe)
+            expect_trap(claw, work, f"{stem}_default", source, [])
+            expect_trap(claw, work, f"{stem}_default_release", source,
+                        ["--release"])
+    elif "without LLVM" not in probe.stderr and "no-LLVM" not in probe.stderr:
+        fail("default build probe failed unexpectedly", probe)
     print(
-        f"[overflow/pass] {COUNTS['success']} success runs, "
-        f"{COUNTS['traps']} defect traps"
+    f"[overflow/pass] {COUNTS['success']} success runs, "
+    f"{COUNTS['traps']} defect traps"
     )
 
 

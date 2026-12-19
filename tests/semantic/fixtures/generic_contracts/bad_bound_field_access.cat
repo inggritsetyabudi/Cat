@@ -1,0 +1,4 @@
+fn read_x[T](value: ref T) -> Int32 with T: Show {
+    return value.x
+}
+fn main() -> Int32 { return 0 }

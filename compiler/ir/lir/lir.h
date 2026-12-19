@@ -198,6 +198,7 @@ struct LirExternalCallInfo {
     std::string linkageName;
     bool rawOnly = true;
     bool opaqueResult = false;
+    bool fromForeignBlock = false;
 };
 
 struct LirCallInst {
@@ -215,6 +216,10 @@ struct LirCallInst {
     // direct calls by this symbol, never by bare name alone.
     std::string calleeSymbol;
     IrSpan span;
+    // Monomorphization type arguments and contract provenance from
+    // MIR (PRD section 22 points 1-3).
+    std::vector<std::string> typeArgs;
+    std::string contractName;
 };
 
 struct LirFieldInst {
@@ -258,6 +263,7 @@ struct LirUnaryInst {
     std::string op;
     LirValue operand;
     std::string type;
+    OverflowCheck overflow = OverflowCheck::None;
     IrSpan span;
 };
 
@@ -267,6 +273,7 @@ struct LirBinaryInst {
     LirValue left;
     LirValue right;
     std::string type;
+    OverflowCheck overflow = OverflowCheck::None;
     IrSpan span;
 };
 
@@ -314,6 +321,11 @@ struct LirBlock {
 struct LirFunction {
     std::string name;
     std::string moduleName;
+    // Generic template data from MIR (PRD section 22 points 1-2);
+    // admission rejects a template function by name.
+    std::vector<std::string> typeParams;
+    std::vector<BoundInfo> bounds;
+    std::string contractName;
     size_t spanLine = 0;
     size_t spanColumn = 0;
     std::vector<LirParam> params;
@@ -328,6 +340,9 @@ struct LirShape {
     bool isViewShape = false;
     std::string scopeParamName;
     std::vector<std::string> typeParams;
+    std::vector<std::string> derivedContracts;
+    std::string sendFact;
+    std::string syncFact;
     std::vector<LirShapeField> fields;
     SymbolLinkInfo linkage;
     std::optional<TypeLayoutInfo> layout;
@@ -336,6 +351,9 @@ struct LirShape {
 struct LirChoice {
     std::string name;
     std::vector<std::string> typeParams;
+    std::vector<std::string> derivedContracts;
+    std::string sendFact;
+    std::string syncFact;
     std::vector<LirChoiceCase> cases;
     SymbolLinkInfo linkage;
     std::optional<TypeLayoutInfo> layout;

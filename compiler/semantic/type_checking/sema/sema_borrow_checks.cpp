@@ -216,12 +216,14 @@ bool SemanticAnalyzer::canBorrowExprAsEdit(const Expr* expr) const {
         }
         // A `var` scalar is mutable storage just like a `var` shape:
         // `ref mut x` for `var x: Int32` and `ref mut m.value` for a
-        // scalar field are the same borrow. Plain aggregates (tuple,
-        // array, range) stay excluded; they have no write-through path.
+        // scalar field are the same borrow. A `var` Array[T, N] is
+        // mutable storage too (replace and indexed stores write its
+        // elements in place); tuple and range stay excluded.
         const bool plainScalar = sym->type.isPlain() &&
             (isNumericTypeName(sym->type.name) || sym->type.name == "Bool" ||
              sym->type.name == "Char");
-        return sym->isMutable && (sym->type.isOwned() || plainScalar);
+        return sym->isMutable &&
+            (sym->type.isOwned() || plainScalar || sym->type.name == "Array");
     }
 
     if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {

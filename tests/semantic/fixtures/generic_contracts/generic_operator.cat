@@ -1,0 +1,26 @@
+// Definition checking: an operator on a type parameter resolves
+// through the bound contract's method.
+contract Combine {
+    fn add(self: ref, other: ref Self) -> Self
+}
+
+shape Counter {
+    value: Int32
+}
+
+implements Counter with Combine {
+    fn add(self: ref, other: ref Self) -> Self {
+        return Counter { value: self.value + other.value }
+    }
+}
+
+fn combine[T](left: ref T, right: ref T) -> T with T: Combine {
+    return left + right
+}
+
+fn main() -> Int32 {
+    val a = Counter { value: 1 }
+    val b = Counter { value: 2 }
+    val c = combine(ref a, ref b)
+    return c.value
+}

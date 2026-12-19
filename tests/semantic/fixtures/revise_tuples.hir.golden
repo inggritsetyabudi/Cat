@@ -3,15 +3,19 @@ hir.choice ArenaError
   StaleId
   ForeignId
   OutOfBounds
-hir.choice Result
+  hir.facts ArenaError send=true sync=true
+hir.choice Result[T, E]
   Ok(T)
   Fail(E)
-hir.choice Maybe
+  hir.facts Result send=if T: Send, E: Send sync=if T: Sync, E: Sync
+hir.choice Maybe[T]
   None
   Some(T)
+  hir.facts Maybe send=if T: Send sync=if T: Sync
 hir.choice Route
   left
   right
+  hir.facts Route send=true sync=true
 hir.fn typed_pair() -> Tuple[Int64, Int64]
   return (40, 2) : Tuple[Int64, Int64]
 hir.fn choose_if(flag: Bool) -> Tuple[Int64, Int64]

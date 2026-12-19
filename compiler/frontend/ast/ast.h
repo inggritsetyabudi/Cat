@@ -21,6 +21,15 @@ struct TypeNode : public AstNode {
     bool isIntegerConst = false;
     std::string integerConstValue;
     bool isTuple = false;
+    // `raw CStr` in a `foreign c` signature (PRD section 15/22.6):
+    // the raw prefix is part of the foreign boundary spelling, not
+    // a borrow view. Sema rejects it outside foreign signatures.
+    bool isRawForeign = false;
+    // Function type `fn(A, B) -> R` (PRD section 22 point 10):
+    // name is "Fn", params are the parameter types, and
+    // fnReturnType is the return type (Unit when omitted).
+    bool isFnType = false;
+    std::unique_ptr<TypeNode> fnReturnType;
     std::string viewKind;
     std::string scopeName;
     std::string viewScope;
@@ -31,6 +40,8 @@ struct ImportItem {
     std::string name;
     std::string alias;
 };
+
+struct BlockStmt;
 
 struct Expr : public AstNode {};
 
@@ -84,11 +95,19 @@ struct UnaryExpr : public Expr {
 struct CallExpr : public Expr {
     std::unique_ptr<Expr> callee;
     std::vector<std::unique_ptr<Expr>> args;
+    // Explicit type arguments of a generic function call,
+    // `print_all[Int32](xs)` (PRD section 22 point 1). Empty when
+    // the type arguments are inferred from the call arguments.
+    std::vector<std::unique_ptr<TypeNode>> typeArgs;
 };
 
 struct MemberExpr : public Expr {
     std::unique_ptr<Expr> object;
     std::string member;
+    // Type arguments of an associated call on a parameterized type,
+    // `Box[Int32].default()` (PRD section 22 point 3). Empty for an
+    // ordinary member access.
+    std::vector<std::unique_ptr<TypeNode>> typeArgs;
 };
 
 struct IndexExpr : public Expr {
@@ -106,6 +125,40 @@ struct ShapeInitField {
     SourceSpan span;
     std::string name;
     std::unique_ptr<Expr> value;
+};
+
+// Closure (PRD section 22 point 10): `|x| x * 2` expression form and
+// `|x, y| -> { ... }` block form. Captures borrow by default;
+// `move |x| ...` takes ownership of captured values. Parameter
+// types may be annotated or inferred from an expected fn type.
+struct ClosureParam {
+    SourceSpan span;
+    std::string name;
+    std::unique_ptr<TypeNode> type;
+    std::string backendBindingKey;
+};
+
+struct ClosureExpr : public Expr {
+    bool isMove = false;
+    std::vector<ClosureParam> params;
+    std::unique_ptr<Expr> bodyExpr;
+    std::unique_ptr<BlockStmt> bodyBlock;
+    // Captured outer variable names in first-use order, filled by
+    // semantic analysis for ownership/IR tracking.
+    std::vector<std::string> captures;
+};
+
+// F-string (PRD section 22 point 11): `f"...{expr}..."` with
+// `{{`/`}}` literal braces and no format mini-language. Parts
+// alternate literal text and interpolated expressions; a part with
+// a null expr is literal text (raw, escapes as in StringExpr).
+struct FStringPart {
+    std::string text;
+    std::unique_ptr<Expr> expr;
+};
+
+struct FStringExpr : public Expr {
+    std::vector<FStringPart> parts;
 };
 
 struct ShapeInitExpr : public Expr {
@@ -244,11 +297,25 @@ struct RawStmt : public Stmt {
 };
 
 // A compiler-builtin annotation (`@constructor`, `@test`,
-// `@deprecated`; PRD section 15 closed list). The parser rejects any
-// other name, so an annotation is never silently ignored.
+// `@deprecated`, `@derive(Show, Default)`; PRD sections 15 and 22).
+// The parser rejects any other name, so an annotation is never
+// silently ignored. Only `@derive` takes arguments: the contract
+// names to derive.
 struct Annotation {
     SourceSpan span;
     std::string name;
+    std::vector<std::string> args;
+};
+
+// One contract bound of a generic declaration, written in the `with`
+// clause after the parameter list: `fn print_all[T](items: Span[T])
+// with T: Show` (PRD section 22 point 1). The contract may itself
+// take type arguments, `T: Convert[Int32]`.
+struct TypeBound {
+    SourceSpan span;
+    std::string param;
+    std::string contract;
+    std::vector<std::unique_ptr<TypeNode>> contractArgs;
 };
 
 struct Decl : public AstNode {
@@ -275,6 +342,14 @@ struct FnParam {
 
 struct FnDecl : public Decl {
     std::string name;
+    // Generic function type parameters, `fn f[T](...)` (PRD section
+    // 22 point 1); empty for an ordinary function. Methods never
+    // carry their own: a generic `implements` block supplies them.
+    std::vector<std::string> typeParams;
+    std::vector<TypeBound> bounds;
+    // Declared inside `foreign c { ... }`: a body-less C signature
+    // tracked by the frontend as a raw-only external contract.
+    bool isForeignC = false;
     std::vector<FnParam> params;
     std::unique_ptr<TypeNode> returnType;
     std::unique_ptr<BlockStmt> body;
@@ -312,8 +387,22 @@ struct ChoiceDecl : public Decl {
 // through the base pointer would lose their source location.
 struct ImplementsDecl : public Decl {
     std::string typeName;
+    // Bare names written inside the target brackets, in source
+    // order (`implements Box[T] ...` gives {"T"}). Semantic analysis
+    // decides which of them are type parameters of this block and
+    // which name a concrete type (`implements Box[Int32] ...`).
     std::vector<std::string> typeParams;
+    // Full target type arguments as written, `Box[T]`, `Box[Int32]`,
+    // `Pool[Node, 4]`; empty for a plain `implements Point`.
+    std::vector<std::unique_ptr<TypeNode>> targetArgs;
     std::optional<std::string> contractName;
+    std::vector<std::unique_ptr<TypeNode>> contractArgs;
+    // Contract bounds of a generic block, written after the contract
+    // name: `implements Box[T] with Show with T: Show` (PRD section
+    // 22 point 2; the first `with` names the contract, the second is
+    // the bound clause of point 1). An inherent block may carry the
+    // bound clause alone: `implements Box[T] with T: Show`.
+    std::vector<TypeBound> bounds;
     std::vector<std::unique_ptr<FnDecl>> methods;
 };
 

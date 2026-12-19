@@ -35,7 +35,7 @@ mir.fn result_value() -> Int32 [scalar] [abi=claw link=internal symbol=revise_ch
   block entry:
     %t0 = call step() : Result[Int32, String]
     try %t0 -> value, else err -> try_fail_0
-    %t1 = add value, 1 : Int32
+    %t1 = add value, 1 : Int32 [overflow-check]
     return %t1 : Int32
   block try_fail_0:
     drop err : String

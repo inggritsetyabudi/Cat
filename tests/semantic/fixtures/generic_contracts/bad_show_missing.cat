@@ -1,0 +1,8 @@
+shape Secret {
+    code: Int32
+}
+fn main() -> Int32 {
+    val s = Secret { code: 1 }
+    println(s.show())
+    return 0
+}

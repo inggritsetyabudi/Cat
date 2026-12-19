@@ -1,0 +1,17 @@
+foreign c {
+    fn abs(value: Int32) -> Int32
+    fn labs(value: Int64) -> Int64
+}
+
+fn magnitude(value: Int32) -> Int32 {
+    raw {
+        return abs(value)
+    }
+}
+
+fn main() {
+    println(magnitude(0 - 42))
+    raw {
+        println(labs(0 - 123456789))
+    }
+}

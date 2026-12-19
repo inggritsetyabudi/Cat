@@ -211,7 +211,7 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
         const auto length = fixedArrayLengthFromType(stripped);
         const auto elementType = fixedArrayElementTypeFromType(stripped);
         if (!length.has_value() || !elementType.has_value()) {
-            throw std::runtime_error("The native backend supports only non-empty Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] fixed arrays.");
+            throw std::runtime_error("The native backend does not yet support general Array[T, N] element lowering (staged); only Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are lowered today.");
         }
         return "[" + std::to_string(*length) + " x " + llvmType(*elementType) + "]";
     }
@@ -548,6 +548,9 @@ std::string LlvmEmitter::externalSymbol(const LirCallInst& call) {
         throw std::runtime_error("The native backend requires explicit external metadata for external calls.");
     }
     const auto& info = *call.externalInfo;
+    if (info.fromForeignBlock) {
+        throw std::runtime_error("The native backend does not yet support `foreign c` calls (frontend tracking only; lowering and linking are not implemented): '" + call.callee + "'.");
+    }
     if (info.rawOnly || info.opaqueResult) {
         throw std::runtime_error("The native backend does not yet support raw-only or opaque external calls: '" + call.callee + "'.");
     }

@@ -138,6 +138,24 @@ ResolvedType TypeCatalog::resolveType(
         return tuple;
     }
 
+    if (node->isFnType) {
+        // Function type `fn(A, B) -> R`: params are the parameter
+        // types with the return type last. An annotated fn value is
+        // owned (a move closure or a plain function value); a
+        // borrow-capture closure carries View category from sema so
+        // escape checks can tell it apart.
+        ResolvedType fn;
+        fn.name = "Fn";
+        fn.viewKind = node->viewKind;
+        fn.viewScope = node->viewScope;
+        fn.category = node->viewKind.empty() ? TypeCategory::Owned : TypeCategory::View;
+        for (const auto& paramNode : node->params) {
+            fn.params.push_back(resolveType(paramNode.get(), localTypeParams, diagnostics, target));
+        }
+        fn.params.push_back(resolveType(node->fnReturnType.get(), localTypeParams, diagnostics, target));
+        return fn;
+    }
+
     ResolvedType type;
     type.name = contains(localTypeParams, node->name) ? node->name : canonicalTypeName(node->name);
     if (!contains(localTypeParams, node->name)) {
@@ -244,21 +262,24 @@ ResolvedType TypeCatalog::resolveType(
             }
             const ResolvedType& elementType = type.params.front();
             // Pool payloads follow the Arena payload rule (validated
-            // in sema), not the fixed-Array element slice.
+            // in sema). Array[T, N] element T is unrestricted
+            // (Setya, 2026-12-19, PRD section 22 point 5), including
+            // drop types; an Array of owned elements is itself
+            // owned so drop scheduling walks it (reverse order is
+            // the lowering contract; general element drop glue is
+            // staged by name at admission). Borrowed elements are
+            // rejected by the borrowed-payload rule below and
+            // Float128 by the staged-element rule below.
+            if (type.name == "Array" && type.viewKind.empty() &&
+                elementType.isOwned()) {
+                type.category = TypeCategory::Owned;
+            }
             if (type.name == "Pool") {
                 // Capacity is part of the type; nothing else to check
                 // here. Inline byte size is a lowering concern and
                 // Pool lowering is staged by name at admission.
-            } else if (!isSupportedCollectionElementType(elementType)) {
-                if (diagnostics) {
-                    diagnostics->push_back(Diagnostic{
-                        "semantic",
-                        "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported; array element type '" +
-                            elementType.describe() + "' is out of scope.",
-                        node->params[0] ? node->params[0]->span : node->span});
-                }
-                type.category = TypeCategory::Unknown;
             } else if (length.has_value() && *length > 0 &&
+                       isSupportedCollectionElementType(elementType) &&
                        !fixedArrayByteSize(
                             *length,
                             elementType.name == "UInt8" ? 1
@@ -316,6 +337,13 @@ ResolvedType TypeCatalog::resolveType(
         type.params.front().name == "Str" && type.params.front().isView() &&
         type.params.front().viewKind == "look" && type.params.front().params.empty() &&
         type.params.front().scopeName.empty() && type.params.front().viewScope.empty();
+    // Maybe[Span[T]] is the try_span result (PRD section 22 point
+    // 4): the span inside is a tracked borrow rooted in the source
+    // collection, exactly like Maybe[Str]; it is not stored payload.
+    const bool trackedMaybeSpan = type.name == "Maybe" && type.params.size() == 1 &&
+        type.params.front().name == "Span" && type.params.front().params.size() == 1 &&
+        type.params.front().viewKind.empty() &&
+        type.params.front().scopeName.empty() && type.params.front().viewScope.empty();
     // Arena final: `Result[ref T, ArenaError]` / `Result[ref mut T,
     // ArenaError]` is the one tracked borrowed payload besides
     // Maybe[Str]; it is the try_get/try_get_mut result and its borrow
@@ -327,7 +355,7 @@ ResolvedType TypeCatalog::resolveType(
         type.params[1].name == "ArenaError" && type.params[1].params.empty() &&
         type.params[1].viewKind.empty();
     const bool arenaTyped = type.name == "Arena" || type.name == "Pool" || type.name == "Id";
-    if (!trackedMaybeStr && !trackedArenaResult && !arenaTyped &&
+    if (!trackedMaybeStr && !trackedMaybeSpan && !trackedArenaResult && !arenaTyped &&
         std::any_of(type.params.begin(), type.params.end(), [&](const ResolvedType& param) {
             return containsBorrowedPayload(containsBorrowedPayload, param);
         })) {
@@ -340,66 +368,83 @@ ResolvedType TypeCatalog::resolveType(
         type.category = TypeCategory::Unknown;
     }
 
-    const auto containsOwnedString = [](const auto& self, const ResolvedType& candidate) -> bool {
-        if (candidate.name == "String" && candidate.isOwned()) {
+    // Collection elements are unrestricted (Setya, 2026-12-19,
+    // PRD section 22 point 5): Array[T, N], Vec[T], Span[T],
+    // Set[T], Map[K, V] and Arena[T] admit owned/drop elements,
+    // dropped per element in reverse order. The one element type
+    // still staged everywhere is Float128 (v0.4 lowering); naming
+    // it here keeps check from passing a type no backend can
+    // materialize. Borrowed elements (Str, Span, ref views) stay
+    // rejected by the borrowed-payload rule above: a collection
+    // owns its elements, it does not borrow them.
+    const auto containsFloat128 = [](const auto& self, const ResolvedType& candidate) -> bool {
+        if (candidate.name == "Float128" && candidate.params.empty()) {
             return true;
         }
         return std::any_of(candidate.params.begin(), candidate.params.end(), [&](const ResolvedType& param) {
             return self(self, param);
         });
     };
-    const bool containerNeedsElementDrop = type.name == "Vec" || type.name == "Map" || type.name == "Set" || type.name == "Queue";
-    if (containerNeedsElementDrop && std::any_of(type.params.begin(), type.params.end(), [&](const ResolvedType& param) {
-            return containsOwnedString(containsOwnedString, param);
+    const bool collectionType = type.name == "Array" || type.name == "Vec" ||
+        type.name == "Span" || type.name == "Set" || type.name == "Map" ||
+        type.name == "Queue";
+    if (collectionType && type.category != TypeCategory::Unknown &&
+        std::any_of(type.params.begin(), type.params.end(), [&](const ResolvedType& param) {
+            return containsFloat128(containsFloat128, param);
         })) {
         if (diagnostics) {
             diagnostics->push_back(Diagnostic{
                 "semantic",
-                "Type `" + type.describe() + "` cannot contain owned `String` values because cleanup of owned elements is not implemented yet. Hint: store `String` directly in a shape or choice, or keep each owner as a separate local.",
-                node->span});
+                type.name + " element type 'Float128' is staged: Float128 is "
+                "planned for v0.4 and cannot be stored in a collection yet. "
+                "Hint: use Float64 elements today.",
+                node->params.empty() || !node->params.front() ? node->span
+                                                              : node->params.front()->span});
         }
         type.category = TypeCategory::Unknown;
     }
 
-    // Vec/Span slice boundary: plain scalar or Id[T] elements (Bool, Char,
-    // every integer width, USize, Float32, Float64) lower end to
-    // end in both backends and need no per-element drop glue. Any
-    // other element type (owned, borrowed, generic, Float128, or
-    // an aggregate) is staged by name in check instead of passing
-    // check and failing or leaking in a backend.
-    if ((type.name == "Vec" || type.name == "Span") && type.params.size() == 1 &&
-        type.category != TypeCategory::Unknown) {
-        const ResolvedType& elementType = type.params.front();
-        if (!isSupportedSequenceElementType(elementType)) {
-            if (diagnostics) {
-                diagnostics->push_back(Diagnostic{
-                    "semantic",
-                    "Only " + type.name +
-                        " over a plain scalar or Id[T] element (Bool, Char, an integer width, "
-                        "USize, Float32 or Float64) is supported today; " +
-                        type.name + " element type '" + elementType.describe() +
-                        "' is staged. Hint: use a plain scalar or Id[T] element, or a shape with "
-                        "named fields for other data.",
-                    node->params.empty() || !node->params.front() ? node->span
-                                                                  : node->params.front()->span});
+    // Unit is a storable value (PRD section 22 point 12), but
+    // collection elements of type Unit stay staged by name in
+    // check (points 5/12): Arena[Unit]/Pool[Unit] payloads and
+    // Maybe[Unit] remain allowed, Vec[Unit]/Array[Unit, N] do not.
+    if (collectionType && type.category != TypeCategory::Unknown) {
+        const size_t elementParams =
+            type.name == "Array" ? std::min<size_t>(type.params.size(), 1)
+                                 : type.params.size();
+        for (size_t i = 0; i < elementParams; ++i) {
+            if (type.params[i].name == "Unit" && type.params[i].params.empty() &&
+                type.params[i].viewKind.empty()) {
+                if (diagnostics) {
+                    diagnostics->push_back(Diagnostic{
+                        "semantic",
+                        "'Unit' cannot be stored inside '" + type.describe() +
+                            "' yet: collection elements of type Unit are "
+                            "staged. Hint: store a plain value or "
+                            "Maybe[Unit] today.",
+                        node->params.size() > i && node->params[i]
+                            ? node->params[i]->span
+                            : node->span});
+                }
+                type.category = TypeCategory::Unknown;
+                break;
             }
-            type.category = TypeCategory::Unknown;
         }
     }
 
-    // Set/Map/Queue have no storage representation or lowering in
-    // any backend yet. Rejecting the type itself in check keeps a
-    // signature or field from passing check, failing the default
-    // admission, and silently lowering as a bare pointer on the
-    // legacy path.
-    if ((type.name == "Set" || type.name == "Map" || type.name == "Queue") &&
-        type.category != TypeCategory::Unknown) {
+    // Set[T]/Map[K, V] are tracked in the frontend (type, element
+    // rules, HIR/MIR/LIR) with no storage representation or native
+    // lowering yet; admission rejects them by name and their
+    // methods/literals stay staged in sema. Queue is not part of
+    // the section 22 decision, so its type stays staged by name
+    // in check instead of passing and lowering as a bare pointer
+    // on the legacy path.
+    if (type.name == "Queue" && type.category != TypeCategory::Unknown) {
         if (diagnostics) {
             diagnostics->push_back(Diagnostic{
                 "semantic",
-                "Type `" + type.describe() + "` is staged: " + type.name +
-                    " has no native lowering yet. Hint: use vec[...] with plain "
-                    "scalar elements for an owned sequence today.",
+                "Type `" + type.describe() + "` is staged: Queue has no native "
+                "lowering yet. Hint: use vec[...] for an owned sequence today.",
                 node->span});
         }
         type.category = TypeCategory::Unknown;

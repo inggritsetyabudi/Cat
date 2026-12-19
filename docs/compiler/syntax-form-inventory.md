@@ -65,10 +65,12 @@ declarations, with non-fatal warnings carried on the module).
 | `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice imports; cycles/privacy/duplicates rejected |
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
 | `foreign` declarations / PRD `foreign c` | honestly rejected | full foreign surface staged; raw/opaque handles rejected by name in sema/admission; safe-contract workspace fixture is the bounded exception |
-| generic functions `fn name[T](args)` | honestly rejected | no generic-fn syntax in the parser; rejected at parse with a diagnostic, not silently parsed |
+| generic functions `fn name[T](args) with T: Contract` | accepted+validated | PRD section 22 point 1: bounds checked at the definition, explicit/inferred type arguments, instantiation tracked in HIR/MIR/LIR; native monomorphization staged, rejected by name at admission (`generic_contracts/generic_fn_show.cat`) |
+| generic `implements Box[T] with Contract with T: Bound` | accepted+validated | PRD section 22 point 2: orphan rule, overlap (incl. generic-vs-concrete) rejected, no specialization; native generic-method lowering staged by name (`generic_contracts/generic_implements.cat`) |
+| `@derive(Show, Default)` / `Type.default()` / `value.show()` | accepted+validated | PRD section 22 point 3: checked per field/payload, conditional on generic parameters; `Send`/`Sync` auto-derived, manual implementation rejected; builtin/derived lowering staged by name (`generic_contracts/derive_show_default.cat`) |
 | named call arguments | honestly rejected | calls are positional only (PRD); named form rejected by name with a shape-wrapper hint (`revise_bad_choice_named_payload_construct.cat`) |
-| function types / closures | honestly rejected | outside the surface; no AST node, parse/sema rejection, staged |
-| annotations (`@constructor`/`@test`/`@deprecated`, `Annotation`) | accepted+validated | closed PRD section 15 list; unknown (`@derive`/`@inline`), missing `@`, arguments, duplicates, wrong target honestly rejected by name; `@constructor` generates `new` for a non-generic shape, `@test` is a dead-code root, `@deprecated` warns at call sites (`revise_annotation_builtins.cat`, `revise_bad_annotation_*.cat`) |
+| function types `fn(A) -> R` / closures `\|x\| expr`, `\|x\| -> { ... }`, `move \|x\| ...` (`ClosureExpr`) | accepted+validated | PRD section 22 point 10 frontend slice: borrow capture by default, move capture consumes, escaping borrow closure rejected, fn-type parameter/binding/field calls checked; native closure lowering honestly rejected by name at admission (`tests/semantic/fixtures/closure_fstring/`) |
+| annotations (`@constructor`/`@test`/`@deprecated`/`@derive(Show, Default)`, `Annotation`) | accepted+validated | closed builtin list; unknown (`@sparkle`/`@inline`), missing `@`, stray arguments, duplicates, wrong target honestly rejected by name; `@constructor` generates `new` for a non-generic shape, `@test` is a dead-code root, `@deprecated` warns at call sites (`revise_annotation_builtins.cat`, `revise_bad_annotation_*.cat`) |
 | doc comments `///` | accepted+validated | top-level data, `claw doc` Markdown; member/import traversal not covered (`revise_doc_comments.cat`) |
 | line/block comments | accepted+validated | lexer fixtures incl. unterminated block comment rejection |
 
@@ -87,14 +89,16 @@ declarations, with non-fatal warnings carried on the module).
 | `ref mut[s] T` | honestly rejected | staged; rejected by name |
 | tuple type `(A, B)` | accepted+validated | plain and selected owned fields; arbitrary owned aggregate cleanup not claimed |
 | `Array[Int32, N]`, `Array[UInt8, N]`, `Array[Id[T], N]` | accepted+validated | N is a compile-time literal, part of the type |
-| `Array[T, N]` for other `T` | honestly rejected | sema names the supported element boundary |
+| `Array[T, N]` for other `T` (incl. drop) | accepted+validated | frontend-tracked (PRD section 22 point 5); native element drop glue honestly rejected by name at admission |
 | `Vec[T]` / `Span[T]`, T plain scalar or `Id[T]` | accepted+validated | Bool/Char/all integer widths/USize/Float32/Float64/Id[T] |
-| `Vec[T]` / `Span[T]`, other T (owned/borrowed/generic/aggregate/nested/Float128) | honestly rejected | staged, rejected in `check` by name |
+| `Vec[T]` / `Span[T]`, other owned/aggregate/nested T | accepted+validated | frontend-tracked; native lowering honestly rejected by name at admission. Borrowed/Float128 elements rejected in `check` by name |
+| `x.span(a, b)` / `x.try_span(a, b)` / `x.replace(i, v)` | accepted+validated | frontend-tracked (PRD section 22 points 4-5); native lowering honestly rejected by name at admission |
 | `Range[T]`, T integer width or `Char` | accepted+validated | construction, `in`, `scan`; mixed/float endpoints rejected |
 | `Result[T, E]`, `Maybe[T]` | accepted+validated | must-use; `Ok`/`Fail`/`Some`/`None` are the only capitalized built-in variants |
 | `Anchor[T]` | accepted+validated | stable owned cell, bounded payloads; nested owned payload restrictions rejected by name |
 | `Arena[T]` / `Id[T]` / `ArenaError` | accepted+validated | final Arena surface, PRD section 21; Pool[T, N] identical API frontend-tracked, inline lowering honestly rejected by name; no bump arena |
-| `Set[T]` / `Map[K, V]` / `Queue[T]` types and methods | honestly rejected | staged; `check` rejects by name until hash/equality/Queue form are ratified |
+| `Set[T]` / `Map[K, V]` types | accepted+validated | frontend-tracked; literals/methods/storage honestly rejected by name (hash/equality contract not yet ratified) |
+| `Queue[T]` type and methods | honestly rejected | staged; `check` rejects by name (outside the section 22 decision) |
 | user generic type `Name[T]` | accepted+validated | shape/choice instantiations within tested bounds |
 | qualified type syntax `module.Name` | honestly rejected | import the type by name or alias; no qualified form |
 
@@ -135,7 +139,7 @@ declarations, with non-fatal warnings carried on the module).
 | integer literals: decimal/hex/binary/octal, `_` separators, suffixes (`IntExpr`) | accepted+validated | range-checked against the target type; negated-literal rules enforced |
 | float literals (`FloatExpr`) | accepted+validated | Float32/Float64 materialization; malformed forms rejected |
 | string literals and escapes (`StringExpr`) | accepted+validated | `\n \t \r \\ \" \' \0 \u{hex}`, embedded NUL length-aware; invalid UTF-8/surrogates rejected |
-| f-strings, multiline strings | honestly rejected | interpolation staged; rejected by name (`revise_fstring_rejected.cat`) |
+| f-strings `f"...{expr}..."` (`FStringExpr`), multiline strings | accepted+validated | PRD section 22 point 11 frontend slice: mode lexer (nested, `{{`/`}}`), Show contract required, no format mini-language (`{x:spec}` rejected by name), result `String`; native f-string lowering honestly rejected by name at admission; multiline strings remain rejected |
 | char literals (`CharExpr`) | accepted+validated | Unicode scalar; surrogate/empty/multi-char rejected |
 | identifiers (`IdentExpr`) | accepted+validated | casing rules per category; shadowing identity tracked |
 | tuple literal `(a, b)`, projection `.0` (`TupleExpr`) | accepted+validated | nested destructuring and tuple pick patterns tested |

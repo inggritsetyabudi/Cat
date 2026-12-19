@@ -243,6 +243,13 @@ void LlvmEmitter::emitIterNext(
 }
 
 void LlvmEmitter::emitBoundsCheck(const LirBoundsCheckInst& value, FunctionState& state, std::vector<std::string>& lines) {
+    if (value.kind == "span" || value.kind == "replace") {
+        throw std::runtime_error(
+            "The native backend does not yet support bounded "
+            "span(a, b)/try_span(a, b)/replace lowering (bounds check '" +
+            value.kind +
+            "'); it is tracked in the frontend only in this slice.");
+    }
     const std::string receiverType = value.receiver.has_value()
         ? value.receiver->type
         : valueTypeForName(value.subject, state);
@@ -432,6 +439,28 @@ bool LlvmEmitter::emitTry(const LirTryInst& value, FunctionState& state, std::ve
 
 void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines) {
     const std::string builtinTag = value.builtinTag.value_or(tailSegment(value.callee));
+    if (builtinTag == "Generic.call" || builtinTag == "Generic.method" ||
+        builtinTag == "Show.show" || builtinTag == "Default.default") {
+        // Generic monomorphization and builtin/derived Show/Default
+        // lowering are staged in both backends (PRD section 22
+        // points 1-3); name the boundary instead of falling through
+        // to a generic call.
+        throw std::runtime_error(
+            "The native backend does not yet support '" + builtinTag +
+            "' lowering; generic functions, generic implements, and "
+            "builtin/derived Show/Default are tracked in the frontend "
+            "only in this slice.");
+    }
+    if (builtinTag.rfind("Closure.", 0) == 0 ||
+        builtinTag.rfind("FString.", 0) == 0) {
+        throw std::runtime_error(
+            "The native backend does not yet support " +
+            std::string(builtinTag.rfind("Closure.", 0) == 0
+                            ? "closure lowering"
+                            : "f-string lowering") +
+            " (builtin '" + builtinTag +
+            "'); it is tracked in the frontend only in this slice.");
+    }
     if (builtinTag.rfind("Pool.", 0) == 0) {
         // Pool[T, N] inline storage has no lowering in either
         // backend yet; name the staged boundary instead of falling
@@ -441,6 +470,22 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
             "lowering (builtin '" + builtinTag +
             "'); Pool is tracked in the frontend only in this slice. "
             "Use Arena[T] for a heap arena today.");
+    }
+    if (builtinTag == "Array.try_span" || builtinTag == "Vec.try_span" ||
+        builtinTag == "Array.replace" || builtinTag == "Vec.replace" ||
+        ((builtinTag == "Array.span" || builtinTag == "Vec.span") &&
+         value.args.size() == 2)) {
+        // Bounded span(a, b)/try_span(a, b)/replace (PRD section
+        // 22) are frontend-tracked only in this slice; name the
+        // staged boundary instead of falling through to a generic
+        // call or an unchecked sub-span.
+        throw std::runtime_error(
+            "The native backend does not yet support bounded "
+            "span(a, b)/try_span(a, b)/replace lowering (builtin '" +
+            builtinTag +
+            "'); it is tracked in the frontend only in this slice. "
+            "Use the whole-collection span() over a plain scalar or "
+            "Id[T] element today.");
     }
     if (builtinTag == "Char.from") {
         if (value.args.size() != 1) {
@@ -500,7 +545,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
             !(plainScalarElements.contains(vecType.args.front()) ||
               isCollectionElementTypeText(vecType.args.front()))) {
             throw std::runtime_error(
-                "LLVM lowering expected a Vec over a plain scalar or Id[T] element for Vec.literal, got '" +
+                "The native backend does not yet support Vec[T] general element lowering (staged) for Vec.literal; only plain scalar or Id[T] elements are lowered today, got '" +
                 value.type + "'.");
         }
         const std::string elementType = vecType.args.front();

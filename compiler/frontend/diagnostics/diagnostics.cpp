@@ -27,6 +27,10 @@ std::string diagnosticCode(const Diagnostic& d) {
     // here, in the 03xx warning family next to CAT0301, so the
     // registry stays in one place.
     if (d.stage == "deprecated-backend") return "CAT0302";
+    // CAT0303 is the legacy claw.toml dependency-signature
+    // deprecation (PRD section 22.6): signatures belong in
+    // `foreign c` blocks in code, claw.toml keeps linking only.
+    if (d.stage == "deprecated-config-signature") return "CAT0303";
     return "CAT0000";
 }
 std::string severityName(DiagnosticSeverity severity) {

@@ -223,6 +223,7 @@ struct MirExternalCallInfo {
     std::string linkageName;
     bool rawOnly = true;
     bool opaqueResult = false;
+    bool fromForeignBlock = false;
 };
 
 struct MirCallInst {
@@ -244,6 +245,12 @@ struct MirCallInst {
     std::optional<size_t> borrowSourceArg;
     bool borrowFromReceiver = false;
     IrSpan span;
+    // Monomorphization type arguments of a generic call, and the
+    // contract a method call resolved through (PRD section 22
+    // points 1-3). The builtin tag names the staged lowering:
+    // Generic.call, Generic.method, Show.show, Default.default.
+    std::vector<std::string> typeArgs;
+    std::string contractName;
 };
 
 struct MirFieldInst {
@@ -274,11 +281,25 @@ struct MirStoreIndexInst {
     IrSpan span;
 };
 
+// Overflow policy of one arithmetic instruction (PRD section 22
+// point 13): ordinary integer operators panic on overflow in every
+// mode, including release. Panic marks the instructions a backend
+// must guard; None is everything else (floats follow IEEE 754,
+// bitwise/shift/comparison cannot overflow, and the explicit
+// checked_*/wrapping_*/saturating_* methods carry their policy in
+// the builtin tag instead). A backend may drop a guard it proves
+// unreachable, never the policy.
+enum class OverflowCheck {
+    None,
+    Panic,
+};
+
 struct MirUnaryInst {
     std::string result;
     std::string op;
     MirValue operand;
     std::string type;
+    OverflowCheck overflow = OverflowCheck::None;
     IrSpan span;
 };
 
@@ -288,6 +309,7 @@ struct MirBinaryInst {
     MirValue left;
     MirValue right;
     std::string type;
+    OverflowCheck overflow = OverflowCheck::None;
     IrSpan span;
 };
 
@@ -325,6 +347,15 @@ struct MirBlock {
 struct MirFunction {
     std::string name;
     std::string moduleName;
+    // Generic template data (PRD section 22 points 1-2): type
+    // parameters and bounds of a generic fn or generic implements
+    // method, plus the contract a method implements. A function
+    // with type parameters is a template, not a callable symbol;
+    // admission rejects it by name until monomorphization lowering
+    // exists.
+    std::vector<std::string> typeParams;
+    std::vector<BoundInfo> bounds;
+    std::string contractName;
     size_t spanLine = 0;
     size_t spanColumn = 0;
     std::vector<MirParam> params;
@@ -339,6 +370,11 @@ struct MirShape {
     bool isViewShape = false;
     std::string scopeParamName;
     std::vector<std::string> typeParams;
+    // `@derive`d contracts and auto-derived Send/Sync facts
+    // ("true", "false", or "if T: Send") of PRD section 22 point 3.
+    std::vector<std::string> derivedContracts;
+    std::string sendFact;
+    std::string syncFact;
     std::vector<MirShapeField> fields;
     SymbolLinkInfo linkage;
     std::optional<TypeLayoutInfo> layout;
@@ -347,6 +383,9 @@ struct MirShape {
 struct MirChoice {
     std::string name;
     std::vector<std::string> typeParams;
+    std::vector<std::string> derivedContracts;
+    std::string sendFact;
+    std::string syncFact;
     std::vector<MirChoiceCase> cases;
     SymbolLinkInfo linkage;
     std::optional<TypeLayoutInfo> layout;

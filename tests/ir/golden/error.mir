@@ -26,7 +26,7 @@ mir.fn unwrap(flag: Bool [scalar]) -> Result[Int32, String] [indirect] [abi=claw
   block entry:
     %t0 = call step(flag) : Result[Int32, String]
     try %t0 -> value, else %t1 -> try_fail_0
-    %t3 = add value, 1 : Int32
+    %t3 = add value, 1 : Int32 [overflow-check]
     %t4 = Ok(%t3) : Result[Int32, String]
     return %t4 : Result[Int32, String]
   block try_fail_0:

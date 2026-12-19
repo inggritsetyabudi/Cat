@@ -1,0 +1,29 @@
+// PRD section 22 point 2 (orphan rule): a builtin type may implement
+// a local contract, and a local type may implement a builtin one.
+contract Describe {
+    fn describe(self: ref) -> String
+}
+
+implements Int32 with Describe {
+    fn describe(self: ref) -> String {
+        return self.show()
+    }
+}
+
+shape Wrapper {
+    value: Int32
+}
+
+implements Wrapper with Show {
+    fn show(self: ref) -> String {
+        return self.value.show()
+    }
+}
+
+fn main() -> Int32 {
+    val n: Int32 = 3
+    val w = Wrapper { value: n }
+    println(n.describe())
+    println(w.show())
+    return 0
+}

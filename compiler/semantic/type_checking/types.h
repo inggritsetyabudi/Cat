@@ -103,6 +103,9 @@ struct ShapeInfo {
     std::vector<std::string> typeParams;
     std::unordered_map<std::string, ResolvedType> fields;
     std::vector<std::string> fieldOrder;
+    // Contracts derived with `@derive(Show, Default)` (PRD section
+    // 22 point 3), in annotation order.
+    std::vector<std::string> derivedContracts;
 };
 
 struct ChoiceVariantInfo {
@@ -113,6 +116,7 @@ struct ChoiceInfo {
     std::vector<std::string> typeParams;
     std::unordered_map<std::string, ChoiceVariantInfo> variants;
     std::vector<std::string> variantOrder;
+    std::vector<std::string> derivedContracts;
 };
 
 
@@ -129,12 +133,37 @@ struct ExternalCallableInfo {
     std::string abi = "unknown";
     std::string linkageName;
     bool rawOnly = true;
+    // True when the signature came from a `foreign c` block in code
+    // (PRD section 22.6), false for the legacy claw.toml dependency
+    // contract. Admission names the two boundaries differently.
+    bool fromForeignBlock = false;
+};
+
+// One resolved contract bound of a generic declaration:
+// `with T: Show` (PRD section 22 point 1). `contractArgs` carries
+// the contract's own type arguments, `T: Convert[Int32]`.
+struct BoundInfo {
+    std::string param;
+    std::string contract;
+    std::vector<ResolvedType> contractArgs;
 };
 
 struct FunctionSignature {
     std::optional<ResolvedType> receiverType;
     std::vector<ResolvedType> paramTypes;
     ResolvedType returnType;
+    // Generic declaration data (PRD section 22 points 1-2): the type
+    // parameters of a generic `fn`, or of the generic `implements`
+    // block a method belongs to, with their contract bounds. The
+    // body is checked against the bounds at the definition; each
+    // call site instantiates (monomorphization) and must prove the
+    // bounds for its concrete types.
+    std::vector<std::string> typeParams;
+    std::vector<BoundInfo> bounds;
+    bool isGeneric() const { return !typeParams.empty(); }
+    // Contract this method implements, when it was declared in an
+    // `implements Type with Contract` block; empty otherwise.
+    std::string contractName;
     std::optional<size_t> viewReturnSourceParam;
     std::vector<std::string> scopeParams;
     std::optional<size_t> scopeReturnSourceParam;
@@ -155,6 +184,40 @@ struct ContractInfo {
     std::string name;
     std::vector<std::string> typeParams;
     std::unordered_map<std::string, FunctionSignature> methods;
+    std::vector<std::string> methodOrder;
+    // Builtin stdlib contracts (`Show`, `Default`, `Send`, `Sync`;
+    // PRD section 22 point 3) are foreign to every user package for
+    // the orphan rule and cannot be redeclared. `Send`/`Sync` are
+    // auto-derived from a type's contents and are never implemented
+    // by hand.
+    bool isBuiltin = false;
+    bool isAutoDerived = false;
+};
+
+// One registered contract implementation, manual or `@derive`d:
+// `implements Box[T] with Show with T: Show` (PRD section 22 points
+// 2-3). Target arguments are patterns: a generic parameter matches
+// any type (subject to `bounds`), a concrete type matches only
+// itself, so overlap between two implementations is decidable at
+// the definition and specialization never exists.
+struct ContractImplInfo {
+    std::string targetName;
+    std::string targetIdentity;
+    std::vector<ResolvedType> targetArgs;
+    std::vector<std::string> typeParams;
+    std::string contractName;
+    std::vector<ResolvedType> contractArgs;
+    std::vector<BoundInfo> bounds;
+    bool isDerived = false;
+    SourceSpan span;
+};
+
+// One monomorphization of a generic function at a call site
+// (PRD section 22 point 1): the concrete type arguments the call
+// was checked with, inferred or written explicitly.
+struct GenericInstantiationInfo {
+    std::string callee;
+    std::vector<ResolvedType> typeArgs;
 };
 
 struct LayoutFieldInfo {
@@ -192,6 +255,16 @@ struct TypeLayoutInfo {
 
 
 
+// A contract bound a call site still has to prove: the generic
+// parameter `param` was instantiated with `actual`, which must
+// implement `contract` (PRD section 22 points 1-2).
+struct BoundCheck {
+    std::string param;
+    std::string contract;
+    std::vector<ResolvedType> contractArgs;
+    ResolvedType actual;
+};
+
 struct MethodSignature {
     std::string name;
     ResolvedType receiverType;
@@ -199,6 +272,15 @@ struct MethodSignature {
     std::optional<size_t> viewReturnSourceArg;
     bool viewReturnFromReceiver = false;
     bool isBuiltin = false;
+    // Contract provenance (PRD section 22 points 2-3): the contract
+    // this method came from (empty for an inherent method), whether
+    // it was `@derive`d or provided by a builtin contract
+    // implementation, and whether its `implements` block is generic
+    // (so the call is a monomorphization, not a plain method call).
+    std::string contractName;
+    bool isDerived = false;
+    bool isGenericImpl = false;
+    std::vector<BoundCheck> boundChecks;
     // Registered in the builtin table but not part of the ratified
     // surface: sema rejects the call with a tutor diagnostic instead of
     // letting it pass check and fail later in a backend.
@@ -257,6 +339,20 @@ struct AnalysisResult {
     std::unordered_map<std::string, ContractInfo> contractsByName;
     std::unordered_map<std::string, FunctionSignature> contractMethods;
     std::unordered_map<std::string, std::vector<std::string>> shapeContracts;
+    // Every contract implementation in the module, manual and
+    // `@derive`d, in registration order (PRD section 22 points 2-3).
+    // The orphan rule and the overlap check run over this list.
+    std::vector<ContractImplInfo> contractImpls;
+    // Types and contracts declared in this module. The orphan rule
+    // (point 2) allows an implementation only when the contract or
+    // the type is local; builtin and imported names are foreign.
+    std::unordered_set<std::string> localTypeNames;
+    std::unordered_set<std::string> localContractNames;
+    // Resolved method signature per call callee expression, recorded
+    // while the generic context that produced it is still active, so
+    // MIR lowering and ownership see the same resolution afterwards.
+    std::unordered_map<const Expr*, MethodSignature> callMethodSignatures;
+    std::unordered_map<const CallExpr*, GenericInstantiationInfo> callInstantiations;
 };
 
 class TypeCatalog {

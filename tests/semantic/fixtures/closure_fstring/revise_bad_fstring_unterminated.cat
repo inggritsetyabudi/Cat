@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val text = f"never closed {1 + 2}
+    println(text)
+    return 0
+}

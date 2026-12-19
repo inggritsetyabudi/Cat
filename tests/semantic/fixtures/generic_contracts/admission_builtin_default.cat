@@ -1,0 +1,6 @@
+// Frontend-complete, native-staged: builtin Default lowering is
+// rejected by name at admission.
+fn main() -> Int32 {
+    val n = Int32.default()
+    return n
+}

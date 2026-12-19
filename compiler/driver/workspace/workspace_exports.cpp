@@ -37,11 +37,24 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
 
             FunctionSignature signature;
             signature.isExternal = true;
+            signature.typeParams = fn->typeParams;
+            const std::unordered_set<std::string> fnTypeParams(
+                fn->typeParams.begin(), fn->typeParams.end());
+            for (const auto& bound : fn->bounds) {
+                BoundInfo info;
+                info.param = bound.param;
+                info.contract = bound.contract;
+                for (const auto& arg : bound.contractArgs) {
+                    info.contractArgs.push_back(
+                        catalog.resolveType(arg.get(), fnTypeParams, &diagnostics));
+                }
+                signature.bounds.push_back(std::move(info));
+            }
             for (const auto& param : fn->params) {
-                signature.paramTypes.push_back(catalog.resolveType(param.type.get(), {}, &diagnostics));
+                signature.paramTypes.push_back(catalog.resolveType(param.type.get(), fnTypeParams, &diagnostics));
             }
             signature.returnType = fn->returnType
-                ? catalog.resolveType(fn->returnType.get(), {}, &diagnostics)
+                ? catalog.resolveType(fn->returnType.get(), fnTypeParams, &diagnostics)
                 : makePlainResolvedType("Unit");
             populateFunctionScopeMetadata(signature);
             // Defining module qualifies the identity, matching the MIR
@@ -61,6 +74,11 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             binding.nominalIdentity = nominalTypeIdentity(unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>"), shape->name);
 
             ShapeInfo info;
+            for (const auto& annotation : shape->annotations) {
+                if (annotation.name == "derive") {
+                    info.derivedContracts = annotation.args;
+                }
+            }
             info.isViewShape = shape->isViewShape;
             info.scopeParamName = shape->scopeParamName;
             info.typeParams = shape->typeParams;
@@ -83,6 +101,11 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 : nominalTypeIdentity(unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>"), choice->name);
 
             ChoiceInfo info;
+            for (const auto& annotation : choice->annotations) {
+                if (annotation.name == "derive") {
+                    info.derivedContracts = annotation.args;
+                }
+            }
             info.typeParams = choice->typeParams;
             std::unordered_set<std::string> localTypeParams(choice->typeParams.begin(), choice->typeParams.end());
             for (const auto& variant : choice->variants) {

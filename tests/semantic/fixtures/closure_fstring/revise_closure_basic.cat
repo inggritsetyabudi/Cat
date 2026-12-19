@@ -1,0 +1,33 @@
+// Closure (Setya, 19 Dec 2026, PRD section 22 point 10): expression
+// and block forms, borrow capture by default, move capture takes
+// ownership, fn(...) -> ... parameter type. Frontend tracking only;
+// native lowering is rejected by name at admission.
+fn apply_twice(f: fn(Int32) -> Int32, value: Int32) -> Int32 {
+    return f(f(value))
+}
+
+fn make_adder(base: Int32) -> fn(Int32) -> Int32 {
+    return move |x| x + base
+}
+
+fn main() -> Int32 {
+    val factor = 3
+    val scale = |x: Int32| x * factor
+    println(scale(4))
+    println(apply_twice(|x| x + 1, 10))
+    val add = |x: Int32, y: Int32| -> {
+        val sum = x + y
+        return sum * 2
+    }
+    val typed: fn(Int32, Int32) -> Int32 = add
+    println(typed(2, 3))
+    val adder = make_adder(100)
+    println(adder(1))
+    var total = 0
+    val bump = move |x: Int32| -> {
+        total = total + x
+        return total
+    }
+    println(bump(5))
+    return 0
+}

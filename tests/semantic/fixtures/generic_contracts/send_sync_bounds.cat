@@ -1,0 +1,27 @@
+// PRD section 22 point 3: Send/Sync are derived from the contents
+// of a type; Id[T] is always Send/Sync, Arena/Pool follow payload.
+shape Node {
+    value: Int32
+}
+
+fn send_it[T](value: T) -> T with T: Send {
+    return value
+}
+
+fn sync_it[T](value: ref T) -> Bool with T: Sync {
+    return true
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 1 })
+    val sent_id = send_it(id)
+    val sync_id = sync_it(ref sent_id)
+    var pool: Pool[Node, 4] = Pool[Node, 4].new()
+    val pool_id = pool.alloc(Node { value: 2 })
+    val _ = send_it(pool)
+    val _ = send_it(arena)
+    println(sync_id)
+    println(pool_id == sent_id)
+    return 0
+}

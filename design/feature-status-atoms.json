@@ -3075,6 +3075,30 @@
       }
     ]
   },
+  "G2-CLOSURE-FRONTEND": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"closure/basic\" \"$closure_fstring_dir/revise_closure_basic.cat\""
+      }
+    ]
+  },
+  "G2-FSTRING-FRONTEND": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"fstring/basic\" \"$closure_fstring_dir/revise_fstring_basic.cat\""
+      }
+    ]
+  },
   "G2-PRD-2-VEC-GROWTH": {
     "source_anchor": "design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
     "fixtures": [
@@ -3098,33 +3122,85 @@
   },
   "G2-PRD-22-GENERIC-FN": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/semantic/fixtures/generic_contracts/generic_fn_show.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"generic fn bounds inference explicit expected\" \"$generic_dir/generic_fn_show.cat\""
+      }
+    ]
   },
   "G2-PRD-22-GENERIC-IMPLEMENTS": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/semantic/fixtures/generic_contracts/generic_implements.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"generic implements contract and inherent\" \"$generic_dir/generic_implements.cat\""
+      }
+    ]
   },
   "G2-PRD-22-BUILTIN-CONTRACTS": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/semantic/fixtures/generic_contracts/derive_show_default.cat",
+      "tests/semantic/fixtures/generic_contracts/send_sync_bounds.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"derive Show Default shape generic choice\" \"$generic_dir/derive_show_default.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"Send Sync auto-derived bounds\" \"$generic_dir/send_sync_bounds.cat\""
+      }
+    ]
   },
   "G2-PRD-22-SPAN": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/semantic/fixtures/revise_span_range_frontend.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"span(a, b)/try_span/replace and drop-element collections check\""
+      }
+    ]
   },
   "G2-PRD-22-COLLECTION-ELEMENTS": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/semantic/fixtures/revise_span_range_frontend.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"span(a, b)/try_span/replace and drop-element collections check\""
+      }
+    ]
   },
   "G2-PRD-22-FOREIGN": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat",
+      "tests/semantic/fixtures/foreign_c/revise_foreign_c_cstr.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"foreign_c/basic\" \"$foreign_c_dir/revise_foreign_c_basic.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"foreign_c/cstr\" \"$foreign_c_dir/revise_foreign_c_cstr.cat\""
+      }
+    ]
   },
   "G2-PRD-22-ANNOTATION": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
@@ -3182,5 +3258,22 @@
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [],
     "assertions": []
+  },
+  "G2-SCALAR-FINAL": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "tests/semantic/fixtures/scalar_final/revise_unit_value.cat",
+      "tests/semantic/fixtures/scalar_final/revise_overflow_methods.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"scalar_final/unit_value\" \"$scalar_final_dir/revise_unit_value.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"scalar_final/overflow_methods\" \"$scalar_final_dir/revise_overflow_methods.cat\""
+      }
+    ]
   }
 }
