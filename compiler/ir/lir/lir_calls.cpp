@@ -45,6 +45,27 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "try_get",
         "try_get_mut",
         "reset",
+        // Explicit integer arithmetic (PRD section 22 point 13):
+        // checked_* yields Maybe, wrapping_*/saturating_* cannot
+        // overflow-defect, so all classify proven-safe.
+        "checked_add",
+        "checked_sub",
+        "checked_mul",
+        "checked_div",
+        "checked_rem",
+        "checked_neg",
+        "wrapping_add",
+        "wrapping_sub",
+        "wrapping_mul",
+        "wrapping_div",
+        "wrapping_rem",
+        "wrapping_neg",
+        "saturating_add",
+        "saturating_sub",
+        "saturating_mul",
+        "saturating_div",
+        "saturating_rem",
+        "saturating_neg",
     };
     return methods.contains(std::string(name));
 }

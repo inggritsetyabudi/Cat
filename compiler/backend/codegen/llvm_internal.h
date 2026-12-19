@@ -213,6 +213,48 @@ inline bool isFloatingType(std::string_view typeName) {
     return typeName == "Float32" || typeName == "Float64";
 }
 
+// Integer overflow contract (PRD section 22.13): every integer type
+// the checked/wrapping/saturating method families and the plain
+// operators cover. USize is the 64-bit unsigned type.
+inline int integerTypeBitWidth(std::string_view typeName) {
+    if (typeName == "Int8" || typeName == "UInt8") return 8;
+    if (typeName == "Int16" || typeName == "UInt16") return 16;
+    if (typeName == "Int32" || typeName == "UInt32") return 32;
+    if (typeName == "Int64" || typeName == "UInt64" || typeName == "USize") return 64;
+    if (typeName == "Int128" || typeName == "UInt128") return 128;
+    return 0;
+}
+
+inline std::string integerMinText(int bits, bool isSigned) {
+    if (!isSigned) return "0";
+    switch (bits) {
+        case 8: return "-128";
+        case 16: return "-32768";
+        case 32: return "-2147483648";
+        case 64: return "-9223372036854775808";
+        default: return "-170141183460469231731687303715884105728";
+    }
+}
+
+inline std::string integerMaxText(int bits, bool isSigned) {
+    if (isSigned) {
+        switch (bits) {
+            case 8: return "127";
+            case 16: return "32767";
+            case 32: return "2147483647";
+            case 64: return "9223372036854775807";
+            default: return "170141183460469231731687303715884105727";
+        }
+    }
+    switch (bits) {
+        case 8: return "255";
+        case 16: return "65535";
+        case 32: return "4294967295";
+        case 64: return "18446744073709551615";
+        default: return "340282366920938463463374607431768211455";
+    }
+}
+
 // Borrow choice payload (Result[ref T, ArenaError] from Arena.try_get):
 // stored as the owner's address in one pointer slot. ref Str is the
 // slice carrier instead and keeps its by-value layout.
@@ -688,6 +730,24 @@ private:
     bool emitTry(const LirTryInst& value, FunctionState& state, std::vector<std::string>& lines);
     void emitChoiceMakeInst(const LirChoiceMakeInst& value, FunctionState& state, std::vector<std::string>& lines);
     void emitBuiltinCall(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines);
+    // Branch to a noreturn runtime defect when `condition` holds;
+    // execution continues in a fresh ok block otherwise. The defect
+    // symbol is declared through addRuntimeDecl (deduplicated).
+    void emitDefectBranch(
+        std::string_view defectSymbol,
+        const std::string& condition,
+        FunctionState& state,
+        std::vector<std::string>& lines);
+    // llvm.{s,u}{add,sub,mul}.with.overflow.iN for op add/sub/mul;
+    // returns {wrapped result, overflow bit}.
+    std::pair<std::string, std::string> emitIntegerOverflowIntrinsic(
+        const std::string& op,
+        const std::string& baseType,
+        const std::string& llvmTypeText,
+        const std::string& left,
+        const std::string& right,
+        FunctionState& state,
+        std::vector<std::string>& lines);
     // Vec.push/try_push/pop lowering (llvm_vec.cpp); false when the
     // call is not Vec growth.
     bool emitVecGrowthCall(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines);

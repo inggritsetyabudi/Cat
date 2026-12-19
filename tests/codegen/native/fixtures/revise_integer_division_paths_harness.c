@@ -84,11 +84,11 @@ int main(int argc, char **argv) {
         puts("9 trap");
         puts("10 trap");
         puts("11 trap");
-        puts("12 safe");
+        puts("12 overflow");
         puts("13 safe");
         puts("14 trap");
         puts("15 trap");
-        puts("16 safe");
+        puts("16 overflow");
         puts("17 safe");
         puts("18 trap");
         puts("19 trap");

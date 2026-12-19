@@ -253,6 +253,43 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                     if (value.op == "-") {
                         if (isFloatingType(baseType)) {
                             line << "fneg " << resultType << " " << operand;
+                        } else if (integerTypeBitWidth(baseType) != 0) {
+                            // Negation defects on overflow in every mode
+                            // (PRD section 22.13): signed MIN, or any
+                            // nonzero unsigned value. A literal operand
+                            // of magnitude 2^(width-1) is the spelling
+                            // of MIN itself (-128_Int8), not a negation
+                            // of a representable positive value, so it
+                            // emits MIN directly without the check.
+                            const bool isSigned = isSignedIntegerType(baseType);
+                            const int bits = integerTypeBitWidth(baseType);
+                            bool literalMinimum = false;
+                            if (isSigned && value.operand.bindingKey.empty() &&
+                                isIntegerLiteral(value.operand.text) &&
+                                value.operand.text.front() != '-') {
+                                const auto literal = frontend::numeric_literals::parseIntegerLiteralText(
+                                    value.operand.text);
+                                const std::string minMagnitude =
+                                    integerMinText(bits, true).substr(1);
+                                literalMinimum = literal.valid &&
+                                    literal.magnitude == minMagnitude;
+                            }
+                            if (literalMinimum) {
+                                line << "add " << resultType << " "
+                                     << integerMinText(bits, true) << ", 0";
+                            } else {
+                                const std::string invalid = state.temp("neg.overflow");
+                                blockLines.push_back(
+                                    "  " + invalid + " = icmp " +
+                                    std::string(isSigned ? "eq " : "ne ") + resultType +
+                                    " " + operand + ", " +
+                                    (isSigned ? integerMinText(bits, true)
+                                              : std::string("0")));
+                                emitDefectBranch(
+                                    "claw.runtime.defect.integer_overflow",
+                                    invalid, state, blockLines);
+                                line << "sub " << resultType << " 0, " << operand;
+                            }
                         } else {
                             line << "sub " << resultType << " 0, " << operand;
                         }
@@ -271,6 +308,53 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                             auto bits = [](const std::string& t){ return t=="i8"?8:t=="i16"?16:t=="i32"?32:t=="i64"?64:t=="i128"?128:0; };
                             opcode = bits(resultType) < bits(srcType) ? "trunc" : (srcSigned ? "sext" : "zext");
                             if (bits(resultType) == bits(srcType)) opcode = "add";
+                        }
+                        if (integerTypeBitWidth(srcBase) != 0 &&
+                            integerTypeBitWidth(baseType) != 0) {
+                            // Integer-to-integer `as` defects when the
+                            // value is outside the target range, in
+                            // every mode and either direction (PRD
+                            // section 22.13), including same-width sign
+                            // changes and a negative signed value cast
+                            // to a wider unsigned type. Conversions
+                            // that provably always fit emit no check.
+                            const int srcBits = integerTypeBitWidth(srcBase);
+                            const int dstBits = integerTypeBitWidth(baseType);
+                            std::vector<std::string> conditions;
+                            const auto compare = [&](const char* predicate,
+                                                     const std::string& bound) {
+                                const std::string condition = state.temp("cast.range");
+                                blockLines.push_back(
+                                    "  " + condition + " = icmp " + predicate + " " +
+                                    srcType + " " + operand + ", " + bound);
+                                conditions.push_back(condition);
+                            };
+                            if (dstSigned && srcSigned && dstBits < srcBits) {
+                                compare("slt", integerMinText(dstBits, true));
+                                compare("sgt", integerMaxText(dstBits, true));
+                            } else if (dstSigned && !srcSigned && dstBits <= srcBits) {
+                                compare("ugt", integerMaxText(dstBits, true));
+                            } else if (!dstSigned && srcSigned) {
+                                compare("slt", "0");
+                                if (dstBits < srcBits) {
+                                    compare("sgt", integerMaxText(dstBits, false));
+                                }
+                            } else if (!dstSigned && !srcSigned && dstBits < srcBits) {
+                                compare("ugt", integerMaxText(dstBits, false));
+                            }
+                            if (!conditions.empty()) {
+                                std::string invalid = conditions.front();
+                                for (size_t i = 1; i < conditions.size(); ++i) {
+                                    const std::string combined = state.temp("cast.invalid");
+                                    blockLines.push_back(
+                                        "  " + combined + " = or i1 " + invalid + ", " +
+                                        conditions[i]);
+                                    invalid = combined;
+                                }
+                                emitDefectBranch(
+                                    "claw.runtime.defect.integer_overflow",
+                                    invalid, state, blockLines);
+                            }
                         }
                         if (srcFloat && !dstFloat) {
                             // Saturating cast (PRD section 20): clamp to the
@@ -350,6 +434,23 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         state.namedValues[value.result] = localName(value.result);
                         return;
                     }
+                    if ((value.op == "add" || value.op == "sub" || value.op == "mul") &&
+                        integerTypeBitWidth(baseType) != 0) {
+                        // Plain integer + - * defect on overflow in
+                        // every mode (PRD section 22.13); float
+                        // arithmetic below stays IEEE and unchecked.
+                        const auto [wrapped, overflow] = emitIntegerOverflowIntrinsic(
+                            value.op, baseType, operandType, left, right, state, blockLines);
+                        emitDefectBranch(
+                            "claw.runtime.defect.integer_overflow",
+                            overflow, state, blockLines);
+                        blockLines.push_back(
+                            "  " + localName(value.result) + " = add " + resultType + " " +
+                            wrapped + ", 0");
+                        state.valueTypes[value.result] = value.type;
+                        state.namedValues[value.result] = localName(value.result);
+                        return;
+                    }
                     std::string arithmeticRight = right;
                     std::string signedOverflow;
                     std::string signedMinimum;
@@ -379,11 +480,15 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                             blockLines.push_back("  " + isMinusOne + " = icmp eq " + operandType + " " + right + ", -1");
                             blockLines.push_back("  " + signedOverflow + " = and i1 " + isMin + ", " + isMinusOne);
                             blockLines.push_back("  " + invalidDivisor + " = or i1 " + isZero + ", " + signedOverflow);
-                            operationResult = state.temp("div.result");
+                            if (value.op == "rem") {
+                                operationResult = state.temp("div.result");
+                            }
                         }
-                        // Neither zero nor MIN/-1 may reach LLVM integer division,
-                        // even in statically dead IR. The native profile is currently
-                        // release-only: select the PRD's wrapping result below.
+                        // Neither zero nor MIN/-1 may reach LLVM integer
+                        // division, even in statically dead IR. A zero
+                        // divisor defects below; MIN / -1 is overflow
+                        // and defects in every mode (PRD section
+                        // 22.13), while MIN % -1 selects 0 below.
                         arithmeticRight = state.temp("div.safe.divisor");
                         blockLines.push_back("  " + arithmeticRight + " = select i1 " + invalidDivisor +
                             ", " + operandType + " 1, " + operandType + " " + right);
@@ -392,6 +497,11 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         blockLines.push_back("  call void " + defectSymbol + "()");
                         blockLines.push_back("  unreachable");
                         blockLines.push_back(okLabel + ":");
+                        if (value.op == "div" && !signedOverflow.empty()) {
+                            emitDefectBranch(
+                                "claw.runtime.defect.integer_overflow",
+                                signedOverflow, state, blockLines);
+                        }
                     }
                     if (value.op == "shift_left" || value.op == "shift_right") {
                         // Overshift defects in every mode, exactly
@@ -535,10 +645,10 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                     }
                     line << " " << left << ", " << arithmeticRight;
                     blockLines.push_back(line.str());
-                    if (!signedOverflow.empty()) {
-                        const std::string wrapped = value.op == "div" ? signedMinimum : "0";
+                    if (!signedOverflow.empty() && value.op == "rem") {
+                        // MIN % -1 is 0; MIN / -1 defected above.
                         blockLines.push_back("  " + localName(value.result) + " = select i1 " + signedOverflow +
-                            ", " + resultType + " " + wrapped + ", " + resultType + " " + operationResult);
+                            ", " + resultType + " 0, " + resultType + " " + operationResult);
                     }
                     state.valueTypes[value.result] = value.type;
                     state.namedValues[value.result] = localName(value.result);

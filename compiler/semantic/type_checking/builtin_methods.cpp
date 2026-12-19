@@ -83,6 +83,29 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         auto addShrinkToFitEditMethod = [&](const std::string& receiverName) {
             entries.push_back(BuiltinMethodSpec{receiverName, "shrink_to_fit", "edit", {}, makePlainType("Unit"), std::nullopt, false, true});
         };
+        // Explicit integer arithmetic (PRD section 22 point 13):
+        // checked_* returns Maybe[T] (None on overflow or division by
+        // zero), wrapping_* wraps, saturating_* clamps. The receiver
+        // is a plain copy value, not a borrow, so receiverViewKind is
+        // empty: "look" would demand an owned/view receiver in
+        // canBorrowAsView and reject every plain scalar. Only the
+        // integer types register these; Float/Char/Bool receivers
+        // keep the unknown-method diagnostic.
+        auto addIntegerArithmeticMethods = [&](const std::string& receiverName) {
+            const ResolvedType selfType = makePlainType(receiverName);
+            ResolvedType maybeSelfType = makeOwnedType("Maybe");
+            maybeSelfType.params.push_back(selfType);
+            for (const std::string family : {"checked", "wrapping", "saturating"}) {
+                const ResolvedType returnType =
+                    family == "checked" ? maybeSelfType : selfType;
+                for (const std::string op : {"add", "sub", "mul", "div", "rem"}) {
+                    entries.push_back(BuiltinMethodSpec{
+                        receiverName, family + "_" + op, "", {selfType}, returnType});
+                }
+                entries.push_back(BuiltinMethodSpec{
+                    receiverName, family + "_neg", "", {}, returnType});
+            }
+        };
         // Span.slice: sub-span bounds/defect semantics are not ratified;
         // rejected in sema.
         auto addSliceViewMethod = [&](const std::string& receiverName) {
@@ -129,6 +152,12 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
             "Str", "get", "look", {byteRange}, safeStrRange, std::nullopt, true});
 
         addSliceViewMethod("Span");
+
+        for (const std::string integerType :
+             {"Int8", "Int16", "Int32", "Int64", "Int128",
+              "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize"}) {
+            addIntegerArithmeticMethods(integerType);
+        }
 
         addCapacityLookMethod("Vec");
         addCapacityLookMethod("Map", true);

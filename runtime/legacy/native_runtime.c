@@ -77,6 +77,14 @@ _Noreturn void claw_runtime_shift_out_of_range(void) {
     abort();
 }
 
+_Noreturn void claw_runtime_integer_overflow(void) __asm__(CLAW_RT_ASM(claw.runtime.defect.integer_overflow));
+
+_Noreturn void claw_runtime_integer_overflow(void) {
+    fputs("fatal: integer overflow; the result is outside the range of the integer type.\n", stderr);
+    fflush(stderr);
+    abort();
+}
+
 void* claw_runtime_anchor_alloc(int64_t size) {
     const size_t request = size <= 0 ? 1u : (size_t)size;
     void* ptr = malloc(request);

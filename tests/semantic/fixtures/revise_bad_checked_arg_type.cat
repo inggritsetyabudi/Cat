@@ -1,0 +1,9 @@
+fn main() -> Int32 {
+    val a: Int32 = 40
+    val b: Int64 = 2
+    pick a.checked_add(b) {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    return 0
+}

@@ -41,6 +41,93 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             second, capacity, {2}, sanitize_local_name(*call.result));
     };
 
+    {
+        // Integer overflow families (PRD section 22 point 13):
+        // "<Type>.checked_add" and siblings. The receiver is the
+        // builtin receiver value; tolerate it arriving as args[0]
+        // so either lowering shape reaches the same semantics.
+        const std::size_t dot = tag.rfind('.');
+        if (dot != std::string::npos) {
+            const std::string type_text = tag.substr(0, dot);
+            const std::string method = tag.substr(dot + 1);
+            const std::size_t underscore = method.find('_');
+            const std::string family =
+                underscore == std::string::npos ? "" : method.substr(0, underscore);
+            const std::string op =
+                underscore == std::string::npos ? "" : method.substr(underscore + 1);
+            const bool is_family = family == "checked" || family == "wrapping" ||
+                family == "saturating";
+            const bool is_op = op == "add" || op == "sub" || op == "mul" ||
+                op == "div" || op == "rem" || op == "neg";
+            if (is_family && is_op &&
+                (is_signed_direct_integer_type(type_text) ||
+                 is_unsigned_direct_integer_type(type_text))) {
+                const LirValue* receiver = nullptr;
+                std::size_t arg_offset = 0;
+                if (call.builtinReceiver.has_value()) {
+                    receiver = &*call.builtinReceiver;
+                } else if (!call.args.empty()) {
+                    receiver = &call.args.front();
+                    arg_offset = 1;
+                }
+                const std::size_t expected_args =
+                    arg_offset + (op == "neg" ? 0 : 1);
+                if (receiver == nullptr || call.args.size() != expected_args) {
+                    throw std::runtime_error(
+                        "internal compiler error: builtin '" + tag +
+                        "' reached native code generation with the wrong "
+                        "receiver/argument shape.");
+                }
+                const IntegerOverflowMode mode =
+                    family == "checked" ? IntegerOverflowMode::Maybe
+                    : family == "wrapping" ? IntegerOverflowMode::Wrapping
+                                           : IntegerOverflowMode::Saturating;
+                const std::string result_name = call.result.has_value()
+                    ? sanitize_local_name(*call.result)
+                    : temp_name("integer." + method);
+                llvm::Value* left = materialize_for(*receiver, type_text);
+                const IntegerArithmeticResult computed = op == "neg"
+                    ? emit_integer_negation(type_text, left, mode, result_name)
+                    : emit_integer_arithmetic(
+                          op, type_text, left,
+                          materialize_for(call.args[arg_offset], type_text),
+                          mode, result_name);
+                if (!call.result.has_value()) {
+                    return;
+                }
+                if (family != "checked") {
+                    values_by_identity[*call.result] = computed.value;
+                    addresses_by_identity.erase(*call.result);
+                    return;
+                }
+                // Maybe[T]: Some(result) in range, None on overflow
+                // (checked_div/rem also None on a zero divisor;
+                // MIN checked_rem -1 is Some(0)).
+                llvm::Value* slot = create_entry_alloca(
+                    abi_type(call.type), type_info(call.type).align_bytes,
+                    temp_name(result_name + ".integer.checked.addr"));
+                llvm::BasicBlock* some_block = inline_block("integer.checked.some");
+                llvm::BasicBlock* none_block = inline_block("integer.checked.none");
+                llvm::BasicBlock* join_block = inline_block("integer.checked.join");
+                builder.CreateCondBr(computed.overflow, none_block, some_block);
+                builder.SetInsertPoint(some_block);
+                const std::string payload_name = temp_name("integer.checked.value");
+                values_by_identity[payload_name] = computed.value;
+                construct_choice(
+                    slot, call.type, "Some",
+                    {LirValue{payload_name, type_text, false}});
+                values_by_identity.erase(payload_name);
+                builder.CreateBr(join_block);
+                builder.SetInsertPoint(none_block);
+                construct_choice(slot, call.type, "None", {});
+                builder.CreateBr(join_block);
+                builder.SetInsertPoint(join_block);
+                addresses_by_identity[*call.result] = slot;
+                values_by_identity.erase(*call.result);
+                return;
+            }
+        }
+    }
     if (tag == "Char.from") {
         if (!call.result.has_value()) {
             return;

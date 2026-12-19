@@ -31,6 +31,202 @@ llvm::GlobalValue::LinkageTypes linkage_of(LinkageKind linkage) {
 
 } // namespace
 
+void FunctionBuilder::emit_defect_branch(
+    llvm::Value* condition, llvm::Function* defect, std::string_view prefix) {
+    llvm::BasicBlock* fail_block = inline_block(std::string(prefix) + ".fail");
+    llvm::BasicBlock* ok_block = inline_block(std::string(prefix) + ".ok");
+    builder.CreateCondBr(condition, fail_block, ok_block);
+    builder.SetInsertPoint(fail_block);
+    llvm::CallInst* defect_call = builder.CreateCall(defect, {});
+    defect_call->setDoesNotReturn();
+    builder.CreateUnreachable();
+    builder.SetInsertPoint(ok_block);
+}
+
+IntegerArithmeticResult FunctionBuilder::emit_integer_arithmetic(
+    std::string_view op, std::string_view type_text, llvm::Value* left,
+    llvm::Value* right, IntegerOverflowMode mode, const std::string& result_name) {
+    llvm::Type* type = llvm_type(type_text);
+    const unsigned width = direct_integer_bit_width(type_text);
+    const bool is_signed = is_signed_direct_integer_type(type_text);
+    llvm::Value* zero = llvm::ConstantInt::get(type, 0);
+    llvm::Value* minimum = llvm::ConstantInt::get(
+        module_builder.context,
+        is_signed ? llvm::APInt::getSignedMinValue(width) : llvm::APInt(width, 0));
+    llvm::Value* maximum = llvm::ConstantInt::get(
+        module_builder.context,
+        is_signed ? llvm::APInt::getSignedMaxValue(width)
+                  : llvm::APInt::getAllOnes(width));
+
+    if (op == "add" || op == "sub" || op == "mul") {
+        const llvm::Intrinsic::ID intrinsic =
+            op == "add" ? (is_signed ? llvm::Intrinsic::sadd_with_overflow
+                                     : llvm::Intrinsic::uadd_with_overflow)
+            : op == "sub" ? (is_signed ? llvm::Intrinsic::ssub_with_overflow
+                                       : llvm::Intrinsic::usub_with_overflow)
+                          : (is_signed ? llvm::Intrinsic::smul_with_overflow
+                                       : llvm::Intrinsic::umul_with_overflow);
+        llvm::Function* with_overflow = llvm::Intrinsic::getOrInsertDeclaration(
+            module_builder.module.get(), intrinsic, {type});
+        llvm::Value* pair = builder.CreateCall(
+            with_overflow, {left, right},
+            temp_name("overflow." + std::string(op) + ".pair"));
+        llvm::Value* wrapped = builder.CreateExtractValue(
+            pair, {0},
+            mode == IntegerOverflowMode::Saturating
+                ? temp_name("overflow." + std::string(op) + ".wrapped")
+                : result_name);
+        llvm::Value* overflow = builder.CreateExtractValue(
+            pair, {1}, temp_name("overflow." + std::string(op) + ".bit"));
+        switch (mode) {
+        case IntegerOverflowMode::Checked:
+            emit_defect_branch(
+                overflow, module_builder.integer_overflow_function(),
+                "overflow." + std::string(op));
+            return {wrapped, nullptr};
+        case IntegerOverflowMode::Wrapping:
+        case IntegerOverflowMode::Maybe:
+            return {wrapped, mode == IntegerOverflowMode::Maybe ? overflow : nullptr};
+        case IntegerOverflowMode::Saturating: {
+            llvm::Value* clamp = maximum;
+            if (op == "sub" && !is_signed) {
+                clamp = zero;
+            } else if (is_signed && op != "mul") {
+                // add/sub overflow keeps the left operand's sign.
+                llvm::Value* left_negative = builder.CreateICmpSLT(
+                    left, zero, temp_name("overflow.saturate.negative"));
+                clamp = builder.CreateSelect(
+                    left_negative, minimum, maximum,
+                    temp_name("overflow.saturate.clamp"));
+            } else if (is_signed) {
+                llvm::Value* signs_differ = builder.CreateICmpNE(
+                    builder.CreateICmpSLT(
+                        left, zero, temp_name("overflow.saturate.left.negative")),
+                    builder.CreateICmpSLT(
+                        right, zero, temp_name("overflow.saturate.right.negative")),
+                    temp_name("overflow.saturate.signs.differ"));
+                clamp = builder.CreateSelect(
+                    signs_differ, minimum, maximum,
+                    temp_name("overflow.saturate.clamp"));
+            }
+            return {builder.CreateSelect(overflow, clamp, wrapped, result_name),
+                    nullptr};
+        }
+        }
+    }
+
+    // div / rem: a zero divisor never reaches the instruction (safe
+    // divisor 1), and neither does MIN / -1 or MIN % -1.
+    llvm::Value* is_zero =
+        builder.CreateICmpEQ(right, zero, temp_name("div.zero"));
+    llvm::Value* signed_overflow = nullptr;
+    if (is_signed) {
+        llvm::Value* is_min =
+            builder.CreateICmpEQ(left, minimum, temp_name("div.is.min"));
+        llvm::Value* is_minus_one = builder.CreateICmpEQ(
+            right,
+            llvm::ConstantInt::get(
+                module_builder.context, llvm::APInt::getAllOnes(width)),
+            temp_name("div.is.minus.one"));
+        signed_overflow =
+            builder.CreateAnd(is_min, is_minus_one, temp_name("div.overflow"));
+    }
+    llvm::Value* invalid_divisor = signed_overflow == nullptr
+        ? is_zero
+        : builder.CreateOr(is_zero, signed_overflow, temp_name("div.invalid"));
+    llvm::Value* safe_right = builder.CreateSelect(
+        invalid_divisor, llvm::ConstantInt::get(type, 1), right,
+        temp_name("div.safe.divisor"));
+    const bool needs_select =
+        (signed_overflow != nullptr &&
+         !(mode == IntegerOverflowMode::Checked && op == "div")) ||
+        (mode == IntegerOverflowMode::Maybe && op == "div");
+    const std::string raw_name =
+        needs_select ? temp_name(std::string(op) + ".result") : result_name;
+    llvm::Value* raw = nullptr;
+    if (op == "div") {
+        raw = is_signed ? builder.CreateSDiv(left, safe_right, raw_name)
+                        : builder.CreateUDiv(left, safe_right, raw_name);
+    } else {
+        raw = is_signed ? builder.CreateSRem(left, safe_right, raw_name)
+                        : builder.CreateURem(left, safe_right, raw_name);
+    }
+    if (mode == IntegerOverflowMode::Maybe) {
+        if (op == "div") {
+            return {builder.CreateSelect(invalid_divisor, zero, raw, result_name),
+                    invalid_divisor};
+        }
+        // MIN % -1 is exactly 0, in range: Some(0), never srem.
+        llvm::Value* value = signed_overflow == nullptr
+            ? raw
+            : builder.CreateSelect(signed_overflow, zero, raw, result_name);
+        return {value, is_zero};
+    }
+    emit_defect_branch(
+        is_zero, module_builder.division_by_zero_function(), "div.zero");
+    if (op == "rem") {
+        llvm::Value* value = signed_overflow == nullptr
+            ? raw
+            : builder.CreateSelect(signed_overflow, zero, raw, result_name);
+        return {value, nullptr};
+    }
+    if (signed_overflow == nullptr) {
+        return {raw, nullptr};
+    }
+    if (mode == IntegerOverflowMode::Checked) {
+        // MIN / -1 is overflow (PRD section 22 point 13), not a wrap.
+        emit_defect_branch(
+            signed_overflow, module_builder.integer_overflow_function(),
+            "div.overflow");
+        return {raw, nullptr};
+    }
+    llvm::Value* clamp =
+        mode == IntegerOverflowMode::Saturating ? maximum : minimum;
+    return {builder.CreateSelect(signed_overflow, clamp, raw, result_name),
+            nullptr};
+}
+
+IntegerArithmeticResult FunctionBuilder::emit_integer_negation(
+    std::string_view type_text, llvm::Value* operand, IntegerOverflowMode mode,
+    const std::string& result_name) {
+    llvm::Type* type = llvm_type(type_text);
+    const unsigned width = direct_integer_bit_width(type_text);
+    const bool is_signed = is_signed_direct_integer_type(type_text);
+    llvm::Value* zero = llvm::ConstantInt::get(type, 0);
+    // Signed: only MIN has no representable negation. Unsigned: any
+    // nonzero operand negates below zero.
+    llvm::Value* overflow = is_signed
+        ? builder.CreateICmpEQ(
+              operand,
+              llvm::ConstantInt::get(
+                  module_builder.context, llvm::APInt::getSignedMinValue(width)),
+              temp_name("neg.overflow"))
+        : builder.CreateICmpNE(operand, zero, temp_name("neg.overflow"));
+    llvm::Value* wrapped = builder.CreateSub(
+        zero, operand,
+        mode == IntegerOverflowMode::Saturating ? temp_name("neg.wrapped")
+                                               : result_name);
+    switch (mode) {
+    case IntegerOverflowMode::Checked:
+        emit_defect_branch(
+            overflow, module_builder.integer_overflow_function(), "neg.overflow");
+        return {wrapped, nullptr};
+    case IntegerOverflowMode::Wrapping:
+    case IntegerOverflowMode::Maybe:
+        return {wrapped, mode == IntegerOverflowMode::Maybe ? overflow : nullptr};
+    case IntegerOverflowMode::Saturating: {
+        // MIN saturates to MAX; unsigned nonzero saturates to 0.
+        llvm::Value* clamp = is_signed
+            ? llvm::ConstantInt::get(
+                  module_builder.context, llvm::APInt::getSignedMaxValue(width))
+            : zero;
+        return {builder.CreateSelect(overflow, clamp, wrapped, result_name),
+                nullptr};
+    }
+    }
+    return {wrapped, nullptr};
+}
+
 void FunctionBuilder::build_call(const LirCallInst& call) {
     if (call.kind == LirCallKind::Builtin) {
         build_builtin(call);
@@ -201,6 +397,20 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
             ? equal
             : builder.CreateXor(equal, builder.getTrue(), result_name);
         values_by_identity[binary.result] = result;
+        addresses_by_identity.erase(binary.result);
+        return;
+    }
+
+    if ((binary.op == "add" || binary.op == "sub" || binary.op == "mul" ||
+         binary.op == "div" || binary.op == "rem") &&
+        (is_signed_direct_integer_type(operand_type) ||
+         is_unsigned_direct_integer_type(operand_type))) {
+        // Checked in every mode (PRD section 22 point 13); compound
+        // assignment lowers through this same binary path.
+        const IntegerArithmeticResult checked = emit_integer_arithmetic(
+            binary.op, operand_type, left, right, IntegerOverflowMode::Checked,
+            result_name);
+        values_by_identity[binary.result] = checked.value;
         addresses_by_identity.erase(binary.result);
         return;
     }
@@ -596,13 +806,94 @@ void FunctionBuilder::build() {
                         result = builder.CreateCall(sat, {operand}, name);
                     }
                     else if (dst_float) result = src_signed ? builder.CreateSIToFP(operand, target, name) : builder.CreateUIToFP(operand, target, name);
+                    else if ((is_signed_direct_integer_type(operand_type) ||
+                              is_unsigned_direct_integer_type(operand_type)) &&
+                             (is_signed_direct_integer_type(result_type) ||
+                              is_unsigned_direct_integer_type(result_type))) {
+                        // Integer `as` is checked in every mode (PRD
+                        // section 22 point 13): a value outside the
+                        // target range defects instead of truncating
+                        // or flipping sign. Provably-fitting widening
+                        // casts skip the check entirely.
+                        const unsigned src_width =
+                            direct_integer_bit_width(operand_type);
+                        const unsigned dst_width =
+                            direct_integer_bit_width(result_type);
+                        const bool provably_fits =
+                            (src_signed && dst_signed && dst_width >= src_width) ||
+                            (!src_signed && !dst_signed && dst_width >= src_width) ||
+                            (!src_signed && dst_signed && dst_width > src_width);
+                        if (provably_fits) {
+                            result = builder.CreateIntCast(
+                                operand, target, src_signed, name);
+                        } else if (dst_width < src_width) {
+                            // Roundtrip: narrowing (any sign mix) fits
+                            // exactly when extending the truncated
+                            // value back reproduces the operand.
+                            llvm::Value* truncated = builder.CreateIntCast(
+                                operand, target, src_signed, name);
+                            llvm::Value* roundtrip = builder.CreateIntCast(
+                                truncated, operand->getType(), dst_signed,
+                                temp_name("cast.roundtrip"));
+                            llvm::Value* out_of_range = builder.CreateICmpNE(
+                                roundtrip, operand, temp_name("cast.overflow"));
+                            emit_defect_branch(
+                                out_of_range,
+                                module_builder.integer_overflow_function(),
+                                "cast.overflow");
+                            result = truncated;
+                        } else {
+                            // Signed -> unsigned (equal or wider) and
+                            // unsigned -> signed (equal width): only
+                            // the sign bit can fall outside the range.
+                            llvm::Value* out_of_range = builder.CreateICmpSLT(
+                                operand,
+                                llvm::ConstantInt::get(operand->getType(), 0),
+                                temp_name("cast.overflow"));
+                            emit_defect_branch(
+                                out_of_range,
+                                module_builder.integer_overflow_function(),
+                                "cast.overflow");
+                            result = builder.CreateIntCast(
+                                operand, target, src_signed, name);
+                        }
+                    }
                     else result = builder.CreateIntCast(operand, target, src_signed, name);
                 } else if (unary->op == "-") {
-                    result = is_direct_floating_type(result_type)
-                        ? builder.CreateFNeg(operand, sanitize_local_name(unary->result))
-                        : builder.CreateSub(
-                              llvm::ConstantInt::get(llvm_type(result_type), 0), operand,
-                              sanitize_local_name(unary->result));
+                    if (is_direct_floating_type(result_type)) {
+                        result = builder.CreateFNeg(
+                            operand, sanitize_local_name(unary->result));
+                    } else if (is_signed_direct_integer_type(result_type) ||
+                               is_unsigned_direct_integer_type(result_type)) {
+                        // Literal trap: -128_Int8 materializes the
+                        // operand 128 truncated to MIN before negation;
+                        // the negated literal itself is exactly MIN
+                        // and must not defect. A magnitude that fits
+                        // negated but not positive is 2^(width-1).
+                        const auto literal =
+                            parse_integer_literal_value(unary->operand.text);
+                        const bool minimum_literal =
+                            literal.has_value() && !literal->negative &&
+                            is_signed_direct_integer_type(result_type) &&
+                            integer_literal_fits_type(
+                                IntegerLiteralValue{true, literal->magnitude},
+                                result_type) &&
+                            !integer_literal_fits_type(*literal, result_type);
+                        result = minimum_literal
+                            ? llvm::ConstantInt::get(
+                                  module_builder.context,
+                                  llvm::APInt::getSignedMinValue(
+                                      direct_integer_bit_width(result_type)))
+                            : emit_integer_negation(
+                                  result_type, operand,
+                                  IntegerOverflowMode::Checked,
+                                  sanitize_local_name(unary->result))
+                                  .value;
+                    } else {
+                        result = builder.CreateSub(
+                            llvm::ConstantInt::get(llvm_type(result_type), 0),
+                            operand, sanitize_local_name(unary->result));
+                    }
                 } else if (unary->op == "~") {
                     result = builder.CreateXor(
                         operand,

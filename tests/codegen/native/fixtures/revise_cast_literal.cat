@@ -1,8 +1,8 @@
 fn main() {
     println(2 as Int64)
-    println(300 as UInt8)
-    println(-1 as UInt32)
-    println(5000000000 as Int64)
+    println(200 as UInt8)
+    println(1 as UInt32)
+    println(4000000000_Int64 as UInt32)
     println(2 as Float64)
     println(2.5 as Int32)
     val values = vec[1 as Int32, 2]

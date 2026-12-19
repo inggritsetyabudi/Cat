@@ -2,6 +2,46 @@
 
 namespace claw::codegen {
 
+void LlvmEmitter::emitDefectBranch(
+    std::string_view defectSymbol,
+    const std::string& condition,
+    FunctionState& state,
+    std::vector<std::string>& lines) {
+    const std::string symbol = quoteGlobal(defectSymbol);
+    addRuntimeDecl("declare void " + symbol + "() noreturn");
+    const std::string labelPrefix = tailSegment(defectSymbol);
+    const std::string failLabel = state.inlineLabel(labelPrefix + ".fail");
+    const std::string okLabel = state.inlineLabel(labelPrefix + ".ok");
+    lines.push_back("  br i1 " + condition + ", label %" + failLabel + ", label %" + okLabel);
+    lines.push_back(failLabel + ":");
+    lines.push_back("  call void " + symbol + "()");
+    lines.push_back("  unreachable");
+    lines.push_back(okLabel + ":");
+}
+
+std::pair<std::string, std::string> LlvmEmitter::emitIntegerOverflowIntrinsic(
+    const std::string& op,
+    const std::string& baseType,
+    const std::string& llvmTypeText,
+    const std::string& left,
+    const std::string& right,
+    FunctionState& state,
+    std::vector<std::string>& lines) {
+    const std::string intrinsic = std::string("@llvm.") +
+        (isSignedIntegerType(baseType) ? "s" : "u") + op + ".with.overflow." + llvmTypeText;
+    const std::string pairType = "{ " + llvmTypeText + ", i1 }";
+    addRuntimeDecl("declare " + pairType + " " + intrinsic + "(" + llvmTypeText + ", " +
+                   llvmTypeText + ")");
+    const std::string pair = state.temp("int." + op + ".overflow.pair");
+    const std::string result = state.temp("int." + op + ".result");
+    const std::string overflow = state.temp("int." + op + ".overflow");
+    lines.push_back("  " + pair + " = call " + pairType + " " + intrinsic + "(" +
+                    llvmTypeText + " " + left + ", " + llvmTypeText + " " + right + ")");
+    lines.push_back("  " + result + " = extractvalue " + pairType + " " + pair + ", 0");
+    lines.push_back("  " + overflow + " = extractvalue " + pairType + " " + pair + ", 1");
+    return {result, overflow};
+}
+
 void LlvmEmitter::emitScanInit(
     const LirScanInitInst& value,
     FunctionState& state,
@@ -627,6 +667,194 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
 
     const std::string receiverValue = ensureValue(receiver, state, lines);
     const std::string baseType = canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(receiverType)));
+
+    // Explicit integer arithmetic families (PRD section 22.13):
+    // checked_* returns Maybe[T] (None on overflow or a zero
+    // divisor), wrapping_* wraps (division/remainder by zero still
+    // defects, MIN / -1 wraps to MIN, MIN % -1 is 0), saturating_*
+    // clamps to the type range (zero divisor still defects,
+    // MIN / -1 is MAX, unsigned saturating_neg is 0).
+    {
+        std::string family;
+        std::string operation;
+        for (const char* prefix : {"checked_", "wrapping_", "saturating_"}) {
+            if (methodName.rfind(prefix, 0) == 0) {
+                family = std::string(prefix, std::string(prefix).size() - 1);
+                operation = methodName.substr(std::string(prefix).size());
+                break;
+            }
+        }
+        const bool binaryOp = operation == "add" || operation == "sub" || operation == "mul" ||
+            operation == "div" || operation == "rem";
+        if (!family.empty() && (binaryOp || operation == "neg") &&
+            integerTypeBitWidth(baseType) != 0) {
+            if (value.args.size() != (binaryOp ? 1u : 0u)) {
+                throw std::runtime_error(
+                    "internal compiler error: native code generation expected " +
+                    std::string(binaryOp ? "one argument" : "no arguments") + " for " +
+                    builtinTag + ".");
+            }
+            const bool isSigned = isSignedIntegerType(baseType);
+            const int bits = integerTypeBitWidth(baseType);
+            const std::string ty = llvmType(receiverType);
+            const std::string minText = integerMinText(bits, isSigned);
+            const std::string maxText = integerMaxText(bits, isSigned);
+            const std::string left = receiverValue;
+            const std::string right = binaryOp ? ensureValue(value.args.front(), state, lines)
+                                               : std::string{};
+            std::string resultValue;
+            // checked_* only: condition under which the result is None.
+            std::string invalid;
+            if (operation == "add" || operation == "sub" || operation == "mul") {
+                if (family == "wrapping") {
+                    resultValue = state.temp("int.wrapping." + operation);
+                    lines.push_back("  " + resultValue + " = " + operation + " " + ty + " " +
+                                    left + ", " + right);
+                } else if (family == "saturating" && operation != "mul") {
+                    // No llvm.smul.sat exists; mul clamps manually below.
+                    const std::string intrinsic = std::string("@llvm.") +
+                        (isSigned ? "s" : "u") + operation + ".sat." + ty;
+                    addRuntimeDecl("declare " + ty + " " + intrinsic + "(" + ty + ", " + ty + ")");
+                    resultValue = state.temp("int.saturating." + operation);
+                    lines.push_back("  " + resultValue + " = call " + ty + " " + intrinsic +
+                                    "(" + ty + " " + left + ", " + ty + " " + right + ")");
+                } else {
+                    const auto [wrapped, overflow] = emitIntegerOverflowIntrinsic(
+                        operation, baseType, ty, left, right, state, lines);
+                    if (family == "checked") {
+                        resultValue = wrapped;
+                        invalid = overflow;
+                    } else {
+                        // saturating_mul: clamp to MAX, or to MIN when
+                        // exactly one operand is negative.
+                        std::string clamp = maxText;
+                        if (isSigned) {
+                            const std::string leftNegative = state.temp("int.saturating.mul.left.negative");
+                            const std::string rightNegative = state.temp("int.saturating.mul.right.negative");
+                            const std::string negativeResult = state.temp("int.saturating.mul.negative");
+                            const std::string clampReg = state.temp("int.saturating.mul.clamp");
+                            lines.push_back("  " + leftNegative + " = icmp slt " + ty + " " + left + ", 0");
+                            lines.push_back("  " + rightNegative + " = icmp slt " + ty + " " + right + ", 0");
+                            lines.push_back("  " + negativeResult + " = xor i1 " + leftNegative + ", " + rightNegative);
+                            lines.push_back("  " + clampReg + " = select i1 " + negativeResult +
+                                            ", " + ty + " " + minText + ", " + ty + " " + maxText);
+                            clamp = clampReg;
+                        }
+                        resultValue = state.temp("int.saturating.mul");
+                        lines.push_back("  " + resultValue + " = select i1 " + overflow + ", " +
+                                        ty + " " + clamp + ", " + ty + " " + wrapped);
+                    }
+                }
+            } else if (operation == "div" || operation == "rem") {
+                const std::string isZero = state.temp("int." + operation + ".zero");
+                lines.push_back("  " + isZero + " = icmp eq " + ty + " " + right + ", 0");
+                std::string edge;
+                std::string invalidDivisor = isZero;
+                if (isSigned) {
+                    const std::string isMin = state.temp("int." + operation + ".is.min");
+                    const std::string isMinusOne = state.temp("int." + operation + ".is.minus.one");
+                    edge = state.temp("int." + operation + ".edge");
+                    invalidDivisor = state.temp("int." + operation + ".invalid.divisor");
+                    lines.push_back("  " + isMin + " = icmp eq " + ty + " " + left + ", " + minText);
+                    lines.push_back("  " + isMinusOne + " = icmp eq " + ty + " " + right + ", -1");
+                    lines.push_back("  " + edge + " = and i1 " + isMin + ", " + isMinusOne);
+                    lines.push_back("  " + invalidDivisor + " = or i1 " + isZero + ", " + edge);
+                }
+                // Neither a zero divisor nor MIN / -1 reaches the LLVM
+                // division, even on the checked path.
+                const std::string safeRight = state.temp("int." + operation + ".safe.divisor");
+                lines.push_back("  " + safeRight + " = select i1 " + invalidDivisor + ", " +
+                                ty + " 1, " + ty + " " + right);
+                if (family != "checked") {
+                    emitDefectBranch(
+                        "claw.runtime.defect.division_by_zero", isZero, state, lines);
+                }
+                const std::string raw = state.temp("int." + operation + ".raw");
+                const std::string opcode = operation == "div"
+                    ? (isSigned ? "sdiv" : "udiv")
+                    : (isSigned ? "srem" : "urem");
+                lines.push_back("  " + raw + " = " + opcode + " " + ty + " " + left + ", " + safeRight);
+                resultValue = raw;
+                if (isSigned) {
+                    // MIN % -1 is 0 in every family; MIN / -1 is None
+                    // (checked), MIN (wrapping) or MAX (saturating).
+                    const std::string edgeResult = operation == "rem" ? "0"
+                        : family == "saturating" ? maxText : minText;
+                    resultValue = state.temp("int." + operation + ".result");
+                    lines.push_back("  " + resultValue + " = select i1 " + edge + ", " + ty +
+                                    " " + edgeResult + ", " + ty + " " + raw);
+                }
+                if (family == "checked") {
+                    invalid = operation == "div" ? invalidDivisor : isZero;
+                }
+            } else {  // neg
+                const std::string raw = state.temp("int.neg.raw");
+                lines.push_back("  " + raw + " = sub " + ty + " 0, " + left);
+                resultValue = raw;
+                if (family == "checked") {
+                    invalid = state.temp("int.checked.neg.invalid");
+                    lines.push_back("  " + invalid + " = icmp " +
+                                    std::string(isSigned ? "eq " : "ne ") + ty + " " + left +
+                                    ", " + (isSigned ? minText : std::string("0")));
+                } else if (family == "saturating") {
+                    if (isSigned) {
+                        const std::string isMin = state.temp("int.saturating.neg.is.min");
+                        lines.push_back("  " + isMin + " = icmp eq " + ty + " " + left + ", " + minText);
+                        resultValue = state.temp("int.saturating.neg");
+                        lines.push_back("  " + resultValue + " = select i1 " + isMin + ", " +
+                                        ty + " " + maxText + ", " + ty + " " + raw);
+                    } else {
+                        resultValue = state.temp("int.saturating.neg");
+                        lines.push_back("  " + resultValue + " = add " + ty + " 0, 0");
+                    }
+                }
+            }
+            if (!value.result.has_value()) {
+                return;
+            }
+            if (family != "checked") {
+                const std::string result = localName(*value.result);
+                lines.push_back("  " + result + " = add " + ty + " " + resultValue + ", 0");
+                state.namedValues[*value.result] = result;
+                state.namedAddresses.erase(*value.result);
+                state.params.erase(*value.result);
+                storeResultType();
+                return;
+            }
+            const auto maybeLayout = abiLayoutForType(value.type);
+            const std::string resultSlot = state.temp("int.checked.addr");
+            state.entryAllocas.push_back(
+                "  " + resultSlot + " = alloca " + llvmType(value.type) + ", align " +
+                std::to_string(maybeLayout.has_value() ? maybeLayout->align : 1));
+            const std::string suffix = std::to_string(state.nextInlineBlock++);
+            const std::string someLabel = "int.checked.some." + suffix;
+            const std::string noneLabel = "int.checked.none." + suffix;
+            const std::string joinLabel = "int.checked.join." + suffix;
+            lines.push_back("  br i1 " + invalid + ", label %" + noneLabel +
+                            ", label %" + someLabel);
+            lines.push_back(someLabel + ":");
+            {
+                const std::string payloadName = state.temp("int.checked.value");
+                state.namedValues[payloadName] = resultValue;
+                state.valueTypes[payloadName] = baseType;
+                constructChoiceValueAtAddress(
+                    resultSlot, value.type, "Some",
+                    {LirValue{payloadName, baseType, false}}, state, lines);
+                state.namedValues.erase(payloadName);
+                state.valueTypes.erase(payloadName);
+            }
+            lines.push_back("  br label %" + joinLabel);
+            lines.push_back(noneLabel + ":");
+            constructChoiceValueAtAddress(resultSlot, value.type, "None", {}, state, lines);
+            lines.push_back("  br label %" + joinLabel);
+            lines.push_back(joinLabel + ":");
+            state.namedAddresses[*value.result] = resultSlot;
+            state.namedValues.erase(*value.result);
+            state.params.erase(*value.result);
+            storeResultType();
+            return;
+        }
+    }
 
     if (baseType == "Array" && methodName == "span") {
         if (!value.result.has_value()) {

@@ -1,0 +1,18 @@
+fn main() -> Int32 {
+    val a: Int32 = 40
+    val b: UInt8 = 200
+    val c: Int128 = 5
+    val d: USize = 7
+    pick a.checked_add(2) {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    println(a.wrapping_mul(3))
+    println(b.saturating_add(100_UInt8))
+    pick c.checked_neg() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    println(d.wrapping_sub(1))
+    return 0
+}
