@@ -674,6 +674,12 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         validate_value(context, unary->operand,
                             strip_direct_ref(normalize_direct_type(operand_type)), "cast operand");
                     }
+                } else if (unary->op == "~") {
+                    if (!is_direct_integer_type(result_type)) {
+                        reject_admission(context.where() + ": unary '~' result type '" +
+                            unary->type + "' is not an integer type.");
+                    }
+                    validate_value(context, unary->operand, result_type, "unary operand");
                 } else if (unary->op == "not") {
                     if (result_type != "Bool") {
                         reject_admission(context.where() + ": unary 'not' result type '" +

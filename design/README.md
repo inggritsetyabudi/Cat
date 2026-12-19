@@ -27,7 +27,7 @@ Gunakan ketiganya bersama-sama: PRD menetapkan rancangan, rencana perubahan meng
 
 ## Ringkasan otomatis (G7)
 
-[`PRD-RINGKAS.md`](./prd/PRD-RINGKAS.md) adalah keluaran turunan, bukan PRD otoritatif kedua. Sumber ringkasannya hanya baris yang ditulis manusia dalam [`PRD.md`](./prd/PRD.md): tepat satu `Ringkas: <teks tidak kosong>` pada baris nonkosong pertama setelah **setiap heading tingkat dua (`##`) di luar fence kode**, termasuk tabel Ringkasan dan bagian bernomor 0–20. Judul dokumen, pengantar, dan subbagian `###` atau lebih dalam tidak membutuhkan marker sendiri. Marker harus satu baris, tanpa indentasi atau whitespace di ujung; ejaan `Ringkas: ` bersifat exact. Marker di dalam fence bukan sumber ringkasan. Marker tambahan, salah format, salah posisi, atau bagian tanpa marker menggagalkan generator.
+[`PRD-RINGKAS.md`](./prd/PRD-RINGKAS.md) adalah keluaran turunan, bukan PRD otoritatif kedua. Sumber ringkasannya hanya baris yang ditulis manusia dalam [`PRD.md`](./prd/PRD.md): tepat satu `Ringkas: <teks tidak kosong>` pada baris nonkosong pertama setelah **setiap heading tingkat dua (`##`) di luar fence kode**, termasuk tabel Ringkasan dan bagian bernomor 0–22. Judul dokumen, pengantar, dan subbagian `###` atau lebih dalam tidak membutuhkan marker sendiri. Marker harus satu baris, tanpa indentasi atau whitespace di ujung; ejaan `Ringkas: ` bersifat exact. Marker di dalam fence bukan sumber ringkasan. Marker tambahan, salah format, salah posisi, atau bagian tanpa marker menggagalkan generator.
 
 Jalankan dari root repository (Python 3, standard library saja):
 

@@ -1250,6 +1250,38 @@ else
   echo "[sanitizer/skip] clang ASan/UBSan/LSan runtimes are unavailable for vec push/pop"
 fi
 
+echo "[build/pass] bitwise/is/annotation native fixture on legacy clang"
+bitwise_is_output="$ARTIFACT_DIR/revise_bitwise_is_annotation.exe"
+bitwise_is_ll="${bitwise_is_output%.exe}.ll"
+rm -f "$bitwise_is_output" "$bitwise_is_ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_bitwise_is_annotation.cat" "$bitwise_is_output" >/dev/null
+expect_generated_ll "$bitwise_is_output"
+bitwise_is_stdout="$(normalize_stdout "$bitwise_is_output")"
+expected_bitwise_is_stdout=$'8\n14\n6\n-13\n48\n3\n-4\n134217728\n1\n16\ntrue\nfalse\nfalse\n6'
+if [[ "$bitwise_is_stdout" != "$expected_bitwise_is_stdout" ]]; then
+  echo "bitwise/is/annotation native output was unexpected:" >&2
+  printf '%s\n' "$bitwise_is_stdout" >&2
+  exit 1
+fi
+
+if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/bitwise_is_sanitizer_probe" >/dev/null 2>&1; then
+  echo "[asan/ubsan/lsan/pass] bitwise/is/annotation native fixture"
+  bitwise_is_sanitized="$CWD_TEST_DIR/revise_bitwise_is_annotation_sanitized"
+  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
+    "$bitwise_is_ll" "$CLAW_DIR/runtime/legacy/native_runtime.c" -o "$bitwise_is_sanitized"
+  ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+  UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+  LSAN_OPTIONS=exitcode=23 \
+    "$bitwise_is_sanitized" > "$CWD_TEST_DIR/revise_bitwise_is_annotation_sanitized.out"
+  bitwise_is_sanitized_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_bitwise_is_annotation_sanitized.out")"
+  if [[ "$bitwise_is_sanitized_stdout" != "$expected_bitwise_is_stdout" ]]; then
+    echo "sanitized bitwise/is/annotation output was unexpected" >&2
+    exit 1
+  fi
+else
+  echo "[sanitizer/skip] clang ASan/UBSan/LSan runtimes are unavailable for bitwise/is/annotation"
+fi
+
 echo "[build/pass] test_native/revise_int32_min_literal.cat"
 "$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_int32_min_literal.cat" "$int32_min_output" >/dev/null
 expect_generated_ll "$int32_min_output"
@@ -2081,6 +2113,7 @@ else
 fi
 
 python3 "$SCRIPT_DIR/run_division_by_zero_tests.py"
+python3 "$SCRIPT_DIR/run_shift_defect_tests.py"
 
 owned_shape_missing_compiler="$CWD_TEST_DIR/missing compiler.exe"
 owned_shape_handoff_log="$CWD_TEST_DIR/owned_shape_handoff.log"

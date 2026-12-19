@@ -17,7 +17,7 @@ TypeCatalog::TypeCatalog()
           "Id", "ArenaError"},
       builtinOwnedTypes{
           "String", "Span", "CStr", "OwnedCStr", "Vec", "Map", "Queue",
-          "Set", "Arena", "Anchor", "Addr",
+          "Set", "Arena", "Pool", "Anchor", "Addr",
           "RawPtr", "RawMut", "Fn", "Maybe", "Result"},
       builtinViewTypes{"Str"} {
     for (const auto& name : builtinPlainTypes) {
@@ -39,6 +39,7 @@ TypeCatalog::TypeCatalog()
     registerKnownTypeArity("Range", 1);
     registerKnownTypeArity("Maybe", 1);
     registerKnownTypeArity("Arena", 1);
+    registerKnownTypeArity("Pool", 2);
     registerKnownTypeArity("Id", 1);
     registerKnownTypeArity("Map", 2);
     registerKnownTypeArity("Result", 2);
@@ -195,7 +196,11 @@ ResolvedType TypeCatalog::resolveType(
         const bool arenaTyped = type.name == "Arena" || type.name == "Id";
         diagnostics->push_back(Diagnostic{
             "semantic",
-            arenaTyped
+            type.name == "Pool"
+                ? "`Pool` needs a payload type and a compile-time capacity, for example "
+                  "`Pool[Node, 4]`; got " +
+                      std::to_string(node->params.size()) + " type arguments."
+                : arenaTyped
                 ? "`" + type.name + "` needs a payload type, for example `" + type.name +
                       "[Node]`; got " + std::to_string(node->params.size()) +
                       " type arguments."
@@ -205,7 +210,7 @@ ResolvedType TypeCatalog::resolveType(
             node->span});
     }
 
-    if (!isViewShape && type.name == "Array") {
+    if (!isViewShape && (type.name == "Array" || type.name == "Pool")) {
         for (const auto& paramNode : node->params) {
             if (paramNode && paramNode->isIntegerConst) {
                 ResolvedType length;
@@ -226,7 +231,11 @@ ResolvedType TypeCatalog::resolveType(
                 if (diagnostics) {
                     diagnostics->push_back(Diagnostic{
                         "semantic",
-                        "Fixed Array length must be a positive integer literal; zero-length arrays are not supported.",
+                        type.name == "Pool"
+                            ? "Pool capacity must be a positive integer literal; "
+                              "zero-capacity pools are not supported. Hint: write "
+                              "`Pool[Node, 4]` with the slot count as a literal."
+                            : "Fixed Array length must be a positive integer literal; zero-length arrays are not supported.",
                         lengthNode ? lengthNode->span : node->span});
                 }
                 type.category = TypeCategory::Unknown;
@@ -234,7 +243,13 @@ ResolvedType TypeCatalog::resolveType(
                 type.params[1].name = std::to_string(*length);
             }
             const ResolvedType& elementType = type.params.front();
-            if (!isSupportedCollectionElementType(elementType)) {
+            // Pool payloads follow the Arena payload rule (validated
+            // in sema), not the fixed-Array element slice.
+            if (type.name == "Pool") {
+                // Capacity is part of the type; nothing else to check
+                // here. Inline byte size is a lowering concern and
+                // Pool lowering is staged by name at admission.
+            } else if (!isSupportedCollectionElementType(elementType)) {
                 if (diagnostics) {
                     diagnostics->push_back(Diagnostic{
                         "semantic",
@@ -311,7 +326,7 @@ ResolvedType TypeCatalog::resolveType(
         type.params.front().isView() && type.params.front().viewScope.empty() &&
         type.params[1].name == "ArenaError" && type.params[1].params.empty() &&
         type.params[1].viewKind.empty();
-    const bool arenaTyped = type.name == "Arena" || type.name == "Id";
+    const bool arenaTyped = type.name == "Arena" || type.name == "Pool" || type.name == "Id";
     if (!trackedMaybeStr && !trackedArenaResult && !arenaTyped &&
         std::any_of(type.params.begin(), type.params.end(), [&](const ResolvedType& param) {
             return containsBorrowedPayload(containsBorrowedPayload, param);

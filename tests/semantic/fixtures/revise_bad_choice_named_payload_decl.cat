@@ -1,0 +1,8 @@
+choice Shape {
+    circle(radius: Float64)
+    none
+}
+
+fn main() -> Int32 {
+    return 0
+}

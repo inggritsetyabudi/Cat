@@ -1,0 +1,51 @@
+@constructor
+shape Point {
+    share x: Int32
+    share y: Int32
+}
+
+choice Shape {
+    circle(Int32)
+    rect(Int32, Int32)
+    none
+}
+
+fn main() -> Int32 {
+    val p = Point.new(12, 10)
+    println(p.x & p.y)
+    println(p.x | p.y)
+    println(p.x ^ p.y)
+    println(~p.x)
+    println(p.x << 2)
+    println(p.x >> 2)
+    val negative: Int32 = -16
+    println(negative >> 2)
+    val unsigned: UInt32 = 2147483648
+    println(unsigned >> 4)
+    if p.x & p.y == 8 {
+        println(1)
+    }
+    var flags: Int32 = 1
+    flags |= 4
+    flags &= 5
+    flags ^= 1
+    flags <<= 3
+    flags >>= 1
+    println(flags)
+    val figure: Shape = rect(2, 3)
+    println(figure is rect)
+    println(figure is circle)
+    println(figure is none)
+    pick figure {
+        circle(radius) {
+            println(radius)
+        }
+        rect(width, height) {
+            println(width * height)
+        }
+        none {
+            println(0)
+        }
+    }
+    return 0
+}

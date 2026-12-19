@@ -1,0 +1,23 @@
+// Pool[T, N] in a shape field, behind ref mut, and as an Arena
+// payload: frontend tracking only, lowering staged by name.
+shape Node {
+    value: Int32
+}
+
+shape Holder {
+    pool: Pool[Node, 2]
+}
+
+fn fill(pool: ref mut Pool[Node, 2]) -> Int32 {
+    val id = pool.alloc(Node { value: 7 })
+    return pool.get(id).value
+}
+
+fn main() -> Int32 {
+    var holder = Holder { pool: Pool[Node, 2].new() }
+    println(fill(ref mut holder.pool))
+    var nested: Arena[Pool[Node, 2]] = Arena[Pool[Node, 2]].new()
+    val pid = nested.alloc(Pool[Node, 2].new())
+    println(nested.get(pid).len())
+    return 0
+}

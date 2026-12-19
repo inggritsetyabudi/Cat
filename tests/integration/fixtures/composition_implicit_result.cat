@@ -1,5 +1,5 @@
 choice Answer {
-    answer(value: Int32)
+    answer(Int32)
 }
 
 fn read(flag: Bool) -> Result[Int32, String] {

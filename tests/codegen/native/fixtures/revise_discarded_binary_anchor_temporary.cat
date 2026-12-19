@@ -14,8 +14,8 @@ implements Operand with Add {
 }
 
 choice Route {
-    first(value: Int32)
-    second(value: Int32)
+    first(Int32)
+    second(Int32)
 }
 
 fn make_left() -> Operand {

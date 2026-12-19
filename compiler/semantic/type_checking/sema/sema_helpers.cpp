@@ -214,7 +214,8 @@ bool arenaStaticCall(
     memberName = member->member;
     payloadExpr = nullptr;
     if (const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get())) {
-        if (objectIdent->name != "Arena" && objectIdent->name != "Id") {
+        if (objectIdent->name != "Arena" && objectIdent->name != "Pool" &&
+            objectIdent->name != "Id") {
             return false;
         }
         headName = objectIdent->name;
@@ -222,7 +223,8 @@ bool arenaStaticCall(
     }
     if (const auto* index = dynamic_cast<const IndexExpr*>(member->object.get())) {
         const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
-        if (!headIdent || (headIdent->name != "Arena" && headIdent->name != "Id")) {
+        if (!headIdent || (headIdent->name != "Arena" && headIdent->name != "Pool" &&
+            headIdent->name != "Id")) {
             return false;
         }
         headName = headIdent->name;
@@ -237,7 +239,7 @@ bool isArenaNewCall(const Expr* callee) {
     std::string memberName;
     const Expr* payloadExpr = nullptr;
     return arenaStaticCall(callee, headName, memberName, payloadExpr) &&
-        headName == "Arena" && memberName == "new";
+        (headName == "Arena" || headName == "Pool") && memberName == "new";
 }
 
 std::unique_ptr<TypeNode> decodeTypeExpr(const Expr* expr) {

@@ -140,6 +140,8 @@ struct FunctionSignature {
     std::optional<size_t> scopeReturnSourceParam;
     bool isExternal = false;
     bool isBuiltin = false;
+    // `@deprecated` on the defining fn/method: call sites warn.
+    bool isDeprecated = false;
     std::optional<ExternalCallableInfo> externalInfo;
     // Module-qualified linkage symbol ("src.math::add") of the defining
     // declaration, carried from semantic analysis to the backends so

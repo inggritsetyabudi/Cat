@@ -177,6 +177,13 @@ llvm::Function* ModuleBuilder::division_by_zero_function() {
     return function;
 }
 
+llvm::Function* ModuleBuilder::shift_out_of_range_function() {
+    llvm::Function* function = runtime_function(
+        "claw.runtime.defect.shift_out_of_range", llvm::Type::getVoidTy(context), {});
+    function->addFnAttr(llvm::Attribute::NoReturn);
+    return function;
+}
+
 llvm::Function* ModuleBuilder::str_eq_function() {
     auto* pointer_type = llvm::PointerType::getUnqual(context);
     return runtime_function(

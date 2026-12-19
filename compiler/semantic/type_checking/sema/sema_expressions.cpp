@@ -296,13 +296,16 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
     } else if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
         type = analyzePickExpr(pickExpr, expectedType, valueRequired);
     } else if (auto* shapeInit = dynamic_cast<ShapeInitExpr*>(expr)) {
-        if (shapeInit->name == "Arena" || shapeInit->name == "Id" ||
-            shapeInit->name == "ArenaError") {
+        if (shapeInit->name == "Arena" || shapeInit->name == "Pool" ||
+            shapeInit->name == "Id" || shapeInit->name == "ArenaError") {
             reportError(
                 shapeInit,
                 shapeInit->name == "Arena"
                     ? "`Arena[T]` cannot be constructed with a shape literal; use "
                       "`Arena[T].new()`."
+                    : shapeInit->name == "Pool"
+                          ? "`Pool[T, N]` cannot be constructed with a shape "
+                            "literal; use `Pool[T, N].new()`."
                     : shapeInit->name == "ArenaError"
                           ? "`ArenaError` is a choice, not a shape; its cases are "
                             "`StaleId`, `ForeignId` and `OutOfBounds`, handled with `pick`."
@@ -493,10 +496,15 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 "failure payload of `try_get` / `try_get_mut`, and its cases "
                 "(`StaleId`, `ForeignId`, `OutOfBounds`) are handled with `pick`.");
             type = makeUnknownType(ident->name);
-        } else if (!sym && (ident->name == "Arena" || ident->name == "Id")) {
+        } else if (!sym && (ident->name == "Arena" || ident->name == "Pool" ||
+                            ident->name == "Id")) {
             reportError(
                 ident,
-                "`" + ident->name +
+                ident->name == "Pool"
+                    ? "`Pool` needs a payload type and a compile-time capacity, "
+                      "for example `Pool[Node, 4]`; construct one with "
+                      "`Pool[Node, 4].new()`."
+                    : "`" + ident->name +
                           "` needs a payload type, for example `" + ident->name +
                           "[Node]`" +
                           (ident->name == "Arena"
@@ -523,19 +531,42 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             type = makeUnknownType(ident->name);
         }
     } else if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
-        // `Arena[T]` / `Id[T]` spelled as a value (not a constructor
-        // call) reaches here through the parser type encoding.
+        // `Arena[T]` / `Pool[T, N]` / `Id[T]` spelled as a value (not
+        // a constructor call) reaches here through the parser type
+        // encoding.
         if (const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
-            headIdent && (headIdent->name == "Arena" || headIdent->name == "Id") &&
+            headIdent && (headIdent->name == "Arena" || headIdent->name == "Pool" ||
+                          headIdent->name == "Id") &&
             !lookupSymbol(headIdent->name)) {
             std::string spelled = headIdent->name + "[T]";
-            if (auto payloadNode = decodeTypeExpr(index->index.get())) {
+            if (headIdent->name == "Pool") {
+                spelled = "Pool[T, N]";
+                if (const auto* tuple =
+                        dynamic_cast<const TupleExpr*>(index->index.get());
+                    tuple && tuple->elements.size() == 2) {
+                    auto poolNode = std::make_unique<TypeNode>();
+                    poolNode->span = index->span;
+                    poolNode->name = "Pool";
+                    bool decoded = true;
+                    for (const auto& element : tuple->elements) {
+                        auto param = decodeTypeExpr(element.get());
+                        if (!param) {
+                            decoded = false;
+                            break;
+                        }
+                        poolNode->params.push_back(std::move(param));
+                    }
+                    if (decoded) {
+                        spelled = resolveTypeNode(poolNode.get(), {}).describe();
+                    }
+                }
+            } else if (auto payloadNode = decodeTypeExpr(index->index.get())) {
                 spelled = headIdent->name + "[" +
                     resolveTypeNode(payloadNode.get(), {}).describe() + "]";
             }
             reportError(
                 index,
-                headIdent->name == "Arena"
+                headIdent->name != "Id"
                     ? "`" + spelled + "` is a type, not a value; construct one with `" +
                           spelled + ".new()`."
                     : "`" + spelled +
@@ -546,13 +577,22 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             return type;
         }
         const ResolvedType objectType = analyzeExpr(index->object.get());
-        if (objectType.name == "Arena" || objectType.name == "Id") {
+        if (objectType.name == "Arena" || objectType.name == "Pool" ||
+            objectType.name == "Id") {
             analyzeExpr(index->index.get());
             reportError(
                 index,
-                objectType.name == "Arena"
-                    ? "indexing `arena[id]` is not supported; read the payload with "
-                      "`arena.get(id)` or `arena.try_get(id)`."
+                objectType.name != "Id"
+                    ? "indexing `" +
+                          (objectType.name == "Pool" ? std::string("pool")
+                                                     : std::string("arena")) +
+                          "[id]` is not supported; read the payload with `" +
+                          (objectType.name == "Pool" ? std::string("pool")
+                                                     : std::string("arena")) +
+                          ".get(id)` or `" +
+                          (objectType.name == "Pool" ? std::string("pool")
+                                                     : std::string("arena")) +
+                          ".try_get(id)`."
                     : "`" + objectType.describe() +
                           "` is an opaque handle and cannot be indexed; pass it to "
                           "`arena.get(id)` or `arena.try_get(id)`.");
@@ -704,6 +744,23 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             } else {
                 type = makePlainType(targetName);
             }
+        } else if (unary->op == "~") {
+            if (!operandType.isUnknown() &&
+                !((isIntegerLikeTypeName(operandType.name) &&
+                   operandType.name != "Char") ||
+                  isIntegerLiteralType(operandType))) {
+                reportError(
+                    unary,
+                    "Bitwise operator '~' requires an integer operand, got " +
+                        operandType.describe() +
+                        ". Hint: '~' flips every bit of an integer; use `not` "
+                        "for Bool negation.");
+                type = makeUnknownType();
+            } else {
+                type = isNumericLiteralType(operandType)
+                    ? normalizeInferredLiteralType(operandType)
+                    : operandType;
+            }
         } else if (unary->op == "not") {
             if (!operandType.isUnknown() && operandType.name != "Bool") {
                 reportError(unary, "Unary operator 'not' requires Bool, got " + operandType.describe() + ".");
@@ -778,6 +835,48 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 }
                 type = makeUnknownType();
             }
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+
+        if (binary->op == "is") {
+            // `value is variant` (Setya, 2026-12-19): tests which
+            // variant a choice value holds and yields Bool. It
+            // binds nothing and does not consume the value; payload
+            // binding stays with `pick`. The right side is a bare
+            // variant tag, never an expression.
+            const ResolvedType leftType = analyzeExpr(binary->left.get());
+            const auto* variantIdent =
+                dynamic_cast<const IdentExpr*>(binary->right.get());
+            const std::string variantName =
+                variantIdent ? variantIdent->name : std::string{};
+            if (!leftType.isUnknown()) {
+                const ChoiceInfo* choice = lookupChoiceForType(leftType);
+                if (choice == nullptr) {
+                    reportError(
+                        binary,
+                        "Operator `is` only tests a choice variant, but the "
+                        "left side has type " + leftType.describe() +
+                            ". Hint: write `value is variant` where `value` is "
+                            "a choice (or Result/Maybe), for example "
+                            "`shape is circle`; use `==` to compare plain values.");
+                } else if (choice->variants.find(variantName) ==
+                           choice->variants.end()) {
+                    std::string known;
+                    for (const auto& tag : choice->variantOrder) {
+                        if (!known.empty()) {
+                            known += ", ";
+                        }
+                        known += "`" + tag + "`";
+                    }
+                    reportError(
+                        binary->right.get(),
+                        "Unknown choice variant '" + variantName + "' for type '" +
+                            leftType.name + "'. Hint: `" + leftType.name +
+                            "` declares " + known + ".");
+                }
+            }
+            type = makePlainType("Bool");
             analysisResult.exprTypes[expr] = type;
             return type;
         }
@@ -909,6 +1008,42 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 }
             }
             type = makePlainType("Bool");
+        } else if (!leftType.isUnknown() && !rightType.isUnknown() &&
+                   (binary->op == "&" || binary->op == "|" ||
+                    binary->op == "^" || binary->op == "<<" ||
+                    binary->op == ">>")) {
+            // Bitwise operators (PRD section 6; Setya, 2026-12-19):
+            // integer operands of one type, result that type. A
+            // shift count at or beyond the type width (or negative)
+            // is a runtime defect in every mode, checked in both
+            // backends; `>>` is arithmetic on signed types and
+            // logical on unsigned types.
+            const auto integerOperand = [](const ResolvedType& t) {
+                return (isIntegerLikeTypeName(t.name) && t.name != "Char") ||
+                    isIntegerLiteralType(t);
+            };
+            if (integerOperand(leftType) && integerOperand(rightType) &&
+                (sameType(leftType, rightType) ||
+                 isIntegerLiteralType(leftType) ||
+                 isIntegerLiteralType(rightType))) {
+                type = isNumericLiteralType(leftType)
+                    ? normalizeInferredLiteralType(leftType)
+                    : leftType;
+                if (isNumericLiteralType(leftType) &&
+                    !isNumericLiteralType(rightType)) {
+                    type = rightType;
+                }
+            } else {
+                reportError(
+                    binary,
+                    "Bitwise operator '" + binary->op +
+                        "' requires integer operands of the same type, got " +
+                        leftType.describe() + " and " + rightType.describe() +
+                        ". Hint: bitwise operators work on one integer type; "
+                        "cast with `as` first if the widths differ, and use "
+                        "`and`/`or` for Bool logic.");
+                type = makeUnknownType();
+            }
         } else if (!leftType.isUnknown() && !rightType.isUnknown() &&
                    (leftType.name == "Char" || rightType.name == "Char")) {
             // Char arithmetic could produce a non-scalar value (negative,

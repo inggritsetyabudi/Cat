@@ -358,7 +358,7 @@ MirValue lowerExpr(
         const ResolvedType* resultResolvedType = sema.lookupExprType(expr);
         const ResolvedType* objectResolvedType = sema.lookupExprType(member->object.get());
         std::vector<MirTemporaryDrop> borrowedOwners = object.borrowedOwners;
-        if (objectResolvedType && objectResolvedType->name != "Arena" &&
+        if (objectResolvedType && objectResolvedType->name != "Arena" && objectResolvedType->name != "Pool" &&
             hasOwnedTupleField(*objectResolvedType) && !sema.isPlaceExpression(member->object.get())) {
             appendUniqueTemporaryDrop(
                 borrowedOwners,
@@ -395,7 +395,7 @@ MirValue lowerExpr(
         for (const auto& owner : indexValue.borrowedOwners) {
             appendUniqueTemporaryDrop(borrowedOwners, owner);
         }
-        if (objectResolvedType && objectResolvedType->name != "Arena" && hasOwnedTupleField(*objectResolvedType) &&
+        if (objectResolvedType && objectResolvedType->name != "Arena" && objectResolvedType->name != "Pool" && hasOwnedTupleField(*objectResolvedType) &&
             !sema.isPlaceExpression(index->object.get())) {
             appendUniqueTemporaryDrop(borrowedOwners, MirTemporaryDrop{object.text, objectResolvedType->describeQualified(), object.bindingKey});
         }
@@ -424,7 +424,7 @@ MirValue lowerExpr(
         lowered.useKind = borrow->isMutable ? MirUseKind::BorrowMut
                                             : MirUseKind::Borrow;
         const ResolvedType* targetType = sema.lookupExprType(borrow->target.get());
-        if (targetType && targetType->name != "Arena" && hasOwnedTupleField(*targetType) &&
+        if (targetType && targetType->name != "Arena" && targetType->name != "Pool" && hasOwnedTupleField(*targetType) &&
             !sema.isPlaceExpression(borrow->target.get())) {
             appendUniqueTemporaryDrop(
                 lowered.borrowedOwners,
@@ -472,6 +472,41 @@ MirValue lowerExpr(
             leftResolvedType->nominalIdentity !=
                 opSignature->receiverType->nominalIdentity) {
             opSignature = nullptr;
+        }
+
+        if (binary->op == "is") {
+            // `value is variant` lowers to the same pick/switch the
+            // frontend already validates: the named variant stores
+            // true, the catch-all stores false. No payload is bound
+            // and the choice value is not consumed.
+            const MirValue left = lowerExpr(sema, binary->left.get(), context, blockIndex);
+            if (left.terminates) {
+                return left;
+            }
+            const auto* variantIdent =
+                dynamic_cast<const IdentExpr*>(binary->right.get());
+            const std::string variantName =
+                variantIdent ? variantIdent->name : std::string{};
+            const std::string result = context.tempName();
+            appendInst(context, blockIndex, MirBindingInst{true, result, "Bool", std::nullopt});
+            const std::string trueLabel = context.blockName("is_" + variantName);
+            const std::string falseLabel = context.blockName("is_other");
+            const std::string mergeLabel = context.blockName("is_merge");
+            std::vector<MirPickCase> cases;
+            cases.push_back(MirPickCase{variantName, {}, trueLabel, {}});
+            cases.push_back(MirPickCase{"_", {}, falseLabel, {}});
+            appendInst(context, blockIndex, MirPickInst{left, cases});
+            const size_t trueIndex = context.addBlock(trueLabel);
+            const size_t falseIndex = context.addBlock(falseLabel);
+            const size_t mergeIndex = context.addBlock(mergeLabel);
+            appendInst(context, trueIndex,
+                       MirStoreInst{result, MirValue{"true", "Bool", false}});
+            appendInst(context, trueIndex, MirGotoInst{mergeLabel});
+            appendInst(context, falseIndex,
+                       MirStoreInst{result, MirValue{"false", "Bool", false}});
+            appendInst(context, falseIndex, MirGotoInst{mergeLabel});
+            blockIndex = mergeIndex;
+            return MirValue{result, "Bool", false};
         }
 
         if (binary->op == "and" || binary->op == "or") {
@@ -687,7 +722,7 @@ MirValue lowerExpr(
                 for (const auto& owner : methodReceiver->borrowedOwners) {
                     appendUniqueTemporaryDrop(returnedBorrowOwners, owner);
                 }
-                if (methodReceiverType->name != "Arena" && hasOwnedTupleField(*methodReceiverType) &&
+                if (methodReceiverType->name != "Arena" && methodReceiverType->name != "Pool" && hasOwnedTupleField(*methodReceiverType) &&
                     !sema.isPlaceExpression(methodReceiverExpr)) {
                     appendUniqueTemporaryDrop(
                         returnedBorrowOwners,
@@ -698,7 +733,7 @@ MirValue lowerExpr(
                     appendUniqueTemporaryDrop(receiverPostCallDrops, owner);
                 }
                 if (methodSignature.has_value() && methodSignature->receiverType.isView() &&
-                    methodReceiverType->name != "Arena" && hasOwnedTupleField(*methodReceiverType) &&
+                    methodReceiverType->name != "Arena" && methodReceiverType->name != "Pool" && hasOwnedTupleField(*methodReceiverType) &&
                     !receiverIsBorrowedPlace &&
                     !sema.isPlaceExpression(methodReceiverExpr)) {
                     appendUniqueTemporaryDrop(
@@ -730,7 +765,7 @@ MirValue lowerExpr(
                 for (const auto& owner : loweredArg.borrowedOwners) {
                     appendUniqueTemporaryDrop(returnedBorrowOwners, owner);
                 }
-                if (argumentType && argumentType->name != "Arena" && hasOwnedTupleField(*argumentType) &&
+                if (argumentType && argumentType->name != "Arena" && argumentType->name != "Pool" && hasOwnedTupleField(*argumentType) &&
                     !sema.isPlaceExpression(argumentExpr)) {
                     appendUniqueTemporaryDrop(
                         returnedBorrowOwners,
@@ -740,7 +775,7 @@ MirValue lowerExpr(
                 for (const auto& owner : loweredArg.borrowedOwners) {
                     appendUniqueTemporaryDrop(postCallDrops, owner);
                 }
-                if (argumentType && argumentType->name != "Arena" && hasOwnedTupleField(*argumentType) &&
+                if (argumentType && argumentType->name != "Arena" && argumentType->name != "Pool" && hasOwnedTupleField(*argumentType) &&
                     !sema.isPlaceExpression(argumentExpr) && !transfersArgument &&
                     (borrowedRuntimePrint || borrowedParameter)) {
                     appendUniqueTemporaryDrop(

@@ -79,6 +79,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 analyzeExpr(arg.get());
             }
             ResolvedType payloadType = makeUnknownType();
+            ResolvedType headType = makeUnknownType();
             bool payloadKnown = false;
             if (arenaPayloadExpr) {
                 if (const auto* marker = dynamic_cast<const CallExpr*>(arenaPayloadExpr);
@@ -87,25 +88,67 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         "__arena_type_args") {
                     reportError(
                         call,
-                        "`" + arenaHead + "` needs exactly one payload type, for example `" +
-                            arenaHead + "[Node]`; got " +
-                            std::to_string(marker->args.size()) + " type arguments.");
+                        arenaHead == "Pool"
+                            ? "`Pool` needs a payload type and a compile-time capacity, "
+                              "for example `Pool[Node, 4]`; got " +
+                                  std::to_string(marker->args.size()) + " type arguments."
+                            : "`" + arenaHead + "` needs exactly one payload type, for example `" +
+                                  arenaHead + "[Node]`; got " +
+                                  std::to_string(marker->args.size()) + " type arguments.");
+                } else if (arenaHead == "Pool") {
+                    // Pool[T, N]: the two type arguments arrive as a
+                    // tuple encoding; rebuild the Pool type node so
+                    // capacity and payload validation run in one place.
+                    if (const auto* tuple =
+                            dynamic_cast<const TupleExpr*>(arenaPayloadExpr);
+                        tuple && tuple->elements.size() == 2) {
+                        auto poolNode = std::make_unique<TypeNode>();
+                        poolNode->span = call->span;
+                        poolNode->name = "Pool";
+                        bool decoded = true;
+                        for (const auto& element : tuple->elements) {
+                            auto param = decodeTypeExpr(element.get());
+                            if (!param) {
+                                decoded = false;
+                                break;
+                            }
+                            poolNode->params.push_back(std::move(param));
+                        }
+                        if (decoded) {
+                            headType = resolveTypeNode(poolNode.get(), {});
+                            if (headType.params.size() == 2) {
+                                payloadType = headType.params.front();
+                                payloadKnown = true;
+                            }
+                        }
+                    }
                 } else if (auto payloadNode = decodeTypeExpr(arenaPayloadExpr)) {
                     payloadType = resolveTypeNode(payloadNode.get(), {});
                     payloadKnown = true;
                 }
             }
             const std::string spelled = payloadKnown
-                ? arenaHead + "[" + payloadType.describe() + "]"
+                ? (arenaHead == "Pool" ? headType.describe()
+                                       : arenaHead + "[" + payloadType.describe() + "]")
                 : arenaHead;
-            if (arenaMember == "pool" || arenaMember == "bump") {
+            if (arenaHead == "Arena" &&
+                (arenaMember == "pool" || arenaMember == "bump")) {
                 reportError(
                     call,
-                    "`" + spelled + "." + arenaMember +
-                        "(...)` is reserved for a future pool/bump arena profile and cannot "
-                        "be used yet. Hint: use `Arena[T].new()` for a heap arena today; "
-                        "`alloc` aborts on allocation failure and `try_alloc` returns "
-                        "`Maybe[Id[T]]`.");
+                    arenaMember == "pool"
+                        ? "`" + spelled +
+                              ".pool(...)` is not a constructor. Hint: the "
+                              "fixed-capacity profile is its own type: bind "
+                              "`var pool: Pool[T, N] = Pool[T, N].new()` with a "
+                              "compile-time capacity `N`; a full pool behaves like "
+                              "allocation failure (`alloc` aborts, `try_alloc` "
+                              "returns `None`)."
+                        : "`" + spelled +
+                              ".bump(...)` is not part of Cat: there is no "
+                              "mixed-type bump arena. Hint: use one `Arena[T]` "
+                              "(or `Pool[T, N]`) per payload type; `alloc` aborts "
+                              "on allocation failure and `try_alloc` returns "
+                              "`Maybe[Id[T]]`.");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -135,7 +178,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(
                     call,
                     "`" + spelled + "` has no constructor `" + spelled + "." + arenaMember +
-                        "(...)`. Hint: construct an arena with `Arena[T].new()`, then call "
+                        "(...)`. Hint: construct it with `" +
+                        (arenaHead == "Pool" ? std::string("Pool[T, N].new()")
+                                             : std::string("Arena[T].new()")) +
+                        "`, then call "
                         "`alloc`, `try_alloc`, `get`, `get_mut`, `try_get`, `try_get_mut`, "
                         "`reset` or `len` on the binding.");
                 type = makeUnknownType();
@@ -143,18 +189,39 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 return true;
             }
             if (!call->args.empty()) {
-                reportError(call, "`Arena[T].new()` expects exactly 0 arguments.");
+                reportError(
+                    call,
+                    arenaHead == "Pool"
+                        ? "`Pool[T, N].new()` expects exactly 0 arguments; the "
+                          "capacity is part of the type."
+                        : "`Arena[T].new()` expects exactly 0 arguments.");
             }
             if (!payloadKnown) {
                 reportError(
                     call,
-                    "`Arena` needs a payload type, for example `Arena[Node]`; write "
-                    "`Arena[Node].new()` so `alloc` and `get` know the payload type.");
-            } else {
+                    arenaHead == "Pool"
+                        ? "`Pool` needs a payload type and a compile-time capacity, "
+                          "for example `Pool[Node, 4]`; write `Pool[Node, 4].new()` "
+                          "so `alloc` and `get` know the payload type and slot count."
+                        : "`Arena` needs a payload type, for example `Arena[Node]`; write "
+                          "`Arena[Node].new()` so `alloc` and `get` know the payload type.");
+            } else if (arenaHead != "Pool") {
+                // Pool payload validation already ran through
+                // resolveTypeNode on the rebuilt Pool type node.
                 validateArenaPayloadType(payloadType, call);
             }
-            type = makeOwnedType("Arena");
-            type.params.push_back(payloadType);
+            if (arenaHead == "Pool" && payloadKnown) {
+                type = headType;
+            } else {
+                type = makeOwnedType(arenaHead);
+                type.params.push_back(payloadType);
+                if (arenaHead == "Pool") {
+                    ResolvedType capacity;
+                    capacity.name = "0";
+                    capacity.category = TypeCategory::Plain;
+                    type.params.push_back(std::move(capacity));
+                }
+            }
             if (const auto* member = dynamic_cast<const MemberExpr*>(call->callee.get())) {
                 analysisResult.exprTypes[member->object.get()] = type;
             }
@@ -409,7 +476,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         vecMethodName = member->member;
                         vecReceiverType = receiverType;
                     }
-                    if (receiverType.name == "Arena") {
+                    if (receiverType.name == "Arena" ||
+                        receiverType.name == "Pool") {
                         arenaMethodName = member->member;
                         arenaReceiverType = receiverType;
                         // A borrow of a nested arena payload
@@ -429,40 +497,58 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             borrowedReceiver = isPlaceExpression(borrow->target.get());
                         }
                         if (!borrowedReceiver && !isPlaceExpression(member->object.get())) {
-                            // A temporary Arena has no owner to free it
-                            // and no binding the borrow checker can
-                            // root the returned borrow in.
-                            const std::string payload = receiverType.params.size() == 1
+                            // A temporary Arena/Pool has no owner to
+                            // free it and no binding the borrow checker
+                            // can root the returned borrow in.
+                            const std::string payload = !receiverType.params.empty()
                                 ? receiverType.params.front().describe()
                                 : "T";
+                            const bool isPool = receiverType.name == "Pool";
+                            const std::string spelledType = isPool
+                                ? receiverType.describe()
+                                : "Arena[" + payload + "]";
                             reportError(
                                 member->object.get(),
-                                "`Arena[" + payload + "]." + member->member +
-                                    "(...)` receiver must be a named Arena binding or field, "
-                                    "not a temporary. Hint: bind `var arena = Arena[" +
-                                    payload + "].new()` first, then call `arena." +
-                                    member->member + "(...)`.");
+                                "`" + spelledType + "." + member->member +
+                                    "(...)` receiver must be a named " +
+                                    receiverType.name +
+                                    " binding or field, "
+                                    "not a temporary. Hint: bind `var " +
+                                    (isPool ? std::string("pool") : std::string("arena")) +
+                                    " = " + spelledType + ".new()` first, then call `" +
+                                    (isPool ? std::string("pool") : std::string("arena")) +
+                                    "." + member->member + "(...)`.");
                         }
                         if (member->member == "reset" && !statementCall) {
+                            const std::string owner =
+                                receiverType.name == "Pool" ? "pool" : "arena";
                             reportError(
                                 call,
-                                "`arena.reset()` is a statement, not a value. "
-                                "Hint: call `arena.reset()` as its own statement.");
+                                "`" + owner +
+                                    ".reset()` is a statement, not a value. "
+                                    "Hint: call `" +
+                                    owner + ".reset()` as its own statement.");
                         }
                     }
 
                     if (!canPassArgumentType(member->object.get(), receiverType, methodSignature->receiverType)) {
-                        if (receiverType.name == "Arena" &&
+                        if ((receiverType.name == "Arena" ||
+                             receiverType.name == "Pool") &&
                             methodSignature->receiverType.viewKind == "edit") {
                             const bool readOnlyRef = receiverType.isView() &&
                                 receiverType.viewKind == "look";
+                            const std::string owner =
+                                receiverType.name == "Pool" ? "pool" : "arena";
                             reportError(
                                 member->object.get(),
                                 "`" + member->member +
-                                    "` needs a mutable arena (`var` or `ref mut`), not " +
+                                    "` needs a mutable " + owner +
+                                    " (`var` or `ref mut`), not " +
                                     (readOnlyRef ? "a read-only `ref`" : "`val`") +
-                                    ". Hint: declare the arena with `var`, or pass "
-                                    "`ref mut arena` so the mutation is visible at the "
+                                    ". Hint: declare the " + owner +
+                                    " with `var`, or pass "
+                                    "`ref mut " + owner +
+                                    "` so the mutation is visible at the "
                                     "call site.");
                         } else if (!vecMethodName.empty()) {
                             const bool readOnlyRef = receiverType.isView() &&
@@ -503,6 +589,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
 
     if (opaqueExternalCall && rawDepth == 0) {
         reportError(call->callee.get(), opaqueExternalRawRequirementMessage(call->callee.get()));
+    }
+    if (signature && signature->isDeprecated) {
+        reportWarning(
+            call,
+            "'" + describeCalleeExpr(call->callee.get()) +
+                "' is deprecated. Hint: move this call to the replacement "
+                "the deprecation points at, or keep it only while migrating.");
     }
     if (signature && signature->externalInfo.has_value() && signature->externalInfo->rawOnly && rawDepth == 0) {
         reportError(call->callee.get(), typedExternalRawRequirementMessage(call->callee.get()));
@@ -563,7 +656,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 : makeUnknownType();
             if (paramType && scopesBound && !canPassArgumentType(call->args[i].get(), argType, instantiatedParam)) {
                 if (!arenaMethodName.empty() && arenaReceiverType.has_value() &&
-                    arenaReceiverType->params.size() == 1) {
+                    !arenaReceiverType->params.empty()) {
                     const ResolvedType& payload = arenaReceiverType->params.front();
                     const std::string got = isNumericLiteralType(argType)
                         ? normalizeInferredLiteralType(argType).describe()
@@ -573,13 +666,24 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             call->args[i].get(),
                             "`" + arenaMethodName + "` needs `" + payload.describe() +
                                 "`, but got `" + got +
-                                "`. Hint: this arena stores `" + payload.describe() +
-                                "` payloads; convert the value first or use an `Arena[" +
-                                got + "]`.");
+                                "`. Hint: this " +
+                                (arenaReceiverType->name == "Pool"
+                                     ? std::string("pool")
+                                     : std::string("arena")) +
+                                " stores `" + payload.describe() +
+                                "` payloads; convert the value first or use an `" +
+                                arenaReceiverType->name + "[" + got +
+                                (arenaReceiverType->name == "Pool"
+                                     ? std::string(", N]`.")
+                                     : std::string("]`.")));
                     } else {
                         reportError(
                             call->args[i].get(),
-                            "this arena's `" + arenaMethodName + "` needs `Id[" +
+                            "this " +
+                                (arenaReceiverType->name == "Pool"
+                                     ? std::string("pool")
+                                     : std::string("arena")) +
+                                "'s `" + arenaMethodName + "` needs `Id[" +
                                 payload.describe() + "]`, but got `" + got +
                                 "`. Hint: pass a handle from this arena's `alloc` or "
                                 "`try_alloc`.");

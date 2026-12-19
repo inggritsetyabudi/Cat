@@ -1,0 +1,14 @@
+// A live borrow from get blocks alloc, exactly like Arena[T].
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Node, 4] = Pool[Node, 4].new()
+    val id = pool.alloc(Node { value: 1 })
+    val borrowed = pool.get(id)
+    val other = pool.alloc(Node { value: 2 })
+    println(borrowed.value)
+    println(pool.get(other).value)
+    return 0
+}

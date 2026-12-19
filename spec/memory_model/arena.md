@@ -29,8 +29,12 @@ Fixture: [`tests/semantic/fixtures/arena_final/`](../../tests/semantic/fixtures/
   identitas pegangan (tag arena pemilik, generasi, slot); dua `Id` dari
   arena berbeda tidak pernah sama, dan `Id` sebelum `reset` tidak pernah
   sama dengan `Id` sesudahnya walau slotnya sama.
-- `Arena[T]` dan `Id[T]` tidak `Send` dan tidak `Sync`. Tidak ada operasi
-  arena yang aman dipanggil bersamaan dari thread lain.
+- `Send`/`Sync` diturunkan otomatis dan tidak pernah ditulis manual
+  (PRD bagian 22 butir 3, superseding pernyataan lama di sini): `Id[T]`
+  adalah `Send` dan `Sync` tanpa syarat; `Arena[T]` dan `Pool[T, N]`
+  adalah `Send` bila `T: Send` dan `Sync` bila `T: Sync`. Runtime
+  threading mengikuti roadmap sesudah v1, jadi aturan ini belum
+  dieksekusi thread mana pun hari ini.
 
 ## 2. Payload
 
@@ -236,14 +240,50 @@ panic: arena id is out of bounds for this arena
 
 - Irisan S1 (payload polos) dan S2 (payload owned + drop) didefinisikan
   di PRD bagian 21 butir 9.
-- Profil pool/bump (pool tetap di atas buffer pemakai, bump allocation
-  tanpa heap) **dicadangkan untuk v1.x**: namanya dicadangkan, tetapi
-  konstruktor dan tanda tangannya belum normatif dan belum ada fixture
-  positif untuknya. Ia bukan bagian permukaan final di atas dan tidak
-  boleh dikarang sebelum desainnya diratifikasi. `try_alloc` di atas
-  adalah bentuk fallible yang sudah normatif untuk arena heap (`None`
-  saat OOM); `alloc` heap yang abort saat OOM tidak berubah oleh profil
-  v1.x itu.
+- `Pool[T, N]` **diputuskan** (PRD bagian 22 butir 14, revisi Arena
+  19 Des 2026), bukan lagi dicadangkan v1.x: penyimpanan inline
+  sebanyak `N` slot tanpa heap, `N` konstanta compile-time, API
+  identik dengan `Arena[T]` (`alloc`, `try_alloc`, `get`, `get_mut`,
+  `try_get`, `try_get_mut`, `reset`), pool penuh adalah semantik OOM
+  (`alloc` abort, `try_alloc` mengembalikan `Maybe[Id[T]]`), tanpa
+  `free` per slot, dan alamat tetap lewat `static`. Ia **belum
+  terimplementasi**: belum ada fixture positif dan penolakan bernama
+  hari ini berarti belum dikerjakan, bukan belum diputuskan. Bump
+  campur tipe dan ref yang disimpan di dalam arena/pool tetap ditolak
+  sebagai keputusan desain, bukan penundaan. `try_get_mut` ada
+  (ditegaskan Setya 19 Des 2026 19:13 WIB) sebagai cermin `try_get`:
+  tidak pernah panic, `Result[ref mut T, ArenaError]`, cek
+  generasi+tag semua mode; `get_mut` panic pada id basi di debug
+  karena pemanggil menjamin id valid.
+- `Pool[T, N]` (revisi Arena Setya, 19 Des 2026) adalah profil kedua
+  dengan API identik: `alloc`, `try_alloc`, `get`, `get_mut`,
+  `try_get`, `try_get_mut`, `reset`, `len`. Penyimpanannya inline
+  sebanyak `N` slot (konstanta compile-time positif, bagian dari tipe)
+  tanpa heap; pool penuh diperlakukan seperti OOM (`alloc` abort,
+  `try_alloc` mengembalikan `None`). Tidak ada `free` per slot, tidak
+  ada arena campur tipe (`bump` bukan bagian desain; kebutuhan campur
+  tipe dipenuhi beberapa `Arena[T]`/`Pool[T, N]`), dan `Arena.pool(...)`
+  bukan konstruktor. Aturan borrow, payload owned, `Id[T]`
+  indeks+generasi+tag, `ArenaError`, drop urutan terbalik saat
+  `reset`/drop, dan semantik `get`/`get_mut` (debug panic id
+  basi/asing, release bounds check) serta `try_get`/`try_get_mut`
+  (tidak pernah panic, cek generasi+tag semua profil) sama persis
+  dengan `Arena[T]`. Karena slot inline, siklus layout lewat
+  `Pool[T, N]` (mis. `shape Node { children: Pool[Node, 2] }`) tidak
+  punya ukuran berhingga dan ditolak semantik; `Arena[T]` heap adalah
+  indireksi dan tetap sah untuk rekursi. Alamat tetap lewat `static`
+  adalah bagian kontrak revisi, tetapi `static` Pool belum diterima
+  compiler (aturan static saat ini hanya skalar/teks).
+- Status implementasi Pool: **frontend saja** pada irisan ini. Parser,
+  sema (tipe, kapasitas, payload, borrow, must-use), HIR, MIR dan LIR
+  (tag builtin `Pool.*` terpisah dari `Arena.*`) melacaknya; lowering
+  native inline **belum ada** dan ditolak bernama di admission backend
+  default maupun jalur legacy (`Pool[T, N] inline storage lowering is
+  staged`), bukan diam-diam dialokasikan di heap seperti `Arena[T]`.
+  Pekerjaan tersisa: representasi inline + drop glue slot hidup,
+  `alloc`/`try_alloc` penuh=OOM, `get`/`get_mut`/`try_get`/
+  `try_get_mut` generasi+tag, `reset`/drop urutan terbalik, `static`
+  Pool, dan fixture runtime kedua backend.
 - Bukan tujuan: arena heterogen tanpa `choice`, penghapusan per elemen,
   generational `Id` yang bisa ditempa pengguna, akses `raw` ke slot,
   dan jaminan tata letak/ABI `Id[T]` atau `Arena[T]`.

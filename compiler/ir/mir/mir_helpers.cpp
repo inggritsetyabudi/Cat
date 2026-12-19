@@ -26,6 +26,11 @@ std::string binaryOpName(const std::string& op) {
     if (op == "<=") return "lte";
     if (op == ">") return "gt";
     if (op == ">=") return "gte";
+    if (op == "&") return "bit_and";
+    if (op == "|") return "bit_or";
+    if (op == "^") return "bit_xor";
+    if (op == "<<") return "shift_left";
+    if (op == ">>") return "shift_right";
     if (op == "..") return "range_exclusive";
     if (op == "..=") return "range_inclusive";
     if (op == "in") return "in";
@@ -173,12 +178,16 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
 
     auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get());
     if (!objectIdent) {
-        // Arena[T].new(): the callee object is an index expression
-        // over the Arena name carrying the payload type argument.
+        // Arena[T].new() / Pool[T, N].new(): the callee object is an
+        // index expression over the Arena/Pool name carrying the
+        // type arguments. Method calls tag from the receiver type
+        // (Arena.alloc / Pool.alloc / ...), so MIR/LIR track the two
+        // profiles distinctly even though the API is identical.
         if (auto* index = dynamic_cast<const IndexExpr*>(member->object.get())) {
             if (auto* base = dynamic_cast<const IdentExpr*>(index->object.get());
-                base && base->name == "Arena" && member->member == "new") {
-                return std::string("Arena.new");
+                base && (base->name == "Arena" || base->name == "Pool") &&
+                member->member == "new") {
+                return base->name + ".new";
             }
         }
         return std::nullopt;
@@ -188,8 +197,9 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
         return std::string("Anchor.new");
     }
 
-    if (objectIdent->name == "Arena" && member->member == "new") {
-        return std::string("Arena.new");
+    if ((objectIdent->name == "Arena" || objectIdent->name == "Pool") &&
+        member->member == "new") {
+        return objectIdent->name + ".new";
     }
 
     if (objectIdent->name == "Char" && member->member == "from") {

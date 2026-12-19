@@ -70,7 +70,10 @@ std::unique_ptr<Stmt> Parser::parseStatement() {
     auto expr = parseExpression();
     if (match(TokenKind::Equal) || match(TokenKind::PlusEqual) ||
         match(TokenKind::MinusEqual) || match(TokenKind::StarEqual) ||
-        match(TokenKind::SlashEqual) || match(TokenKind::PercentEqual)) {
+        match(TokenKind::SlashEqual) || match(TokenKind::PercentEqual) ||
+        match(TokenKind::AmpEqual) || match(TokenKind::PipeEqual) ||
+        match(TokenKind::CaretEqual) || match(TokenKind::ShiftLeftEqual) ||
+        match(TokenKind::ShiftRightEqual)) {
         auto assign = std::make_unique<AssignStmt>();
         assign->span = expr->span;
         assign->op = previous().text;
@@ -253,7 +256,7 @@ PickBranch Parser::parsePickBranch() {
             "directly by its block. Hint: put the condition in an `if` inside "
             "the branch body, or split the case into more specific patterns.");
     }
-    if (check(TokenKind::KwOr) || (check(TokenKind::Error) && peek().text == "|")) {
+    if (check(TokenKind::KwOr) || check(TokenKind::Pipe)) {
         failAtCurrent(
             "Or-patterns are not part of Cat: each `pick` branch takes one "
             "pattern. Hint: write one branch per pattern, or use the '_' "
@@ -319,6 +322,21 @@ std::unique_ptr<PickPattern> Parser::parsePickPattern(bool allowVariant) {
         pattern->kind = PickPatternKind::Variant;
         if (!check(TokenKind::RParen)) {
             do {
+                // Payload patterns are positional only, matching
+                // the declaration form: `circle(radius)`, never
+                // `circle(radius: value)`.
+                if (check(TokenKind::Identifier) &&
+                    checkAhead(1, TokenKind::Colon)) {
+                    const Token payloadName = peek();
+                    failAt(payloadName,
+                           "Choice payload patterns are positional and have no "
+                           "names: bind the payload directly, for example `" +
+                               pattern->name + "(value)`, not `" + pattern->name +
+                               "(" + payloadName.text +
+                               ": value)`. Hint: when a payload needs named "
+                               "fields, wrap it in a shape in the choice "
+                               "declaration and pick the shape's fields.");
+                }
                 pattern->elements.push_back(parsePickPattern(allowVariant));
             } while (match(TokenKind::Comma));
         }

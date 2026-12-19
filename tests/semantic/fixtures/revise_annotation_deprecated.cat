@@ -1,0 +1,9 @@
+@deprecated
+fn old_answer() -> Int32 {
+    return 41
+}
+
+fn main() -> Int32 {
+    println(old_answer() + 1)
+    return 0
+}

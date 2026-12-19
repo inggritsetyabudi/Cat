@@ -1,7 +1,7 @@
 choice Step {
-    next(text: String)
-    bypass(text: String)
-    halt(text: String)
+    next(String)
+    bypass(String)
+    halt(String)
 }
 
 fn make_step(index: Int32, fail_at: Int32) -> Result[Step, String] {

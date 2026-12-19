@@ -285,6 +285,8 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                                  << "(" << srcType << " " << operand << ")";
                         } else if (opcode == "add") line << "add " << resultType << " " << operand << ", 0";
                         else line << opcode << " " << srcType << " " << operand << " to " << resultType;
+                    } else if (value.op == "~") {
+                        line << "xor " << resultType << " " << operand << ", -1";
                     } else if (value.op == "not") {
                         line << "xor i1 " << operand << ", true";
                     } else {
@@ -391,6 +393,44 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         blockLines.push_back("  unreachable");
                         blockLines.push_back(okLabel + ":");
                     }
+                    if (value.op == "shift_left" || value.op == "shift_right") {
+                        // Overshift defects in every mode, exactly
+                        // like the division guard above: neither a
+                        // negative count nor a count at or beyond
+                        // the width reaches the LLVM shift.
+                        const std::string width =
+                            (baseType == "Int8" || baseType == "UInt8") ? "8" :
+                            (baseType == "Int16" || baseType == "UInt16") ? "16" :
+                            (baseType == "Int32" || baseType == "UInt32") ? "32" :
+                            (baseType == "Int128" || baseType == "UInt128") ? "128" : "64";
+                        const std::string tooLarge = state.temp("shift.too.large");
+                        const std::string failLabel = state.inlineLabel("shift.range");
+                        const std::string okLabel = state.inlineLabel("shift.ok");
+                        const std::string defectSymbol =
+                            quoteGlobal("claw.runtime.defect.shift_out_of_range");
+                        addRuntimeDecl("declare void " + defectSymbol + "() noreturn");
+                        blockLines.push_back("  " + tooLarge + " = icmp uge " +
+                                             operandType + " " + right + ", " + width);
+                        std::string invalid = tooLarge;
+                        if (isSignedIntegerType(baseType)) {
+                            const std::string negative = state.temp("shift.negative");
+                            invalid = state.temp("shift.invalid");
+                            blockLines.push_back("  " + negative + " = icmp slt " +
+                                                 operandType + " " + right + ", 0");
+                            blockLines.push_back("  " + invalid + " = or i1 " +
+                                                 tooLarge + ", " + negative);
+                        }
+                        arithmeticRight = state.temp("shift.safe.count");
+                        blockLines.push_back("  " + arithmeticRight + " = select i1 " +
+                                             invalid + ", " + operandType + " 0, " +
+                                             operandType + " " + right);
+                        blockLines.push_back("  br i1 " + invalid + ", label %" +
+                                             failLabel + ", label %" + okLabel);
+                        blockLines.push_back(failLabel + ":");
+                        blockLines.push_back("  call void " + defectSymbol + "()");
+                        blockLines.push_back("  unreachable");
+                        blockLines.push_back(okLabel + ":");
+                    }
                     line << "  " << operationResult << " = ";
                     if (value.op == "add") {
                         line << (isFloatingType(baseType) ? "fadd " : "add ") << resultType;
@@ -404,6 +444,16 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                         } else {
                             line << (isSignedIntegerType(baseType) ? "sdiv " : "udiv ") << resultType;
                         }
+                    } else if (value.op == "bit_and") {
+                        line << "and " << resultType;
+                    } else if (value.op == "bit_or") {
+                        line << "or " << resultType;
+                    } else if (value.op == "bit_xor") {
+                        line << "xor " << resultType;
+                    } else if (value.op == "shift_left") {
+                        line << "shl " << resultType;
+                    } else if (value.op == "shift_right") {
+                        line << (isSignedIntegerType(baseType) ? "ashr " : "lshr ") << resultType;
                     } else if (value.op == "rem") {
                         line << (isSignedIntegerType(baseType) ? "srem " : "urem ") << resultType;
                     } else if (value.op == "eq" || value.op == "neq" || value.op == "lt" || value.op == "lte" || value.op == "gt" || value.op == "gte") {

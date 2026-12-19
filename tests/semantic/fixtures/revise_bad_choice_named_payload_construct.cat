@@ -1,0 +1,17 @@
+choice Shape {
+    circle(Float64)
+    none
+}
+
+fn main() -> Int32 {
+    val figure: Shape = circle(radius: 1.0)
+    pick figure {
+        circle(value) {
+            println(value)
+        }
+        none {
+            println(0.0)
+        }
+    }
+    return 0
+}

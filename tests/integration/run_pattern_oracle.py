@@ -127,7 +127,7 @@ def choice_case(i: int, rng: random.Random) -> Case:
     arms = "\n".join(f"        {p} {{ println({n}) }}" for n, p in enumerate(rendered))
     ctor = f"{tags[0]}(0)"
     source = f"""choice Generated {{\n""" + "\n".join(
-        f"    {tag}(value: {'Int32' if payload else 'UInt8'})" for tag in tags
+        f"    {tag}({'Int32' if payload else 'UInt8'})" for tag in tags
     ) + f"""\n}}
 fn main() {{
     val value: Generated = {ctor}
@@ -264,7 +264,7 @@ def generated_cases() -> list[Case]:
             patterns = (["a(value)" if kind == "choice" else "(first, (second, third))"] if prefix else []) + ["_", "_"]
             expected, _, _ = finite_oracle(patterns, universe, kind)
             assert not expected, "duplicate wildcard must not be accepted by the oracle"
-            declaration = "choice Generated {\n    a(value: Int32)\n    b(value: Int32)\n}\n" if kind == "choice" else ""
+            declaration = "choice Generated {\n    a(Int32)\n    b(Int32)\n}\n" if kind == "choice" else ""
             value = "val value: Generated = a(0)" if kind == "choice" else "val value = (true, (0, 1))"
             arms = "\n".join(f"        {p} {{ println({n}) }}" for n, p in enumerate(patterns))
             source = declaration + f"fn main() {{\n    {value}\n    pick value {{\n{arms}\n    }}\n}}\n"

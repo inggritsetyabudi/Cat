@@ -253,6 +253,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 ? resolveTypeNode(fn->returnType.get(), typeParams)
                 : makePlainType("Unit");
             populateFunctionScopeMetadata(signature);
+            signature.isDeprecated = fn->hasAnnotation("deprecated");
             signature.identity = currentModuleName + "::" + fn->name;
 
             if (fn->name == "main") {
@@ -330,6 +331,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 populateFunctionScopeMetadata(signature);
 
                 std::string fullMethodName = impl->typeName + "." + method->name;
+                signature.isDeprecated = method->hasAnnotation("deprecated");
                 signature.identity = currentModuleName + "::" + fullMethodName;
                 if (analysisResult.functionsByName.contains(fullMethodName)) {
                     // No overloading: a second definition used to overwrite
@@ -530,6 +532,14 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
         cycle += " -> " + stackKey;
         reportError(span, "Owned type layout cycle requires indirection: " + cycle + ".");
         return true;
+    }
+
+    if (type.name == "Pool" && type.params.size() == 2) {
+        // Inline slots: the payload is part of this value's layout,
+        // so a cycle through Pool[T, N] has no finite size. (Heap
+        // Arena[T] above is an indirection and stays exempt.)
+        return validateOwnedLayoutDependency(
+            rootName, type.params.front(), span, stack);
     }
 
     const auto* shape = lookupShapeForType(type);

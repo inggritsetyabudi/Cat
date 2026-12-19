@@ -3,17 +3,17 @@ shape Point {
 }
 
 choice Shape {
-    circle(radius: Float64)
+    circle(Float64)
 }
 
 choice Result[T, E] {
-    Ok(value: T)
-    Fail(cause: E)
+    Ok(T)
+    Fail(E)
 }
 
 choice Maybe[T] {
     None
-    Some(value: T)
+    Some(T)
 }
 
 contract Drawable {

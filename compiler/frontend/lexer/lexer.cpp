@@ -138,7 +138,8 @@ Token Lexer::readIdentifierOrKeyword() {
         {"foreign", TokenKind::KwForeign}, {"static", TokenKind::KwStatic},
         {"contract", TokenKind::KwContract}, {"implements", TokenKind::KwImplements},
         {"with", TokenKind::KwWith}, {"self", TokenKind::KwSelf},
-        {"true", TokenKind::KwTrue}, {"false", TokenKind::KwFalse}
+        {"true", TokenKind::KwTrue}, {"false", TokenKind::KwFalse},
+        {"is", TokenKind::KwIs}
     };
 
     const auto it = keywords.find(text);
@@ -465,7 +466,15 @@ std::vector<Token> Lexer::tokenize() {
                 }
                 break;
             case '<':
-                if (!isAtEnd() && peek() == '=') {
+                if (!isAtEnd() && peek() == '<') {
+                    advance();
+                    if (!isAtEnd() && peek() == '=') {
+                        advance();
+                        tokens.push_back(makeToken(TokenKind::ShiftLeftEqual, "<<=", startLine, startColumn, pos - startPos));
+                    } else {
+                        tokens.push_back(makeToken(TokenKind::ShiftLeft, "<<", startLine, startColumn, pos - startPos));
+                    }
+                } else if (!isAtEnd() && peek() == '=') {
                     advance();
                     tokens.push_back(makeToken(TokenKind::LessEq, "<=", startLine, startColumn, pos - startPos));
                 } else {
@@ -473,12 +482,50 @@ std::vector<Token> Lexer::tokenize() {
                 }
                 break;
             case '>':
-                if (!isAtEnd() && peek() == '=') {
+                if (!isAtEnd() && peek() == '>') {
+                    advance();
+                    if (!isAtEnd() && peek() == '=') {
+                        advance();
+                        tokens.push_back(makeToken(TokenKind::ShiftRightEqual, ">>=", startLine, startColumn, pos - startPos));
+                    } else {
+                        tokens.push_back(makeToken(TokenKind::ShiftRight, ">>", startLine, startColumn, pos - startPos));
+                    }
+                } else if (!isAtEnd() && peek() == '=') {
                     advance();
                     tokens.push_back(makeToken(TokenKind::GreaterEq, ">=", startLine, startColumn, pos - startPos));
                 } else {
                     tokens.push_back(makeToken(TokenKind::Greater, ">", startLine, startColumn, 1));
                 }
+                break;
+            case '@':
+                tokens.push_back(makeToken(TokenKind::At, "@", startLine, startColumn, 1));
+                break;
+            case '&':
+                if (!isAtEnd() && peek() == '=') {
+                    advance();
+                    tokens.push_back(makeToken(TokenKind::AmpEqual, "&=", startLine, startColumn, pos - startPos));
+                } else {
+                    tokens.push_back(makeToken(TokenKind::Amp, "&", startLine, startColumn, 1));
+                }
+                break;
+            case '|':
+                if (!isAtEnd() && peek() == '=') {
+                    advance();
+                    tokens.push_back(makeToken(TokenKind::PipeEqual, "|=", startLine, startColumn, pos - startPos));
+                } else {
+                    tokens.push_back(makeToken(TokenKind::Pipe, "|", startLine, startColumn, 1));
+                }
+                break;
+            case '^':
+                if (!isAtEnd() && peek() == '=') {
+                    advance();
+                    tokens.push_back(makeToken(TokenKind::CaretEqual, "^=", startLine, startColumn, pos - startPos));
+                } else {
+                    tokens.push_back(makeToken(TokenKind::Caret, "^", startLine, startColumn, 1));
+                }
+                break;
+            case '~':
+                tokens.push_back(makeToken(TokenKind::Tilde, "~", startLine, startColumn, 1));
                 break;
             case '+':
                 if (!isAtEnd() && peek() == '=') {

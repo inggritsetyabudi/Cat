@@ -1,0 +1,44 @@
+choice Shape {
+    circle(Float64)
+    rect(Float64, Float64)
+    none
+}
+
+choice Wrapped {
+    some(String)
+    none
+}
+
+fn describe(figure: ref Shape) -> Int32 {
+    if figure is circle {
+        return 1
+    }
+    if figure is none {
+        return 0
+    }
+    return 2
+}
+
+fn main() -> Int32 {
+    val figure: Shape = circle(1.0)
+    println(describe(ref figure))
+    println(figure is circle)
+    println(figure is rect)
+    val maybe: Maybe[Int32] = Some(7)
+    println(maybe is Some)
+    println(maybe is None)
+    val result: Result[Int32, String] = Ok(7)
+    println(result is Ok)
+    println(result is Fail)
+    val wrapped: Wrapped = some(String.from("owned"))
+    println(wrapped is some)
+    pick wrapped {
+        some(text) {
+            println(text.as_str())
+        }
+        none {
+            println("none")
+        }
+    }
+    return 0
+}

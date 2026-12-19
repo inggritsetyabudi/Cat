@@ -12,7 +12,7 @@ enum class TokenKind {
     KwImport, KwShare, KwSuper,
     KwAs, KwOver, KwFail, KwPick, KwRaw, KwAnd, KwOr, KwNot, KwIn,
     KwRef, KwMut, KwTry, KwForeign, KwStatic,
-    KwContract, KwImplements, KwWith, KwSelf, KwTrue, KwFalse,
+    KwContract, KwImplements, KwWith, KwSelf, KwTrue, KwFalse, KwIs,
 
     // Punctuation
     LBracket, RBracket,
@@ -28,6 +28,8 @@ enum class TokenKind {
     Less, LessEq,
     Greater, GreaterEq,
     Plus, Minus, Star, Slash, Percent,
+    At, Amp, Pipe, Caret, Tilde, ShiftLeft, ShiftRight,
+    AmpEqual, PipeEqual, CaretEqual, ShiftLeftEqual, ShiftRightEqual,
 
     // Literals/Identifiers
     Identifier,

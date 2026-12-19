@@ -1,6 +1,7 @@
 #include "semantic/type_checking/types/types_internal.h"
 
 #include <algorithm>
+#include <limits>
 #include <unordered_map>
 #include <utility>
 
@@ -81,6 +82,10 @@ private:
 
         if (type.name == "Array") {
             return computeFixedArray(type);
+        }
+
+        if (type.name == "Pool") {
+            return computePool(type);
         }
 
         if (auto layout = computeBuiltin(type)) {
@@ -189,6 +194,55 @@ private:
         layout.ffiStable = false;
         layout.sizeBytes = *byteSize;
         layout.alignBytes = elementLayout->alignBytes;
+        layout.passKind = classifyAggregatePass(layout);
+        return layout;
+    }
+
+    // Pool[T, N] inline layout (frontend model; native lowering is
+    // staged by name at admission): a header of owning tag,
+    // generation and live length (one word each, matching Id[T]),
+    // then N payload slots at payload stride. Slots past the live
+    // length hold no T; drop/reset walk only the live prefix in
+    // reverse order. A payload cycle through Pool has no finite
+    // layout and resolves to nullopt via the shape stack guard.
+    std::optional<TypeLayoutInfo> computePool(const ResolvedType& type) {
+        if (type.params.size() != 2) {
+            return std::nullopt;
+        }
+        const auto capacity = parseFixedArrayLength(type.params[1].name);
+        if (!capacity.has_value() || *capacity == 0) {
+            return std::nullopt;
+        }
+        const auto payloadLayout = compute(type.params.front());
+        if (!payloadLayout.has_value() || payloadLayout->isTemplate) {
+            return std::nullopt;
+        }
+        const size_t word = pointerSizeBytes(target);
+        const size_t stride = roundUp(
+            std::max<size_t>(payloadLayout->sizeBytes, 1),
+            std::max<size_t>(payloadLayout->alignBytes, 1));
+        const auto slotsSize = fixedArrayByteSize(*capacity, stride, target);
+        if (!slotsSize.has_value()) {
+            return std::nullopt;
+        }
+        TypeLayoutInfo layout;
+        layout.typeName = type.describe();
+        layout.repr = "claw-pool";
+        layout.abi = "claw";
+        layout.kind = TypeLayoutKind::Aggregate;
+        layout.ffiStable = false;
+        layout.alignBytes = std::max(word, payloadLayout->alignBytes);
+        const size_t headerSize = roundUp(word * 3, layout.alignBytes);
+        if (*slotsSize > std::numeric_limits<size_t>::max() - headerSize) {
+            return std::nullopt;
+        }
+        layout.sizeBytes = roundUp(headerSize + *slotsSize, layout.alignBytes);
+        layout.fields.push_back(LayoutFieldInfo{"arena_tag", makeUnknownType("USize"), 0, word, word});
+        layout.fields.push_back(LayoutFieldInfo{"generation", makeUnknownType("USize"), word, word, word});
+        layout.fields.push_back(LayoutFieldInfo{"len", makeUnknownType("USize"), word * 2, word, word});
+        layout.fields.push_back(LayoutFieldInfo{
+            "slots", type.params.front(), headerSize, *slotsSize,
+            payloadLayout->alignBytes});
         layout.passKind = classifyAggregatePass(layout);
         return layout;
     }

@@ -48,6 +48,18 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.CreateCall(rt.abortFn, {});
         rt.builder.CreateUnreachable();
     }
+    { // defect.shift_out_of_range: message, fflush(stderr), abort.
+        auto* fn = rt.defineRuntime("claw.runtime.defect.shift_out_of_range", rt.voidTy, {});
+        fn->addFnAttr(llvm::Attribute::NoReturn);
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.builder.CreateCall(
+            rt.fputsFn,
+            {rt.cstr("fatal: shift count is negative or at least the integer width; the shift count must be smaller than the width.\n"),
+             rt.loadStderr()});
+        rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
+        rt.builder.CreateCall(rt.abortFn, {});
+        rt.builder.CreateUnreachable();
+    }
     { // anchor.alloc(size): at least one byte, fatal on failure.
         auto* fn = rt.defineRuntime("claw.runtime.anchor.alloc", rt.ptrTy, {rt.i64Ty});
         rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));

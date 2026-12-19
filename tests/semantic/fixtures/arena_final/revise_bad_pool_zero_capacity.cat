@@ -1,0 +1,10 @@
+// Pool capacity N must be a positive compile-time constant.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Node, 0] = Pool[Node, 0].new()
+    println(pool.len())
+    return 0
+}

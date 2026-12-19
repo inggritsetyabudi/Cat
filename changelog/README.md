@@ -6,6 +6,7 @@ Indeks ini digenerate dari nama berkas (150 entri, terbaru dulu; judul diambil d
 
 ## 2026-12
 
+- [`2026-12-19-keputusan-final-rekonsiliasi.md`](./2026-12-19-keputusan-final-rekonsiliasi.md) — Keputusan final 13 poin + revisi Arena — rekonsiliasi dokumen (19 Des 2026)
 - [`2026-12-17-v01-v03-hardening.md`](./2026-12-17-v01-v03-hardening.md) — Pemantapan v0.1–v0.3 — 17 Des 2026
 - [`2026-12-17-bughunt2-depth-guard.md`](./2026-12-17-bughunt2-depth-guard.md) — Bughunt2 — guard kedalaman parser (17 Desember 2026, lokal)
 - [`2026-12-15-maturity-pass.md`](./2026-12-15-maturity-pass.md) — Pematangan Cat — 15 Desember 2026 (lokal, belum push)

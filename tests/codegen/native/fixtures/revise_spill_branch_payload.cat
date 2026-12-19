@@ -4,7 +4,7 @@ shape SpillConfig {
 }
 
 choice SpillWrapped[T] {
-    some(value: T)
+    some(T)
     none
 }
 

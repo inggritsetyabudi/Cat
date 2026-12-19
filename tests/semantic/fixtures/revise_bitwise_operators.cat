@@ -1,0 +1,28 @@
+fn main() -> Int32 {
+    val a: Int32 = 12
+    val b: Int32 = 10
+    println(a & b)
+    println(a | b)
+    println(a ^ b)
+    println(~a)
+    println(a << 2)
+    println(a >> 2)
+    val negative: Int32 = -16
+    println(negative >> 2)
+    val unsigned: UInt32 = 2147483648
+    println(unsigned >> 4)
+    if a & b == 8 {
+        println(1)
+    }
+    if a | b == 14 and a ^ b == 6 {
+        println(2)
+    }
+    var flags: Int32 = 1
+    flags |= 4
+    flags &= 5
+    flags ^= 1
+    flags <<= 3
+    flags >>= 1
+    println(flags)
+    return 0
+}

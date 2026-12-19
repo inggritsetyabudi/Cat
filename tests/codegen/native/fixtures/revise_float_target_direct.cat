@@ -1,6 +1,6 @@
 choice FloatRoute {
-    narrow(value: Float64)
-    wide(value: Float64)
+    narrow(Float64)
+    wide(Float64)
 }
 
 fn pass32(value: Float32) -> Float32 {

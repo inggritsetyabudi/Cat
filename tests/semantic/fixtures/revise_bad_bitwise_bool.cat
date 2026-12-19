@@ -1,0 +1,8 @@
+fn main() -> Int32 {
+    val a: Bool = true
+    val b: Bool = false
+    if a & b {
+        println(1)
+    }
+    return 0
+}

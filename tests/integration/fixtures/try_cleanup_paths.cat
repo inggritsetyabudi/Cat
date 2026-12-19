@@ -1,6 +1,6 @@
 choice Label {
-    text(value: String)
-    number(value: Int32)
+    text(String)
+    number(Int32)
 }
 
 shape OwnedBundle {

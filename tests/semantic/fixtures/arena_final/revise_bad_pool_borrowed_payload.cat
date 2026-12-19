@@ -1,0 +1,6 @@
+// Pool payloads follow the Arena rule: owned, no borrowed storage.
+fn main() -> Int32 {
+    var pool: Pool[Str, 2] = Pool[Str, 2].new()
+    println(pool.len())
+    return 0
+}

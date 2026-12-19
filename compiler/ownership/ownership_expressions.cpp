@@ -409,7 +409,11 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         }
 
         checkExpr(binary->left.get(), false);
-        checkExpr(binary->right.get(), false);
+        if (binary->op != "is") {
+            // `value is variant`: the right side is a variant tag,
+            // not a value, and the test does not consume the choice.
+            checkExpr(binary->right.get(), false);
+        }
         return;
     }
 

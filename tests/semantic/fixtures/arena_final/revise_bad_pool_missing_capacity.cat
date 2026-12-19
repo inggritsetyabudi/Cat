@@ -1,0 +1,10 @@
+// Pool needs both a payload type and a compile-time capacity.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Node] = Pool[Node].new()
+    println(pool.len())
+    return 0
+}

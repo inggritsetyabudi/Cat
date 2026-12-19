@@ -246,6 +246,38 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
         builder.SetInsertPoint(ok_block);
     }
 
+    if (binary.op == "shift_left" || binary.op == "shift_right") {
+        // Overshift is a defect in every mode (Setya, 2026-12-19):
+        // a negative count or a count at or beyond the type width
+        // never reaches the LLVM shift, exactly like the div guard.
+        llvm::Type* type = llvm_type(operand_type);
+        const unsigned width = direct_integer_bit_width(operand_type);
+        llvm::Value* width_value =
+            llvm::ConstantInt::get(type, width);
+        llvm::Value* too_large = builder.CreateICmpUGE(
+            right, width_value, temp_name("shift.too.large"));
+        llvm::Value* invalid = too_large;
+        if (is_signed_direct_integer_type(operand_type)) {
+            llvm::Value* negative = builder.CreateICmpSLT(
+                right, llvm::ConstantInt::get(type, 0),
+                temp_name("shift.negative"));
+            invalid = builder.CreateOr(
+                too_large, negative, temp_name("shift.invalid"));
+        }
+        arithmetic_right = builder.CreateSelect(
+            invalid, llvm::ConstantInt::get(type, 0), right,
+            temp_name("shift.safe.count"));
+        llvm::BasicBlock* fail_block = inline_block("shift.range");
+        llvm::BasicBlock* ok_block = inline_block("shift.ok");
+        builder.CreateCondBr(invalid, fail_block, ok_block);
+        builder.SetInsertPoint(fail_block);
+        llvm::CallInst* defect_call =
+            builder.CreateCall(module_builder.shift_out_of_range_function(), {});
+        defect_call->setDoesNotReturn();
+        builder.CreateUnreachable();
+        builder.SetInsertPoint(ok_block);
+    }
+
     if (binary.op == "add") {
         result = is_direct_floating_type(operand_type)
             ? builder.CreateFAdd(left, arithmetic_right, operation_name)
@@ -266,6 +298,19 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
         } else {
             result = builder.CreateUDiv(left, arithmetic_right, operation_name);
         }
+    } else if (binary.op == "bit_and") {
+        result = builder.CreateAnd(left, arithmetic_right, operation_name);
+    } else if (binary.op == "bit_or") {
+        result = builder.CreateOr(left, arithmetic_right, operation_name);
+    } else if (binary.op == "bit_xor") {
+        result = builder.CreateXor(left, arithmetic_right, operation_name);
+    } else if (binary.op == "shift_left") {
+        result = builder.CreateShl(left, arithmetic_right, operation_name);
+    } else if (binary.op == "shift_right") {
+        // Arithmetic on signed types, logical on unsigned types.
+        result = is_signed_direct_integer_type(operand_type)
+            ? builder.CreateAShr(left, arithmetic_right, operation_name)
+            : builder.CreateLShr(left, arithmetic_right, operation_name);
     } else if (binary.op == "rem") {
         result = is_signed_direct_integer_type(operand_type)
             ? builder.CreateSRem(left, arithmetic_right, operation_name)
@@ -558,6 +603,11 @@ void FunctionBuilder::build() {
                         : builder.CreateSub(
                               llvm::ConstantInt::get(llvm_type(result_type), 0), operand,
                               sanitize_local_name(unary->result));
+                } else if (unary->op == "~") {
+                    result = builder.CreateXor(
+                        operand,
+                        llvm::ConstantInt::getAllOnesValue(llvm_type(result_type)),
+                        sanitize_local_name(unary->result));
                 } else {
                     result = builder.CreateXor(
                         operand, builder.getTrue(), sanitize_local_name(unary->result));

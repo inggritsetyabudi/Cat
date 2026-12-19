@@ -21,7 +21,11 @@ rekursif `Arena[Node]` tepat sekali per tingkat (payload `Anchor` bersarang teta
 payload self-referential
 lewat `Id[T]`; `Id` basi/arena lain adalah bug logika — debug panic
 generasi+tag, release bounds check saja, tidak pernah `None`, tidak pernah
-memory-unsafe; pool/bump dicadangkan v1.x (tanpa fixture).
+memory-unsafe. `Pool[T, N]` (revisi 19 Des 2026) API identik termasuk
+`try_get_mut`, kapasitas compile-time positif, penuh = OOM, tanpa
+`free` per slot, tanpa bump campur tipe; irisan ini frontend saja
+(parser/sema/HIR/MIR/LIR), lowering inline ditolak bernama di
+admission + legacy.
 
 ## Positif (wajib lolos `claw check`, output persis bila dijalankan)
 
@@ -69,7 +73,16 @@ release tidak diasertakan).
 | `revise_bad_arena_final_try_get_mut_borrowed.cat` | Borrow checker: `alloc` selagi hasil `try_get_mut` hidup |
 | `revise_bad_arena_final_get_mut_borrowed.cat` | Borrow checker: `get_mut` selagi borrow `get` hidup |
 | `revise_bad_arena_final_alloc_borrowed.cat` | Borrow checker: `alloc` selagi borrow `get` hidup |
-| `revise_bad_arena_final_pool.cat` / `revise_bad_arena_final_bump.cat` | ``error: `Arena[Node].pool(...)` is reserved for a future pool/bump arena profile`` (idem bump) |
+| `revise_bad_arena_final_pool.cat` | ``error: `Arena[Node].pool(...)` is not a constructor`` + hint `Pool[T, N].new()` |
+| `revise_bad_arena_final_bump.cat` | ``error: `arena.bump(...)` is not part of Cat: there is no mixed-type bump arena`` |
+| `revise_pool_basic.cat` / `revise_pool_field_param.cat` | Positif frontend Pool (check/HIR/MIR/LIR); `claw build` menolak bernama: `Pool[T, N] inline storage lowering is staged` |
+| `revise_bad_pool_zero_capacity.cat` | ``error: Pool capacity must be a positive integer literal`` |
+| `revise_bad_pool_missing_capacity.cat` | ``error: `Pool` needs a payload type and a compile-time capacity`` |
+| `revise_bad_pool_borrowed_payload.cat` | ``error: arena payloads must be owned and cannot borrow`` |
+| `revise_bad_pool_alloc_borrowed.cat` | Borrow checker: `alloc` selagi borrow `get` hidup |
+| `revise_bad_pool_immutable_alloc.cat` | ``error: `alloc` needs a mutable pool (`var` or `ref mut`), not `val` `` |
+| `revise_bad_pool_free.cat` | ``error: Type 'Pool' does not provide method 'free'`` |
+| `revise_bad_pool_layout_cycle.cat` | ``error: Owned type layout cycle requires indirection`` (slot inline) |
 | `revise_bad_arena_final_id_order.cat` | ``error: `Id[Node]` handles support `==` and `!=` only`` |
 | `revise_bad_arena_final_index.cat` | ``error: indexing `arena[id]` is not supported; read the payload with `arena.get(id)` `` |
 | `revise_bad_arena_final_id_name.cat` | ``error: 'Id' is a built-in type name and cannot be redeclared`` |

@@ -369,12 +369,15 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
             base == "CStr" || base == "OwnedCStr" || isRawAddressTypeName(base)) {
             return reject(current);
         }
-        if (base == "Array" && current.params.size() == 2) {
+        if ((base == "Array" || base == "Pool") && current.params.size() == 2) {
+            // The second argument is a compile-time count, not a type.
             return self(self, current.params.front());
         }
         if (base == "Tuple" || base == "Maybe" || base == "Result" ||
             base == "Vec" || base == "Map" || base == "Set" || base == "Queue" ||
             base == "Range" || base == "Anchor" || base == "Arena" || base == "Id") {
+            // Pool[T, N] is handled above; Arena[T] is a heap
+            // indirection, so its payload recursion is safe here.
             return std::all_of(current.params.begin(), current.params.end(),
                                [&](const ResolvedType& param) { return self(self, param); });
         }
@@ -422,14 +425,20 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
     return validate(validate, type);
 }
 
-// Every Arena[T]/Id[T] spelled in a type position validates its
-// payload there, so `Arena[Str]` is rejected at the annotation, not
-// only at alloc. Nested spellings (Maybe[Id[Str]], Arena[Arena[Str]])
-// are found by walking type arguments.
+// Every Arena[T]/Pool[T, N]/Id[T] spelled in a type position
+// validates its payload there, so `Arena[Str]` / `Pool[Str, 2]` are
+// rejected at the annotation, not only at alloc. Nested spellings
+// (Maybe[Id[Str]], Arena[Arena[Str]]) are found by walking type
+// arguments; a Pool capacity argument is a count, not a type, and is
+// skipped by the walk below.
 bool SemanticAnalyzer::validateArenaTypesInType(const ResolvedType& type, const AstNode* node) {
     bool valid = true;
-    if ((type.name == "Arena" || type.name == "Id") && type.params.size() == 1) {
+    if (((type.name == "Arena" || type.name == "Id") && type.params.size() == 1) ||
+        (type.name == "Pool" && type.params.size() == 2)) {
         valid = validateArenaPayloadType(type.params.front(), node) && valid;
+    }
+    if (type.name == "Pool" && type.params.size() == 2) {
+        return validateArenaTypesInType(type.params.front(), node) && valid;
     }
     for (const auto& param : type.params) {
         valid = validateArenaTypesInType(param, node) && valid;

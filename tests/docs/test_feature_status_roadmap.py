@@ -68,8 +68,10 @@ class TestRoadmapInventory(unittest.TestCase):
         # NaN-to-zero, fptosi.sat lowering; fixture-gated in the ledger)
         # + 1 nested pick pattern payload (G2-PRD-4-PATTERN-PAYLOAD)
         # + 1 Vec growth (G2-PRD-2-VEC-GROWTH, ratified 2026-12-19).
-        self.assertEqual(counts['[diterima compiler]'], 62)
-        self.assertEqual(counts['[diputuskan]'], 290)
+        # Decided 290 + 14 PRD section 22 atoms (13 final decisions +
+        # Arena Pool revision, decided 2026-12-19, none accepted).
+        self.assertEqual(counts['[diterima compiler]'], 64)
+        self.assertEqual(counts['[diputuskan]'], 304)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)
         for label, count in counts.items():

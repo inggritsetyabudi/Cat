@@ -467,6 +467,13 @@
       "source_excerpt": "| C | bitwise (`& \\| ^ ~ << >>`), hanya tipe integer |"
     },
     {
+      "id": "G2-PRD-6-KEPUTUSAN-FE1",
+      "source": "PRD:6",
+      "source_anchor": "design/prd/PRD.md#6-operator-presedensi-asosiativitas",
+      "requirement_description": "Annotation tertutup, payload choice posisional, bitwise, dan is varian keputusan final Setya 2026-12-19 poin 7-9.",
+      "source_excerpt": "`is` hanya menguji varian `choice` dan menghasilkan `Bool`"
+    },
+    {
       "id": "G2-PRD-6-COMPOUND",
       "source": "PRD:6",
       "source_anchor": "design/prd/PRD.md#6-operator-presedensi-asosiativitas",
@@ -498,8 +505,8 @@
       "id": "G2-PRD-6-IS-REF",
       "source": "PRD:6",
       "source_anchor": "design/prd/PRD.md#6-operator-presedensi-asosiativitas",
-      "requirement_description": "is hanya untuk ref dan membandingkan alamat, bukan kesamaan nilai atau pattern matching.",
-      "source_excerpt": "- `is` hanya untuk `ref`, membandingkan alamat."
+      "requirement_description": "Arti lama is sebagai identitas ref digantikan keputusan final Setya 2026-12-19 poin 9.",
+      "source_excerpt": "`is` hanya menguji varian `choice` dan menghasilkan `Bool`"
     },
     {
       "id": "G2-PRD-6-NONASSOC",
@@ -3330,11 +3337,116 @@
       "source_excerpt": "Arena final bertipe homogen `Arena[T]`"
     },
     {
+      "id": "G2-POOL-FRONTEND",
+      "source": "PRD:21",
+      "source_anchor": "design/prd/PRD.md#21-arena-final-arenat-dan-idt",
+      "requirement_description": "Pool[T, N] frontend revisi Arena Setya 2026-12-19.",
+      "source_excerpt": "Arena final bertipe homogen `Arena[T]`"
+    },
+    {
       "id": "G2-PRD-2-VEC-GROWTH",
       "source": "PRD:2",
       "source_anchor": "design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
       "requirement_description": "Pertumbuhan Vec push/try_push/pop ratifikasi Setya 2026-12-19.",
       "source_excerpt": "Pertumbuhan `Vec`: `push`/`try_push`/`pop` (diratifikasi Setya, 19 Des 2026)"
+    },
+    {
+      "id": "G2-PRD-22-GENERIC-FN",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Parameter tipe kurung siku sesudah nama fn, kendala klausa with sesudah parameter, badan diperiksa terhadap kendala saat definisi, monomorphization, argumen tipe eksplisit boleh; bentuk [T with C] lama superseded.",
+      "source_excerpt": "Badan fungsi diperiksa terhadap kendalanya saat definisi, bukan saat pemakaian."
+    },
+    {
+      "id": "G2-PRD-22-GENERIC-IMPLEMENTS",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "implements boleh generik dengan kendala; sah hanya bila kontrak atau tipe di paket yang sama; tumpang tindih pasangan tipe-kontrak ditolak saat definisi; tanpa specialization; tipe pihak ketiga lewat shape pembungkus.",
+      "source_excerpt": "Dua `implements` yang bisa berlaku pada pasangan (tipe, kontrak) yang sama ditolak saat definisi"
+    },
+    {
+      "id": "G2-PRD-22-BUILTIN-CONTRACTS",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Show dan Default kontrak stdlib biasa, dapat di-@derive dengan pemeriksaan semua field; Send dan Sync diturunkan otomatis, tidak pernah manual; Id[T] tanpa syarat, Arena[T] dan Pool[T, N] mengikuti T; threading sesudah v1.",
+      "source_excerpt": "`Send` dan `Sync` diturunkan otomatis dari isi tipe dan tidak pernah ditulis manual."
+    },
+    {
+      "id": "G2-PRD-22-SPAN",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Span dibuat x.span(a, b) panic di luar rentang atau x.try_span(a, b) Maybe; tidak hidup melewati sumber; sumber tidak berubah ukuran selama span hidup lewat borrow dataflow; cek batas semua mode; indexing range koleksi untuk Span superseded.",
+      "source_excerpt": "Dibuat dengan `x.span(a, b)` (panic bila di luar rentang) atau `x.try_span(a, b)`"
+    },
+    {
+      "id": "G2-PRD-22-COLLECTION-ELEMENTS",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Array[T, N] dan elemen Vec, Set, Map, Arena tidak dibatasi termasuk drop, drop urutan terbalik; indeks berarti pinjam, replace memindahkan keluar; spesifikasi borrow adalah dataflow, pemeriksa leksikal hanya perancah.",
+      "source_excerpt": "Spesifikasi borrow checker adalah **dataflow**"
+    },
+    {
+      "id": "G2-PRD-22-FOREIGN",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Signature foreign hanya di blok foreign c di kode; claw.toml hanya penautan di samping konfigurasi proyek; entri signature lama di claw.toml dihapus pada irisan eksekusi tersendiri; panggilan foreign hanya di raw dengan pembungkus safe.",
+      "source_excerpt": "Signature fungsi asing ditulis hanya di kode"
+    },
+    {
+      "id": "G2-PRD-22-ANNOTATION",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Annotation wajib berawalan @ termasuk @derive dan bawaan constructor, test, deprecated; annotation tak dikenal adalah error, bukan diabaikan.",
+      "source_excerpt": "Annotation yang tidak dikenal compiler adalah error, bukan diabaikan"
+    },
+    {
+      "id": "G2-PRD-22-CHOICE-PAYLOAD",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Payload varian choice hanya posisional konsisten argumen fungsi; nama field lewat shape pembungkus.",
+      "source_excerpt": "Payload varian `choice` hanya posisional"
+    },
+    {
+      "id": "G2-PRD-22-BITWISE-IS",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Operator bitwise untuk integer dengan presedensi di atas perbandingan; overshift panic semua mode; geser kanan aritmetik untuk bertanda dan logika untuk tak bertanda; is hanya menguji varian choice menghasilkan Bool, pengikatan lewat pick; is alamat ref lama superseded.",
+      "source_excerpt": "`is` hanya menguji varian `choice` dan menghasilkan `Bool`"
+    },
+    {
+      "id": "G2-PRD-22-CLOSURE",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Closure bentuk ekspresi dan blok; tangkapan bawaan meminjam, move mengambil kepemilikan, closure yang lolos dari variabel tangkapan wajib move; return keluar dari closure; tipe fungsi fn(Int32, Int32) -> Int32.",
+      "source_excerpt": "Closure yang dikembalikan atau disimpan lebih lama dari variabel yang ditangkap wajib `move`"
+    },
+    {
+      "id": "G2-PRD-22-FSTRING",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "F-string dengan kurung ganda untuk literal, ekspresi wajib berkontrak Show diperiksa compile, diperluas saat compile; tanpa mini-bahasa format, revisi eksplisit dari ringkasan {expr:spec} sebelumnya.",
+      "source_excerpt": "**Tidak ada mini-bahasa format**"
+    },
+    {
+      "id": "G2-PRD-22-CHAR-STRING-UNIT",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Char satu Unicode scalar, byte memakai UInt8; String UTF-8 valid dan tidak bisa diindeks bilangan, akses iterasi eksplisit; Unit dan () nilai yang boleh disimpan, fn tanpa tipe kembalian mengembalikan Unit.",
+      "source_excerpt": "`Unit` adalah tipe nilai kosong, ditulis `()`, dan boleh disimpan sebagai nilai"
+    },
+    {
+      "id": "G2-PRD-22-OVERFLOW",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Operator biasa dan konversi menyempit diperiksa semua mode termasuk release, di luar rentang panic, bagi nol panic; checked mengembalikan Maybe, wrapping melingkar, saturating tertahan batas; cek keamanan dipertahankan di release; float IEEE tanpa panic; kebijakan wrapping release lama superseded.",
+      "source_excerpt": "diperiksa di **semua mode**, termasuk release"
+    },
+    {
+      "id": "G2-PRD-22-POOL",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Pool[T, N] inline tanpa heap API identik Arena[T] alloc, try_alloc, get, get_mut, try_get, try_get_mut, reset; pool penuh semantik OOM; tanpa free per slot; alamat tetap lewat static; try_get_mut ada ditegaskan Setya 19 Des 2026 19:13 WIB cermin try_get tanpa panic Result ArenaError cek generasi dan tag semua mode; bump campur tipe dan ref tersimpan ditolak tetap.",
+      "source_excerpt": "`Pool[T, N]` adalah penyimpanan inline sebanyak `N` slot tanpa heap"
     }
   ]
 }

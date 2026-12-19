@@ -112,7 +112,8 @@ CASES = {**ADMITTED, **EXTRA}
 
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
-# f-string interpolation is deferred, Arena pool/bump is reserved v1.x.
+# f-string interpolation is deferred, Arena.pool(...) is not a
+# constructor (Pool[T, N] is its own type, frontend-tracked only).
 # Needles are substrings of the real diagnostics; sentinels must stay
 # byte-identical, so a silent fallback or partial artifact fails.
 EXTRA_REJECTED = {
@@ -122,9 +123,12 @@ EXTRA_REJECTED = {
     # f-strings yet); pin its exact text so any change is reviewed.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
                               "Expected ')' after arguments"),
-    "arena-pool-reserved": (
+    "arena-pool-not-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_pool.cat",
-        "reserved for a future pool/bump arena profile"),
+        "is not a constructor"),
+    "pool-lowering-staged": (
+        ARENA_FINAL / "revise_pool_basic.cat",
+        "Pool[T, N] inline storage lowering is staged"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
