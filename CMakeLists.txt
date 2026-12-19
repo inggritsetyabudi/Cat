@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.20)
 # below; docs describe how to check it instead of restating a number.
 # 0.3.0 matches the documented v0.1-v0.3 surface; it is a development
 # version, not a tagged/stable release claim (see docs/compiler/STATUS.md).
-set(CMAKE_CXX_COMPILER_LAUNCHER "${CMAKE_CURRENT_SOURCE_DIR}/tools/ci_launcher.sh")
+set(CMAKE_CXX_COMPILER_LAUNCHER python3 "${CMAKE_CURRENT_SOURCE_DIR}/tools/ci_launcher.py")
 project(claw VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
