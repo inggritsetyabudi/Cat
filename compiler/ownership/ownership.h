@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -142,6 +143,14 @@ private:
     void checkCallExpr(CallExpr* call);
     void consumePatternSource(const Expr* expr);
     void registerTuplePatternBindings(const PickPattern* pattern, const ResolvedType& type);
+    // Registers every binding in a pick pattern tree with its payload
+    // type, recursing through nested variant and tuple patterns.
+    void registerPickPatternBindings(
+        const PickPattern* pattern, const ResolvedType& type, int depth = 0,
+        bool dropFlatWildcards = true);
+    // True when a value of this type owns data anywhere inside it
+    // (including a nested choice payload such as Maybe[String]).
+    bool pickTypeContainsOwned(const ResolvedType& type, std::unordered_set<std::string>& visiting);
 
     void enterScope(const BlockStmt* block = nullptr, ScopeKind kind = ScopeKind::Normal);
     void exitScope();

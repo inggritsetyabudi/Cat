@@ -1312,12 +1312,38 @@ run_check_fail "empty pick statement is rejected" \
 run_check_fail "empty pick value is rejected" \
   "$FIXTURE_DIR/revise_bad_pick_value_empty.cat" \
   "A \`pick\` needs at least one branch"
-run_check_fail "nested choice pattern is rejected by name" \
-  "$FIXTURE_DIR/revise_bad_pick_nested_choice_staged.cat" \
-  "Nested choice patterns are not supported yet"
-run_check_fail "nested tuple payload pattern is rejected by name" \
-  "$FIXTURE_DIR/revise_bad_pick_nested_tuple_payload.cat" \
-  "Nested tuple patterns in a \`pick\` branch payload are not supported yet"
+run_check_pass "nested pick patterns" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_pick_nested_patterns.cat"
+run_check_fail "nested pick non-exhaustive names the missing case" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_non_exhaustive.cat" \
+  "Non-exhaustive pick for choice type 'Result'. Missing case: \`Ok(None)\`"
+run_check_fail "nested pick unreachable branch is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_unreachable.cat" \
+  "Unreachable pick branch: \`Ok(Some(_))\` is already covered"
+run_check_fail "nested pick unknown variant is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_unknown_variant.cat" \
+  "Unknown choice variant 'Smoe' for type 'Maybe'"
+run_check_fail "nested pick arity is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_arity.cat" \
+  "Pattern 'Some' expects 1 payload pattern, got 2"
+run_check_fail "nested pick duplicate binding is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_duplicate_binding.cat" \
+  "Duplicate pick binding: extra"
+run_check_fail "nested variant pattern on a plain payload is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_variant_on_plain.cat" \
+  "Pattern 'Some(...)' is a choice variant pattern, but this position has type Int32"
+run_check_fail "nested tuple pattern on a plain payload is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_tuple_on_plain.cat" \
+  "Tuple pick pattern at value payload requires a tuple value, got Int32"
+run_check_fail "pick guard is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_pick_guard.cat" \
+  "Pick guards are not part of Cat"
+run_check_fail "pick or-pattern is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_pick_or_pattern.cat" \
+  "Or-patterns are not part of Cat"
+run_check_fail "nested owned payload from a borrowed pick is rejected" \
+  "$FIXTURE_DIR/revise_bad_pick_nested_borrowed_owned.cat" \
+  "Cannot pick an owned payload out of a borrowed"
 run_check_fail "literal pick pattern is rejected by name" \
   "$FIXTURE_DIR/revise_bad_pick_literal_pattern.cat" \
   "Literal patterns are not supported yet"

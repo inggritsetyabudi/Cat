@@ -107,18 +107,9 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             consumePatternSource(pickExpr->value.get());
         }
         const ChoiceInfo* choiceInfo = pickedType.isUnknown() ? nullptr : semantic->lookupChoiceForType(pickedType);
-        const auto choiceBindings = choiceInfo
-            ? buildTypeBindings(choiceInfo->typeParams, pickedType.params)
-            : std::unordered_map<std::string, ResolvedType>{};
         if (choiceInfo) {
-            const bool hasOwnedPayload = std::any_of(
-                choiceInfo->variants.begin(),
-                choiceInfo->variants.end(),
-                [&](const auto& entry) {
-                    return std::any_of(entry.second.payloadTypes.begin(), entry.second.payloadTypes.end(), [&](const ResolvedType& payloadType) {
-                        return substituteType(payloadType, choiceBindings).isOwned();
-                    });
-                });
+            std::unordered_set<std::string> visiting;
+            const bool hasOwnedPayload = pickTypeContainsOwned(pickedType, visiting);
             if (hasOwnedPayload) {
                 if (pickedType.isView()) {
                     reportError(
@@ -137,33 +128,47 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         const auto baseline = varStates;
         const bool baselineReachable = pathReachable;
 
+        const std::function<bool(const PickPattern*, bool)> hasNestedPattern =
+            [&](const PickPattern* pattern, bool topLevel) -> bool {
+            if (!pattern) {
+                return false;
+            }
+            if (!topLevel && pattern->kind == PickPatternKind::Variant) {
+                return true;
+            }
+            for (const auto& element : pattern->elements) {
+                if (pattern->kind == PickPatternKind::Variant &&
+                    element->kind == PickPatternKind::Tuple) {
+                    return true;
+                }
+                if (hasNestedPattern(element.get(), false)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::unordered_set<std::string> ownedVisiting;
+        const bool pickUsesDecisionTree = std::any_of(
+            pickExpr->branches.begin(), pickExpr->branches.end(), [&](const PickBranch& branch) {
+                return hasNestedPattern(branch.pattern.get(), true) ||
+                    (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     pickTypeContainsOwned(pickedType, ownedVisiting));
+            });
         std::optional<std::unordered_map<std::string, TrackedVar>> mergedState;
         for (const auto& branch : pickExpr->branches) {
             varStates = baseline;
             pathReachable = baselineReachable;
             enterScope(branch.body.get(), ScopeKind::Normal);
-            if (pickedType.name == "Tuple" && branch.tuplePattern) {
-                registerTuplePatternBindings(branch.tuplePattern.get(), pickedType);
-            }
-            if (choiceInfo) {
-                const auto variantIt = choiceInfo->variants.find(branch.tag);
-                if (variantIt != choiceInfo->variants.end()) {
-                    const auto& payloadTypes = variantIt->second.payloadTypes;
-                    for (size_t i = 0; i < branch.bindings.size(); ++i) {
-                        const ResolvedType payloadType = i < payloadTypes.size()
-                            ? substituteType(payloadTypes[i], choiceBindings)
-                            : makeUnknownType();
-                        defineTrackedVar(
-                            branch.bindings[i],
-                            TrackedVar{
-                                payloadType,
-                                false,
-                                StorageState::Initialized,
-                                {},
-                                std::nullopt,
-                                i < branch.bindingKeys.size() ? branch.bindingKeys[i] : std::string{}});
-                    }
-                }
+
+            if (branch.pattern &&
+                !(branch.pattern->kind == PickPatternKind::Binding && branch.tag == "_")) {
+                // A rewritten binding branch defines its name through
+                // the inserted `val` in the body instead. Nested
+                // patterns lower through the decision tree, which
+                // drops discarded payload temporaries itself.
+                registerPickPatternBindings(
+                    branch.pattern.get(), pickedType, 0,
+                    !pickUsesDecisionTree);
             }
 
             if (branch.body) {

@@ -291,6 +291,12 @@ std::optional<size_t> lowerStmt(
             const bool needsJoin = !emitter.blockDefinitelyTerminates(branch.body.get());
             const std::string branchLabel = context.blockName("pick_irrefutable");
             const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            if (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                pickedType && sema.lookupChoiceForType(*pickedType) != nullptr &&
+                pickTypeContainsOwned(sema, *pickedType)) {
+                appendDropForValue(
+                    context, currentBlockIndex, value.text, *pickedType, value.bindingKey);
+            }
             appendInst(context, currentBlockIndex, MirGotoInst{branchLabel});
             lowerBlock(
                 sema,
@@ -305,13 +311,40 @@ std::optional<size_t> lowerStmt(
             }
             return context.addBlock(joinLabel);
         }
+        const bool needsDecisionTree = pickedType && std::any_of(
+            pick->branches.begin(), pick->branches.end(),
+            [&](const PickBranch& branch) {
+                return pickPatternHasNested(branch.pattern.get()) ||
+                    (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     pickTypeContainsOwned(sema, *pickedType));
+            });
+        if (needsDecisionTree) {
+            const bool needsJoin = std::any_of(
+                pick->branches.begin(), pick->branches.end(),
+                [&](const PickBranch& branch) {
+                    return !emitter.blockDefinitelyTerminates(branch.body.get());
+                });
+            const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            lowerPickDecisionTree(
+                sema, context, currentBlockIndex, value, *pickedType, pick->branches,
+                [&](const BlockStmt* body, const std::string& label) {
+                    lowerBlock(
+                        sema, ownership, body, label, context,
+                        needsJoin ? joinLabel : std::string{}, emitter);
+                    return !emitter.blockDefinitelyTerminates(body);
+                });
+            if (!needsJoin) {
+                return std::nullopt;
+            }
+            return context.addBlock(joinLabel);
+        }
         if (pickedType && pickedType->name == "Tuple") {
             if (pick->branches.empty()) {
                 return std::nullopt;
             }
             const auto& branch = pick->branches.front();
             if (branch.tuplePattern) {
-                lowerTuplePickPattern(branch.tuplePattern.get(), value, *pickedType, context, currentBlockIndex);
+                lowerTuplePickPattern(branch.tuplePattern, value, *pickedType, context, currentBlockIndex);
             }
 
             const bool needsJoin = !emitter.blockDefinitelyTerminates(branch.body.get());
@@ -344,7 +377,10 @@ std::optional<size_t> lowerStmt(
         std::vector<MirPickCase> cases;
         cases.reserve(pick->branches.size());
         for (const auto& branch : pick->branches) {
-            cases.push_back(MirPickCase{branch.tag, branch.bindings, context.blockName("pick_" + branch.tag), branch.bindingKeys});
+            auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
+            cases.push_back(MirPickCase{
+                branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
+                std::move(bindingKeys)});
         }
         appendInst(context, currentBlockIndex, MirPickInst{value, cases});
         for (size_t i = 0; i < pick->branches.size(); ++i) {

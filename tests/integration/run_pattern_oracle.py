@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Finite, generated oracle for the supported choice and tuple pick subset.
+"""Finite, generated oracle for the supported choice, tuple, and nested pick subset.
 
 This is deliberately not a general exhaustiveness proof.  It independently
 matches generated patterns against small structural universes, checks both
@@ -183,10 +183,81 @@ def tuple_case(i: int, rng: random.Random) -> Case:
                 expected and i % 4 == 0, "0\n" if expected and i % 4 == 0 else "")
 
 
+# Nested patterns over Result[Maybe[Int32], Int32]: the universe is the
+# three structural values, each pattern covers a known subset, and the
+# oracle independently derives acceptance from first-match coverage.
+NESTED_COVERAGE = {
+    "Ok(Some(value))": frozenset({"Ok/Some"}),
+    "Ok(None)": frozenset({"Ok/None"}),
+    "Ok(_)": frozenset({"Ok/Some", "Ok/None"}),
+    "Ok(value)": frozenset({"Ok/Some", "Ok/None"}),
+    "Fail(error)": frozenset({"Fail"}),
+    "Fail(_)": frozenset({"Fail"}),
+    "_": frozenset({"Ok/Some", "Ok/None", "Fail"}),
+}
+
+NESTED_PATTERN_SETS = [
+    ["Ok(Some(value))", "Ok(None)", "Fail(error)"],
+    ["Ok(Some(value))", "_"],
+    ["Ok(Some(value))", "Fail(error)"],
+    ["Ok(_)", "Ok(Some(value))", "Fail(error)"],
+    ["Ok(Some(value))", "Ok(Some(value))", "Ok(None)", "Fail(error)"],
+    ["Ok(value)", "Fail(error)"],
+    ["Ok(None)", "Fail(error)"],
+    ["Ok(_)", "Fail(_)"],
+    ["_", "Ok(Some(value))"],
+    ["Ok(Some(value))", "Ok(None)", "_"],
+]
+
+
+def nested_case(i: int) -> Case:
+    patterns = NESTED_PATTERN_SETS[i % len(NESTED_PATTERN_SETS)]
+    universe = frozenset({"Ok/Some", "Ok/None", "Fail"})
+    seen: set[str] = set()
+    expected = True
+    diagnostic = None
+    for index, pattern in enumerate(patterns):
+        hit = NESTED_COVERAGE[pattern]
+        if pattern == "_" and index + 1 != len(patterns):
+            expected = False
+            diagnostic = "The '_' catch-all branch must be the last branch"
+            break
+        if hit <= seen and pattern != "_":
+            expected = False
+            if patterns.count(pattern) > 1 and patterns.index(pattern) < index:
+                diagnostic = "Duplicate pick branch: Ok(Some(_))"
+            else:
+                diagnostic = "is already covered by the earlier branches"
+            break
+        seen.update(hit)
+    if expected and seen != set(universe):
+        expected = False
+        missing = sorted(set(universe) - seen)[0]
+        diagnostic = {
+            "Ok/Some": "Missing case: `Ok(Some(_))`",
+            "Ok/None": "Missing case: `Ok(None)`",
+            "Fail": "Missing case: `Fail(_)`",
+        }[missing]
+    arms = "\n".join(f"        {p} {{ println({n}) }}" for n, p in enumerate(patterns))
+    source = f"""fn main() {{
+    val value: Result[Maybe[Int32], Int32] = Ok(Some(1))
+    pick value {{
+{arms}
+    }}
+}}
+"""
+    first = next(
+        (n for n, p in enumerate(patterns) if "Ok/Some" in NESTED_COVERAGE[p]), 0)
+    build = expected and i % 3 == 0
+    return Case(f"nested-{i:03d}", source, expected, universe, diagnostic,
+                build, f"{first}\n" if build else "")
+
+
 def generated_cases() -> list[Case]:
     rng = random.Random(SEED)
     result = ([choice_case(i, rng) for i in range(CASES // 2)] +
-              [tuple_case(i, rng) for i in range(CASES // 2)])
+              [tuple_case(i, rng) for i in range(CASES // 2)] +
+              [nested_case(i) for i in range(30)])
     for kind in ("choice", "tuple"):
         for prefix in (False, True):
             universe = frozenset({"a/payload", "b/payload"}) if kind == "choice" else frozenset({"('field', ('field', 'field'))"})
@@ -269,7 +340,7 @@ def main() -> int:
     built = sum(c.build and c.expected_accept for c in cases)
     backend = "default llvm-direct-lld (no flag)" if default_backend else "legacy clang (no-LLVM variant)"
     print(f"pattern oracle: {len(cases)} deterministic cases passed (seed={SEED}, accept={accepted}, reject={len(cases)-accepted}, built={built}, native backend={backend})")
-    print("scope: finite independent choice-tag and nested tuple-shape matching; not a general exhaustiveness proof")
+    print("scope: finite independent choice-tag, nested tuple-shape, and nested variant matching; not a general exhaustiveness proof")
     return 0
 
 if __name__ == "__main__":

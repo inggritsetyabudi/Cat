@@ -60,7 +60,6 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
 }
 
 ResolvedType SemanticAnalyzer::analyzePickExpr(PickExpr* pickExpr, const ResolvedType* expectedType, bool valueRequired) {
-    ResolvedType type = makeUnknownType();
     const ResolvedType pickedType = analyzeExpr(pickExpr->value.get());
     if (pickExpr->branches.empty()) {
         reportError(
@@ -75,205 +74,16 @@ ResolvedType SemanticAnalyzer::analyzePickExpr(PickExpr* pickExpr, const Resolve
         !dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
         reportError(pickExpr->value.get(), "Pick over a temporary owned tuple is unsupported; bind it to a local first.");
     }
-    const bool tupleValue = pickedType.name == "Tuple";
 
-    const ChoiceInfo* choiceInfo = (pickedType.isUnknown() || pickedType.isOpaqueExternal())
-        ? nullptr
-        : lookupChoiceForType(pickedType);
-    // A binding branch or '_' catch-all over a non-choice value is
-    // irrefutable, so it proves exhaustiveness just like a full set of
-    // choice variants.
-    const bool irrefutableBranch = !pickedType.isUnknown() && !pickedType.isOpaqueExternal() &&
-        std::any_of(pickExpr->branches.begin(), pickExpr->branches.end(),
-                    [](const PickBranch& branch) {
-                        return branch.tag == "_" ||
-                            (!branch.tuplePattern && branch.bindings.empty() &&
-                             startsWithLowercase(branch.tag));
-                    });
-    if (valueRequired && !choiceInfo && !tupleValue && !irrefutableBranch) {
-        reportError(
-            pickExpr,
-            "A pick expression over " + pickedType.describe() +
-                " needs an irrefutable branch to prove exhaustiveness. Hint: add a binding "
-                "branch like `value { ... }` or the '_' catch-all.");
-    }
+    const std::vector<ResolvedType> branchTypes = analyzePickBranches(
+        pickExpr->branches, pickExpr->value.get(), pickExpr->span, pickedType, expectedType, valueRequired);
 
-    if (tupleValue) {
-        bool tuplePatternSeen = false;
-        bool wildcardSeen = false;
-        bool bindingSeen = false;
-        std::vector<ResolvedType> branchTypes;
-        for (size_t branchIndex = 0; branchIndex < pickExpr->branches.size(); ++branchIndex) {
-            auto& branch = pickExpr->branches[branchIndex];
-            const bool bindingBranch =
-                preparePickBindingBranch(branch, pickExpr->value.get(), pickedType);
-            const bool isWildcard = branch.tag == "_";
-
-            if (tuplePatternSeen) {
-                reportError(branch.span, "Unreachable pick branch after an irrefutable tuple pattern.");
-            }
-            if (wildcardSeen) {
-                if (bindingBranch || bindingSeen) {
-                    reportError(branch.span, "Unreachable pick branch after an irrefutable binding or '_' catch-all branch.");
-                } else if (isWildcard) {
-                    reportError(branch.span, "Duplicate pick branch: _");
-                } else {
-                    reportError(branch.span, "Unreachable pick branch after the '_' catch-all branch.");
-                }
-            }
-
-            if (isWildcard) {
-                if (!bindingBranch && branchIndex + 1 != pickExpr->branches.size()) {
-                    reportError(branch.span, "The '_' catch-all branch must be the last branch in a pick.");
-                }
-                if (!branch.bindings.empty()) {
-                    reportError(branch.span, "The '_' catch-all branch cannot bind payload values.");
-                }
-                wildcardSeen = true;
-                bindingSeen = bindingSeen || bindingBranch;
-            }
-
-            enterSemanticScope();
-            if (branch.tuplePattern && !wildcardSeen) {
-                if (analyzeTuplePickPattern(branch.tuplePattern.get(), pickedType, "value")) {
-                    bindTuplePickPattern(branch.tuplePattern.get(), pickedType);
-                } else {
-                    for (const auto& binding : branch.bindings) {
-                        defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-                    }
-                }
-                tuplePatternSeen = true;
-            } else if (branch.tuplePattern) {
-                for (const auto& binding : branch.bindings) {
-                    defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-                }
-            } else if (!isWildcard && !branch.tuplePattern && !wildcardSeen) {
-                reportError(branch.span, "A pick over a tuple must use a tuple pattern, a binding name, or the '_' catch-all.");
-            }
-
-            if (valueRequired) {
-                branchTypes.push_back(analyzeBlockValue(branch.body.get(), expectedType));
-            } else {
-                analyzeBlock(branch.body.get());
-            }
-            exitSemanticScope();
-        }
-
-        if (!wildcardSeen && !tuplePatternSeen) {
-            reportError(pickExpr, "Non-exhaustive pick for tuple type '" + pickedType.describe() + "'.");
-        }
-        if (valueRequired) {
-            type = unifyBranchTypes(pickExpr, branchTypes, expectedType, "pick expression");
-            for (const auto& branch : pickExpr->branches) {
-                applyBlockTailType(branch.body.get(), type);
-            }
-        } else {
-            type = makePlainType("Unit");
-        }
-    } else {
-    std::unordered_map<std::string, ResolvedType> choiceBindings;
-    if (choiceInfo) {
-        choiceBindings = buildTypeBindingsChecked(
-            choiceInfo->typeParams,
-            pickedType.params,
-            "choice '" + pickedType.name + "'");
-    }
-
-    std::unordered_set<std::string> seenTags;
-    bool wildcardSeen = false;
-    bool bindingSeen = false;
-    std::vector<ResolvedType> branchTypes;
-    for (size_t branchIndex = 0; branchIndex < pickExpr->branches.size(); ++branchIndex) {
-        auto& branch = pickExpr->branches[branchIndex];
-        const bool bindingBranch =
-            preparePickBindingBranch(branch, pickExpr->value.get(), pickedType);
-        const bool isWildcard = branch.tag == "_";
-        if (isWildcard) {
-            if (wildcardSeen && (bindingBranch || bindingSeen)) {
-                reportError(branch.span, "Unreachable pick branch after an irrefutable binding or '_' catch-all branch.");
-            } else if (wildcardSeen) {
-                reportError(branch.span, "Duplicate pick branch: _");
-            }
-            if (!bindingBranch && branchIndex + 1 != pickExpr->branches.size()) {
-                reportError(branch.span, "The '_' catch-all branch must be the last branch in a pick.");
-            }
-            if (!branch.bindings.empty()) {
-                reportError(branch.span, "The '_' catch-all branch cannot bind payload values.");
-            }
-            wildcardSeen = true;
-            bindingSeen = bindingSeen || bindingBranch;
-        } else if (wildcardSeen) {
-            reportError(branch.span, "Unreachable pick branch after the '_' catch-all branch.");
-        } else if (branch.tuplePattern) {
-            // The non-tuple path below reports the value/pattern mismatch.
-        } else if (!seenTags.insert(branch.tag).second) {
-            reportError(branch.span, "Duplicate pick branch: " + branch.tag);
-        }
-
-        enterSemanticScope();
-        if (branch.tuplePattern) {
-            analyzeTuplePickPattern(branch.tuplePattern.get(), pickedType, "value");
-            for (const auto& binding : branch.bindings) {
-                defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-            }
-        } else if (choiceInfo && isWildcard) {
-            for (const auto& binding : branch.bindings) {
-                defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-            }
-        } else if (choiceInfo && !wildcardSeen) {
-            const auto variantIt = choiceInfo->variants.find(branch.tag);
-            if (variantIt == choiceInfo->variants.end()) {
-                reportError(branch.span, "Unknown choice variant '" + branch.tag + "' for type '" + pickedType.name + "'. Hint: a name in a choice `pick` must be a variant of '" + pickedType.name + "'; use the '_' catch-all branch to handle every remaining value.");
-            } else {
-                const auto& payloadTypes = variantIt->second.payloadTypes;
-                branch.bindingKeys.resize(branch.bindings.size());
-                if (payloadTypes.size() != branch.bindings.size()) {
-                    reportError(
-                        branch.span,
-                        "Branch '" + branch.tag + "' expects " + std::to_string(payloadTypes.size()) +
-                            (payloadTypes.size() == 1 ? " binding, got " : " bindings, got ") + std::to_string(branch.bindings.size()));
-                }
-                for (size_t i = 0; i < branch.bindings.size(); ++i) {
-                    const ResolvedType payloadType = i < payloadTypes.size()
-                        ? substituteType(payloadTypes[i], choiceBindings)
-                        : makeUnknownType();
-                    defineVariable(
-                        branch.bindings[i],
-                        payloadType,
-                        false,
-                        "Duplicate pick binding: " + branch.bindings[i],
-                        branch.span,
-                        std::nullopt,
-                        nullptr,
-                        &branch.bindingKeys[i]);
-                }
-            }
-        } else {
-            for (const auto& binding : branch.bindings) {
-                defineVariable(binding, makeUnknownType(), false, "Duplicate pick binding: " + binding, branch.span);
-            }
-        }
-
-        if (valueRequired) {
-            branchTypes.push_back(analyzeBlockValue(branch.body.get(), expectedType));
-        } else {
-            analyzeBlock(branch.body.get());
-        }
-        exitSemanticScope();
-    }
-
-    if (choiceInfo && !wildcardSeen && seenTags.size() != choiceInfo->variantOrder.size()) {
-        reportError(pickExpr, "Non-exhaustive pick for choice type '" + pickedType.name + "'.");
-    }
-
+    ResolvedType type = makePlainType("Unit");
     if (valueRequired) {
         type = unifyBranchTypes(pickExpr, branchTypes, expectedType, "pick expression");
         for (const auto& branch : pickExpr->branches) {
             applyBlockTailType(branch.body.get(), type);
         }
-    } else {
-        type = makePlainType("Unit");
-    }
     }
     if (valueRequired && hasBorrowedStorageType(type) &&
         std::any_of(pickExpr->branches.begin(), pickExpr->branches.end(), [&](const PickBranch& branch) {

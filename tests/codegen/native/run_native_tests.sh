@@ -83,6 +83,7 @@ tuple_destructuring_output="$ARTIFACT_DIR/revise_tuple_destructuring.exe"
 tuple_nested_destructuring_output="$ARTIFACT_DIR/revise_tuple_nested_destructuring.exe"
 tuple_owned_output="$ARTIFACT_DIR/revise_tuple_owned_destructuring.exe"
 tuple_pick_output="$ARTIFACT_DIR/revise_tuple_pick.exe"
+pick_nested_output="$ARTIFACT_DIR/revise_pick_nested_patterns.exe"
 range_output="$ARTIFACT_DIR/revise_int32_range.exe"
 char_range_output="$ARTIFACT_DIR/revise_char_range.exe"
 uint8_range_output="$ARTIFACT_DIR/revise_uint8_range.exe"
@@ -263,6 +264,40 @@ expected_tuple_pick_stdout=$'selector-once\n18\nselector-once\n19\n0\n7'
 if [[ "$tuple_pick_stdout" != "$expected_tuple_pick_stdout" ]]; then
   echo "tuple pick native output was unexpected:" >&2
   printf '%s\n' "$tuple_pick_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_native/revise_pick_nested_patterns.cat"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_pick_nested_patterns.cat" "$pick_nested_output" >/dev/null
+expect_generated_ll "$pick_nested_output"
+pick_nested_stdout="$(normalize_stdout "$pick_nested_output")"
+expected_pick_nested_stdout=$'1\n100\n3\n4\n7\n7\n30\n6\n33\n44\n0\n42\n1\n2\nowned\nnone\nfailed\n1\n3\n8\n5\nscrutinee-once\n41\n66\n77\n55'
+if [[ "$pick_nested_stdout" != "$expected_pick_nested_stdout" ]]; then
+  echo "nested pick patterns native output was unexpected:" >&2
+  printf '%s\n' "$pick_nested_stdout" >&2
+  exit 1
+fi
+# Leak/double-drop proof for nested owned payloads (moved, discarded
+# through nested wildcards, and dropped through the catch-all).
+pick_nested_sanitized="$CWD_TEST_DIR/revise_pick_nested_patterns_sanitized"
+if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/pick_nested_sanitizer_probe" >/dev/null 2>&1; then
+  echo "[asan/ubsan/lsan/pass] nested pick owned payload cleanup"
+  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
+    "${pick_nested_output%.exe}.ll" "$CLAW_DIR/runtime/legacy/native_runtime.c" -o "$pick_nested_sanitized"
+  ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+  UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+  LSAN_OPTIONS=exitcode=23 \
+    "$pick_nested_sanitized" > "$CWD_TEST_DIR/revise_pick_nested_patterns_sanitized.out"
+  pick_nested_sanitized_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_pick_nested_patterns_sanitized.out")"
+  if [[ "$pick_nested_sanitized_stdout" != "$pick_nested_stdout" ]]; then
+    echo "sanitized nested pick output was unexpected:" >&2
+    printf '%s\n' "$pick_nested_sanitized_stdout" >&2
+    exit 1
+  fi
+elif [[ "${OS:-}" == "Windows_NT" || "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
+  echo "[asan/ubsan/lsan/skip] sanitizer runtimes are unavailable on Windows"
+else
+  echo "sanitizer runtimes are required for nested pick patterns on this platform" >&2
   exit 1
 fi
 

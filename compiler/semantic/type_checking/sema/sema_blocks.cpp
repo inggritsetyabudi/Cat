@@ -153,61 +153,12 @@ void SemanticAnalyzer::applyBlockTailType(BlockStmt* block, const ResolvedType& 
     }
 }
 
-bool SemanticAnalyzer::analyzeTuplePickPattern(
-    const PickPattern* pattern,
-    const ResolvedType& type,
-    const std::string& path) {
-    if (!pattern) {
-        return true;
-    }
-
-    if (pattern->kind == PickPatternKind::Tuple) {
-        if (type.name != "Tuple") {
-            reportError(
-                pattern->span,
-                "Tuple pick pattern at " + path + " requires a tuple value, got " + type.describe() + ".");
-            return false;
-        }
-        if (!isPlainTupleDestructuringField(type)) {
-            reportError(
-                pattern->span,
-                "Tuple pick patterns currently support only plain, concrete, non-view fields; got " +
-                    type.describe() + ".");
-            return false;
-        }
-        if (pattern->elements.size() != type.params.size()) {
-            reportError(
-                pattern->span,
-                "Tuple pick pattern at " + path + " expects " + std::to_string(pattern->elements.size()) +
-                    (pattern->elements.size() == 1 ? " field, but the tuple has " : " fields, but the tuple has ") + std::to_string(type.params.size()) + ".");
-            return false;
-        }
-
-        bool valid = true;
-        for (size_t i = 0; i < pattern->elements.size(); ++i) {
-            const std::string childPath = path + "." + std::to_string(i);
-            const bool childValid = analyzeTuplePickPattern(pattern->elements[i].get(), type.params[i], childPath);
-            valid = childValid && valid;
-        }
-        return valid;
-    }
-
-    if (!isPlainTupleDestructuringField(type)) {
-        reportError(
-            pattern->span,
-            "Tuple pick patterns currently support only plain, concrete, non-view fields; element " + path +
-                " has type " + type.describe() + ".");
-        return false;
-    }
-
-    return true;
-}
-
 bool SemanticAnalyzer::preparePickBindingBranch(
     PickBranch& branch,
     Expr* scrutinee,
     const ResolvedType& pickedType) {
-    if (branch.tag == "_" || branch.tuplePattern) {
+    if (!branch.pattern || branch.pattern->kind == PickPatternKind::Wildcard ||
+        branch.pattern->kind == PickPatternKind::Tuple) {
         return false;
     }
     if (pickedType.isUnknown() || pickedType.isOpaqueExternal()) {
@@ -218,7 +169,7 @@ bool SemanticAnalyzer::preparePickBindingBranch(
         // ordinary variant path (including unknown-variant errors).
         return false;
     }
-    if (!branch.bindings.empty()) {
+    if (branch.pattern->kind == PickPatternKind::Variant) {
         reportError(
             branch.span,
             "Pick branch '" + branch.tag + "(...)' is a choice variant pattern, but the "
@@ -277,28 +228,6 @@ bool SemanticAnalyzer::preparePickBindingBranch(
         branch.body->statements.begin(), std::move(binding));
     branch.tag = "_";
     return true;
-}
-
-void SemanticAnalyzer::bindTuplePickPattern(PickPattern* pattern, const ResolvedType& type) {
-    if (!pattern) {
-        return;
-    }
-
-    if (pattern->kind == PickPatternKind::Tuple) {
-        for (size_t i = 0; i < pattern->elements.size(); ++i) {
-            bindTuplePickPattern(pattern->elements[i].get(), type.params[i]);
-        }
-    } else if (pattern->kind == PickPatternKind::Binding) {
-        defineVariable(
-            pattern->name,
-            type,
-            false,
-            "Duplicate pick binding: " + pattern->name,
-            pattern->span,
-            std::nullopt,
-            nullptr,
-            &pattern->backendBindingKey);
-    }
 }
 
 } // namespace claw::frontend

@@ -123,8 +123,27 @@ private:
     void analyzeBlock(BlockStmt* block);
     ResolvedType analyzeBlockValue(BlockStmt* block, const ResolvedType* expectedType);
     void validateInferredIntegerLiteral(const Expr* expr, const std::string& targetName);
-    bool analyzeTuplePickPattern(const PickPattern* pattern, const ResolvedType& type, const std::string& path);
-    void bindTuplePickPattern(PickPattern* pattern, const ResolvedType& type);
+    // Validates one pick pattern tree against the type at its
+    // position (PRD section 4), resolving bare names to variant tags
+    // where the type is a choice declaring them, and collects the
+    // binding nodes with their payload types in source order.
+    bool validatePickPattern(
+        PickPattern* pattern,
+        const ResolvedType& type,
+        const std::string& path,
+        bool topLevel,
+        std::vector<std::pair<PickPattern*, ResolvedType>>& bindings);
+    // Shared branch analysis for pick expressions and statements:
+    // pattern validation, exhaustiveness/unreachable checks over the
+    // pattern matrix, binding definition, and branch bodies. Returns
+    // branch value types when `valueRequired`.
+    std::vector<ResolvedType> analyzePickBranches(
+        std::vector<PickBranch>& branches,
+        Expr* scrutinee,
+        const SourceSpan& ownerSpan,
+        const ResolvedType& pickedType,
+        const ResolvedType* expectedType,
+        bool valueRequired);
     // Binding pattern in a non-choice pick position (`pick x { y { ... } }`):
     // rewrites the branch to the catch-all with `val y = x` at the top of
     // its body, so ownership and lowering see an ordinary binding. Returns
