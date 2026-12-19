@@ -9,6 +9,11 @@ namespace claw::frontend {
 using namespace ownership_detail;
 
 void OwnershipChecker::checkCallExpr(CallExpr* call) {
+    if (isArenaStaticCall(call->callee.get())) {
+        // Arena[T].new() takes no value arguments; the encoded type
+        // argument is not a value expression to ownership-check.
+        return;
+    }
     const auto methodSignature = resolveMethodSignature(call->callee.get());
     // An owned receiver is checked below in its consuming context. Traversing
     // the callee here as well would evaluate a temporary receiver's arguments
@@ -28,10 +33,6 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
             }
             return;
         }
-    }
-
-    if (isArenaNewCall(call->callee.get())) {
-        return;
     }
 
     if (isAnchorStaticConstructorCall(call->callee.get())) {
@@ -60,7 +61,11 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
             if (methodSignature->receiverType.isView()) {
                 const bool spanReceiver =
                     methodSignature->isBuiltin && methodSignature->name == "span";
-                acquireView(member->object.get(), methodSignature->receiverType, spanReceiver);
+                if (spanReceiver) {
+                    acquireView(member->object.get(), methodSignature->receiverType, spanReceiver);
+                } else {
+                    acquireReceiverView(member->object.get(), methodSignature->receiverType);
+                }
                 borrowedArgs.push_back({member->object.get(), methodSignature->receiverType, spanReceiver});
             } else if (methodSignature->receiverType.isOwned()) {
                 // An owned receiver is passed by value. Consume the complete
@@ -86,7 +91,11 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
     }
 
     for (auto it = borrowedArgs.rbegin(); it != borrowedArgs.rend(); ++it) {
-        releaseView(it->expr, it->type, it->spanReceiver);
+        if (it->spanReceiver) {
+            releaseView(it->expr, it->type, it->spanReceiver);
+        } else {
+            releaseReceiverView(it->expr, it->type);
+        }
     }
 }
 

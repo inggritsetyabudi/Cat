@@ -1,7 +1,5 @@
 shape Node { value: Int32 }
 fn main() -> Int32 {
-    val temp = Node { value: 66 }
-    val n = Arena.new().alloc(temp)
-    println(n.value)
+    val id = Arena[Node].new().alloc(Node { value: 1 })
     return 0
 }

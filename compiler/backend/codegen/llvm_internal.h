@@ -213,6 +213,22 @@ inline bool isFloatingType(std::string_view typeName) {
     return typeName == "Float32" || typeName == "Float64";
 }
 
+// Borrow choice payload (Result[ref T, ArenaError] from Arena.try_get):
+// stored as the owner's address in one pointer slot. ref Str is the
+// slice carrier instead and keeps its by-value layout.
+inline bool isBorrowPayloadType(std::string_view typeText) {
+    const std::string trimmed = trim(typeText);
+    std::string inner;
+    if (trimmed.rfind("ref mut ", 0) == 0) {
+        inner = trim(std::string_view(trimmed).substr(8));
+    } else if (trimmed.rfind("ref ", 0) == 0) {
+        inner = trim(std::string_view(trimmed).substr(4));
+    } else {
+        return false;
+    }
+    return inner != "Str";
+}
+
 struct ParsedTypeName {
     std::string base;
     std::vector<std::string> args;
@@ -465,9 +481,11 @@ struct FunctionState {
 
 class LlvmEmitter {
 public:
-    explicit LlvmEmitter(const LirProgram& program, bool emitNativeEntry = false)
+    explicit LlvmEmitter(const LirProgram& program, bool emitNativeEntry = false,
+                         bool release = false)
         : program(program),
-          emitNativeEntry(emitNativeEntry) {
+          emitNativeEntry(emitNativeEntry),
+          releaseProfile(release) {
         collectDecls();
     }
 
@@ -476,6 +494,10 @@ public:
 private:
     const LirProgram& program;
     bool emitNativeEntry = false;
+    // Release: Arena get/get_mut bounds check only. Debug also
+    // checks the id tag and generation and panics in English.
+    bool releaseProfile = false;
+    std::unordered_set<std::string> arenaDropExpansionActive;
     // Exact module-qualified symbol -> function (call identity).
     std::unordered_map<std::string, const LirFunction*> functionsBySymbol;
     // Bare name -> function only while unique; duplicate bare names
@@ -560,6 +582,11 @@ private:
     std::optional<std::string> tryAddressOfValue(const LirValue& value, FunctionState& state, std::vector<std::string>& lines);
     std::string ensureAddress(const LirValue& value, FunctionState& state, std::vector<std::string>& lines);
     bool typeHasOwnedDrop(std::string_view typeText) const;
+    void emitArenaDropPayloads(
+        std::string_view handle,
+        std::string_view payloadType,
+        FunctionState& state,
+        std::vector<std::string>& lines);
     void emitOwnedDropAtAddress(
         std::string_view typeText,
         std::string_view address,

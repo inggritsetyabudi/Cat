@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
         for (const char* symbol : {"claw.runtime.print.i128",
                                    "claw.runtime.println.u128",
                                    "claw.runtime.string.alloc",
-                                   "claw.runtime.arena.alloc",
+                                   "claw.runtime.arena.new",
                                    "claw.runtime.str.contains",
                                    "claw.runtime.defect.division_by_zero"}) {
             require(runtimeBytes.find(symbol) != std::string::npos,
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
         // so check the name occurs on a `define` line, not a declare.
         for (const char* symbol :
              {"claw.runtime.println.i128", "claw.runtime.string.alloc",
-              "claw.runtime.arena.alloc"}) {
+              "claw.runtime.arena.new"}) {
             // LLVM prints dotted names unquoted: @claw.runtime...(
             const std::string needle = std::string("@") + symbol + "(";
             const std::string quotedNeedle =

@@ -1,0 +1,14 @@
+// Arena final: Id[T] is opaque; ordering is not supported, only == and !=.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val first = arena.alloc(Node { value: 1 })
+    val second = arena.alloc(Node { value: 2 })
+    if first < second {
+        println("less")
+    }
+    return 0
+}

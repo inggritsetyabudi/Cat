@@ -110,170 +110,344 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.CreateRetVoid();
     }
 
-    // Arena: header {start, current, end, next} plus payload in one malloc.
-    auto* allocateBlock = rt.defineInternal(
-        "claw.runtime.internal.arena_allocate_block", rt.ptrTy, {rt.i64Ty});
+    // Arena (final Arena[T] / Id[T], spec/memory_model/arena.md):
+    // header {blocks, len, cap, generation, tag, stride, alignment,
+    // block_slots}. Payloads live in fixed-size slots inside heap
+    // blocks that never move, so payload addresses are stable; only
+    // the block directory reallocs. Tag is unique per arena for the
+    // life of the process; generation starts at 1 and rises on reset.
+    // Typed payload drop is codegen glue (reverse order) before
+    // reset/free here move counters and release storage. This mirrors
+    // runtime/legacy/native_runtime.c exactly.
+    auto* arenaNextTag = new llvm::GlobalVariable(
+        rt.module, rt.i64Ty, false, llvm::GlobalValue::InternalLinkage,
+        i64(rt, 1), "claw.runtime.internal.arena_next_tag");
+    const auto loadField = [&](llvm::Value* arena, unsigned index) {
+        return rt.builder.CreateLoad(rt.i64Ty, fieldPtr(rt, arena, index));
+    };
+    const auto storeField = [&](llvm::Value* arena, unsigned index, llvm::Value* value) {
+        rt.builder.CreateStore(value, fieldPtr(rt, arena, index));
+    };
+
+    // internal slot(arena, index): blocks[index / block_slots] +
+    // (index % block_slots) * stride. Unchecked; callers validate.
+    auto* slotFn = rt.defineInternal(
+        "claw.runtime.internal.arena_slot", rt.ptrTy, {rt.ptrTy, rt.i64Ty});
     {
+        auto* arena = slotFn->getArg(0);
+        auto* index = slotFn->getArg(1);
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", slotFn));
+        auto* blocks = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, arena, 0));
+        auto* blockSlots = loadField(arena, 7);
+        auto* stride = loadField(arena, 5);
+        auto* blockIndex = rt.builder.CreateSDiv(index, blockSlots);
+        auto* blockPtr = rt.builder.CreateInBoundsGEP(rt.ptrTy, blocks, {blockIndex});
+        auto* block = rt.builder.CreateLoad(rt.ptrTy, blockPtr);
+        auto* offset = rt.builder.CreateMul(
+            rt.builder.CreateSRem(index, blockSlots), stride);
+        rt.builder.CreateRet(rt.builder.CreateInBoundsGEP(rt.i8Ty, block, {offset}));
+    }
+
+    // internal allocate_block(arena) -> ptr or null: over-allocate by
+    // the alignment, align the slot base up, stash the raw malloc
+    // pointer in the word just before it for free.
+    auto* allocateBlock = rt.defineInternal(
+        "claw.runtime.internal.arena_allocate_block", rt.ptrTy, {rt.ptrTy});
+    {
+        auto* arena = allocateBlock->getArg(0);
         auto* entry = llvm::BasicBlock::Create(rt.context, "entry", allocateBlock);
-        auto* overflow = llvm::BasicBlock::Create(rt.context, "overflow", allocateBlock);
         auto* sized = llvm::BasicBlock::Create(rt.context, "sized", allocateBlock);
+        auto* alloc = llvm::BasicBlock::Create(rt.context, "alloc", allocateBlock);
+        auto* failed = llvm::BasicBlock::Create(rt.context, "failed", allocateBlock);
+        auto* ok = llvm::BasicBlock::Create(rt.context, "ok", allocateBlock);
         rt.builder.SetInsertPoint(entry);
-        auto* minSize = allocateBlock->getArg(0);
-        auto* request = rt.builder.CreateSelect(
-            rt.builder.CreateICmpSGT(minSize, i64(rt, 65536)), minSize, i64(rt, 65536));
-        // Header is 32 bytes; reject requests that would wrap the total.
+        auto* stride = loadField(arena, 5);
+        auto* alignment = loadField(arena, 6);
+        auto* blockSlots = loadField(arena, 7);
+        auto* tooMany = rt.builder.CreateICmpSGT(
+            blockSlots, rt.builder.CreateSDiv(i64(rt, INT64_MAX), stride));
+        rt.builder.CreateCondBr(tooMany, failed, sized);
+        rt.builder.SetInsertPoint(sized);
+        auto* bytes = rt.builder.CreateMul(blockSlots, stride);
+        auto* limit = rt.builder.CreateSub(
+            rt.builder.CreateSub(i64(rt, INT64_MAX), alignment), i64(rt, 8));
+        rt.builder.CreateCondBr(rt.builder.CreateICmpSGT(bytes, limit), failed, alloc);
+        rt.builder.SetInsertPoint(alloc);
+        auto* request = rt.builder.CreateAdd(
+            rt.builder.CreateAdd(bytes, alignment), i64(rt, 8));
+        auto* raw = rt.builder.CreateCall(rt.mallocFn, {request});
         rt.builder.CreateCondBr(
-            rt.builder.CreateICmpSGT(request, i64(rt, INT64_MAX - 32)), overflow, sized);
+            rt.builder.CreateICmpEQ(raw, nullPtr(rt)), failed, ok);
+        rt.builder.SetInsertPoint(failed);
+        rt.builder.CreateRet(nullPtr(rt));
+        rt.builder.SetInsertPoint(ok);
+        auto* addr = rt.builder.CreateAdd(
+            rt.builder.CreatePtrToInt(raw, rt.i64Ty), i64(rt, 8));
+        auto* mask = rt.builder.CreateNot(rt.builder.CreateSub(alignment, i64(rt, 1)));
+        auto* aligned = rt.builder.CreateAnd(
+            rt.builder.CreateAdd(addr, rt.builder.CreateSub(alignment, i64(rt, 1))), mask);
+        auto* base = rt.builder.CreateIntToPtr(aligned, rt.ptrTy);
+        auto* stash = rt.builder.CreateInBoundsGEP(rt.i8Ty, base, {i64(rt, -8)});
+        rt.builder.CreateStore(raw, stash);
+        rt.builder.CreateRet(base);
+    }
+
+    // internal grow(arena) -> i1: one more block; false leaves the
+    // arena unchanged (try_alloc reports None).
+    auto* growFn = rt.defineInternal(
+        "claw.runtime.internal.arena_grow", rt.i1Ty, {rt.ptrTy});
+    {
+        auto* arena = growFn->getArg(0);
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", growFn);
+        auto* sized = llvm::BasicBlock::Create(rt.context, "sized", growFn);
+        auto* directoryOk = llvm::BasicBlock::Create(rt.context, "directory.ok", growFn);
+        auto* blockOk = llvm::BasicBlock::Create(rt.context, "block.ok", growFn);
+        auto* failed = llvm::BasicBlock::Create(rt.context, "failed", growFn);
+        rt.builder.SetInsertPoint(entry);
+        auto* cap = loadField(arena, 2);
+        auto* blockSlots = loadField(arena, 7);
+        auto* blocksNow = rt.builder.CreateSDiv(cap, blockSlots);
+        auto* nextBlocks = rt.builder.CreateAdd(blocksNow, i64(rt, 1));
+        auto* tooMany = rt.builder.CreateICmpSGT(
+            nextBlocks, rt.builder.CreateSDiv(i64(rt, INT64_MAX), i64(rt, 8)));
+        rt.builder.CreateCondBr(tooMany, failed, sized);
+        rt.builder.SetInsertPoint(sized);
+        auto* blocks = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, arena, 0));
+        auto* directory = rt.builder.CreateCall(
+            rt.reallocFn, {blocks, rt.builder.CreateMul(nextBlocks, i64(rt, 8))});
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpEQ(directory, nullPtr(rt)), failed, directoryOk);
+        rt.builder.SetInsertPoint(directoryOk);
+        rt.builder.CreateStore(directory, fieldPtr(rt, arena, 0));
+        auto* block = rt.builder.CreateCall(allocateBlock, {arena});
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpEQ(block, nullPtr(rt)), failed, blockOk);
+        rt.builder.SetInsertPoint(blockOk);
+        auto* entryPtr = rt.builder.CreateInBoundsGEP(rt.ptrTy, directory, {blocksNow});
+        rt.builder.CreateStore(block, entryPtr);
+        storeField(arena, 2, rt.builder.CreateAdd(cap, blockSlots));
+        rt.builder.CreateRet(rt.builder.getTrue());
+        rt.builder.SetInsertPoint(failed);
+        rt.builder.CreateRet(rt.builder.getFalse());
+    }
+
+    { // arena.new(elem_size, elem_align): OOM aborts.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.arena.new", rt.ptrTy, {rt.i64Ty, rt.i64Ty});
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* overflow = llvm::BasicBlock::Create(rt.context, "overflow", fn);
+        auto* sized = llvm::BasicBlock::Create(rt.context, "sized", fn);
+        rt.builder.SetInsertPoint(entry);
+        auto* size = rt.builder.CreateSelect(
+            rt.builder.CreateICmpSLT(fn->getArg(0), i64(rt, 1)), i64(rt, 1), fn->getArg(0));
+        auto* alignment = rt.builder.CreateSelect(
+            rt.builder.CreateICmpSLT(fn->getArg(1), i64(rt, 1)), i64(rt, 1), fn->getArg(1));
+        auto* limit = rt.builder.CreateSub(
+            i64(rt, INT64_MAX), rt.builder.CreateSub(alignment, i64(rt, 1)));
+        rt.builder.CreateCondBr(rt.builder.CreateICmpSGT(size, limit), overflow, sized);
         rt.builder.SetInsertPoint(overflow);
         rt.emitFatal("fatal: Arena memory allocation failed.\n");
         rt.builder.SetInsertPoint(sized);
-        auto* block = mallocOrFatal(rt, allocateBlock,
-                                    rt.builder.CreateAdd(request, i64(rt, 32)),
+        auto* mask = rt.builder.CreateNot(rt.builder.CreateSub(alignment, i64(rt, 1)));
+        auto* stride = rt.builder.CreateAnd(
+            rt.builder.CreateAdd(size, rt.builder.CreateSub(alignment, i64(rt, 1))), mask);
+        auto* arena = mallocOrFatal(rt, fn, i64(rt, 64),
                                     "fatal: Arena memory allocation failed.\n");
-        auto* start = rt.builder.CreateInBoundsGEP(rt.i8Ty, block, {i64(rt, 32)});
-        auto* end = rt.builder.CreateInBoundsGEP(rt.i8Ty, start, {request});
-        rt.builder.CreateStore(start, fieldPtr(rt, block, 0));
-        rt.builder.CreateStore(start, fieldPtr(rt, block, 1));
-        rt.builder.CreateStore(end, fieldPtr(rt, block, 2));
-        rt.builder.CreateStore(nullPtr(rt), fieldPtr(rt, block, 3));
-        rt.builder.CreateRet(block);
+        auto* tag = rt.builder.CreateAtomicRMW(
+            llvm::AtomicRMWInst::Add, arenaNextTag, i64(rt, 1),
+            llvm::MaybeAlign(8), llvm::AtomicOrdering::SequentiallyConsistent);
+        auto* blockSlots = rt.builder.CreateSelect(
+            rt.builder.CreateICmpSGE(stride, i64(rt, 65536)), i64(rt, 1),
+            rt.builder.CreateSDiv(i64(rt, 65536), stride));
+        rt.builder.CreateStore(nullPtr(rt), fieldPtr(rt, arena, 0));
+        storeField(arena, 1, i64(rt, 0));
+        storeField(arena, 2, i64(rt, 0));
+        storeField(arena, 3, i64(rt, 1));
+        storeField(arena, 4, tag);
+        storeField(arena, 5, stride);
+        storeField(arena, 6, alignment);
+        storeField(arena, 7, blockSlots);
+        rt.builder.CreateRet(arena);
     }
-    { // arena.new()
-        auto* fn = rt.defineRuntime("claw.runtime.arena.new", rt.ptrTy, {});
-        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
-        rt.builder.CreateRet(rt.builder.CreateCall(allocateBlock, {i64(rt, 65536)}));
-    }
-    { // arena.free(ptr): free the whole block chain.
+    { // arena.free(ptr): payloads already dropped by codegen glue.
         auto* fn = rt.defineRuntime("claw.runtime.arena.free", rt.voidTy, {rt.ptrTy});
         auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
         auto* loop = llvm::BasicBlock::Create(rt.context, "loop", fn);
         auto* body = llvm::BasicBlock::Create(rt.context, "body", fn);
         auto* done = llvm::BasicBlock::Create(rt.context, "done", fn);
         rt.builder.SetInsertPoint(entry);
-        auto* current = rt.builder.CreateAlloca(rt.ptrTy, nullptr, "current");
-        rt.builder.CreateStore(fn->getArg(0), current);
-        rt.builder.CreateBr(loop);
-        rt.builder.SetInsertPoint(loop);
-        auto* block = rt.builder.CreateLoad(rt.ptrTy, current);
-        rt.builder.CreateCondBr(rt.builder.CreateICmpNE(block, nullPtr(rt)), body, done);
-        rt.builder.SetInsertPoint(body);
-        auto* next = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, block, 3));
-        rt.builder.CreateCall(rt.freeFn, {block});
-        rt.builder.CreateStore(next, current);
-        rt.builder.CreateBr(loop);
-        rt.builder.SetInsertPoint(done);
-        rt.builder.CreateRetVoid();
-    }
-    { // arena.reset(ptr): rewind every block to its start.
-        auto* fn = rt.defineRuntime("claw.runtime.arena.reset", rt.voidTy, {rt.ptrTy});
-        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
-        auto* loop = llvm::BasicBlock::Create(rt.context, "loop", fn);
-        auto* body = llvm::BasicBlock::Create(rt.context, "body", fn);
-        auto* done = llvm::BasicBlock::Create(rt.context, "done", fn);
-        rt.builder.SetInsertPoint(entry);
-        auto* current = rt.builder.CreateAlloca(rt.ptrTy, nullptr, "current");
-        rt.builder.CreateStore(fn->getArg(0), current);
-        rt.builder.CreateBr(loop);
-        rt.builder.SetInsertPoint(loop);
-        auto* block = rt.builder.CreateLoad(rt.ptrTy, current);
-        rt.builder.CreateCondBr(rt.builder.CreateICmpNE(block, nullPtr(rt)), body, done);
-        rt.builder.SetInsertPoint(body);
-        auto* start = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, block, 0));
-        rt.builder.CreateStore(start, fieldPtr(rt, block, 1));
-        auto* next = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, block, 3));
-        rt.builder.CreateStore(next, current);
-        rt.builder.CreateBr(loop);
-        rt.builder.SetInsertPoint(done);
-        rt.builder.CreateRetVoid();
-    }
-    { // arena.alloc(arena, size, alignment): first-fit over the chain,
-      // then a fresh block linked at the tail. Sizes are clamped to >= 1;
-      // padding/size overflow is fatal instead of wrapping.
-        auto* fn = rt.defineRuntime("claw.runtime.arena.alloc", rt.ptrTy,
-                                    {rt.ptrTy, rt.i64Ty, rt.i64Ty});
-        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
-        auto* search = llvm::BasicBlock::Create(rt.context, "search", fn);
-        auto* fits = llvm::BasicBlock::Create(rt.context, "fits", fn);
-        auto* advance = llvm::BasicBlock::Create(rt.context, "advance", fn);
-        auto* grow = llvm::BasicBlock::Create(rt.context, "grow", fn);
-        auto* growOverflow = llvm::BasicBlock::Create(rt.context, "grow.overflow", fn);
-        auto* growSized = llvm::BasicBlock::Create(rt.context, "grow.sized", fn);
-        rt.builder.SetInsertPoint(entry);
-        auto* sizeSlot = rt.builder.CreateAlloca(rt.i64Ty, nullptr, "size");
-        auto* alignSlot = rt.builder.CreateAlloca(rt.i64Ty, nullptr, "alignment");
-        auto* currentSlot = rt.builder.CreateAlloca(rt.ptrTy, nullptr, "current");
-        rt.builder.CreateStore(
-            rt.builder.CreateSelect(rt.builder.CreateICmpSLE(fn->getArg(1), i64(rt, 0)),
-                                    i64(rt, 1), fn->getArg(1)),
-            sizeSlot);
-        rt.builder.CreateStore(
-            rt.builder.CreateSelect(rt.builder.CreateICmpSLE(fn->getArg(2), i64(rt, 0)),
-                                    i64(rt, 1), fn->getArg(2)),
-            alignSlot);
-        rt.builder.CreateStore(fn->getArg(0), currentSlot);
-        rt.builder.CreateBr(search);
-
-        rt.builder.SetInsertPoint(search);
-        auto* block = rt.builder.CreateLoad(rt.ptrTy, currentSlot);
-        auto* size = rt.builder.CreateLoad(rt.i64Ty, sizeSlot);
-        auto* alignment = rt.builder.CreateLoad(rt.i64Ty, alignSlot);
-        auto* cursor = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, block, 1));
-        auto* end = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, block, 2));
-        auto* cursorAddr = rt.builder.CreatePtrToInt(cursor, rt.i64Ty);
-        auto* offset = rt.builder.CreateURem(cursorAddr, alignment);
-        auto* padding = rt.builder.CreateSelect(
-            rt.builder.CreateICmpEQ(offset, i64(rt, 0)), i64(rt, 0),
-            rt.builder.CreateSub(alignment, offset));
-        auto* available = rt.builder.CreateSub(
-            rt.builder.CreatePtrToInt(end, rt.i64Ty), cursorAddr);
-        // padding < alignment and size >= 1; a wrapped need is negative
-        // and cannot fit, so oversized requests fall through to grow,
-        // where the checked size+alignment rejects them.
-        auto* need = rt.builder.CreateAdd(padding, size);
-        auto* fitsHere = rt.builder.CreateAnd(
-            rt.builder.CreateICmpSGE(need, i64(rt, 0)),
-            rt.builder.CreateICmpSGE(available, need));
-        rt.builder.CreateCondBr(fitsHere, fits, advance);
-
-        rt.builder.SetInsertPoint(fits);
-        auto* result = rt.builder.CreateInBoundsGEP(rt.i8Ty, cursor, {padding});
-        rt.builder.CreateStore(rt.builder.CreateInBoundsGEP(rt.i8Ty, result, {size}),
-                               fieldPtr(rt, block, 1));
-        rt.builder.CreateRet(result);
-
-        rt.builder.SetInsertPoint(advance);
-        auto* next = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, block, 3));
-        auto* hasNext = rt.builder.CreateICmpNE(next, nullPtr(rt));
-        auto* move = llvm::BasicBlock::Create(rt.context, "move", fn);
-        rt.builder.CreateCondBr(hasNext, move, grow);
-        rt.builder.SetInsertPoint(move);
-        rt.builder.CreateStore(next, currentSlot);
-        rt.builder.CreateBr(search);
-
-        rt.builder.SetInsertPoint(grow);
-        // block is the tail here.
-        auto* growSize = rt.builder.CreateLoad(rt.i64Ty, sizeSlot);
-        auto* growAlign = rt.builder.CreateLoad(rt.i64Ty, alignSlot);
+        auto* arena = fn->getArg(0);
         rt.builder.CreateCondBr(
-            rt.builder.CreateICmpSGT(growSize, rt.builder.CreateSub(i64(rt, INT64_MAX), growAlign)),
-            growOverflow, growSized);
-        rt.builder.SetInsertPoint(growOverflow);
-        rt.emitFatal("fatal: Arena memory allocation failed.\n");
-        rt.builder.SetInsertPoint(growSized);
-        auto* fresh = rt.builder.CreateCall(
-            allocateBlock, {rt.builder.CreateAdd(growSize, growAlign)});
-        rt.builder.CreateStore(fresh, fieldPtr(rt, block, 3));
-        auto* freshCursor = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, fresh, 1));
-        auto* freshOffset = rt.builder.CreateURem(
-            rt.builder.CreatePtrToInt(freshCursor, rt.i64Ty), growAlign);
-        auto* freshPadding = rt.builder.CreateSelect(
-            rt.builder.CreateICmpEQ(freshOffset, i64(rt, 0)), i64(rt, 0),
-            rt.builder.CreateSub(growAlign, freshOffset));
-        auto* freshResult = rt.builder.CreateInBoundsGEP(rt.i8Ty, freshCursor, {freshPadding});
-        rt.builder.CreateStore(
-            rt.builder.CreateInBoundsGEP(rt.i8Ty, freshResult, {growSize}),
-            fieldPtr(rt, fresh, 1));
-        rt.builder.CreateRet(freshResult);
+            rt.builder.CreateICmpEQ(arena, nullPtr(rt)), done, loop);
+        // done is also the loop exit; the null path skips the frees
+        // below by branching over them through a separate block.
+        auto* release = llvm::BasicBlock::Create(rt.context, "release", fn);
+        rt.builder.SetInsertPoint(loop);
+        auto* indexSlot = rt.builder.CreateAlloca(rt.i64Ty, nullptr, "index");
+        rt.builder.CreateStore(i64(rt, 0), indexSlot);
+        auto* check = llvm::BasicBlock::Create(rt.context, "check", fn);
+        rt.builder.CreateBr(check);
+        rt.builder.SetInsertPoint(check);
+        auto* index = rt.builder.CreateLoad(rt.i64Ty, indexSlot);
+        auto* blocksNow = rt.builder.CreateSDiv(loadField(arena, 2), loadField(arena, 7));
+        rt.builder.CreateCondBr(rt.builder.CreateICmpSLT(index, blocksNow), body, release);
+        rt.builder.SetInsertPoint(body);
+        auto* blocks = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, arena, 0));
+        auto* block = rt.builder.CreateLoad(
+            rt.ptrTy, rt.builder.CreateInBoundsGEP(rt.ptrTy, blocks, {index}));
+        auto* raw = rt.builder.CreateLoad(
+            rt.ptrTy, rt.builder.CreateInBoundsGEP(rt.i8Ty, block, {i64(rt, -8)}));
+        rt.builder.CreateCall(rt.freeFn, {raw});
+        rt.builder.CreateStore(rt.builder.CreateAdd(index, i64(rt, 1)), indexSlot);
+        rt.builder.CreateBr(check);
+        rt.builder.SetInsertPoint(release);
+        auto* directory = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, arena, 0));
+        rt.builder.CreateCall(rt.freeFn, {directory});
+        rt.builder.CreateCall(rt.freeFn, {arena});
+        rt.builder.CreateBr(done);
+        rt.builder.SetInsertPoint(done);
+        rt.builder.CreateRetVoid();
+    }
+    const auto defineFieldReader = [&](const char* name, unsigned index) {
+        auto* fn = rt.defineRuntime(name, rt.i64Ty, {rt.ptrTy});
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.builder.CreateRet(loadField(fn->getArg(0), index));
+    };
+    defineFieldReader("claw.runtime.arena.len", 1);
+    defineFieldReader("claw.runtime.arena.generation", 3);
+    defineFieldReader("claw.runtime.arena.tag", 4);
+    const auto defineReserve = [&](const char* name, bool fallible) {
+        auto* fn = rt.defineRuntime(name, rt.ptrTy, {rt.ptrTy});
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* grow = llvm::BasicBlock::Create(rt.context, "grow", fn);
+        auto* grown = llvm::BasicBlock::Create(rt.context, "grown", fn);
+        auto* ready = llvm::BasicBlock::Create(rt.context, "ready", fn);
+        rt.builder.SetInsertPoint(entry);
+        auto* arena = fn->getArg(0);
+        auto* len = loadField(arena, 1);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpEQ(len, loadField(arena, 2)), grow, ready);
+        rt.builder.SetInsertPoint(grow);
+        auto* ok = rt.builder.CreateCall(growFn, {arena});
+        rt.builder.CreateCondBr(ok, grown, ready);
+        // ready with a failed grow: fallible returns null, the
+        // infallible reserve aborts. Distinguish by re-checking cap.
+        rt.builder.SetInsertPoint(grown);
+        rt.builder.CreateBr(ready);
+        rt.builder.SetInsertPoint(ready);
+        auto* nowLen = loadField(arena, 1);
+        auto* hasRoom = rt.builder.CreateICmpSLT(nowLen, loadField(arena, 2));
+        auto* slotBlock = llvm::BasicBlock::Create(rt.context, "slot", fn);
+        auto* failBlock = llvm::BasicBlock::Create(rt.context, "fail", fn);
+        rt.builder.CreateCondBr(hasRoom, slotBlock, failBlock);
+        rt.builder.SetInsertPoint(slotBlock);
+        rt.builder.CreateRet(rt.builder.CreateCall(slotFn, {arena, nowLen}));
+        rt.builder.SetInsertPoint(failBlock);
+        if (fallible) {
+            rt.builder.CreateRet(nullPtr(rt));
+        } else {
+            rt.emitFatal("fatal: Arena memory allocation failed.\n");
+        }
+    };
+    defineReserve("claw.runtime.arena.reserve", false);
+    defineReserve("claw.runtime.arena.try_reserve", true);
+    { // arena.commit(ptr): len += 1 after the payload store.
+        auto* fn = rt.defineRuntime("claw.runtime.arena.commit", rt.voidTy, {rt.ptrTy});
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        auto* arena = fn->getArg(0);
+        storeField(arena, 1, rt.builder.CreateAdd(loadField(arena, 1), i64(rt, 1)));
+        rt.builder.CreateRetVoid();
+    }
+    { // arena.slot(ptr, index): unchecked slot address.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.arena.slot", rt.ptrTy, {rt.ptrTy, rt.i64Ty});
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.builder.CreateRet(
+            rt.builder.CreateCall(slotFn, {fn->getArg(0), fn->getArg(1)}));
+    }
+    { // arena.reset(ptr): payloads already dropped by codegen glue.
+        auto* fn = rt.defineRuntime("claw.runtime.arena.reset", rt.voidTy, {rt.ptrTy});
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        auto* arena = fn->getArg(0);
+        storeField(arena, 1, i64(rt, 0));
+        storeField(arena, 3, rt.builder.CreateAdd(loadField(arena, 3), i64(rt, 1)));
+        rt.builder.CreateRetVoid();
+    }
+    { // arena.check(ptr, index, generation, tag, debug) -> slot:
+      // debug panics on foreign/stale id (English), release keeps
+      // only the bounds check.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.arena.check", rt.ptrTy,
+            {rt.ptrTy, rt.i64Ty, rt.i64Ty, rt.i64Ty, rt.i64Ty});
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* debugChecks = llvm::BasicBlock::Create(rt.context, "debug", fn);
+        auto* foreign = llvm::BasicBlock::Create(rt.context, "foreign", fn);
+        auto* generationCheck = llvm::BasicBlock::Create(rt.context, "generation", fn);
+        auto* stale = llvm::BasicBlock::Create(rt.context, "stale", fn);
+        auto* bounds = llvm::BasicBlock::Create(rt.context, "bounds", fn);
+        auto* outOfBounds = llvm::BasicBlock::Create(rt.context, "out.of.bounds", fn);
+        auto* ok = llvm::BasicBlock::Create(rt.context, "ok", fn);
+        auto* arena = fn->getArg(0);
+        rt.builder.SetInsertPoint(entry);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpNE(fn->getArg(4), i64(rt, 0)), debugChecks, bounds);
+        rt.builder.SetInsertPoint(debugChecks);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpNE(fn->getArg(3), loadField(arena, 4)),
+            foreign, generationCheck);
+        rt.builder.SetInsertPoint(foreign);
+        rt.emitFatal("panic: arena id belongs to a different arena\n");
+        rt.builder.SetInsertPoint(generationCheck);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpNE(fn->getArg(2), loadField(arena, 3)), stale, bounds);
+        rt.builder.SetInsertPoint(stale);
+        rt.emitFatal("panic: arena id is stale: it was issued before the last `reset()`\n");
+        rt.builder.SetInsertPoint(bounds);
+        auto* index = fn->getArg(1);
+        auto* inBounds = rt.builder.CreateAnd(
+            rt.builder.CreateICmpSGE(index, i64(rt, 0)),
+            rt.builder.CreateICmpSLT(index, loadField(arena, 1)));
+        rt.builder.CreateCondBr(inBounds, ok, outOfBounds);
+        rt.builder.SetInsertPoint(outOfBounds);
+        rt.emitFatal("panic: arena id is out of bounds for this arena\n");
+        rt.builder.SetInsertPoint(ok);
+        rt.builder.CreateRet(rt.builder.CreateCall(slotFn, {arena, index}));
+    }
+    { // arena.try_check(ptr, index, generation, tag) -> i64:
+      // 0 ok, 1 StaleId, 2 ForeignId, 3 OutOfBounds; never panics,
+      // tag+generation checked in every profile.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.arena.try_check", rt.i64Ty,
+            {rt.ptrTy, rt.i64Ty, rt.i64Ty, rt.i64Ty});
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* foreign = llvm::BasicBlock::Create(rt.context, "foreign", fn);
+        auto* generationCheck = llvm::BasicBlock::Create(rt.context, "generation", fn);
+        auto* stale = llvm::BasicBlock::Create(rt.context, "stale", fn);
+        auto* bounds = llvm::BasicBlock::Create(rt.context, "bounds", fn);
+        auto* outOfBounds = llvm::BasicBlock::Create(rt.context, "out.of.bounds", fn);
+        auto* ok = llvm::BasicBlock::Create(rt.context, "ok", fn);
+        auto* arena = fn->getArg(0);
+        rt.builder.SetInsertPoint(entry);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpNE(fn->getArg(3), loadField(arena, 4)),
+            foreign, generationCheck);
+        rt.builder.SetInsertPoint(foreign);
+        rt.builder.CreateRet(i64(rt, 2));
+        rt.builder.SetInsertPoint(generationCheck);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpNE(fn->getArg(2), loadField(arena, 3)), stale, bounds);
+        rt.builder.SetInsertPoint(stale);
+        rt.builder.CreateRet(i64(rt, 1));
+        rt.builder.SetInsertPoint(bounds);
+        auto* index = fn->getArg(1);
+        auto* inBounds = rt.builder.CreateAnd(
+            rt.builder.CreateICmpSGE(index, i64(rt, 0)),
+            rt.builder.CreateICmpSLT(index, loadField(arena, 1)));
+        rt.builder.CreateCondBr(inBounds, ok, outOfBounds);
+        rt.builder.SetInsertPoint(outOfBounds);
+        rt.builder.CreateRet(i64(rt, 3));
+        rt.builder.SetInsertPoint(ok);
+        rt.builder.CreateRet(i64(rt, 0));
     }
 }
 

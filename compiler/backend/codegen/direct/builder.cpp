@@ -182,6 +182,29 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
         return;
     }
 
+    if (is_comparison && (binary.op == "eq" || binary.op == "neq") &&
+        type_info(operand_type).kind == DirectTypeKind::Id) {
+        // Id identity is (index, generation, tag) fieldwise; ids from
+        // different arenas or across a reset are never equal.
+        llvm::Value* equal = builder.getTrue();
+        for (unsigned field = 0; field < 3; ++field) {
+            llvm::Value* left_field = builder.CreateExtractValue(
+                left, {field}, temp_name("id.eq.left"));
+            llvm::Value* right_field = builder.CreateExtractValue(
+                right, {field}, temp_name("id.eq.right"));
+            equal = builder.CreateAnd(
+                equal,
+                builder.CreateICmpEQ(left_field, right_field, temp_name("id.eq.field")),
+                temp_name("id.eq"));
+        }
+        result = binary.op == "eq"
+            ? equal
+            : builder.CreateXor(equal, builder.getTrue(), result_name);
+        values_by_identity[binary.result] = result;
+        addresses_by_identity.erase(binary.result);
+        return;
+    }
+
     llvm::Value* arithmetic_right = right;
     llvm::Value* signed_overflow = nullptr;
     std::string operation_name = result_name;
@@ -431,6 +454,10 @@ void FunctionBuilder::build() {
                         view_type = object_types_by_identity.at(identity);
                     } else {
                         owner_address = addresses_by_identity.at(identity);
+                        if (const auto found = object_types_by_identity.find(identity);
+                            found != object_types_by_identity.end()) {
+                            view_type = found->second;
+                        }
                         for (const LirParam& param : function.params) {
                             if (param.name == identity) {
                                 view_type = normalize_direct_type(param.type);
@@ -595,8 +622,9 @@ void FunctionBuilder::build() {
 }
 
 std::unique_ptr<llvm::Module> build_direct_module(
-    const DirectProgram& program, llvm::LLVMContext& context) {
+    const DirectProgram& program, llvm::LLVMContext& context, bool release) {
     ModuleBuilder module_builder{program, context};
+    module_builder.release = release;
     module_builder.module = std::make_unique<llvm::Module>("claw", context);
     module_builder.module->setTargetTriple(llvm::Triple(std::string(nativeTargetTriple())));
     auto* pointer_type = llvm::PointerType::getUnqual(context);

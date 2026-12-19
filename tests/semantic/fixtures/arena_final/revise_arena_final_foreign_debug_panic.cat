@@ -1,0 +1,19 @@
+// Arena final S1 runtime: another arena's Id passed to get is a logic bug.
+// Debug builds panic on the tag check:
+//   panic: arena id belongs to a different arena
+// Release builds keep only the bounds check, so an in-bounds slot reads this
+// arena's payload instead; that result must not be relied on.
+// This fixture compiles; it is a debug-runtime expectation, not a rejection.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var left: Arena[Node] = Arena[Node].new()
+    var right: Arena[Node] = Arena[Node].new()
+    val id = left.alloc(Node { value: 7 })
+    val other = right.alloc(Node { value: 9 })
+    println(right.get(other).value)
+    println(right.get(id).value)
+    return 0
+}

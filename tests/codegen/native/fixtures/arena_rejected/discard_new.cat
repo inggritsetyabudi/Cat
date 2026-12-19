@@ -1,5 +1,5 @@
+shape Node { value: Int32 }
 fn main() -> Int32 {
-    Arena.new()
-    println("discarded")
+    Arena[Node].new()
     return 0
 }

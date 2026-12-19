@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 
 namespace claw::codegen::direct {
 
@@ -16,69 +15,10 @@ namespace admission_detail {
 // the text path: ownership constructors/accessors, Str byte access,
 // sized len/is_empty (Str/String/Span/Vec), String/Vec capacity,
 // Vec.literal/Vec.span for plain Int32/UInt8 elements, Str search,
-// and the experimental Arena heap profile (new/alloc/reset, plain
-// payloads only). Registered-but-unlowered methods (find_byte,
+// and the final Arena[T]/Id[T] surface (new/alloc/try_alloc/get/
+// get_mut/try_get/try_get_mut/reset/len, owned payloads dropped in
+// reverse order). Registered-but-unlowered methods (find_byte,
 // has_capacity, Span.slice, collection mutation, ...) stay rejected.
-// Arena payloads must be plain: no owned drop anywhere inside, and no
-// borrowed/handle storage. Sema enforces this for source programs;
-// admission re-verifies it so malformed LIR cannot smuggle a leak.
-bool is_plain_arena_payload(const DirectProgram& program, const DirectTypeInfo& info,
-                            std::unordered_set<std::string>& active) {
-    if (info.owned_drop) {
-        return false;
-    }
-    switch (info.kind) {
-    case DirectTypeKind::Bool:
-    case DirectTypeKind::Integer:
-    case DirectTypeKind::Float:
-        return true;
-    case DirectTypeKind::Array: {
-        const auto element = resolve_direct_type(program, info.element_type);
-        return element.has_value() && is_plain_arena_payload(program, *element, active);
-    }
-    case DirectTypeKind::Tuple:
-    case DirectTypeKind::Shape: {
-        if (!active.insert(info.normalized).second) {
-            return true;
-        }
-        bool plain = true;
-        for (const DirectFieldInfo& field : info.fields) {
-            const auto field_info = resolve_direct_type(program, field.type);
-            if (!field_info.has_value() ||
-                !is_plain_arena_payload(program, *field_info, active)) {
-                plain = false;
-                break;
-            }
-        }
-        active.erase(info.normalized);
-        return plain;
-    }
-    case DirectTypeKind::Choice: {
-        if (!active.insert(info.normalized).second) {
-            return true;
-        }
-        bool plain = true;
-        for (const DirectCaseInfo& item : info.cases) {
-            for (const std::string& payload : item.payload_types) {
-                const auto payload_info = resolve_direct_type(program, payload);
-                if (!payload_info.has_value() ||
-                    !is_plain_arena_payload(program, *payload_info, active)) {
-                    plain = false;
-                    break;
-                }
-            }
-            if (!plain) {
-                break;
-            }
-        }
-        active.erase(info.normalized);
-        return plain;
-    }
-    default:
-        return false;
-    }
-}
-
 void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     const std::string tag = call.builtinTag.value_or(tail_segment(call.callee));
     const std::string method = tail_segment(tag);
@@ -140,10 +80,18 @@ if (tag == "Arena.new") {
             reject_admission(context.where() +
                 ": builtin 'Arena.new' must take exactly zero arguments.");
         }
-        require_result_type("Arena");
+        const DirectTypeInfo result =
+            require_admitted_type(context, call.type, "builtin result");
+        if (result.kind != DirectTypeKind::Arena) {
+            reject_admission(context.where() + ": builtin 'Arena.new' result type '" +
+                call.type + "' is not Arena[T].");
+        }
         return;
     }
-    if (tag == "Arena.alloc" || tag == "Arena.reset") {
+    if (tag == "Arena.alloc" || tag == "Arena.try_alloc" ||
+        tag == "Arena.get" || tag == "Arena.get_mut" ||
+        tag == "Arena.try_get" || tag == "Arena.try_get_mut" ||
+        tag == "Arena.reset" || tag == "Arena.len") {
         if (!call.builtinReceiver.has_value()) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' has no explicit receiver value.");
@@ -151,35 +99,45 @@ if (tag == "Arena.new") {
         const LirValue& arena_receiver = *call.builtinReceiver;
         const DirectTypeInfo arena_receiver_type =
             require_admitted_type(context, arena_receiver.type, "builtin receiver");
-        if (strip_direct_ref(arena_receiver_type.normalized) != "Arena") {
+        const auto arena = resolve_direct_type(
+            context.program, strip_direct_ref(arena_receiver_type.normalized));
+        if (!arena.has_value() || arena->kind != DirectTypeKind::Arena) {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                arena_receiver.type + "' is not Arena.");
+                arena_receiver.type + "' is not Arena[T].");
         }
         validate_value(context, arena_receiver, arena_receiver.type, "builtin receiver");
-        if (tag == "Arena.reset") {
+        const std::string payload_type = arena->element_type;
+        const std::string id_type = "Id[" + payload_type + "]";
+        if (tag == "Arena.reset" || tag == "Arena.len") {
             if (!call.args.empty()) {
                 reject_admission(context.where() +
-                    ": builtin 'Arena.reset' takes no arguments, got " +
+                    ": builtin '" + tag + "' takes no arguments, got " +
                     std::to_string(call.args.size()) + ".");
             }
-            require_result_type("Unit");
+            require_result_type(tag == "Arena.reset" ? "Unit" : "USize");
             return;
         }
         if (call.args.size() != 1) {
             reject_admission(context.where() +
-                ": builtin 'Arena.alloc' takes 1 argument, got " +
+                ": builtin '" + tag + "' takes 1 argument, got " +
                 std::to_string(call.args.size()) + ".");
         }
-        const DirectTypeInfo payload = require_admitted_type(
-            context, call.args.front().type, "Arena.alloc payload");
-        std::unordered_set<std::string> active;
-        if (!is_plain_arena_payload(context.program, payload, active)) {
-            reject_admission(context.where() + ": builtin 'Arena.alloc' payload type '" +
-                call.args.front().type +
-                "' is not a plain payload (owned or borrowed values are not supported here yet).");
+        if (tag == "Arena.alloc" || tag == "Arena.try_alloc") {
+            validate_value(context, call.args.front(), payload_type, tag + " argument");
+            require_result_type(
+                tag == "Arena.alloc" ? id_type : "Maybe[" + id_type + "]");
+            return;
         }
-        validate_value(context, call.args.front(), payload.normalized, "Arena.alloc argument");
-        require_result_type("ref " + payload.normalized);
+        validate_value(context, call.args.front(), id_type, tag + " argument");
+        if (tag == "Arena.get") {
+            require_result_type("ref " + payload_type);
+        } else if (tag == "Arena.get_mut") {
+            require_result_type("ref mut " + payload_type);
+        } else if (tag == "Arena.try_get") {
+            require_result_type("Result[ref " + payload_type + ", ArenaError]");
+        } else {
+            require_result_type("Result[ref mut " + payload_type + ", ArenaError]");
+        }
         return;
     }
     const bool is_byte_method = method == "byte_at" || method == "first_byte" ||
@@ -196,7 +154,8 @@ if (tag == "Arena.new") {
             "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
             "String.clone, String.len, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, "
-            "Arena.new, Arena.alloc, Arena.reset, "
+            "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
+            "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
             "Str.ends_with, Str.contains, Str.byte_at, Str.first_byte, "
             "Str.last_byte, Span.len, Span.is_empty and Array.span).");

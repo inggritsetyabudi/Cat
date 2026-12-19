@@ -209,13 +209,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                 },
                 [&](const LirDropInst& value) {
                     const LirValue dropValue{value.name, value.type, false, value.bindingKey};
-                    const std::string baseType = canonicalBackendTypeBase(stripGenericArgs(stripViewPrefix(value.type)));
-                    if (baseType == "Arena") {
-                        const std::string freeSymbol = quoteGlobal("claw.runtime.arena.free");
-                        addRuntimeDecl("declare void " + freeSymbol + "(ptr)");
-                        const std::string operand = ensureValue(dropValue, state, blockLines);
-                        blockLines.push_back("  call void " + freeSymbol + "(ptr " + operand + ")");
-                    } else if (typeHasOwnedDrop(value.type)) {
+                    if (typeHasOwnedDrop(value.type)) {
                         const std::string address = ensureAddress(dropValue, state, blockLines);
                         emitOwnedDropAtAddress(value.type, address, state, blockLines);
                     } else {
@@ -413,6 +407,39 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                     } else if (value.op == "rem") {
                         line << (isSignedIntegerType(baseType) ? "srem " : "urem ") << resultType;
                     } else if (value.op == "eq" || value.op == "neq" || value.op == "lt" || value.op == "lte" || value.op == "gt" || value.op == "gte") {
+                        if (baseType == "Id" && (value.op == "eq" || value.op == "neq")) {
+                            // Id identity is (index, generation, tag).
+                            std::string equal = state.temp("id.eq");
+                            blockLines.push_back("  " + equal + " = icmp eq i1 true, true");
+                            for (int field = 0; field < 3; ++field) {
+                                const std::string leftField = state.temp("id.eq.left");
+                                const std::string rightField = state.temp("id.eq.right");
+                                const std::string fieldEqual = state.temp("id.eq.field");
+                                const std::string nextEqual = state.temp("id.eq");
+                                blockLines.push_back(
+                                    "  " + leftField + " = extractvalue { i64, i64, i64 } " +
+                                    left + ", " + std::to_string(field));
+                                blockLines.push_back(
+                                    "  " + rightField + " = extractvalue { i64, i64, i64 } " +
+                                    right + ", " + std::to_string(field));
+                                blockLines.push_back(
+                                    "  " + fieldEqual + " = icmp eq i64 " + leftField +
+                                    ", " + rightField);
+                                blockLines.push_back(
+                                    "  " + nextEqual + " = and i1 " + equal + ", " + fieldEqual);
+                                equal = nextEqual;
+                            }
+                            if (value.op == "eq") {
+                                blockLines.push_back(
+                                    "  " + localName(value.result) + " = and i1 " + equal + ", true");
+                            } else {
+                                blockLines.push_back(
+                                    "  " + localName(value.result) + " = xor i1 " + equal + ", true");
+                            }
+                            state.valueTypes[value.result] = value.type;
+                            state.namedValues[value.result] = localName(value.result);
+                            return;
+                        }
                         if (baseType == "Str" || baseType == "Span") {
                             if (value.op == "eq" || value.op == "neq") {
                                 const std::string equalSymbol = quoteGlobal("claw.runtime.str.eq");

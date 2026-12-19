@@ -198,7 +198,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
         const std::optional<size_t> viewSourceParamIndex =
             ((finalType.isView() || finalType.name == "Span" || typeContainsScopeName(finalType) ||
-              isBorrowedStrMaybeType(finalType)) && bind->value)
+              (isBorrowedStrMaybeType(finalType) || isBorrowedArenaResultType(finalType))) && bind->value)
             ? resolveViewSourceParam(bind->value.get())
             : std::nullopt;
 
@@ -620,7 +620,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "` because it contains a view that is only valid inside `scope " + scopeName + "`.");
             }
         } else if (currentSignature &&
-                   (currentSignature->returnType.isView() || isBorrowedStrMaybeType(currentSignature->returnType) ||
+                   (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
                             currentSignature->returnType.name == "Span")) {
             const bool returnTypeMatches = currentSignature->returnType.isView()
                 ? canBorrowAsView(valueType, currentSignature->returnType)
@@ -691,9 +691,33 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(exprStmt, "Raw address values may only appear inside raw blocks.");
             }
             if (!isImplicitTailExpr(exprStmt) && typeIsMustUse(exprType)) {
+                std::string arenaMustUse;
+                if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr.get())) {
+                    if (const auto* member = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+                        const ResolvedType* receiverType = lookupExprType(member->object.get());
+                        if (receiverType && receiverType->name == "Arena") {
+                            if (member->member == "try_alloc") {
+                                arenaMustUse =
+                                    "the `Maybe` from `try_alloc` must be used; handle "
+                                    "`None` for allocation failure with `pick`, or bind "
+                                    "it to `_` explicitly if you intend to ignore it.";
+                            } else if (member->member == "try_get" ||
+                                       member->member == "try_get_mut") {
+                                arenaMustUse =
+                                    "the `Result` from `" + member->member +
+                                    "` must be used; handle `Fail(ArenaError)` for a "
+                                    "stale or foreign id with `pick` or `try`, or bind "
+                                    "it to `_` explicitly if you intend to ignore it.";
+                            }
+                        }
+                    }
+                }
                 reportError(
                     exprStmt,
-                    "Unused " + exprType.describe() + " value. Handle it with `try`, `pick`, or bind it to `_` explicitly if you intend to ignore it.");
+                    arenaMustUse.empty()
+                        ? "Unused " + exprType.describe() +
+                              " value. Handle it with `try`, `pick`, or bind it to `_` explicitly if you intend to ignore it."
+                        : arenaMustUse);
             }
         }
         return;

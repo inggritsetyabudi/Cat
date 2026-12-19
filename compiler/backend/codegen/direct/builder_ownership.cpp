@@ -122,7 +122,8 @@ void FunctionBuilder::build_store_field(const LirStoreFieldInst& store) {
 void FunctionBuilder::construct_choice(
     llvm::Value* address, std::string_view type_text, std::string_view variant_name,
     const std::vector<LirValue>& payloads) {
-    const DirectTypeInfo choice = type_info(type_text);
+    const DirectTypeInfo choice =
+        type_info(strip_direct_ref(normalize_direct_type(type_text)));
     const DirectCaseInfo& item = find_case(choice, variant_name);
     llvm::Type* struct_type = abi_type(type_text);
     llvm::StoreInst* zero = builder.CreateStore(
@@ -154,6 +155,13 @@ void FunctionBuilder::construct_choice(
         llvm::Value* field_ptr = builder.CreateInBoundsGEP(
             llvm::Type::getInt8Ty(module_builder.context), payload_base,
             {builder.getInt64(field.offset_bytes)}, temp_name("choice.payload.field.ptr"));
+        if (is_direct_ref_type(field.type)) {
+            // Borrow payload: store the owner's address, not a copy.
+            llvm::Value* owner = materialize_address(
+                payloads[i], strip_direct_ref(field.type));
+            store_to_align(field_ptr, field.type, field.align_bytes, owner);
+            continue;
+        }
         llvm::Value* operand = materialize_for(payloads[i], field.type);
         store_to_align(field_ptr, field.type, field.align_bytes, operand);
     }
@@ -198,11 +206,24 @@ void FunctionBuilder::materialize_binding(const PendingBinding& binding) {
         llvm::Value* field_ptr = builder.CreateInBoundsGEP(
             llvm::Type::getInt8Ty(module_builder.context), payload_base,
             {builder.getInt64(field.offset_bytes)}, temp_name("choice.payload.field.ptr"));
-        llvm::Value* loaded = load_from_align(
-            field_ptr, field.type, field.align_bytes, temp_name("choice.payload.field"));
         const std::string identity = binding_identity(
             i < binding.binding_keys.size() ? binding.binding_keys[i] : "",
             binding.binding_names[i]);
+        if (is_direct_ref_type(field.type)) {
+            // Borrow payload (try_get Ok): the binding is the owner
+            // address itself, so field access and write-through
+            // reach the arena slot.
+            llvm::LoadInst* owner = builder.CreateLoad(
+                llvm::PointerType::getUnqual(module_builder.context), field_ptr,
+                temp_name("choice.payload.borrow"));
+            owner->setAlignment(llvm::Align(field.align_bytes));
+            addresses_by_identity[identity] = owner;
+            values_by_identity.erase(identity);
+            object_types_by_identity[identity] = field.type;
+            continue;
+        }
+        llvm::Value* loaded = load_from_align(
+            field_ptr, field.type, field.align_bytes, temp_name("choice.payload.field"));
         values_by_identity[identity] = loaded;
         addresses_by_identity.erase(identity);
     }
@@ -279,10 +300,17 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
         return;
     }
     if (info.kind == DirectTypeKind::Arena) {
+        if (!drop_expansion_active.insert(normalized).second) {
+            throw std::runtime_error(
+                "The native backend does not yet support drop glue for a payload "
+                "type that contains its own arena type '" + normalized + "'.");
+        }
         llvm::Value* handle = load_from(address, normalized, temp_name("load"));
+        emit_arena_drop_payloads(handle, info.element_type);
         builder.CreateCall(
             module_builder.runtime_function("claw.runtime.arena.free", void_type, {pointer_type}),
             {handle});
+        drop_expansion_active.erase(normalized);
         return;
     }
     if (info.kind == DirectTypeKind::Anchor) {
@@ -357,6 +385,41 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
         }
         builder.SetInsertPoint(done_block);
     }
+}
+
+void FunctionBuilder::emit_arena_drop_payloads(
+    llvm::Value* handle, std::string_view payload_type) {
+    if (!type_info(payload_type).owned_drop) {
+        return;
+    }
+    auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
+    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    llvm::Value* count = builder.CreateCall(
+        module_builder.runtime_function("claw.runtime.arena.len", i64_type, {pointer_type}),
+        {handle}, temp_name("arena.drop.len"));
+    llvm::Value* index_slot = create_entry_alloca(
+        i64_type, 8, temp_name("arena.drop.index.addr"));
+    builder.CreateStore(count, index_slot);
+    llvm::BasicBlock* cond_block = inline_block("arena.drop.cond");
+    llvm::BasicBlock* body_block = inline_block("arena.drop.body");
+    llvm::BasicBlock* done_block = inline_block("arena.drop.done");
+    builder.CreateBr(cond_block);
+    builder.SetInsertPoint(cond_block);
+    llvm::Value* index = builder.CreateLoad(i64_type, index_slot, temp_name("arena.drop.index"));
+    builder.CreateCondBr(
+        builder.CreateICmpSGT(index, builder.getInt64(0), temp_name("arena.drop.more")),
+        body_block, done_block);
+    builder.SetInsertPoint(body_block);
+    llvm::Value* slot_index =
+        builder.CreateSub(index, builder.getInt64(1), temp_name("arena.drop.slot.index"));
+    builder.CreateStore(slot_index, index_slot);
+    llvm::Value* slot = builder.CreateCall(
+        module_builder.runtime_function(
+            "claw.runtime.arena.slot", pointer_type, {pointer_type, i64_type}),
+        {handle, slot_index}, temp_name("arena.drop.slot"));
+    emit_owned_drop(payload_type, slot);
+    builder.CreateBr(cond_block);
+    builder.SetInsertPoint(done_block);
 }
 
 void FunctionBuilder::build_drop(const LirDropInst& drop) {

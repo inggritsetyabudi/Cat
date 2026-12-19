@@ -173,6 +173,14 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
 
     auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get());
     if (!objectIdent) {
+        // Arena[T].new(): the callee object is an index expression
+        // over the Arena name carrying the payload type argument.
+        if (auto* index = dynamic_cast<const IndexExpr*>(member->object.get())) {
+            if (auto* base = dynamic_cast<const IdentExpr*>(index->object.get());
+                base && base->name == "Arena" && member->member == "new") {
+                return std::string("Arena.new");
+            }
+        }
         return std::nullopt;
     }
 

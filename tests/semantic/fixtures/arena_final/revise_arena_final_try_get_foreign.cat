@@ -1,0 +1,21 @@
+// Arena final: try_get with another arena's id is Fail(ArenaError),
+// never a panic and never the other arena's payload.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var left: Arena[Node] = Arena[Node].new()
+    var right: Arena[Node] = Arena[Node].new()
+    val left_id = left.alloc(Node { value: 7 })
+    val right_id = right.alloc(Node { value: 9 })
+    pick right.try_get(left_id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println("foreign") }
+    }
+    pick right.try_get(right_id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println("foreign") }
+    }
+    return 0
+}

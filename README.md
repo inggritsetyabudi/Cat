@@ -10,9 +10,9 @@ Cat aims to make systems code predictable without hiding allocation, ownership, 
 
 | Principle | Direction | Current boundary |
 | --- | --- | --- |
-| **Fast** | Native code, explicit costs, deterministic ownership, no hidden garbage collector | LLVM IR and native compilation exist; the PRD's performance targets are not established benchmark results. |
-| **Safe** | Ownership, exclusive mutable borrows, initialization checks, typed errors, auditable unsafe regions | The current checker covers tested cases; general dataflow lifetime analysis and concurrency safety are not complete. |
-| **Simple** | Direct syntax, explicit modules, a small set of core concepts | The approved design is ahead of implementation in several areas; supported syntax and planned syntax are documented separately. |
+| **Fast** | Compiles straight to native machine code, lightning fast; explicit costs, no hidden garbage collector | LLVM IR and native compilation exist; the PRD's performance targets are not established benchmark results. |
+| **Safe** | Memory safety through ownership, exclusive mutable borrows, initialization checks, typed errors, auditable unsafe regions | The current checker covers tested cases; general dataflow analysis and concurrency safety are not complete. |
+| **Simple** | One best-practice way to do each thing | A feature that adds a second way to do the same thing is rejected or merged into the existing way; supported syntax and planned syntax are documented separately. |
 
 ## A first program
 
@@ -114,7 +114,7 @@ The active CI matrix builds Release Claw with Clang on **Linux** (product LLVM b
 
 Implemented slices include revised syntax, workspace checks, typed errors, tested ownership and scoped-type paths, LLVM/native compilation, integer and character ranges, selected fixed arrays, string escapes, and documentation comments. The [implementation status](docs/compiler/STATUS.md) records the boundaries and points to evidence.
 
-Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena's heap profile is experimental** (plain payloads only, ratified 2026-12-14; see `docs/compiler/STATUS.md`); this documentation does not promote it to a supported feature, and the fixed-pool profile remains staged. The borrowed `Str` / owned `String` foundation from PR #21 is present; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](design/FEATURE-STATUS.md), not a claim of full string-library acceptance.
+Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena's heap profile is experimental** (plain payloads only, ratified 2026-12-14; see `docs/compiler/STATUS.md`); this documentation does not promote it to a supported feature. The decided final Arena surface — typed `Arena[T]`, `alloc`/`reset` on a `ref mut` receiver (`alloc` returns a plain `Id[T]` and aborts on OOM, `try_alloc` returns `Maybe[Id[T]]`), `get`/`get_mut` returning a direct `ref T`/`ref mut T` borrow rather than a `Maybe`, owned payloads dropped in reverse order, self-referential payloads through `Id[T]`, and a stale or foreign `Id` treated as a logic bug (debug generation+tag panic, release bounds check only) — is specified in PRD section 21 and `spec/memory_model/arena.md` but is not implemented yet; pool/bump profiles are reserved for v1.x. The borrowed `Str` / owned `String` foundation from PR #21 is present; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](design/FEATURE-STATUS.md), not a claim of full string-library acceptance.
 
 ## Documentation
 

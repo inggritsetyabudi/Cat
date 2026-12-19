@@ -145,9 +145,13 @@ private:
     void registerTuplePatternBindings(const PickPattern* pattern, const ResolvedType& type);
     // Registers every binding in a pick pattern tree with its payload
     // type, recursing through nested variant and tuple patterns.
+    // carrierBorrow, when set, is the borrow the picked value carries
+    // (try_get's Result[ref T, ArenaError]); a branch binding of
+    // borrow-carrier type inherits it as its lexical borrow.
     void registerPickPatternBindings(
         const PickPattern* pattern, const ResolvedType& type, int depth = 0,
-        bool dropFlatWildcards = true);
+        bool dropFlatWildcards = true,
+        const BorrowToken* carrierBorrow = nullptr);
     // True when a value of this type owns data anywhere inside it
     // (including a nested choice payload such as Maybe[String]).
     bool pickTypeContainsOwned(const ResolvedType& type, std::unordered_set<std::string>& visiting);
@@ -168,6 +172,11 @@ private:
     // `ref mut` carrier instead of conflicting with it.
     void acquireView(Expr* expr, const ResolvedType& viewType, bool spanReceiver = false);
     void releaseView(Expr* expr, const ResolvedType& viewType, bool spanReceiver = false);
+    // Method receiver reborrow: a receiver that is itself a borrow
+    // carrier (`ref mut` binding, nested arena payload borrow) lends
+    // its borrow to the call instead of conflicting with itself.
+    void acquireReceiverView(Expr* expr, const ResolvedType& viewType);
+    void releaseReceiverView(Expr* expr, const ResolvedType& viewType);
     bool branchLocalViewEscapes(Expr* expr, const ResolvedType& viewType, size_t branchScopeDepth) const;
     const FunctionSignature* resolveCallSignature(const Expr* callee) const;
     std::optional<MethodSignature> resolveMethodSignature(const Expr* callee) const;

@@ -125,6 +125,24 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 }
             }
         }
+        // Same carrier-borrow rule as the pick statement: a direct
+        // try_get scrutinee borrows the arena for the whole pick.
+        std::optional<BorrowToken> pickBorrow;
+        std::optional<BorrowToken> carrierBorrow;
+        if (isBorrowCarrierType(pickedType)) {
+            if (auto* ident = dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
+                const auto it = varStates.find(ident->name);
+                if (it != varStates.end()) {
+                    carrierBorrow = it->second.lexicalBorrow;
+                }
+            } else if (auto token = resolveBorrowToken(pickExpr->value.get(), pickedType)) {
+                token->borrowId = nextBorrowId++;
+                if (acquireBorrowToken(*token, pickExpr->value.get())) {
+                    pickBorrow = token;
+                    carrierBorrow = token;
+                }
+            }
+        }
         const auto baseline = varStates;
         const bool baselineReachable = pathReachable;
 
@@ -168,7 +186,8 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 // drops discarded payload temporaries itself.
                 registerPickPatternBindings(
                     branch.pattern.get(), pickedType, 0,
-                    !pickUsesDecisionTree);
+                    !pickUsesDecisionTree,
+                    carrierBorrow.has_value() ? &*carrierBorrow : nullptr);
             }
 
             if (branch.body) {
@@ -248,6 +267,12 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         }
         pathReachable = mergedState.has_value() || (pickExpr->branches.empty() && baselineReachable);
         varStates = mergedState.has_value() ? std::move(*mergedState) : baseline;
+        if (pickBorrow.has_value()) {
+            // The pick result may itself carry the borrow out (a branch
+            // tail returning the Ok payload); provenance recorded above
+            // lets the receiving binding re-acquire it.
+            releaseBorrowToken(*pickBorrow);
+        }
         return;
     }
 

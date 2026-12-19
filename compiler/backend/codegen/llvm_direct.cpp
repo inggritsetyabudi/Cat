@@ -19,7 +19,9 @@ std::string emitDirectNativeObject(
     bool optimize) {
     const direct::DirectProgram admitted = direct::admit_direct_program(program);
     llvm::LLVMContext context;
-    auto module = direct::build_direct_module(admitted, context);
+    // optimize is the release profile from the driver; Arena
+    // get/get_mut debug checks follow it.
+    auto module = direct::build_direct_module(admitted, context, optimize);
     return finishNativeModule(std::move(module), output, optimize);
 }
 

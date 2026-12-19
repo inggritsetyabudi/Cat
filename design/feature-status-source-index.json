@@ -3321,6 +3321,13 @@
       "source_anchor": "design/roadmap/ROADMAP-v1-plus.md#10-daftar-keputusan-tertunda",
       "requirement_description": "Arena untuk AST compiler sementara memakai Anchor atau vec + indeks; keputusan usulan v1.2 berdasarkan data waktu kompilasi.",
       "source_excerpt": "| Arena untuk AST compiler | Pakai `Anchor` atau `vec` + indeks | v1.2 | keputusan berdasarkan data waktu kompilasi |"
+    },
+    {
+      "id": "G2-ARENA-FINAL",
+      "source": "PRD:21",
+      "source_anchor": "design/prd/PRD.md#21-arena-final-arenat-dan-idt",
+      "requirement_description": "Arena final Arena[T]/Id[T] keputusan Setya 2026-12-19.",
+      "source_excerpt": "Arena final bertipe homogen `Arena[T]`"
     }
   ]
 }

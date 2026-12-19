@@ -60,6 +60,46 @@ bool LlvmEmitter::typeHasOwnedDrop(std::string_view typeText) const {
     return visit(visit, typeText);
 }
 
+void LlvmEmitter::emitArenaDropPayloads(
+    std::string_view handle,
+    std::string_view payloadType,
+    FunctionState& state,
+    std::vector<std::string>& lines) {
+    if (!typeHasOwnedDrop(payloadType)) {
+        return;
+    }
+    const std::string lenSymbol = quoteGlobal("claw.runtime.arena.len");
+    const std::string slotSymbol = quoteGlobal("claw.runtime.arena.slot");
+    addRuntimeDecl("declare i64 " + lenSymbol + "(ptr)");
+    addRuntimeDecl("declare ptr " + slotSymbol + "(ptr, i64)");
+    const std::string count = state.temp("arena.drop.len");
+    lines.push_back("  " + count + " = call i64 " + lenSymbol + "(ptr " + std::string(handle) + ")");
+    const std::string indexSlot = state.temp("arena.drop.index.addr");
+    state.entryAllocas.push_back("  " + indexSlot + " = alloca i64, align 8");
+    lines.push_back("  store i64 " + count + ", ptr " + indexSlot + ", align 8");
+    const std::string condLabel = state.inlineLabel("arena.drop.cond");
+    const std::string bodyLabel = state.inlineLabel("arena.drop.body");
+    const std::string doneLabel = state.inlineLabel("arena.drop.done");
+    lines.push_back("  br label %" + condLabel);
+    lines.push_back(condLabel + ":");
+    const std::string index = state.temp("arena.drop.index");
+    lines.push_back("  " + index + " = load i64, ptr " + indexSlot + ", align 8");
+    const std::string more = state.temp("arena.drop.more");
+    lines.push_back("  " + more + " = icmp sgt i64 " + index + ", 0");
+    lines.push_back("  br i1 " + more + ", label %" + bodyLabel + ", label %" + doneLabel);
+    lines.push_back(bodyLabel + ":");
+    const std::string slotIndex = state.temp("arena.drop.slot.index");
+    lines.push_back("  " + slotIndex + " = sub i64 " + index + ", 1");
+    lines.push_back("  store i64 " + slotIndex + ", ptr " + indexSlot + ", align 8");
+    const std::string slot = state.temp("arena.drop.slot");
+    lines.push_back(
+        "  " + slot + " = call ptr " + slotSymbol + "(ptr " + std::string(handle) +
+        ", i64 " + slotIndex + ")");
+    emitOwnedDropAtAddress(payloadType, slot, state, lines);
+    lines.push_back("  br label %" + condLabel);
+    lines.push_back(doneLabel + ":");
+}
+
 void LlvmEmitter::emitOwnedDropAtAddress(
     std::string_view typeText,
     std::string_view address,
@@ -73,10 +113,22 @@ void LlvmEmitter::emitOwnedDropAtAddress(
     const std::string base = canonicalBackendTypeBase(parsed.base);
 
     if (base == "Arena") {
+        if (parsed.args.size() != 1) {
+            throw std::runtime_error(
+                "The native backend requires Arena[T] with a payload type; "
+                "the untyped Arena surface was removed.");
+        }
+        if (!arenaDropExpansionActive.insert(normalized).second) {
+            throw std::runtime_error(
+                "The native backend does not yet support drop glue for a payload "
+                "type that contains its own arena type '" + normalized + "'.");
+        }
         const std::string value = loadValueFromAddress(address, normalized, 8, state, lines);
+        emitArenaDropPayloads(value, parsed.args.front(), state, lines);
         const std::string freeSymbol = quoteGlobal("claw.runtime.arena.free");
         addRuntimeDecl("declare void " + freeSymbol + "(ptr)");
         lines.push_back("  call void " + freeSymbol + "(ptr " + value + ")");
+        arenaDropExpansionActive.erase(normalized);
         return;
     }
 

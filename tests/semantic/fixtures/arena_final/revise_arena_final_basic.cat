@@ -1,0 +1,19 @@
+// Arena final S1: typed arena, alloc returns Id[T], get returns ref T directly.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val first = arena.alloc(Node { value: 100 })
+    val second = arena.alloc(Node { value: 200 })
+    println(arena.len())
+    println(arena.get(first).value)
+    println(arena.get(second).value)
+    if first == second {
+        println("same")
+    } else {
+        println("different")
+    }
+    return 0
+}

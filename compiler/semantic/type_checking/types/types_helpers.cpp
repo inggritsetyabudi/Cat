@@ -70,6 +70,12 @@ bool hasGenericPlaceholder(const ResolvedType& type) {
 }
 
 bool isPlainConcreteTupleField(const ResolvedType& type) {
+    // Id[T] is a plain handle whatever T is: the payload type is not
+    // stored in the tuple, so it does not make the field owned.
+    if (type.name == "Id" && type.isPlain() && type.params.size() == 1 &&
+        type.viewKind.empty() && type.scopeName.empty() && type.viewScope.empty()) {
+        return true;
+    }
     if (!type.isPlain() || type.isOwned() || type.isView() || type.isUnknown() || type.isOpaqueExternal() ||
         type.isGeneric || !type.scopeName.empty() || !type.viewScope.empty()) {
         return false;

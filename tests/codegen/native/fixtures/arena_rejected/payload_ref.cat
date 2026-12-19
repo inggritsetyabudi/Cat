@@ -1,8 +1,5 @@
 shape Node { value: Int32 }
 fn main() -> Int32 {
-    var arena = Arena.new()
-    val node = Node { value: 42 }
-    val stored = arena.alloc(ref node)
-    println(stored.value)
+    var arena: Arena[ref Node] = Arena[ref Node].new()
     return 0
 }

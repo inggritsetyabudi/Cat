@@ -1,0 +1,72 @@
+# Fixture Arena final (`Arena[T]` / `Id[T]`)
+
+Kontrak: [`spec/memory_model/arena.md`](../../../../spec/memory_model/arena.md);
+keputusan: PRD bagian 21. Fixture di folder ini terdaftar di `tests/semantic/run_frontend_tests.sh`
+sebagai check positif/negatif frontend Arena final; fixture negatif wajib
+cocok pada isi diagnostiknya, bukan sekadar gagal. Output runtime di bawah
+adalah ekspektasi backend. Diagnostik dan pesan panic berbahasa Inggris.
+
+Kontrak yang dibuktikan fixture ini: `alloc` (receiver `ref mut`, abort saat
+OOM) → `Id[T]`; `try_alloc` → `Maybe[Id[T]]`; `get` → `ref T` dan
+`get_mut` → `ref mut T` langsung, **bukan** `Maybe`; `try_get` →
+`Result[ref T, ArenaError]` dan `try_get_mut` →
+`Result[ref mut T, ArenaError]` yang tidak pernah panic (`Fail(ArenaError)`
+untuk id basi/arena lain, cek generasi+tag semua profil); `reset` (receiver
+`ref mut`) men-drop payload owned urutan terbalik; payload self-referential
+lewat `Id[T]`; `Id` basi/arena lain adalah bug logika — debug panic
+generasi+tag, release bounds check saja, tidak pernah `None`, tidak pernah
+memory-unsafe; pool/bump dicadangkan v1.x (tanpa fixture).
+
+## Positif (wajib lolos `claw check`, output persis bila dijalankan)
+
+| Fixture | Irisan | Membuktikan | Output |
+| --- | --- | --- | --- |
+| `revise_arena_final_basic.cat` | S1 | `alloc` → `Id[T]`, `get` → `ref T` langsung, `len`, `Id` `==`/`!=` | `2`, `100`, `200`, `different` |
+| `revise_arena_final_graph.cat` | S1 | Self-reference `Maybe[Id[Node]]`, siklus lewat `get_mut` langsung, traversal `Id` | `1`, `2` |
+| `revise_arena_final_try_alloc.cat` | S1 | `try_alloc` → `Some(id)`, lalu `get` langsung | `42`, `1` |
+| `revise_arena_final_reset_stale.cat` | S1 | `reset` → `len` 0, slot terisi ulang, `Id` lama `!=` `Id` baru (generasi beda) | `0`, `2`, `different` |
+| `revise_arena_final_wrong_arena.cat` | S1 | Tiap arena membaca `Id`-nya sendiri, `Id` antar arena `!=` | `7`, `9`, `different` |
+| `revise_arena_final_owned_payload.cat` | S2 | Payload `String` owned, drop saat `reset`, alokasi ulang dibaca langsung | `3`, `0`, `4` |
+| `revise_arena_final_try_get.cat` | S1 | `try_get` Ok, `try_get_mut` mutasi, id basi sesudah `reset` → `Fail(ArenaError)` | `10`, `11`, `stale`, `0` |
+| `revise_arena_final_try_get_foreign.cat` | S1 | `try_get` id arena lain → `Fail(ArenaError)`, id sendiri Ok | `foreign`, `9` |
+
+## Runtime debug-panic (lolos `claw check`; panic hanya di debug)
+
+Fixture ini memakai `Id` tidak sah dengan sengaja. Ia bukan penolakan
+compile dan bukan `None`: debug wajib panic dengan pesan Inggris di bawah,
+release hanya bounds check (slot dalam batas membaca payload yang kini di
+slot itu — hasil logika salah yang tidak boleh diandalkan, jadi output
+release tidak diasertakan).
+
+| Fixture | Irisan | Panic debug yang dituju |
+| --- | --- | --- |
+| `revise_arena_final_stale_debug_panic.cat` | S1 | `panic: arena id is stale: it was issued before the last \`reset()\`` |
+| `revise_arena_final_foreign_debug_panic.cat` | S1 | `panic: arena id belongs to a different arena` |
+
+## Negatif (wajib ditolak, isi diagnostik setara, Inggris)
+
+| Fixture | Penolakan yang dituju |
+| --- | --- |
+| `revise_bad_arena_final_untyped.cat` | ``error: `Arena` needs a payload type, for example `Arena[Node]` `` |
+| `revise_bad_arena_final_alloc_type.cat` | ``error: `alloc` needs `Node`, but got `Int32` `` |
+| `revise_bad_arena_final_get_type.cat` | ``error: this arena's `get` needs `Id[Node]`, but got `Id[Edge]` `` |
+| `revise_bad_arena_final_borrowed_payload.cat` | ``error: arena payloads must be owned and cannot borrow (`Str`); use `String` for owned text or `Id[...]` to link payloads`` |
+| `revise_bad_arena_final_id_construct.cat` | ``error: `Id[Node]` cannot be constructed directly; handles only come from `arena.alloc(...)` or `arena.try_alloc(...)` `` |
+| `revise_bad_arena_final_reset_borrowed.cat` | ``error: `arena` is changed by `reset()` while the borrow from `get` is still in use``, plus the right way |
+| `revise_bad_arena_final_discard_try_alloc.cat` | ``error: the `Maybe` from `try_alloc` must be used; handle `None` for allocation failure`` |
+| `revise_bad_arena_final_immutable_alloc.cat` | ``error: `alloc` needs a mutable arena (`var` or `ref mut`), not `val` `` |
+| `revise_bad_arena_final_discard_try_get.cat` | ``error: the `Result` from `try_get` must be used; handle `Fail(ArenaError)` `` |
+| `revise_bad_arena_final_try_get_borrowed.cat` | Borrow checker: `reset` selagi borrow Ok `try_get` hidup |
+| `revise_bad_arena_final_try_get_mut_borrowed.cat` | Borrow checker: `alloc` selagi hasil `try_get_mut` hidup |
+| `revise_bad_arena_final_get_mut_borrowed.cat` | Borrow checker: `get_mut` selagi borrow `get` hidup |
+| `revise_bad_arena_final_alloc_borrowed.cat` | Borrow checker: `alloc` selagi borrow `get` hidup |
+| `revise_bad_arena_final_pool.cat` / `revise_bad_arena_final_bump.cat` | ``error: `Arena[Node].pool(...)` is reserved for a future pool/bump arena profile`` (idem bump) |
+| `revise_bad_arena_final_id_order.cat` | ``error: `Id[Node]` handles support `==` and `!=` only`` |
+| `revise_bad_arena_final_index.cat` | ``error: indexing `arena[id]` is not supported; read the payload with `arena.get(id)` `` |
+| `revise_bad_arena_final_id_name.cat` | ``error: 'Id' is a built-in type name and cannot be redeclared`` |
+
+Tidak ada diagnostik di atas yang boleh menyebut lifetime
+(`spec/ownership/`). Fixture heap lama (`revise_arena.cat`,
+`revise_arena_heap.cat`, `arena_rejected/`) adalah permukaan lama yang
+dihapus; pendaftaran check-nya di runner frontend digantikan fixture ini,
+dan file codegen-nya menunggu pembaruan backend.

@@ -6,6 +6,71 @@ namespace claw::frontend {
 
 using namespace parser_detail;
 
+namespace {
+
+// Arena final constructor spelling `Arena[T].new()` / `Id[T].new(...)`
+// carries a type argument in expression position. There is no type
+// expression node in the AST, so the parsed TypeNode is encoded with
+// existing expression nodes and semantic analysis decodes it:
+//   Name            -> IdentExpr(Name)
+//   Name[p]         -> IndexExpr(IdentExpr(Name), encode(p))
+//   Name[p, q]      -> IndexExpr(IdentExpr(Name), TupleExpr(p, q))
+//   (p, q)          -> TupleExpr(encode(p), encode(q))
+//   ref T / ref mut T -> BorrowExpr(target = encode(T))
+//   integer const   -> IntExpr (the Array[T, N] length)
+// Wrong arity at the Arena/Id head is a marker CallExpr named
+// __arena_type_args holding the encoded arguments.
+// The encoding is only produced directly after the reserved names
+// Arena/Id, so no user expression can be mistaken for it.
+std::unique_ptr<Expr> encodeTypeAsExpr(const TypeNode& type) {
+    std::unique_ptr<Expr> encoded;
+    if (type.isIntegerConst) {
+        auto literal = std::make_unique<IntExpr>();
+        literal->span = type.span;
+        literal->value = type.integerConstValue;
+        encoded = std::move(literal);
+    } else if (type.isTuple) {
+        auto tuple = std::make_unique<TupleExpr>();
+        tuple->span = type.span;
+        for (const auto& param : type.params) {
+            tuple->elements.push_back(encodeTypeAsExpr(*param));
+        }
+        encoded = std::move(tuple);
+    } else {
+        auto ident = std::make_unique<IdentExpr>();
+        ident->span = type.span;
+        ident->name = type.name;
+        encoded = std::move(ident);
+        if (!type.params.empty()) {
+            auto index = std::make_unique<IndexExpr>();
+            index->span = type.span;
+            index->object = std::move(encoded);
+            if (type.params.size() == 1) {
+                index->index = encodeTypeAsExpr(*type.params.front());
+            } else {
+                auto tuple = std::make_unique<TupleExpr>();
+                tuple->span = type.span;
+                for (const auto& param : type.params) {
+                    tuple->elements.push_back(encodeTypeAsExpr(*param));
+                }
+                index->index = std::move(tuple);
+            }
+            encoded = std::move(index);
+        }
+    }
+    if (!type.viewKind.empty()) {
+        auto borrow = std::make_unique<BorrowExpr>();
+        borrow->span = type.span;
+        borrow->isMutable = type.viewKind == "edit";
+        borrow->scopeName = type.viewScope;
+        borrow->target = std::move(encoded);
+        encoded = std::move(borrow);
+    }
+    return encoded;
+}
+
+} // namespace
+
 std::unique_ptr<Expr> Parser::parseBlockHeaderExpression() {
     SuppressShapeLiteralGuard guard(*this);
     return parseExpression();
@@ -186,6 +251,42 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             failAtCurrent("Postfix chain is too long (limit 512); split it with intermediate bindings.");
         }
         if (auto* ident = dynamic_cast<IdentExpr*>(expr.get())) {
+            // `Arena[T].new()` / `Id[T].new(...)`: a bracketed type
+            // argument after a reserved arena name, encoded for sema
+            // (see encodeTypeAsExpr). Parsing it as a type here keeps
+            // nested generics, tuples and Array[T, N] payloads working.
+            if ((ident->name == "Arena" || ident->name == "Id") &&
+                check(TokenKind::LBracket)) {
+                const SourceSpan span = ident->span;
+                const std::string name = ident->name;
+                auto params = parseBracketTypeArguments();
+                auto head = std::make_unique<IdentExpr>();
+                head->span = span;
+                head->name = name;
+                auto index = std::make_unique<IndexExpr>();
+                index->span = span;
+                index->object = std::move(head);
+                if (params.size() == 1) {
+                    index->index = encodeTypeAsExpr(*params.front());
+                } else {
+                    // Wrong arity (Arena[] / Arena[A, B]): encode as a
+                    // marker call so sema can reject it by name instead
+                    // of mistaking it for a tuple payload Arena[(A, B)].
+                    auto marker = std::make_unique<CallExpr>();
+                    marker->span = span;
+                    auto markerName = std::make_unique<IdentExpr>();
+                    markerName->span = span;
+                    markerName->name = "__arena_type_args";
+                    marker->callee = std::move(markerName);
+                    for (const auto& param : params) {
+                        marker->args.push_back(encodeTypeAsExpr(*param));
+                    }
+                    index->index = std::move(marker);
+                }
+                expr = std::move(index);
+                continue;
+            }
+
             const bool startsShapeLiteralBody =
                 suppressShapeLiteralDepth == 0 &&
                 checkAhead(0, TokenKind::LBrace) &&

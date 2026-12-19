@@ -150,40 +150,253 @@ if (tag == "Arena.new") {
         if (!call.result.has_value()) {
             return;
         }
+        const DirectTypeInfo arena = type_info(call.type);
+        const DirectTypeInfo payload = type_info(arena.element_type);
         llvm::Value* handle = builder.CreateCall(
-            module_builder.runtime_function("claw.runtime.arena.new", pointer_type, {}),
-            {}, temp_name("arena.new"));
+            module_builder.runtime_function(
+                "claw.runtime.arena.new", pointer_type, {i64_type, i64_type}),
+            {builder.getInt64(std::max<std::size_t>(payload.size_bytes, 1)),
+             builder.getInt64(std::max<std::size_t>(payload.align_bytes, 1))},
+            temp_name("arena.new"));
         values_by_identity[*call.result] = handle;
         addresses_by_identity.erase(*call.result);
         return;
     }
-    if (tag == "Arena.alloc" || tag == "Arena.reset") {
+    if (tag == "Arena.alloc" || tag == "Arena.try_alloc" ||
+        tag == "Arena.get" || tag == "Arena.get_mut" ||
+        tag == "Arena.try_get" || tag == "Arena.try_get_mut" ||
+        tag == "Arena.reset" || tag == "Arena.len") {
         const LirValue& arena_receiver = *call.builtinReceiver;
+        const DirectTypeInfo arena = type_info(
+            strip_direct_ref(normalize_direct_type(arena_receiver.type)));
+        const std::string payload_type = arena.element_type;
         llvm::Value* handle = materialize_value(arena_receiver, arena_receiver.type);
+        const auto runtime_call = [&](const char* symbol, llvm::Type* result_type,
+                                      std::vector<llvm::Type*> params,
+                                      std::vector<llvm::Value*> args,
+                                      const char* name) {
+            return builder.CreateCall(
+                module_builder.runtime_function(symbol, result_type, params),
+                args, temp_name(name));
+        };
+        if (tag == "Arena.len") {
+            if (call.result.has_value()) {
+                values_by_identity[*call.result] = runtime_call(
+                    "claw.runtime.arena.len", i64_type, {pointer_type}, {handle},
+                    "arena.len");
+                addresses_by_identity.erase(*call.result);
+            }
+            return;
+        }
         if (tag == "Arena.reset") {
+            // Drop owned payloads in reverse allocation order, then
+            // len = 0 and generation rises; capacity is retained.
+            emit_arena_drop_payloads(handle, payload_type);
             builder.CreateCall(
                 module_builder.runtime_function(
                     "claw.runtime.arena.reset", void_type, {pointer_type}),
                 {handle});
             return;
         }
-        const DirectTypeInfo payload = type_info(call.args.front().type);
-        const std::size_t payload_bytes = std::max<std::size_t>(payload.size_bytes, 1);
-        const std::size_t align_bytes = std::max<std::size_t>(payload.align_bytes, 1);
-        llvm::Value* cell = builder.CreateCall(
-            module_builder.runtime_function(
-                "claw.runtime.arena.alloc", pointer_type,
-                {pointer_type, i64_type, i64_type}),
-            {handle, builder.getInt64(payload_bytes), builder.getInt64(align_bytes)},
-            temp_name("arena.alloc"));
-        if (payload.size_bytes > 0 && payload.kind != DirectTypeKind::Unit) {
-            llvm::Value* operand = materialize_for(call.args.front(), payload.normalized);
-            store_to_align(cell, payload.normalized, payload.align_bytes, operand);
-        }
-        if (call.result.has_value()) {
-            addresses_by_identity[*call.result] = cell;
+        if (tag == "Arena.alloc" || tag == "Arena.try_alloc") {
+            const bool fallible = tag == "Arena.try_alloc";
+            llvm::Value* index = runtime_call(
+                "claw.runtime.arena.len", i64_type, {pointer_type}, {handle},
+                "arena.alloc.index");
+            llvm::Value* generation = runtime_call(
+                "claw.runtime.arena.generation", i64_type, {pointer_type}, {handle},
+                "arena.alloc.generation");
+            llvm::Value* arena_tag = runtime_call(
+                "claw.runtime.arena.tag", i64_type, {pointer_type}, {handle},
+                "arena.alloc.tag");
+            llvm::Value* slot = runtime_call(
+                fallible ? "claw.runtime.arena.try_reserve"
+                         : "claw.runtime.arena.reserve",
+                pointer_type, {pointer_type}, {handle}, "arena.alloc.slot");
+            const auto make_id = [&]() {
+                llvm::Type* id_type = abi_type("Id[" + payload_type + "]");
+                llvm::Value* id = builder.CreateInsertValue(
+                    llvm::PoisonValue::get(id_type), index, {0},
+                    temp_name("arena.id.first"));
+                id = builder.CreateInsertValue(
+                    id, generation, {1}, temp_name("arena.id.second"));
+                return builder.CreateInsertValue(
+                    id, arena_tag, {2}, temp_name("arena.id"));
+            };
+            const auto store_and_commit = [&]() {
+                const DirectTypeInfo payload = type_info(payload_type);
+                if (payload.size_bytes > 0 && payload.kind != DirectTypeKind::Unit) {
+                    llvm::Value* operand =
+                        materialize_for(call.args.front(), payload_type);
+                    store_to_align(slot, payload_type, payload.align_bytes, operand);
+                }
+                builder.CreateCall(
+                    module_builder.runtime_function(
+                        "claw.runtime.arena.commit", void_type, {pointer_type}),
+                    {handle});
+            };
+            if (!fallible) {
+                store_and_commit();
+                if (call.result.has_value()) {
+                    values_by_identity[*call.result] = make_id();
+                    addresses_by_identity.erase(*call.result);
+                }
+                return;
+            }
+            if (!call.result.has_value()) {
+                return;
+            }
+            // Maybe[Id[T]]: Some(id) on success; on allocation
+            // failure the moved value is dropped exactly once.
+            const DirectTypeInfo maybe = type_info(call.type);
+            llvm::Value* result_slot = create_entry_alloca(
+                abi_type(call.type), maybe.align_bytes,
+                temp_name(sanitize_local_name(*call.result) + ".arena.try_alloc.addr"));
+            llvm::Value* allocated = builder.CreateICmpNE(
+                slot, llvm::ConstantPointerNull::get(
+                          llvm::PointerType::getUnqual(module_builder.context)),
+                temp_name("arena.try_alloc.ok"));
+            llvm::BasicBlock* some_block = inline_block("arena.try_alloc.some");
+            llvm::BasicBlock* none_block = inline_block("arena.try_alloc.none");
+            llvm::BasicBlock* join_block = inline_block("arena.try_alloc.join");
+            builder.CreateCondBr(allocated, some_block, none_block);
+            builder.SetInsertPoint(some_block);
+            store_and_commit();
+            {
+                const std::string id_name = temp_name("arena.try_alloc.id");
+                values_by_identity[id_name] = make_id();
+                construct_choice(
+                    result_slot, call.type, "Some",
+                    {LirValue{id_name, "Id[" + payload_type + "]", false}});
+                values_by_identity.erase(id_name);
+            }
+            builder.CreateBr(join_block);
+            builder.SetInsertPoint(none_block);
+            if (type_info(payload_type).owned_drop) {
+                llvm::Value* value_address =
+                    materialize_address(call.args.front(), payload_type);
+                emit_owned_drop(payload_type, value_address);
+            }
+            construct_choice(result_slot, call.type, "None", {});
+            builder.CreateBr(join_block);
+            builder.SetInsertPoint(join_block);
+            addresses_by_identity[*call.result] = result_slot;
             values_by_identity.erase(*call.result);
+            return;
         }
+        // get / get_mut / try_get / try_get_mut over an Id[T] argument.
+        llvm::Value* id_value = materialize_for(call.args.front(), call.args.front().type);
+        llvm::Value* index = extract(id_value, 0, "arena.id.index");
+        llvm::Value* generation = extract(id_value, 1, "arena.id.generation");
+        llvm::Value* arena_tag = extract(id_value, 2, "arena.id.tag");
+        if (tag == "Arena.get" || tag == "Arena.get_mut") {
+            llvm::Value* slot = runtime_call(
+                "claw.runtime.arena.check", pointer_type,
+                {pointer_type, i64_type, i64_type, i64_type, i64_type},
+                {handle, index, generation, arena_tag,
+                 builder.getInt64(module_builder.release ? 0 : 1)},
+                "arena.get.slot");
+            if (call.result.has_value()) {
+                addresses_by_identity[*call.result] = slot;
+                values_by_identity.erase(*call.result);
+            }
+            return;
+        }
+        if (!call.result.has_value()) {
+            return;
+        }
+        // Result[ref T, ArenaError]: never panics; tag and generation
+        // are checked in every profile.
+        llvm::Value* error_code = runtime_call(
+            "claw.runtime.arena.try_check", i64_type,
+            {pointer_type, i64_type, i64_type, i64_type},
+            {handle, index, generation, arena_tag}, "arena.try_get.code");
+        const DirectTypeInfo result_info = type_info(call.type);
+        llvm::Value* result_slot = create_entry_alloca(
+            abi_type(call.type), result_info.align_bytes,
+            temp_name(sanitize_local_name(*call.result) + ".arena.try_get.addr"));
+        const DirectCaseInfo* ok_case = nullptr;
+        const DirectCaseInfo* err_case = nullptr;
+        for (const DirectCaseInfo& item : result_info.cases) {
+            if (item.name == "Ok") {
+                ok_case = &item;
+            } else {
+                err_case = &item;
+            }
+        }
+        const auto case_index_of = [&](const DirectCaseInfo* item) {
+            return static_cast<unsigned>(item - result_info.cases.data());
+        };
+        const auto construct_result = [&](const DirectCaseInfo* item,
+                                          llvm::Value* payload_value,
+                                          llvm::Type* payload_llvm_type) {
+            llvm::StoreInst* zero = builder.CreateStore(
+                llvm::Constant::getNullValue(abi_type(call.type)), result_slot);
+            zero->setAlignment(llvm::Align(result_info.align_bytes));
+            llvm::Value* tag_ptr = builder.CreateInBoundsGEP(
+                abi_type(call.type), result_slot,
+                {builder.getInt32(0), builder.getInt32(0)},
+                temp_name("arena.try_get.tag.ptr"));
+            llvm::StoreInst* tag_store = builder.CreateStore(
+                builder.getInt32(case_index_of(item)), tag_ptr);
+            tag_store->setAlignment(llvm::Align(result_info.tag_size_bytes));
+            if (payload_value != nullptr) {
+                llvm::Value* payload_ptr = builder.CreateInBoundsGEP(
+                    llvm::Type::getInt8Ty(module_builder.context), result_slot,
+                    {builder.getInt64(result_info.payload_offset_bytes)},
+                    temp_name("arena.try_get.payload.ptr"));
+                llvm::StoreInst* payload_store =
+                    builder.CreateStore(payload_value, payload_ptr);
+                payload_store->setAlignment(llvm::Align(
+                    item->payload_fields.empty() ? 1
+                                                 : item->payload_fields[0].align_bytes));
+                (void)payload_llvm_type;
+            }
+        };
+        llvm::Value* is_ok = builder.CreateICmpEQ(
+            error_code, builder.getInt64(0), temp_name("arena.try_get.is_ok"));
+        llvm::BasicBlock* ok_block = inline_block("arena.try_get.ok");
+        llvm::BasicBlock* err_block = inline_block("arena.try_get.err");
+        llvm::BasicBlock* join_block = inline_block("arena.try_get.join");
+        builder.CreateCondBr(is_ok, ok_block, err_block);
+        builder.SetInsertPoint(ok_block);
+        llvm::Value* slot = runtime_call(
+            "claw.runtime.arena.slot", pointer_type, {pointer_type, i64_type},
+            {handle, index}, "arena.try_get.slot");
+        construct_result(ok_case, slot, pointer_type);
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(err_block);
+        {
+            // Map the runtime code to the ArenaError case by name so
+            // a declared ArenaError in any case order stays correct.
+            const DirectTypeInfo error_info = type_info("ArenaError");
+            const auto error_case_index = [&](const char* name) {
+                for (std::size_t i = 0; i < error_info.cases.size(); ++i) {
+                    if (error_info.cases[i].name == name) {
+                        return static_cast<unsigned>(i);
+                    }
+                }
+                return 0u;
+            };
+            llvm::Value* error_tag = builder.CreateSelect(
+                builder.CreateICmpEQ(error_code, builder.getInt64(1),
+                                     temp_name("arena.try_get.stale")),
+                builder.getInt32(error_case_index("StaleId")),
+                builder.CreateSelect(
+                    builder.CreateICmpEQ(error_code, builder.getInt64(2),
+                                         temp_name("arena.try_get.foreign")),
+                    builder.getInt32(error_case_index("ForeignId")),
+                    builder.getInt32(error_case_index("OutOfBounds"))),
+                temp_name("arena.try_get.error.tag"));
+            llvm::Value* error_value = builder.CreateInsertValue(
+                llvm::PoisonValue::get(abi_type("ArenaError")), error_tag, {0},
+                temp_name("arena.try_get.error"));
+            construct_result(err_case, error_value, abi_type("ArenaError"));
+        }
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(join_block);
+        addresses_by_identity[*call.result] = result_slot;
+        values_by_identity.erase(*call.result);
         return;
     }
 

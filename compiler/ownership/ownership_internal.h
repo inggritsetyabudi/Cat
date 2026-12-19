@@ -16,6 +16,8 @@ bool isDefinitelyInitialized(StorageState state);
 
 bool isBorrowedStrMaybeType(const ResolvedType& type);
 
+bool isBorrowedArenaResultType(const ResolvedType& type);
+
 bool isBorrowCarrierType(const ResolvedType& type);
 
 bool isBorrowRootType(const ResolvedType& type);
@@ -45,6 +47,8 @@ std::string borrowConflictMessage(const BorrowToken& requested, const BorrowToke
 std::string ownerMutationConflictMessage(std::string_view ownerName, const BorrowToken& existing, std::string_view action);
 
 std::string pathMutationConflictMessage(std::string_view target, const BorrowToken& existing);
+
+bool isArenaStaticCall(const Expr* callee);
 
 bool isArenaNewCall(const Expr* callee);
 

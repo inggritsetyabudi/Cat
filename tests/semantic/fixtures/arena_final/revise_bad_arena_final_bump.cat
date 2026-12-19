@@ -1,0 +1,11 @@
+// Arena final: the bump profile is reserved for v1.x and rejected by name.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.bump(Node { value: 1 })
+    println(arena.len())
+    return 0
+}

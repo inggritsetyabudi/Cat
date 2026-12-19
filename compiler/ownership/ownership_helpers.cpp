@@ -21,8 +21,16 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
         type.params.front().viewKind == "look" && type.params.front().params.empty();
 }
 
+bool isBorrowedArenaResultType(const ResolvedType& type) {
+    return type.name == "Result" && type.params.size() == 2 &&
+        type.params.front().isView() && type.params.front().viewScope.empty() &&
+        type.params[1].name == "ArenaError" && type.params[1].params.empty() &&
+        type.params[1].viewKind.empty();
+}
+
 bool isBorrowCarrierType(const ResolvedType& type) {
-    return type.isView() || type.name == "Span" || isBorrowedStrMaybeType(type);
+    return type.isView() || type.name == "Span" || isBorrowedStrMaybeType(type) ||
+        isBorrowedArenaResultType(type);
 }
 
 bool isBorrowRootType(const ResolvedType& type) {
@@ -133,13 +141,24 @@ std::string pathMutationConflictMessage(std::string_view target, const BorrowTok
     return "Cannot mutate `" + std::string(target) + "` while `" + formatBorrowTarget(existing) + "` is still borrowed.";
 }
 
-bool isArenaNewCall(const Expr* callee) {
+bool isArenaStaticCall(const Expr* callee) {
     const auto* member = dynamic_cast<const MemberExpr*>(callee);
     if (!member) {
         return false;
     }
-    const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get());
-    return objectIdent && objectIdent->name == "Arena" && member->member == "new";
+    if (const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get())) {
+        return objectIdent->name == "Arena" || objectIdent->name == "Id";
+    }
+    if (const auto* index = dynamic_cast<const IndexExpr*>(member->object.get())) {
+        const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
+        return headIdent && (headIdent->name == "Arena" || headIdent->name == "Id");
+    }
+    return false;
+}
+
+bool isArenaNewCall(const Expr* callee) {
+    const auto* member = dynamic_cast<const MemberExpr*>(callee);
+    return member && member->member == "new" && isArenaStaticCall(callee);
 }
 
 bool isAnchorStaticConstructorCall(const Expr* callee) {

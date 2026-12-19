@@ -293,6 +293,19 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
     } else if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
         type = analyzePickExpr(pickExpr, expectedType, valueRequired);
     } else if (auto* shapeInit = dynamic_cast<ShapeInitExpr*>(expr)) {
+        if (shapeInit->name == "Arena" || shapeInit->name == "Id" ||
+            shapeInit->name == "ArenaError") {
+            reportError(
+                shapeInit,
+                shapeInit->name == "Arena"
+                    ? "`Arena[T]` cannot be constructed with a shape literal; use "
+                      "`Arena[T].new()`."
+                    : "`" + shapeInit->name +
+                          "` cannot be constructed directly; handles only come from "
+                          "`arena.alloc(...)` or `arena.try_alloc(...)`.");
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
         const ShapeInfo* shapeInfo = lookupShape(shapeInit->name);
         if (!shapeInfo) {
             reportError(shapeInit, "Unknown shape constructor: " + shapeInit->name);
@@ -464,7 +477,22 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             return type;
         }
         const auto sym = lookupSymbol(ident->name);
-        if (!sym) {
+        if (!sym && (ident->name == "Arena" || ident->name == "Id" ||
+                     ident->name == "ArenaError")) {
+            reportError(
+                ident,
+                ident->name == "ArenaError"
+                    ? "`ArenaError` is a type, not a value; it only appears as the "
+                      "failure payload of `try_get` / `try_get_mut`."
+                    : "`" + ident->name +
+                          "` needs a payload type, for example `" + ident->name +
+                          "[Node]`" +
+                          (ident->name == "Arena"
+                               ? "; construct one with `Arena[Node].new()`."
+                               : "; handles only come from `arena.alloc(...)` or "
+                                 "`arena.try_alloc(...)`."));
+            type = makeUnknownType(ident->name);
+        } else if (!sym) {
             if (expectedChoiceInfo) {
                 reportError(
                     ident,
@@ -483,7 +511,43 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             type = makeUnknownType(ident->name);
         }
     } else if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        // `Arena[T]` / `Id[T]` spelled as a value (not a constructor
+        // call) reaches here through the parser type encoding.
+        if (const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
+            headIdent && (headIdent->name == "Arena" || headIdent->name == "Id") &&
+            !lookupSymbol(headIdent->name)) {
+            std::string spelled = headIdent->name + "[T]";
+            if (auto payloadNode = decodeTypeExpr(index->index.get())) {
+                spelled = headIdent->name + "[" +
+                    resolveTypeNode(payloadNode.get(), {}).describe() + "]";
+            }
+            reportError(
+                index,
+                headIdent->name == "Arena"
+                    ? "`" + spelled + "` is a type, not a value; construct one with `" +
+                          spelled + ".new()`."
+                    : "`" + spelled +
+                          "` cannot be constructed directly; handles only come from "
+                          "`arena.alloc(...)` or `arena.try_alloc(...)`.");
+            type = makeUnknownType(headIdent->name);
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
         const ResolvedType objectType = analyzeExpr(index->object.get());
+        if (objectType.name == "Arena" || objectType.name == "Id") {
+            analyzeExpr(index->index.get());
+            reportError(
+                index,
+                objectType.name == "Arena"
+                    ? "indexing `arena[id]` is not supported; read the payload with "
+                      "`arena.get(id)` or `arena.try_get(id)`."
+                    : "`" + objectType.describe() +
+                          "` is an opaque handle and cannot be indexed; pass it to "
+                          "`arena.get(id)` or `arena.try_get(id)`.");
+            type = makeUnknownType();
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
         const ResolvedType expectedIndexType = makePlainType("USize");
         const ResolvedType indexType = analyzeExpr(index->index.get(), &expectedIndexType);
         const bool strRangeIndex = objectType.name == "Str" && isInt32RangeType(indexType);
@@ -811,11 +875,19 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 (comparableScalar(leftType) && comparableScalar(rightType) &&
                  canCompareTypes(leftType, rightType)) ||
                 (equality && leftType.name == "Bool" && rightType.name == "Bool") ||
-                (equality && leftType.name == "Str" && rightType.name == "Str");
+                (equality && leftType.name == "Str" && rightType.name == "Str") ||
+                (equality && leftType.name == "Id" && sameType(leftType, rightType));
             if (!leftType.isUnknown() && !rightType.isUnknown() && !supportedComparison) {
                 if (!canAssignType(rightType, leftType) && !canAssignType(leftType, rightType) &&
                     !canCompareTypes(leftType, rightType)) {
                     reportError(binary, "Incompatible comparison operands: " + leftType.describe() + " and " + rightType.describe());
+                } else if (leftType.name == "Id" || rightType.name == "Id") {
+                    reportError(
+                        binary,
+                        "`" + (leftType.name == "Id" ? leftType : rightType).describe() +
+                            "` handles support `==` and `!=` only; ordering, arithmetic "
+                            "and conversion to an integer are not supported. Hint: keep "
+                            "the `Id` and read the payload through `arena.get(id)`.");
                 } else {
                     reportError(
                         binary,
@@ -909,7 +981,17 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
 
         if (!objectType.isUnknown()) {
-            if (objectType.isOpaqueExternal()) {
+            if (objectType.name == "Id" || objectType.name == "ArenaError") {
+                reportError(
+                    member,
+                    "`" + objectType.describe() +
+                        "` is opaque and has no fields or methods; " +
+                        (objectType.name == "Id"
+                             ? "pass the handle to `arena.get(id)`, `arena.get_mut(id)`, "
+                               "`arena.try_get(id)` or `arena.try_get_mut(id)`."
+                             : "handle it with `pick` on the `try_get` result."));
+                type = makeUnknownType(member->member);
+            } else if (objectType.isOpaqueExternal()) {
                 reportError(member->object.get(), opaqueExternalValueUseMessage(objectType, "member access"));
             } else if (const ShapeInfo* fieldShape = lookupShapeForType(objectType);
                        fieldShape != nullptr &&

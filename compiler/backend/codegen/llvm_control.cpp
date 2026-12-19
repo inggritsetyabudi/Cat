@@ -567,18 +567,21 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         if (!value.result.has_value()) {
             return;
         }
-
         const ParsedTypeName arenaType = parseTypeName(value.type);
-        if (arenaType.base != "Arena") {
-            throw std::runtime_error("internal compiler error: native code generation expected Arena result type for Arena.new, got '" + value.type + "'.");
+        if (arenaType.base != "Arena" || arenaType.args.size() != 1) {
+            throw std::runtime_error("internal compiler error: native code generation expected Arena[T] result type for Arena.new, got '" + value.type + "'.");
         }
-
+        const auto payloadLayout = abiLayoutForType(arenaType.args.front());
+        if (!payloadLayout.has_value()) {
+            throw std::runtime_error("The native backend does not yet support Arena payload type '" + arenaType.args.front() + "'.");
+        }
         const std::string allocSymbol = quoteGlobal("claw.runtime.arena.new");
-        addRuntimeDecl("declare ptr " + allocSymbol + "()");
-
+        addRuntimeDecl("declare ptr " + allocSymbol + "(i64, i64)");
         const std::string allocReg = state.temp("arena.new");
-        lines.push_back("  " + allocReg + " = call ptr " + allocSymbol + "()");
-
+        lines.push_back(
+            "  " + allocReg + " = call ptr " + allocSymbol + "(i64 " +
+            std::to_string(std::max<size_t>(payloadLayout->size, 1)) + ", i64 " +
+            std::to_string(std::max<size_t>(payloadLayout->align, 1)) + ")");
         state.namedValues[*value.result] = allocReg;
         state.namedAddresses.erase(*value.result);
         state.params.erase(*value.result);
@@ -661,44 +664,273 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         return;
     }
 
-    if (baseType == "Arena" && methodName == "alloc") {
-        if (value.args.size() != 1) {
-            throw std::runtime_error("internal compiler error: native code generation expected one argument for Arena.alloc.");
+    if (baseType == "Arena" &&
+        (methodName == "alloc" || methodName == "try_alloc" ||
+         methodName == "get" || methodName == "get_mut" ||
+         methodName == "try_get" || methodName == "try_get_mut" ||
+         methodName == "reset" || methodName == "len")) {
+        const ParsedTypeName arenaType = parseTypeName(stripViewPrefix(receiverType));
+        if (arenaType.args.size() != 1) {
+            throw std::runtime_error(
+                "The native backend requires Arena[T] with a payload type; "
+                "the untyped Arena surface was removed.");
         }
-        
-        const std::string payloadType = value.args.front().type;
-        const auto payloadLayout = abiLayoutForType(payloadType);
-        if (!payloadLayout.has_value()) {
-            throw std::runtime_error("The native backend does not yet support Arena payload type '" + payloadType + "'.");
+        const std::string payloadType = arenaType.args.front();
+        const std::string handle = receiverValue;
+        if (methodName == "len") {
+            if (!value.result.has_value()) {
+                return;
+            }
+            const std::string symbol = quoteGlobal("claw.runtime.arena.len");
+            addRuntimeDecl("declare i64 " + symbol + "(ptr)");
+            const std::string result = localName(*value.result);
+            lines.push_back("  " + result + " = call i64 " + symbol + "(ptr " + handle + ")");
+            state.namedValues[*value.result] = result;
+            state.namedAddresses.erase(*value.result);
+            state.params.erase(*value.result);
+            storeResultType();
+            return;
         }
-        
-        const std::string allocSymbol = quoteGlobal("claw.runtime.arena.alloc");
-        addRuntimeDecl("declare ptr " + allocSymbol + "(ptr, i64, i64)");
-        
-        const size_t payloadBytes = std::max<size_t>(payloadLayout->size, 1);
-        const size_t alignBytes = std::max<size_t>(payloadLayout->align, 1);
-        
-        const std::string allocReg = state.temp("arena.alloc");
-        lines.push_back("  " + allocReg + " = call ptr " + allocSymbol + "(ptr " + receiverValue + ", i64 " + std::to_string(payloadBytes) + ", i64 " + std::to_string(alignBytes) + ")");
-
-        if (payloadLayout->size > 0 && llvmType(payloadType) != "void") {
-            const std::string operand = ensureValue(value.args.front(), state, lines);
-            storeValueToAddress(allocReg, payloadType, operand, payloadLayout->align, lines);
+        if (methodName == "reset") {
+            emitArenaDropPayloads(handle, payloadType, state, lines);
+            const std::string symbol = quoteGlobal("claw.runtime.arena.reset");
+            addRuntimeDecl("declare void " + symbol + "(ptr)");
+            lines.push_back("  call void " + symbol + "(ptr " + handle + ")");
+            return;
         }
-
-        if (value.result.has_value()) {
-            state.namedAddresses[*value.result] = allocReg;
+        if (methodName == "alloc" || methodName == "try_alloc") {
+            if (value.args.size() != 1) {
+                throw std::runtime_error("internal compiler error: native code generation expected one argument for Arena." + methodName + ".");
+            }
+            const bool fallible = methodName == "try_alloc";
+            const auto payloadLayout = abiLayoutForType(payloadType);
+            if (!payloadLayout.has_value()) {
+                throw std::runtime_error("The native backend does not yet support Arena payload type '" + payloadType + "'.");
+            }
+            const std::string lenSymbol = quoteGlobal("claw.runtime.arena.len");
+            const std::string generationSymbol = quoteGlobal("claw.runtime.arena.generation");
+            const std::string tagSymbol = quoteGlobal("claw.runtime.arena.tag");
+            const std::string reserveSymbol = quoteGlobal(
+                fallible ? "claw.runtime.arena.try_reserve" : "claw.runtime.arena.reserve");
+            const std::string commitSymbol = quoteGlobal("claw.runtime.arena.commit");
+            addRuntimeDecl("declare i64 " + lenSymbol + "(ptr)");
+            addRuntimeDecl("declare i64 " + generationSymbol + "(ptr)");
+            addRuntimeDecl("declare i64 " + tagSymbol + "(ptr)");
+            addRuntimeDecl("declare ptr " + reserveSymbol + "(ptr)");
+            addRuntimeDecl("declare void " + commitSymbol + "(ptr)");
+            const std::string index = state.temp("arena.alloc.index");
+            const std::string generation = state.temp("arena.alloc.generation");
+            const std::string arenaTag = state.temp("arena.alloc.tag");
+            const std::string slot = state.temp("arena.alloc.slot");
+            lines.push_back("  " + index + " = call i64 " + lenSymbol + "(ptr " + handle + ")");
+            lines.push_back("  " + generation + " = call i64 " + generationSymbol + "(ptr " + handle + ")");
+            lines.push_back("  " + arenaTag + " = call i64 " + tagSymbol + "(ptr " + handle + ")");
+            lines.push_back("  " + slot + " = call ptr " + reserveSymbol + "(ptr " + handle + ")");
+            const auto makeId = [&]() {
+                const std::string first = state.temp("arena.id.first");
+                const std::string second = state.temp("arena.id.second");
+                const std::string id = state.temp("arena.id");
+                lines.push_back(
+                    "  " + first + " = insertvalue { i64, i64, i64 } poison, i64 " + index + ", 0");
+                lines.push_back(
+                    "  " + second + " = insertvalue { i64, i64, i64 } " + first +
+                    ", i64 " + generation + ", 1");
+                lines.push_back(
+                    "  " + id + " = insertvalue { i64, i64, i64 } " + second +
+                    ", i64 " + arenaTag + ", 2");
+                return id;
+            };
+            const auto storeAndCommit = [&]() {
+                if (payloadLayout->size > 0 && llvmType(payloadType) != "void") {
+                    const std::string operand = ensureValue(value.args.front(), state, lines);
+                    storeValueToAddress(slot, payloadType, operand, payloadLayout->align, lines);
+                }
+                lines.push_back("  call void " + commitSymbol + "(ptr " + handle + ")");
+            };
+            if (!fallible) {
+                storeAndCommit();
+                if (value.result.has_value()) {
+                    state.namedValues[*value.result] = makeId();
+                    state.namedAddresses.erase(*value.result);
+                    state.params.erase(*value.result);
+                    storeResultType();
+                }
+                return;
+            }
+            if (!value.result.has_value()) {
+                return;
+            }
+            const auto maybeLayout = abiLayoutForType(value.type);
+            const std::string resultSlot = state.temp("arena.try_alloc.addr");
+            state.entryAllocas.push_back(
+                "  " + resultSlot + " = alloca " + llvmType(value.type) + ", align " +
+                std::to_string(maybeLayout.has_value() ? maybeLayout->align : 1));
+            const std::string allocated = state.temp("arena.try_alloc.ok");
+            lines.push_back("  " + allocated + " = icmp ne ptr " + slot + ", null");
+            const std::string suffix = std::to_string(state.nextInlineBlock++);
+            const std::string someLabel = "arena.try_alloc.some." + suffix;
+            const std::string noneLabel = "arena.try_alloc.none." + suffix;
+            const std::string joinLabel = "arena.try_alloc.join." + suffix;
+            lines.push_back("  br i1 " + allocated + ", label %" + someLabel + ", label %" + noneLabel);
+            lines.push_back(someLabel + ":");
+            storeAndCommit();
+            {
+                const std::string id = makeId();
+                const std::string idName = state.temp("arena.try_alloc.id");
+                state.namedValues[idName] = id;
+                state.valueTypes[idName] = "Id[" + payloadType + "]";
+                constructChoiceValueAtAddress(
+                    resultSlot, value.type, "Some",
+                    {LirValue{idName, "Id[" + payloadType + "]", false}}, state, lines);
+                state.namedValues.erase(idName);
+                state.valueTypes.erase(idName);
+            }
+            lines.push_back("  br label %" + joinLabel);
+            lines.push_back(noneLabel + ":");
+            if (typeHasOwnedDrop(payloadType)) {
+                const std::string valueAddress = ensureAddress(value.args.front(), state, lines);
+                emitOwnedDropAtAddress(payloadType, valueAddress, state, lines);
+            }
+            constructChoiceValueAtAddress(resultSlot, value.type, "None", {}, state, lines);
+            lines.push_back("  br label %" + joinLabel);
+            lines.push_back(joinLabel + ":");
+            state.namedAddresses[*value.result] = resultSlot;
             state.namedValues.erase(*value.result);
             state.params.erase(*value.result);
             storeResultType();
+            return;
         }
-        return;
-    }
-
-    if (baseType == "Arena" && methodName == "reset") {
-        const std::string resetSymbol = quoteGlobal("claw.runtime.arena.reset");
-        addRuntimeDecl("declare void " + resetSymbol + "(ptr)");
-        lines.push_back("  call void " + resetSymbol + "(ptr " + receiverValue + ")");
+        // get / get_mut / try_get / try_get_mut over an Id[T] argument.
+        if (value.args.size() != 1) {
+            throw std::runtime_error("internal compiler error: native code generation expected one argument for Arena." + methodName + ".");
+        }
+        const std::string idValue = ensureValue(value.args.front(), state, lines);
+        const std::string index = state.temp("arena.id.index");
+        const std::string generation = state.temp("arena.id.generation");
+        const std::string arenaTag = state.temp("arena.id.tag");
+        lines.push_back("  " + index + " = extractvalue { i64, i64, i64 } " + idValue + ", 0");
+        lines.push_back("  " + generation + " = extractvalue { i64, i64, i64 } " + idValue + ", 1");
+        lines.push_back("  " + arenaTag + " = extractvalue { i64, i64, i64 } " + idValue + ", 2");
+        if (methodName == "get" || methodName == "get_mut") {
+            if (!value.result.has_value()) {
+                return;
+            }
+            const std::string checkSymbol = quoteGlobal("claw.runtime.arena.check");
+            addRuntimeDecl("declare ptr " + checkSymbol + "(ptr, i64, i64, i64, i64)");
+            const std::string slot = state.temp("arena.get.slot");
+            lines.push_back(
+                "  " + slot + " = call ptr " + checkSymbol + "(ptr " + handle +
+                ", i64 " + index + ", i64 " + generation + ", i64 " + arenaTag +
+                ", i64 " + (releaseProfile ? "0" : "1") + ")");
+            state.namedAddresses[*value.result] = slot;
+            state.namedValues.erase(*value.result);
+            state.params.erase(*value.result);
+            storeResultType();
+            return;
+        }
+        if (!value.result.has_value()) {
+            return;
+        }
+        const std::string tryCheckSymbol = quoteGlobal("claw.runtime.arena.try_check");
+        const std::string slotSymbol = quoteGlobal("claw.runtime.arena.slot");
+        addRuntimeDecl("declare i64 " + tryCheckSymbol + "(ptr, i64, i64, i64)");
+        addRuntimeDecl("declare ptr " + slotSymbol + "(ptr, i64)");
+        const std::string errorCode = state.temp("arena.try_get.code");
+        lines.push_back(
+            "  " + errorCode + " = call i64 " + tryCheckSymbol + "(ptr " + handle +
+            ", i64 " + index + ", i64 " + generation + ", i64 " + arenaTag + ")");
+        const auto resultChoice = resolveChoiceType(value.type);
+        if (!resultChoice.has_value()) {
+            throw std::runtime_error("The native backend does not yet support Arena.try_get result type '" + value.type + "'.");
+        }
+        size_t okIndex = resultChoice->cases.size();
+        size_t errIndex = resultChoice->cases.size();
+        for (size_t i = 0; i < resultChoice->cases.size(); ++i) {
+            if (resultChoice->cases[i].name == "Ok") {
+                okIndex = i;
+            } else {
+                errIndex = i;
+            }
+        }
+        const auto resultLayout = abiLayoutForType(value.type);
+        const std::string resultSlot = state.temp("arena.try_get.addr");
+        state.entryAllocas.push_back(
+            "  " + resultSlot + " = alloca " + llvmType(value.type) + ", align " +
+            std::to_string(resultLayout.has_value() ? resultLayout->align : 1));
+        const auto constructResult = [&](size_t caseIndex, const std::string& payloadStore) {
+            lines.push_back(
+                "  store " + resultChoice->llvmTypeText + " zeroinitializer, ptr " +
+                resultSlot + ", align " + std::to_string(resultChoice->alignBytes));
+            const std::string tagPtr = state.temp("arena.try_get.tag.ptr");
+            lines.push_back(
+                "  " + tagPtr + " = getelementptr inbounds " + resultChoice->llvmTypeText +
+                ", ptr " + resultSlot + ", i32 0, i32 0");
+            lines.push_back(
+                "  store i32 " + std::to_string(caseIndex) + ", ptr " + tagPtr +
+                ", align " + std::to_string(resultChoice->tagSizeBytes));
+            if (!payloadStore.empty()) {
+                const std::string payloadPtr = state.temp("arena.try_get.payload.ptr");
+                lines.push_back(
+                    "  " + payloadPtr + " = getelementptr inbounds i8, ptr " + resultSlot +
+                    ", i64 " + std::to_string(resultChoice->payloadOffsetBytes));
+                lines.push_back("  store " + payloadStore + ", ptr " + payloadPtr + ", align 8");
+            }
+        };
+        const std::string isOk = state.temp("arena.try_get.is_ok");
+        lines.push_back("  " + isOk + " = icmp eq i64 " + errorCode + ", 0");
+        const std::string suffix = std::to_string(state.nextInlineBlock++);
+        const std::string okLabel = "arena.try_get.ok." + suffix;
+        const std::string errLabel = "arena.try_get.err." + suffix;
+        const std::string joinLabel = "arena.try_get.join." + suffix;
+        lines.push_back("  br i1 " + isOk + ", label %" + okLabel + ", label %" + errLabel);
+        lines.push_back(okLabel + ":");
+        {
+            const std::string slot = state.temp("arena.try_get.slot");
+            lines.push_back(
+                "  " + slot + " = call ptr " + slotSymbol + "(ptr " + handle +
+                ", i64 " + index + ")");
+            constructResult(okIndex, "ptr " + slot);
+        }
+        lines.push_back("  br label %" + joinLabel);
+        lines.push_back(errLabel + ":");
+        {
+            const auto errorChoice = resolveChoiceType("ArenaError");
+            const auto errorCaseIndex = [&](const char* name) {
+                if (errorChoice.has_value()) {
+                    for (size_t i = 0; i < errorChoice->cases.size(); ++i) {
+                        if (errorChoice->cases[i].name == name) {
+                            return i;
+                        }
+                    }
+                }
+                return size_t{0};
+            };
+            const std::string isStale = state.temp("arena.try_get.stale");
+            const std::string isForeign = state.temp("arena.try_get.foreign");
+            const std::string errorTagInner = state.temp("arena.try_get.error.tag.inner");
+            const std::string errorTag = state.temp("arena.try_get.error.tag");
+            lines.push_back("  " + isStale + " = icmp eq i64 " + errorCode + ", 1");
+            lines.push_back("  " + isForeign + " = icmp eq i64 " + errorCode + ", 2");
+            lines.push_back(
+                "  " + errorTagInner + " = select i1 " + isForeign + ", i32 " +
+                std::to_string(errorCaseIndex("ForeignId")) + ", i32 " +
+                std::to_string(errorCaseIndex("OutOfBounds")));
+            lines.push_back(
+                "  " + errorTag + " = select i1 " + isStale + ", i32 " +
+                std::to_string(errorCaseIndex("StaleId")) + ", i32 " + errorTagInner);
+            const std::string errorType = llvmType("ArenaError");
+            const std::string errorValue = state.temp("arena.try_get.error");
+            lines.push_back(
+                "  " + errorValue + " = insertvalue " + errorType +
+                " poison, i32 " + errorTag + ", 0");
+            constructResult(errIndex, errorType + " " + errorValue);
+        }
+        lines.push_back("  br label %" + joinLabel);
+        lines.push_back(joinLabel + ":");
+        state.namedAddresses[*value.result] = resultSlot;
+        state.namedValues.erase(*value.result);
+        state.params.erase(*value.result);
+        storeResultType();
         return;
     }
 

@@ -255,10 +255,16 @@ void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
         (effective_info->kind == DirectTypeKind::Bool ||
          effective_info->kind == DirectTypeKind::Integer ||
          effective_info->kind == DirectTypeKind::Float ||
-         effective_info->kind == DirectTypeKind::Str);
+         effective_info->kind == DirectTypeKind::Str ||
+         effective_info->kind == DirectTypeKind::Id);
     if (!comparable) {
         reject_admission(context.where() + ": comparison '" + binary.op +
             "' on type '" + effective + "' is not supported by the native backend yet.");
+    }
+    if (effective_info->kind == DirectTypeKind::Id &&
+        binary.op != "eq" && binary.op != "neq") {
+        reject_admission(context.where() + ": Id order comparison '" + binary.op +
+            "' is not supported; Id[T] only compares with == and !=.");
     }
     if (effective == "Str" && binary.op != "eq" && binary.op != "neq") {
         reject_admission(context.where() + ": Str order comparison '" + binary.op +
@@ -287,13 +293,14 @@ DirectFieldInfo require_field(
     validate_value(context, object, object.type, role + " object");
     if (is_direct_ref_type(object_info.normalized)) {
         const std::string identity = binding_identity(object.bindingKey, object.text);
-        const auto definition = context.definitions.find(identity);
+        const auto definition = lookup_definition(context, identity);
         // An address parameter points at the caller's aggregate; a
-        // borrowed stack object holds the by-value copy. Both have an
-        // admitted address for field access.
-        if (definition == context.definitions.end() ||
-            (!definition->second.is_address &&
-             definition->second.kind != Definition::Kind::Object)) {
+        // borrowed stack object holds the by-value copy; a borrow
+        // payload binding (try_get Ok) holds the owner address. All
+        // have an admitted address for field access.
+        if (!definition.has_value() ||
+            (!definition->is_address &&
+             definition->kind != Definition::Kind::Object)) {
             reject_admission(context.where() + ": " + role + " object '" + object.text +
                 "' is a borrowed aggregate without a supported address.");
         }
@@ -371,10 +378,12 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
             "' of Unit type is not supported by the native backend yet.");
     }
     const std::string identity = binding_identity(store.object.bindingKey, store.object.text);
-    const auto definition = context.definitions.find(identity);
-    if (definition == context.definitions.end() ||
-        (definition->second.kind != Definition::Kind::Object &&
-         definition->second.kind != Definition::Kind::Param)) {
+    const auto definition = lookup_definition(context, identity);
+    if (!definition.has_value() ||
+        (definition->kind != Definition::Kind::Object &&
+         definition->kind != Definition::Kind::Param &&
+         !(definition->kind == Definition::Kind::Binding &&
+           definition->is_address))) {
         reject_admission(context.where() + ": field store object '" + store.object.text +
             "' does not resolve to a stack object or parameter.");
     }
@@ -388,8 +397,8 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
         reject_admission(context.where() + ": field store through shared ref '" +
             store.object.text + "' is not supported by the native backend yet.");
     }
-    if (definition->second.kind == Definition::Kind::Param &&
-        !definition->second.is_address) {
+    if (definition->kind == Definition::Kind::Param &&
+        !definition->is_address) {
         // A ref mut parameter only carries the caller's address for
         // shape/choice aggregates; for tuple/array/scalar inners it is
         // a by-value copy, so a field store would silently mutate a
@@ -401,7 +410,10 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
 }
 
 void validate_choice_make(FunctionContext& context, const LirChoiceMakeInst& make) {
-    const DirectTypeInfo choice = require_admitted_type(context, make.type, "choice construction");
+    // A choice stored through a borrow field carries the ref mut
+    // spelling of its type (tail_node.next = Some(id)).
+    const DirectTypeInfo choice = require_admitted_type(
+        context, strip_direct_ref(normalize_direct_type(make.type)), "choice construction");
     if (choice.kind != DirectTypeKind::Choice) {
         reject_admission(context.where() + ": choice construction type '" + make.type +
             "' is not a choice type supported by the native backend yet.");

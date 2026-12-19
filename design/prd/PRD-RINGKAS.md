@@ -90,3 +90,7 @@ Bagian ini menetapkan import super, overflow release, noalias untuk ref mut, dan
 ## 20. Keputusan penutup ✅ (diputuskan agar tidak ada yang menggantung)
 
 Keputusan penutup menetapkan bentuk Maybe, aturan penyempitan as, nama kontrak, batas Fast v1, perilaku closure, dan casing konstanta static.
+
+## 21. Arena final: `Arena[T]` dan `Id[T]`
+
+Arena final bertipe homogen `Arena[T]`; `alloc` (receiver `ref mut`, abort saat OOM) mengembalikan pegangan polos `Id[T]`, `try_alloc` mengembalikan `Maybe[Id[T]]`, dan `get`/`get_mut` mengembalikan borrow langsung `ref T`/`ref mut T` — bukan `Maybe`. `Id` basi atau milik arena lain adalah bug logika: debug memeriksa generasi+tag lalu panic, release hanya bounds check, tidak pernah `None` dan tidak pernah memory-unsafe. Payload owned di-drop urutan terbalik saat `reset`/drop; pool/bump dicadangkan v1.x.

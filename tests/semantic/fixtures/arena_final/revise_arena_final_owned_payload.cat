@@ -1,0 +1,17 @@
+// Arena final S2: owned payloads; reset/drop drops each payload exactly once,
+// in reverse allocation order. get returns ref T directly.
+shape Label {
+    text: String
+    weight: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Label] = Arena[Label].new()
+    val id = arena.alloc(Label { text: String.from("cat"), weight: 3 })
+    println(arena.get(id).weight)
+    arena.reset()
+    println(arena.len())
+    val fresh = arena.alloc(Label { text: String.from("claw"), weight: 4 })
+    println(arena.get(fresh).weight)
+    return 0
+}

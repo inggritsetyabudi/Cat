@@ -1,0 +1,26 @@
+// Arena final: try_get/try_get_mut never panic; a stale id (issued
+// before reset) is Fail(ArenaError), a live id is Ok(ref T).
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 10 })
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println("stale") }
+    }
+    pick arena.try_get_mut(id) {
+        Ok(node) { node.value = 11 }
+        Fail(error) { println("stale") }
+    }
+    println(arena.get(id).value)
+    arena.reset()
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println("stale") }
+    }
+    println(arena.len())
+    return 0
+}

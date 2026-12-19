@@ -23,6 +23,7 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
     ResolvedType type = typeCatalog.resolveType(node, localTypeParams, &diagnostics, target);
     if (node) {
         validateAnchorPayloadType(type, node, "type positions");
+        validateArenaTypesInType(type, node);
         // Unit is supported only as a function return type (maturity
         // K4). A Unit nested in a tuple/generic argument or behind a
         // borrow has no backend materialization; reject it here with a
@@ -79,24 +80,70 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return std::nullopt;
     }
 
-    if (receiverType.name == "Arena" && methodName == "alloc") {
+    if (receiverType.name == "Arena") {
+        // Arena final surface. The receiver borrow kind is the
+        // contract: alloc/try_alloc/get_mut/try_get_mut/reset mutate
+        // the arena (ref mut), get/try_get/len only read it (ref).
+        // get/get_mut/try_get/try_get_mut return a borrow rooted in
+        // the receiver, so the existing borrow checker blocks
+        // alloc/reset/get_mut while that borrow is live.
+        const ResolvedType payload = receiverType.params.size() == 1
+            ? receiverType.params.front()
+            : makeUnknownType();
+        ResolvedType idType = makePlainType("Id");
+        idType.params.push_back(payload);
         MethodSignature signature;
         signature.name = methodName;
-        signature.receiverType = asViewType(receiverType, "look");
-        signature.function.isExternal = true;
-        signature.viewReturnFromReceiver = true;
-        signature.isBuiltin = true;
-        return signature;
-    }
-    
-    if (receiverType.name == "Arena" && methodName == "reset") {
-        MethodSignature signature;
-        signature.name = methodName;
-        signature.receiverType = asViewType(receiverType, "edit");
-        signature.function.returnType = makePlainType("Unit");
         signature.function.isExternal = true;
         signature.isBuiltin = true;
-        return signature;
+        if (methodName == "alloc" || methodName == "try_alloc") {
+            signature.receiverType = asViewType(receiverType, "edit");
+            signature.function.paramTypes.push_back(payload);
+            if (methodName == "alloc") {
+                signature.function.returnType = idType;
+            } else {
+                ResolvedType maybeType = makeOwnedType("Maybe");
+                maybeType.params.push_back(idType);
+                signature.function.returnType = std::move(maybeType);
+            }
+            return signature;
+        }
+        if (methodName == "get" || methodName == "get_mut" ||
+            methodName == "try_get" || methodName == "try_get_mut") {
+            const bool mutableBorrow = methodName == "get_mut" || methodName == "try_get_mut";
+            signature.receiverType = asViewType(receiverType, mutableBorrow ? "edit" : "look");
+            signature.function.paramTypes.push_back(idType);
+            signature.viewReturnFromReceiver = true;
+            ResolvedType borrowType = asViewType(payload, mutableBorrow ? "edit" : "look");
+            if (methodName == "get" || methodName == "get_mut") {
+                signature.function.returnType = std::move(borrowType);
+            } else {
+                ResolvedType resultType = makeOwnedType("Result");
+                resultType.params.push_back(std::move(borrowType));
+                resultType.params.push_back(makePlainType("ArenaError"));
+                signature.function.returnType = std::move(resultType);
+            }
+            return signature;
+        }
+        if (methodName == "reset") {
+            signature.receiverType = asViewType(receiverType, "edit");
+            signature.function.returnType = makePlainType("Unit");
+            return signature;
+        }
+        if (methodName == "len") {
+            signature.receiverType = asViewType(receiverType, "look");
+            signature.function.returnType = makePlainType("USize");
+            return signature;
+        }
+        if (methodName == "pool" || methodName == "bump") {
+            // Reserved for the v1.x pool/bump profile: registered only
+            // so the call is rejected by name with a tutor diagnostic.
+            signature.receiverType = asViewType(receiverType, "edit");
+            signature.function.returnType = makeUnknownType();
+            signature.isUnratifiedBuiltin = true;
+            return signature;
+        }
+        return std::nullopt;
     }
 
     if (receiverType.name == "Anchor" && methodName == "get" && receiverType.params.size() == 1) {

@@ -1762,28 +1762,6 @@
     "fixtures": [],
     "assertions": []
   },
-  "G2-ARENA-HEAP-PLAIN": {
-    "source_anchor": "design/prd/PRD.md#19-keputusan-dari-celah-di-luar-proposal",
-    "fixtures": [
-      "tests/codegen/native/fixtures/revise_arena.cat",
-      "tests/codegen/native/fixtures/revise_arena_heap.cat",
-      "tests/codegen/native/fixtures/arena_rejected/payload_string.cat"
-    ],
-    "assertions": [
-      {
-        "path": "tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_pass \"test_native/revise_arena.cat\" \"$SCRIPT_DIR/../codegen/native/fixtures/revise_arena.cat\""
-      },
-      {
-        "path": "tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_pass \"test_native/revise_arena_heap.cat\" \"$SCRIPT_DIR/../codegen/native/fixtures/revise_arena_heap.cat\""
-      },
-      {
-        "path": "tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"arena/payload_string\" \"$arena_rejected_dir/payload_string.cat\" \"Arena.alloc(...) requires a plain payload\""
-      }
-    ]
-  },
   "G2-PRD-19-BOUNDS": {
     "source_anchor": "design/prd/PRD.md#19-keputusan-dari-celah-di-luar-proposal",
     "fixtures": [],
@@ -3013,5 +2991,29 @@
     "source_anchor": "design/roadmap/ROADMAP-v1-plus.md#10-daftar-keputusan-tertunda",
     "fixtures": [],
     "assertions": []
+  },
+  "G2-ARENA-HEAP-PLAIN": {
+    "source_anchor": "design/prd/PRD.md#19-keputusan-dari-celah-di-luar-proposal",
+    "fixtures": [
+      "tests/semantic/fixtures/arena_final/revise_arena_final_basic.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"arena_final/basic\" \"$arena_final_dir/revise_arena_final_basic.cat\""
+      }
+    ]
+  },
+  "G2-ARENA-FINAL": {
+    "source_anchor": "design/prd/PRD.md#21-arena-final-arenat-dan-idt",
+    "fixtures": [
+      "tests/semantic/fixtures/arena_final/revise_arena_final_basic.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"arena_final/basic\" \"$arena_final_dir/revise_arena_final_basic.cat\""
+      }
+    ]
   }
 }
