@@ -83,4 +83,4 @@ add_custom_command(TARGET claw POST_BUILD
 
 message("::error::configure reached end")
 add_custom_command(TARGET claw POST_BUILD COMMAND ${CMAKE_COMMAND} -E echo "::error::claw build finished" VERBATIM)
-set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "${CMAKE_CURRENT_SOURCE_DIR}/tools/ci_launcher.sh")
+set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "sh;${CMAKE_CURRENT_SOURCE_DIR}/tools/ci_launcher.sh")
