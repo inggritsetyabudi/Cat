@@ -19,10 +19,15 @@ HERE = pathlib.Path(__file__).resolve().parent
 ARTIFACTS = HERE / "artifacts" / "division_by_zero"
 FIXTURES = HERE / "fixtures"
 FATAL = "fatal: integer division or remainder by zero; the divisor must be nonzero.\n"
+# PRD section 22 point 13: MIN / -1 is overflow in every mode.
+OVERFLOW_FATAL = (
+    "fatal: integer overflow; the result is outside the range of "
+    "the integer type.\n"
+)
 WIDTHS = {**{f"Int{n}": n for n in (8, 16, 32, 64, 128)},
           **{f"UInt{n}": n for n in (8, 16, 32, 64, 128)},
           "USize": 64, "Int": 64, "UInt": 64}
-COUNTS = {"success": 0, "zero_traps": 0, "rejections": 0}
+COUNTS = {"success": 0, "zero_traps": 0, "overflow_traps": 0, "rejections": 0}
 
 
 def fail(message, result=None):
@@ -47,14 +52,14 @@ def success(command, label, expected="1\n"):
     COUNTS["success"] += 1
 
 
-def trap(command, label):
+def trap(command, label, fatal=FATAL):
     result = run(command)
-    if result.returncode == 0 or result.stderr.replace("\r\n", "\n") != FATAL:
+    if result.returncode == 0 or result.stderr.replace("\r\n", "\n") != fatal:
         fail(label + ": expected nonzero termination and exact fatal diagnostic", result)
     # A printed marker after the invalid operation would mean execution continued.
     if "continued-after-invalid-operation" in result.stdout:
         fail(label + ": continued after defect", result)
-    COUNTS["zero_traps"] += 1
+    COUNTS["overflow_traps" if fatal == OVERFLOW_FATAL else "zero_traps"] += 1
 
 
 def compiler():
@@ -116,9 +121,9 @@ def dynamic_module(typ):
     functions, cases = [], []
     definitions = [f"shape Box {{ value: {typ} }}"]
 
-    def add(name, body, zero_traps=True):
+    def add(name, body, zero_traps=True, overflow_traps=False):
         functions.append(f"share fn {name}(mode: Int32) -> Int32 {{\n{body}\n}}")
-        cases.append((name, zero_traps))
+        cases.append((name, zero_traps, overflow_traps))
 
     for op, opname, expected in (("/", "quot", quotient), ("%", "rem", remainder)):
         for form in ("binary", "compound", "field"):
@@ -152,8 +157,10 @@ def dynamic_module(typ):
                     body = f"    var result: {typ} = {literal(minimum, typ)}\n    result {op}= d\n"
                 else:
                     body = f"    var box = Box {{ value: {literal(minimum, typ)} }}\n    box.value {op}= d\n    val result = box.value\n"
+                # MIN / -1 overflows (defect); MIN % -1 is exactly 0.
                 add("min_" + opname + "_" + form, common + body +
-                    f"    if result == {literal(expected, typ)} {{ return 1 }}\n    return 0", False)
+                    f"    if result == {literal(expected, typ)} {{ return 1 }}\n    return 0",
+                    False, op == "/")
             neighbour = minimum + 1
             expected_neighbour = -neighbour if op == "/" else 0
             add("min_neighbour_" + opname,
@@ -166,7 +173,7 @@ def dynamic_module(typ):
 
 def integer_harness(stem, cases):
     declarations = "\n".join(f'extern int32_t f{i}(int32_t) __asm__("{stem}::{name}");'
-                             for i, (name, _) in enumerate(cases))
+                             for i, (name, *_rest) in enumerate(cases))
     dispatch = "\n".join(f"    case {i}: result = f{i}(mode); break;" for i in range(len(cases)))
     return f'''#include <stdint.h>
 #include <stdio.h>
@@ -195,10 +202,13 @@ def assert_integer_ir(path):
 
 
 def execute_cases(executable, cases, label):
-    for index, (name, zero_traps) in enumerate(cases):
+    for index, (name, zero_traps, overflow_traps) in enumerate(cases):
         success([executable, index, 1], f"{label} {name} nonzero")
         if zero_traps:
             trap([executable, index, 0], f"{label} {name} zero")
+        elif overflow_traps:
+            trap([executable, index, 0], f"{label} {name} overflow",
+                 OVERFLOW_FATAL)
         else:
             success([executable, index, 0], f"{label} {name} boundary")
 
@@ -264,7 +274,11 @@ def test_constants(claw):
                         body = f"var box = Box {{ value: {minimum} }}\n    box.value {op}= {minus_one}\n    val result = box.value"
                     executable = build(claw, f"constant_min_{typ.lower()}_{opname}_{form}", prefix +
                         f"fn main() -> Int32 {{\n    {body}\n    if result == {expected} {{ return 0 }}\n    return 1\n}}\n")
-                    success([executable], f"{typ} MIN/-1 {opname} {form}", "")
+                    if op == "/":
+                        trap([executable], f"{typ} MIN/-1 {opname} {form}",
+                             OVERFLOW_FATAL)
+                    else:
+                        success([executable], f"{typ} MIN/-1 {opname} {form}", "")
     for op, opname in (("/", "quot"), ("%", "rem")):
         executable = build(claw, "static_zero_" + opname,
             f"static zero: Int32 = 0\nfn main() -> Int32 {{ return 7 {op} zero }}\n")
@@ -342,7 +356,7 @@ def test_expression_paths(claw, clang, sanflags):
     rows = []
     for row in listing.stdout.splitlines():
         index, action = row.split()
-        if action not in ("trap", "safe"):
+        if action not in ("trap", "safe", "overflow"):
             fail("invalid expression case metadata")
         rows.append((index, action))
     if not rows:
@@ -357,6 +371,10 @@ def test_expression_paths(claw, clang, sanflags):
             success([executable, index, 1], "expression " + index + " " + label)
             if action == "trap":
                 trap([executable, index, 0], "expression zero " + index + " " + label)
+            elif action == "overflow":
+                trap([executable, index, 0],
+                     "expression overflow " + index + " " + label,
+                     OVERFLOW_FATAL)
             else:
                 success([executable, index, 0], "expression skipped/wrapped " + index + " " + label)
     return len(rows)

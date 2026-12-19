@@ -93,6 +93,7 @@ struct ModuleBuilder {
         std::string_view callee, std::string_view effective_type);
     llvm::Function* division_by_zero_function();
     llvm::Function* shift_out_of_range_function();
+    llvm::Function* integer_overflow_function();
     llvm::Function* str_eq_function();
     // Declare (once) the outlined drop function for an Arena[T] /
     // Anchor[T] payload type and queue its body for generation
@@ -100,6 +101,24 @@ struct ModuleBuilder {
     llvm::Function* arena_drop_function(std::string_view payload_type);
     llvm::Function* anchor_drop_function(std::string_view payload_type);
     void build_drop_functions();
+};
+
+// Integer overflow contract (PRD section 22 point 13): ordinary
+// operators are Checked in every mode (out of range is a defect);
+// the explicit builtin families wrap, saturate, or report overflow
+// as a flag the caller turns into Maybe[T] (Maybe mode).
+enum class IntegerOverflowMode {
+    Checked,
+    Wrapping,
+    Saturating,
+    Maybe,
+};
+
+struct IntegerArithmeticResult {
+    llvm::Value* value = nullptr;
+    // Set only in Maybe mode: true when the exact result is out of
+    // range (or, for div/rem, the divisor is zero).
+    llvm::Value* overflow = nullptr;
 };
 
 struct PendingIterBinding {
@@ -210,6 +229,20 @@ struct FunctionBuilder {
     llvm::Value* materialize_for(const LirValue& value, std::string_view context_type);
     llvm::Value* materialize_address(const LirValue& value, std::string_view declared_type);
     std::string effective_value_type(const LirValue& value);
+
+    // Branch to a noreturn defect call when condition holds; the
+    // insert point ends in the surviving block.
+    void emit_defect_branch(
+        llvm::Value* condition, llvm::Function* defect, std::string_view prefix);
+    // add/sub/mul/div/rem over a signed/unsigned integer type under
+    // the overflow contract. Div/rem by zero defects except in
+    // Maybe mode, where it sets the overflow flag instead.
+    IntegerArithmeticResult emit_integer_arithmetic(
+        std::string_view op, std::string_view type_text, llvm::Value* left,
+        llvm::Value* right, IntegerOverflowMode mode, const std::string& result_name);
+    IntegerArithmeticResult emit_integer_negation(
+        std::string_view type_text, llvm::Value* operand, IntegerOverflowMode mode,
+        const std::string& result_name);
 
     void build_call(const LirCallInst& call);
     void build_binary(const LirBinaryInst& binary);

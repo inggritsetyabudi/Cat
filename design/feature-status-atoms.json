@@ -3158,8 +3158,25 @@
   },
   "G2-PRD-22-OVERFLOW": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/semantic/fixtures/revise_overflow_checked_methods.cat",
+      "tests/semantic/fixtures/revise_bad_checked_float_receiver.cat",
+      "tests/semantic/fixtures/revise_bad_checked_arg_type.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"overflow checked/wrapping/saturating methods (PRD section 22 point 13)\" \"$FIXTURE_DIR/revise_overflow_checked_methods.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"test_frontend/revise_bad_checked_float_receiver.cat\" \"$FIXTURE_DIR/revise_bad_checked_float_receiver.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"test_frontend/revise_bad_checked_arg_type.cat\" \"$FIXTURE_DIR/revise_bad_checked_arg_type.cat\""
+      }
+    ]
   },
   "G2-PRD-22-POOL": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

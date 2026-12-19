@@ -17,7 +17,8 @@ namespace admission_detail {
 // Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop for plain scalar
 // or Id[T] elements, Str search, and the final Arena[T]/Id[T]
 // surface (new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/
-// reset/len, owned payloads dropped in reverse order).
+// reset/len, owned payloads dropped in reverse order), and the
+// integer checked_*/wrapping_*/saturating_* families.
 // Registered-but-unlowered methods (find_byte, has_capacity,
 // Span.slice, Vec truncate/clear/reserve/shrink_to_fit, ...) stay
 // rejected.
@@ -40,6 +41,71 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "' is not supported by the native backend yet: Pool[T, N] inline "
             "storage lowering is staged (frontend tracking only); use "
             "Arena[T] for a heap arena today.");
+    }
+    {
+        // Integer overflow families (PRD section 22 point 13):
+        // "<Type>.checked_add" / wrapping_* / saturating_* over
+        // add/sub/mul/div/rem (one same-type argument) and neg
+        // (no argument). checked_* returns Maybe[T]; the others T.
+        const std::size_t dot = tag.rfind('.');
+        if (dot != std::string::npos) {
+            const std::string type_text = tag.substr(0, dot);
+            const std::string method_name = tag.substr(dot + 1);
+            const std::size_t underscore = method_name.find('_');
+            const std::string family = underscore == std::string::npos
+                ? ""
+                : method_name.substr(0, underscore);
+            const std::string op = underscore == std::string::npos
+                ? ""
+                : method_name.substr(underscore + 1);
+            const bool is_family = family == "checked" || family == "wrapping" ||
+                family == "saturating";
+            const bool is_op = op == "add" || op == "sub" || op == "mul" ||
+                op == "div" || op == "rem" || op == "neg";
+            if (is_family && is_op &&
+                (is_signed_direct_integer_type(type_text) ||
+                 is_unsigned_direct_integer_type(type_text))) {
+                const LirValue* receiver = nullptr;
+                std::size_t arg_offset = 0;
+                if (call.builtinReceiver.has_value()) {
+                    receiver = &*call.builtinReceiver;
+                } else if (!call.args.empty()) {
+                    receiver = &call.args.front();
+                    arg_offset = 1;
+                }
+                const std::size_t expected_args =
+                    arg_offset + (op == "neg" ? 0 : 1);
+                if (receiver == nullptr || call.args.size() != expected_args) {
+                    reject_admission(context.where() + ": builtin '" + tag +
+                        "' takes " + std::to_string(op == "neg" ? 0 : 1) +
+                        (op == "neg" ? " arguments" : " argument") +
+                        " besides its receiver, got " +
+                        std::to_string(call.args.size()) + " argument(s) total.");
+                }
+                if (receiver->type == "integer literal") {
+                    validate_value(
+                        context, *receiver, type_text, tag + " receiver");
+                } else {
+                    if (strip_direct_ref(normalize_direct_type(receiver->type)) !=
+                        type_text) {
+                        reject_admission(context.where() + ": builtin '" + tag +
+                            "' receiver type '" + receiver->type +
+                            "' does not match the builtin receiver type '" +
+                            type_text + "'.");
+                    }
+                    validate_value(
+                        context, *receiver, receiver->type, tag + " receiver");
+                }
+                if (op != "neg") {
+                    validate_value(
+                        context, call.args[arg_offset], type_text,
+                        tag + " argument");
+                }
+                require_result_type(
+                    family == "checked" ? "Maybe[" + type_text + "]" : type_text);
+                return;
+            }
+        }
     }
     if (tag == "Char.from") {
         if (call.builtinReceiver.has_value() || call.args.size() != 1) {

@@ -609,7 +609,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
 
     if (signature) {
         if (call->args.size() != signature->paramTypes.size()) {
-            if (isBuiltinPrint || !arenaMethodName.empty() || !signature->isExternal || signature->paramTypes.size() != 1) {
+            // Builtin methods carry exact signatures, so their arity
+            // is checked like Arena's; only a one-parameter external
+            // (foreign) signature stays exempt below.
+            if (isBuiltinPrint || !arenaMethodName.empty() ||
+                (methodSignature.has_value() && methodSignature->isBuiltin) ||
+                !signature->isExternal || signature->paramTypes.size() != 1) {
                 const std::string calleeName = dynamic_cast<IdentExpr*>(call->callee.get())
                     ? dynamic_cast<IdentExpr*>(call->callee.get())->name
                     : describeCalleeExpr(call->callee.get());

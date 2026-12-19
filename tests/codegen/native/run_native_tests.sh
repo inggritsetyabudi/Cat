@@ -704,7 +704,7 @@ if ! grep -Fq 'store i32 43981,' "$radix_literals_ll" ||
    ! grep -Fq 'store i16 170,' "$radix_literals_ll" ||
    ! grep -Fq 'store i16 493,' "$radix_literals_ll" ||
    ! grep -Fq 'store i128 340282366920938463463374607431768211455,' "$radix_literals_ll" ||
-   ! grep -Fq 'sub i128 0, 170141183460469231731687303715884105728' "$radix_literals_ll"; then
+   ! grep -Fq 'add i128 -170141183460469231731687303715884105728, 0' "$radix_literals_ll"; then
   echo "radix integer LLVM constants were not normalized to their expected decimal values" >&2
   exit 1
 fi
@@ -2114,6 +2114,7 @@ fi
 
 python3 "$SCRIPT_DIR/run_division_by_zero_tests.py"
 python3 "$SCRIPT_DIR/run_shift_defect_tests.py"
+python3 "$SCRIPT_DIR/run_overflow_tests.py"
 
 owned_shape_missing_compiler="$CWD_TEST_DIR/missing compiler.exe"
 owned_shape_handoff_log="$CWD_TEST_DIR/owned_shape_handoff.log"

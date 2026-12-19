@@ -107,7 +107,7 @@ ADMITTED = {
     "fixed-array-large": (FIXTURES / "revise_fixed_array_large.cat", "15\n"),
     "vec-span-param": (FRONTEND / "revise_vec_span_legacy.cat", "1\n"),
     "cast-literal": (FIXTURES / "revise_cast_literal.cat",
-                     "2\n44\n4294967295\n705032704\n2\n2\n2\n"),
+                     "2\n200\n1\n4000000000\n2\n2\n2\n"),
     "vec-literal": (FIXTURES / "revise_vec_literal.cat",
                     "1\n2\n3\n3\n3\nfalse\n10\n30\n60\n3\n20\n60\n0\n0\ntrue\n0\n0\n3\n7\n9\n4\n5\n42\n0\n18\n2\n12\n3\n2\n41\n2\n1\n2\n3\n3\n"),
     "vec-plain-scalars": (FIXTURES / "revise_vec_plain_scalars.cat",

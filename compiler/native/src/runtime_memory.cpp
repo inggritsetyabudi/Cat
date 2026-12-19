@@ -60,6 +60,18 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.CreateCall(rt.abortFn, {});
         rt.builder.CreateUnreachable();
     }
+    { // defect.integer_overflow: message, fflush(stderr), abort.
+        auto* fn = rt.defineRuntime("claw.runtime.defect.integer_overflow", rt.voidTy, {});
+        fn->addFnAttr(llvm::Attribute::NoReturn);
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.builder.CreateCall(
+            rt.fputsFn,
+            {rt.cstr("fatal: integer overflow; the result is outside the range of the integer type.\n"),
+             rt.loadStderr()});
+        rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
+        rt.builder.CreateCall(rt.abortFn, {});
+        rt.builder.CreateUnreachable();
+    }
     { // anchor.alloc(size): at least one byte, fatal on failure.
         auto* fn = rt.defineRuntime("claw.runtime.anchor.alloc", rt.ptrTy, {rt.i64Ty});
         rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
