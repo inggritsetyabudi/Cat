@@ -82,3 +82,4 @@ add_custom_command(TARGET claw POST_BUILD
 )
 
 message("::error::configure reached end")
+add_custom_command(TARGET claw POST_BUILD COMMAND ${CMAKE_COMMAND} -E echo "::error::claw build finished" VERBATIM)
