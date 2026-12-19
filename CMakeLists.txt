@@ -80,3 +80,5 @@ add_custom_command(TARGET claw POST_BUILD
     COMMENT "Bundling Claw native runtime"
     VERBATIM
 )
+
+message(STATUS "::error::configure reached end")
