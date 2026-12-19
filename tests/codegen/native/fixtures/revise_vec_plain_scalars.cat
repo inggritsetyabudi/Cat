@@ -1,0 +1,90 @@
+shape Bag {
+    weights: Vec[Float64]
+}
+
+fn total(values: ref Vec[Int64]) -> Int64 {
+    var sum: Int64 = 0
+    scan item over values {
+        sum += item
+    }
+    return sum
+}
+
+fn view(values: ref Vec[Float64]) -> Span[Float64] {
+    return values.span()
+}
+
+fn make_empty() -> Vec[Bool] {
+    return vec[]
+}
+
+fn main() -> Int32 {
+    var longs: Vec[Int64] = vec[10000000000, 20, 3]
+    println(longs.len())
+    println(longs.capacity())
+    println(longs[0])
+    longs[1] = 7
+    longs[2] += 4
+    println(total(ref longs))
+    val long_view: Span[Int64] = longs.span()
+    println(long_view[1])
+    var span_sum: Int64 = 0
+    scan item over long_view {
+        span_sum += item
+    }
+    println(span_sum)
+
+    val weights = vec[1.5, 2.25, 0.25]
+    println(weights[0] + weights[1] + weights[2])
+    val weight_view = view(ref weights)
+    println(weight_view.len())
+    println(weight_view[2])
+    var weight_sum: Float64 = 0.0
+    scan item over weight_view {
+        weight_sum += item
+    }
+    println(weight_sum)
+    val bag = Bag { weights: vec[3.5, 0.5] }
+    println(bag.weights[0] + bag.weights[1])
+
+    val flags = vec[true, false, true]
+    println(flags[0])
+    println(flags[1])
+    var flag_count: Int32 = 0
+    scan flag over flags {
+        if flag {
+            flag_count += 1
+        }
+    }
+    println(flag_count)
+    println(make_empty().is_empty())
+
+    val letters = vec['a', 'b', 'z']
+    println(letters[0])
+    println(letters[2])
+    scan letter over letters.span() {
+        println(letter)
+    }
+
+    val small: Vec[Int8] = vec[-5, 6]
+    println(small[0] + small[1])
+    val wide: Vec[UInt64] = vec[18446744073709551615, 1]
+    println(wide[0])
+    println(wide[1])
+    val huge: Vec[Int128] = vec[170141183460469231731687303715884105727, -1]
+    println(huge[0])
+    println(huge[1])
+    val halves: Vec[Float32] = vec[1.5, 2.5]
+    println(halves[0] + halves[1])
+    val sizes: Vec[USize] = vec[41, 1]
+    println(sizes[0] + sizes[1])
+
+    val maybe: Maybe[Vec[Int64]] = Some(vec[9, 10])
+    pick maybe {
+        Some(items) { println(items[0] + items[1]) }
+        None { println(0) }
+    }
+    val stable = Anchor.new(vec[2.5, 1.5])
+    println(stable.get()[0] + stable.get()[1])
+    return 0
+}

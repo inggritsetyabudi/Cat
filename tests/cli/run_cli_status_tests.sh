@@ -352,6 +352,33 @@ PALETTE
       assert_no_clang_diagnostics "$pty_success_tmp"
     fi
 
+    # CAT0301 dead code is an amber (orange-yellow) warning on a color
+    # terminal, and claw run ends Completed -> green Running -> output.
+    printf '%s\n' '[cli-status/pass] PTY dead-code warning is amber and claw run Running is green'
+    printf 'fn main() -> Int32 { val unused_value: Int32 = 1 println("pty-run") return 0 }\n' >"$TEST_DIR/pty-dead.cat"
+    set +e
+    env -u NO_COLOR TERM=xterm-256color \
+      python3 "$SCRIPT_DIR/capture_pty.py" "$TEST_DIR/pty-run.stderr" "$TEST_DIR/pty-run.stdout" color -- \
+      "$CLAW_EXE" run --native-backend=clang "$TEST_DIR/pty-dead.cat" "$TEST_DIR/pty-run.exe"
+    pty_run_rc=$?
+    set -e
+    [[ "$pty_run_rc" -eq 0 ]] || fail "PTY claw run failed: $pty_run_rc"
+    grep -Fq 'pty-run' "$TEST_DIR/pty-run.stdout" || fail "PTY claw run program output missing"
+    python3 - "$TEST_DIR/pty-run.stderr" "$IS_POSIX" <<'PALETTE'
+import sys
+from pathlib import Path
+raw = Path(sys.argv[1]).read_bytes()
+if sys.argv[2] == "1":
+    for token in (b"\x1b[1;38;5;214mwarning[CAT0301]",
+                  b"\x1b[1;32m     Running\x1b[0m "):
+        if token not in raw:
+            raise SystemExit(f"missing dead-code/Running palette token: {token!r}")
+    if raw.find(b"Completed") > raw.find(b"Running"):
+        raise SystemExit("Running printed before Completed")
+elif b"\x1b" in raw:
+    raise SystemExit("Windows emitted an ANSI escape")
+PALETTE
+
     pty_plain_stderr="$TEST_DIR/pty-no-color.stderr"
     pty_plain_stdout="$TEST_DIR/pty-no-color.stdout"
     printf '%s\n' '[cli-status/pass] NO_COLOR suppresses ANSI color SGR in a capable PTY'
@@ -494,6 +521,16 @@ printf 'fn main() -> Int32 { return 0 }\n' > "$strict_dir/main.cat"
 if (cd "$strict_dir" && "$CLAW_EXE" check main.cat extra >/dev/null 2>&1); then
   fail "check accepted a second positional argument"
 fi
+# Building onto the input source itself must refuse, not replace the
+# .cat file with the executable.
+if (cd "$strict_dir" && "$CLAW_EXE" build main.cat ./main.cat >/dev/null 2>&1); then
+  fail "build accepted the input source as its output path"
+fi
+grep -q '^fn main' "$strict_dir/main.cat" || fail "build overwrote its input source"
+if (cd "$strict_dir" && "$CLAW_EXE" run main.cat main.cat >/dev/null 2>&1); then
+  fail "run accepted the input source as its output path"
+fi
+grep -q '^fn main' "$strict_dir/main.cat" || fail "run overwrote its input source"
 
 
 printf '%s\n' 'All CLI status tests passed.'

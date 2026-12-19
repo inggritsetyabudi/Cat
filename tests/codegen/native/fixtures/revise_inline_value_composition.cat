@@ -89,16 +89,16 @@ fn mark(value: Int32) -> Int32 {
 }
 
 fn terminal_if() {
-    val never = if true {
+    val yes: Bool = true
+    val _ = if yes {
         return
     } else {
         return
     }
-    println("after-if-never")
 }
 
 fn terminal_pick(route: Route) {
-    val never = pick route {
+    val _ = pick route {
         left(value) {
             return
         }
@@ -106,7 +106,6 @@ fn terminal_pick(route: Route) {
             return
         }
     }
-    println("after-pick-never")
 }
 
 fn direct_pick_left() {
@@ -146,18 +145,21 @@ fn direct_byte_pick() {
 }
 
 fn main() {
-    println(if true {
+    val yes: Bool = true
+    val no: Bool = false
+    val _ = pick_byte(left(13))
+    println(if yes {
         1
     } else {
         0
     })
-    println(bump(if false {
+    println(bump(if no {
         1
     } else {
         2
     }))
-    println(if true {
-        bump(if false {
+    println(if yes {
+        bump(if no {
             3
         } else {
             4
@@ -165,7 +167,7 @@ fn main() {
     } else {
         bump(5)
     })
-    println(if false {
+    println(if no {
         choose_number(true)
     } else {
         choose_number(false)
@@ -176,25 +178,25 @@ fn main() {
     println(pick_number(right(9)))
     direct_pick_left()
     direct_pick_right()
-    println(take_byte(if true {
+    println(take_byte(if yes {
         11
     } else {
         12
     }))
     direct_byte_pick()
-    println(if false {
+    println(if no {
         pick_number(left(20))
     } else {
         pick_number(right(20))
     })
-    println(mark(if true {
+    println(mark(if yes {
         21
     } else {
         22
     }))
     terminal_if()
     terminal_pick(left(1))
-    println(consume_text(if true {
+    println(consume_text(if yes {
         String.from("if-owned-left")
     } else {
         String.from("if-owned-right")
@@ -213,17 +215,17 @@ fn main() {
     direct_pick_never(left(4))
     direct_pick_never(right(5))
     direct_all_never()
-    print(if true { "print-if" } else { "wrong" })
+    print(if yes { "print-if" } else { "wrong" })
     val route: Route = right(6)
     print(pick route { left(value) { "wrong" } right(value) { "-pick" } })
     println("")
-    println(tuple_value(if true { (2, 3) } else { (4, 5) }))
+    println(tuple_value(if yes { (2, 3) } else { (4, 5) }))
     println(tuple_value(pick route { left(value) { (6, 7) } right(value) { (8, 9) } }))
-    println(array_value(if false { [2, 3] } else { [4, 5] }))
+    println(array_value(if no { [2, 3] } else { [4, 5] }))
     println(array_value(pick route { left(value) { [6, 7] } right(value) { [8, 9] } }))
     println(42)
     println(1.5)
-    println(if false { 2.5 } else { 3.5 })
+    println(if no { 2.5 } else { 3.5 })
     val owner = Anchor.new(23)
     println(owner.get())
     print_scalar_ref(owner.get())
@@ -231,7 +233,7 @@ fn main() {
     println(printer.println((24, 25)))
     println(1.5_Float32)
     val float_alias: Float = 4.5
-    println(if true { float_alias } else { float_alias })
+    println(if yes { float_alias } else { float_alias })
     println(pick route { left(value) { 6.5 } right(value) { 7.5 } })
 }
 
@@ -271,8 +273,8 @@ fn direct_pick_never(route: Route) {
     println(pick route { left(value) { return } right(value) { value } })
 }
 fn direct_all_never() {
-    println(if true { return } else { return })
-    println("unreachable-all-never")
+    val yes: Bool = true
+    val _ = if yes { return } else { return }
 }
 
 fn tuple_value(value: (Int32, Int32)) -> Int32 {
@@ -282,7 +284,8 @@ fn array_value(value: Array[Int32, 2]) -> Int32 {
     value[0] + value[1]
 }
 fn print_scalar_ref(value: ref Int32) {
-    println(if true { value } else { value })
+    val yes: Bool = true
+    println(if yes { value } else { value })
 }
 
 shape Printer { value: Int32 }

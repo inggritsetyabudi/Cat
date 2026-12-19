@@ -1,7 +1,8 @@
 fn make_nested() -> ((Int32, Int32), Int32) {
     println("selector-once")
-    var separator: Int32
-    ((8, 9), 10)
+    var separator: Int32 = 0
+    val _ = separator
+    return ((8, 9), 10)
 }
 
 fn statement_pick() {

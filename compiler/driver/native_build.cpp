@@ -538,7 +538,6 @@ std::filesystem::path buildNativeExecutable(
     const std::function<void(claw::driver::NativeBuildStage)>& onStage,
     const std::function<void()>& beforeLinkOutput,
     NativeBuildBackend backend) {
-    (void)project;
 #if !defined(CLAW_ENABLE_LLVM_OBJECT)
     // Explicit no-LLVM variant (CLAW_WITHOUT_LLVM=ON): the product
     // default and every llvm-* backend are unavailable here. Reject
@@ -567,6 +566,26 @@ std::filesystem::path buildNativeExecutable(
                                  ? std::filesystem::path{}
                                  : locateRuntimeSource(compilerBinaryPath);
     const auto absoluteOutput = std::filesystem::absolute(outputPath);
+    // Never publish the executable over one of the program's own
+    // source files: `claw build main.cat main.cat` used to succeed
+    // and replace the source with the ELF. Compare canonical forms
+    // so `./main.cat`, symlinked directories, and hard links to a
+    // unit are refused too, before any artifact is written.
+    for (const auto& unit : project.units) {
+        std::error_code ec;
+        const bool sameFile = std::filesystem::equivalent(absoluteOutput, unit.path, ec);
+        const bool samePath = !ec && sameFile;
+        const bool sameCanonical =
+            std::filesystem::weakly_canonical(absoluteOutput) ==
+            std::filesystem::weakly_canonical(std::filesystem::absolute(unit.path));
+        if (samePath || sameCanonical) {
+            throw std::runtime_error(
+                "output path '" + outputPath.string() +
+                "' is the same file as the input source '" + unit.path.string() +
+                "'; refusing to overwrite the source with the executable. "
+                "Choose a different output path.");
+        }
+    }
     const auto outputDir = absoluteOutput.parent_path();
     const auto ensureOutputDir = [&]() {
         if (!outputDir.empty()) {

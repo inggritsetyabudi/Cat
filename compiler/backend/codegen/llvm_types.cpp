@@ -211,7 +211,7 @@ std::string LlvmEmitter::llvmType(const std::string& typeText) const {
         const auto length = fixedArrayLengthFromType(stripped);
         const auto elementType = fixedArrayElementTypeFromType(stripped);
         if (!length.has_value() || !elementType.has_value()) {
-            throw std::runtime_error("The native backend supports only non-empty Array[Int32, N] and Array[UInt8, N] fixed arrays.");
+            throw std::runtime_error("The native backend supports only non-empty Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] fixed arrays.");
         }
         return "[" + std::to_string(*length) + " x " + llvmType(*elementType) + "]";
     }
@@ -641,7 +641,7 @@ std::optional<AbiLayout> LlvmEmitter::abiLayoutForType(std::string_view typeText
         if (!byteSize.has_value()) {
             return std::nullopt;
         }
-        return AbiLayout{*byteSize, elementSize};
+        return AbiLayout{*byteSize, fixedArrayElementAlignFromType(stripped)};
     }
     if (base == "Addr" || base == "RawPtr" || base == "RawMut" || base == "Fn" || base == "CStr" ||
         base == "OwnedCStr" || base == "Arena" || base == "Anchor" || base == "Map" ||

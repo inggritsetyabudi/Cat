@@ -90,7 +90,8 @@ fn main() -> Int32 {
     val stable = Anchor.new(vec[31, 32])
     println(stable.get().len())
 
-    val chosen: Vec[Int32] = if true { vec[41] } else { vec[] }
+    val flag: Bool = true
+    val chosen: Vec[Int32] = if flag { vec[41] } else { vec[] }
     println(chosen[0])
     val maybe_again: Maybe[Vec[Int32]] = Some(vec[1])
     val picked: Vec[Int32] = pick maybe_again {

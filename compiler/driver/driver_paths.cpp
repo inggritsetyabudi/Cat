@@ -198,7 +198,7 @@ std::string formatDiagnosticsWithSources(
                 }
                 return false;
             };
-            if (!paint_header("error[", "\033[1;31m") && !paint_header("warning[", "\033[1;33m")) {
+            if (!paint_header("error[", "\033[1;31m") && !paint_header("warning[", "\033[1;38;5;214m")) {
                 if (line.rfind(" = help:", 0) == 0) line = "\033[36m = help:\033[0m" + line.substr(8);
                 else if (line.rfind(" = note:", 0) == 0) line = "\033[2;34m" + line + "\033[0m";
             }

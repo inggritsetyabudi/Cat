@@ -1,0 +1,29 @@
+// No CAT0301 here: share/main/underscore exemptions, read bindings,
+// compound assignment reads, and code after a conditional stop/skip
+// stays reachable.
+share fn shared_unused() -> Int32 {
+    7
+}
+
+fn helper(value: Int32) -> Int32 {
+    val doubled: Int32 = value + value
+    doubled
+}
+
+fn main() -> Int32 {
+    val _ = 1
+    var total: Int32 = helper(1)
+    total += 1
+    if total > 0 {
+        println(total)
+    } else {
+        println(0)
+    }
+    scan i over 0..3 {
+        if i == 2 {
+            stop
+        }
+        println(i)
+    }
+    return 0
+}

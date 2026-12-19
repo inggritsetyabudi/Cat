@@ -428,7 +428,7 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     if (match(TokenKind::Identifier) || match(TokenKind::KwSelf) || match(TokenKind::KwView)) {
         const Token identToken = previous();
         // PRD section 2: vec[/set(/map{ are reserved collection
-        // literals. `vec[...]` is implemented for plain Int32/UInt8
+        // literals. `vec[...]` is implemented for plain scalar
         // elements; set/map stay staged, named here instead of being
         // misread as a call or a shape literal.
         if (identToken.text == "vec" && check(TokenKind::LBracket)) {
@@ -453,7 +453,7 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
                    "Collection literal `" + identToken.text +
                        (identToken.text == "set" ? "(...)`" : "{...}`") +
                        " is not supported yet: Set and Map cannot be compiled to native code yet. "
-                       "Hint: use vec[...] for an owned Vec[Int32] or Vec[UInt8] "
+                       "Hint: use vec[...] for an owned Vec with plain scalar elements "
                        "sequence today; there is no Set or Map replacement yet.");
         }
         auto expr = std::make_unique<IdentExpr>();

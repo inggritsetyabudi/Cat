@@ -95,7 +95,7 @@ private:
     void reportError(const SourceSpan& span, const std::string& msg);
     void reportError(const AstNode* node, const std::string& msg);
     void reportWarning(const AstNode* node, const std::string& msg);
-    void warnNonTailValueExpression(const Stmt* stmt);
+    void warnNonTailValueExpression(const Stmt* stmt, bool isDiscardedTail = false);
     void enterSemanticScope();
     void exitSemanticScope();
     bool enterNamedBorrowScope(const std::string& name, const SourceSpan& span, bool isFormalParameter = false);
@@ -121,7 +121,9 @@ private:
     void analyzeShapeDecl(ShapeDecl* shape);
     void analyzeChoiceDecl(ChoiceDecl* choice);
 
-    void analyzeBlock(BlockStmt* block);
+    // Statement-context blocks discard their tail value; only a
+    // function body treats the tail as the implicit return value.
+    void analyzeBlock(BlockStmt* block, bool tailIsDiscarded = true);
     ResolvedType analyzeBlockValue(BlockStmt* block, const ResolvedType* expectedType);
     void validateInferredIntegerLiteral(const Expr* expr, const std::string& targetName);
     // Validates one pick pattern tree against the type at its

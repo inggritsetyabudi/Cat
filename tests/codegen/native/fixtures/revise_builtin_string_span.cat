@@ -14,6 +14,8 @@ fn main() -> Int32 {
     println(empty.len())
     println(empty.is_empty())
     println(empty.capacity())
+    val values: Array[Int32, 3] = [1, 2, 3]
+    val _ = span_len((ref values).span())
     val text: Str = "C@ language café"
     println(text.len())
     println(text.starts_with("C@"))

@@ -116,6 +116,41 @@ run_hir_fail() {
 echo "[check/pass] test_frontend/revise_surface.cat"
 "$CLAW_EXE" check "$FIXTURE_DIR/revise_surface.cat"
 run_check_pass "top-level documentation comments and unchanged nested comments" "$FIXTURE_DIR/revise_doc_comments.cat"
+
+# CAT0301 dead code: warning (non-fatal) in check/debug, with the
+# exact tutor texts; the clean fixture must produce none.
+count_case
+echo "[check/warning] dead code CAT0301 scope"
+dead_code_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_code.cat" 2>&1)" || {
+  echo "dead-code fixture unexpectedly failed check:\n$dead_code_output" >&2; exit 1; }
+for expect in \
+  "warning[CAT0301]: unused private function 'unused_helper'" \
+  "warning[CAT0301]: unused private function 'dead_chain'" \
+  "warning[CAT0301]: unreachable code: this statement can never run because every path through the code above it leaves this block" \
+  "warning[CAT0301]: unused variable 'unused_value': its value is never read" \
+  "warning[CAT0301]: unused variable 'written_only': its value is never read" \
+  "warning[CAT0301]: unreachable code: this 'else' branch can never run because the condition above is always true" \
+  "warning[CAT0301]: unreachable code: this loop body can never run because the condition is always false" \
+  "warning[CAT0301]: unreachable code: this statement can never run because the 'skip' above it always moves to the next iteration" \
+  "warning[CAT0301]: unreachable code: this statement can never run because the 'return' above it always leaves the function" \
+  "= help: remove it, call it from reachable code, or mark it 'share'"; do
+  if [[ "$dead_code_output" != *"$expect"* ]]; then
+    echo "dead-code fixture missing expected diagnostic: $expect\n$dead_code_output" >&2
+    exit 1
+  fi
+done
+if [[ "$dead_code_output" == *"shared_unused"* ]]; then
+  echo "dead-code analysis reported an exempt share name:\n$dead_code_output" >&2
+  exit 1
+fi
+count_case
+echo "[check/pass] no dead-code false positives on clean fixture"
+dead_code_clean_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_code_clean.cat" 2>&1)" || {
+  echo "clean dead-code fixture unexpectedly failed check:\n$dead_code_clean_output" >&2; exit 1; }
+if [[ "$dead_code_clean_output" == *"CAT0301"* ]]; then
+  echo "clean fixture produced a CAT0301 false positive:\n$dead_code_clean_output" >&2
+  exit 1
+fi
 run_check_warning "implicit block-tail return" "$SCRIPT_DIR/../codegen/native/fixtures/revise_implicit_return.cat" "only the final expression in a block returns implicitly"
 run_check_fail "middle expression is not an implicit return" "$FIXTURE_DIR/revise_bad_implicit_return.cat" "must end with a value of type Int32 or use explicit return."
 run_check_pass "Int32 ranges, membership, Float64 literals, and tuple projections" "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range.cat"
@@ -132,7 +167,7 @@ run_check_pass "try result shadowing preserves binding identity" "$SCRIPT_DIR/..
 run_check_pass "choice payload shadowing preserves binding identity" "$SCRIPT_DIR/../codegen/native/fixtures/revise_pick_payload_shadowing.cat"
 run_check_pass "Anchor choice payload shadowing preserves cleanup identity" "$SCRIPT_DIR/../codegen/native/fixtures/revise_pick_anchor_payload_shadowing.cat"
 run_check_fail "same-scope duplicate local names remain rejected" "$FIXTURE_DIR/revise_bad_same_scope_duplicate_binding.cat" "Duplicate variable declaration: repeated"
-run_check_fail "indexed scans reject Str" "$FIXTURE_DIR/revise_bad_indexed_scan_str.cat" "An indexed scan is supported only over supported Range values or fixed Array[Int32, N] and Array[UInt8, N]."
+run_check_fail "indexed scans reject Str" "$FIXTURE_DIR/revise_bad_indexed_scan_str.cat" "An indexed scan is supported only over supported Range values or fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N]."
 range_scan_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range_scan.cat")"
 if [[ "$range_scan_hir_output" != *"scan item: Int32 over (1 .. 4) : Range[Int32]"* ]] ||
    [[ "$range_scan_hir_output" != *"scan item: Int32, index: USize over (3 ..= 5) : Range[Int32]"* ]]; then
@@ -228,6 +263,12 @@ run_check_pass "valid AnchorBox[Int32] and Anchor[Int32] specializations" "$SCRI
 run_check_fail "Anchor cannot store a borrowed Str payload" "$FIXTURE_DIR/revise_bad_anchor_borrowed_str.cat" '= help: create owned text with `String.from(view)` before anchoring it.'
 run_check_warning "overloaded Add returning discarded Anchor" "$SCRIPT_DIR/../codegen/native/fixtures/revise_discarded_binary_anchor_temporary.cat" "only the final expression in a block returns implicitly"
 run_check_fail "discarded ShapeInit temporary is rejected with a discard hint" "$FIXTURE_DIR/revise_bad_discarded_shape_init.cat" '= help: bind it to a name'
+run_check_fail "owned temporary as if-statement branch tail is rejected, not leaked" "$FIXTURE_DIR/revise_bad_discarded_owned_if_tail.cat" "Cannot discard owned temporary of type \`String\`"
+run_check_fail "owned temporary as loop body tail is rejected, not leaked" "$FIXTURE_DIR/revise_bad_discarded_owned_loop_tail.cat" "Cannot discard owned temporary of type \`Vec[Int32]\`"
+run_check_fail "owned temporary as pick-statement branch tail is rejected, not leaked" "$FIXTURE_DIR/revise_bad_discarded_owned_pick_tail.cat" "Cannot discard owned temporary of type \`String\`"
+run_check_fail "Anchor temporary as if-statement branch tail is rejected, not leaked" "$FIXTURE_DIR/revise_bad_discarded_anchor_if_tail.cat" "Cannot discard owned temporary of type \`Anchor[String]\`"
+run_check_fail "negative literal does not wrap into UInt8" "$FIXTURE_DIR/revise_bad_negative_unsigned_literal.cat" "does not fit target type UInt8"
+run_check_fail "negative literal does not wrap into USize argument" "$FIXTURE_DIR/revise_bad_negative_usize_literal.cat" "does not fit target type USize"
 run_check_fail "member projection from owned temporary is rejected" "$FIXTURE_DIR/revise_bad_discarded_member_temporary.cat" "Cannot discard an expression projected from an owned temporary"
 run_check_pass "String temporary may be indexed while the expression is live" "$FIXTURE_DIR/revise_index_from_string_temporary.cat"
 run_check_fail "discarding a borrowed view from a temporary owner is rejected" "$FIXTURE_DIR/revise_bad_discarded_borrowed_receiver.cat" "Cannot discard a borrowed view whose owner is a temporary"
@@ -353,7 +394,7 @@ echo "[hir/pass] test_native/revise_if_pick_values.cat"
 if ! value_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_if_pick_values.cat")" ||
    [[ "$value_hir_output" != *"return if flag : Bool {"* ]] ||
    [[ "$value_hir_output" != *"pick route : Route {"* ]] ||
-   [[ "$value_hir_output" != *"if false : Bool"* ]]; then
+   [[ "$value_hir_output" != *"val selected: Int32 = if flag : Bool {"* ]]; then
   echo "if/pick value HIR did not show the expected branch expressions and inferred types" >&2
   exit 1
 fi
@@ -562,6 +603,13 @@ run_check_pass "arena_final/wrong_arena" "$arena_final_dir/revise_arena_final_wr
 run_check_pass "arena_final/owned_payload" "$arena_final_dir/revise_arena_final_owned_payload.cat"
 run_check_pass "arena_final/stale_debug_panic" "$arena_final_dir/revise_arena_final_stale_debug_panic.cat"
 run_check_pass "arena_final/foreign_debug_panic" "$arena_final_dir/revise_arena_final_foreign_debug_panic.cat"
+run_check_pass "arena_final/error_cases" "$arena_final_dir/revise_arena_final_error_cases.cat"
+run_check_pass "arena_final/recursive_drop" "$arena_final_dir/revise_arena_final_recursive_drop.cat"
+run_check_pass "arena_final/id_collections" "$arena_final_dir/revise_arena_final_id_collections.cat"
+run_check_fail "arena_final/error_non_exhaustive" "$arena_final_dir/revise_bad_arena_final_error_non_exhaustive.cat" "Non-exhaustive pick for choice type 'ArenaError'. Missing case: \`OutOfBounds\`"
+run_check_fail "arena_final/error_unknown_case" "$arena_final_dir/revise_bad_arena_final_error_unknown_case.cat" "Unknown choice variant 'Stale' for type 'ArenaError'"
+run_check_fail "arena_final/error_redeclare" "$arena_final_dir/revise_bad_arena_final_error_redeclare.cat" "'ArenaError' is a built-in type name and cannot be redeclared"
+run_check_fail "arena_final/id_vec_mismatch" "$arena_final_dir/revise_bad_arena_final_id_vec_mismatch.cat" "Vec literal elements must have one matching element type; expected Id[Node], got Id[Edge]"
 run_check_fail "arena_final/untyped" "$arena_final_dir/revise_bad_arena_final_untyped.cat" "\`Arena\` needs a payload type, for example \`Arena[Node]\`"
 run_check_fail "arena_final/alloc_type" "$arena_final_dir/revise_bad_arena_final_alloc_type.cat" "\`alloc\` needs \`Node\`, but got \`Int32\`"
 run_check_fail "arena_final/get_type" "$arena_final_dir/revise_bad_arena_final_get_type.cat" "this arena's \`get\` needs \`Id[Node]\`, but got \`Id[Edge]\`"
@@ -946,10 +994,10 @@ run_check_fail "heterogeneous fixed-array elements" "$FIXTURE_DIR/revise_bad_fix
 run_check_fail "fixed-array annotation length mismatch" "$FIXTURE_DIR/revise_bad_fixed_array_length_mismatch.cat" \
   "Array literal has 3 elements, but the expected type is Array[Int32, 2]."
 run_check_fail "fixed-array element type outside Int32" "$FIXTURE_DIR/revise_bad_fixed_array_element_type.cat" \
-  "Only fixed Array[Int32, N] and Array[UInt8, N] are supported"
+  "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported"
 run_check_fail "other fixed-array element types remain unsupported" \
   "$FIXTURE_DIR/revise_bad_fixed_array_unsupported_element.cat" \
-  "Only fixed Array[Int32, N] and Array[UInt8, N] are supported"
+  "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported"
 run_check_fail "typed UInt8 fixed-array literal rejects values above 255" \
   "$FIXTURE_DIR/revise_bad_fixed_array_uint8_overflow.cat" \
   "Integer literal '256' does not fit target type UInt8"
@@ -977,10 +1025,10 @@ run_check_fail "signed fixed-array index" "$FIXTURE_DIR/revise_bad_fixed_array_s
 run_check_fail "negative fixed-array index literal" "$FIXTURE_DIR/revise_bad_fixed_array_negative_index.cat" \
   "Fixed Array index cannot be a negative integer literal."
 run_check_fail "nested fixed arrays remain out of scope" "$FIXTURE_DIR/revise_bad_fixed_array_nested.cat" \
-  "Only fixed Array[Int32, N] and Array[UInt8, N] are supported"
+  "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported"
 run_check_fail "nested UInt8 fixed arrays remain out of scope" \
   "$FIXTURE_DIR/revise_bad_fixed_array_uint8_nested.cat" \
-  "Only fixed Array[Int32, N] and Array[UInt8, N] are supported"
+  "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported"
 run_check_fail "global fixed arrays remain out of scope" "$FIXTURE_DIR/revise_bad_fixed_array_global.cat" \
   "Global fixed Array values are out of scope"
 run_check_fail "global UInt8 fixed arrays remain out of scope" \
@@ -1268,7 +1316,7 @@ run_check_fail "unratified Vec.has_capacity is rejected in sema" \
 run_check_fail "unratified Span.slice is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_span_slice.cat" \
   "\`Span.slice(...)\` is not available in Cat yet"
-# Collections: vec[...] plain Int32/UInt8 is implemented; staged
+# Collections: vec[...] over plain scalar elements is implemented; staged
 # set/map literals, constructors and registered-but-unlowered
 # collection methods are rejected by name in check, never left to
 # fail in a backend.
@@ -1280,15 +1328,23 @@ run_check_fail "empty vec literal without context asks for annotation" \
 run_check_fail "heterogeneous vec literal is rejected" \
   "$FIXTURE_DIR/revise_bad_vec_heterogeneous.cat" \
   "Vec literal elements must have one matching element type"
+run_check_pass "vec plain scalar elements check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_vec_plain_scalars.cat"
 run_check_fail "staged vec element type is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_element_staged.cat" \
-  "Vec element type 'Float64' is staged"
+  "Vec element type 'ref Str' is staged"
 run_check_fail "staged Vec type element is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_type_element_staged.cat" \
-  "Only Vec[Int32] and Vec[UInt8] are supported today"
+  "Vec element type 'Float128' is staged"
 run_check_fail "owned Vec element is rejected before element drop glue" \
   "$FIXTURE_DIR/revise_bad_vec_owned_element.cat" \
-  "Only Vec[Int32] and Vec[UInt8] are supported today"
+  "Vec element type 'Anchor[Int32]' is staged"
+run_check_fail "staged Span type element is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_span_element_staged.cat" \
+  "Span element type 'String' is staged"
+run_check_fail "nested Vec element is rejected before element drop glue" \
+  "$FIXTURE_DIR/revise_bad_vec_nested_element_staged.cat" \
+  "Vec element type 'Vec[Int32]' is staged"
 run_check_fail "printing a Vec aggregate is rejected in check" \
   "$FIXTURE_DIR/revise_bad_vec_print.cat" \
   "cannot print value of type Vec[Int32]"

@@ -186,7 +186,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                    "form is still undecided"
                                  : owner + " has no native lowering yet and its "
                                            "collection literal form is staged") +
-                        ". Hint: use vec[...] for an owned Vec[Int32] or Vec[UInt8] "
+                        ". Hint: use vec[...] for an owned Vec with plain scalar or Id[T] elements "
                         "sequence today.");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;

@@ -287,7 +287,7 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
     auto* void_type = llvm::Type::getVoidTy(module_builder.context);
     if (info.kind == DirectTypeKind::String || info.kind == DirectTypeKind::Vec) {
-        // Vec elements are plain Int32/UInt8, so freeing the buffer
+        // Vec elements are plain scalars and Id[T], so freeing the buffer
         // is the complete drop, exactly as for String bytes.
         llvm::Value* value = load_from(address, normalized, temp_name("load"));
         llvm::Value* data = builder.CreateExtractValue(
@@ -300,27 +300,29 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
         return;
     }
     if (info.kind == DirectTypeKind::Arena) {
-        if (!drop_expansion_active.insert(normalized).second) {
-            throw std::runtime_error(
-                "The native backend does not yet support drop glue for a payload "
-                "type that contains its own arena type '" + normalized + "'.");
-        }
+        // Outlined glue: a payload containing its own Arena[T]
+        // (Node { children: Arena[Node] }) recurses through the
+        // call, dropping nested payloads exactly once, innermost
+        // arena last-allocated first at every level.
         llvm::Value* handle = load_from(address, normalized, temp_name("load"));
         emit_arena_drop_payloads(handle, info.element_type);
         builder.CreateCall(
             module_builder.runtime_function("claw.runtime.arena.free", void_type, {pointer_type}),
             {handle});
-        drop_expansion_active.erase(normalized);
         return;
     }
     if (info.kind == DirectTypeKind::Anchor) {
         llvm::Value* cell = load_from(address, normalized, temp_name("load"));
         if (type_info(info.element_type).owned_drop) {
-            emit_owned_drop(info.element_type, cell);
+            // Same recursion boundary as Arena: Anchor[Node] inside
+            // Node drops through the outlined glue, not inline.
+            builder.CreateCall(
+                module_builder.anchor_drop_function(info.element_type), {cell});
+        } else {
+            builder.CreateCall(
+                module_builder.runtime_function("claw.runtime.anchor.free", void_type, {pointer_type}),
+                {cell});
         }
-        builder.CreateCall(
-            module_builder.runtime_function("claw.runtime.anchor.free", void_type, {pointer_type}),
-            {cell});
         return;
     }
     if (info.kind == DirectTypeKind::Tuple || info.kind == DirectTypeKind::Shape) {
@@ -388,6 +390,14 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
 }
 
 void FunctionBuilder::emit_arena_drop_payloads(
+    llvm::Value* handle, std::string_view payload_type) {
+    if (!type_info(payload_type).owned_drop) {
+        return;
+    }
+    builder.CreateCall(module_builder.arena_drop_function(payload_type), {handle});
+}
+
+void FunctionBuilder::emit_arena_drop_payloads_loop(
     llvm::Value* handle, std::string_view payload_type) {
     if (!type_info(payload_type).owned_drop) {
         return;
@@ -547,6 +557,73 @@ void FunctionBuilder::build_str_range_view(const LirStrRangeViewInst& view) {
     builder.SetInsertPoint(join_block);
     values_by_identity[view.result] = slice;
     addresses_by_identity.erase(view.result);
+}
+
+namespace {
+
+llvm::Function* declare_drop_function(
+    ModuleBuilder& owner,
+    std::unordered_map<std::string, llvm::Function*>& cache,
+    std::vector<std::pair<bool, std::string>>& queue,
+    bool is_arena,
+    std::string_view payload_type) {
+    const std::string key(payload_type);
+    if (const auto found = cache.find(key); found != cache.end()) {
+        return found->second;
+    }
+    auto* pointer_type = llvm::PointerType::getUnqual(owner.context);
+    auto* function_type = llvm::FunctionType::get(
+        llvm::Type::getVoidTy(owner.context), {pointer_type}, false);
+    const std::string symbol = std::string(is_arena ? "claw.drop.arena." : "claw.drop.anchor.") +
+        std::to_string(cache.size());
+    auto* function = llvm::Function::Create(
+        function_type, llvm::GlobalValue::InternalLinkage, symbol, owner.module.get());
+    cache.emplace(key, function);
+    queue.emplace_back(is_arena, key);
+    return function;
+}
+
+} // namespace
+
+llvm::Function* ModuleBuilder::arena_drop_function(std::string_view payload_type) {
+    return declare_drop_function(
+        *this, arena_drop_functions, drop_function_queue, true, payload_type);
+}
+
+llvm::Function* ModuleBuilder::anchor_drop_function(std::string_view payload_type) {
+    return declare_drop_function(
+        *this, anchor_drop_functions, drop_function_queue, false, payload_type);
+}
+
+void ModuleBuilder::build_drop_functions() {
+    // Drain until empty: a glue body can queue the glue for a
+    // nested Arena/Anchor payload type it drops.
+    for (std::size_t i = 0; i < drop_function_queue.size(); ++i) {
+        const auto [is_arena, payload_type] = drop_function_queue[i];
+        llvm::Function* function = is_arena
+            ? arena_drop_functions.at(payload_type)
+            : anchor_drop_functions.at(payload_type);
+        LirFunction synthetic;
+        synthetic.name = function->getName().str();
+        FunctionBuilder builder(*this, synthetic);
+        builder.llvm_function = function;
+        auto* entry = llvm::BasicBlock::Create(context, "entry", function);
+        builder.builder.SetInsertPoint(entry);
+        llvm::Value* handle = function->getArg(0);
+        if (is_arena) {
+            builder.emit_arena_drop_payloads_loop(handle, payload_type);
+        } else {
+            builder.emit_owned_drop(payload_type, handle);
+            auto* pointer_type = llvm::PointerType::getUnqual(context);
+            builder.builder.CreateCall(
+                runtime_function(
+                    "claw.runtime.anchor.free", llvm::Type::getVoidTy(context),
+                    {pointer_type}),
+                {handle});
+        }
+        builder.builder.CreateRetVoid();
+    }
+    drop_function_queue.clear();
 }
 
 } // namespace claw::codegen::direct

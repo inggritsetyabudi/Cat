@@ -6,5 +6,6 @@ choice Wrapped[T] {
 fn main() -> Int32 {
     val wrapped: Wrapped[String] = some(String.from("choice"))
     println("drop-ok")
+    val _ = wrapped
     return 0
 }

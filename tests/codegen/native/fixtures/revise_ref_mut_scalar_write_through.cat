@@ -48,7 +48,8 @@ fn main() {
     println(values[0])
     var chosen_x = 1
     var chosen_y = 2
-    val chosen: ref mut Int32 = if true { ref mut chosen_x } else { ref mut chosen_x }
+    val flag2: Bool = true
+    val chosen: ref mut Int32 = if flag2 { ref mut chosen_x } else { ref mut chosen_x }
     chosen += 10
     println(chosen_x)
     println(chosen_y)

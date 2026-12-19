@@ -11,8 +11,14 @@ OOM) → `Id[T]`; `try_alloc` → `Maybe[Id[T]]`; `get` → `ref T` dan
 `get_mut` → `ref mut T` langsung, **bukan** `Maybe`; `try_get` →
 `Result[ref T, ArenaError]` dan `try_get_mut` →
 `Result[ref mut T, ArenaError]` yang tidak pernah panic (`Fail(ArenaError)`
-untuk id basi/arena lain, cek generasi+tag semua profil); `reset` (receiver
-`ref mut`) men-drop payload owned urutan terbalik; payload self-referential
+untuk id basi/arena lain, cek generasi+tag semua profil); sebab kegagalan
+didiskriminasi dengan `pick` atas `ArenaError` (`StaleId`/`ForeignId`/
+`OutOfBounds`, exhaustive; `OutOfBounds` tidak terjangkau permukaan aman);
+`reset` (receiver
+`ref mut`) men-drop payload owned urutan terbalik, termasuk payload
+rekursif `Arena[Node]` tepat sekali per tingkat (payload `Anchor` bersarang tetap ditolak bernama di sema);
+`Id[T]` disimpan di `Array[Id[T], N]`/`Vec[Id[T]]`/`Span[Id[T]]`;
+payload self-referential
 lewat `Id[T]`; `Id` basi/arena lain adalah bug logika — debug panic
 generasi+tag, release bounds check saja, tidak pernah `None`, tidak pernah
 memory-unsafe; pool/bump dicadangkan v1.x (tanpa fixture).
@@ -29,6 +35,9 @@ memory-unsafe; pool/bump dicadangkan v1.x (tanpa fixture).
 | `revise_arena_final_owned_payload.cat` | S2 | Payload `String` owned, drop saat `reset`, alokasi ulang dibaca langsung | `3`, `0`, `4` |
 | `revise_arena_final_try_get.cat` | S1 | `try_get` Ok, `try_get_mut` mutasi, id basi sesudah `reset` → `Fail(ArenaError)` | `10`, `11`, `stale`, `0` |
 | `revise_arena_final_try_get_foreign.cat` | S1 | `try_get` id arena lain → `Fail(ArenaError)`, id sendiri Ok | `foreign`, `9` |
+| `revise_arena_final_error_cases.cat` | S1 | `pick` atas `ArenaError` + pola `Fail(StaleId)`/`Fail(ForeignId)`, nilai diteruskan ke fungsi, `try_get_mut` foreign | `10`, `2`, `foreign-mut`, `stale`, `1`, `30` |
+| `revise_arena_final_recursive_drop.cat` | S2 | Payload `Node { String, Arena[Node] }` bersarang 3 tingkat, `reset` lalu alokasi ulang; sanitizer native membuktikan tepat-sekali | `grandchild`, `first`, `second`, `parent`, `sibling`, `2`, `0`, `fresh` |
+| `revise_arena_final_id_collections.cat` | S1 | `Array[Id[Node], 2]`/`Vec[Id[Node]]`/`Span[Id[Node]]`: literal (teranotasi+terinferensi), index baca/tulis, `scan` (+berindeks), `span()`, field `shape`, move ke fungsi, `vec[]` kosong | `10`, `30`, `same`, `0`, `10`, `1`, `30`, `40`, `30`, `3`, `30`, `30`, `30`, `20`, `30`, `3`, `20`, `30`, `20`, `30`, `0`, `true`, `2`, `30`, `30`, `10` |
 
 ## Runtime debug-panic (lolos `claw check`; panic hanya di debug)
 
@@ -64,6 +73,10 @@ release tidak diasertakan).
 | `revise_bad_arena_final_id_order.cat` | ``error: `Id[Node]` handles support `==` and `!=` only`` |
 | `revise_bad_arena_final_index.cat` | ``error: indexing `arena[id]` is not supported; read the payload with `arena.get(id)` `` |
 | `revise_bad_arena_final_id_name.cat` | ``error: 'Id' is a built-in type name and cannot be redeclared`` |
+| `revise_bad_arena_final_error_non_exhaustive.cat` | ``error: Non-exhaustive pick for choice type 'ArenaError'. Missing case: `OutOfBounds` `` |
+| `revise_bad_arena_final_error_unknown_case.cat` | ``error: Unknown choice variant 'Stale' for type 'ArenaError'`` |
+| `revise_bad_arena_final_error_redeclare.cat` | ``error: 'ArenaError' is a built-in type name and cannot be redeclared`` |
+| `revise_bad_arena_final_id_vec_mismatch.cat` | ``error: Vec literal elements must have one matching element type; expected Id[Node], got Id[Edge]`` |
 
 Tidak ada diagnostik di atas yang boleh menyebut lifetime
 (`spec/ownership/`). Fixture heap lama (`revise_arena.cat`,

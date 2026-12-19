@@ -544,7 +544,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 if (assign->op != "=") {
                     reportError(assign, "Compound assignment to fixed Array elements is out of scope; use plain indexed assignment.");
                 } else if (!isSupportedFixedArrayType(*indexObjectType)) {
-                    reportError(assign, "Indexed assignment is supported only for fixed Array[Int32, N] and Array[UInt8, N].");
+                    reportError(assign, "Indexed assignment is supported only for fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N].");
                 } else {
                     const auto* arrayIdent = dynamic_cast<const IdentExpr*>(index->object.get());
                     const auto arraySymbol = arrayIdent ? lookupSymbol(arrayIdent->name) : nullptr;
@@ -774,16 +774,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         // a span instead of passing check and failing in a backend.
         const bool supportedSpan = iterableType.name == "Span" &&
             iterableType.params.size() == 1 &&
-            (iterableType.params.front().name == "Int32" ||
-             iterableType.params.front().name == "UInt8");
+            isSupportedSequenceElementType(iterableType.params.front());
         const bool supportedArrayScan = iterableType.name == "Array" &&
             iterableType.params.size() == 2 &&
-            (iterableType.params.front().name == "Int32" ||
-             iterableType.params.front().name == "UInt8");
+            isSupportedCollectionElementType(iterableType.params.front());
         const bool supportedVecScan = iterableType.name == "Vec" &&
             iterableType.params.size() == 1 &&
-            (iterableType.params.front().name == "Int32" ||
-             iterableType.params.front().name == "UInt8");
+            isSupportedSequenceElementType(iterableType.params.front());
         const bool supportedIterable = iterableType.isUnknown() ||
             iterableType.name == "Str" || supportedSpan || supportedArrayScan ||
             supportedVecScan ||
@@ -793,8 +790,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 scan->iterable.get(),
                 "scan iterable type '" + iterableType.describe() +
-                    "' is not a supported iterable (only Range, Array[Int32/UInt8, N], "
-                    "Vec[Int32/UInt8], Span[Int32/UInt8] and Str).");
+                    "' is not a supported iterable (only Range, Array[Int32/UInt8/Id[T], N], "
+                    "Vec and Span over plain scalar or Id[T] elements, and Str).");
         }
         ResolvedType itemType = makeUnknownType();
         if (iterableType.name == "Str") {
@@ -818,7 +815,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             scan->indexBindingKey = "$scan.binding." + std::to_string(nextScanBindingIdentity++);
             analysisResult.scanIndexTypes[scan] = indexType;
             if (!isSupportedRangeType(iterableType) && !supportedFixedArray) {
-                reportError(scan, "An indexed scan is supported only over supported Range values or fixed Array[Int32, N] and Array[UInt8, N].");
+                reportError(scan, "An indexed scan is supported only over supported Range values or fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N].");
             }
             defineVariable(
                 scan->indexName,

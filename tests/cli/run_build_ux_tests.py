@@ -51,10 +51,10 @@ def fail(message: str, result: subprocess.CompletedProcess[str] | None = None) -
 
 
 def run(*args: str | Path, env: dict[str, str] | None = None,
-        executable: Path = CLAW) -> subprocess.CompletedProcess[str]:
+        executable: Path = CLAW, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     argv = [native_arg(executable)] + [native_arg(a) if isinstance(a, Path) else str(a) for a in args]
     # Keep executable= POSIX-spelled for MSYS Python, while native-spelling argv.
-    return subprocess.run(argv, executable=str(executable), text=True,
+    return subprocess.run(argv, executable=str(executable), text=True, cwd=cwd,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=False, timeout=120)
 
 
@@ -170,6 +170,83 @@ int main(int argc, char **argv) {
         assert_native_target(actual, flag, output.with_suffix(".ll"))
 
 
+def run_dead_code_and_run_tests(root: Path) -> None:
+    """CAT0301: amber warning in debug, error in release; claw run
+    prints Completed, then the green Running line, then program output."""
+    dead = root / "dead.cat"
+    dead.write_text(
+        "fn unused_helper() -> Int32 { 41 }\n"
+        "fn main() -> Int32 {\n"
+        "    val unused_value: Int32 = 1\n"
+        "    println(\"alive\")\n"
+        "    return 0\n"
+        "    println(\"unreachable\")\n"
+        "    return 1\n"
+        "}\n", encoding="utf-8")
+    debug = run("build", "--native-backend=clang", dead, root / "dead.exe")
+    assert_build(debug, root / "dead.exe", "debug + unoptimized")
+    for expect in ("warning[CAT0301]: unused private function 'unused_helper'",
+                   "warning[CAT0301]: unused variable 'unused_value': its value is never read",
+                   "warning[CAT0301]: unreachable code: this statement can never run "
+                   "because the 'return' above it always leaves the function",
+                   "= help:"):
+        if expect not in debug.stderr:
+            fail(f"debug build missing dead-code diagnostic: {expect}", debug)
+
+    release_output = root / "dead-release.exe"
+    release = run("build", "--native-backend=clang", "--release", dead, release_output)
+    if release.returncode == 0 or release.stdout:
+        fail("release build with dead code must be rejected on stderr only", release)
+    for expect in ("error[CAT0301]: unused private function 'unused_helper'",
+                   "error[CAT0301]: unreachable code",
+                   "error[CAT0008]: warnings are treated as errors in a release build, "
+                   "and dead code (CAT0301) must be fixed before release"):
+        if expect not in release.stderr:
+            fail(f"release build missing dead-code rejection: {expect}", release)
+    if "warning[CAT0301]" in release.stderr or "Completed" in release.stderr:
+        fail("release dead-code rejection must not warn-and-continue", release)
+    if release_output.exists():
+        fail("release dead-code rejection created an executable", release)
+
+    # claw run, single file: Completed -> Running <path> -> program output.
+    hello = root / "hello.cat"
+    hello.write_text('fn main() -> Int32 { println("hello-run") return 0 }\n',
+                     encoding="utf-8")
+    single = run("run", "--native-backend=clang", hello, cwd=root)
+    if single.returncode != 0:
+        fail("claw run single file failed", single)
+    if single.stdout.replace("\r\n", "\n") != "hello-run\n":
+        fail("claw run program output is not clean on stdout", single)
+    if "\r" in single.stderr or "\x1b" in single.stderr:
+        fail("non-interactive claw run must not animate or colorize", single)
+    completed = single.stderr.find("Completed `[debug + unoptimized]` build in ")
+    running = single.stderr.find("     Running ")
+    if completed < 0 or running < completed:
+        fail("claw run must print Completed before the Running line", single)
+    if "build/hello.exe" not in single.stderr[running:]:
+        fail("claw run Running line must name the target binary", single)
+
+    # claw run, project folder: Running target/debug/<name> relative path.
+    project = root / "my_project"
+    (project / "src").mkdir(parents=True)
+    (project / "claw.toml").write_text(
+        '[project]\nname = "my_project"\nversion = "0.1.0"\n'
+        'edition = "2025"\nlicense = "MIT"\nentry = "src/main.cat"\n\n'
+        '[dependencies]\n', encoding="utf-8")
+    (project / "src" / "main.cat").write_text(
+        'fn main() -> Int32 { println("hello-project") return 0 }\n',
+        encoding="utf-8")
+    projected = run("run", "--native-backend=clang", project, cwd=project)
+    if projected.returncode != 0:
+        fail("claw run project failed", projected)
+    if projected.stdout.replace("\r\n", "\n") != "hello-project\n":
+        fail("claw run project output is not clean on stdout", projected)
+    if "     Running target/debug/my_project" not in projected.stderr:
+        fail("claw run project Running line must show target/debug/<name>", projected)
+    if projected.stderr.find("Completed") > projected.stderr.find("     Running "):
+        fail("claw run project must print Completed before Running", projected)
+
+
 def main() -> int:
     single = FIXTURES / "revise_maybe.cat"
     workspace = FIXTURES / "revise_nested_scoped_workspace"
@@ -263,6 +340,7 @@ def main() -> int:
         check = run("check", single, "ignored-output")
         if check.returncode != 1 or check.stdout or "Usage:" not in check.stderr:
             fail("check must reject an extra positional argument", check)
+        run_dead_code_and_run_tests(root)
         verify_native_flags(root, single)
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
             run_sentinel_builds(root)

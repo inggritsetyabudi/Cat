@@ -3007,12 +3007,27 @@
   "G2-ARENA-FINAL": {
     "source_anchor": "design/prd/PRD.md#21-arena-final-arenat-dan-idt",
     "fixtures": [
-      "tests/semantic/fixtures/arena_final/revise_arena_final_basic.cat"
+      "tests/semantic/fixtures/arena_final/revise_arena_final_basic.cat",
+      "tests/semantic/fixtures/arena_final/revise_arena_final_error_cases.cat",
+      "tests/semantic/fixtures/arena_final/revise_arena_final_recursive_drop.cat",
+      "tests/semantic/fixtures/arena_final/revise_arena_final_id_collections.cat"
     ],
     "assertions": [
       {
         "path": "tests/semantic/run_frontend_tests.sh",
         "text": "run_check_pass \"arena_final/basic\" \"$arena_final_dir/revise_arena_final_basic.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"arena_final/error_cases\" \"$arena_final_dir/revise_arena_final_error_cases.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"arena_final/recursive_drop\" \"$arena_final_dir/revise_arena_final_recursive_drop.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"arena_final/id_collections\" \"$arena_final_dir/revise_arena_final_id_collections.cat\""
       }
     ]
   }

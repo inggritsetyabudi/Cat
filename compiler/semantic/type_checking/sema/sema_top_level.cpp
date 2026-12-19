@@ -14,17 +14,26 @@ namespace {
 
 // A user type declaration may not reuse a built-in type name: the
 // built-in meaning (String, Int32, Vec, ...) would silently change for
-// the whole module. The one exception is an explicit `choice
+// the whole module. The exceptions are an explicit `choice
 // Result[T, E]` / `choice Maybe[T]` declaration, which is the tested
-// way to spell the built-in outcome choices themselves.
+// way to spell the built-in outcome choices themselves, and the
+// injected `choice ArenaError` itself (exactly the three payload-less
+// cases); a user `choice ArenaError` with any other shape is still
+// rejected, and spelling the exact built-in changes nothing.
 bool isReservedBuiltinTypeDecl(
     const TypeCatalog& typeCatalog,
     const std::string& name,
-    bool isChoice) {
+    const ChoiceDecl* choice) {
     if (!typeCatalog.isBuiltinTypeName(name)) {
         return false;
     }
-    return !(isChoice && (name == "Result" || name == "Maybe"));
+    if (choice == nullptr) {
+        return true;
+    }
+    if (name == "Result" || name == "Maybe") {
+        return false;
+    }
+    return !(name == "ArenaError" && isBuiltinChoiceTemplateDecl(*choice));
 }
 
 std::string reservedBuiltinTypeMessage(const std::string& name, const std::string& kind) {
@@ -38,7 +47,7 @@ std::string reservedBuiltinTypeMessage(const std::string& name, const std::strin
 void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
     for (const auto& decl : module->declarations) {
         if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
-            if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, false)) {
+            if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, nullptr)) {
                 continue;
             }
             if (shape->isViewShape) {
@@ -48,7 +57,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             }
             typeCatalog.registerNominalIdentity(shape->name, nominalTypeIdentity(module->name, shape->name));
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
-            if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, true)) {
+            if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, choice)) {
                 continue;
             }
             typeCatalog.registerChoiceName(choice->name, choice->typeParams.size());
@@ -70,7 +79,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                 reportError(fn, "Duplicate declaration: " + fn->name);
             }
         } else if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
-            if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, false)) {
+            if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, nullptr)) {
                 reportError(shape, reservedBuiltinTypeMessage(shape->name, "shape"));
                 continue;
             }
@@ -81,7 +90,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                 reportError(shape, "Duplicate type declaration: " + shape->name);
             }
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
-            if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, true)) {
+            if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, choice)) {
                 reportError(choice, reservedBuiltinTypeMessage(choice->name, "choice"));
                 continue;
             }
@@ -100,7 +109,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                 reportError(stat, "Duplicate static declaration: " + stat->name);
             }
         } else if (auto* contract = dynamic_cast<ContractDecl*>(decl.get())) {
-            if (isReservedBuiltinTypeDecl(typeCatalog, contract->name, false)) {
+            if (isReservedBuiltinTypeDecl(typeCatalog, contract->name, nullptr)) {
                 reportError(contract, reservedBuiltinTypeMessage(contract->name, "contract"));
                 continue;
             }
@@ -117,11 +126,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
 void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
     for (const auto& decl : module->declarations) {
         if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
-            if (!isReservedBuiltinTypeDecl(typeCatalog, shape->name, false)) {
+            if (!isReservedBuiltinTypeDecl(typeCatalog, shape->name, nullptr)) {
                 analyzeShapeDecl(shape);
             }
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
-            if (!isReservedBuiltinTypeDecl(typeCatalog, choice->name, true)) {
+            if (!isReservedBuiltinTypeDecl(typeCatalog, choice->name, choice)) {
                 analyzeChoiceDecl(choice);
             }
         } else if (auto* stat = dynamic_cast<StaticDecl*>(decl.get())) {
@@ -179,7 +188,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 reportError(stat, "Static variable requires an initializer.");
             }
         } else if (auto* contract = dynamic_cast<ContractDecl*>(decl.get())) {
-            if (isReservedBuiltinTypeDecl(typeCatalog, contract->name, false)) {
+            if (isReservedBuiltinTypeDecl(typeCatalog, contract->name, nullptr)) {
                 continue;
             }
             ContractInfo info;
@@ -423,7 +432,7 @@ void SemanticAnalyzer::validateContractImplementation(
 void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
     for (const auto& decl : module->declarations) {
         if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
-            if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, false)) {
+            if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, nullptr)) {
                 continue;
             }
             bool hadSpecificError = false;
@@ -458,7 +467,7 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
                 reportError(shape, "Type layout could not be resolved for '" + shape->name + "'. Use indirection or remove recursive owned fields.");
             }
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
-            if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, true)) {
+            if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, choice)) {
                 continue;
             }
             bool hadSpecificError = false;

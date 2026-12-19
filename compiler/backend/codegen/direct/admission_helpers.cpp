@@ -82,16 +82,16 @@ DirectTypeInfo require_admitted_type(
         detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"
                   ". Hint: use Float64 for floating-point values today";
     } else if (mentionsAny({"Vec", "Map", "Set", "Queue"})) {
-        detail += " (only Vec[Int32] and Vec[UInt8] collections are admitted; "
+        detail += " (only Vec over a plain scalar or Id[T] element is admitted; "
                   "Set, Map and Queue have no native lowering yet)"
-                  ". Hint: use vec[...] as Vec[Int32] or Vec[UInt8], or "
+                  ". Hint: use vec[...] with plain scalar or Id[T] elements, or "
                   "Array[Int32, N] / Array[UInt8, N] for a fixed-size sequence today";
     } else if (mentions("Span")) {
-        detail += " (only Span[Int32] and Span[UInt8] are supported)"
-                  ". Hint: pass Span[Int32]/Span[UInt8], or the owning Array/String "
-                  "itself, instead of this element type";
+        detail += " (only Span over a plain scalar or Id[T] element is supported)"
+                  ". Hint: pass a Span with a plain scalar or Id[T] element, or the owning "
+                  "Array/String itself, instead of this element type";
     } else if (mentions("Array")) {
-        detail += " (only Array[Int32, N] and Array[UInt8, N] are supported)"
+        detail += " (only Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported)"
                   ". Hint: use one of those element types, or a shape with named fields";
     } else if (mentionsAny({"Addr", "RawPtr", "RawMut", "Fn", "CStr", "OwnedCStr"})) {
         detail += " (raw/foreign handle types are not supported yet; the PRD foreign declaration "

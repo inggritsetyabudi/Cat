@@ -632,7 +632,7 @@ std::string LlvmEmitter::emitIndexAddress(
         const auto length = fixedArrayLengthFromType(object.type);
         const auto arrayElementType = fixedArrayElementTypeFromType(object.type);
         if (!length.has_value() || !arrayElementType.has_value() || elementType != *arrayElementType) {
-            throw std::runtime_error("The native backend supports only read indexing on Array[Int32, N] and Array[UInt8, N].");
+            throw std::runtime_error("The native backend supports only read indexing on Array[Int32, N], Array[UInt8, N] and Array[Id[T], N].");
         }
         const std::string objectAddress = ensureAddress(object, state, lines);
         const std::string indexValue = ensureValue(index, state, lines);

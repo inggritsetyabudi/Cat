@@ -1,0 +1,79 @@
+// Arena final: Id[T] is a plain handle, so it is stored in the
+// collection slice that lowers today -- Array[Id[T], N],
+// Vec[Id[T]] and Span[Id[T]] -- with literal, index read/write,
+// scan, move and drop. Iterating an arena is iterating a
+// collection of its ids (spec/memory_model/arena.md section 3).
+shape Node {
+    value: Int32
+}
+
+shape Bag {
+    ids: Vec[Id[Node]]
+}
+
+fn first_value(arena: ref Arena[Node], ids: Vec[Id[Node]]) -> Int32 {
+    return arena.get(ids[0]).value
+}
+
+fn array_total(arena: ref Arena[Node], ids: Array[Id[Node], 2]) -> Int32 {
+    var total: Int32 = 0
+    scan id over ids {
+        total += arena.get(id).value
+    }
+    return total
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val a = arena.alloc(Node { value: 10 })
+    val b = arena.alloc(Node { value: 20 })
+    val c = arena.alloc(Node { value: 30 })
+
+    var fixed: Array[Id[Node], 2] = [a, b]
+    println(arena.get(fixed[0]).value)
+    fixed[1] = c
+    println(arena.get(fixed[1]).value)
+    if fixed[0] == a {
+        println("same")
+    }
+    scan id, i over fixed {
+        println(i)
+        println(arena.get(id).value)
+    }
+    println(array_total(ref arena, fixed))
+
+    val inferred = [b, c]
+    println(arena.get(inferred[1]).value)
+
+    var ids: Vec[Id[Node]] = vec[a, b, c]
+    println(ids.len())
+    println(arena.get(ids[2]).value)
+    ids[0] = c
+    println(arena.get(ids[0]).value)
+    scan id over ids {
+        println(arena.get(id).value)
+    }
+
+    scope view_scope {
+        val view: Span[Id[Node]] = ids.span()
+        println(view.len())
+        println(arena.get(view[1]).value)
+        scan id over view {
+            println(arena.get(id).value)
+        }
+    }
+
+    val empty: Vec[Id[Node]] = vec[]
+    println(empty.len())
+    println(empty.is_empty())
+
+    val bag = Bag { ids: vec[a, c] }
+    println(bag.ids.len())
+    println(arena.get(bag.ids[1]).value)
+
+    // Move: the Vec (and its buffer) moves into the call and is
+    // dropped there; the ids themselves stay plain copies.
+    println(first_value(ref arena, ids))
+    println(arena.get(a).value)
+    return 0
+}

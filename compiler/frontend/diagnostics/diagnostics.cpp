@@ -20,6 +20,7 @@ std::string diagnosticCode(const Diagnostic& d) {
     }
     if (d.stage == "semantic") return "CAT0006";
     if (d.stage == "doc") return "CAT0007";
+    if (d.stage == "dead-code") return "CAT0301";
     return "CAT0000";
 }
 std::string severityName(DiagnosticSeverity severity) {

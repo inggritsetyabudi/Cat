@@ -1,4 +1,9 @@
 mir.module revise_implicit_return
+mir.choice ArenaError [abi=claw link=internal symbol=revise_implicit_return::ArenaError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case StaleId @payload_offset=4 size=0 align=1
+  case ForeignId @payload_offset=4 size=0 align=1
+  case OutOfBounds @payload_offset=4 size=0 align=1
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_implicit_return::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
@@ -10,8 +15,9 @@ mir.choice Maybe of T [abi=claw link=internal symbol=revise_implicit_return::May
 mir.fn calculate() -> Int32 [scalar] [abi=claw link=internal symbol=revise_implicit_return::calculate ffi=false]
   block entry:
     discard 9 : integer literal
+    val flag: Bool = true
     var %t0: Int32
-    branch true -> if_then_0, if_else_1
+    branch flag -> if_then_0, if_else_1
   block if_then_0:
     discard 7 : integer literal
     %t1 = add 40, 2 : Int32

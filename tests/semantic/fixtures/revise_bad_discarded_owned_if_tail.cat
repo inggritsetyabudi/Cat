@@ -1,0 +1,6 @@
+fn main() {
+    if true {
+        String.from("hi")
+    }
+    println(1)
+}

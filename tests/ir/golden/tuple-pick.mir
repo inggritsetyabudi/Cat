@@ -1,4 +1,9 @@
 mir.module revise_tuple_pick
+mir.choice ArenaError [abi=claw link=internal symbol=revise_tuple_pick::ArenaError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case StaleId @payload_offset=4 size=0 align=1
+  case ForeignId @payload_offset=4 size=0 align=1
+  case OutOfBounds @payload_offset=4 size=0 align=1
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_tuple_pick::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
@@ -10,7 +15,8 @@ mir.choice Maybe of T [abi=claw link=internal symbol=revise_tuple_pick::Maybe ff
 mir.fn make_nested() -> Tuple[Tuple[Int32, Int32], Int32] [direct] [abi=claw link=internal symbol=revise_tuple_pick::make_nested ffi=false]
   block entry:
     call println("selector-once") : Unit
-    var separator: Int32
+    var separator: Int32 = 0
+    val _: Int32 = separator
     val %t0: Tuple[Tuple[Int32, Int32], Int32]
     val %t1: Tuple[Int32, Int32]
     store_field %t1.0 <- 8 : Int32

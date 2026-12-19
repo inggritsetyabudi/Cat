@@ -1,0 +1,21 @@
+// Arena final: ArenaError cases are StaleId/ForeignId/OutOfBounds.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 1 })
+    arena.reset()
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(error) {
+            pick error {
+                Stale { println("stale") }
+                ForeignId { println("foreign") }
+                OutOfBounds { println("oob") }
+            }
+        }
+    }
+    return 0
+}

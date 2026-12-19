@@ -7,8 +7,9 @@ fn make_pair() -> (Anchor[Int32], Anchor[Int32]) {
     println("factory")
     val left = allocate(11)
     val right = allocate(22)
-    var separator: Int32
-    (left, right)
+    var separator: Int32 = 0
+    val _ = separator
+    return (left, right)
 }
 
 fn choose_pair(flag: Bool) -> (Anchor[Int32], Anchor[Int32]) {

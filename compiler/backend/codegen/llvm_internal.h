@@ -280,10 +280,30 @@ inline ParsedTypeName parseTypeName(std::string_view typeText) {
         splitTypeArgs(trim(stripped.substr(ofPos + 4)))};
 }
 
+// Collection element types lowered in Array[T, N] / Vec[T] /
+// Span[T]: plain Int32/UInt8 plus the plain arena handle Id[T]
+// ({index, generation, tag}, 24 bytes, align 8, no element drop).
+inline bool isCollectionElementTypeText(std::string_view elementType) {
+    const std::string trimmed = trim(elementType);
+    return trimmed == "Int32" || trimmed == "UInt8" ||
+        (trimmed.size() > 4 && trimmed.rfind("Id[", 0) == 0 &&
+         trimmed.back() == ']');
+}
+
+inline size_t collectionElementSizeFromText(std::string_view elementType) {
+    const std::string trimmed = trim(elementType);
+    return trimmed == "UInt8" ? 1 : trimmed == "Int32" ? 4 : 24;
+}
+
+inline size_t collectionElementAlignFromText(std::string_view elementType) {
+    const std::string trimmed = trim(elementType);
+    return trimmed == "UInt8" ? 1 : trimmed == "Int32" ? 4 : 8;
+}
+
 inline std::optional<std::string> fixedArrayElementTypeFromType(std::string_view typeText) {
     const ParsedTypeName parsed = parseTypeName(typeText);
     if (parsed.base != "Array" || parsed.args.size() != 2 ||
-        (parsed.args.front() != "Int32" && parsed.args.front() != "UInt8")) {
+        !isCollectionElementTypeText(parsed.args.front())) {
         return std::nullopt;
     }
     return parsed.args.front();
@@ -294,7 +314,15 @@ inline size_t fixedArrayElementSizeFromType(std::string_view typeText) {
     if (!elementType.has_value()) {
         return 0;
     }
-    return *elementType == "UInt8" ? 1 : 4;
+    return collectionElementSizeFromText(*elementType);
+}
+
+inline size_t fixedArrayElementAlignFromType(std::string_view typeText) {
+    const auto elementType = fixedArrayElementTypeFromType(typeText);
+    if (!elementType.has_value()) {
+        return 1;
+    }
+    return collectionElementAlignFromText(*elementType);
 }
 
 inline std::optional<size_t> fixedArrayLengthFromType(std::string_view typeText) {
@@ -497,7 +525,13 @@ private:
     // Release: Arena get/get_mut bounds check only. Debug also
     // checks the id tag and generation and panics in English.
     bool releaseProfile = false;
-    std::unordered_set<std::string> arenaDropExpansionActive;
+    // Outlined owned-drop glue, keyed by payload type text. Arena
+    // and Anchor are the heap indirections a recursive owned type
+    // can cycle through (Node { children: Arena[Node] }), so their
+    // drop is a real function call, never inline expansion.
+    std::unordered_map<std::string, std::string> arenaDropSymbols;
+    std::unordered_map<std::string, std::string> anchorDropSymbols;
+    std::vector<std::pair<bool, std::string>> dropFunctionQueue;
     // Exact module-qualified symbol -> function (call identity).
     std::unordered_map<std::string, const LirFunction*> functionsBySymbol;
     // Bare name -> function only while unique; duplicate bare names
@@ -582,7 +616,19 @@ private:
     std::optional<std::string> tryAddressOfValue(const LirValue& value, FunctionState& state, std::vector<std::string>& lines);
     std::string ensureAddress(const LirValue& value, FunctionState& state, std::vector<std::string>& lines);
     bool typeHasOwnedDrop(std::string_view typeText) const;
+    // Symbol of the outlined drop glue for an Arena[T]/Anchor[T]
+    // payload type, queueing its body on first use.
+    std::string arenaDropSymbol(std::string_view payloadType);
+    std::string anchorDropSymbol(std::string_view payloadType);
+    std::string emitDropFunctions();
     void emitArenaDropPayloads(
+        std::string_view handle,
+        std::string_view payloadType,
+        FunctionState& state,
+        std::vector<std::string>& lines);
+    // The reverse-order loop itself; only the outlined glue body
+    // emits this, so recursion crosses the function boundary.
+    void emitArenaDropPayloadsLoop(
         std::string_view handle,
         std::string_view payloadType,
         FunctionState& state,

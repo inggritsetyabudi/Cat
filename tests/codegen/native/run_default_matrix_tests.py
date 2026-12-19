@@ -83,7 +83,50 @@ EXTRA = {
         "1000000000000000019884624838656\n65535\n97\nnone\nnone\n"
         "1114111\nnone\n98\n"),
 }
+# Arena final positives: expectations pinned by
+# tests/semantic/fixtures/arena_final/README.md (backend output table);
+# this gate executes them on the no-flag default, not only `claw check`.
+ARENA_FINAL = FRONTEND / "arena_final"
+EXTRA.update({
+    "arena-final-basic": (ARENA_FINAL / "revise_arena_final_basic.cat",
+                          "2\n100\n200\ndifferent\n"),
+    "arena-final-graph": (ARENA_FINAL / "revise_arena_final_graph.cat",
+                          "1\n2\n"),
+    "arena-final-try-alloc": (ARENA_FINAL / "revise_arena_final_try_alloc.cat",
+                              "42\n1\n"),
+    "arena-final-reset-stale": (
+        ARENA_FINAL / "revise_arena_final_reset_stale.cat",
+        "0\n2\ndifferent\n"),
+    "arena-final-wrong-arena": (
+        ARENA_FINAL / "revise_arena_final_wrong_arena.cat",
+        "7\n9\ndifferent\n"),
+    "arena-final-owned-payload": (
+        ARENA_FINAL / "revise_arena_final_owned_payload.cat", "3\n0\n4\n"),
+    "arena-final-try-get": (ARENA_FINAL / "revise_arena_final_try_get.cat",
+                            "10\n11\nstale\n0\n"),
+    "arena-final-try-get-foreign": (
+        ARENA_FINAL / "revise_arena_final_try_get_foreign.cat",
+        "foreign\n9\n"),
+})
 CASES = {**ADMITTED, **EXTRA}
+
+# Staged rejections pinned by this gate itself (contract clear in
+# SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
+# f-string interpolation is deferred, Arena pool/bump is reserved v1.x.
+# Needles are substrings of the real diagnostics; sentinels must stay
+# byte-identical, so a silent fallback or partial artifact fails.
+EXTRA_REJECTED = {
+    "float128-lowering": (FIXTURES / "revise_float128_rejected.cat",
+                          "Float128 is planned for v0.4"),
+    # The parser diagnostic is generic today (it does not name
+    # f-strings yet); pin its exact text so any change is reviewed.
+    "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
+                              "Expected ')' after arguments"),
+    "arena-pool-reserved": (
+        ARENA_FINAL / "revise_bad_arena_final_pool.cat",
+        "reserved for a future pool/bump arena profile"),
+}
+REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
 # Matrix row -> representative cases. A case may serve two rows; it is
 # built and run once.
@@ -98,7 +141,8 @@ ROWS = [
     ("S3 Char slice", ["char-range", "nan-cast-char-from"]),
     ("S4 fixed-array/tuple/Vec plain slice",
      ["fixed-array", "fixed-array-uint8", "tuples",
-      "fixed-array-index-assignment", "vec-literal"]),
+      "fixed-array-index-assignment", "vec-literal",
+      "vec-span-param", "vec-span-return"]),
     ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
     ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
                              "duplicate-module-identity"]),
@@ -108,12 +152,21 @@ ROWS = [
     # v0.7 CFG/liveness dataflow checker (staged, see matrix).
     ("S9 borrow slice", ["scope-refs", "view-shape",
                          "ref-mut-scalar-write-through",
-                         "maturity-ref-mut-local"]),
+                         "maturity-ref-mut-local",
+                         "nested-scoped-generic",
+                         "scoped-type-propagation"]),
     # Safe dependency-contract slice only (claw.toml, abi = "c");
     # PRD `foreign c` syntax stays staged and is a pinned rejection.
     ("S10 foreign safe-contract slice", ["foreign-safe-contract"]),
-    ("S11 scope/view/Arena-heap(experimental)",
-     ["scope-refs", "view-shape", "arena-heap"]),
+    # Arena final (Setya 2026-12-19): typed Arena[T]/Id[T], not the
+    # retired plain-payload heap profile. Debug-panic stale/foreign Id
+    # fixtures are not default runs (release is bounds-only by design).
+    ("S11 scope/view/Arena final",
+     ["scope-refs", "view-shape", "arena", "arena-heap",
+      "arena-final-basic", "arena-final-graph", "arena-final-try-alloc",
+      "arena-final-reset-stale", "arena-final-wrong-arena",
+      "arena-final-owned-payload", "arena-final-try-get",
+      "arena-final-try-get-foreign"]),
     # Section 12 is a K v0.4 slice executed here for completeness;
     # it is not credited to v0.1-v0.3.
     ("S12 string escapes (v0.4 slice)",
@@ -121,12 +174,13 @@ ROWS = [
     # Section 14 is K v0.5; same no-credit rule as section 12.
     ("S14 contract (v0.5 slice)", ["contract"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
-    ("S18 cast as slice", ["nan-cast-char-from"]),
+    ("S18 cast as slice", ["nan-cast-char-from", "cast-literal"]),
     ("S21 numeric literal slice",
      ["float-target-direct", "float-zero-exponent", "maturity-static-widths"]),
     ("S25 tuple destructuring/pick",
      ["tuple-destructuring", "tuple-nested-destructuring", "tuple-pick",
-      "tuple-owned-destructuring", "pick-payload-shadowing"]),
+      "tuple-owned-destructuring", "pick-payload-shadowing",
+      "pick-nested-patterns"]),
     ("S26 range", ["int32-range", "uint8-range", "char-range", "wide-ranges",
                    "int8-range", "int16-range", "int128-ranges"]),
     ("S27 scan", ["int32-range-scan", "scan-reentry"]),
@@ -150,6 +204,7 @@ ROWS = [
 DEFECT_CASES = list(DEFECTS)
 # Ownership-heavy subset relinked under target ASan/UBSan/LSan.
 SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
+                   "arena-final-owned-payload", "arena-final-try-get",
                    "tuple-owned-destructuring", "composition-owned-result-loops"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")

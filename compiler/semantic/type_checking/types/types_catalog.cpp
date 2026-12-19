@@ -234,18 +234,23 @@ ResolvedType TypeCatalog::resolveType(
                 type.params[1].name = std::to_string(*length);
             }
             const ResolvedType& elementType = type.params.front();
-            if ((elementType.name != "Int32" && elementType.name != "UInt8") ||
-                !elementType.isPlain() || !elementType.params.empty()) {
+            if (!isSupportedCollectionElementType(elementType)) {
                 if (diagnostics) {
                     diagnostics->push_back(Diagnostic{
                         "semantic",
-                        "Only fixed Array[Int32, N] and Array[UInt8, N] are supported; array element type '" +
+                        "Only fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are supported; array element type '" +
                             elementType.describe() + "' is out of scope.",
                         node->params[0] ? node->params[0]->span : node->span});
                 }
                 type.category = TypeCategory::Unknown;
             } else if (length.has_value() && *length > 0 &&
-                       !fixedArrayByteSize(*length, elementType.name == "UInt8" ? 1 : 4, target).has_value()) {
+                       !fixedArrayByteSize(
+                            *length,
+                            elementType.name == "UInt8" ? 1
+                            : elementType.name == "Id"  ? 24
+                                                        : 4,
+                            target)
+                            .has_value()) {
                 if (diagnostics) {
                     diagnostics->push_back(Diagnostic{
                         "semantic",
@@ -341,22 +346,24 @@ ResolvedType TypeCatalog::resolveType(
         type.category = TypeCategory::Unknown;
     }
 
-    // Vec slice boundary, mirroring fixed Array: only plain
-    // Int32/UInt8 elements lower end to end today. Any other
-    // element type (owned, borrowed, generic, or another scalar)
-    // is staged by name in check instead of passing check and
-    // failing or leaking in a backend.
-    if (type.name == "Vec" && type.params.size() == 1 &&
+    // Vec/Span slice boundary: plain scalar or Id[T] elements (Bool, Char,
+    // every integer width, USize, Float32, Float64) lower end to
+    // end in both backends and need no per-element drop glue. Any
+    // other element type (owned, borrowed, generic, Float128, or
+    // an aggregate) is staged by name in check instead of passing
+    // check and failing or leaking in a backend.
+    if ((type.name == "Vec" || type.name == "Span") && type.params.size() == 1 &&
         type.category != TypeCategory::Unknown) {
         const ResolvedType& elementType = type.params.front();
-        if ((elementType.name != "Int32" && elementType.name != "UInt8") ||
-            !elementType.isPlain() || !elementType.params.empty()) {
+        if (!isSupportedSequenceElementType(elementType)) {
             if (diagnostics) {
                 diagnostics->push_back(Diagnostic{
                     "semantic",
-                    "Only Vec[Int32] and Vec[UInt8] are supported today; Vec element type '" +
-                        elementType.describe() +
-                        "' is staged. Hint: use Int32 or UInt8 elements, or a shape with "
+                    "Only " + type.name +
+                        " over a plain scalar or Id[T] element (Bool, Char, an integer width, "
+                        "USize, Float32 or Float64) is supported today; " +
+                        type.name + " element type '" + elementType.describe() +
+                        "' is staged. Hint: use a plain scalar or Id[T] element, or a shape with "
                         "named fields for other data.",
                     node->params.empty() || !node->params.front() ? node->span
                                                                   : node->params.front()->span});
@@ -376,8 +383,8 @@ ResolvedType TypeCatalog::resolveType(
             diagnostics->push_back(Diagnostic{
                 "semantic",
                 "Type `" + type.describe() + "` is staged: " + type.name +
-                    " has no native lowering yet. Hint: use vec[...] as Vec[Int32] or "
-                    "Vec[UInt8] for an owned sequence today.",
+                    " has no native lowering yet. Hint: use vec[...] with plain "
+                    "scalar elements for an owned sequence today.",
                 node->span});
         }
         type.category = TypeCategory::Unknown;

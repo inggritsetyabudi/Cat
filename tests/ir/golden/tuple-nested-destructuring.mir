@@ -1,4 +1,9 @@
 mir.module revise_tuple_nested_destructuring
+mir.choice ArenaError [abi=claw link=internal symbol=revise_tuple_nested_destructuring::ArenaError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case StaleId @payload_offset=4 size=0 align=1
+  case ForeignId @payload_offset=4 size=0 align=1
+  case OutOfBounds @payload_offset=4 size=0 align=1
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_tuple_nested_destructuring::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
@@ -15,6 +20,10 @@ mir.fn make_nested() -> Tuple[Tuple[Int32, Int32], Int32] [direct] [abi=claw lin
   block entry:
     call println("nested-factory") : Unit
     val ready: Bool = true
+    branch ready -> if_then_0, if_join_1
+  block if_then_0:
+    goto if_join_1
+  block if_join_1:
     val %t0: Tuple[Tuple[Int32, Int32], Int32]
     val %t1: Tuple[Int32, Int32]
     %t2 = call once(1) : Int32

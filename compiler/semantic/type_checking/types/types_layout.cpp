@@ -165,8 +165,7 @@ private:
 
     std::optional<TypeLayoutInfo> computeFixedArray(const ResolvedType& type) {
         if (type.params.size() != 2 ||
-            (type.params.front().name != "Int32" && type.params.front().name != "UInt8") ||
-            !type.params.front().isPlain() || !type.params.front().params.empty()) {
+            !isSupportedCollectionElementType(type.params.front())) {
             return std::nullopt;
         }
         const auto length = parseFixedArrayLength(type.params[1].name);
@@ -234,10 +233,17 @@ private:
         }
         if (type.name == "Int128" || type.name == "UInt128" || type.name == "Float128") return scalarLayout(type.describe(), 16, 16);
 
-        if (type.name == "ArenaError") {
-            // Opaque failure tag of try_get/try_get_mut (stale, foreign
-            // or out-of-bounds id); one word-sized discriminant.
+        if (type.name == "ArenaError" && findChoice(type) == nullptr) {
+            // No declaration in this analysis (the builtin choice is
+            // normally injected): tag-only layout, matching the
+            // declared choice's { i32 } storage.
             return scalarLayout(type.describe(), 4, 4);
+        }
+        if (type.name == "ArenaError") {
+            // Declared builtin choice: the layout must carry the
+            // three payload-less variants so both backends agree on
+            // the tag indices the user picks on.
+            return std::nullopt;
         }
         if (type.name == "Id") {
             // Plain handle: owning-arena tag, generation and slot, one

@@ -40,7 +40,7 @@ fn main() -> Int32 {
     println("reset-done")
 
     var other: Arena[Node] = Arena[Node].new()
-    val kept_id = alloc_node(ref mut other, 222)
+    val _ = alloc_node(ref mut other, 222)
     val dropped_id = arena.alloc(Node { value: 333 })
     println(arena.get(dropped_id).value)
     val kept2_id = alloc_node(ref mut other, 444)

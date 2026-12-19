@@ -1,0 +1,57 @@
+// CAT0301 dead-code warnings: every case below is provably dead
+// from the AST alone. `shared_unused` (share) and `_` must NOT be reported.
+fn unused_helper() -> Int32 {
+    41
+}
+
+fn dead_chain() -> Int32 {
+    unused_helper()
+}
+
+share fn shared_unused() -> Int32 {
+    7
+}
+
+choice Route {
+    left
+    right
+}
+
+fn route_value(route: Route) -> Int32 {
+    pick route {
+        left {
+            return 1
+        }
+        _ {
+            return 2
+        }
+    }
+    println("unreachable-pick")
+    return 3
+}
+
+fn main() -> Int32 {
+    val unused_value: Int32 = 1
+    val _ = 2
+    var written_only: Int32 = 3
+    written_only = 4
+    println(route_value(left))
+    if true {
+        println("yes")
+    } else {
+        println("no")
+    }
+    loop false {
+        println("never")
+    }
+    scan i over 0..2 {
+        if i == 0 {
+            skip
+            println("unreachable-skip")
+        }
+        println(i)
+    }
+    return 0
+    println("unreachable-return")
+    return 1
+}

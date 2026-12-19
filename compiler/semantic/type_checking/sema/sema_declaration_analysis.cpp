@@ -117,7 +117,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         if (!fn->body->statements.empty()) {
             implicitTailExpr = dynamic_cast<ExprStmt*>(fn->body->statements.back().get());
         }
-        analyzeBlock(fn->body.get());
+        analyzeBlock(fn->body.get(), false);
 
         if (!fn->body->statements.empty()) {
             if (auto* tailExprStmt = dynamic_cast<ExprStmt*>(fn->body->statements.back().get())) {
@@ -309,7 +309,10 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
     for (const auto& variant : choice->variants) {
         const bool reservedCapitalizedVariant =
             (choice->name == "Result" && (variant.tag == "Ok" || variant.tag == "Fail")) ||
-            (choice->name == "Maybe" && (variant.tag == "Some" || variant.tag == "None"));
+            (choice->name == "Maybe" && (variant.tag == "Some" || variant.tag == "None")) ||
+            (choice->name == "ArenaError" &&
+             (variant.tag == "StaleId" || variant.tag == "ForeignId" ||
+              variant.tag == "OutOfBounds"));
         if (!reservedCapitalizedVariant && !startsWithLowercase(variant.tag)) {
             std::string lowercaseSuggestion = variant.tag;
             lowercaseSuggestion.front() = static_cast<char>(

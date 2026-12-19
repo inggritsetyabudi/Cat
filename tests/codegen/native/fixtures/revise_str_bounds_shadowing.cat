@@ -1,6 +1,9 @@
 fn main() {
     val text: Str = ""
-    if true {
+    val flag: Bool = true
+    if flag {
+        if text.is_empty() {
+        }
         val text: Str = "Y"
         println(text.first_byte())
         println(text.last_byte())

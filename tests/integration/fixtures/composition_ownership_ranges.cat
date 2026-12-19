@@ -38,7 +38,8 @@ fn main() -> Int32 {
         Ok(value) { println(value) }
         Fail(error) { println(error) }
     }
-    val owner = if false { String.from("unused") } else { String.from("AéB") }
+    val no: Bool = false
+    val owner = if no { String.from("unused") } else { String.from("AéB") }
     val view = owner.as_str()
     pick view.get(1..3) {
         Some(part) { println(part) }
@@ -48,7 +49,8 @@ fn main() -> Int32 {
         Some(part) { println(part) }
         None { println("boundary") }
     }
-    println(if true { view } else { view })
+    val yes: Bool = true
+    println(if yes { view } else { view })
     scan ch, i over '\u{D7FF}'..='\u{E000}' {
         println(i)
         println(if ch == '\u{D7FF}' { 1 } else { 2 })

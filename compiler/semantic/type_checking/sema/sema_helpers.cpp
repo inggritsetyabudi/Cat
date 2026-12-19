@@ -41,8 +41,7 @@ bool isInt32RangeType(const ResolvedType& type) {
 }
 bool isSupportedFixedArrayType(const ResolvedType& type) {
     return type.name == "Array" && type.isPlain() && type.params.size() == 2 &&
-        (type.params.front().name == "Int32" || type.params.front().name == "UInt8") &&
-        type.params.front().isPlain() && type.params.front().params.empty() &&
+        isSupportedCollectionElementType(type.params.front()) &&
         type.params[1].isPlain();
 }
 bool isBorrowedStrMaybeType(const ResolvedType& type) {

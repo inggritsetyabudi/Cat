@@ -33,6 +33,7 @@ fn main() -> Int32 {
                 value = value - 1
             }
             val borrowed: ref Int32 = ref value
+            val _ = borrowed
             if value % 2 == 0 {
                 total = total + 1
             } else {

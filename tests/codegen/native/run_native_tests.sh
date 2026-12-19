@@ -659,7 +659,7 @@ if indexed_scan_reject_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$
   echo "indexed scan over Str unexpectedly built a native executable" >&2
   exit 1
 fi
-if [[ "$indexed_scan_reject_diagnostic" != *"An indexed scan is supported only over supported Range values or fixed Array[Int32, N] and Array[UInt8, N]."* ]]; then
+if [[ "$indexed_scan_reject_diagnostic" != *"An indexed scan is supported only over supported Range values or fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N]."* ]]; then
   echo "unsupported indexed scan build failed without the expected sema diagnostic" >&2
   echo "$indexed_scan_reject_diagnostic" >&2
   exit 1
@@ -1003,6 +1003,54 @@ else
   exit 1
 fi
 
+# Arena final: ArenaError pick cases, recursive Arena[Node]/Anchor
+# drop, Id[T] in Array/Vec/Span. The sanitizer relink is the
+# exactly-once proof for the recursive drop and Vec[Id[T]] buffer.
+arena_final_dir="$CLAW_DIR/tests/semantic/fixtures/arena_final"
+for arena_case in error_cases recursive_drop id_collections; do
+  echo "[build/pass] arena_final/revise_arena_final_${arena_case}.cat"
+  arena_case_output="$ARTIFACT_DIR/revise_arena_final_${arena_case}.exe"
+  rm -f "$arena_case_output" "${arena_case_output%.exe}.ll"
+  "$CLAW_EXE" build --native-backend=clang \
+    "$arena_final_dir/revise_arena_final_${arena_case}.cat" \
+    "$arena_case_output" >/dev/null
+  expect_generated_ll "$arena_case_output"
+  arena_case_stdout="$(normalize_stdout "$arena_case_output")"
+  case "$arena_case" in
+    error_cases)
+      arena_case_expected=$'10\n2\nforeign-mut\nstale\n1\n30' ;;
+    recursive_drop)
+      arena_case_expected=$'grandchild\nfirst\nsecond\nparent\nsibling\n2\n0\nfresh' ;;
+    id_collections)
+      arena_case_expected=$'10\n30\nsame\n0\n10\n1\n30\n40\n30\n3\n30\n30\n30\n20\n30\n3\n20\n30\n20\n30\n0\ntrue\n2\n30\n30\n10' ;;
+  esac
+  if [[ "$arena_case_stdout" != "$arena_case_expected" ]]; then
+    echo "arena_final ${arena_case} native output was unexpected: $arena_case_stdout" >&2
+    exit 1
+  fi
+  arena_case_sanitized="$CWD_TEST_DIR/revise_arena_final_${arena_case}_sanitized"
+  if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/arena_final_sanitizer_probe" >/dev/null 2>&1; then
+    echo "[asan/ubsan/lsan/pass] arena_final ${arena_case} ownership cleanup"
+    "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
+      "${arena_case_output%.exe}.ll" "$CLAW_DIR/runtime/legacy/native_runtime.c" -o "$arena_case_sanitized"
+    ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+    UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+    LSAN_OPTIONS=exitcode=23 \
+      "$arena_case_sanitized" > "$CWD_TEST_DIR/revise_arena_final_${arena_case}_sanitized.out"
+    arena_case_sanitized_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_arena_final_${arena_case}_sanitized.out")"
+    if [[ "$arena_case_sanitized_stdout" != "$arena_case_expected" ]]; then
+      echo "sanitized arena_final ${arena_case} output was unexpected:" >&2
+      printf '%s\n' "$arena_case_sanitized_stdout" >&2
+      exit 1
+    fi
+  elif [[ "${OS:-}" == "Windows_NT" || "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
+    echo "[asan/ubsan/lsan/skip] sanitizer runtimes are unavailable on Windows"
+  else
+    echo "sanitizer runtimes are required for arena_final ${arena_case} on this platform" >&2
+    exit 1
+  fi
+done
+
 echo "[build/pass] test_native/revise_operator_overload.cat"
 op_output="$ARTIFACT_DIR/revise_operator_overload.exe"
 rm -f "$op_output" "${op_output%.exe}.ll"
@@ -1122,6 +1170,19 @@ if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=addre
   fi
 else
   echo "[sanitizer/skip] clang ASan/UBSan/LSan runtimes are unavailable for vec literal"
+fi
+
+echo "[build/pass] vec plain scalar elements on legacy clang"
+vec_scalars_output="$ARTIFACT_DIR/revise_vec_plain_scalars.exe"
+rm -f "$vec_scalars_output" "${vec_scalars_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_vec_plain_scalars.cat" "$vec_scalars_output" >/dev/null
+expect_generated_ll "$vec_scalars_output"
+vec_scalars_stdout="$(normalize_stdout "$vec_scalars_output")"
+expected_vec_scalars_stdout=$'3\n3\n10000000000\n10000000014\n7\n10000000014\n4\n3\n0.25\n4\n4\ntrue\nfalse\n2\ntrue\n97\n122\n97\n98\n122\n1\n18446744073709551615\n1\n170141183460469231731687303715884105727\n-1\n4\n42\n19\n4'
+if [[ "$vec_scalars_stdout" != "$expected_vec_scalars_stdout" ]]; then
+  echo "vec plain scalars native output was unexpected:" >&2
+  printf '%s\n' "$vec_scalars_stdout" >&2
+  exit 1
 fi
 
 echo "[build/pass] span returned from a ref Vec parameter on legacy clang"

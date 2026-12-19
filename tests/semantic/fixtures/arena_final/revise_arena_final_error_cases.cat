@@ -1,0 +1,63 @@
+// Arena final: ArenaError is an ordinary payload-less choice.
+// The one way to discriminate why try_get/try_get_mut failed is
+// `pick` on the Fail payload (or the nested Fail(StaleId) pattern):
+// StaleId, ForeignId and OutOfBounds are its three cases, and the
+// pick must be exhaustive. OutOfBounds cannot be produced through
+// the safe surface (a tag+generation match implies a live slot);
+// it is still a case every exhaustive pick names.
+shape Node {
+    value: Int32
+}
+
+fn classify(error: ArenaError) -> Int32 {
+    return pick error {
+        StaleId {
+            1
+        }
+        ForeignId {
+            2
+        }
+        OutOfBounds {
+            3
+        }
+    }
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    var other: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 10 })
+    val other_id = other.alloc(Node { value: 20 })
+
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println(classify(error)) }
+    }
+    pick arena.try_get(other_id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println(classify(error)) }
+    }
+    pick arena.try_get_mut(other_id) {
+        Ok(node) { println(node.value) }
+        Fail(ForeignId) { println("foreign-mut") }
+        Fail(error) { println(classify(error)) }
+    }
+
+    arena.reset()
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(StaleId) { println("stale") }
+        Fail(error) { println(classify(error)) }
+    }
+
+    val fresh = arena.alloc(Node { value: 30 })
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(error) {
+            val saved = error
+            println(classify(saved))
+        }
+    }
+    println(arena.get(fresh).value)
+    return 0
+}

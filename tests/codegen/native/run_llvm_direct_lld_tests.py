@@ -65,6 +65,11 @@ CASES = {
         "beta\nalpha\nalpha\nafter\n"),
     "vec-literal": (FIXTURES / "revise_vec_literal.cat",
                     "1\n2\n3\n3\n3\nfalse\n10\n30\n60\n3\n20\n60\n0\n0\ntrue\n0\n0\n3\n7\n9\n4\n5\n42\n0\n18\n2\n12\n3\n2\n41\n2\n1\n2\n3\n3\n"),
+    "vec-plain-scalars": (FIXTURES / "revise_vec_plain_scalars.cat",
+                    "3\n3\n10000000000\n10000000014\n7\n10000000014\n4\n3\n0.25\n4\n4\n"
+                    "true\nfalse\n2\ntrue\n97\n122\n97\n98\n122\n1\n"
+                    "18446744073709551615\n1\n"
+                    "170141183460469231731687303715884105727\n-1\n4\n42\n19\n4\n"),
     "vec-span-return": (FIXTURES / "revise_vec_span_return.cat",
                         "1\n3\n3\n6\n"),
     # Arena heap slice (experimental) through LLD + IR runtime.
@@ -73,6 +78,20 @@ CASES = {
         HERE / ".." / ".." / "semantic" / "fixtures" /
         "revise_same_name_cross_module",
         "1\n22\n5\n5\n4\n7\n10\n30\n1\n102\n111\n222\n"),
+    # Arena final observability/recursion/collections (19 Des 2026):
+    # ArenaError pick cases, recursive Arena[Node]/Anchor drop,
+    # Id[T] stored in Array/Vec/Span.
+    "arena-error-cases": (
+        HERE / ".." / ".." / "semantic" / "fixtures" / "arena_final" / "revise_arena_final_error_cases.cat",
+        "10\n2\nforeign-mut\nstale\n1\n30\n"),
+    "arena-recursive-drop": (
+        HERE / ".." / ".." / "semantic" / "fixtures" / "arena_final" / "revise_arena_final_recursive_drop.cat",
+        "grandchild\nfirst\nsecond\nparent\nsibling\n2\n0\n"
+        "fresh\n"),
+    "arena-id-collections": (
+        HERE / ".." / ".." / "semantic" / "fixtures" / "arena_final" / "revise_arena_final_id_collections.cat",
+        "10\n30\nsame\n0\n10\n1\n30\n40\n30\n3\n30\n30\n30\n20\n30\n"
+        "3\n20\n30\n20\n30\n0\ntrue\n2\n30\n30\n10\n"),
     "arena-heap": (
         FIXTURES / "revise_arena_heap.cat",
         "100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"

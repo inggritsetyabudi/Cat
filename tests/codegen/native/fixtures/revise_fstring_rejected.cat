@@ -1,0 +1,7 @@
+// F-string interpolation is deferred: it must be rejected, never
+// silently treated as an ordinary string.
+fn main() -> Int32 {
+    val value: Int32 = 42
+    println(f"value={value}")
+    return 0
+}
