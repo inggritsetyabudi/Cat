@@ -323,11 +323,17 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         "call result '" + *call->result + "'");
                 }
             } else if (const auto* field = std::get_if<LirFieldInst>(&inst)) {
+                // A ref-typed field result is a borrowed projection
+                // (value.inner through a ref Outer): its identity
+                // carries the field's real address inside the owner,
+                // so a further nested read (value.inner.left) has a
+                // supported address instead of a detached copy.
                 register_definition(
                     context, field->result,
                     Definition{
                         Definition::Kind::Ssa, normalize_direct_type(field->type), i, j,
-                        field->address},
+                        field->address ||
+                            is_direct_ref_type(normalize_direct_type(field->type))},
                     "field result '" + field->result + "'");
             } else if (const auto* make = std::get_if<LirChoiceMakeInst>(&inst)) {
                 register_definition(

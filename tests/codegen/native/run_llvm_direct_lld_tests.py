@@ -70,6 +70,12 @@ CASES = {
                     "true\nfalse\n2\ntrue\n97\n122\n97\n98\n122\n1\n"
                     "18446744073709551615\n1\n"
                     "170141183460469231731687303715884105727\n-1\n4\n42\n19\n4\n"),
+    "span-float64-vec-len-param": (
+        FIXTURES / "revise_span_float64_vec_len_param.cat",
+        "3.75\n0.25\n1.5\n3\n2.25\n0.25\n6\n3\n2\n4\n0\n3\n2.5\n2.5\n2.5\n"),
+    "borrowed-nested-field": (
+        FIXTURES / "revise_borrowed_nested_field.cat",
+        "7\n8\n42\nleft\nleft\n5\n20\n2\n15\n3\n30\n7\nright\n9\n"),
     "vec-span-return": (FIXTURES / "revise_vec_span_return.cat",
                         "1\n3\n3\n6\n"),
     "vec-push-pop": (FIXTURES / "revise_vec_push_pop.cat",
@@ -208,12 +214,12 @@ def main() -> int:
                               f"stdout={run.stdout!r} expected={expected!r}")
             runner.results["cases"][f"default/{name}"] = "exact"
 
-        # Usage names the product default and the explicit legacy path.
+        # Usage names the product default and the deprecated legacy path.
         usage = runner.run([claw])
         if "llvm-direct-lld (default" not in usage.stdout + usage.stderr:
             raise Failure(f"usage does not name the default backend:\n{usage.stdout}{usage.stderr}")
-        if "clang (legacy path)" not in usage.stdout + usage.stderr:
-            raise Failure("usage does not name the explicit legacy backend")
+        if "clang (deprecated legacy path)" not in usage.stdout + usage.stderr:
+            raise Failure("usage does not name the deprecated legacy backend")
 
         # The explicit legacy path still builds Arena exactly.
         if shutil.which("clang") is None:

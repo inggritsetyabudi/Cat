@@ -203,7 +203,8 @@ int main(int argc, char** argv) {
     }
     claw::driver::NativeBuildProfile buildProfile = claw::driver::NativeBuildProfile::Debug;
         // Product default (Setya, 13 Dec 2026): llvm-direct-lld, no external
-    // clang. --native-backend=clang is the explicit legacy path.
+    // clang. --native-backend=clang is the explicit legacy path,
+    // deprecated since 19 Dec 2026 (CAT0302, parity frozen).
     claw::driver::NativeBuildBackend buildBackend = claw::driver::NativeBuildBackend::LlvmDirectLld;
     std::vector<std::string> positional;
     bool backendFlagSeen = false;
@@ -258,6 +259,15 @@ int main(int argc, char** argv) {
             printUsage(true);
         }
         return 1;
+    }
+    if (backendFlagSeen &&
+        buildBackend == claw::driver::NativeBuildBackend::Clang) {
+        // Explicit legacy selection only: the default build never
+        // warns, and a rejected command line (duplicate flag, bad
+        // usage above) never selected a backend for a build. Printed
+        // before the progress line opens so it is never interleaved
+        // with it; the build then proceeds exactly as before.
+        printLegacyBackendDeprecationWarning();
     }
     std::string filepath = positional.empty() ? "." : positional[0];
     if (isRun) {

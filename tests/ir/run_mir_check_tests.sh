@@ -55,6 +55,40 @@ check_ok "ref-mut-local" "$CLAW_DIR/tests/codegen/native/fixtures/revise_maturit
 check_ok "array-span" "$CLAW_DIR/tests/codegen/native/fixtures/revise_maturity_array_span.cat"
 check_ok "ref-mut-write-through" "$CLAW_DIR/tests/codegen/native/fixtures/revise_ref_mut_scalar_write_through.cat"
 check_ok "vec-push-pop" "$SCRIPT_DIR/fixtures/vec-push-pop.cat"
+# Legacy-retirement Fase 1: Span[Float64] indexing and Vec.len on a
+# parameter must be represented in HIR/MIR/LIR (not only run), pass
+# mir-check with no definite findings, and lower through the gate.
+span_vec_fixture="$CLAW_DIR/tests/codegen/native/fixtures/revise_span_float64_vec_len_param.cat"
+check_ok "span-float64-vec-len-param" "$span_vec_fixture"
+hir_output="$("$CLAW_EXE" hir "$span_vec_fixture")"
+for expect in \
+  "hir.fn span_first_two(values: Span[Float64]) -> Float64" \
+  "values[0 : USize]" \
+  "hir.fn vec_len_ref(values: ref Vec[Int32]) -> USize"; do
+  if [[ "$hir_output" != *"$expect"* ]]; then
+    echo "HIR missing expected form: $expect" >&2
+    exit 1
+  fi
+done
+mir_output="$("$CLAW_EXE" mir "$span_vec_fixture")"
+for expect in \
+  "index values[0] : Float64" \
+  "index values[index] : Float64"; do
+  if [[ "$mir_output" != *"$expect"* ]]; then
+    echo "MIR missing expected form: $expect" >&2
+    exit 1
+  fi
+done
+lir_output="$("$CLAW_EXE" lir "$span_vec_fixture")"
+for expect in \
+  "index values[0] : Float64" \
+  "hook builtin.Vec.len" \
+  "hook builtin.Vec.span"; do
+  if [[ "$lir_output" != *"$expect"* ]]; then
+    echo "LIR missing expected form: $expect" >&2
+    exit 1
+  fi
+done
 
 # The move/borrow analyses must actually see work on a borrow-heavy
 # program, not silently track nothing.
@@ -64,5 +98,40 @@ if [[ "$report" != *"tracked-borrows="* || "$report" == *"tracked-borrows=0 "* ]
   echo "$report" >&2
   exit 1
 fi
+
+# Legacy-retirement Fase 1 (Fase 0 probe): nested field reads through
+# a borrowed aggregate (value.inner.left) are represented in
+# HIR/MIR/LIR as ref-typed projections and pass mir-check.
+nested_fixture="$CLAW_DIR/tests/codegen/native/fixtures/revise_borrowed_nested_field.cat"
+check_ok "borrowed-nested-field" "$nested_fixture"
+hir_output="$("$CLAW_EXE" hir "$nested_fixture")"
+for expect in \
+  "hir.fn nested_scalar(value: ref Outer) -> Int32" \
+  "return value.inner.left : Int32" \
+  "pair_total(ref value.inner : ref Pair)"; do
+  if [[ "$hir_output" != *"$expect"* ]]; then
+    echo "HIR missing expected nested form: $expect" >&2
+    exit 1
+  fi
+done
+mir_output="$("$CLAW_EXE" mir "$nested_fixture")"
+for expect in \
+  "field value.inner : ref revise_borrowed_nested_field::Pair" \
+  "field %t0.left : Int32" \
+  "field %t1.value : Int32"; do
+  if [[ "$mir_output" != *"$expect"* ]]; then
+    echo "MIR missing expected nested form: $expect" >&2
+    exit 1
+  fi
+done
+lir_output="$("$CLAW_EXE" lir "$nested_fixture")"
+for expect in \
+  "field value.inner : ref revise_borrowed_nested_field::Pair [proven-safe]" \
+  "field %t0.left : Int32 [proven-safe]"; do
+  if [[ "$lir_output" != *"$expect"* ]]; then
+    echo "LIR missing expected nested form: $expect" >&2
+    exit 1
+  fi
+done
 
 echo "mir-check tests passed"

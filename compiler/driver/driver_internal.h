@@ -122,6 +122,12 @@ std::string colorizeDiagnosticToken(std::string text, std::string_view token, st
 
 void printBuildError(std::string_view message);
 
+// CAT0302: one coded deprecation warning when the legacy
+// --native-backend=clang path is explicitly selected. Printed by the
+// driver (no source span); not a source warning, so --release does
+// not turn it into an error. See driver_output.cpp.
+void printLegacyBackendDeprecationWarning();
+
 void printBuildFailure(std::string_view name);
 
 std::string maybeConvertMsysPath(std::string_view rawPath);

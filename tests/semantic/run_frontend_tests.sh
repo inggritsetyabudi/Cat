@@ -1330,6 +1330,26 @@ run_check_fail "heterogeneous vec literal is rejected" \
   "Vec literal elements must have one matching element type"
 run_check_pass "vec plain scalar elements check" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_vec_plain_scalars.cat"
+# Legacy-retirement Fase 1: the two named backend divergences
+# (Span[Float64] indexing, Vec.len on a parameter) check clean in
+# sema for every parameter form; unused helpers using them are
+# ordinary CAT0301 dead code, not an admission rejection.
+run_check_pass "borrowed nested field reads check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_borrowed_nested_field.cat"
+run_check_pass "span float64 index and vec len parameter forms check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_span_float64_vec_len_param.cat"
+count_case
+echo "[check/warning] unused span/vec parameter helpers are dead code"
+dead_span_vec_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_span_vec_param.cat" 2>&1)" || {
+  echo "dead span/vec fixture unexpectedly failed check:\n$dead_span_vec_output" >&2; exit 1; }
+for expect in \
+  "warning[CAT0301]: unused private function 'unused_span_first'" \
+  "warning[CAT0301]: unused private function 'unused_vec_len'"; do
+  if [[ "$dead_span_vec_output" != *"$expect"* ]]; then
+    echo "dead span/vec fixture missing expected diagnostic: $expect\n$dead_span_vec_output" >&2
+    exit 1
+  fi
+done
 run_check_fail "staged vec element type is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_element_staged.cat" \
   "Vec element type 'ref Str' is staged"

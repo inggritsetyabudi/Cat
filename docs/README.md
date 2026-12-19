@@ -50,6 +50,7 @@ override the current approved design or compiler evidence.
 
 - [Compiler directory map](../compiler/README.md).
 - [Builtin method implementation audit](compiler/builtin-methods.md).
+- [Frontend syntax inventory](compiler/frontend-syntax-inventory.md).
 - [Frontend safety status](compiler/frontend-safety-status.md).
 - [Native LLVM migration notes](compiler/native-llvm-migration.md) and the
   [v0.1–v0.3 acceptance matrix](compiler/v0.1-v0.3-acceptance-matrix.md) —

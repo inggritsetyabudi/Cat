@@ -54,6 +54,35 @@ void printBuildError(std::string_view message) {
               << message << '\n';
 }
 
+void printLegacyBackendDeprecationWarning() {
+    // The legacy --native-backend=clang path (textual IR + bundled C
+    // runtime + external clang) is deprecated: parity is frozen, new
+    // features are not required in the C runtime (security bugfixes
+    // still are), and the backend will be removed in a future
+    // release. Selecting it still builds and runs exactly as before,
+    // in debug and --release alike; this is a backend-selection
+    // notice, not a source warning, so it never rejects a build.
+    // The help line is variant-honest: on the no-LLVM build the
+    // legacy backend is the only native backend included, so it must
+    // not tell the user to drop the flag there.
+    const bool color = diagnosticColorEnabled();
+    std::cerr << (color ? "\033[1;38;5;214mwarning[CAT0302]:\033[0m "
+                        : "warning[CAT0302]: ")
+              << "the legacy '--native-backend=clang' backend is deprecated "
+                 "and will be removed in a future release\n"
+              << (color ? "\033[36m = help:\033[0m " : " = help: ");
+#ifdef CLAW_ENABLE_LLVM_OBJECT
+    std::cerr << "remove '--native-backend=clang' to use the default "
+                 "'llvm-direct-lld' backend (no external clang); "
+                 "this build still uses the legacy backend\n";
+#else
+    std::cerr << "the replacement is the product compiler's default "
+                 "'llvm-direct-lld' backend (no external clang), which "
+                 "this no-LLVM build does not include; "
+                 "this build still uses the legacy backend\n";
+#endif
+}
+
 void printBuildFailure(std::string_view name) {
     printBuildError("build failed for `" + std::string(name) + "`");
 }

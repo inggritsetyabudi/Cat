@@ -73,7 +73,7 @@ The outer `README.md` is the professional user-facing language overview. Keep it
 
 ## Build And Test
 
-The product build is the CMake default on GNU/Linux x86_64: LLVM 23.1.3 is linked into Claw and `claw build` defaults to `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback). `--native-backend=clang` is the explicit legacy path. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit legacy-only variant — the only variant on Windows MSYS2 UCRT64 — and rejects the default/`llvm-*` backends with a diagnostic.
+The product build is the CMake default on GNU/Linux x86_64: LLVM 23.1.3 is linked into Claw and `claw build` defaults to `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback). `--native-backend=clang` is the explicit legacy path, deprecated since 2026-12-19 (`warning[CAT0302]` when selected; still builds and runs). Its parity is frozen: new features are not required to be implemented in the C runtime, while security bugfixes to it still are; it will be removed in a future release. Completeness work is frontend-first (sema/HIR/MIR/LIR) plus the default backend; C-runtime retirement and true legacy removal remain required future work — deprecation is the notice, not the removal. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit legacy-only variant — the only variant on Windows MSYS2 UCRT64 — and rejects the default/`llvm-*` backends with a diagnostic.
 
 Canonical commands live in `docs/getting_started/BUILDING.md` (build) and `docs/compiler/TESTING.md` (suites); do not copy them here. In short, from the repository root:
 
@@ -121,7 +121,7 @@ At the time of this file:
 - borrowed fields in normal `shape` are rejected
 - must-use for `Result` and `Maybe` statement values is enforced
 - LLVM IR and native executable generation exist for the supported subset
-- product default backend `llvm-direct-lld` (no external `clang`); explicit legacy `--native-backend=clang`
+- product default backend `llvm-direct-lld` (no external `clang`); explicit deprecated legacy `--native-backend=clang` (CAT0302, parity frozen)
 - Arena heap profile is experimental (plain payloads only); fixed-pool Arena remains staged
 - implementation status: `docs/compiler/STATUS.md` (dated); do not restate status here
 

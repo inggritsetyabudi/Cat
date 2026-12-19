@@ -8,6 +8,8 @@ documentation index is [`docs/README.md`](../README.md).
 - `TESTING.md` — suites, CI-equivalent builds, artifacts.
 - `builtin-methods.md` — builtin method dispatch audit (implemented vs
   registered-only).
+- `frontend-syntax-inventory.md` — per-syntax-form frontend completeness
+  audit (parser/sema/HIR/MIR/LIR/dead code/diagnostics, conflicts marked).
 - `frontend-safety-status.md` — safety guarantees the frontend enforces and
   what is still missing.
 - `native-llvm-migration.md` — dated migration record for the LLVM backend;

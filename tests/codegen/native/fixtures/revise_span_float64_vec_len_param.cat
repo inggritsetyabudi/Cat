@@ -1,0 +1,69 @@
+shape Bag {
+    items: Vec[Float64]
+}
+
+fn span_first_two(values: Span[Float64]) -> Float64 {
+    return values[0] + values[1]
+}
+
+fn span_at(values: Span[Float64], index: USize) -> Float64 {
+    return values[index]
+}
+
+fn span_ref_first(values: ref Span[Float64]) -> Float64 {
+    return values[0]
+}
+
+fn vec_len_ref(values: ref Vec[Int32]) -> USize {
+    return values.len()
+}
+
+fn vec_len_ref_floats(values: ref Vec[Float64]) -> USize {
+    return values.len() + values.span().len()
+}
+
+fn vec_len_ref_mut(values: ref mut Vec[Float64]) -> USize {
+    return values.len()
+}
+
+fn vec_len_owned(values: Vec[Float64]) -> USize {
+    return values.len()
+}
+
+fn bag_len(bag: ref Bag) -> USize {
+    return bag.items.len()
+}
+
+fn bump_first(values: ref mut Vec[Float64]) -> Float64 {
+    var view = values.span()
+    view[0] += 1.0
+    return view[0]
+}
+
+fn main() -> Int32 {
+    val weights = vec[1.5, 2.25, 0.25]
+    println(span_first_two(weights.span()))
+    println(span_at(weights.span(), 2))
+    val view = weights.span()
+    println(span_ref_first(ref view))
+    println(view.len())
+    println(view[1])
+    println(weights.span()[2])
+    println(vec_len_ref_floats(ref weights))
+
+    val ints = vec[1, 2, 3]
+    println(vec_len_ref(ref ints))
+
+    var floats = vec[1.5, 2.5]
+    println(vec_len_ref_mut(ref mut floats))
+    println(vec_len_owned(vec[1.5, 2.5, 3.5, 4.5]))
+    println(vec_len_owned(vec[]))
+
+    val bag = Bag { items: vec[1.5, 2.5, 3.5] }
+    println(bag_len(ref bag))
+    println(bag.items[1])
+
+    println(bump_first(ref mut floats))
+    println(floats[0])
+    return 0
+}
