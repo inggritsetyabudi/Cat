@@ -201,7 +201,7 @@ tiap butir adalah keadaan sesudah §22.
     debug/release bahasa yang bisa dipilih (SPEC/STATUS menyatakan
     staged), grep `checked_`/`wrapping_`/`saturating_` di sema/IR = 0.
     Pembagi nol defect sudah sesuai PRD §6 (keputusan 18 Okt 2026).
-   **Resolusi 19 Des 2026 (PRD §22 butir 13):** diputuskan — overflow panic semua mode termasuk release, bagi nol panic, `checked_*`/`wrapping_*`/`saturating_*` eksplisit, cek keamanan dipertahankan di release (memutuskan benturan efisiensi-vs-Safe); kebijakan wrapping release superseded. Implementasi belum berubah: perilaku hari ini masih membungkus.
+   **Resolusi 19 Des 2026 (PRD §22 butir 13):** diputuskan — overflow panic semua mode termasuk release, bagi nol panic, `checked_*`/`wrapping_*`/`saturating_*` eksplisit, cek keamanan dipertahankan di release (memutuskan benturan efisiensi-vs-Safe); kebijakan wrapping release superseded. Terimplementasi 19 Des 2026 kedua backend (PR #54, `G2-PRD-22-OVERFLOW` `[diterima compiler]`); pilihan semantik tak-terenumerasi (enumerasi add/sub/mul/div/rem/neg, `checked_rem(MIN, -1)` = `Some(0)`, cast `as` perubahan tanda defect, `checked_div`/`checked_rem` nol = `None`, wrapping/saturating div/rem nol tetap defect) diratifikasi Setya 19 Des 2026 23:54 WIB.
 11. **[conflict] Koleksi umum PRD §2 vs subset plain-scalar.**
     PRD §2: `Array[T, N]`, `vec[]`, `set()`, `map{}`, `Queue.new()`
     umum. Kode: Array elemen hanya Int32/UInt8/Id[T]; Vec/Span hanya
