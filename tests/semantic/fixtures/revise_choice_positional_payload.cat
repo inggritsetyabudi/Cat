@@ -1,0 +1,26 @@
+choice Shape {
+    circle(Float64)
+    rect(Float64, Float64)
+    none
+}
+
+fn area(figure: Shape) -> Float64 {
+    pick figure {
+        circle(radius) {
+            return radius * radius * 3.0
+        }
+        rect(width, height) {
+            return width * height
+        }
+        none {
+            return 0.0
+        }
+    }
+}
+
+fn main() -> Int32 {
+    val figure: Shape = rect(2.0, 3.0)
+    println(area(figure))
+    println(area(none))
+    return 0
+}

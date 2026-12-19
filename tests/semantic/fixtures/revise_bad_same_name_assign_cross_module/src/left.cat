@@ -3,7 +3,7 @@ share shape Point {
 }
 
 share choice Tag {
-    left(value: Int32)
+    left(Int32)
     none
 }
 

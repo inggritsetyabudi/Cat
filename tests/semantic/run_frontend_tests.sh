@@ -624,12 +624,48 @@ run_check_fail "arena_final/try_get_mut_borrowed" "$arena_final_dir/revise_bad_a
 run_check_fail "arena_final/discard_try_alloc" "$arena_final_dir/revise_bad_arena_final_discard_try_alloc.cat" "the \`Maybe\` from \`try_alloc\` must be used"
 run_check_fail "arena_final/discard_try_get" "$arena_final_dir/revise_bad_arena_final_discard_try_get.cat" "the \`Result\` from \`try_get\` must be used"
 run_check_fail "arena_final/immutable_alloc" "$arena_final_dir/revise_bad_arena_final_immutable_alloc.cat" "\`alloc\` needs a mutable arena"
-run_check_fail "arena_final/pool" "$arena_final_dir/revise_bad_arena_final_pool.cat" "is reserved for a future pool/bump arena profile"
-run_check_fail "arena_final/bump" "$arena_final_dir/revise_bad_arena_final_bump.cat" "is reserved for a future pool/bump arena profile"
+run_check_fail "arena_final/pool" "$arena_final_dir/revise_bad_arena_final_pool.cat" "is not a constructor"
+run_check_fail "arena_final/bump" "$arena_final_dir/revise_bad_arena_final_bump.cat" "is not part of Cat: there is no mixed-type bump arena"
 run_check_fail "arena_final/id_order" "$arena_final_dir/revise_bad_arena_final_id_order.cat" "handles support \`==\` and \`!=\` only"
 run_check_fail "arena_final/arity" "$arena_final_dir/revise_bad_arena_final_arity.cat" "expects 1 argument, got 0"
 run_check_fail "arena_final/float128_payload" "$arena_final_dir/revise_bad_arena_final_float128_payload.cat" "\`Float128\` cannot be an arena payload"
 run_check_fail "arena_final/index" "$arena_final_dir/revise_bad_arena_final_index.cat" "indexing \`arena[id]\` is not supported"
+run_check_pass "pool/basic" "$arena_final_dir/revise_pool_basic.cat"
+run_check_pass "pool/field_param" "$arena_final_dir/revise_pool_field_param.cat"
+run_check_fail "pool/zero_capacity" "$arena_final_dir/revise_bad_pool_zero_capacity.cat" "Pool capacity must be a positive integer literal"
+run_check_fail "pool/missing_capacity" "$arena_final_dir/revise_bad_pool_missing_capacity.cat" "needs a payload type and a compile-time capacity"
+run_check_fail "pool/borrowed_payload" "$arena_final_dir/revise_bad_pool_borrowed_payload.cat" "payloads must be owned and cannot borrow"
+run_check_fail "pool/alloc_borrowed" "$arena_final_dir/revise_bad_pool_alloc_borrowed.cat" "still borrowed"
+run_check_fail "pool/immutable_alloc" "$arena_final_dir/revise_bad_pool_immutable_alloc.cat" "\`alloc\` needs a mutable pool"
+run_check_fail "pool/free" "$arena_final_dir/revise_bad_pool_free.cat" "does not provide method 'free'"
+run_check_fail "pool/layout_cycle" "$arena_final_dir/revise_bad_pool_layout_cycle.cat" "Owned type layout cycle requires indirection"
+# Pool[T, N] frontend tracking: HIR carries the type, MIR/LIR carry
+# distinct Pool.* builtin tags (native lowering is staged by name at
+# admission, pinned in the default-matrix gate).
+count_case
+pool_hir="$("$CLAW_EXE" hir "$arena_final_dir/revise_pool_basic.cat")"
+if [[ "$pool_hir" != *"var pool: Pool[Node, 4]"* ||
+      "$pool_hir" != *"pool.try_get_mut(second : Id[Node]) : Result[ref mut Node, ArenaError]"* ]]; then
+  echo "pool HIR did not track Pool[Node, 4] / try_get_mut" >&2
+  exit 1
+fi
+count_case
+pool_mir="$("$CLAW_EXE" mir "$arena_final_dir/revise_pool_basic.cat")"
+if [[ "$pool_mir" != *"var pool: Pool[revise_pool_basic::Node, 4]"* ||
+      "$pool_mir" != *"call pool.alloc"* ||
+      "$pool_mir" != *"call pool.try_get_mut"* ||
+      "$pool_mir" != *"call pool.reset"* ]]; then
+  echo "pool MIR did not track Pool type / method calls" >&2
+  exit 1
+fi
+count_case
+pool_lir="$("$CLAW_EXE" lir "$arena_final_dir/revise_pool_basic.cat")"
+for pool_tag in Pool.new Pool.alloc Pool.try_alloc Pool.get Pool.get_mut Pool.try_get Pool.try_get_mut Pool.reset Pool.len; do
+  if [[ "$pool_lir" != *"hook builtin.$pool_tag"* ]]; then
+    echo "pool LIR missing builtin tag $pool_tag" >&2
+    exit 1
+  fi
+done
 run_check_pass "test_native/revise_operator_overload.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_operator_overload.cat"
 operator_groups_fixture="$SCRIPT_DIR/../codegen/native/fixtures/revise_operator_groups_ab.cat"
 run_check_pass "test_native/revise_operator_groups_ab.cat" "$operator_groups_fixture"
@@ -785,8 +821,8 @@ run_check_fail "legacy of" "$TEMP_DIR/legacy_of.cat" "error["
 
 cat > "$TEMP_DIR/legacy_lift.cat" <<'EOF'
 choice Result[T, E] {
-    Ok(value: T)
-    Fail(cause: E)
+    Ok(T)
+    Fail(E)
 }
 fn load() -> Result[Int32, String] {
     lift Ok(1) as value fail issue {
@@ -1513,5 +1549,58 @@ run_check_fail "member assign on immutable owner hints var" \
 run_check_fail "discarded owned temporary hints explicit drop" \
   "$FIXTURE_DIR/revise_bad_discarded_owned_temporary_hint.cat" \
   "= help: bind it to a name"
+
+# Keputusan final 2026-12-19 poin 7-9: annotation @, payload choice
+# posisional, bitwise + `is`.
+run_check_pass "builtin annotations constructor and test" \
+  "$FIXTURE_DIR/revise_annotation_builtins.cat"
+run_check_warning "deprecated call warns" \
+  "$FIXTURE_DIR/revise_annotation_deprecated.cat" \
+  "is deprecated"
+run_check_fail "unknown annotation is an error" \
+  "$FIXTURE_DIR/revise_bad_annotation_unknown.cat" \
+  "Unknown annotation '@derive'"
+run_check_fail "annotation without @ names the fix" \
+  "$FIXTURE_DIR/revise_bad_annotation_no_at.cat" \
+  "Annotations start with '@'"
+run_check_fail "constructor on fn is rejected" \
+  "$FIXTURE_DIR/revise_bad_annotation_wrong_target.cat" \
+  "cannot be used on a fn"
+run_check_fail "annotation arguments are rejected" \
+  "$FIXTURE_DIR/revise_bad_annotation_arguments.cat" \
+  "takes no arguments"
+run_check_pass "positional choice payload" \
+  "$FIXTURE_DIR/revise_choice_positional_payload.cat"
+run_check_fail "named choice payload declaration is rejected" \
+  "$FIXTURE_DIR/revise_bad_choice_named_payload_decl.cat" \
+  "Choice payloads are positional"
+run_check_fail "named choice payload pattern is rejected" \
+  "$FIXTURE_DIR/revise_bad_choice_named_payload_pattern.cat" \
+  "Choice payload patterns are positional"
+run_check_fail "named choice payload construction is rejected" \
+  "$FIXTURE_DIR/revise_bad_choice_named_payload_construct.cat" \
+  "Named arguments are not part of Cat"
+run_check_pass "bitwise operators and precedence" \
+  "$FIXTURE_DIR/revise_bitwise_operators.cat"
+run_check_fail "bitwise on float is rejected" \
+  "$FIXTURE_DIR/revise_bad_bitwise_float.cat" \
+  "requires integer operands of the same type"
+run_check_fail "bitwise on Bool is rejected" \
+  "$FIXTURE_DIR/revise_bad_bitwise_bool.cat" \
+  "requires integer operands of the same type"
+run_check_fail "bitwise mixed widths are rejected" \
+  "$FIXTURE_DIR/revise_bad_bitwise_mixed_width.cat" \
+  "requires integer operands of the same type"
+run_check_pass "is operator tests choice variant" \
+  "$FIXTURE_DIR/revise_is_operator.cat"
+run_check_fail "is on non-choice is rejected" \
+  "$FIXTURE_DIR/revise_bad_is_non_choice.cat" \
+  "only tests a choice variant"
+run_check_fail "is unknown variant is rejected" \
+  "$FIXTURE_DIR/revise_bad_is_unknown_variant.cat" \
+  "Unknown choice variant 'square'"
+run_check_fail "is binding form is rejected" \
+  "$FIXTURE_DIR/revise_bad_is_binding.cat" \
+  "does not bind payload values"
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

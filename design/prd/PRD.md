@@ -67,6 +67,10 @@ Ringkas: Tabel ini merangkum jawaban atas 19 keputusan proposal beserta keputusa
 
 ---
 
+**Catatan 19 Des 2026:** baris "Mode release" pada tabel di atas superseded oleh §22 butir 13 (overflow panic di semua mode termasuk release; cek batas dan cek overflow dipertahankan di release). Keputusan final 19 Des 2026 lengkap ada di §22 dan menang atas teks lama yang bertentangan.
+
+---
+
 ## 1. Konstruksi shape dan named arguments ✅
 
 Ringkas: Argumen fungsi tetap posisional; literal shape hanya sah di modul pendefinisi, sedangkan pemanggil luar memakai konstruktor, dengan @constructor sebagai syarat v1.
@@ -173,6 +177,8 @@ val first = v[0]                        // indexing: ada operan kiri
 
 ---
 
+**Diperbarui 19 Des 2026 (§22 butir 5):** tipe elemen `Array[T, N]`/`Vec[T]`/`Set[T]`/`Map[K, V]`/`Arena[T]` bebas termasuk tipe dengan drop, indeks berarti pinjam, dan mengambil elemen keluar memakai `replace`. Batas elemen plain-scalar hari ini adalah keadaan implementasi, bukan keputusan desain.
+
 ## 3. `if` dan `pick` sebagai expression 🟦
 
 Ringkas: if dan pick dapat menghasilkan nilai dengan else, tipe cabang seragam, dan pick exhaustive, sementara implementasinya bertahap bersama Never dan operator.
@@ -261,6 +267,8 @@ pick result {
 
 Karena tidak ada fallback ke binding, menambah varian baru ke sebuah `choice` tidak pernah mengubah arti pola lama secara diam-diam.
 
+Payload `choice` hanya **posisional** (keputusan final Setya, 19 Des 2026): deklarasi `circle(Float64)`, pattern `circle(r)`, konstruksi `circle(1.0)`. Payload bernama di ketiga posisi itu ditolak; butuh nama field, bungkus dalam shape, contoh `circle(Circle)`. `value is variant` menguji varian `choice` dan menghasilkan `Bool` tanpa mengikat payload dan tanpa mengonsumsi nilai; pengikatan nilai memakai `pick`.
+
 **Cara kerja compiler:** parser Pattern rekursif; sema menentukan tipe tiap posisi lalu memutuskan tag atau binding. Exhaustiveness dihitung dengan algoritma matriks pola (memecah per varian sampai semua kasus tercakup). Pencarian varian case-insensitive di `choice_utils.cpp` dihapus. Tahap A: `tag`, `tag(a, b)`, `_`. Tahap B: tuple dan bersarang (setelah bagian 8).
 
 **Risiko → penutup**
@@ -272,6 +280,8 @@ Karena tidak ada fallback ke binding, menambah varian baru ke sebuah `choice` ti
 | Exhaustiveness bersarang rawan salah | Tes properti: bangkitkan tipe `choice` acak, bandingkan dengan enumerasi brute-force |
 
 ---
+
+**Ditegaskan 19 Des 2026 (§22 butir 8):** payload `choice` hanya posisional seperti contoh di atas; payload bernama bukan bentuk final, dan kebutuhan nama field memakai shape pembungkus. Parser hari ini masih mewajibkan payload bernama — itu celah implementasi terhadap keputusan ini.
 
 ## 5. Bentuk `try` [parsial — menunggu acceptance]
 
@@ -309,7 +319,7 @@ fn load(p: Str) -> Result[Config, String] {
 
 ## 6. Operator, presedensi, asosiativitas 🟦
 
-Ringkas: Tabel tunggal menetapkan presedensi dan asosiativitas operator dalam empat grup bertahap, dengan perbedaan overflow debug defect dan release wrapping.
+Ringkas: Tabel tunggal menetapkan presedensi dan asosiativitas operator dalam empat grup bertahap, dengan overflow panic di semua mode termasuk release (keputusan 19 Des 2026, §22).
 
 **Tabel normatif** (tinggi ke rendah)
 
@@ -335,7 +345,8 @@ Ringkas: Tabel tunggal menetapkan presedensi dan asosiativitas operator dalam em
 - Bitwise berada **di atas** perbandingan (seperti Rust), supaya `a & b == c` tidak terbaca keliru seperti di C.
 - Perbandingan non-asosiatif: `a < b < c` adalah error kompilasi.
 - `and`/`or` short-circuit (operan kanan tidak dievaluasi jika hasil sudah pasti).
-- `is` hanya untuk `ref`, membandingkan alamat.
+- `is` hanya menguji varian `choice` dan menghasilkan `Bool` (keputusan final Setya, 19 Des 2026, menggantikan arti identitas `ref` sebelumnya); pengikatan payload memakai `pick`.
+- Geser (`<<`/`>>`) dengan jumlah bit negatif atau sama/melebihi lebar tipe adalah defect runtime di semua mode; `>>` pada bilangan bertanda adalah geser aritmetik, pada tak bertanda geser logika.
 - Compound assignment mengevaluasi sisi kiri **sekali**: `a[f()] += 1` memanggil `f` satu kali.
 
 **Pembagi nol — keputusan 18 Oktober 2026 (otorisasi Setya)**
@@ -367,6 +378,8 @@ Operasi floating-point tetap mengikuti IEEE-754; aturan defect integer ini tidak
 | Perilaku debug berbeda dari release pada overflow | Aturan tertulis di PRD: debug = defect (menangkap bug saat tes), release = wrap yang terdefinisi dan tidak merusak memori. Untuk kode sensitif ada `checked_*`, `wrapping_*`, `saturating_*`; lint untuk aritmetika `Int*` atas nilai dari input luar |
 
 ---
+
+**Superseded sebagian 19 Des 2026 (§22 butir 9 dan 13):** `is` hanya menguji varian `choice` (bukan membandingkan alamat `ref`), dan overflow operator biasa panic di semua mode termasuk release. Pernyataan debug-defect/release-wrapping, `UInt*` selalu membungkus, dan `MIN / -1` membungkus di release pada bagian ini adalah kebijakan lama; cek batas dan cek overflow dipertahankan di release. Keluarga `checked_*`/`wrapping_*`/`saturating_*` adalah pilihan eksplisitnya.
 
 ## 7. Range dan `scan item, i` 🟦
 
@@ -433,6 +446,8 @@ println(pair.1)
 
 ---
 
+**Diperbarui 19 Des 2026 (§22 butir 12):** `Unit`/`()` adalah nilai yang boleh disimpan, bukan hanya tipe return; fungsi tanpa tipe kembalian mengembalikan `Unit`. Penolakan `Unit` tersimpan hari ini adalah keadaan implementasi.
+
 ## 9. Lifetime: klaim yang akurat dan dataflow ✅
 
 Ringkas: Borrow checking dirumuskan dengan dataflow dan liveness serta elision untuk kasus umum; ref mut bernama ditolak di v1 dan kriteria Safe memakai suite tes negatif.
@@ -464,6 +479,8 @@ fn pick_longer[s](a: ref[s] Str, b: ref[s] Str) -> ref[s] Str { ... }   // dua p
 
 ---
 
+**Ditegaskan 19 Des 2026 (§22 butir 5):** spesifikasi borrow checker adalah dataflow seperti dirumuskan di sini; pemeriksa leksikal hari ini hanya perancah yang menolak lebih banyak, dan penggantiannya oleh dataflow tidak merusak kode yang lolos leksikal.
+
 ## 10. Inisialisasi default 🟦
 
 Ringkas: var boleh dideklarasikan tanpa nilai tetapi wajib diisi sebelum dibaca; aturan ini diterima pada irisan yang diuji, bukan klaim gerbang v1 atau kualitas production-grade.
@@ -492,6 +509,8 @@ Nilai default eksplisit lewat kontrak `Default` dengan `Tipe.default()` dicatat 
 **Risiko → penutup:** hampir nol. Analisis *definite initialization* (memastikan setiap jalur mengisi sebelum membaca) sudah ada dan teruji.
 
 ---
+
+**Diperbarui 19 Des 2026 (§22 butir 3):** `Default` bukan lagi item tertunda tanpa bentuk — ia kontrak stdlib biasa dengan `Tipe.default()` dan dapat diturunkan lewat `@derive(Show, Default)`. Belum terimplementasi.
 
 ## 11. Literal numerik dan `Char` 🟦
 
@@ -528,7 +547,7 @@ val heart = '\u{2764}'
 
 ## 12. String, interpolasi, dan komentar dokumen 🟦
 
-Ringkas: Str adalah view borrowed dan String adalah owned move-only dengan konversi eksplisit, batas borrow dan payload koleksi yang ketat; interpolasi dan builder ditunda.
+Ringkas: Str adalah view borrowed dan String adalah owned move-only dengan konversi eksplisit, batas borrow dan payload koleksi yang ketat; f-string diputuskan tanpa mini-bahasa format dan builder ditunda (§22).
 
 **Aturan**
 
@@ -553,6 +572,8 @@ Ringkas: Str adalah view borrowed dan String adalah owned move-only dengan konve
 | `///` tanpa deklarasi | Peringatan, bukan error |
 
 ---
+
+**Superseded sebagian 19 Des 2026 (§22 butir 11 dan 12):** f-string diputuskan bentuknya `f"...{expr}..."` dengan `{{`/`}}` untuk kurung literal, ekspresi wajib berkontrak `Show`, dan tanpa mini-bahasa format `{x:spec}` (revisi eksplisit dari ringkasan chat sebelumnya); penundaan f-string di atas bukan lagi keputusan bentuk. `String` tidak bisa diindeks dengan bilangan. String builder tetap di luar keputusan ini. Implementasi f-string belum dimulai.
 
 ## 13. Generic contract, `with`, dan lokasi `implements` 🟦
 
@@ -585,9 +606,11 @@ implements Vector2 with Add[Vector2] { ... }
 
 ---
 
+**Superseded sebagian 19 Des 2026 (§22 butir 1 dan 2):** kendala generic ditulis sebagai klausa `with` sesudah daftar parameter (`fn print_all[T](items: Span[T]) with T: Show`), bukan di dalam kurung siku (`[T with Comparable]`); `implements` boleh generik dengan kendala, tumpang tindih pasangan (tipe, kontrak) ditolak saat definisi, dan tidak ada specialization. Aturan orphan di atas tetap berlaku.
+
 ## 14. `slice` 🟦
 
-Ringkas: Slicing publik hanya melalui indexing dengan range, menghasilkan borrowed Str dengan pemeriksaan batas dan UTF-8; get menyediakan Maybe, sedangkan method slice publik dihapus.
+Ringkas: View range byte Str melalui indexing range dengan pemeriksaan batas dan UTF-8, get menyediakan Maybe; Span koleksi dibuat dengan span(a, b)/try_span(a, b) (§22).
 
 **Aturan**
 
@@ -615,6 +638,8 @@ val safe  = text.get(2..5)        // Maybe[ref Str], tidak defect
 
 ---
 
+**Superseded sebagian 19 Des 2026 (§22 butir 4):** Span atas koleksi dibuat dengan `x.span(a, b)` (panic di luar rentang) atau `x.try_span(a, b)` (`Maybe[Span[T]]`), dengan cek batas semua mode dan borrow dataflow; indexing range untuk menghasilkan `Span` (`data[1..=3]`) bukan lagi bentuk publiknya. View range byte `Str` dan `get(range)` di atas tetap berlaku dan sudah terimplementasi pada irisan yang diuji.
+
 ## 15. `foreign c`, annotation, dan `rewrite` 🟦
 
 Ringkas: foreign c dan annotation bawaan menjadi bagian v1 dengan foreign hanya di raw dan wrapper safe; rewrite memerlukan ekspansi macro dan ditunda ke v1.x.
@@ -634,7 +659,7 @@ fn length(s: ref Str) -> USize {
 - Panggilan `foreign` hanya sah di dalam `raw { }` (sesuai §10) dan harus dibungkus fungsi safe.
 - `claw.toml` hanya menyimpan opsi link (pustaka, path), bukan signature. Signature ganda di toml dan source = error.
 
-**Annotation:** token `@` ditambahkan ke lexer. Untuk v1, **hanya annotation bawaan compiler**: `@constructor`, `@test`, `@deprecated`.
+**Annotation:** token `@` ditambahkan ke lexer. Untuk v1, **hanya annotation bawaan compiler**: `@constructor`, `@test`, `@deprecated`. Annotation wajib berawalan `@` dan annotation yang tidak dikenal compiler adalah error, bukan diabaikan (keputusan final Setya, 19 Des 2026).
 
 ```cat proposal
 @constructor                // compiler menulis new(x, y) di modul ini
@@ -656,6 +681,8 @@ shape Point {
 | Annotation bawaan berkembang liar | Daftar annotation bawaan tertutup di PRD; menambah satu butuh perubahan PRD |
 
 ---
+
+**Ditegaskan dan diperbarui 19 Des 2026 (§22 butir 6 dan 7):** signature foreign hanya di kode `foreign c { ... }`; `claw.toml` hanya penautan (di samping konfigurasi proyek §17), dan entri signature lama di `claw.toml` dihapus pada irisan eksekusi tersendiri. Annotation wajib berawalan `@`, annotation tak dikenal adalah error, dan `@derive(Show, Default)` bergabung dengan annotation bawaan di atas. Keduanya belum terimplementasi.
 
 ## 16. Sinkronisasi dua PRD 🟦
 
@@ -714,15 +741,19 @@ Ringkas: Milestone v0.1 hingga v1.0 mengurutkan konsistensi, ekspresi, data, tek
 
 ---
 
+**Superseded sebagian 19 Des 2026 (§22 butir 11 dan 13):** f-string bukan lagi sekadar jadwal v0.4 — bentuknya diputuskan tanpa mini-bahasa format; dan baris v0.8 serta gerbang Fast "release tanpa cek overflow" adalah kebijakan lama, karena cek overflow dipertahankan di semua mode termasuk release. Urutan milestone lain di tabel tidak diubah oleh keputusan ini.
+
 ## 19. Keputusan dari celah di luar proposal
 
-Ringkas: Bagian ini menetapkan import super, overflow release, noalias untuk ref mut, dan audit Arena v0.9 sebagai keputusan tambahan di luar proposal.
+Ringkas: Bagian ini menetapkan import super dan noalias untuk ref mut; overflow release-nya superseded §22 (panic semua mode) dan audit Arena ditutup §21/§22.
 
 1. **`import super`** ✅ dipertahankan (bagian 17). Catatan: di bahasa lain `super` berarti folder induk; kalau nanti membingungkan pengguna, nama bisa diganti tanpa mengubah aturan.
 2. **Overflow di release** ✅ membungkus tanpa cek; debug = defect; `checked_*`/`wrapping_*`/`saturating_*` eksplisit. Cek batas indeks tetap ada (kalau dibuang, klaim Safe gugur). `ref mut` eksklusif, sehingga pointer-nya ditandai `noalias` di LLVM.
 3. **Arena** sudah ditandai \[sudah\] di PRD tetapi di luar cakupan audit proposal; contohnya masih memakai sintaks named-argument yang dihapus. Masuk audit v0.9.
 
 ---
+
+**Superseded sebagian 19 Des 2026 (§22 butir 13 dan 14):** overflow release tidak lagi membungkus tanpa cek — operator biasa panic di semua mode, dan pilihan eksplisitnya `checked_*`/`wrapping_*`/`saturating_*`. Audit Arena butir 3 sudah ditutup §21 dan direvisi §22 butir 14 (`Pool[T, N]` sejajar `Arena[T]`).
 
 ## 20. Keputusan penutup ✅ (diputuskan agar tidak ada yang menggantung)
 
@@ -753,9 +784,11 @@ Bukti ini hanya `claw check` untuk dua signature di atas, bukan matriks exit-cod
 
 ---
 
+**Diperbarui 19 Des 2026 (§22 butir 3, 10, dan 13):** `Show`/`Default` adalah kontrak stdlib yang dapat di-`@derive` dengan pemeriksaan field; `Send`/`Sync` diturunkan otomatis dan tidak pernah ditulis manual, runtime threading sesudah v1. Closure berbentuk `|x| x * 2` / `move |x| ...`, menangkap lewat pinjaman secara bawaan, dan closure yang lolos dari variabel tangkapannya wajib `move`. Penyempitan integer lewat `as` yang tidak muat panic di semua mode (bukan terpotong di release); `x.to[T]()` tetap konversi aman yang mengembalikan `Maybe`, dan saturasi float ke integer tidak berubah.
+
 ## 21. Arena final: `Arena[T]` dan `Id[T]`
 
-Ringkas: Arena final bertipe homogen `Arena[T]`; `alloc` (receiver `ref mut`, abort saat OOM) mengembalikan pegangan polos `Id[T]`, `try_alloc` mengembalikan `Maybe[Id[T]]`, dan `get`/`get_mut` mengembalikan borrow langsung `ref T`/`ref mut T` — bukan `Maybe`. `Id` basi atau milik arena lain adalah bug logika: debug memeriksa generasi+tag lalu panic, release hanya bounds check, tidak pernah `None` dan tidak pernah memory-unsafe. Payload owned di-drop urutan terbalik saat `reset`/drop; pool/bump dicadangkan v1.x.
+Ringkas: Arena final bertipe homogen `Arena[T]`; `alloc` (receiver `ref mut`, abort saat OOM) mengembalikan pegangan polos `Id[T]`, `try_alloc` mengembalikan `Maybe[Id[T]]`, dan `get`/`get_mut` mengembalikan borrow langsung `ref T`/`ref mut T` — bukan `Maybe`. `Id` basi atau milik arena lain adalah bug logika: debug memeriksa generasi+tag lalu panic, release hanya bounds check, tidak pernah `None` dan tidak pernah memory-unsafe. Payload owned di-drop urutan terbalik saat `reset`/drop; `Pool[T, N]` inline sejajar `Arena[T]` diputuskan di §22, bump campur tipe ditolak.
 
 Bagian ini menutup ambiguitas Arena yang tersisa (bagian 19 butir 3, audit v0.9): profil heap eksperimental hari ini (`Arena` tanpa tipe, `alloc` mengembalikan `ref T`, payload polos saja, lihat `changelog/2026-12-14-arena-heap-plain.md`) adalah irisan penerimaan pertama, bukan permukaan final. Permukaan final di bawah menggantikannya; karena profil heap dinyatakan eksperimental tanpa jaminan API, penggantian ini boleh breaking. Semantik bagian ini berstatus **[diputuskan]**; penerimaan compiler berjalan per irisan (butir 9) dan label G2 yang ada (`G2-ARENA-HEAP-PLAIN` [diterima compiler]) tidak naik oleh dokumen ini. Kontrak normatif rinci: [`spec/memory_model/arena.md`](../../spec/memory_model/arena.md). Fixture positif/negatif: `tests/semantic/fixtures/arena_final/`.
 
@@ -818,3 +851,59 @@ fn main() -> Int32 {
 | Siklus `Id` bocor/double-drop | Payload dimiliki arena, di-drop sekali urutan terbalik; `Id` polos |
 | Borrow hasil `get` hidup saat `reset` | Ditolak borrow checker yang ada, diagnostik Inggris tanpa istilah lifetime |
 | Permukaan membengkak (indexing, remove, iterasi, pool/bump dini) | Ditolak eksplisit di butir 3; koleksi `Id` milik pemakai untuk iterasi; pool/bump dicadangkan v1.x |
+
+---
+
+**Superseded sebagian 19 Des 2026 (§22 butir 3 dan 14):** `Pool[T, N]` (inline, tanpa heap, API identik dengan `Arena[T]`, pool penuh adalah semantik OOM) kini diputuskan, bukan dicadangkan v1.x; bump campur tipe dan ref yang disimpan di dalam arena tetap ditolak sebagai keputusan desain. `Id[T]` adalah `Send`/`Sync` tanpa syarat dan `Arena[T]`/`Pool[T, N]` mengikuti `T`, menggantikan butir 7 di atas. `try_get_mut` ditegaskan ada (Setya 19 Des 2026 19:13 WIB) sebagai cermin `try_get`: tidak pernah panic, `Result[ref mut T, ArenaError]`, cek generasi+tag semua mode.
+
+## 22. Keputusan final 19 Desember 2026: 13 keputusan dan revisi Arena
+
+Ringkas: Tiga belas keputusan final Setya (19 Des 2026) dan revisi Arena menetapkan generic fn/implements, kontrak bawaan, Span, elemen koleksi bebas, foreign c, annotation, payload posisional, bitwise/is, closure, f-string tanpa format-spec, Char/Unit, overflow panic semua mode, serta Pool[T, N] sejajar Arena[T]; keputusan bukan bukti implementasi.
+
+**Status dan otoritas.** Bagian ini mencatat keputusan final Setya 19 Desember 2026 (dokumen keputusan poin 1–13 dan PRD Arena revisi) dalam sintaks Cat yang sebenarnya (`val`/`var`, `Arena[T]`/`Id[T]`/`Pool[T, N]`/`Vec[T]`, `ref`/`ref mut`, `pick`, `Maybe[T]`/`Result[T, E]` dengan `Some`/`None`/`Ok`/`Fail`, `Int32`/`UInt8`, `share fn`/`share shape`, `import work.module.nama`). Contoh kode pada dokumen sumber adalah ilustrasi bergaya bahasa lain, bukan desain sintaks Cat, dan tidak disalin ke sini. Bila teks bagian terdahulu bertentangan dengan bagian ini, bagian ini yang berlaku; teks lama ditandai superseded di tempatnya, bukan dihapus. Setiap keputusan diuji terhadap Fast, Safe, Simple. **Diputuskan bukan berarti terimplementasi:** status penerimaan compiler per irisan tetap di ledger G2 ([FEATURE-STATUS.md](../FEATURE-STATUS.md)), dan butir di bawah menyebut keadaan implementasi hari ini secara jujur.
+
+1. **Fungsi generik dan klausa `with`.** Parameter tipe memakai kurung siku sesudah nama fungsi, kendala ditulis sebagai klausa `with` sesudah daftar parameter: `fn print_all[T](items: Span[T]) with T: Show { ... }`. Badan fungsi diperiksa terhadap kendalanya saat definisi, bukan saat pemakaian. Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization. Argumen tipe disimpulkan dari pemanggilan dan boleh ditulis eksplisit, misalnya `print_all[Int32](xs)`. Bentuk lama §13 (`fn largest[T with Comparable](...)`, kendala di dalam kurung siku) superseded oleh bentuk ini. Harga: ukuran biner dan waktu kompilasi naik seiring jumlah tipe berbeda. Implementasi: parser belum menerima daftar parameter tipe pada `fn`; belum terimplementasi.
+
+2. **`implements` generik dan aturan orphan.** `implements` boleh generik dengan kendala, misalnya `Vec[T]` mengimplementasikan `Show` bila `T: Show`. Aturan orphan: sebuah `implements` sah hanya bila kontrak atau tipenya didefinisikan di paket yang sama. Dua `implements` yang bisa berlaku pada pasangan (tipe, kontrak) yang sama ditolak saat definisi; tidak ada specialization, jadi selalu tepat satu implementasi per pasangan. Implementasi untuk tipe pihak ketiga memakai shape pembungkus milik sendiri. Penempatan persis klausa kendala pada deklarasi `implements` mengikuti pola klausa `with` butir 1 dan harus dipin persis sebelum pekerjaan parser dimulai; semantiknya yang diputuskan di sini, bukan ejaan contoh. Implementasi: argumen generik kontrak dan penegakan orphan belum ada.
+
+3. **`Show`, `Default`, `Send`, `Sync`.** `Show` (konversi teks) dan `Default` (nilai awal, `Tipe.default()`) adalah kontrak biasa di stdlib. Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu. `Send` dan `Sync` diturunkan otomatis dari isi tipe dan tidak pernah ditulis manual. `Id[T]` hanya berisi bilangan, jadi `Send` dan `Sync` tanpa syarat. `Arena[T]` dan `Pool[T, N]` adalah `Send` bila `T: Send` dan `Sync` bila `T: Sync`; akses bersama hanya membaca, mengubah butuh pinjaman eksklusif (`ref mut`). Ini supersedes pernyataan §21 butir 7 bahwa `Arena[T]`/`Id[T]` tidak `Send`/`Sync`. Aturannya ditetapkan sekarang; runtime threading mengikuti roadmap sesudah v1. Implementasi: kontrak bawaan dan `@derive` belum ada.
+
+4. **`Span[T]`.** `Span[T]` adalah pandangan pinjaman (alamat + panjang) ke elemen berurutan dari `Array` atau `Vec`. Dibuat dengan `x.span(a, b)` (panic bila di luar rentang) atau `x.try_span(a, b)` yang mengembalikan `Maybe[Span[T]]`. Span tidak boleh hidup lebih lama dari sumbernya; dari pinjaman bersama ia hanya-baca, dari pinjaman eksklusif ia boleh menulis. Selama span hidup, sumbernya tidak boleh berubah ukuran; ini ditegakkan borrow checker dataflow (butir 5). Cek batas aktif di semua mode dan dibuang bila terbukti aman. Bentuk indexing range atas koleksi untuk menghasilkan Span (§14, `data[1..=3]`) superseded oleh `span(a, b)`/`try_span(a, b)` sebagai satu cara; view range byte atas `Str` (§14) adalah permukaan terpisah yang sudah terimplementasi dan tidak berubah. Implementasi: `span()` tanpa argumen atas `Array`/`Vec` ada untuk elemen plain scalar dan `Id[T]`; `span(a, b)`/`try_span(a, b)` belum ada.
+
+5. **`Array[T, N]`, elemen koleksi, dan borrow dataflow.** Pada `Array[T, N]`, `N` adalah konstanta compile-time bagian dari tipe dan `T` bebas, termasuk tipe dengan drop. Elemen `Vec[T]`, `Set[T]`, `Map[K, V]`, dan `Arena[T]` juga tidak dibatasi; drop berjalan per elemen dalam urutan terbalik. Indeks berarti pinjam, bukan pindah: `names[0]` meminjam elemen, dan mengambil elemen keluar memakai `replace`, misalnya `val old = names.replace(0, "z")`. Literal array dievaluasi penuh sebelum array terbentuk. Cek batas aktif di semua mode dan dibuang bila terbukti aman. Spesifikasi borrow checker adalah **dataflow** (pinjaman hidup sampai pemakaian terakhir di alur kontrol, §9); pemeriksa leksikal hari ini hanya perancah implementasi yang menolak lebih banyak, sehingga program yang lolos leksikal juga lolos dataflow dan penggantiannya tidak merusak kode lama. Implementasi: elemen `Array` masih hanya `Int32`/`UInt8`/`Id[T]`, elemen `Vec`/`Span` masih plain scalar dan `Id[T]`, `Set`/`Map`/`Queue` masih ditolak bernama sebagai staged, `replace` belum ada, dan checker leksikal masih primer dengan gerbang MIR parsial.
+
+6. **`foreign c` dan `claw.toml`.** Signature fungsi asing ditulis hanya di kode, dalam blok `foreign c { ... }` (§15). `claw.toml` hanya berisi hal terkait penautan (nama library, path pencarian) di samping konfigurasi proyek §17; entri signature dependensi lama di `claw.toml` dihapus — satu sumber kebenaran, tidak bisa saling bertentangan. Pencatatan keputusan ini terpisah dari eksekusi penghapusannya: jalur signature `claw.toml` yang hidup hari ini dihapus pada irisan tersendiri, dan sampai irisan itu mendarat keadaan kode belum sesuai keputusan ini. Panggilan foreign tetap hanya sah di dalam `raw { }` dan dibungkus fungsi safe (§15). Implementasi: `foreign c` belum terparse.
+
+7. **Annotation.** Annotation wajib berawalan `@`: `@derive(Show)`, `@inline`, dan annotation bawaan §15 (`@constructor`, `@test`, `@deprecated`). Annotation yang tidak dikenal compiler adalah error, bukan diabaikan, supaya salah ketik tidak lolos diam-diam. Implementasi: lexer belum punya token `@`.
+
+8. **Payload `choice` posisional.** Payload varian `choice` hanya posisional, konsisten dengan argumen fungsi yang posisional (§1, §4): `choice Shape { circle(Float64), rect(Float64, Float64), none }`. Butuh nama field: bungkus dalam shape, misalnya varian `circle(Circle)` dengan `shape Circle { radius: Float64 }`. Harga: varian dengan banyak field posisional sulit dibaca, jadi pakai shape. Implementasi: parser hari ini justru mewajibkan payload bernama (`nama: Tipe`); bentuk posisional keputusan ini belum terparse, dan migrasi fixture bernama adalah pekerjaan implementasi tersendiri.
+
+9. **Bitwise dan `is`.** Operator bitwise adalah `&`, `|`, `^`, `~`, `<<`, `>>`, hanya untuk tipe integer. Presedensi bitwise lebih tinggi dari perbandingan mengikuti tabel §6, jadi `a & b == c` berarti `(a & b) == c`, tidak seperti C. Geser dengan jumlah bit sama atau melebihi lebar tipe adalah panic di semua mode. `>>` pada bilangan bertanda adalah geser aritmetik, pada tak bertanda geser logika. `is` hanya menguji varian `choice` dan menghasilkan `Bool`; pengikatan nilai memakai `pick`. Ini supersedes §6 yang menetapkan `is` untuk membandingkan alamat `ref`. Implementasi: token bitwise dan keyword `is` belum ada.
+
+10. **Closure.** Sintaks closure adalah `|x| x * 2` untuk bentuk ekspresi dan `|x, y| -> { ... }` untuk bentuk blok. Closure menangkap lewat pinjaman secara bawaan; `move |x| ...` mengambil kepemilikan nilai yang ditangkap. Closure yang dikembalikan atau disimpan lebih lama dari variabel yang ditangkap wajib `move`; bila tidak, borrow checker menolaknya. `return` di dalam closure keluar dari closure itu (§20 butir 5 tetap berlaku). Tipe fungsi untuk parameter ditulis `fn(Int32, Int32) -> Int32`. Implementasi: belum ada sintaks closure maupun tipe fungsi.
+
+11. **F-string.** Bentuknya `f"titik = {pt}"`; `{{` dan `}}` menulis kurung literal. Ekspresi di dalam `{}` harus punya kontrak `Show` (butir 3), diperiksa saat compile, dan f-string diperluas saat compile menjadi penambahan string tanpa parser format di runtime. **Tidak ada mini-bahasa format** (`{x:spec}`): pemformatan angka dan lebar memakai method biasa di stdlib. Ini adalah revisi eksplisit dari ringkasan chat sebelumnya yang menyebut `{expr:spec}` — spec membutuhkan tata bahasa kedua yang tidak bisa didefinisikan tanpa mengarang dan bertentangan dengan Simple — dan supersedes penundaan f-string di §12 serta jadwal v0.4 di §18 sebagai keputusan bentuk; implementasinya belum dimulai dan tidak ada token/mode lexer f-string hari ini.
+
+12. **`Char`, `String`, dan `Unit`.** `Char` adalah satu Unicode scalar value, bukan byte; byte memakai `UInt8`. `String` selalu UTF-8 valid dan tidak bisa diindeks dengan bilangan, karena posisi byte dan posisi karakter berbeda; aksesnya lewat iterasi eksplisit (view range byte `Str` dan method byte eksplisit yang sudah ada adalah permukaan byte yang dinyatakan terang-terangan, bukan indeks karakter). `Unit` adalah tipe nilai kosong, ditulis `()`, dan boleh disimpan sebagai nilai; fungsi tanpa tipe kembalian mengembalikan `Unit`. Implementasi: `Char` scalar dan penolakan indeks bilangan atas teks sudah sesuai; `Unit` tersimpan hari ini masih ditolak sema dan menjadi sah hanya sesudah irisan implementasinya. Aritmetika `Char` tidak diputuskan oleh butir ini dan tetap terbuka.
+
+13. **Overflow dan aritmetika eksplisit.** Overflow tidak pernah undefined behavior. Operator biasa (`+`, `-`, `*`, `/`, negasi, dan konversi menyempit lewat `as`) diperiksa di **semua mode**, termasuk release: di luar rentang berarti panic, dan pembagian dengan nol selalu panic (§6). Tidak ada saklar per mode yang mengubah perilaku ini; ini supersedes kebijakan lama §6/§18/§19/§20 (debug defect, release membungkus tanpa cek, penyempitan integer terpotong di release, `UInt*` selalu membungkus, dan `MIN / -1` membungkus ke `MIN` di release — `MIN / -1` kini overflow dan panic). Perilaku lain dipilih eksplisit lewat method: `checked_*` mengembalikan `Maybe`, `wrapping_*` melingkar tanpa cek, `saturating_*` tertahan di batas; konversi aman dari nilai luar tetap `x.to[T]()` yang mengembalikan `Maybe` (§20 butir 2). Compiler membuang cek yang terbukti tidak perlu (konstanta, batas loop, indeks yang sudah dibuktikan). Bilangan float mengikuti IEEE 754 dan tidak panic; konversi float ke integer tetap saturasi dengan NaN menjadi 0 (§20 butir 2). Keputusan ini memutuskan benturan antara aturan efisiensi release dan pilar Safe: cek keamanan (cek batas, cek overflow) dipertahankan di release dan dibuat semurah mungkin, bukan dimatikan. Harga: akumulasi seperti `total = total + x` tidak bisa dibuktikan aman, jadi cek tetap ada kecuali pemakai menulis `wrapping_add`; biayanya belum diukur. Implementasi: belum ada cek overflow operator maupun keluarga `checked_*`/`wrapping_*`/`saturating_*`; perilaku hari ini masih membungkus, jadi kode dan SPEC yang menyebut wrapping release menggambarkan keadaan sebelum keputusan ini terimplementasi.
+
+14. **Revisi Arena: `Pool[T, N]` sejajar `Arena[T]`.** Arena menyediakan alokasi massal yang dibebaskan sekaligus; `alloc` mengembalikan `Id[T]` (indeks + generasi), bukan `ref`, dan keamanan `reset` dibuktikan aturan borrow yang sudah ada tanpa analisis tambahan. Dua tipe memakai API identik — `alloc`, `try_alloc`, `get`, `get_mut`, `try_get`, `try_get_mut`, `reset`: `Arena[T]` adalah heap yang tumbuh, dan `Pool[T, N]` adalah penyimpanan inline sebanyak `N` slot tanpa heap dengan `N` konstanta compile-time. Pool penuh diperlakukan seperti OOM: `alloc` abort, `try_alloc` mengembalikan `Maybe[Id[T]]`. Pool tidak punya `free` per slot; alamat tetap didapat dengan menaruh pool di `static`. `alloc` dan `reset` butuh receiver `ref mut`; `get` dan `get_mut` meminjam arena, dan ref yang hidup melewati `alloc` atau `reset` ditolak; arena dan pool otomatis di-drop di akhir scope dengan urutan yang sama dengan `reset` (payload owned di-drop tepat sekali, urutan terbalik alokasi). Self-reference lewat `Id[T]`, bukan ref: menyimpan `Id[T]` di dalam payload tidak membuat arena meminjam dirinya sendiri, dan tidak ada ref yang disimpan di dalam arena atau pool — aturan tetap, bukan penundaan. Payload owned aman dan tipe elemen tidak dibatasi (butir 5); tidak ada arena campur tipe, kebutuhan campur tipe dipenuhi beberapa `Arena[T]`. Alamat stabil tidak dijanjikan untuk `Arena[T]` (implementasi bebas chunk atau realloc karena `alloc` butuh `ref mut`). Id basi atau id dari arena lain: `get` mensyaratkan id valid — id basi atau asing panic di debug, di release hanya bounds check sehingga salah pakai menjadi bug logika, bukan memory-unsafe; `try_get` tidak pernah panic, mengembalikan `Result[ref T, ArenaError]` dengan sebab kegagalan (`StaleId`/`ForeignId`/`OutOfBounds`, didiskriminasi `pick` exhaustive), dan cek generasi serta tag arena aktif di debug maupun release (§21). Return dan closure tidak punya aturan khusus; `get` menghasilkan borrow biasa yang ditangani borrow checker dataflow. Ini supersedes §21 butir 8 (pool/bump dicadangkan v1.x, konstruktor belum normatif): `Pool[T, N]` kini diputuskan sebagai tipe sejajar `Arena[T]`, dan bump campur tipe tetap ditolak sebagai keputusan desain. `try_get_mut` ada sebagai bagian API ini (ditegaskan Setya 19 Des 2026 19:13 WIB): semantiknya cermin `try_get` — `get_mut` panic pada id basi di debug karena pemanggil menjamin id valid, sedangkan `try_get_mut` tidak pernah panic, mengembalikan `Result[ref mut T, ArenaError]` dengan sebab kegagalan yang didiskriminasi `pick` exhaustive, dan cek generasi serta tag aktif di semua mode. Alasannya pola `x`/`try_x` yang seragam pada `alloc`/`get`/`get_mut` (Simple), tidak ada jendela balapan antara `try_get` lalu `get_mut` (Safe), dan satu pencarian saja (Fast). Implementasi: `Arena[T]`/`Id[T]` beserta `alloc`/`try_alloc`/`get`/`get_mut`/`try_get`/`try_get_mut`/`reset` sudah terimplementasi dan teruji (§21, STATUS); `Pool[T, N]` belum terimplementasi dan hari ini masih ditolak bernama sebagai profil masa depan — penolakan itu kini berarti belum dikerjakan, bukan belum diputuskan.
+
+```cat proposal
+shape Node {
+    value: Int32
+    next: Maybe[Id[Node]]
+}
+
+fn main() -> Int32 {
+    var nodes: Arena[Node] = Arena[Node].new()
+    val tail = nodes.alloc(Node { value: 2, next: None })
+    val head = nodes.alloc(Node { value: 1, next: Some(tail) })
+    println(nodes.get(head).value)
+    nodes.reset()
+    return 0
+}
+```
+
+Contoh di atas adalah fence proposal: bentuk `Arena[T]`-nya sendiri sudah terimplementasi (§21), tetapi fence ini tidak dipakai sebagai bukti penerimaan baru.

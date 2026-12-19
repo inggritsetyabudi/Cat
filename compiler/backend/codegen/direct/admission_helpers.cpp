@@ -78,7 +78,11 @@ DirectTypeInfo require_admitted_type(
         }
         return false;
     };
-    if (mentions("Float128")) {
+    if (mentions("Pool")) {
+        detail += " (Pool[T, N] inline storage lowering is staged; it is tracked "
+                  "in the frontend only in this slice)"
+                  ". Hint: use Arena[T] for a heap arena today";
+    } else if (mentions("Float128")) {
         detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"
                   ". Hint: use Float64 for floating-point values today";
     } else if (mentionsAny({"Vec", "Map", "Set", "Queue"})) {

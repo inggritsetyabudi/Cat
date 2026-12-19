@@ -293,7 +293,10 @@ public:
             if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
                 FnWork work;
                 work.fn = fn;
-                work.root = fn->isShared || fn->name == "main" || !fn->body;
+                // `@test` functions are entry points for a test
+                // runner, so being uncalled is their normal state.
+                work.root = fn->isShared || fn->name == "main" || !fn->body ||
+                    fn->hasAnnotation("test");
                 if (fn->body) {
                     currentUses_ = &work.identUses;
                     walkFunction(*fn);
@@ -602,7 +605,10 @@ private:
             useName(ident->name);
         } else if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
             walkExpr(binary->left.get());
-            walkExpr(binary->right.get());
+            if (binary->op != "is") {
+                // The variant tag after `is` is not a name use.
+                walkExpr(binary->right.get());
+            }
         } else if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
             walkExpr(unary->operand.get());
         } else if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {

@@ -92,6 +92,7 @@ struct ModuleBuilder {
     llvm::Function* runtime_print_function(
         std::string_view callee, std::string_view effective_type);
     llvm::Function* division_by_zero_function();
+    llvm::Function* shift_out_of_range_function();
     llvm::Function* str_eq_function();
     // Declare (once) the outlined drop function for an Arena[T] /
     // Anchor[T] payload type and queue its body for generation

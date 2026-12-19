@@ -1,16 +1,16 @@
 choice Route {
-    left(value: Int32)
-    right(value: Int32)
+    left(Int32)
+    right(Int32)
 }
 
 choice ByteRoute {
-    left(value: UInt8)
-    right(value: UInt8)
+    left(UInt8)
+    right(UInt8)
 }
 
 choice TextRoute {
-    left(value: String)
-    right(value: String)
+    left(String)
+    right(String)
 }
 
 fn bump(value: Int32) -> Int32 {

@@ -1,0 +1,7 @@
+fn main() -> Int32 {
+    val value: Int32 = 7
+    if value is circle {
+        println(1)
+    }
+    return 0
+}

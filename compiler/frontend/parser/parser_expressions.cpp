@@ -8,7 +8,8 @@ using namespace parser_detail;
 
 namespace {
 
-// Arena final constructor spelling `Arena[T].new()` / `Id[T].new(...)`
+// Arena final constructor spelling `Arena[T].new()` / `Pool[T, N].new()`
+// / `Id[T].new(...)`
 // carries a type argument in expression position. There is no type
 // expression node in the AST, so the parsed TypeNode is encoded with
 // existing expression nodes and semantic analysis decodes it:
@@ -129,7 +130,16 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
         case TokenKind::LessEq:
         case TokenKind::Greater:
         case TokenKind::GreaterEq:
-        case TokenKind::KwIn: return 30;
+        case TokenKind::KwIn:
+        case TokenKind::KwIs: return 30;
+        // Bitwise binds tighter than comparison (PRD section 6, and
+        // Setya 2026-12-19): `a & b == c` is `(a & b) == c`, unlike
+        // C. Order high to low: << >>, &, ^, |, comparison.
+        case TokenKind::Pipe: return 32;
+        case TokenKind::Caret: return 34;
+        case TokenKind::Amp: return 36;
+        case TokenKind::ShiftLeft:
+        case TokenKind::ShiftRight: return 38;
         case TokenKind::Plus:
         case TokenKind::Minus: return 40;
         case TokenKind::Star:
@@ -145,7 +155,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
         return kind == TokenKind::EqEq || kind == TokenKind::NotEq ||
             kind == TokenKind::Less || kind == TokenKind::LessEq ||
             kind == TokenKind::Greater || kind == TokenKind::GreaterEq ||
-            kind == TokenKind::KwIn;
+            kind == TokenKind::KwIn || kind == TokenKind::KwIs;
     };
     const auto isRange = [](TokenKind kind) {
         return kind == TokenKind::DotDot || kind == TokenKind::DotDotEqual;
@@ -172,6 +182,39 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
         }
 
         const Token opToken = advance();
+        if (kind == TokenKind::KwIs) {
+            // `value is variant` tests a choice variant and yields
+            // Bool (Setya, 2026-12-19). The right side is a bare
+            // variant tag: a payload binding form is rejected here
+            // by name, and semantic analysis checks that the left
+            // side is a choice declaring the variant.
+            if (!check(TokenKind::Identifier)) {
+                failAtCurrent(
+                    "Expected a choice variant name after `is`, for example "
+                    "`shape is circle`. Hint: `is` only tests which variant a "
+                    "choice value holds; use `pick` to bind payload values.");
+            }
+            advance();
+            const Token variantToken = previous();
+            if (check(TokenKind::LParen)) {
+                failAt(variantToken,
+                       "`is` does not bind payload values: write `value is " +
+                           variantToken.text + "` to test the variant, and use "
+                           "`pick` with a `" + variantToken.text +
+                           "(...)` branch to bind the payload.");
+            }
+            auto expr = std::make_unique<BinaryExpr>();
+            expr->span = left->span;
+            expr->op = "is";
+            expr->left = std::move(left);
+            auto variant = std::make_unique<IdentExpr>();
+            variant->span = spanFromToken(variantToken);
+            variant->name = variantToken.text;
+            expr->right = std::move(variant);
+            left = std::move(expr);
+            sawComparison = true;
+            continue;
+        }
         if (kind == TokenKind::KwAs) {
             auto cast = std::make_unique<UnaryExpr>();
             cast->span = left->span;
@@ -231,7 +274,8 @@ std::unique_ptr<Expr> Parser::parseUnary() {
         return borrow;
     }
 
-    if (match(TokenKind::Minus) || match(TokenKind::KwNot)) {
+    if (match(TokenKind::Minus) || match(TokenKind::KwNot) ||
+        match(TokenKind::Tilde)) {
         auto unary = std::make_unique<UnaryExpr>();
         unary->span = spanFromToken(previous());
         unary->op = previous().text;
@@ -251,25 +295,37 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             failAtCurrent("Postfix chain is too long (limit 512); split it with intermediate bindings.");
         }
         if (auto* ident = dynamic_cast<IdentExpr*>(expr.get())) {
-            // `Arena[T].new()` / `Id[T].new(...)`: a bracketed type
-            // argument after a reserved arena name, encoded for sema
-            // (see encodeTypeAsExpr). Parsing it as a type here keeps
-            // nested generics, tuples and Array[T, N] payloads working.
-            if ((ident->name == "Arena" || ident->name == "Id") &&
+            // `Arena[T].new()` / `Pool[T, N].new()` / `Id[T].new(...)`:
+            // bracketed type arguments after a reserved arena name,
+            // encoded for sema (see encodeTypeAsExpr). Parsing them as
+            // types here keeps nested generics, tuples and Array[T, N]
+            // payloads working. Pool takes a payload type plus an
+            // integer capacity literal.
+            if ((ident->name == "Arena" || ident->name == "Pool" ||
+                 ident->name == "Id") &&
                 check(TokenKind::LBracket)) {
                 const SourceSpan span = ident->span;
                 const std::string name = ident->name;
-                auto params = parseBracketTypeArguments();
+                const size_t expectedArity = name == "Pool" ? 2 : 1;
+                auto params = parseBracketTypeArguments(name == "Pool");
                 auto head = std::make_unique<IdentExpr>();
                 head->span = span;
                 head->name = name;
                 auto index = std::make_unique<IndexExpr>();
                 index->span = span;
                 index->object = std::move(head);
-                if (params.size() == 1) {
+                if (params.size() == expectedArity && params.size() == 1) {
                     index->index = encodeTypeAsExpr(*params.front());
+                } else if (params.size() == expectedArity) {
+                    auto tuple = std::make_unique<TupleExpr>();
+                    tuple->span = span;
+                    for (const auto& param : params) {
+                        tuple->elements.push_back(encodeTypeAsExpr(*param));
+                    }
+                    index->index = std::move(tuple);
                 } else {
-                    // Wrong arity (Arena[] / Arena[A, B]): encode as a
+                    // Wrong arity (Arena[] / Arena[A, B] / Pool[T]):
+                    // encode as a
                     // marker call so sema can reject it by name instead
                     // of mistaking it for a tuple payload Arena[(A, B)].
                     auto marker = std::make_unique<CallExpr>();
@@ -319,6 +375,21 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             if (!check(TokenKind::RParen)) {
                 AllowShapeLiteralGuard allow(*this);
                 do {
+                    // Arguments are positional only; a name followed
+                    // by ':' is the named form (including a named
+                    // choice payload at construction). Name it
+                    // instead of failing on the ':' generically.
+                    if (check(TokenKind::Identifier) &&
+                        checkAhead(1, TokenKind::Colon)) {
+                        const Token argName = peek();
+                        failAt(argName,
+                               "Named arguments are not part of Cat: arguments "
+                               "are positional, so write the value only, not `" +
+                                   argName.text +
+                                   ": value`. Hint: choice payloads are "
+                                   "positional too; when a payload needs named "
+                                   "fields, wrap it in a shape and pass the shape.");
+                    }
                     call->args.push_back(parseExpression());
                 } while (match(TokenKind::Comma));
             }

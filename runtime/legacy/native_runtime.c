@@ -69,6 +69,14 @@ _Noreturn void claw_runtime_division_by_zero(void) {
     abort();
 }
 
+_Noreturn void claw_runtime_shift_out_of_range(void) __asm__(CLAW_RT_ASM(claw.runtime.defect.shift_out_of_range));
+
+_Noreturn void claw_runtime_shift_out_of_range(void) {
+    fputs("fatal: shift count is negative or at least the integer width; the shift count must be smaller than the width.\n", stderr);
+    fflush(stderr);
+    abort();
+}
+
 void* claw_runtime_anchor_alloc(int64_t size) {
     const size_t request = size <= 0 ? 1u : (size_t)size;
     void* ptr = malloc(request);

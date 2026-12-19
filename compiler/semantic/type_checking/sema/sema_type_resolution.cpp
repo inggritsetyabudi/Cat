@@ -80,14 +80,18 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return std::nullopt;
     }
 
-    if (receiverType.name == "Arena") {
-        // Arena final surface. The receiver borrow kind is the
-        // contract: alloc/try_alloc/get_mut/try_get_mut/reset mutate
-        // the arena (ref mut), get/try_get/len only read it (ref).
+    if (receiverType.name == "Arena" || receiverType.name == "Pool") {
+        // Arena final surface, shared identically by Arena[T] (heap,
+        // growing) and Pool[T, N] (inline, fixed capacity; a full
+        // pool is OOM: alloc aborts, try_alloc returns None). The
+        // receiver borrow kind is the contract:
+        // alloc/try_alloc/get_mut/try_get_mut/reset mutate the
+        // receiver (ref mut), get/try_get/len only read it (ref).
         // get/get_mut/try_get/try_get_mut return a borrow rooted in
         // the receiver, so the existing borrow checker blocks
-        // alloc/reset/get_mut while that borrow is live.
-        const ResolvedType payload = receiverType.params.size() == 1
+        // alloc/reset/get_mut while that borrow is live. There is no
+        // per-slot free on either type.
+        const ResolvedType payload = !receiverType.params.empty()
             ? receiverType.params.front()
             : makeUnknownType();
         ResolvedType idType = makePlainType("Id");
@@ -135,9 +139,13 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             signature.function.returnType = makePlainType("USize");
             return signature;
         }
-        if (methodName == "pool" || methodName == "bump") {
-            // Reserved for the v1.x pool/bump profile: registered only
-            // so the call is rejected by name with a tutor diagnostic.
+        if (receiverType.name == "Arena" &&
+            (methodName == "pool" || methodName == "bump")) {
+            // `Arena.pool(...)` is not a constructor (the fixed
+            // profile is the Pool[T, N] type) and a mixed-type bump
+            // arena is not part of the design; both are registered
+            // only so the call is rejected by name with a tutor
+            // diagnostic.
             signature.receiverType = asViewType(receiverType, "edit");
             signature.function.returnType = makeUnknownType();
             signature.isUnratifiedBuiltin = true;

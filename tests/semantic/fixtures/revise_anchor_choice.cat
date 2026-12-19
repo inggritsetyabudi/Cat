@@ -1,5 +1,5 @@
 choice StableText {
-    some(value: Anchor[String])
+    some(Anchor[String])
     none
 }
 

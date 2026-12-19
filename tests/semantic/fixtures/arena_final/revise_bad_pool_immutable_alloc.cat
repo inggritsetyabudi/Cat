@@ -1,0 +1,11 @@
+// alloc needs a mutable pool (var or ref mut), like Arena[T].
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    val pool: Pool[Node, 4] = Pool[Node, 4].new()
+    val id = pool.alloc(Node { value: 1 })
+    println(pool.get(id).value)
+    return 0
+}

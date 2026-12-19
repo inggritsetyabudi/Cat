@@ -318,19 +318,26 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         const ResolvedType valueType = assign->value ? analyzeExpr(assign->value.get(), &targetType) : makeUnknownType();
 
         if (assign->op != "=") {
-            const bool integerTarget = isIntegerLikeTypeName(targetType.name) || isIntegerLiteralType(targetType);
+            const bool integerTarget =
+                (isIntegerLikeTypeName(targetType.name) && targetType.name != "Char") ||
+                isIntegerLiteralType(targetType);
             const bool numericTarget = isNumericTypeName(targetType.name) || isNumericLiteralType(targetType);
+            const bool bitwiseCompound = assign->op == "&=" || assign->op == "|=" ||
+                assign->op == "^=" || assign->op == "<<=" || assign->op == ">>=";
             if (targetType.name == "Char") {
                 reportError(
                     assign,
                     "Compound assignment '" + assign->op +
                         "' on Char is not supported: Char is a Unicode scalar value, "
                         "not an integer (comparison and Char ranges remain supported).");
-            } else if ((assign->op == "%=" && !integerTarget) || (assign->op != "%=" && !numericTarget)) {
+            } else if (((assign->op == "%=" || bitwiseCompound) && !integerTarget) ||
+                       (assign->op != "%=" && !bitwiseCompound && !numericTarget)) {
                 reportError(
                     assign,
                     "Compound assignment '" + assign->op + "' requires " +
-                        (assign->op == "%=" ? "an integer target." : "a numeric target."));
+                        ((assign->op == "%=" || bitwiseCompound)
+                             ? "an integer target."
+                             : "a numeric target."));
             }
         }
 
@@ -695,11 +702,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr.get())) {
                     if (const auto* member = dynamic_cast<const MemberExpr*>(call->callee.get())) {
                         const ResolvedType* receiverType = lookupExprType(member->object.get());
-                        if (receiverType && receiverType->name == "Arena") {
+                        if (receiverType && (receiverType->name == "Arena" ||
+                                              receiverType->name == "Pool")) {
                             if (member->member == "try_alloc") {
                                 arenaMustUse =
                                     "the `Maybe` from `try_alloc` must be used; handle "
-                                    "`None` for allocation failure with `pick`, or bind "
+                                    "`None` for allocation failure (or a full pool) "
+                                    "with `pick`, or bind "
                                     "it to `_` explicitly if you intend to ignore it.";
                             } else if (member->member == "try_get" ||
                                        member->member == "try_get_mut") {

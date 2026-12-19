@@ -1,4 +1,4 @@
-// Arena final: the pool profile is reserved for v1.x and rejected by name.
+// Arena.pool(...) is not a constructor; the fixed profile is Pool[T, N].
 shape Node {
     value: Int32
 }

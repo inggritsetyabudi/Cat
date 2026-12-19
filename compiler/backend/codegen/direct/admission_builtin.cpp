@@ -31,6 +31,16 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         require_admitted_type(context, call.type, "builtin result");
     };
+    if (tag.rfind("Pool.", 0) == 0) {
+        // Pool[T, N] is tracked through sema/HIR/MIR/LIR with the
+        // identical Arena API, but its inline fixed-capacity storage
+        // has no native lowering yet. Reject by name here instead of
+        // silently heap-allocating like Arena[T].
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: Pool[T, N] inline "
+            "storage lowering is staged (frontend tracking only); use "
+            "Arena[T] for a heap arena today.");
+    }
     if (tag == "Char.from") {
         if (call.builtinReceiver.has_value() || call.args.size() != 1) {
             reject_admission(context.where() +

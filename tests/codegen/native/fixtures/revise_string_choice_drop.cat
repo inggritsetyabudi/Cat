@@ -1,5 +1,5 @@
 choice Wrapped[T] {
-    some(value: T)
+    some(T)
     none
 }
 

@@ -392,6 +392,16 @@ bool LlvmEmitter::emitTry(const LirTryInst& value, FunctionState& state, std::ve
 
 void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines) {
     const std::string builtinTag = value.builtinTag.value_or(tailSegment(value.callee));
+    if (builtinTag.rfind("Pool.", 0) == 0) {
+        // Pool[T, N] inline storage has no lowering in either
+        // backend yet; name the staged boundary instead of falling
+        // through to a generic call.
+        throw std::runtime_error(
+            "The native backend does not yet support Pool[T, N] inline storage "
+            "lowering (builtin '" + builtinTag +
+            "'); Pool is tracked in the frontend only in this slice. "
+            "Use Arena[T] for a heap arena today.");
+    }
     if (builtinTag == "Char.from") {
         if (value.args.size() != 1) {
             throw std::runtime_error("internal compiler error: native code generation expected one UInt32 argument for Char.from.");

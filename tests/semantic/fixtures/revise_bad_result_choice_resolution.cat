@@ -1,5 +1,5 @@
 choice Result[T, E] {
-    Ok(value: T)
+    Ok(T)
     Fail
 }
 

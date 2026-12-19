@@ -1,0 +1,12 @@
+choice Shape {
+    circle(Float64)
+    none
+}
+
+fn main() -> Int32 {
+    val figure: Shape = none
+    if figure is square {
+        println(1)
+    }
+    return 0
+}

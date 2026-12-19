@@ -88,9 +88,19 @@ private:
     ImportDecl parseImportDeclaration();
     ImportItem parseImportItem();
     void parseTypeParameterList(std::vector<std::string>* out);
-    std::vector<std::unique_ptr<TypeNode>> parseBracketTypeArguments();
+    std::vector<std::unique_ptr<TypeNode>> parseBracketTypeArguments(bool allowIntegerConst = false);
 
     std::unique_ptr<Decl> parseDeclaration();
+    // Leading `@name` annotations (PRD section 15 closed list:
+    // constructor/test/deprecated). Unknown names, arguments, and
+    // duplicates are parse errors, never ignored.
+    std::vector<Annotation> parseAnnotations();
+    void validateAnnotations(
+        const std::vector<Annotation>& annotations, const std::string& targetKind);
+    // Extra declarations synthesized while parsing (the
+    // `@constructor` generated `implements` block); parseFile drains
+    // them right after the declaration that produced them.
+    std::vector<std::unique_ptr<Decl>> pendingDecls;
     std::unique_ptr<FnDecl> parseFnDeclaration();
     std::unique_ptr<ShapeDecl> parseShapeDeclaration(bool isViewShape = false);
     std::unique_ptr<ChoiceDecl> parseChoiceDeclaration();

@@ -13,8 +13,8 @@ shape Holder {
 }
 
 choice Tag {
-    small(value: Int32)
-    big(value: Int32)
+    small(Int32)
+    big(Int32)
 }
 
 fn alloc_node(arena: ref mut Arena[Node], value: Int32) -> Id[Node] {

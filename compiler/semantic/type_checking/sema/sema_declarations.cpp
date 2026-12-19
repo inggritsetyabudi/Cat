@@ -378,9 +378,6 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                         "'" + variant.tag + "' is a Bool literal and cannot be used as a name. "
                         "Choose a different variant name, for example 'is_" + variant.tag + "'.");
                 }
-                for (const auto& payload : variant.payloads) {
-                    requireCase(payload.name, payload.span, false, "Field name", true);
-                }
             }
         } else if (const auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
             requireCase(contract->name, contract->span, true, "Type name");

@@ -147,11 +147,13 @@ bool isArenaStaticCall(const Expr* callee) {
         return false;
     }
     if (const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get())) {
-        return objectIdent->name == "Arena" || objectIdent->name == "Id";
+        return objectIdent->name == "Arena" || objectIdent->name == "Pool" ||
+            objectIdent->name == "Id";
     }
     if (const auto* index = dynamic_cast<const IndexExpr*>(member->object.get())) {
         const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
-        return headIdent && (headIdent->name == "Arena" || headIdent->name == "Id");
+        return headIdent && (headIdent->name == "Arena" || headIdent->name == "Pool" ||
+            headIdent->name == "Id");
     }
     return false;
 }

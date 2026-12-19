@@ -1,0 +1,12 @@
+// Pool has no per-slot free; reset frees everything at once.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Node, 4] = Pool[Node, 4].new()
+    val id = pool.alloc(Node { value: 1 })
+    pool.free(id)
+    println(pool.len())
+    return 0
+}

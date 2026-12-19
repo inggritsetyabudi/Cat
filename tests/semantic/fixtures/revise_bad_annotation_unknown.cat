@@ -1,0 +1,8 @@
+@derive(Show)
+shape Point {
+    share x: Int32
+}
+
+fn main() -> Int32 {
+    return 0
+}

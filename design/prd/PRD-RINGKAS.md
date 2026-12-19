@@ -33,7 +33,7 @@ try dibatasi sebagai initializer val pada Result, dengan shorthand yang mensyara
 
 ## 6. Operator, presedensi, asosiativitas 🟦
 
-Tabel tunggal menetapkan presedensi dan asosiativitas operator dalam empat grup bertahap, dengan perbedaan overflow debug defect dan release wrapping.
+Tabel tunggal menetapkan presedensi dan asosiativitas operator dalam empat grup bertahap, dengan overflow panic di semua mode termasuk release (keputusan 19 Des 2026, §22).
 
 ## 7. Range dan `scan item, i` 🟦
 
@@ -57,7 +57,7 @@ Lexer mendukung pemisah digit, radix, suffix numerik, Char Unicode, escape, dan 
 
 ## 12. String, interpolasi, dan komentar dokumen 🟦
 
-Str adalah view borrowed dan String adalah owned move-only dengan konversi eksplisit, batas borrow dan payload koleksi yang ketat; interpolasi dan builder ditunda.
+Str adalah view borrowed dan String adalah owned move-only dengan konversi eksplisit, batas borrow dan payload koleksi yang ketat; f-string diputuskan tanpa mini-bahasa format dan builder ditunda (§22).
 
 ## 13. Generic contract, `with`, dan lokasi `implements` 🟦
 
@@ -65,7 +65,7 @@ Generic memakai with untuk kontrak, sementara orphan rule membatasi lokasi imple
 
 ## 14. `slice` 🟦
 
-Slicing publik hanya melalui indexing dengan range, menghasilkan borrowed Str dengan pemeriksaan batas dan UTF-8; get menyediakan Maybe, sedangkan method slice publik dihapus.
+View range byte Str melalui indexing range dengan pemeriksaan batas dan UTF-8, get menyediakan Maybe; Span koleksi dibuat dengan span(a, b)/try_span(a, b) (§22).
 
 ## 15. `foreign c`, annotation, dan `rewrite` 🟦
 
@@ -85,7 +85,7 @@ Milestone v0.1 hingga v1.0 mengurutkan konsistensi, ekspresi, data, teks, tipe l
 
 ## 19. Keputusan dari celah di luar proposal
 
-Bagian ini menetapkan import super, overflow release, noalias untuk ref mut, dan audit Arena v0.9 sebagai keputusan tambahan di luar proposal.
+Bagian ini menetapkan import super dan noalias untuk ref mut; overflow release-nya superseded §22 (panic semua mode) dan audit Arena ditutup §21/§22.
 
 ## 20. Keputusan penutup ✅ (diputuskan agar tidak ada yang menggantung)
 
@@ -93,4 +93,8 @@ Keputusan penutup menetapkan bentuk Maybe, aturan penyempitan as, nama kontrak, 
 
 ## 21. Arena final: `Arena[T]` dan `Id[T]`
 
-Arena final bertipe homogen `Arena[T]`; `alloc` (receiver `ref mut`, abort saat OOM) mengembalikan pegangan polos `Id[T]`, `try_alloc` mengembalikan `Maybe[Id[T]]`, dan `get`/`get_mut` mengembalikan borrow langsung `ref T`/`ref mut T` — bukan `Maybe`. `Id` basi atau milik arena lain adalah bug logika: debug memeriksa generasi+tag lalu panic, release hanya bounds check, tidak pernah `None` dan tidak pernah memory-unsafe. Payload owned di-drop urutan terbalik saat `reset`/drop; pool/bump dicadangkan v1.x.
+Arena final bertipe homogen `Arena[T]`; `alloc` (receiver `ref mut`, abort saat OOM) mengembalikan pegangan polos `Id[T]`, `try_alloc` mengembalikan `Maybe[Id[T]]`, dan `get`/`get_mut` mengembalikan borrow langsung `ref T`/`ref mut T` — bukan `Maybe`. `Id` basi atau milik arena lain adalah bug logika: debug memeriksa generasi+tag lalu panic, release hanya bounds check, tidak pernah `None` dan tidak pernah memory-unsafe. Payload owned di-drop urutan terbalik saat `reset`/drop; `Pool[T, N]` inline sejajar `Arena[T]` diputuskan di §22, bump campur tipe ditolak.
+
+## 22. Keputusan final 19 Desember 2026: 13 keputusan dan revisi Arena
+
+Tiga belas keputusan final Setya (19 Des 2026) dan revisi Arena menetapkan generic fn/implements, kontrak bawaan, Span, elemen koleksi bebas, foreign c, annotation, payload posisional, bitwise/is, closure, f-string tanpa format-spec, Char/Unit, overflow panic semua mode, serta Pool[T, N] sejajar Arena[T]; keputusan bukan bukti implementasi.

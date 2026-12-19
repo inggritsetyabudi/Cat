@@ -1,6 +1,6 @@
 choice Decision {
-    yes(value: Int32)
-    no(value: Int32)
+    yes(Int32)
+    no(Int32)
 }
 
 share fn score(flag: Bool, base: Int32) -> Int32 {

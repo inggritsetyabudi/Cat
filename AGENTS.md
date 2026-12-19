@@ -122,7 +122,7 @@ At the time of this file:
 - must-use for `Result` and `Maybe` statement values is enforced
 - LLVM IR and native executable generation exist for the supported subset
 - product default backend `llvm-direct-lld` (no external `clang`); explicit deprecated legacy `--native-backend=clang` (CAT0302, parity frozen)
-- Arena heap profile is experimental (plain payloads only); fixed-pool Arena remains staged
+- Arena final `Arena[T]`/`Id[T]` is implemented (PRD section 21); `Pool[T, N]` is decided (PRD section 22, 2026-12-19) but not yet implemented; the 13 final decisions of 2026-12-19 are recorded in PRD section 22 as decided design, mostly not yet implemented
 - implementation status: `docs/compiler/STATUS.md` (dated); do not restate status here
 
 ## Near-Term Roadmap

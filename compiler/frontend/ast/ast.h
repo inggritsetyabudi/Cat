@@ -243,8 +243,25 @@ struct RawStmt : public Stmt {
     std::unique_ptr<BlockStmt> body;
 };
 
+// A compiler-builtin annotation (`@constructor`, `@test`,
+// `@deprecated`; PRD section 15 closed list). The parser rejects any
+// other name, so an annotation is never silently ignored.
+struct Annotation {
+    SourceSpan span;
+    std::string name;
+};
+
 struct Decl : public AstNode {
     bool isShared = false;
+    std::vector<Annotation> annotations;
+    bool hasAnnotation(const std::string& name) const {
+        for (const auto& annotation : annotations) {
+            if (annotation.name == name) {
+                return true;
+            }
+        }
+        return false;
+    }
     std::optional<std::string> documentation;
     SourceSpan documentationSpan;
 };

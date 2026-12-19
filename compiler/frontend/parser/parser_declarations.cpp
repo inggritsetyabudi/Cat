@@ -77,12 +77,21 @@ void Parser::parseTypeParameterList(std::vector<std::string>* out) {
     }
 }
 
-std::vector<std::unique_ptr<TypeNode>> Parser::parseBracketTypeArguments() {
+std::vector<std::unique_ptr<TypeNode>> Parser::parseBracketTypeArguments(bool allowIntegerConst) {
     std::vector<std::unique_ptr<TypeNode>> params;
     consume(TokenKind::LBracket, "Expected '[' to start type arguments");
     if (!check(TokenKind::RBracket)) {
         do {
-            params.push_back(parseType());
+            if (allowIntegerConst && match(TokenKind::IntLiteral)) {
+                auto capacity = std::make_unique<TypeNode>();
+                capacity->span = spanFromToken(previous());
+                capacity->name = previous().text;
+                capacity->isIntegerConst = true;
+                capacity->integerConstValue = previous().text;
+                params.push_back(std::move(capacity));
+            } else {
+                params.push_back(parseType());
+            }
         } while (match(TokenKind::Comma));
     }
     consume(TokenKind::RBracket, "Expected ']' after type arguments");
@@ -163,6 +172,10 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
                     hasPendingDocumentation = false;
                 }
                 module->declarations.push_back(std::move(decl));
+                for (auto& pending : pendingDecls) {
+                    module->declarations.push_back(std::move(pending));
+                }
+                pendingDecls.clear();
             }
         } catch (const DiagnosticError& error) {
             if (fatalError) throw;
@@ -195,7 +208,117 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
     return module;
 }
 
+
+namespace {
+
+// The closed v1 builtin annotation list (PRD section 15). Adding a
+// name here is a language decision, not a parser convenience:
+// `@derive`/`@inline` from design examples stay unknown until the
+// macro/annotation design that owns them is ratified.
+bool isBuiltinAnnotation(const std::string& name) {
+    return name == "constructor" || name == "test" || name == "deprecated";
+}
+
+std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type) {
+    auto copy = std::make_unique<TypeNode>();
+    copy->span = type.span;
+    copy->name = type.name;
+    copy->isIntegerConst = type.isIntegerConst;
+    copy->integerConstValue = type.integerConstValue;
+    copy->isTuple = type.isTuple;
+    copy->viewKind = type.viewKind;
+    copy->scopeName = type.scopeName;
+    copy->viewScope = type.viewScope;
+    for (const auto& param : type.params) {
+        copy->params.push_back(cloneTypeNode(*param));
+    }
+    return copy;
+}
+
+} // namespace
+
+std::vector<Annotation> Parser::parseAnnotations() {
+    std::vector<Annotation> annotations;
+    while (match(TokenKind::At)) {
+        const Token atToken = previous();
+        if (!check(TokenKind::Identifier)) {
+            failAtCurrent(
+                "Expected an annotation name after '@', for example "
+                "`@constructor`, `@test`, or `@deprecated`.");
+        }
+        advance();
+        const Token nameToken = previous();
+        Annotation annotation;
+        annotation.span = spanFromToken(atToken);
+        annotation.span.length = 1 + nameToken.text.size();
+        annotation.name = nameToken.text;
+        if (!isBuiltinAnnotation(annotation.name)) {
+            failAt(atToken,
+                   "Unknown annotation '@" + annotation.name +
+                       "'. Cat has only the compiler-builtin annotations "
+                       "`@constructor`, `@test`, and `@deprecated`; an unknown "
+                       "annotation is an error, never ignored. Hint: check the "
+                       "spelling, or remove the annotation.");
+        }
+        if (check(TokenKind::LParen)) {
+            failAt(nameToken,
+                   "Annotation '@" + annotation.name +
+                       "' takes no arguments. Hint: write it without "
+                       "parentheses, for example `@" + annotation.name + "`.");
+        }
+        for (const auto& existing : annotations) {
+            if (existing.name == annotation.name) {
+                failAt(atToken,
+                       "Duplicate annotation '@" + annotation.name +
+                           "'. Hint: keep one `@" + annotation.name + "`.");
+            }
+        }
+        annotations.push_back(std::move(annotation));
+    }
+    return annotations;
+}
+
+void Parser::validateAnnotations(
+    const std::vector<Annotation>& annotations, const std::string& targetKind) {
+    for (const auto& annotation : annotations) {
+        const bool allowed =
+            (annotation.name == "constructor" && targetKind == "shape") ||
+            (annotation.name == "test" && targetKind == "fn") ||
+            (annotation.name == "deprecated" &&
+             (targetKind == "fn" || targetKind == "method"));
+        if (allowed) {
+            continue;
+        }
+        const std::string remedy =
+            annotation.name == "constructor"
+                ? "`@constructor` goes on a `shape` and generates its `new(...)` constructor."
+                : annotation.name == "test"
+                    ? "`@test` goes on a top-level `fn`."
+                    : "`@deprecated` goes on a `fn` or a method.";
+        // failAt needs a token; rebuild the message through the
+        // recorded span by failing at the current position is wrong,
+        // so throw the diagnostic directly with the annotation span.
+        throw DiagnosticError(
+            "Parsing failed.",
+            std::vector<Diagnostic>{Diagnostic{
+                "parse",
+                "Annotation '@" + annotation.name + "' cannot be used on a " +
+                    targetKind + ". Hint: " + remedy,
+                annotation.span}});
+    }
+}
+
 std::unique_ptr<Decl> Parser::parseDeclaration() {
+    std::vector<Annotation> annotations = parseAnnotations();
+    if (annotations.empty() && check(TokenKind::Identifier)) {
+        const std::string word = peek().text;
+        if (isBuiltinAnnotation(word) || word == "derive" || word == "inline") {
+            failAtCurrent(
+                "Annotations start with '@': write `@" + word +
+                "`, not `" + word + "`. The builtin annotations are "
+                "`@constructor`, `@test`, and `@deprecated`.");
+        }
+    }
     bool isShared = match(TokenKind::KwShare);
     const bool isViewShape = (check(TokenKind::KwView) || (check(TokenKind::Identifier) && peek().text == "view")) &&
                              checkAhead(1, TokenKind::KwShape);
@@ -207,33 +330,101 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         if (isViewShape) {
             failAt(previous(), "'view' may only be used with 'shape'.");
         }
+        validateAnnotations(annotations, "fn");
         auto fn = parseFnDeclaration();
         fn->isShared = isShared;
+        fn->annotations = std::move(annotations);
         return fn;
     }
     if (match(TokenKind::KwShape)) {
+        validateAnnotations(annotations, "shape");
         auto shape = parseShapeDeclaration(isViewShape);
         shape->isShared = isShared;
+        shape->annotations = annotations;
+        if (shape->hasAnnotation("constructor")) {
+            if (shape->isViewShape || !shape->typeParams.empty()) {
+                throw DiagnosticError(
+                    "Parsing failed.",
+                    std::vector<Diagnostic>{Diagnostic{
+                        "parse",
+                        "`@constructor` is not supported on a " +
+                            std::string(shape->isViewShape ? "view shape" : "generic shape") +
+                            " yet. Hint: write `implements " + shape->name +
+                            " { fn new(...) }` by hand for this shape.",
+                        shape->annotations.front().span}});
+            }
+            // Generate `implements Name { fn new(fields...) -> Name {
+            // return Name { field: field } } }` in this module, so
+            // the shape-literal locality rule is not loosened. A
+            // hand-written duplicate `new` is the ordinary duplicate
+            // method error in semantic analysis.
+            auto impl = std::make_unique<ImplementsDecl>();
+            impl->span = shape->annotations.front().span;
+            impl->typeName = shape->name;
+            auto ctor = std::make_unique<FnDecl>();
+            ctor->span = shape->annotations.front().span;
+            ctor->name = "new";
+            auto init = std::make_unique<ShapeInitExpr>();
+            init->span = ctor->span;
+            init->name = shape->name;
+            for (const auto& field : shape->fields) {
+                FnParam param;
+                param.span = field.span;
+                param.name = field.name;
+                param.type = cloneTypeNode(*field.type);
+                ctor->params.push_back(std::move(param));
+                ShapeInitField initField;
+                initField.span = field.span;
+                initField.name = field.name;
+                auto value = std::make_unique<IdentExpr>();
+                value->span = field.span;
+                value->name = field.name;
+                initField.value = std::move(value);
+                init->fields.push_back(std::move(initField));
+            }
+            auto returnType = std::make_unique<TypeNode>();
+            returnType->span = ctor->span;
+            returnType->name = shape->name;
+            ctor->returnType = std::move(returnType);
+            auto body = std::make_unique<BlockStmt>();
+            body->span = ctor->span;
+            auto ret = std::make_unique<ReturnStmt>();
+            ret->span = ctor->span;
+            ret->value = std::move(init);
+            body->statements.push_back(std::move(ret));
+            ctor->body = std::move(body);
+            impl->methods.push_back(std::move(ctor));
+            pendingDecls.push_back(std::move(impl));
+        }
         return shape;
     }
     if (match(TokenKind::KwChoice)) {
         if (isViewShape) {
             failAt(previous(), "'view' may only be used with 'shape'.");
         }
+        validateAnnotations(annotations, "choice");
         auto choice = parseChoiceDeclaration();
         choice->isShared = isShared;
+        choice->annotations = std::move(annotations);
         return choice;
     }
     if (isViewShape) {
         failAt(previous(), "Expected 'shape' after 'view'.");
     }
     if (match(TokenKind::KwImplements)) {
-        return parseImplementsDeclaration();
+        validateAnnotations(annotations, "implements");
+        auto impl = parseImplementsDeclaration();
+        impl->annotations = std::move(annotations);
+        return impl;
     }
     if (match(TokenKind::KwContract)) {
-        return parseContractDeclaration();
+        validateAnnotations(annotations, "contract");
+        auto contract = parseContractDeclaration();
+        contract->annotations = std::move(annotations);
+        return contract;
     }
     if (match(TokenKind::KwStatic)) {
+        validateAnnotations(annotations, "static");
         if (isShared) {
             failAt(previous(), "`static` cannot be combined with `share`.");
         }
@@ -245,7 +436,13 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         stat->type = parseType();
         consume(TokenKind::Equal, "Expected '=' for static initializer");
         stat->init = parseExpression();
+        stat->annotations = std::move(annotations);
         return stat;
+    }
+    if (!annotations.empty()) {
+        failAtCurrent(
+            "Expected a declaration after the annotation, for example "
+            "`@constructor shape Name { ... }` or `@test fn name() { ... }`.");
     }
     failAtCurrent("Unexpected token at top level.");
 }
@@ -350,10 +547,13 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
 
     consume(TokenKind::LBrace, "Expected '{' to start implements body");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
+        std::vector<Annotation> annotations = parseAnnotations();
         if (!match(TokenKind::KwFn)) {
             failAtCurrent("Expected 'fn' inside 'implements' block");
         }
+        validateAnnotations(annotations, "method");
         auto fn = parseFnDeclaration();
+        fn->annotations = std::move(annotations);
         impl->methods.push_back(std::move(fn));
     }
     consume(TokenKind::RBrace, "Expected '}' to end implements body");
@@ -370,10 +570,13 @@ std::unique_ptr<ContractDecl> Parser::parseContractDeclaration() {
 
     consume(TokenKind::LBrace, "Expected '{' to start contract body");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
+        std::vector<Annotation> annotations = parseAnnotations();
         if (!match(TokenKind::KwFn)) {
             failAtCurrent("Expected 'fn' inside 'contract' block");
         }
+        validateAnnotations(annotations, "method");
         auto fn = parseFnDeclaration();
+        fn->annotations = std::move(annotations);
         // In contracts, methods usually have no body. 
         // parseFnDeclaration() parses an optional block if '{' is present, otherwise expects no block.
         // If there's no block, fn->body will be null, which is correct for contract interfaces.
@@ -403,11 +606,27 @@ std::unique_ptr<ChoiceDecl> Parser::parseChoiceDeclaration() {
         if (match(TokenKind::LParen)) {
             if (!check(TokenKind::RParen)) {
                 do {
+                    // Choice payloads are positional only (Setya,
+                    // 2026-12-19): `circle(Float64)`, never
+                    // `circle(radius: Float64)`. A name followed by
+                    // ':' is the named form; name it and point at
+                    // the shape wrapper instead of failing generically.
+                    if (check(TokenKind::Identifier) &&
+                        checkAhead(1, TokenKind::Colon)) {
+                        const Token payloadName = peek();
+                        failAt(payloadName,
+                               "Choice payloads are positional and have no names: "
+                               "write the payload type only, for example "
+                               "`" + variant.tag + "(Float64)`, not `" +
+                                   variant.tag + "(" + payloadName.text +
+                                   ": Float64)`. Hint: when a payload needs named "
+                                   "fields, wrap it in a shape, for example "
+                                   "`" + variant.tag + "(Circle)` with "
+                                   "`shape Circle { " + payloadName.text +
+                                   ": Float64 }`.");
+                    }
                     FnParam payload;
-                    consumeNameToken("Expected payload name");
-                    payload.span = spanFromToken(previous());
-                    payload.name = previous().text;
-                    consume(TokenKind::Colon, "Expected ':' after payload name");
+                    payload.span = spanFromToken(peek());
                     payload.type = parseType();
                     variant.payloads.push_back(std::move(payload));
                 } while (match(TokenKind::Comma));
@@ -416,6 +635,7 @@ std::unique_ptr<ChoiceDecl> Parser::parseChoiceDeclaration() {
         }
 
         choice->variants.push_back(std::move(variant));
+        match(TokenKind::Comma);
     }
     consume(TokenKind::RBrace, "Expected '}' to end choice body");
     return choice;
@@ -490,6 +710,31 @@ std::unique_ptr<TypeNode> Parser::parseType() {
             length->integerConstValue = previous().text;
             type->params.push_back(std::move(length));
             consume(TokenKind::RBracket, "Expected ']' after Array length.");
+        } else if (type->name == "Pool") {
+            // Pool[T, N]: payload type plus a compile-time capacity
+            // literal, like Array[T, N]. A missing or non-literal
+            // capacity is left for sema to reject by name, so parse
+            // what is there instead of failing in the parser.
+            consume(TokenKind::LBracket, "Expected '[' after Pool");
+            if (!check(TokenKind::RBracket)) {
+                type->params.push_back(parseType());
+                if (match(TokenKind::Comma)) {
+                    if (match(TokenKind::IntLiteral)) {
+                        auto capacity = std::make_unique<TypeNode>();
+                        capacity->span = spanFromToken(previous());
+                        capacity->name = previous().text;
+                        capacity->isIntegerConst = true;
+                        capacity->integerConstValue = previous().text;
+                        type->params.push_back(std::move(capacity));
+                    } else {
+                        type->params.push_back(parseType());
+                    }
+                    while (match(TokenKind::Comma)) {
+                        type->params.push_back(parseType());
+                    }
+                }
+            }
+            consume(TokenKind::RBracket, "Expected ']' after Pool type arguments.");
         } else {
             type->params = parseBracketTypeArguments();
         }

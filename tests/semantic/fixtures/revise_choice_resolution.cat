@@ -1,11 +1,11 @@
 choice Packet[T] {
-    data(value: T)
+    data(T)
     empty
 }
 
 choice Result[T, E] {
-    Ok(value: T)
-    Fail(error: E)
+    Ok(T)
+    Fail(E)
 }
 
 fn packet_value(packet: Packet[Int32]) -> Int32 {

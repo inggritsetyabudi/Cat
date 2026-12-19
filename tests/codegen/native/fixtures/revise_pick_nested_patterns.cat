@@ -1,5 +1,5 @@
 choice Pair {
-    pair(result: Result[Int32, Int32], extra: Int32)
+    pair(Result[Int32, Int32], Int32)
     empty
 }
 

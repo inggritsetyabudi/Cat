@@ -1,4 +1,4 @@
-// Arena final: the bump profile is reserved for v1.x and rejected by name.
+// No mixed-type bump arena exists in Cat (Arena revision, 19 Dec 2026).
 shape Node {
     value: Int32
 }

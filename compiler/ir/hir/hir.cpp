@@ -101,6 +101,9 @@ std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
     std::ostringstream out;
     const auto* signature = sema.lookupFunctionSignature(fn);
 
+    for (const auto& annotation : fn->annotations) {
+        out << indentText(indent) << "hir.annotation @" << annotation.name << "\n";
+    }
     out << indentText(indent) << "hir.fn " << fn->name << "(";
     for (size_t i = 0; i < fn->params.size(); ++i) {
         if (i > 0) {
@@ -152,6 +155,9 @@ std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
 
 std::string HirEmitter::emitShape(const ShapeDecl* shape, int indent) const {
     std::ostringstream out;
+    for (const auto& annotation : shape->annotations) {
+        out << indentText(indent) << "hir.annotation @" << annotation.name << "\n";
+    }
     out << indentText(indent) << "hir." << (shape->isViewShape ? "view_shape " : "shape ")
         << shape->name;
     if (shape->isViewShape && !shape->scopeParamName.empty()) {

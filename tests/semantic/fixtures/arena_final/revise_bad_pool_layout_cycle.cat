@@ -1,0 +1,11 @@
+// Pool storage is inline, so a shape holding Pool[Itself, N] has no
+// finite layout; unlike heap Arena[T] it is not an indirection.
+shape Node {
+    value: Int32
+    children: Pool[Node, 2]
+}
+
+fn main() -> Int32 {
+    println(0)
+    return 0
+}

@@ -512,6 +512,33 @@
     "fixtures": [],
     "assertions": []
   },
+  "G2-PRD-6-KEPUTUSAN-FE1": {
+    "source_anchor": "design/prd/PRD.md#6-operator-presedensi-asosiativitas",
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_bitwise_is_annotation.cat",
+      "tests/semantic/fixtures/revise_bitwise_operators.cat",
+      "tests/semantic/fixtures/revise_is_operator.cat",
+      "tests/semantic/fixtures/revise_bad_annotation_unknown.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"bitwise operators and precedence\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"is operator tests choice variant\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"unknown annotation is an error\""
+      },
+      {
+        "path": "tests/codegen/native/run_native_tests.sh",
+        "text": "\"$CLAW_EXE\" build --native-backend=clang \"$NATIVE_FIXTURE_DIR/revise_bitwise_is_annotation.cat\" \"$bitwise_is_output\" >/dev/null"
+      }
+    ]
+  },
   "G2-PRD-6-COMPOUND": {
     "source_anchor": "design/prd/PRD.md#6-operator-presedensi-asosiativitas",
     "fixtures": [
@@ -3031,6 +3058,23 @@
       }
     ]
   },
+  "G2-POOL-FRONTEND": {
+    "source_anchor": "design/prd/PRD.md#21-arena-final-arenat-dan-idt",
+    "fixtures": [
+      "tests/semantic/fixtures/arena_final/revise_pool_basic.cat",
+      "tests/semantic/fixtures/arena_final/revise_pool_field_param.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"pool/basic\" \"$arena_final_dir/revise_pool_basic.cat\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"pool/field_param\" \"$arena_final_dir/revise_pool_field_param.cat\""
+      }
+    ]
+  },
   "G2-PRD-2-VEC-GROWTH": {
     "source_anchor": "design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
     "fixtures": [
@@ -3051,5 +3095,75 @@
         "text": "\"$CLAW_EXE\" build --native-backend=clang \"$NATIVE_FIXTURE_DIR/revise_vec_push_pop.cat\" \"$vec_push_pop_output\" >/dev/null"
       }
     ]
+  },
+  "G2-PRD-22-GENERIC-FN": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-GENERIC-IMPLEMENTS": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-BUILTIN-CONTRACTS": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-SPAN": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-COLLECTION-ELEMENTS": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-FOREIGN": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-ANNOTATION": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-CHOICE-PAYLOAD": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-BITWISE-IS": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-CLOSURE": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-FSTRING": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-CHAR-STRING-UNIT": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-OVERFLOW": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
+  },
+  "G2-PRD-22-POOL": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [],
+    "assertions": []
   }
 }

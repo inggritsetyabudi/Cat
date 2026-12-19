@@ -1,6 +1,6 @@
 choice Route {
-    left(value: Int32)
-    right(value: Int32)
+    left(Int32)
+    right(Int32)
 }
 
 fn select(route: Route) -> Int32 {

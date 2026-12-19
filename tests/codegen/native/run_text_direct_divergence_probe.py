@@ -248,7 +248,7 @@ fn main() -> Int32 { val v = vec[1, 2]
     return 0 }"""
     c["choice-vec-payload"] = """
 choice Wrap {
-    items(value: Vec[Int32])
+    items(Vec[Int32])
     empty
 }
 fn main() -> Int32 {
@@ -616,7 +616,7 @@ def inventory_gaps() -> list[str]:
         "Foreign": "foreign", "Static": "static",
         "Contract": "contract", "Implements": "implements",
         "With": "with", "Self": "self", "True": "true",
-        "False": "false",
+        "False": "false", "Is": "is",
     }
     for keyword in keywords:
         spelling = spellings.get(keyword)

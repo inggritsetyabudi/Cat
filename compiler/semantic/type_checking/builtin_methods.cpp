@@ -159,11 +159,17 @@ std::string unratifiedBuiltinMethodMessage(
     const std::string& methodName) {
     const std::string call = "`" + receiverName + "." + methodName + "(...)`";
     std::string hint;
-    if (receiverName == "Arena" && (methodName == "pool" || methodName == "bump")) {
-        return "`Arena." + methodName +
-            "(...)` is reserved for a future pool/bump arena profile and cannot be used yet. "
-            "Hint: use `Arena[T].new()` for a heap arena today; `alloc` aborts on allocation "
-            "failure and `try_alloc` returns `Maybe[Id[T]]`.";
+    if (receiverName == "Arena" && methodName == "pool") {
+        return "`Arena.pool(...)` is not a constructor. Hint: the fixed-capacity "
+            "profile is its own type: bind `var pool: Pool[T, N] = Pool[T, N].new()` "
+            "with a compile-time capacity `N`; a full pool behaves like allocation "
+            "failure (`alloc` aborts, `try_alloc` returns `None`).";
+    }
+    if (receiverName == "Arena" && methodName == "bump") {
+        return "`Arena.bump(...)` is not part of Cat: there is no mixed-type bump "
+            "arena. Hint: use one `Arena[T]` (or `Pool[T, N]`) per payload type; "
+            "`alloc` aborts on allocation failure and `try_alloc` returns "
+            "`Maybe[Id[T]]`.";
     }
     if (methodName == "find_byte" || methodName == "count_byte" || methodName == "contains_byte") {
         hint = "Hint: walk the bytes with `scan byte over text { ... }` and compare each `UInt8` yourself; "

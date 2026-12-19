@@ -171,13 +171,16 @@ void validate_call(FunctionContext& context, const LirCallInst& call) {
 void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
     static const std::unordered_set<std::string> arithmetic_ops = {
         "add", "sub", "mul", "div", "rem"};
+    static const std::unordered_set<std::string> bitwise_ops = {
+        "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"};
     static const std::unordered_set<std::string> comparison_ops = {
         "eq", "neq", "lt", "lte", "gt", "gte"};
     const bool is_arithmetic = arithmetic_ops.contains(binary.op);
+    const bool is_bitwise = bitwise_ops.contains(binary.op);
     const bool is_comparison = comparison_ops.contains(binary.op);
     const bool is_range = binary.op == "range_exclusive" || binary.op == "range_inclusive";
     const bool is_membership = binary.op == "in";
-    if (!is_arithmetic && !is_comparison && !is_range && !is_membership) {
+    if (!is_arithmetic && !is_bitwise && !is_comparison && !is_range && !is_membership) {
         reject_admission(context.where() + ": binary op '" + binary.op +
             "' is not supported by the native backend yet.");
     }
@@ -210,7 +213,11 @@ void validate_binary(FunctionContext& context, const LirBinaryInst& binary) {
         validate_value(context, binary.right, binary.right.type, "membership range");
         return;
     }
-    if (is_arithmetic) {
+    if (is_arithmetic || is_bitwise) {
+        if (is_bitwise && !is_direct_integer_type(result_type)) {
+            reject_admission(context.where() + ": binary op '" + binary.op +
+                "' result type '" + binary.type + "' is not an integer type.");
+        }
         if (!is_direct_integer_type(result_type) && !is_direct_floating_type(result_type)) {
             reject_admission(context.where() + ": binary op '" + binary.op +
                 "' result type '" + binary.type + "' is not numeric.");
@@ -479,7 +486,11 @@ void validate_switch(FunctionContext& context, const LirSwitchInst& switch_inst)
             reject_admission(context.where() + ": switch case '" + item.tag +
                 "' does not exist on type '" + switch_inst.value.type + "'.");
         }
-        if (item.bindings.size() != case_info->payload_types.size()) {
+        // Zero bindings is a tag-only test (the `is` operator
+        // desugar, or a pick branch that ignores the payload);
+        // otherwise every payload must be bound exactly once.
+        if (!item.bindings.empty() &&
+            item.bindings.size() != case_info->payload_types.size()) {
             reject_admission(context.where() + ": switch case '" + item.tag + "' binds " +
                 std::to_string(item.bindings.size()) +
                 (item.bindings.size() == 1 ? " name for " : " names for ") +
@@ -491,7 +502,7 @@ void validate_switch(FunctionContext& context, const LirSwitchInst& switch_inst)
                 "' binding identities do not match its bindings.");
         }
         for (const std::string& payload_type : case_info->payload_types) {
-            if (payload_type == "Unit") {
+            if (payload_type == "Unit" && !item.bindings.empty()) {
                 reject_admission(context.where() + ": switch case '" + item.tag +
                     "' Unit payload binding is not supported by the native backend yet.");
             }

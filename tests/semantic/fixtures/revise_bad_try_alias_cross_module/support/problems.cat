@@ -1,5 +1,5 @@
 share choice Problem[T] {
-    issue(value: T)
+    issue(T)
 }
 
 share fn produce() -> Result[Int32, Problem[String]] {

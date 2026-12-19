@@ -36,7 +36,8 @@ Status vocabulary, exactly three values:
   evidence. Gap rows are not claims in either direction.
 
 This is a seed, not a completeness certificate. The G2 ledger
-(`design/FEATURE-STATUS.md`, 476 atoms) remains the canonical
+(`design/FEATURE-STATUS.md`, 490 atoms) remains the canonical
+(`design/FEATURE-STATUS.md`, 477 atoms) remains the canonical
 per-slice label inventory; this file is the per-syntax-form view
 the frontend-first direction asks for, and the two must not
 contradict each other. Where a row's evidence is only a frontend
@@ -56,7 +57,7 @@ declarations, with non-fatal warnings carried on the module).
 | `shape Name { field: Type }` (`ShapeDecl`) | accepted+validated | nominal; borrowed fields in ordinary shapes honestly rejected (`revise_bad_shape_ref_field.cat`) |
 | `shape Name[T] { ... }` generic shape | accepted+validated | bounded instantiations; nested generic literals need an expected concrete type (`revise_nested_scoped_generic.cat`) |
 | `view shape Name[s] { field: ref[s] T }` | accepted+validated | local/scoped carriers, direct and nested generic paths (`revise_view_shape_scope.cat`) |
-| `choice Name { variant(Payload), ... }` (`ChoiceDecl`) | accepted+validated | lowercase user variants; payload forms bounded per row below |
+| `choice Name { variant(Payload), ... }` (`ChoiceDecl`) | accepted+validated | lowercase user variants; payloads positional only, named payload in declaration/pattern/construction honestly rejected with a shape-wrapper hint (`revise_choice_positional_payload.cat`, `revise_bad_choice_named_payload_*.cat`) |
 | `contract Name { fn ... }` (`ContractDecl`) | accepted+validated | `revise_contract.cat`; duplicate/unknown contract methods rejected |
 | `implements Name { fn ... }` (`ImplementsDecl`) | accepted+validated | methods incl. `self: ref` / `ref mut`; `revise_implements.cat` |
 | `implements Name with Contract { ... }` | accepted+validated | `revise_contract.cat`, `revise_implements_advanced.cat` |
@@ -65,9 +66,9 @@ declarations, with non-fatal warnings carried on the module).
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
 | `foreign` declarations / PRD `foreign c` | honestly rejected | full foreign surface staged; raw/opaque handles rejected by name in sema/admission; safe-contract workspace fixture is the bounded exception |
 | generic functions `fn name[T](args)` | honestly rejected | no generic-fn syntax in the parser; rejected at parse with a diagnostic, not silently parsed |
-| named call arguments | honestly rejected | calls are positional only (PRD); no label syntax |
+| named call arguments | honestly rejected | calls are positional only (PRD); named form rejected by name with a shape-wrapper hint (`revise_bad_choice_named_payload_construct.cat`) |
 | function types / closures | honestly rejected | outside the surface; no AST node, parse/sema rejection, staged |
-| annotations (`@...`) | not yet tracked (gap) | PRD annotation atoms exist in G2; no AST node and no rejection fixture found at seeding |
+| annotations (`@constructor`/`@test`/`@deprecated`, `Annotation`) | accepted+validated | closed PRD section 15 list; unknown (`@derive`/`@inline`), missing `@`, arguments, duplicates, wrong target honestly rejected by name; `@constructor` generates `new` for a non-generic shape, `@test` is a dead-code root, `@deprecated` warns at call sites (`revise_annotation_builtins.cat`, `revise_bad_annotation_*.cat`) |
 | doc comments `///` | accepted+validated | top-level data, `claw doc` Markdown; member/import traversal not covered (`revise_doc_comments.cat`) |
 | line/block comments | accepted+validated | lexer fixtures incl. unterminated block comment rejection |
 
@@ -92,7 +93,7 @@ declarations, with non-fatal warnings carried on the module).
 | `Range[T]`, T integer width or `Char` | accepted+validated | construction, `in`, `scan`; mixed/float endpoints rejected |
 | `Result[T, E]`, `Maybe[T]` | accepted+validated | must-use; `Ok`/`Fail`/`Some`/`None` are the only capitalized built-in variants |
 | `Anchor[T]` | accepted+validated | stable owned cell, bounded payloads; nested owned payload restrictions rejected by name |
-| `Arena[T]` / `Id[T]` / `ArenaError` | accepted+validated | final Arena surface, PRD section 21; pool/bump profiles honestly rejected (v1.x) |
+| `Arena[T]` / `Id[T]` / `ArenaError` | accepted+validated | final Arena surface, PRD section 21; Pool[T, N] identical API frontend-tracked, inline lowering honestly rejected by name; no bump arena |
 | `Set[T]` / `Map[K, V]` / `Queue[T]` types and methods | honestly rejected | staged; `check` rejects by name until hash/equality/Queue form are ratified |
 | user generic type `Name[T]` | accepted+validated | shape/choice instantiations within tested bounds |
 | qualified type syntax `module.Name` | honestly rejected | import the type by name or alias; no qualified form |
@@ -149,7 +150,9 @@ declarations, with non-fatal warnings carried on the module).
 | unary `-` (`UnaryExpr`) | accepted+validated | numeric scalars incl. Float64; unsigned/Char negation rejected |
 | ranges `a..b`, `a..=b`, membership `x in range` | accepted+validated | endpoint types must match; Str ranges are `Range[Int32]` byte offsets |
 | cast `value as Type` | accepted+validated | numeric casts; `Char` is not an `as` target (`Char.from` instead) |
-| bitwise operators, `is`, postfix `!` | honestly rejected | not in the implemented operator set; no silent parsing as something else |
+| bitwise `& \| ^ ~ << >>`, compound `&= \|= ^= <<= >>=` | accepted+validated | integer operands of one type; precedence above comparison; overshift/negative count is a runtime defect in both backends (`revise_bitwise_operators.cat`, `run_shift_defect_tests.py`) |
+| `value is variant` (`KwIs`) | accepted+validated | tests a choice variant (incl. Result/Maybe), yields Bool, binds nothing, does not consume; non-choice/unknown variant/binding form honestly rejected (`revise_is_operator.cat`, `revise_bad_is_*.cat`) |
+| postfix `!` | honestly rejected | rewrite/macro staged to v1.x; no silent parsing as something else |
 | direct call `f(args)` (`CallExpr`) | accepted+validated | positional; arity/type checked; `main` not callable |
 | method call `value.method(args)` (`MemberExpr` + call) | accepted+validated | static dispatch; contract and inherent methods |
 | field access `value.field`, nested `value.inner.left` (`MemberExpr`) | accepted+validated | sema/HIR/MIR/LIR accept nested reads through borrows; direct-backend lowering of the borrowed-nested form is the Fase 0 divergence (close-in-direct), not a sema rejection |

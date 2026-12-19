@@ -1,0 +1,37 @@
+// Pool[T, N] frontend slice (Arena revision, Setya 19 Dec 2026): inline
+// fixed-capacity storage, API identical to Arena[T]. Frontend tracking
+// only in this slice; native lowering is rejected by name at admission.
+shape Node {
+    value: Int32
+    next: Maybe[Id[Node]]
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Node, 4] = Pool[Node, 4].new()
+    val first = pool.alloc(Node { value: 100, next: None })
+    val second = pool.alloc(Node { value: 200, next: Some(first) })
+    pool.get_mut(first).value = 101
+    println(pool.len())
+    println(pool.get(first).value)
+    println(pool.get(second).value)
+    pick pool.try_alloc(Node { value: 300, next: None }) {
+        Some(id) { println(pool.get(id).value) }
+        None { println("full") }
+    }
+    pick pool.try_get(second) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println("stale") }
+    }
+    pick pool.try_get_mut(second) {
+        Ok(node) { node.value = 201 }
+        Fail(error) { println("stale") }
+    }
+    println(pool.get(second).value)
+    pool.reset()
+    println(pool.len())
+    pick pool.try_get(first) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println("stale") }
+    }
+    return 0
+}

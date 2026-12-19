@@ -1,0 +1,6 @@
+fn main() -> Int32 {
+    val a: Int32 = 1
+    val b: Int64 = 2
+    println(a & b)
+    return 0
+}

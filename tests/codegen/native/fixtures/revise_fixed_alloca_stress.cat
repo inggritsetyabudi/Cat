@@ -3,7 +3,7 @@ shape Pair {
     right: Int32
 }
 choice Mark {
-    hit(value: Int32)
+    hit(Int32)
     miss
 }
 fn recurse(value: Int32) -> Int32 {

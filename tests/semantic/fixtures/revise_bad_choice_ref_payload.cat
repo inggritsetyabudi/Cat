@@ -1,5 +1,5 @@
 choice MaybeRef {
-    some(value: ref Str)
+    some(ref Str)
     none
 }
 

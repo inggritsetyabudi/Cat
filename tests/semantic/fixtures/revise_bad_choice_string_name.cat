@@ -1,5 +1,5 @@
 choice String {
-    text(value: Int32)
+    text(Int32)
     empty
 }
 

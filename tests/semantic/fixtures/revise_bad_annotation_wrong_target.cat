@@ -1,0 +1,8 @@
+@constructor
+fn make_point() -> Int32 {
+    return 0
+}
+
+fn main() -> Int32 {
+    return make_point()
+}
