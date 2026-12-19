@@ -1,5 +1,0 @@
-fn main() -> Int32 {
-    val unit_value: Unit = ()
-    println(42)
-    return 0
-}
