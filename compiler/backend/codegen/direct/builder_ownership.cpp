@@ -83,10 +83,14 @@ void FunctionBuilder::build_field(const LirFieldInst& field) {
     const DirectTypeInfo aggregate = type_info(stripped);
     const DirectFieldInfo info = field_info_for(aggregate, field.field);
     llvm::Value* address = field_address(field.object, field.field);
-    if (field.address) {
-        // Place address: the result identity holds the field address;
-        // materializing it loads the inner type, storing through it
-        // reaches the owner.
+    if (field.address ||
+        is_direct_ref_type(normalize_direct_type(field.type))) {
+        // Place address, or a borrowed projection (value.inner
+        // through a ref Outer, typed ref Pair): the result identity
+        // holds the field address inside the owner; materializing it
+        // loads the inner type, and a further nested read
+        // (value.inner.left) addresses the owner's storage instead
+        // of a detached copy.
         addresses_by_identity[field.result] = address;
         values_by_identity.erase(field.result);
         return;

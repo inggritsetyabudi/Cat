@@ -144,7 +144,8 @@ ROWS = [
     ("S4 fixed-array/tuple/Vec plain slice",
      ["fixed-array", "fixed-array-uint8", "tuples",
       "fixed-array-index-assignment", "vec-literal",
-      "vec-span-param", "vec-span-return", "vec-push-pop"]),
+      "vec-span-param", "span-float64-vec-len-param",
+      "vec-span-return", "vec-push-pop"]),
     ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
     ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
                              "duplicate-module-identity"]),
@@ -156,7 +157,8 @@ ROWS = [
                          "ref-mut-scalar-write-through",
                          "maturity-ref-mut-local",
                          "nested-scoped-generic",
-                         "scoped-type-propagation"]),
+                         "scoped-type-propagation",
+                         "borrowed-nested-field"]),
     # Safe dependency-contract slice only (claw.toml, abi = "c");
     # PRD `foreign c` syntax stays staged and is a pinned rejection.
     ("S10 foreign safe-contract slice", ["foreign-safe-contract"]),

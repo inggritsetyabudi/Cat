@@ -10,10 +10,12 @@ Claw is the C++20 compiler for C@. Build the compiler first, then use it to chec
 | CMake 3.20+ | Configure the compiler build |
 | Ninja | Build generator used by CI and these instructions |
 | LLVM SDK exactly 23.1.3 (static components + headers) | Product build: linked into Claw for the default `llvm-direct-lld` backend |
-| `clang` on `PATH` | Only the explicit legacy backend (`--native-backend=clang`) and test relinks |
+| `clang` on `PATH` | Only the explicit deprecated legacy backend (`--native-backend=clang`, see below) and test relinks |
 | Bash, Python 3, `diff`, standard shell utilities | Run the repository's regression suites |
 
 The **product build is the CMake default**: LLVM is linked into Claw and `claw build` defaults to `llvm-direct-lld` with no external `clang`. It currently requires native GNU/Linux x86_64 and an explicit exact LLVM 23.1.3 SDK (`-DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config`); configuring without that path fails with a message naming the alternative. The **explicit no-LLVM variant** (`-DCLAW_WITHOUT_LLVM=ON`) is a legacy-only build: frontend plus the explicit `--native-backend=clang` path; the product default and `llvm-*` backends are rejected there with a diagnostic, never a silent fallback. The legacy alias `CLAW_ENABLE_LLVM_OBJECT=ON` is still honored when given explicitly; `=OFF` no longer selects the no-LLVM variant silently and fails configure with a pointer to `-DCLAW_WITHOUT_LLVM=ON`.
+
+**The legacy backend is deprecated.** `--native-backend=clang` (textual LLVM IR plus the bundled C runtime, compiled and linked by external `clang`) still builds and runs exactly as before, but selecting it now prints a `warning[CAT0302]` deprecation diagnostic naming the default `llvm-direct-lld` backend as its replacement; the legacy backend will be removed in a future release. Its parity is frozen: new language features are not required to be implemented in the C runtime, while security bugfixes to it still are. Completeness work is frontend-first (semantic analysis, HIR, MIR, LIR) plus the default backend; retiring the C runtime and removing the legacy backend outright remain required future work after the remaining divergences are closed or decided and this deprecation has stood for a full milestone — deprecation is the notice, not the removal. The default build prints no such warning. On the no-LLVM variant the legacy backend is the only native backend that build includes, so its warning says so instead of telling you to drop the flag there; the replacement is the product compiler's default backend. See [CLI](CLI.md#build-output-and-runtime).
 
 The automated matrix in [ci.yml](../../.github/workflows/ci.yml) uses Ubuntu 24.04 and Windows with MSYS2 UCRT64. Linux jobs build the explicit no-LLVM variant (Release and sanitizers, plus its rejection ctest), the product LLVM backend (exact 23.1.3 SDK downloaded from the official LLVM release with a pinned SHA-256, full product ctest including the direct sweep), and the product backend under ASan/UBSan/LSan (Cat's own code instrumented; the prebuilt LLVM/LLD archives are not). Windows remains the no-LLVM variant. Other hosts and compilers are not established by that matrix.
 
@@ -130,7 +132,7 @@ The manifest's project version is not the compiler's release version. See the [l
 
 ## Runtime packaging
 
-The CMake target copies [native_runtime.c](../../runtime/legacy/native_runtime.c) to `runtime/legacy/native_runtime.c` next to the built compiler. Only the explicit legacy `--native-backend=clang` path locates that source relative to the compiler and passes it to `clang` with the emitted LLVM IR; the default backend emits its runtime as IR and needs no bundle. Keep the executable and its adjacent `runtime/` directory together when moving a build that must serve the legacy path. This is a source-build workflow, not an installer or a claim of a supported release distribution.
+The CMake target copies [native_runtime.c](../../runtime/legacy/native_runtime.c) to `runtime/legacy/native_runtime.c` next to the built compiler. Only the explicit deprecated legacy `--native-backend=clang` path locates that source relative to the compiler and passes it to `clang` with the emitted LLVM IR; the default backend emits its runtime as IR and needs no bundle. Keep the executable and its adjacent `runtime/` directory together when moving a build that must serve the legacy path. This is a source-build workflow, not an installer or a claim of a supported release distribution.
 
 ## Common failures
 
@@ -138,7 +140,7 @@ The CMake target copies [native_runtime.c](../../runtime/legacy/native_runtime.c
 | --- | --- |
 | CMake cannot find a C++ compiler | Install the toolchain, inspect `PATH`, and configure a fresh build directory. |
 | A test uses the wrong binary | Export an absolute `CLAW_EXE` pointing to this build, including `.exe` on Windows. |
-| Native build cannot launch `clang` | Only the explicit legacy backend needs it: run `clang --version` in the same shell; Claw searches `PATH` on that path. |
+| Native build cannot launch `clang` | Only the explicit deprecated legacy backend needs it: run `clang --version` in the same shell; Claw searches `PATH` on that path. The default backend needs no external `clang`. |
 | Configure fails asking for `CLAW_LLVM_CONFIG` | The product default needs the exact LLVM 23.1.3 SDK path, or configure the explicit no-LLVM variant with `-DCLAW_WITHOUT_LLVM=ON`. |
 | `claw build` rejects the default backend | That binary is the no-LLVM variant; rebuild the product compiler or rerun with `--native-backend=clang`. |
 | Native runtime cannot be found | Restore the bundled `runtime/legacy/native_runtime.c` beside the compiler or rebuild the target. |

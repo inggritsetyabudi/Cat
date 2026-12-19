@@ -1,0 +1,9 @@
+fn span_at(values: Span[Float64], index: USize) -> Float64 {
+    return values[index]
+}
+
+fn main() -> Int32 {
+    val weights = vec[1.5]
+    println(span_at(weights.span(), 5))
+    return 0
+}

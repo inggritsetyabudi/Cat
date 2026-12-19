@@ -553,7 +553,8 @@ std::filesystem::path buildNativeExecutable(
             "(explicit CLAW_WITHOUT_LLVM=ON legacy-only variant). "
             "Rebuild Claw with LLVM (the CMake default, "
             "exact SDK 23.1.3 via CLAW_LLVM_CONFIG), or rerun explicitly "
-            "with --native-backend=clang. No fallback was attempted.");
+            "with the deprecated --native-backend=clang. "
+            "No fallback was attempted.");
     }
 #endif
     // LLVM backends use the runtime object Claw emits from IR; they must
@@ -623,7 +624,7 @@ std::filesystem::path buildNativeExecutable(
                      ? " (the default)"
                      : "") +
                 " supports a defined subset of the language today; this program "
-                "uses something outside that subset. No fallback was attempted. The legacy "
+                "uses something outside that subset. No fallback was attempted. The deprecated legacy "
                 "external-clang path (--native-backend=clang) is not a "
                 "fallback for this and may reject the same "
                 "program; it is only for programs already known to work on "

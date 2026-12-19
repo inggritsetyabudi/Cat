@@ -21,6 +21,12 @@ std::string diagnosticCode(const Diagnostic& d) {
     if (d.stage == "semantic") return "CAT0006";
     if (d.stage == "doc") return "CAT0007";
     if (d.stage == "dead-code") return "CAT0301";
+    // CAT0302 is the legacy-backend deprecation warning. It has no
+    // source span, so the driver prints it directly
+    // (printLegacyBackendDeprecationWarning); the code is allocated
+    // here, in the 03xx warning family next to CAT0301, so the
+    // registry stays in one place.
+    if (d.stage == "deprecated-backend") return "CAT0302";
     return "CAT0000";
 }
 std::string severityName(DiagnosticSeverity severity) {

@@ -1,0 +1,13 @@
+fn unused_span_first(values: Span[Float64]) -> Float64 {
+    return values[0]
+}
+
+fn unused_vec_len(values: ref Vec[Int32]) -> USize {
+    return values.len()
+}
+
+fn main() -> Int32 {
+    val values = vec[1, 2, 3]
+    println(values.len())
+    return 0
+}

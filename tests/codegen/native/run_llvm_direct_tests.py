@@ -115,6 +115,14 @@ ADMITTED = {
                     "true\nfalse\n2\ntrue\n97\n122\n97\n98\n122\n1\n"
                     "18446744073709551615\n1\n"
                     "170141183460469231731687303715884105727\n-1\n4\n42\n19\n4\n"),
+    "span-float64-vec-len-param": (
+        FIXTURES / "revise_span_float64_vec_len_param.cat",
+        "3.75\n0.25\n1.5\n3\n2.25\n0.25\n6\n3\n2\n4\n0\n3\n2.5\n2.5\n2.5\n"),
+    "owned-shape-ref-view-nested": (
+        FIXTURES.parent / "owned_shape" / "ref_view_nested.cat", "left\n"),
+    "borrowed-nested-field": (
+        FIXTURES / "revise_borrowed_nested_field.cat",
+        "7\n8\n42\nleft\nleft\n5\n20\n2\n15\n3\n30\n7\nright\n9\n"),
     "vec-span-return": (FIXTURES / "revise_vec_span_return.cat",
                         "1\n3\n3\n6\n"),
     "vec-push-pop": (FIXTURES / "revise_vec_push_pop.cat",
@@ -285,6 +293,8 @@ ADMITTED = {
 DEFECTS = {
     "fixed-array-oob": FIXTURES / "revise_fixed_array_oob.cat",
     "vec-literal-oob": FIXTURES / "revise_vec_literal_oob.cat",
+    "span-float64-param-oob":
+        FIXTURES / "revise_span_float64_param_oob.cat",
     "fixed-array-uint8-oob": FIXTURES / "revise_fixed_array_uint8_oob.cat",
     "fixed-array-index-assignment-oob":
         FIXTURES / "revise_fixed_array_index_assignment_oob.cat",

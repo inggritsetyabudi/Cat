@@ -1185,6 +1185,28 @@ if [[ "$vec_scalars_stdout" != "$expected_vec_scalars_stdout" ]]; then
   exit 1
 fi
 
+echo "[build/pass] span float64 index and vec len parameter forms on legacy clang"
+span_vec_param_output="$ARTIFACT_DIR/revise_span_float64_vec_len_param.exe"
+rm -f "$span_vec_param_output" "${span_vec_param_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_span_float64_vec_len_param.cat" "$span_vec_param_output" >/dev/null
+expect_generated_ll "$span_vec_param_output"
+span_vec_param_stdout="$(normalize_stdout "$span_vec_param_output")"
+if [[ "$span_vec_param_stdout" != $'3.75\n0.25\n1.5\n3\n2.25\n0.25\n6\n3\n2\n4\n0\n3\n2.5\n2.5\n2.5' ]]; then
+  echo "span float64/vec len parameter native output was unexpected: $span_vec_param_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] borrowed nested field reads on legacy clang"
+borrowed_nested_output="$ARTIFACT_DIR/revise_borrowed_nested_field.exe"
+rm -f "$borrowed_nested_output" "${borrowed_nested_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_borrowed_nested_field.cat" "$borrowed_nested_output" >/dev/null
+expect_generated_ll "$borrowed_nested_output"
+borrowed_nested_stdout="$(normalize_stdout "$borrowed_nested_output")"
+if [[ "$borrowed_nested_stdout" != $'7\n8\n42\nleft\nleft\n5\n20\n2\n15\n3\n30\n7\nright\n9' ]]; then
+  echo "borrowed nested field native output was unexpected: $borrowed_nested_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] span returned from a ref Vec parameter on legacy clang"
 vec_span_return_output="$ARTIFACT_DIR/revise_vec_span_return.exe"
 rm -f "$vec_span_return_output" "${vec_span_return_output%.exe}.ll"

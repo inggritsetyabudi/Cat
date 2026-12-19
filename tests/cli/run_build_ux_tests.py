@@ -3,6 +3,8 @@
 
 Successful native builds pin the explicit legacy clang backend; the
 product default (llvm-direct-lld) is covered by the ctest suites.
+The legacy backend is deprecated (CAT0302): selecting it explicitly
+warns once, in both build variants, without changing build behavior.
 """
 from __future__ import annotations
 
@@ -247,11 +249,127 @@ def run_dead_code_and_run_tests(root: Path) -> None:
         fail("claw run project must print Completed before Running", projected)
 
 
+LEGACY_DEPRECATION_HEADER = (
+    "warning[CAT0302]: the legacy '--native-backend=clang' backend is "
+    "deprecated and will be removed in a future release")
+LEGACY_DEPRECATION_HELP_PRODUCT = (
+    " = help: remove '--native-backend=clang' to use the default "
+    "'llvm-direct-lld' backend (no external clang); "
+    "this build still uses the legacy backend")
+LEGACY_DEPRECATION_HELP_NO_LLVM = (
+    " = help: the replacement is the product compiler's default "
+    "'llvm-direct-lld' backend (no external clang), which this no-LLVM "
+    "build does not include; this build still uses the legacy backend")
+
+
+def is_no_llvm_variant() -> bool:
+    version = run("--version")
+    if version.returncode != 0:
+        fail("claw --version failed", version)
+    return "no-LLVM legacy-only variant" in version.stdout
+
+
+def assert_legacy_deprecation(result: subprocess.CompletedProcess[str],
+                              no_llvm: bool) -> None:
+    """Exactly one CAT0302, exact text, variant-honest help line."""
+    if result.stderr.count("CAT0302") != 1:
+        fail("legacy build must print the CAT0302 deprecation exactly once",
+             result)
+    help_line = (LEGACY_DEPRECATION_HELP_NO_LLVM if no_llvm
+                 else LEGACY_DEPRECATION_HELP_PRODUCT)
+    for expect in (LEGACY_DEPRECATION_HEADER, help_line):
+        if expect not in result.stderr:
+            fail(f"legacy deprecation text changed, missing: {expect}", result)
+    if result.stdout and "CAT0302" in result.stdout:
+        fail("legacy deprecation leaked onto stdout", result)
+
+
+def run_legacy_deprecation_tests(root: Path) -> None:
+    """CAT0302: explicit legacy selection warns once and still builds
+    and runs (debug and --release alike; the deprecation is not a
+    warnings-as-errors rejection). The default build never warns.
+    The no-LLVM variant's only native backend is the legacy one, so
+    its help line must not tell the user to drop the flag there."""
+    no_llvm = is_no_llvm_variant()
+    hello = root / "deprecation-hello.cat"
+    hello.write_text('fn main() -> Int32 { println("deprecation-hello") return 0 }\n',
+                     encoding="utf-8")
+
+    legacy_output = root / "deprecation-legacy.exe"
+    legacy = run("build", "--native-backend=clang", hello, legacy_output)
+    assert_build(legacy, legacy_output, "debug + unoptimized")
+    assert_legacy_deprecation(legacy, no_llvm)
+    executed = subprocess.run([native_arg(legacy_output)],
+                              executable=str(legacy_output),
+                              capture_output=True, text=True, timeout=30)
+    if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "deprecation-hello\n":
+        fail("legacy build after deprecation warning changed behavior", executed)
+
+    # --release: warnings are errors for source diagnostics, but the
+    # backend deprecation alone must not reject an otherwise clean
+    # legacy release build.
+    release_output = root / "deprecation-legacy-release.exe"
+    release = run("build", "--native-backend=clang", "--release", hello,
+                  release_output)
+    assert_build(release, release_output, "optimized")
+    assert_legacy_deprecation(release, no_llvm)
+    if "error[CAT0302]" in release.stderr or "error[CAT0008]" in release.stderr:
+        fail("legacy deprecation must not become a release error", release)
+
+    # claw run with the explicit legacy flag: warning on stderr,
+    # program output clean on stdout.
+    ran = run("run", "--native-backend=clang", hello, cwd=root)
+    if ran.returncode != 0:
+        fail("claw run on the legacy backend failed", ran)
+    assert_legacy_deprecation(ran, no_llvm)
+    if ran.stdout.replace("\r\n", "\n") != "deprecation-hello\n":
+        fail("claw run program output is not clean on stdout", ran)
+
+    # Default build (no flag): never a deprecation warning. On the
+    # product compiler it builds and runs; on the no-LLVM variant it
+    # is rejected by name instead -- still without CAT0302, because
+    # the legacy backend was not selected.
+    default_output = root / "deprecation-default.exe"
+    default = run("build", hello, default_output)
+    # No CAT0302 warning; the no-LLVM rejection may still name the
+    # deprecated flag it points at, which is not the warning itself.
+    if "CAT0302" in default.stderr or LEGACY_DEPRECATION_HEADER in default.stderr:
+        fail("default build must not print the legacy deprecation", default)
+    if no_llvm:
+        if default.returncode == 0:
+            fail("no-LLVM default build must be rejected, not silently built",
+                 default)
+    else:
+        assert_build(default, default_output, "debug + unoptimized")
+        executed = subprocess.run([native_arg(default_output)],
+                                  executable=str(default_output),
+                                  capture_output=True, text=True, timeout=30)
+        if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "deprecation-hello\n":
+            fail("default build behavior changed", executed)
+        # Explicitly naming the default backend is not deprecated either.
+        explicit_output = root / "deprecation-explicit-default.exe"
+        explicit = run("build", "--native-backend=llvm-direct-lld", hello,
+                       explicit_output)
+        assert_build(explicit, explicit_output, "debug + unoptimized")
+        if "CAT0302" in explicit.stderr or LEGACY_DEPRECATION_HEADER in explicit.stderr:
+            fail("explicit llvm-direct-lld must not print the deprecation",
+                 explicit)
+
+    # A rejected command line never selected a backend for a build, so
+    # it must not warn: the duplicate-flag error stands alone.
+    duplicate = run("build", "--native-backend=clang",
+                    "--native-backend=clang", hello, root / "dup.exe")
+    if duplicate.returncode == 0 or "CAT0302" in duplicate.stderr:
+        fail("duplicate backend flag must fail without a deprecation warning",
+             duplicate)
+
+
 def main() -> int:
     single = FIXTURES / "revise_maybe.cat"
     workspace = FIXTURES / "revise_nested_scoped_workspace"
     with tempfile.TemporaryDirectory(prefix="claw-build-ux-") as directory:
         root = Path(directory)
+        run_legacy_deprecation_tests(root)
         default_output = root / "default.exe"
         default = run("build", "--native-backend=clang", single, default_output)
         assert_build(default, default_output, "debug + unoptimized")
@@ -264,7 +382,10 @@ def main() -> int:
         warning_source.write_text("/// A documented private entry produces a real Cat warning.\nfn main() -> Int32 { return 0 }\n", encoding="utf-8")
         warning_result = run("build", "--native-backend=clang", warning_source, root / "warning output.exe")
         assert_build(warning_result, root / "warning output.exe", "debug + unoptimized")
-        warning = warning_result.stderr.find("warning[")
+        # The source warning, not the CAT0302 legacy deprecation that
+        # selecting --native-backend=clang now prints first.
+        source_warning = re.search(r"warning\[(?!CAT0302\])", warning_result.stderr)
+        warning = source_warning.start() if source_warning else -1
         ownership_stage = warning_result.stderr.find("Completed")
         if warning < 0 or ownership_stage < warning:
             fail("Cat warning did not print before safe ownership/codegen continuation", warning_result)

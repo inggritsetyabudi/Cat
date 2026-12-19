@@ -180,6 +180,14 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_direct_sweep.py"
         --compiler "$<TARGET_FILE:claw>"
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-direct-sweep-artifacts")
+    # Legacy-retirement Fase 0: mechanical text-vs-direct divergence
+    # probe over every fixture plus generated boundary forms; the
+    # pinned divergence list must match exactly.
+    add_test(NAME native-text-direct-divergence COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_text_direct_divergence_probe.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-text-direct-divergence-artifacts")
+    set_tests_properties(native-text-direct-divergence PROPERTIES TIMEOUT 1800)
     # Allocation-failure contracts executed by LD_PRELOAD fault
     # injection into generated programs (default + legacy backends).
     set(claw_alloc_fault_cc_args "")
