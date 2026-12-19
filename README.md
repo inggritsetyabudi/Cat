@@ -1,18 +1,38 @@
-# C@ — Cat
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cat-logo-dark.png">
+    <img src="assets/cat-logo.png" alt="C@ logo" width="180">
+  </picture>
+</p>
 
-**Fast, Safe, Simple.**
+<h1 align="center">C@ — Cat</h1>
+
+<p align="center"><strong>Fast, Safe, Simple.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/inggritsetyabudi/Cat/actions/workflows/ci.yml"><img src="https://github.com/inggritsetyabudi/Cat/actions/workflows/ci.yml/badge.svg" alt="Build and test"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/compiler-C%2B%2B20-00599C.svg" alt="Compiler: C++20">
+  <img src="https://img.shields.io/badge/platform-Linux--first-informational.svg" alt="Platform: Linux-first">
+  <img src="https://img.shields.io/badge/status-in%20development-orange.svg" alt="Status: in development">
+</p>
 
 C@ (Cat) is an in-development systems programming language with explicit ownership, borrowing, and native code generation. **Claw** is its compiler, implemented in C++20. Source files use the `.cat` extension.
 
-Cat aims to make systems code predictable without hiding allocation, ownership, or unsafe operations. The compiler already checks real programs and produces native executables for a tested subset of the language. It is **not a completed v1.0 language or a production-readiness claim**.
+- **Fast** — compiles straight to native machine code, as fast as lightning; explicit costs, no hidden garbage collector.
+- **Safe** — memory safety through ownership; the compiler handles what other languages make you annotate, and diagnostics teach the correct way instead of discussing lifetimes.
+- **Simple** — exactly one best-practice way to do each thing; a feature that adds a second way is merged or rejected.
 
-## Principles
+Cat is **not a completed v1.0 language and not a production-readiness claim**. The current focus is frontend completeness first: every syntax form tracked and validated through sema, HIR, MIR, and LIR before production lowering is declared ready. The compiler already checks real programs and produces native executables for a tested subset of the language.
 
-| Principle | Direction | Current boundary |
-| --- | --- | --- |
-| **Fast** | Compiles straight to native machine code, lightning fast; explicit costs, no hidden garbage collector | LLVM IR and native compilation exist; the PRD's performance targets are not established benchmark results. |
-| **Safe** | Memory safety through ownership, exclusive mutable borrows, initialization checks, typed errors, auditable unsafe regions | The current checker covers tested cases; general dataflow analysis and concurrency safety are not complete. |
-| **Simple** | One best-practice way to do each thing | A feature that adds a second way to do the same thing is rejected or merged into the existing way; supported syntax and planned syntax are documented separately. |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/claw-logo-dark.png">
+    <img src="assets/claw-logo.png" alt="Claw logo" width="96">
+  </picture>
+  <br>
+  <em>Claw, the Cat compiler.</em>
+</p>
 
 ## A first program
 
@@ -35,7 +55,7 @@ fn main() -> Int32 {
 
 ## Build and run
 
-The commands below run from the repository root using a C++20-capable Clang, CMake 3.20 or newer, Ninja, and Bash. The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK and `claw build` defaults to `llvm-direct-lld` with no external `clang`; `-DCLAW_WITHOUT_LLVM=ON` is the explicit legacy-only variant. See [Building Claw](docs/getting_started/BUILDING.md) for Linux dependencies, Windows MSYS2 UCRT64 setup, and troubleshooting.
+The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK, and `claw build` defaults to `llvm-direct-lld`: LIR goes directly through the LLVM Module API and LLD links in-process, with **no external `clang`** and no silent fallback. The legacy `--native-backend=clang` path is deprecated (`warning[CAT0302]`) and being retired together with the C runtime; `-DCLAW_WITHOUT_LLVM=ON` is the explicit legacy-only variant. See [Building Claw](docs/getting_started/BUILDING.md) for dependencies and troubleshooting.
 
 ```bash
 cmake -S . -B build-product -G Ninja \
@@ -65,16 +85,14 @@ The `.exe` suffix is Claw's default naming convention even on Linux; the actual 
 | Bindings and functions | `val`, `var`, `fn`, explicit `return`, block-tail returns |
 | Borrowing | `ref T`, `ref mut T`, move checks, path-based overlap checks |
 | Control flow | `if` / `else`, `loop`, `scan`, `stop`, `skip`, exhaustive `pick` in supported patterns |
-| Data | Nominal `shape`, tagged `choice`, generic types with `[]`, tested tuple and fixed-array subsets |
+| Data | Nominal `shape`, tagged `choice` (positional payloads), generic types with `[]`, tested tuple and fixed-array subsets |
 | Errors and optional values | Must-use `Result[T, E]` and `Maybe[T]`; `try` as a `val` initializer |
 | Modules | One file per module, path-based imports, `share` visibility, root `main.cat` for workspaces |
-| Text | UTF-8 string literals, Unicode scalar `Char`, validated escapes, byte-based string ranges |
-| Ownership helpers | Bounded `Anchor`, scoped references, local `view shape` carriers |
+| Text | UTF-8 string literals, Unicode scalar `Char`, validated escapes |
+| Collections | `Vec[T]` with `push`/`try_push`/`pop`, `Span[T]` views, `Arena[T]`/`Id[T]` |
 | Documentation | Top-level `///` comments and single-file Markdown output with `claw doc` |
 
-The [language reference](SPEC.md) explains syntax, restrictions, and implementation evidence. In particular, normal shapes cannot store borrowed fields, `Vec` element borrowing requires a `Span`, and general lifetime inference is not implemented.
-
-Builtin scalar names such as `Int32` also accept ASCII case variants such as `int32`. This is a closed exception: user-defined names, generic containers, and ordinary identifiers remain case-sensitive under their naming rules.
+The [language reference](SPEC.md) explains syntax, restrictions, and implementation evidence. The [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) tracks every syntax form and its honest status: accepted and validated, honestly rejected, or a recorded gap.
 
 ## Workspaces
 
@@ -89,32 +107,50 @@ my-app/
     util.cat
 ```
 
-Each file is one module; directories form namespaces. `share` makes declarations importable. Imports are explicit, for example `import src.math as math_ops`; `import super.{ sibling }` addresses a sibling file in the same directory. A workspace must have exactly one `fn main` in root `main.cat`. That file is entry-only: it cannot be imported, and `main` cannot be called like an ordinary function. No `modules.cat` index is required.
+Each file is one module; directories form namespaces. `share` makes declarations importable. Imports are explicit, for example `import src.math as math_ops`. A workspace must have exactly one `fn main` in root `main.cat`. That file is entry-only: it cannot be imported, and `main` cannot be called like an ordinary function.
 
-See [workspace and module rules](SPEC.md#modules-and-workspaces) and the [CLI reference](docs/getting_started/CLI.md) for validation and build commands.
+See [workspace and module rules](SPEC.md#modules-and-workspaces) and the [CLI reference](docs/getting_started/CLI.md).
 
 ## Compiler tools
 
 | Command | Purpose |
 | --- | --- |
-| `claw check <input>` | Check parsing, types, ownership, and borrows |
-| `claw validate <input>` | Check a program's entry graph and entry contract |
 | `claw build [--release] <input> [output]` | Lower and link a native executable |
-| `claw hir <input>` | Inspect analyzed HIR, before ownership checking |
-| `claw mir <input>` | Inspect ownership-aware MIR |
-| `claw lir <input>` | Inspect backend-facing LIR |
-| `claw llvm <input>` | Emit LLVM IR |
-| `claw doc <source.cat>` | Emit Markdown for documented shared top-level declarations |
+| `claw check <input>` | Check parsing, types, ownership, and borrows |
+| `claw run <input>` | Build, then run the produced binary |
+| `claw clean` | Remove build outputs under `target/` |
+| `claw fmt <input>` | Format Cat source |
+| `claw doc <source.cat>` | Emit Markdown for documented shared declarations |
+| `claw hir` / `claw mir` / `claw lir <input>` | Inspect HIR, ownership-aware MIR, backend-facing LIR |
+| `claw mir-check <input>` | Validate MIR invariants |
 
-`<input>` can be a source file, workspace directory, or `claw.toml`, except that `doc` accepts one source file only. The [CLI reference](docs/getting_started/CLI.md) covers aliases, output paths, diagnostics, and the compact build status display. Native builds default to debug/unoptimized (`-O0`); add `--release` for optimized (`-O2`) output. These select native optimization, not complete PRD debug/release language semantics.
+Output lives under `target/`: `target/build/` for cache and intermediates, `target/debug/` and `target/release/` for executables. Native builds default to debug/unoptimized; `--release` is optimized and stricter. See the [CLI reference](docs/getting_started/CLI.md) for the full surface.
 
 ## Project status
 
-The active CI matrix builds Release Claw with Clang on **Linux** (product LLVM backend plus the explicit no-LLVM variant) and **Windows MSYS2 UCRT64** (no-LLVM legacy-only variant; the product backend is GNU/Linux x86_64 only today), then runs the complete test runner. These are the automated targets, not a claim of support for every operating system or LLVM target.
+Development is **Linux-first**: CI runs the Linux product LLVM backend and the explicit no-LLVM variant; Windows jobs are currently disabled by decision, not by accident. Only GNU/Linux x86_64 is proven today.
 
-Implemented slices include revised syntax, workspace checks, typed errors, tested ownership and scoped-type paths, LLVM/native compilation, integer and character ranges, selected fixed arrays, string escapes, and documentation comments. The [implementation status](docs/compiler/STATUS.md) records the boundaries and points to evidence.
+Implemented and merged slices include the default zero-clang `llvm-direct-lld` path, workspace checks, typed errors, tested ownership paths, `Vec` growth, the final `Arena[T]`/`Id[T]` design (heap arena, `alloc` returning `Id[T]`, `try_get`/`try_get_mut` returning `Result` with `ArenaError`, payloads dropped exactly once in reverse order), dead-code diagnostics (`CAT0301`: warning in debug, rejected in release), and the frontend syntax inventory. `Pool[T, N]` is tracked through the frontend with the identical API; its native lowering is not built yet and is rejected by name rather than silently becoming a heap arena.
 
-Still incomplete are the full approved collection and builtin surface, general dataflow borrow checking, complete raw/FFI support, broad aggregate lowering, f-strings, and the remaining release gates. **Arena's heap profile is experimental** (plain payloads only, ratified 2026-12-14; see `docs/compiler/STATUS.md`); this documentation does not promote it to a supported feature. The decided final Arena surface — typed `Arena[T]`, `alloc`/`reset` on a `ref mut` receiver (`alloc` returns a plain `Id[T]` and aborts on OOM, `try_alloc` returns `Maybe[Id[T]]`), `get`/`get_mut` returning a direct `ref T`/`ref mut T` borrow rather than a `Maybe`, owned payloads dropped in reverse order, self-referential payloads through `Id[T]`, and a stale or foreign `Id` treated as a logic bug (debug generation+tag panic, release bounds check only) — is specified in PRD section 21 and `spec/memory_model/arena.md` but is not implemented yet; pool/bump profiles are reserved for v1.x. The borrowed `Str` / owned `String` foundation from PR #21 is present; its bounded ownership evidence and exclusions are recorded in the [G2 feature inventory](design/FEATURE-STATUS.md), not a claim of full string-library acceptance.
+Still incomplete, stated plainly: generic functions with `with` constraints, generic `implements`, `Show`/`Default` derivation, closures, f-strings, full `foreign c`, general dataflow borrow checking, and broad aggregate lowering. Several of these are decided in the PRD and awaiting implementation slices. The [implementation status](docs/compiler/STATUS.md) and the [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) record the boundaries and point to evidence. **The frontend is not yet declared ready for perfect production lowering.**
+
+## Repository layout
+
+```text
+compiler/    Claw compiler (C++20): frontend, semantic, ownership, IR, backend, driver
+runtime/     Runtime support (legacy C runtime being retired)
+stdlib/      Standard library (core, alloc, std, prelude)
+tools/       Developer tools
+tests/       Frontend, ownership, MIR, backend, and CLI test suites
+examples/    Example Cat programs
+docs/        Guides, CLI reference, compiler status
+spec/        Language specification details
+design/      PRD and approved design decisions
+scripts/     Build and maintenance scripts
+assets/      Project logos
+```
+
+Future folders are staged honestly; the standard library will eventually be written in Cat itself near a major version.
 
 ## Documentation
 
@@ -122,16 +158,15 @@ Still incomplete are the full approved collection and builtin surface, general d
 | --- | --- |
 | [Documentation index](docs/README.md) | Find the right guide and understand source authority |
 | [Language reference](SPEC.md) | Understand the current supported surface and its limits |
+| [Frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) | See every syntax form and its tracked status |
 | [Architecture](ARCHITECTURE.md) | Follow the compiler pipeline, runtime, and ABI boundaries |
 | [Building](docs/getting_started/BUILDING.md) | Configure a local toolchain and compile Claw |
 | [CLI reference](docs/getting_started/CLI.md) | Use commands and inspect compiler output |
 | [Testing](docs/compiler/TESTING.md) | Run suites, reproduce failures, and inspect artifacts |
-| [Contributing](CONTRIBUTING.md) | Propose and validate a focused change |
 | [Implementation status](docs/compiler/STATUS.md) | Separate available features from remaining work |
 | [Approved design](design/README.md) | Read the PRD and staged acceptance criteria |
+| [Contributing](CONTRIBUTING.md) | Propose and validate a focused change |
 | [Changelog](changelog/README.md) | Trace individual implementation and documentation changes |
-
-Existing [compiler notes](compiler/README.md), [builtin audit](docs/compiler/builtin-methods.md), and [safety notes](docs/compiler/frontend-safety-status.md) remain available for deeper context.
 
 ## Development
 
@@ -141,12 +176,10 @@ export CLAW_EXE="$PWD/build-product/claw"
 bash tests/run_all_tests.sh
 ```
 
-On Windows UCRT64, set `CLAW_EXE` to the corresponding `claw.exe`. Tests include PRD examples, frontend/ownership checks, MIR, LLVM/backend regressions, native integration, and CLI behavior. Backend/native suites intentionally keep generated artifacts for inspection. See [Testing](docs/compiler/TESTING.md) before changing fixtures or interpreting sanitizer results.
-
 Contributions should follow the approved design, add positive and negative evidence for their supported slice, and include a separate Markdown file in `changelog/` for every individual repository change. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ## Design authority and license
 
-[PRD.md](design/prd/PRD.md), the [v0.1–v1.0 change plan](design/prd/PRD-CHANGES-v0.1-to-v1.0.md), and the [post-v1 roadmap](design/roadmap/ROADMAP-v1-plus.md) define approved direction and staging. Approval is not proof that a feature is implemented. The former `revise/` summaries are preserved under [design/archive/](design/archive/); [docs/archive/ideas/](docs/archive/ideas/README.md) is historical background, not current language authority.
+[PRD.md](design/prd/PRD.md) and the design documents define approved direction and staging; recorded decisions by the project author refine them. Approval is not proof that a feature is implemented — implementation status comes from code, tests, and the inventory above.
 
 Cat is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE).
