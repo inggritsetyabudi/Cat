@@ -1,0 +1,5 @@
+import src.left as left
+
+fn main() {
+    println(left.secret)
+}

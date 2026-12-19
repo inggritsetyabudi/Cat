@@ -502,7 +502,9 @@ void FunctionBuilder::build() {
                 const std::string result_type =
                     strip_direct_ref(normalize_direct_type(unary->type));
                 const bool is_cast = unary->op.rfind("as:", 0) == 0;
-                const std::string operand_type = strip_direct_ref(normalize_direct_type(unary->operand.type));
+                const std::string operand_type = unary->operand.type == "integer literal" ? "Int32"
+                    : unary->operand.type == "float literal" ? "Float64"
+                    : strip_direct_ref(normalize_direct_type(unary->operand.type));
                 llvm::Value* operand = materialize_for(unary->operand, is_cast ? operand_type : result_type);
                 llvm::Value* result = nullptr;
                 if (is_cast) {
@@ -641,7 +643,7 @@ std::unique_ptr<llvm::Module> build_direct_module(
         auto* global = new llvm::GlobalVariable(
             *module_builder.module, module_builder.llvm_type(normalized_type), true,
             linkage_of(static_decl->link.linkage), initializer, static_decl->link.symbol);
-        module_builder.statics_by_name[static_decl->name] = global;
+        module_builder.statics_by_symbol[static_decl->link.symbol] = global;
     }
 
     for (const LirFunction* function : program.functions) {

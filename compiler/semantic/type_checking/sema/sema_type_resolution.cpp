@@ -128,6 +128,37 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return signature;
     }
 
+    // Vec growth/mutation names are staged, not ratified: the
+    // canonical PRD fixes the `vec[...]` literal and the
+    // `{ptr, len, cap}` representation but no push/pop/truncate
+    // capacity or element-destruction contract. Register them with
+    // element-shaped signatures only so `check` rejects each call
+    // by name with a tutor hint (like clear/reserve/shrink_to_fit)
+    // instead of a generic unknown-method error; no backend lowers
+    // them. The signature shapes are error-recovery scaffolding,
+    // not a ratified API.
+    if (receiverType.name == "Vec" && receiverType.params.size() == 1 &&
+        (methodName == "push" || methodName == "pop" || methodName == "truncate")) {
+        MethodSignature signature;
+        signature.name = methodName;
+        signature.receiverType = asViewType(receiverType, "edit");
+        if (methodName == "push") {
+            signature.function.paramTypes.push_back(receiverType.params.front());
+            signature.function.returnType = makePlainType("Unit");
+        } else if (methodName == "pop") {
+            ResolvedType maybeType = makePlainType("Maybe");
+            maybeType.params.push_back(receiverType.params.front());
+            signature.function.returnType = std::move(maybeType);
+        } else {
+            signature.function.paramTypes.push_back(makePlainType("USize"));
+            signature.function.returnType = makePlainType("Unit");
+        }
+        signature.function.isExternal = true;
+        signature.isBuiltin = true;
+        signature.isUnratifiedBuiltin = true;
+        return signature;
+    }
+
     for (const auto& spec : builtin_methods::builtinMethodSpecs()) {
         if (spec.receiverName != receiverType.name || spec.methodName != methodName) {
             continue;
@@ -150,6 +181,15 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
     const auto it = analysisResult.functionsByName.find(fullMethodName);
     if (it != analysisResult.functionsByName.end()) {
         if (!it->second.receiverType.has_value()) {
+            return std::nullopt;
+        }
+        // A method belongs to one nominal declaration: a same-spelled
+        // shape from another module must not inherit this module's
+        // methods (its layout may differ field by field).
+        const ResolvedType& declaredReceiver = *it->second.receiverType;
+        if (!receiverType.nominalIdentity.empty() &&
+            !declaredReceiver.nominalIdentity.empty() &&
+            receiverType.nominalIdentity != declaredReceiver.nominalIdentity) {
             return std::nullopt;
         }
         MethodSignature signature;

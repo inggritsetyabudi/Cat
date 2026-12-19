@@ -8,6 +8,7 @@
 #include "frontend/ast/ast.h"
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -84,6 +85,10 @@ std::vector<MirModule> canonicalizeModuleOrder(std::vector<MirModule> modules, s
 
 std::string exprType(const SemanticAnalyzer& sema, const Expr* expr);
 
+// Ownership category stamp for MIR values/params/bindings; nullptr
+// (unresolved type) stamps Unknown and analyses stay conservative.
+MirPlaceKind mirPlaceKind(const ResolvedType* type);
+
 const std::vector<DropAction>* dropsBeforeStmt(const OwnershipResult* ownership, const Stmt* stmt);
 
 const std::vector<DropAction>* dropsAtBlockEnd(const OwnershipResult* ownership, const BlockStmt* block);
@@ -139,6 +144,35 @@ void lowerTuplePickPattern(
     const ResolvedType& tupleType,
     FunctionLoweringContext& context,
     size_t blockIndex);
+
+// True when a branch pattern nests a variant/tuple pattern inside
+// another pattern, so lowering needs the decision tree below instead
+// of the flat single-switch form.
+bool pickPatternHasNested(const PickPattern* pattern, bool topLevel = true);
+
+// True when a value of this type owns data anywhere inside it
+// (including a nested choice payload such as Maybe[String]).
+bool pickTypeContainsOwned(const SemanticAnalyzer& sema, const ResolvedType& type);
+
+// Positional payload bindings for a flat variant branch: one entry
+// per payload pattern, "_" for a discarded payload.
+std::pair<std::vector<std::string>, std::vector<std::string>> flatPickCaseBindings(
+    const PickBranch& branch);
+
+// Lowers a pick with nested patterns as a decision tree of flat
+// MirPickInst switches over payload temporaries. `lowerLeaf` lowers
+// one branch body into the given label and returns whether control
+// can fall through to the join. A branch body may be lowered more
+// than once when a wildcard/binding row covers several cases; each
+// copy is on a disjoint path.
+bool lowerPickDecisionTree(
+    const SemanticAnalyzer& sema,
+    FunctionLoweringContext& context,
+    size_t blockIndex,
+    const MirValue& value,
+    const ResolvedType& pickedType,
+    const std::vector<PickBranch>& branches,
+    const std::function<bool(const BlockStmt* body, const std::string& label)>& lowerLeaf);
 
 void lowerTupleBindingPattern(
     const PickPattern* pattern,

@@ -16,7 +16,10 @@ set(CLAW_FRONTEND_SOURCES
     compiler/ir/mir/mir_emitter.cpp
     compiler/ir/mir/mir_format.cpp
     compiler/ir/mir/analysis/mir_cfg.cpp
+    compiler/ir/mir/analysis/mir_uses.cpp
     compiler/ir/mir/analysis/drop_analysis/mir_drop_analysis.cpp
+    compiler/ir/mir/analysis/move_analysis/mir_move_analysis.cpp
+    compiler/ir/mir/analysis/borrow_check/mir_borrow_check.cpp
     compiler/ir/mir/validation/mir_validation.cpp
     compiler/ir/mir/validation/mir_check.cpp
     compiler/ir/lir/lir_helpers.cpp
@@ -51,6 +54,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/semantic/type_checking/sema/sema_statements.cpp
     compiler/semantic/type_checking/sema/sema_expressions.cpp
     compiler/semantic/type_checking/sema/sema_control_expressions.cpp
+    compiler/semantic/type_checking/sema/sema_pick_patterns.cpp
     compiler/semantic/type_checking/sema/sema_calls.cpp
     compiler/semantic/type_checking/sema/sema_borrow_checks.cpp
     compiler/ownership/ownership_helpers.cpp

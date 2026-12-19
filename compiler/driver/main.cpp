@@ -61,8 +61,25 @@ int main(int argc, char** argv) {
         fs::path target = argc > 2 ? argv[2] : ".";
         if (cmd == "clean") {
             std::string mode = "default";
-            if (argc > 2 && std::string_view(argv[2]).rfind("--", 0) == 0) { mode = argv[2]; target = argc > 3 ? argv[3] : "."; }
+            bool modeSeen = false, targetSeen = false;
+            target = ".";
+            for (int i = 2; i < argc; ++i) {
+                const std::string_view arg(argv[i]);
+                if (arg == "--cache" || arg == "--all") {
+                    if (modeSeen) { std::cerr << "claw clean: give only one of --cache or --all.\nUsage: claw clean [--cache | --all] [path]\n"; return 1; }
+                    modeSeen = true; mode = arg;
+                } else if (!arg.empty() && arg.front() == '-') {
+                    std::cerr << "claw clean: unknown option " << arg << ".\nUsage: claw clean [--cache | --all] [path]\n"; return 1;
+                } else if (targetSeen) {
+                    std::cerr << "claw clean: unexpected extra argument '" << arg << "'.\nUsage: claw clean [--cache | --all] [path]\n"; return 1;
+                } else { targetSeen = true; target = arg; }
+            }
+            std::error_code targetEc;
+            if (!fs::exists(target, targetEc)) {
+                std::cerr << "claw clean: path does not exist: " << target.string() << "\n"; return 1;
+            }
             fs::path root = fs::is_regular_file(target) ? target.parent_path() : target;
+            if (root.empty()) root = ".";
             std::error_code ec; size_t removed = 0;
             const fs::path buildDir = root / "target" / "build";
             if (mode == "--cache") {
@@ -72,17 +89,29 @@ int main(int argc, char** argv) {
                 if (fs::exists(root / "target")) removed += fs::remove_all(root / "target", ec);
                 if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
             } else {
-                // Default: artifacts, keep cache for incremental builds.
                 for (const char* sub : {"debug", "release"}) {
                     if (fs::exists(root / "target" / sub)) removed += fs::remove_all(root / "target" / sub, ec);
                 }
                 if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
             }
+            if (ec) { std::cerr << "claw clean: failed to remove artifacts under " << root.string() << ": " << ec.message() << "\n"; return 1; }
             std::cout << "Removed " << removed << (removed == 1 ? " build artifact from " : " build artifacts from ") << buildDir.string() << "\n";
-            return ec ? 1 : 0;
+            return 0;
         }
         // fmt: idempotent brace-indent formatter, preserves strings/comments text.
-        bool checkOnly = argc > 3 && std::string_view(argv[3]) == "--check";
+        bool checkOnly = false; bool fmtTargetSeen = false; target = ".";
+        for (int i = 2; i < argc; ++i) {
+            const std::string_view arg(argv[i]);
+            if (arg == "--check") {
+                if (checkOnly) { std::cerr << "claw fmt: --check was given more than once.\nUsage: claw fmt [path] [--check]\n"; return 1; }
+                checkOnly = true;
+            } else if (!arg.empty() && arg.front() == '-') {
+                std::cerr << "claw fmt: unknown option " << arg << ".\nUsage: claw fmt [path] [--check]\n"; return 1;
+            } else if (fmtTargetSeen) {
+                std::cerr << "claw fmt: unexpected extra argument '" << arg << "'.\nUsage: claw fmt [path] [--check]\n"; return 1;
+            } else { fmtTargetSeen = true; target = arg; }
+        }
+        if (!fs::exists(target)) { std::cerr << "claw fmt: path does not exist: " << target.string() << "\n"; return 1; }
         std::vector<fs::path> files;
         if (fs::is_directory(target)) {
             for (const auto& e : fs::recursive_directory_iterator(target))
@@ -90,7 +119,9 @@ int main(int argc, char** argv) {
         } else files.push_back(target);
         int changed = 0;
         for (const auto& file : files) {
-            std::ifstream in(file); std::string line, out; int depth = 0; bool blank = false;
+            std::ifstream in(file);
+            if (!in) { std::cerr << "claw fmt: cannot read file: " << file.string() << "\n"; return 1; }
+            std::string line, out; int depth = 0; bool blank = false;
             auto braceDelta = [](const std::string& l) {
                 int d = 0; bool str = false;
                 for (size_t i = 0; i < l.size(); ++i) {
@@ -116,7 +147,7 @@ int main(int argc, char** argv) {
             std::ifstream orig(file); std::string original((std::istreambuf_iterator<char>(orig)), std::istreambuf_iterator<char>());
             if (original != out) {
                 ++changed;
-                if (!checkOnly) { std::ofstream o(file); o << out; }
+                if (!checkOnly) { std::ofstream o(file); o << out; if (!o) { std::cerr << "claw fmt: cannot write file: " << file.string() << "\n"; return 1; } }
             }
         }
         std::cout << (checkOnly ? "Would format " : "Formatted ") << changed
@@ -124,9 +155,15 @@ int main(int argc, char** argv) {
         return (checkOnly && changed > 0) ? 1 : 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "init") {
+        if (argc > 3 || (argc > 2 && std::string_view(argv[2]).rfind("-", 0) == 0)) {
+            std::cerr << "Usage: claw init [folder]\n"; return 1;
+        }
         const std::filesystem::path dir = argc > 2 ? argv[2] : ".";
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
+        if (ec || !std::filesystem::is_directory(dir)) {
+            std::cerr << "claw init: cannot create project folder: " << dir.string() << "\n"; return 1;
+        }
         const auto manifest = dir / "claw.toml";
         const auto entry = dir / "src" / "main.cat";
         if (std::filesystem::exists(manifest)) {
@@ -135,10 +172,13 @@ int main(int argc, char** argv) {
         }
         std::string name = std::filesystem::absolute(dir).filename().string();
         if (name.empty()) name = "app";
-        { std::filesystem::create_directories(dir / "src", ec); std::ofstream out(manifest); out << "[project]\nname = \"" << name << "\"\nversion = \"0.1.0\"\nedition = \"2025\"\nlicense = \"MIT\"\nentry = \"src/main.cat\"\n\n[dependencies]\n"; }
+        std::filesystem::create_directories(dir / "src", ec);
+        if (ec || !std::filesystem::is_directory(dir / "src")) { std::cerr << "claw init: cannot create folder: " << (dir / "src").string() << "\n"; return 1; }
+        { std::ofstream out(manifest); out << "[project]\nname = \"" << name << "\"\nversion = \"0.1.0\"\nedition = \"2025\"\nlicense = \"MIT\"\nentry = \"src/main.cat\"\n\n[dependencies]\n"; if (!out) { std::cerr << "claw init: cannot write file: " << manifest.string() << "\n"; return 1; } }
         if (!std::filesystem::exists(entry)) {
             std::ofstream out(entry);
             out << "fn main() -> Int32 {\n    println(\"Hello, Cat!\")\n    return 0\n}\n";
+            if (!out) { std::cerr << "claw init: cannot write file: " << entry.string() << "\n"; return 1; }
         }
         std::cout << "Created project " << name << " (" << manifest.string() << ", " << entry.string() << ")\n";
         return 0;
@@ -208,7 +248,8 @@ int main(int argc, char** argv) {
             positional.emplace_back(arg);
         }
     }
-    if ((!isRun && positional.empty()) || positional.size() > 2) {
+    if ((!isRun && positional.empty()) || positional.size() > 2 ||
+        (command != "build" && positional.size() > 1)) {
         if (command == "build") {
             printBuildError("Usage: claw build [--release] [--native-backend=<backend>] <input> [output]");
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);

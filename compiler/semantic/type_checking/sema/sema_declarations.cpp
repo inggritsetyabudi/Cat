@@ -226,6 +226,13 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
             return;
         }
         if (pattern->kind == PickPatternKind::Binding) {
+            // A capitalized bare name is a variant tag, not a binding;
+            // semantic pattern validation reports it when it is not a
+            // variant of the expected choice type.
+            if (!pattern->name.empty() && pattern->name.front() >= 'A' &&
+                pattern->name.front() <= 'Z') {
+                return;
+            }
             requireCase(pattern->name, pattern->span, false, "Variable name", true);
             return;
         }
@@ -273,10 +280,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
             } else if (const auto* pick = dynamic_cast<const PickStmt*>(stmt.get())) {
                 requireExpr(pick->value.get());
                 for (const auto& branch : pick->branches) {
-                    for (const auto& name : branch.bindings) {
-                        requireCase(name, branch.span, false, "Variable name", true);
-                    }
-                    requireTuplePattern(branch.tuplePattern.get());
+                    requireTuplePattern(branch.pattern.get());
                     requireBlock(branch.body.get());
                 }
             } else if (const auto* raw = dynamic_cast<const RawStmt*>(stmt.get())) {
@@ -319,10 +323,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
         } else if (const auto* pickExpr = dynamic_cast<const PickExpr*>(expr)) {
             requireExpr(pickExpr->value.get());
             for (const auto& branch : pickExpr->branches) {
-                for (const auto& name : branch.bindings) {
-                    requireCase(name, branch.span, false, "Variable name", true);
-                }
-                requireTuplePattern(branch.tuplePattern.get());
+                requireTuplePattern(branch.pattern.get());
                 requireBlock(branch.body.get());
             }
         }
@@ -425,6 +426,10 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
                     : std::nullopt);
             if (binding.choiceInfo.has_value()) {
                 analysisResult.choicesByName[binding.name] = *binding.choiceInfo;
+                if (!binding.nominalIdentity.empty()) {
+                    analysisResult.choicesByIdentity[binding.nominalIdentity] =
+                        *binding.choiceInfo;
+                }
             }
         } else {
             if (binding.shapeInfo.has_value() && binding.shapeInfo->isViewShape) {
@@ -438,6 +443,10 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
             }
             if (binding.shapeInfo.has_value()) {
                 analysisResult.shapesByName[binding.name] = *binding.shapeInfo;
+                if (!binding.nominalIdentity.empty()) {
+                    analysisResult.shapesByIdentity[binding.nominalIdentity] =
+                        *binding.shapeInfo;
+                }
             }
         }
         typeCatalog.registerNominalIdentity(binding.name, binding.nominalIdentity);

@@ -97,10 +97,9 @@ DirectTypeInfo require_admitted_type(
         detail += " (raw/foreign handle types are not supported yet; the PRD foreign declaration "
                   "is not implemented yet). Hint: keep the value in owned Cat types "
                   "(String, shape, Result) at this boundary for now";
-    } else if (context.program.shapes_by_name.contains(base)) {
+    } else if (const LirShape* shape = find_direct_shape(context.program, base)) {
         detail += " (references shape declaration '" + base + "')";
         // Name the field that actually blocks admission, when findable.
-        const LirShape* shape = context.program.shapes_by_name.at(base);
         for (const LirShapeField& field : shape->fields) {
             if (!resolve_direct_type(context.program, field.type).has_value()) {
                 detail += ". Hint: field '" + base + "." + field.name + ": " + field.type +
@@ -109,9 +108,8 @@ DirectTypeInfo require_admitted_type(
                 break;
             }
         }
-    } else if (context.program.choices_by_name.contains(base)) {
+    } else if (const LirChoice* choice = find_direct_choice(context.program, base)) {
         detail += " (references choice declaration '" + base + "')";
-        const LirChoice* choice = context.program.choices_by_name.at(base);
         bool named = false;
         for (const LirChoiceCase& choice_case : choice->cases) {
             for (const std::string& payload : choice_case.payloadTypes) {

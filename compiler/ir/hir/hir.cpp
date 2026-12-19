@@ -19,6 +19,19 @@ std::string formatPickPattern(const PickPattern* pattern) {
     if (pattern->kind == PickPatternKind::Binding) {
         return pattern->name;
     }
+    if (pattern->kind == PickPatternKind::Variant) {
+        if (pattern->elements.empty()) {
+            return pattern->name;
+        }
+        std::string text = pattern->name + "(";
+        for (size_t i = 0; i < pattern->elements.size(); ++i) {
+            if (i > 0) {
+                text += ", ";
+            }
+            text += formatPickPattern(pattern->elements[i].get());
+        }
+        return text + ")";
+    }
 
     std::string text = "(";
     for (size_t i = 0; i < pattern->elements.size(); ++i) {
@@ -249,15 +262,9 @@ std::string HirEmitter::emitStmt(const Stmt* stmt, int indent) const {
             out << pad << "pick " << emitExpr(pickExpr->value.get()) << "\n";
             for (const auto& branch : pickExpr->branches) {
                 out << indentText(indent + 1)
-                    << (branch.tuplePattern ? formatPickPattern(branch.tuplePattern.get()) : branch.tag);
-                if (!branch.tuplePattern && !branch.bindings.empty()) {
-                    out << "(";
-                    for (size_t i = 0; i < branch.bindings.size(); ++i) {
-                        if (i > 0) out << ", ";
-                        out << branch.bindings[i];
-                    }
-                    out << ")";
-                }
+                    << (branch.pattern && !(branch.pattern->kind == PickPatternKind::Binding && branch.tag == "_")
+                        ? formatPickPattern(branch.pattern.get())
+                        : branch.tag);
                 out << "\n" << emitBlock(branch.body.get(), indent + 2);
             }
             return out.str();
@@ -308,17 +315,9 @@ std::string HirEmitter::emitStmt(const Stmt* stmt, int indent) const {
         out << pad << "pick " << emitExpr(pick->value.get()) << "\n";
         for (const auto& branch : pick->branches) {
             out << indentText(indent + 1)
-                << (branch.tuplePattern ? formatPickPattern(branch.tuplePattern.get()) : branch.tag);
-            if (!branch.tuplePattern && !branch.bindings.empty()) {
-                out << "(";
-                for (size_t i = 0; i < branch.bindings.size(); ++i) {
-                    if (i > 0) {
-                        out << ", ";
-                    }
-                    out << branch.bindings[i];
-                }
-                out << ")";
-            }
+                << (branch.pattern && !(branch.pattern->kind == PickPatternKind::Binding && branch.tag == "_")
+                        ? formatPickPattern(branch.pattern.get())
+                        : branch.tag);
             out << "\n";
             out << emitBlock(branch.body.get(), indent + 2);
         }
@@ -420,15 +419,9 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
         out << "pick " << emitExpr(pickExpr->value.get()) << " {\n";
         for (const auto& branch : pickExpr->branches) {
             out << indentText(1)
-                << (branch.tuplePattern ? formatPickPattern(branch.tuplePattern.get()) : branch.tag);
-            if (!branch.tuplePattern && !branch.bindings.empty()) {
-                out << "(";
-                for (size_t i = 0; i < branch.bindings.size(); ++i) {
-                    if (i > 0) out << ", ";
-                    out << branch.bindings[i];
-                }
-                out << ")";
-            }
+                << (branch.pattern && !(branch.pattern->kind == PickPatternKind::Binding && branch.tag == "_")
+                        ? formatPickPattern(branch.pattern.get())
+                        : branch.tag);
             out << " {\n" << emitBlock(branch.body.get(), 2) << indentText(1) << "}\n";
         }
         out << "}";

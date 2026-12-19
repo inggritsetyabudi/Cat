@@ -46,7 +46,36 @@ std::vector<MirModule> canonicalizeModuleOrder(std::vector<MirModule> modules, s
 
 std::string exprType(const SemanticAnalyzer& sema, const Expr* expr) {
     const auto* type = sema.lookupExprType(expr);
-    return type ? type->describe() : std::string("<unknown>");
+    return type ? type->describeQualified() : std::string("<unknown>");
+}
+
+MirPlaceKind mirPlaceKind(const ResolvedType* type) {
+    if (!type) {
+        return MirPlaceKind::Unknown;
+    }
+    if (type->isView()) {
+        return type->viewKind == "edit" ? MirPlaceKind::RefMut
+                                        : MirPlaceKind::Ref;
+    }
+    // Borrow carriers mirror isBorrowCarrierType in the AST pass:
+    // Span, Maybe[ref Str], and scoped view shapes copy without
+    // moving an owner.
+    if (!type->scopeName.empty() || !type->viewScope.empty() ||
+        type->name == "Span" ||
+        (type->name == "Maybe" && type->params.size() == 1 &&
+         type->params.front().name == "Str" &&
+         type->params.front().isView() &&
+         type->params.front().viewKind == "look" &&
+         type->params.front().params.empty())) {
+        return MirPlaceKind::Carrier;
+    }
+    if (type->isOwned()) {
+        return MirPlaceKind::Owned;
+    }
+    if (type->isPlain()) {
+        return MirPlaceKind::Plain;
+    }
+    return MirPlaceKind::Unknown;
 }
 
 const std::vector<DropAction>* dropsBeforeStmt(const OwnershipResult* ownership, const Stmt* stmt) {
@@ -264,15 +293,15 @@ void appendDropForValue(
                 blockIndex,
                 MirFieldInst{
                     fieldName,
-                    MirValue{name, type.describe(), false, false, bindingKey},
+                    MirValue{name, type.describeQualified(), false, false, bindingKey, {}, mirPlaceKind(&type)},
                     std::to_string(i),
-                    fieldType.describe()});
+                    fieldType.describeQualified()});
             appendDropForValue(context, blockIndex, fieldName, fieldType);
         }
         return;
     }
     if (type.isOwned()) {
-        appendInst(context, blockIndex, MirDropInst{name, type.describe(), bindingKey});
+        appendInst(context, blockIndex, MirDropInst{name, type.describeQualified(), bindingKey});
     }
 }
 
@@ -289,7 +318,7 @@ void lowerTuplePickPattern(
     for (size_t i = 0; i < pattern->elements.size() && i < tupleType.params.size(); ++i) {
         const PickPattern* element = pattern->elements[i].get();
         const ResolvedType& fieldType = tupleType.params[i];
-        const std::string type = fieldType.describe();
+        const std::string type = fieldType.describeQualified();
         if (!element || element->kind == PickPatternKind::Wildcard) {
             continue;
         }
@@ -352,7 +381,7 @@ void lowerTupleBindingPattern(
     for (size_t i = 0; i < pattern->elements.size() && i < tupleType.params.size(); ++i) {
         const PickPattern* element = pattern->elements[i].get();
         const ResolvedType& fieldType = tupleType.params[i];
-        const std::string type = fieldType.describe();
+        const std::string type = fieldType.describeQualified();
         if (!element) {
             continue;
         }
@@ -412,6 +441,406 @@ void lowerTupleBindingPattern(
                 MirValue{fieldValueName, type, false},
                 element->backendBindingKey});
     }
+}
+
+
+
+std::pair<std::vector<std::string>, std::vector<std::string>> flatPickCaseBindings(
+    const PickBranch& branch) {
+    std::vector<std::string> bindings;
+    std::vector<std::string> bindingKeys;
+    if (branch.pattern && branch.pattern->kind == PickPatternKind::Variant) {
+        for (const auto& element : branch.pattern->elements) {
+            if (element->kind == PickPatternKind::Binding) {
+                bindings.push_back(element->name);
+                bindingKeys.push_back(element->backendBindingKey);
+            } else {
+                bindings.push_back("_");
+                bindingKeys.emplace_back();
+            }
+        }
+        return {bindings, bindingKeys};
+    }
+    return {branch.bindings, branch.bindingKeys};
+}
+
+
+namespace {
+
+bool pickTypeContainsOwnedImpl(
+    const SemanticAnalyzer& sema, const ResolvedType& type,
+    std::unordered_set<std::string>& visiting) {
+    const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(type);
+    const bool container = type.name == "Tuple" || choiceInfo != nullptr;
+    if (!container && type.isOwned()) {
+        return true;
+    }
+    for (const auto& param : type.params) {
+        if (pickTypeContainsOwnedImpl(sema, param, visiting)) {
+            return true;
+        }
+    }
+    if (!choiceInfo || !visiting.insert(type.describeQualified()).second) {
+        return false;
+    }
+    const auto choiceBindings = buildTypeBindings(choiceInfo->typeParams, type.params);
+    for (const auto& [tag, variant] : choiceInfo->variants) {
+        for (const auto& payloadType : variant.payloadTypes) {
+            if (pickTypeContainsOwnedImpl(
+                    sema, substituteType(payloadType, choiceBindings), visiting)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool pickTypeContainsOwned(const SemanticAnalyzer& sema, const ResolvedType& type) {
+    std::unordered_set<std::string> visiting;
+    return pickTypeContainsOwnedImpl(sema, type, visiting);
+}
+
+bool pickPatternHasNested(const PickPattern* pattern, bool topLevel) {
+    if (!pattern) {
+        return false;
+    }
+    // A variant pattern below the top level, or a tuple pattern as a
+    // variant payload, needs the decision tree. Tuple patterns nested
+    // inside tuple patterns keep the existing recursive extraction.
+    if (!topLevel && pattern->kind == PickPatternKind::Variant) {
+        return true;
+    }
+    for (const auto& element : pattern->elements) {
+        if (pattern->kind == PickPatternKind::Variant &&
+            element->kind == PickPatternKind::Tuple) {
+            return true;
+        }
+        if (pickPatternHasNested(element.get(), false)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+namespace {
+
+struct PickColumn {
+    MirValue value;
+    ResolvedType type;
+    // Payload/field temporaries introduced by pattern compilation are
+    // owned by the pattern: a wildcard over one drops it. The initial
+    // scrutinee column is not, its owner is handled outside.
+    bool ownedByPattern = false;
+};
+
+struct PendingBinding {
+    std::string name;
+    ResolvedType type;
+    MirValue source;
+    std::string bindingKey;
+};
+
+struct PickRow {
+    std::vector<const PickPattern*> patterns;
+    std::vector<PendingBinding> pending;
+    size_t branchIndex = 0;
+};
+
+bool isWildcardLike(const PickPattern* pattern) {
+    return !pattern || pattern->kind == PickPatternKind::Wildcard ||
+        pattern->kind == PickPatternKind::Binding;
+}
+
+} // namespace
+
+bool lowerPickDecisionTree(
+    const SemanticAnalyzer& sema,
+    FunctionLoweringContext& context,
+    size_t blockIndex,
+    const MirValue& value,
+    const ResolvedType& pickedType,
+    const std::vector<PickBranch>& branches,
+    const std::function<bool(const BlockStmt* body, const std::string& label)>& lowerLeaf) {
+    std::vector<PickRow> rows;
+    for (size_t i = 0; i < branches.size(); ++i) {
+        PickRow row;
+        row.patterns.push_back(branches[i].pattern.get());
+        row.branchIndex = i;
+        rows.push_back(std::move(row));
+    }
+    // Ownership consumes the scrutinee when a choice payload owns
+    // data, or when a tuple pattern branch destructures it; a
+    // wildcard over such a scrutinee must drop it exactly once. A
+    // lone wildcard over an owned tuple does not consume it.
+    const bool scrutineeConsumed = pickTypeContainsOwned(sema, pickedType) &&
+        (sema.lookupChoiceForType(pickedType) != nullptr ||
+         std::any_of(branches.begin(), branches.end(), [](const PickBranch& branch) {
+             return branch.tuplePattern != nullptr;
+         }));
+    const std::vector<PickColumn> columns{PickColumn{value, pickedType, scrutineeConsumed}};
+
+    const std::function<bool(std::vector<PickRow>, std::vector<PickColumn>, size_t)> compile =
+        [&](std::vector<PickRow> currentRows, std::vector<PickColumn> currentColumns,
+            size_t currentBlock) -> bool {
+        if (currentRows.empty()) {
+            // Exhaustiveness is proven in semantic analysis; a missing
+            // row here is unreachable. Fall through to the join via a
+            // defect-free goto is impossible without a label, so mark
+            // the path as terminating.
+            return false;
+        }
+        const PickRow& first = currentRows.front();
+        size_t splitColumn = currentColumns.size();
+        for (size_t i = 0; i < currentColumns.size(); ++i) {
+            const PickPattern* pattern = first.patterns[i];
+            if (pattern && (pattern->kind == PickPatternKind::Variant ||
+                            pattern->kind == PickPatternKind::Tuple)) {
+                splitColumn = i;
+                break;
+            }
+        }
+
+        if (splitColumn == currentColumns.size()) {
+            // Leaf: the first row matches everything that reaches here.
+            const PickBranch& branch = branches[first.branchIndex];
+            for (const auto& pending : first.pending) {
+                appendInst(
+                    context, currentBlock,
+                    MirBindingInst{
+                        false, pending.name, pending.type.describeQualified(),
+                        pending.type.name == "Unit"
+                            ? MirValue{"unit", "Unit", true}
+                            : pending.source,
+                        pending.bindingKey});
+            }
+            for (size_t i = 0; i < currentColumns.size(); ++i) {
+                const PickPattern* pattern = first.patterns[i];
+                const PickColumn& column = currentColumns[i];
+                if (pattern && pattern->kind == PickPatternKind::Binding) {
+                    if (branch.tag == "_" && first.patterns.size() == 1 &&
+                        pattern == branch.pattern.get()) {
+                        // Rewritten binding branch: the inserted `val`
+                        // in the body defines the name.
+                        continue;
+                    }
+                    appendInst(
+                        context, currentBlock,
+                        MirBindingInst{
+                            false, pattern->name, column.type.describeQualified(),
+                            column.type.name == "Unit"
+                                ? MirValue{"unit", "Unit", true}
+                                : column.value,
+                            pattern->backendBindingKey});
+                } else if (column.ownedByPattern) {
+                    appendDropForValue(
+                        context, currentBlock, column.value.text, column.type,
+                        column.value.bindingKey);
+                }
+            }
+            const std::string leafLabel = context.blockName("pick_branch");
+            appendInst(context, currentBlock, MirGotoInst{leafLabel});
+            return lowerLeaf(branch.body.get(), leafLabel);
+        }
+
+        const PickColumn column = currentColumns[splitColumn];
+        const PickPattern* splitPattern = first.patterns[splitColumn];
+
+        if (splitPattern->kind == PickPatternKind::Tuple) {
+            std::vector<PickColumn> nextColumns;
+            std::vector<PickColumn> fieldColumns;
+            for (size_t i = 0; i < column.type.params.size(); ++i) {
+                const ResolvedType& fieldType = column.type.params[i];
+                const std::string fieldName = context.tempName();
+                appendInst(
+                    context, currentBlock,
+                    MirFieldInst{
+                        fieldName, column.value, std::to_string(i), fieldType.describeQualified()});
+                fieldColumns.push_back(PickColumn{
+                    MirValue{fieldName, fieldType.describeQualified(), false}, fieldType, true});
+            }
+            for (size_t i = 0; i < currentColumns.size(); ++i) {
+                if (i == splitColumn) {
+                    nextColumns.insert(nextColumns.end(), fieldColumns.begin(), fieldColumns.end());
+                } else {
+                    nextColumns.push_back(currentColumns[i]);
+                }
+            }
+            std::vector<PickRow> nextRows;
+            for (auto& row : currentRows) {
+                const PickPattern* pattern = row.patterns[splitColumn];
+                PickRow next;
+                next.branchIndex = row.branchIndex;
+                next.pending = row.pending;
+                if (pattern && pattern->kind == PickPatternKind::Binding) {
+                    next.pending.push_back(PendingBinding{
+                        pattern->name, column.type, column.value, pattern->backendBindingKey});
+                }
+                for (size_t i = 0; i < row.patterns.size(); ++i) {
+                    if (i == splitColumn) {
+                        if (pattern && pattern->kind == PickPatternKind::Tuple) {
+                            for (const auto& element : pattern->elements) {
+                                next.patterns.push_back(element.get());
+                            }
+                            while (next.patterns.size() <
+                                   i + column.type.params.size()) {
+                                next.patterns.push_back(nullptr);
+                            }
+                        } else {
+                            next.patterns.insert(
+                                next.patterns.end(), column.type.params.size(), nullptr);
+                        }
+                    } else {
+                        next.patterns.push_back(row.patterns[i]);
+                    }
+                }
+                nextRows.push_back(std::move(next));
+            }
+            return compile(std::move(nextRows), std::move(nextColumns), currentBlock);
+        }
+
+        // Variant split: one flat switch over this column.
+        const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(column.type);
+        std::vector<std::string> presentTags;
+        bool hasWildcardRow = false;
+        for (const auto& row : currentRows) {
+            const PickPattern* pattern = row.patterns[splitColumn];
+            if (isWildcardLike(pattern)) {
+                hasWildcardRow = true;
+            } else if (pattern->kind == PickPatternKind::Variant &&
+                       std::find(presentTags.begin(), presentTags.end(), pattern->name) ==
+                           presentTags.end()) {
+                presentTags.push_back(pattern->name);
+            }
+        }
+
+        struct CasePlan {
+            std::string tag;
+            std::vector<ResolvedType> payloadTypes;
+            std::vector<std::string> payloadTemps;
+            std::string label;
+        };
+        std::vector<CasePlan> plans;
+        std::vector<MirPickCase> cases;
+        for (const auto& tag : presentTags) {
+            CasePlan plan;
+            plan.tag = tag;
+            plan.label = context.blockName("pick_" + tag);
+            if (choiceInfo) {
+                const auto variantIt = choiceInfo->variants.find(tag);
+                if (variantIt != choiceInfo->variants.end()) {
+                    const auto choiceBindings =
+                        buildTypeBindings(choiceInfo->typeParams, column.type.params);
+                    for (const auto& payloadType : variantIt->second.payloadTypes) {
+                        plan.payloadTypes.push_back(substituteType(payloadType, choiceBindings));
+                        plan.payloadTemps.push_back(context.tempName());
+                    }
+                }
+            }
+            cases.push_back(MirPickCase{plan.tag, plan.payloadTemps, plan.label, {}});
+            plans.push_back(std::move(plan));
+        }
+        std::string wildcardLabel;
+        if (hasWildcardRow) {
+            wildcardLabel = context.blockName("pick_wildcard");
+            cases.push_back(MirPickCase{"_", {}, wildcardLabel, {}});
+        }
+        appendInst(context, currentBlock, MirPickInst{column.value, cases});
+
+        bool anyContinues = false;
+        const auto compileCase = [&](const CasePlan* plan, const std::string& label) {
+            std::vector<PickColumn> nextColumns;
+            for (size_t i = 0; i < currentColumns.size(); ++i) {
+                if (i == splitColumn) {
+                    if (plan) {
+                        for (size_t p = 0; p < plan->payloadTypes.size(); ++p) {
+                            nextColumns.push_back(PickColumn{
+                                MirValue{
+                                    plan->payloadTemps[p], plan->payloadTypes[p].describeQualified(),
+                                    false},
+                                plan->payloadTypes[p], true});
+                        }
+                    }
+                } else {
+                    nextColumns.push_back(currentColumns[i]);
+                }
+            }
+            std::vector<PickRow> nextRows;
+            for (const auto& row : currentRows) {
+                const PickPattern* pattern = row.patterns[splitColumn];
+                const bool wildcardRow = isWildcardLike(pattern);
+                if (plan && !wildcardRow &&
+                    !(pattern->kind == PickPatternKind::Variant && pattern->name == plan->tag)) {
+                    continue;
+                }
+                if (!plan && !wildcardRow) {
+                    continue;
+                }
+                PickRow next;
+                next.branchIndex = row.branchIndex;
+                next.pending = row.pending;
+                if (wildcardRow && pattern && pattern->kind == PickPatternKind::Binding) {
+                    next.pending.push_back(PendingBinding{
+                        pattern->name, column.type, column.value, pattern->backendBindingKey});
+                }
+                for (size_t i = 0; i < row.patterns.size(); ++i) {
+                    if (i == splitColumn) {
+                        if (plan) {
+                            if (wildcardRow) {
+                                next.patterns.insert(
+                                    next.patterns.end(), plan->payloadTypes.size(), nullptr);
+                            } else {
+                                for (const auto& element : pattern->elements) {
+                                    next.patterns.push_back(element.get());
+                                }
+                                while (next.patterns.size() <
+                                       i + plan->payloadTypes.size()) {
+                                    next.patterns.push_back(nullptr);
+                                }
+                            }
+                        }
+                        // Wildcard case: the column is consumed; a
+                        // binding row recorded it as pending, a plain
+                        // wildcard drops it below.
+                    } else {
+                        next.patterns.push_back(row.patterns[i]);
+                    }
+                }
+                nextRows.push_back(std::move(next));
+            }
+            const size_t caseBlock = context.addBlock(label);
+            if (!plan && column.ownedByPattern) {
+                // Wildcard rows discard this column value. Binding rows
+                // recorded it as pending and move it at the leaf, so
+                // only drop when no row binds it: rows are tried in
+                // order and the first wildcard row is the one that
+                // can match here only if earlier rows do not, which
+                // the decision tree structure guarantees per path.
+                const bool anyBindingRow = std::any_of(
+                    currentRows.begin(), currentRows.end(), [&](const PickRow& row) {
+                        const PickPattern* pattern = row.patterns[splitColumn];
+                        return pattern && pattern->kind == PickPatternKind::Binding;
+                    });
+                if (!anyBindingRow) {
+                    appendDropForValue(
+                        context, caseBlock, column.value.text, column.type,
+                        column.value.bindingKey);
+                }
+            }
+            anyContinues = compile(std::move(nextRows), std::move(nextColumns), caseBlock) ||
+                anyContinues;
+        };
+        for (const auto& plan : plans) {
+            compileCase(&plan, plan.label);
+        }
+        if (hasWildcardRow) {
+            compileCase(nullptr, wildcardLabel);
+        }
+        return anyContinues;
+    };
+
+    return compile(rows, columns, blockIndex);
 }
 
 void appendDropInsts(

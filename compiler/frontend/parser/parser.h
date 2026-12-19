@@ -107,7 +107,11 @@ private:
     std::unique_ptr<ScanStmt> parseScan();
     std::unique_ptr<ScopeStmt> parseScope();
     std::unique_ptr<PickStmt> parsePick();
-    std::unique_ptr<PickPattern> parsePickPattern();
+    // PRD section 4 pattern grammar. `allowVariant` is false for tuple
+    // destructuring bindings, where only tuple/binding/wildcard
+    // patterns are supported.
+    std::unique_ptr<PickPattern> parsePickPattern(bool allowVariant = true);
+    PickBranch parsePickBranch();
 
     std::unique_ptr<IfExpr> parseIfExpression();
     std::unique_ptr<PickExpr> parsePickExpression();

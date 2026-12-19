@@ -35,6 +35,10 @@ ADMITTED = {
         "nested-factory\n1\n2\n3\n6\n5\n6\n7\n6\n8\n9\n8\n2\n3\n4\n2\n1\n"),
     "tuple-pick": (FIXTURES / "revise_tuple_pick.cat",
                    "selector-once\n18\nselector-once\n19\n0\n7\n"),
+    "pick-nested-patterns": (
+        FIXTURES / "revise_pick_nested_patterns.cat",
+        "1\n100\n3\n4\n7\n7\n30\n6\n33\n44\n0\n42\n1\n2\n"
+        "owned\nnone\nfailed\n1\n3\n8\n5\nscrutinee-once\n41\n66\n77\n55\n"),
     "tuple-owned-destructuring": (
         FIXTURES / "revise_tuple_owned_destructuring.cat",
         "factory\n11\n22\nafter-multi-wildcard\nfactory\n11\n22\n11\n22\n"
@@ -102,8 +106,12 @@ ADMITTED = {
                           "128\n2\n255\narray-once\n0\n7\n1\n128\n2\n255\n255\n"),
     "fixed-array-large": (FIXTURES / "revise_fixed_array_large.cat", "15\n"),
     "vec-span-param": (FRONTEND / "revise_vec_span_legacy.cat", "1\n"),
+    "cast-literal": (FIXTURES / "revise_cast_literal.cat",
+                     "2\n44\n4294967295\n705032704\n2\n2\n2\n"),
     "vec-literal": (FIXTURES / "revise_vec_literal.cat",
                     "1\n2\n3\n3\n3\nfalse\n10\n30\n60\n3\n20\n60\n0\n0\ntrue\n0\n0\n3\n7\n9\n4\n5\n42\n0\n18\n2\n12\n3\n2\n41\n2\n1\n2\n3\n3\n"),
+    "vec-span-return": (FIXTURES / "revise_vec_span_return.cat",
+                        "1\n3\n3\n6\n"),
     "fixed-array-index-assignment": (
         FIXTURES / "revise_fixed_array_index_assignment.cat",
         "index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254\n"),

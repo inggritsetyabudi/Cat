@@ -11,9 +11,9 @@ mir.shape Vector2 [abi=claw link=internal symbol=revise_operator_overload::Vecto
   layout repr=claw-internal kind=aggregate size=8 align=4 pass=direct ffi=false
   field x: Int32 @offset=0 size=4 align=4
   field y: Int32 @offset=4 size=4 align=4
-mir.fn Vector2.add(self: ref Vector2 [borrow], other: ref Vector2 [borrow]) -> Vector2 [direct] [abi=claw link=internal symbol=revise_operator_overload::Vector2.add ffi=false]
+mir.fn Vector2.add(self: ref revise_operator_overload::Vector2 [borrow], other: ref revise_operator_overload::Vector2 [borrow]) -> revise_operator_overload::Vector2 [direct] [abi=claw link=internal symbol=revise_operator_overload::Vector2.add ffi=false]
   block entry:
-    val %t0: Vector2
+    val %t0: revise_operator_overload::Vector2
     %t1 = field self.x : Int32
     %t2 = field other.x : Int32
     %t3 = add %t1, %t2 : Int32
@@ -22,8 +22,8 @@ mir.fn Vector2.add(self: ref Vector2 [borrow], other: ref Vector2 [borrow]) -> V
     %t5 = field other.y : Int32
     %t6 = add %t4, %t5 : Int32
     store_field %t0.y <- %t6 : Int32
-    return %t0 : Vector2
-mir.fn Vector2.equal(self: ref Vector2 [borrow], other: ref Vector2 [borrow]) -> Bool [scalar] [abi=claw link=internal symbol=revise_operator_overload::Vector2.equal ffi=false]
+    return %t0 : revise_operator_overload::Vector2
+mir.fn Vector2.equal(self: ref revise_operator_overload::Vector2 [borrow], other: ref revise_operator_overload::Vector2 [borrow]) -> Bool [scalar] [abi=claw link=internal symbol=revise_operator_overload::Vector2.equal ffi=false]
   block entry:
     %t0 = field self.x : Int32
     %t1 = field other.x : Int32
@@ -42,16 +42,16 @@ mir.fn Vector2.equal(self: ref Vector2 [borrow], other: ref Vector2 [borrow]) ->
     return false : Bool
 mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_operator_overload::main ffi=false]
   block entry:
-    val %t0: Vector2
+    val %t0: revise_operator_overload::Vector2
     store_field %t0.x <- 10 : Int32
     store_field %t0.y <- 20 : Int32
-    val v1: Vector2 = %t0
-    val %t1: Vector2
+    val v1: revise_operator_overload::Vector2 = %t0
+    val %t1: revise_operator_overload::Vector2
     store_field %t1.x <- 5 : Int32
     store_field %t1.y <- 15 : Int32
-    val v2: Vector2 = %t1
-    %t2 = call Vector2.add(v1, v2) : Vector2
-    val v3: Vector2 = %t2
+    val v2: revise_operator_overload::Vector2 = %t1
+    %t2 = call Vector2.add(v1, v2) : revise_operator_overload::Vector2
+    val v3: revise_operator_overload::Vector2 = %t2
     %t3 = field v3.x : Int32
     call println(%t3) : Unit
     %t4 = field v3.y : Int32
@@ -59,28 +59,28 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_operator_o
     %t5 = call Vector2.equal(v1, v2) : Bool
     val is_eq: Bool = %t5
     call println(is_eq) : Unit
-    val %t6: Vector2
+    val %t6: revise_operator_overload::Vector2
     store_field %t6.x <- 10 : Int32
     store_field %t6.y <- 20 : Int32
-    val v4: Vector2 = %t6
+    val v4: revise_operator_overload::Vector2 = %t6
     %t7 = call Vector2.equal(v1, v4) : Bool
     val is_same: Bool = %t7
     call println(is_same) : Unit
-    val %t8: Vector2
+    val %t8: revise_operator_overload::Vector2
     store_field %t8.x <- 2 : Int32
     store_field %t8.y <- 3 : Int32
-    val v5: Vector2 = %t8
-    %t9 = call Vector2.add(v1, v2) : Vector2
-    %t10 = call Vector2.add(%t9, v5) : Vector2
-    val v6: Vector2 = %t10
+    val v5: revise_operator_overload::Vector2 = %t8
+    %t9 = call Vector2.add(v1, v2) : revise_operator_overload::Vector2
+    %t10 = call Vector2.add(%t9, v5) : revise_operator_overload::Vector2
+    val v6: revise_operator_overload::Vector2 = %t10
     %t11 = field v6.x : Int32
     call println(%t11) : Unit
     %t12 = field v6.y : Int32
     call println(%t12) : Unit
-    drop v6 : Vector2
-    drop v5 : Vector2
-    drop v4 : Vector2
-    drop v3 : Vector2
-    drop v2 : Vector2
-    drop v1 : Vector2
+    drop v6 : revise_operator_overload::Vector2
+    drop v5 : revise_operator_overload::Vector2
+    drop v4 : revise_operator_overload::Vector2
+    drop v3 : revise_operator_overload::Vector2
+    drop v2 : revise_operator_overload::Vector2
+    drop v1 : revise_operator_overload::Vector2
     return 0 : Int32

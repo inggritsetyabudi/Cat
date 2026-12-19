@@ -56,10 +56,10 @@ mir.fn if_initializer(flag: Bool [scalar]) -> Int32 [scalar] [abi=claw link=inte
   block if_join_2:
     val selected: Int32 = %t0
     return selected : Int32
-mir.fn pick_return(route: Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_return ffi=false]
+mir.fn pick_return(route: revise_if_pick_values::Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_return ffi=false]
   block entry:
     var %t0: Int32
-    pick route : Route
+    pick route : revise_if_pick_values::Route
     case left(value) -> pick_left_1
     case right(value) -> pick_right_2
   block pick_left_1:
@@ -69,12 +69,12 @@ mir.fn pick_return(route: Route [direct]) -> Int32 [scalar] [abi=claw link=inter
     store %t0 <- value : Int32
     goto pick_join_0
   block pick_join_0:
-    drop route : Route
+    drop route : revise_if_pick_values::Route
     return %t0 : Int32
-mir.fn pick_initializer(route: Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_initializer ffi=false]
+mir.fn pick_initializer(route: revise_if_pick_values::Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_initializer ffi=false]
   block entry:
     var %t0: Int32
-    pick route : Route
+    pick route : revise_if_pick_values::Route
     case left(value) -> pick_left_1
     case right(value) -> pick_right_2
   block pick_left_1:
@@ -85,22 +85,22 @@ mir.fn pick_initializer(route: Route [direct]) -> Int32 [scalar] [abi=claw link=
     goto pick_join_0
   block pick_join_0:
     val selected: Int32 = %t0
-    drop route : Route
+    drop route : revise_if_pick_values::Route
     return selected : Int32
-mir.fn pick_return_or_value(route: Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_return_or_value ffi=false]
+mir.fn pick_return_or_value(route: revise_if_pick_values::Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_return_or_value ffi=false]
   block entry:
     var %t0: Int32
-    pick route : Route
+    pick route : revise_if_pick_values::Route
     case left(value) -> pick_left_1
     case right(value) -> pick_right_2
   block pick_left_1:
     store %t0 <- value : Int32
     goto pick_join_0
   block pick_right_2:
-    drop route : Route
+    drop route : revise_if_pick_values::Route
     return value : Int32
   block pick_join_0:
-    drop route : Route
+    drop route : revise_if_pick_values::Route
     return %t0 : Int32
 mir.fn terminal_if_initializer(flag: Bool [scalar]) -> Unit [void] [abi=claw link=internal symbol=revise_if_pick_values::terminal_if_initializer ffi=false]
   block entry:
@@ -109,21 +109,21 @@ mir.fn terminal_if_initializer(flag: Bool [scalar]) -> Unit [void] [abi=claw lin
     return unit : Unit
   block if_else_1:
     return unit : Unit
-mir.fn terminal_pick_initializer(route: Route [direct]) -> Unit [void] [abi=claw link=internal symbol=revise_if_pick_values::terminal_pick_initializer ffi=false]
+mir.fn terminal_pick_initializer(route: revise_if_pick_values::Route [direct]) -> Unit [void] [abi=claw link=internal symbol=revise_if_pick_values::terminal_pick_initializer ffi=false]
   block entry:
-    pick route : Route
+    pick route : revise_if_pick_values::Route
     case left(value) -> pick_left_0
     case right(value) -> pick_right_1
   block pick_left_0:
-    drop route : Route
+    drop route : revise_if_pick_values::Route
     return unit : Unit
   block pick_right_1:
-    drop route : Route
+    drop route : revise_if_pick_values::Route
     return unit : Unit
-mir.fn pick_with_wildcard(route: Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_with_wildcard ffi=false]
+mir.fn pick_with_wildcard(route: revise_if_pick_values::Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_with_wildcard ffi=false]
   block entry:
     var %t0: Int32
-    pick route : Route
+    pick route : revise_if_pick_values::Route
     case left(value) -> pick_left_1
     case _ -> pick___2
   block pick_left_1:
@@ -133,12 +133,12 @@ mir.fn pick_with_wildcard(route: Route [direct]) -> Int32 [scalar] [abi=claw lin
     store %t0 <- 0 : Int32
     goto pick_join_0
   block pick_join_0:
-    drop route : Route
+    drop route : revise_if_pick_values::Route
     return %t0 : Int32
-mir.fn pick_statement_with_wildcard(route: Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_statement_with_wildcard ffi=false]
+mir.fn pick_statement_with_wildcard(route: revise_if_pick_values::Route [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::pick_statement_with_wildcard ffi=false]
   block entry:
     var selected: Int32 = 0
-    pick route : Route
+    pick route : revise_if_pick_values::Route
     case left(value) -> pick_left_1
     case _ -> pick___2
   block pick_left_1:
@@ -149,7 +149,7 @@ mir.fn pick_statement_with_wildcard(route: Route [direct]) -> Int32 [scalar] [ab
     store selected <- %t0 : Int32
     goto pick_join_0
   block pick_join_0:
-    drop route : Route
+    drop route : revise_if_pick_values::Route
     return selected : Int32
 mir.fn ownership_join(flag: Bool [scalar]) -> String [indirect] [abi=claw link=internal symbol=revise_if_pick_values::ownership_join ffi=false]
   block entry:
@@ -199,28 +199,28 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_if_pick_value
     call println(%t4) : Unit
     %t5 = call if_initializer(false) : Int32
     call println(%t5) : Unit
-    %t6 = left(101) : Route
+    %t6 = left(101) : revise_if_pick_values::Route
     %t7 = call pick_return(%t6) : Int32
     call println(%t7) : Unit
-    %t8 = right(202) : Route
+    %t8 = right(202) : revise_if_pick_values::Route
     %t9 = call pick_return(%t8) : Int32
     call println(%t9) : Unit
-    %t10 = right(303) : Route
+    %t10 = right(303) : revise_if_pick_values::Route
     %t11 = call pick_initializer(%t10) : Int32
     call println(%t11) : Unit
-    %t12 = left(404) : Route
+    %t12 = left(404) : revise_if_pick_values::Route
     %t13 = call pick_return_or_value(%t12) : Int32
     call println(%t13) : Unit
-    %t14 = right(505) : Route
+    %t14 = right(505) : revise_if_pick_values::Route
     %t15 = call pick_return_or_value(%t14) : Int32
     call println(%t15) : Unit
-    %t16 = left(606) : Route
+    %t16 = left(606) : revise_if_pick_values::Route
     %t17 = call pick_with_wildcard(%t16) : Int32
     call println(%t17) : Unit
-    %t18 = right(707) : Route
+    %t18 = right(707) : revise_if_pick_values::Route
     %t19 = call pick_with_wildcard(%t18) : Int32
     call println(%t19) : Unit
-    %t20 = right(808) : Route
+    %t20 = right(808) : revise_if_pick_values::Route
     %t21 = call pick_statement_with_wildcard(%t20) : Int32
     call println(%t21) : Unit
     %t22 = call ownership_join(false) : String

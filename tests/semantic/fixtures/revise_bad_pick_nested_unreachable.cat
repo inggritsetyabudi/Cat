@@ -1,0 +1,8 @@
+fn main() {
+    val value: Result[Maybe[Int32], Int32] = Ok(Some(1))
+    pick value {
+        Ok(_) { println(1) }
+        Ok(Some(inner)) { println(inner) }
+        Fail(error) { println(error) }
+    }
+}

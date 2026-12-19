@@ -52,6 +52,11 @@ struct MirCheckStats {
     // Drop instructions with no binding identity (temporaries):
     // counted so the untracked share is never silently claimed.
     size_t untrackedDrops = 0;
+    // Move/borrow analysis coverage, same honesty contract.
+    size_t movesInferred = 0;
+    size_t untrackedCallArgs = 0;
+    size_t trackedBorrows = 0;
+    size_t untrackedBorrowBindings = 0;
 };
 
 struct MirCheckResult {
@@ -71,7 +76,8 @@ std::vector<MirFinding> validateMirFunction(
     const MirFunction& fn,
     const MirCfg& cfg);
 
-// Full check of a program: validation + drop dataflow per function.
+// Full check of a program: validation + drop/move dataflow and
+// borrow-conflict check per function.
 MirCheckResult checkMirProgram(const MirProgram& program);
 
 // One line per finding plus a summary line; the `claw mir-check`

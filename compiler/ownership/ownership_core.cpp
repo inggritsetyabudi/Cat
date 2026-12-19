@@ -163,4 +163,84 @@ void OwnershipChecker::registerTuplePatternBindings(const PickPattern* pattern, 
     }
 }
 
+
+void OwnershipChecker::registerPickPatternBindings(
+    const PickPattern* pattern, const ResolvedType& type, int depth, bool dropFlatWildcards) {
+    if (!pattern) {
+        return;
+    }
+    if (pattern->kind == PickPatternKind::Wildcard) {
+        // A flat variant payload discarded with `_` is bound to the
+        // switch slot named "_" by MIR lowering; tracking it here
+        // schedules its drop at the end of the branch. Nested
+        // wildcards are dropped by the decision-tree lowering over
+        // payload temporaries instead.
+        std::unordered_set<std::string> visiting;
+        if (depth == 1 && dropFlatWildcards && pickTypeContainsOwned(type, visiting)) {
+            defineTrackedVar(
+                "_", TrackedVar{type, false, StorageState::Initialized, {}, std::nullopt, {}});
+        }
+        return;
+    }
+    if (pattern->kind == PickPatternKind::Binding) {
+        defineTrackedVar(
+            pattern->name,
+            TrackedVar{type, false, StorageState::Initialized, {}, std::nullopt, pattern->backendBindingKey});
+        return;
+    }
+    if (pattern->kind == PickPatternKind::Tuple) {
+        if (type.name != "Tuple") {
+            return;
+        }
+        for (size_t i = 0; i < pattern->elements.size() && i < type.params.size(); ++i) {
+            registerPickPatternBindings(pattern->elements[i].get(), type.params[i], depth + 1, dropFlatWildcards);
+        }
+        return;
+    }
+    const ChoiceInfo* choiceInfo = semantic ? semantic->lookupChoiceForType(type) : nullptr;
+    if (!choiceInfo) {
+        return;
+    }
+    const auto variantIt = choiceInfo->variants.find(pattern->name);
+    if (variantIt == choiceInfo->variants.end()) {
+        return;
+    }
+    const auto choiceBindings = buildTypeBindings(choiceInfo->typeParams, type.params);
+    const auto& payloadTypes = variantIt->second.payloadTypes;
+    for (size_t i = 0; i < pattern->elements.size() && i < payloadTypes.size(); ++i) {
+        registerPickPatternBindings(
+            pattern->elements[i].get(), substituteType(payloadTypes[i], choiceBindings), depth + 1,
+            dropFlatWildcards);
+    }
+}
+
+bool OwnershipChecker::pickTypeContainsOwned(
+    const ResolvedType& type, std::unordered_set<std::string>& visiting) {
+    // Choice and tuple types carry the Owned category as containers;
+    // what matters is whether a payload inside them owns data.
+    const bool container = type.name == "Tuple" ||
+        (semantic && semantic->lookupChoiceForType(type) != nullptr);
+    if (!container && type.isOwned()) {
+        return true;
+    }
+    for (const auto& param : type.params) {
+        if (pickTypeContainsOwned(param, visiting)) {
+            return true;
+        }
+    }
+    const ChoiceInfo* choiceInfo = semantic ? semantic->lookupChoiceForType(type) : nullptr;
+    if (!choiceInfo || !visiting.insert(type.describeQualified()).second) {
+        return false;
+    }
+    const auto choiceBindings = buildTypeBindings(choiceInfo->typeParams, type.params);
+    for (const auto& [tag, variant] : choiceInfo->variants) {
+        for (const auto& payloadType : variant.payloadTypes) {
+            if (pickTypeContainsOwned(substituteType(payloadType, choiceBindings), visiting)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace claw::frontend

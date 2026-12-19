@@ -10,7 +10,7 @@ mir.choice Maybe of T [abi=claw link=internal symbol=revise_discarded_binary_anc
 mir.shape Operand [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::Operand ffi=false]
   layout repr=claw-internal kind=aggregate size=4 align=4 pass=direct ffi=false
   field value: Int32 @offset=0 size=4 align=4
-mir.fn Operand.add(self: ref Operand [borrow], other: ref Operand [borrow]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::Operand.add ffi=false]
+mir.fn Operand.add(self: ref revise_discarded_binary_anchor_temporary::Operand [borrow], other: ref revise_discarded_binary_anchor_temporary::Operand [borrow]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::Operand.add ffi=false]
   block entry:
     call println("method-once") : Unit
     %t0 = call String.from("sum") : String
@@ -20,18 +20,18 @@ mir.choice Route [abi=claw link=internal symbol=revise_discarded_binary_anchor_t
   layout repr=claw-internal kind=tagged size=8 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=4
   case first(Int32) @payload_offset=4 size=4 align=4
   case second(Int32) @payload_offset=4 size=4 align=4
-mir.fn make_left() -> Operand [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::make_left ffi=false]
+mir.fn make_left() -> revise_discarded_binary_anchor_temporary::Operand [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::make_left ffi=false]
   block entry:
     call println("left-once") : Unit
-    val %t0: Operand
+    val %t0: revise_discarded_binary_anchor_temporary::Operand
     store_field %t0.value <- 1 : Int32
-    return %t0 : Operand
-mir.fn make_right() -> Operand [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::make_right ffi=false]
+    return %t0 : revise_discarded_binary_anchor_temporary::Operand
+mir.fn make_right() -> revise_discarded_binary_anchor_temporary::Operand [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::make_right ffi=false]
   block entry:
     call println("right-once") : Unit
-    val %t0: Operand
+    val %t0: revise_discarded_binary_anchor_temporary::Operand
     store_field %t0.value <- 2 : Int32
-    return %t0 : Operand
+    return %t0 : revise_discarded_binary_anchor_temporary::Operand
 mir.fn make_if_anchor(flag: Bool [scalar]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::make_if_anchor ffi=false]
   block entry:
     var %t0: Anchor[String]
@@ -50,10 +50,10 @@ mir.fn make_if_anchor(flag: Bool [scalar]) -> Anchor[String] [direct] [abi=claw 
     goto if_join_2
   block if_join_2:
     return %t0 : Anchor[String]
-mir.fn make_pick_anchor(route: Route [direct]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::make_pick_anchor ffi=false]
+mir.fn make_pick_anchor(route: revise_discarded_binary_anchor_temporary::Route [direct]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::make_pick_anchor ffi=false]
   block entry:
     var %t0: Anchor[String]
-    pick route : Route
+    pick route : revise_discarded_binary_anchor_temporary::Route
     case first(value) -> pick_first_1
     case second(value) -> pick_second_2
   block pick_first_1:
@@ -69,19 +69,19 @@ mir.fn make_pick_anchor(route: Route [direct]) -> Anchor[String] [direct] [abi=c
     store %t0 <- %t4 : Anchor[String]
     goto pick_join_0
   block pick_join_0:
-    drop route : Route
+    drop route : revise_discarded_binary_anchor_temporary::Route
     return %t0 : Anchor[String]
 mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::main ffi=false]
   block entry:
-    %t0 = call make_left() : Operand
-    %t1 = call make_right() : Operand
+    %t0 = call make_left() : revise_discarded_binary_anchor_temporary::Operand
+    %t1 = call make_right() : revise_discarded_binary_anchor_temporary::Operand
     %t2 = call Operand.add(%t0, %t1) : Anchor[String]
     discard %t2 : Anchor[String]
     drop %t2 : Anchor[String]
     %t3 = call make_if_anchor(true) : Anchor[String]
     discard %t3 : Anchor[String]
     drop %t3 : Anchor[String]
-    %t4 = first(42) : Route
+    %t4 = first(42) : revise_discarded_binary_anchor_temporary::Route
     %t5 = call make_pick_anchor(%t4) : Anchor[String]
     discard %t5 : Anchor[String]
     drop %t5 : Anchor[String]

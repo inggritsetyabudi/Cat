@@ -646,9 +646,22 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                     }
                     validate_value(context, operand, result_type, "unary operand");
                 } else if (unary->op.rfind("as:", 0) == 0) {
-                    require_admitted_type(context, unary->operand.type, "cast operand");
-                    validate_value(context, unary->operand,
-                        strip_direct_ref(normalize_direct_type(unary->operand.type)), "cast operand");
+                    // A context-free literal operand takes its default type
+                    // (integer -> Int32, float -> Float64), matching the
+                    // legacy backend; it is not an unsupported type.
+                    const std::string operand_type =
+                        unary->operand.type == "integer literal" ? "Int32"
+                        : unary->operand.type == "float literal" ? "Float64"
+                        : unary->operand.type;
+                    require_admitted_type(context, operand_type, "cast operand");
+                    // Literal operands wrap into their default type before
+                    // the cast, exactly as on the legacy path, so the
+                    // range check in validate_value does not apply.
+                    if (unary->operand.type != "integer literal" &&
+                        unary->operand.type != "float literal") {
+                        validate_value(context, unary->operand,
+                            strip_direct_ref(normalize_direct_type(operand_type)), "cast operand");
+                    }
                 } else if (unary->op == "not") {
                     if (result_type != "Bool") {
                         reject_admission(context.where() + ": unary 'not' result type '" +

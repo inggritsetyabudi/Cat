@@ -52,7 +52,10 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                 continue;
             }
             typeCatalog.registerChoiceName(choice->name, choice->typeParams.size());
-            typeCatalog.registerNominalIdentity(choice->name, nominalTypeIdentity(module->name, choice->name));
+            if (!isBuiltinChoiceTemplateDecl(*choice)) {
+                typeCatalog.registerNominalIdentity(
+                    choice->name, nominalTypeIdentity(module->name, choice->name));
+            }
         }
     }
 
@@ -152,7 +155,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             if (stat->init) {
                 const ResolvedType initType = analyzeExpr(stat->init.get(), sym ? &sym->type : nullptr);
                 if (sym && !canAssignType(initType, sym->type)) {
-                    reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describe() + ", got " + initType.describe());
+                    reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeWithOrigin() + ", got " + initType.describeWithOrigin());
                 }
                 bool isLiteral = dynamic_cast<IntExpr*>(stat->init.get()) != nullptr ||
                                  dynamic_cast<FloatExpr*>(stat->init.get()) != nullptr ||
@@ -300,6 +303,8 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         } else {
                             selfType = makeOwnedType(impl->typeName);
                         }
+                        selfType.nominalIdentity =
+                            typeCatalog.nominalIdentityFor(impl->typeName);
                         signature.receiverType = selfType;
                     } else {
                         const ResolvedType paramType = resolveTypeNode(param.type.get(), typeParams);
@@ -489,7 +494,9 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
         return false;
     }
 
-    const auto stackIt = std::find(stack.begin(), stack.end(), type.name);
+    const std::string stackKey =
+        type.nominalIdentity.empty() ? type.name : type.nominalIdentity;
+    const auto stackIt = std::find(stack.begin(), stack.end(), stackKey);
     if (stackIt != stack.end()) {
         std::string cycle;
         for (auto it = stackIt; it != stack.end(); ++it) {
@@ -498,18 +505,18 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
             }
             cycle += *it;
         }
-        cycle += " -> " + type.name;
+        cycle += " -> " + stackKey;
         reportError(span, "Owned type layout cycle requires indirection: " + cycle + ".");
         return true;
     }
 
-    const auto* shape = lookupShape(type.name);
-    const auto* choice = lookupChoice(type.name);
+    const auto* shape = lookupShapeForType(type);
+    const auto* choice = lookupChoiceForType(type);
     if (!shape && !choice) {
         return false;
     }
 
-    stack.push_back(type.name);
+    stack.push_back(stackKey);
     bool hadError = false;
 
     if (shape) {

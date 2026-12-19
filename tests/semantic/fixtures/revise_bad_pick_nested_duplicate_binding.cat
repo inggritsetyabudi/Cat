@@ -1,0 +1,14 @@
+choice Pair {
+    pair(result: Result[Int32, Int32], extra: Int32)
+    empty
+}
+
+fn inspect(value: Pair) {
+    pick value {
+        pair(Ok(extra), extra) { println(extra) }
+        pair(Fail(error), extra) { println(error + extra) }
+        empty { println(0) }
+    }
+}
+
+fn main() {}

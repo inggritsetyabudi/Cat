@@ -179,8 +179,13 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
                 return std::nullopt;
             }
         }
+        // Span is a borrow carrier too: a Span returned from a ref
+        // parameter (for example `values.span()`) must keep the
+        // caller's owner borrowed while the Span binding is live,
+        // or replacing the owner frees the buffer under the Span.
         if (!signature ||
-            !(signature->returnType.isView() || isBorrowedStrMaybeType(signature->returnType)) ||
+            !(signature->returnType.isView() || signature->returnType.name == "Span" ||
+              isBorrowedStrMaybeType(signature->returnType)) ||
             !signature->viewReturnSourceParam.has_value()) {
             return std::nullopt;
         }

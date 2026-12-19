@@ -1,4 +1,6 @@
+#include "ir/mir/analysis/borrow_check/mir_borrow_check.h"
 #include "ir/mir/analysis/drop_analysis/mir_drop_analysis.h"
+#include "ir/mir/analysis/move_analysis/mir_move_analysis.h"
 #include "ir/mir/validation/mir_validation.h"
 
 #include "frontend/diagnostics/diagnostics.h"
@@ -24,6 +26,7 @@ size_t MirCheckResult::noteCount() const {
 
 MirCheckResult checkMirProgram(const MirProgram& program) {
     MirCheckResult result;
+    const MirSignatures signatures = buildMirSignatures(program);
     for (const MirModule& module : program.modules) {
         for (const MirDecl& decl : module.decls) {
             const auto* fn = std::get_if<MirFunction>(&decl);
@@ -45,6 +48,21 @@ MirCheckResult checkMirProgram(const MirProgram& program) {
             result.findings.insert(
                 result.findings.end(), drops.findings.begin(),
                 drops.findings.end());
+            MirMoveAnalysisResult moves =
+                analyzeMirMoves(module.name, *fn, cfg, signatures);
+            result.stats.movesInferred += moves.movesInferred;
+            result.stats.untrackedCallArgs += moves.untrackedCallArgs;
+            result.findings.insert(
+                result.findings.end(), moves.findings.begin(),
+                moves.findings.end());
+            MirBorrowCheckResult borrows =
+                checkMirBorrows(module.name, *fn, cfg, signatures);
+            result.stats.trackedBorrows += borrows.trackedBorrows;
+            result.stats.untrackedBorrowBindings +=
+                borrows.untrackedBorrowBindings;
+            result.findings.insert(
+                result.findings.end(), borrows.findings.begin(),
+                borrows.findings.end());
         }
     }
     return result;
@@ -81,7 +99,12 @@ std::string formatMirCheckReport(const MirCheckResult& result) {
         << " edges=" << result.stats.edges
         << " tracked-bindings=" << result.stats.trackedBindings
         << " tracked-drops=" << result.stats.trackedDrops
-        << " untracked-drops=" << result.stats.untrackedDrops << "\n";
+        << " untracked-drops=" << result.stats.untrackedDrops
+        << " moves=" << result.stats.movesInferred
+        << " untracked-call-args=" << result.stats.untrackedCallArgs
+        << " tracked-borrows=" << result.stats.trackedBorrows
+        << " untracked-borrow-bindings="
+        << result.stats.untrackedBorrowBindings << "\n";
     for (const MirFinding& finding : result.findings) {
         out << formatFinding(finding);
     }

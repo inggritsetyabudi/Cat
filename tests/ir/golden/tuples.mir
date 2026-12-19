@@ -35,10 +35,10 @@ mir.fn choose_if(flag: Bool [scalar]) -> Tuple[Int64, Int64] [direct] [abi=claw 
     goto if_join_2
   block if_join_2:
     return %t0 : Tuple[Int64, Int64]
-mir.fn choose_pick(route: Route [direct]) -> Tuple[Int64, Int64] [direct] [abi=claw link=internal symbol=revise_tuples::choose_pick ffi=false]
+mir.fn choose_pick(route: revise_tuples::Route [direct]) -> Tuple[Int64, Int64] [direct] [abi=claw link=internal symbol=revise_tuples::choose_pick ffi=false]
   block entry:
     var %t0: Tuple[Int64, Int64]
-    pick route : Route
+    pick route : revise_tuples::Route
     case left -> pick_left_1
     case right -> pick_right_2
   block pick_left_1:
@@ -54,7 +54,7 @@ mir.fn choose_pick(route: Route [direct]) -> Tuple[Int64, Int64] [direct] [abi=c
     store %t0 <- %t2 : Tuple[Int64, Int64]
     goto pick_join_0
   block pick_join_0:
-    drop route : Route
+    drop route : revise_tuples::Route
     return %t0 : Tuple[Int64, Int64]
 mir.fn nested_pair() -> Tuple[Tuple[Int32, Int32], Int32] [direct] [abi=claw link=internal symbol=revise_tuples::nested_pair ffi=false]
   block entry:
@@ -87,7 +87,7 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_tuples::main 
     val nested: Tuple[Tuple[Int32, Int32], Int32] = %t3
     %t4 = call choose_if(true) : Tuple[Int64, Int64]
     val selected_if: Tuple[Int64, Int64] = %t4
-    %t5 = left() : Route
+    %t5 = left() : revise_tuples::Route
     %t6 = call choose_pick(%t5) : Tuple[Int64, Int64]
     val selected_pick: Tuple[Int64, Int64] = %t6
     val %t7: Tuple[Float64, Float64]
