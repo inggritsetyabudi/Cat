@@ -2,9 +2,12 @@
 """Execute the overflow contract end to end (PRD section 22 point 13).
 
 Ordinary integer operators (+ - * / %), negation, compound
-assignment, and out-of-range `as` casts (including Char sources)
-are checked in every mode including --release: out of range is a
-defect, never a wrap. MIN / -1 is overflow; MIN % -1 is 0 and
+assignment, shift-left (`<<`/`<<=`: discarding a nonzero bit or
+crossing the sign boundary), and out-of-range `as` casts
+(including Char sources) are checked in every mode including
+--release: out of range is a defect, never a wrap. An exact
+boundary shift such as -1 << 31 == MIN stays valid. MIN / -1 is
+overflow; MIN % -1 is 0 and
 checked_rem(MIN, -1) is Some(0) (ratified by Setya, 2026-12-19).
 checked_* returns Maybe, wrapping_* wraps, saturating_* clamps.
 Unit equality and String byte iteration (point 12) ride along in
@@ -155,6 +158,18 @@ fn main() -> Int32 {
         println(byte)
     }
     println(text.len())
+    val shift_u: UInt8 = 127
+    println(shift_u << 1_UInt8)
+    val shift_s: Int32 = 1
+    println(shift_s << 30)
+    val shift_neg: Int32 = 0 - 1
+    println(shift_neg << 31)
+    println(shift_neg << 0)
+    val shift_max: Int32 = 1073741823
+    println(shift_max << 1)
+    var shift_c: UInt32 = 1073741824
+    shift_c <<= 1
+    println(shift_c)
     return 0
 }
 """
@@ -170,6 +185,7 @@ VALID_STDOUT = (
     "2147483647\n-2147483648\n-2147483648\n255\n"
     "44\n44\n5000000000\n233\nunit-eq\n"
     "97\n240\n159\n152\n128\n98\n6\n"
+    "254\n1073741824\n-2147483648\n-1\n2147483646\n2147483648\n"
 )
 
 
@@ -231,6 +247,27 @@ TRAPS = {
     ),
     "compound_add": trap_source(
         "    var a: Int32 = 2147483647\n    a += 1\n    println(a)\n"
+    ),
+    "shift_left_unsigned": trap_source(
+        "    val a: UInt8 = 200\n    println(a << 1_UInt8)\n"
+    ),
+    "shift_left_signed_sign": trap_source(
+        "    val a: Int32 = 1\n    println(a << 31)\n"
+    ),
+    "shift_left_signed_negative": trap_source(
+        "    val a: Int32 = 0 - 3\n    println(a << 30)\n"
+    ),
+    "shift_left_signed_min": trap_source(
+        "    val a: Int32 = 0 - 2147483647 - 1\n    println(a << 1)\n"
+    ),
+    "shift_left_small_width": trap_source(
+        "    val a: Int8 = 64\n    println(a << 1)\n"
+    ),
+    "shift_left_128": trap_source(
+        "    val a: Int128 = 1\n    println(a << 127)\n"
+    ),
+    "shift_left_compound": trap_source(
+        "    var a: UInt32 = 2147483648\n    a <<= 1\n    println(a)\n"
     ),
 }
 

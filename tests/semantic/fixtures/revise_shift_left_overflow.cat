@@ -1,0 +1,10 @@
+fn main() -> Int32 {
+    val unsigned: UInt8 = 127
+    println(unsigned << 1_UInt8)
+    val signed: Int32 = 1
+    println(signed << 30)
+    var compound: UInt32 = 1073741824
+    compound <<= 1
+    println(compound)
+    return 0
+}
