@@ -1,0 +1,10 @@
+// A shared `ref` Array parameter is read-only storage: an element
+// store through it is rejected; the caller must pass `ref mut`.
+fn set_first(values: ref Array[Int32, 3]) {
+    values[0] = 9
+}
+
+fn main() {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    set_first(ref values)
+}

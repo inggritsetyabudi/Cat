@@ -292,9 +292,10 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         return;
     }
     if (tag == "Array.replace" || tag == "Vec.replace") {
-        // Swap one plain scalar or Id[T] element and return the old
-        // value; admission proved the element needs no drop glue
-        // and the receiver is a mutable place. The new value is
+        // Swap one element and return the old value; admission
+        // proved the receiver is a mutable place. The old element
+        // moves to the caller and the new value moves in, so the
+        // swap drops neither, owned elements included. The new value is
         // materialized first so a value read from the same element
         // is captured before the store. The preceding bounds check
         // already trapped an out-of-range index in every mode.
@@ -687,6 +688,23 @@ if (tag == "Arena.new") {
         builder.SetInsertPoint(join_block);
         addresses_by_identity[*call.result] = slot;
         values_by_identity.erase(*call.result);
+        return;
+    }
+    if (tag == "Array.len" || tag == "Array.is_empty") {
+        // The length is the compile-time N in Array[T, N] (N >= 1,
+        // so is_empty is always false); there is no header field
+        // to extract and the receiver is never materialized, so
+        // plain, owned-element, field and ref receivers all take
+        // the same constant path.
+        if (!call.result.has_value()) {
+            return;
+        }
+        const DirectTypeInfo array = type_info(
+            strip_direct_ref(normalize_direct_type(receiver.type)));
+        values_by_identity[*call.result] = tag == "Array.len"
+            ? builder.getInt64(array.array_length)
+            : builder.getInt1(array.array_length == 0);
+        addresses_by_identity.erase(*call.result);
         return;
     }
     llvm::Value* receiver_value = materialize_value(receiver, receiver.type);

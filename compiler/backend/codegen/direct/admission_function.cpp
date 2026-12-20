@@ -394,7 +394,11 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         binding_identity(iter->itemBindingKey, iter->itemName),
                         Definition{
                             Definition::Kind::Binding, normalize_direct_type(iter->itemType),
-                            target->second, 0});
+                            target->second, 0,
+                            // A `ref T` scan item holds the element
+                            // address inside the owner, like a ref
+                            // payload binding.
+                            is_direct_ref_type(normalize_direct_type(iter->itemType))});
                     if (!iter->indexName.empty()) {
                         add_binding_definition(
                             binding_identity(iter->indexBindingKey, iter->indexName),

@@ -1,0 +1,9 @@
+// Owned-element indexed store is bounds-checked in every
+// mode: an out-of-range index traps before the old element is
+// dropped or the new value stored.
+fn main() -> Int32 {
+    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    names[2] = String.from("z")
+    println(names[0].len())
+    return 0
+}

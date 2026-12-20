@@ -1,0 +1,32 @@
+// A scan through a shared ref borrows only the scanned path:
+// reading the owner and mutating a different field stay legal, and
+// mutating the owner after the scan (including after `stop`) is
+// fine because the scan borrow ends with the loop.
+shape Holder {
+    values: Array[Int32, 3]
+    other: Int32
+}
+
+fn main() {
+    var holder = Holder { values: [1, 2, 3], other: 0 }
+    scan value over ref holder.values {
+        holder.other = 7
+        println(value)
+        println(holder.values[0])
+        stop
+    }
+    val old = holder.values.replace(0, 9)
+    println(old)
+    println(holder.other)
+    var numbers = vec[1, 2, 3]
+    scan number over ref numbers {
+        println(number)
+        println(numbers.len())
+        stop
+    }
+    numbers.push(4)
+    println(numbers.len())
+    scan number over numbers.span() {
+        println(number)
+    }
+}

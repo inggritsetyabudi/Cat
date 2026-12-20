@@ -359,7 +359,8 @@ MirValue lowerExpr(
         const ResolvedType* objectResolvedType = sema.lookupExprType(member->object.get());
         std::vector<MirTemporaryDrop> borrowedOwners = object.borrowedOwners;
         if (objectResolvedType && objectResolvedType->name != "Arena" && objectResolvedType->name != "Pool" &&
-            hasOwnedTupleField(*objectResolvedType) && !sema.isPlaceExpression(member->object.get())) {
+            hasOwnedTupleField(*objectResolvedType) && !object.projectionBorrow &&
+            !sema.isPlaceExpression(member->object.get())) {
             appendUniqueTemporaryDrop(
                 borrowedOwners,
                 MirTemporaryDrop{object.text, objectResolvedType->describeQualified(), object.bindingKey});
@@ -370,9 +371,17 @@ MirValue lowerExpr(
         }
         const std::string result = context.tempName();
         appendInst(context, blockIndex, MirFieldInst{result, object, member->member, type});
-        if (resultResolvedType && hasBorrowedStorage(*resultResolvedType)) {
+        if (resultResolvedType &&
+            (hasBorrowedStorage(*resultResolvedType) ||
+             hasOwnedTupleField(*resultResolvedType))) {
+            // An owned field projection borrows the owner's
+            // storage: defer temporary-owner drops to the
+            // projection's last use instead of dropping the owner
+            // here and the shallow field copy again later.
             MirValue resultValue{result, type, false};
             resultValue.borrowedOwners = std::move(borrowedOwners);
+            resultValue.projectionBorrow =
+                hasOwnedTupleField(*resultResolvedType);
             return resultValue;
         }
         appendTemporaryDrops(context, blockIndex, borrowedOwners);
@@ -396,13 +405,23 @@ MirValue lowerExpr(
             appendUniqueTemporaryDrop(borrowedOwners, owner);
         }
         if (objectResolvedType && objectResolvedType->name != "Arena" && objectResolvedType->name != "Pool" && hasOwnedTupleField(*objectResolvedType) &&
+            !object.projectionBorrow &&
             !sema.isPlaceExpression(index->object.get())) {
             appendUniqueTemporaryDrop(borrowedOwners, MirTemporaryDrop{object.text, objectResolvedType->describeQualified(), object.bindingKey});
         }
         appendInst(context, blockIndex, MirIndexInst{result, object, indexValue, type});
-        if (resultResolvedType && hasBorrowedStorage(*resultResolvedType)) {
+        if (resultResolvedType &&
+            (hasBorrowedStorage(*resultResolvedType) ||
+             hasOwnedTupleField(*resultResolvedType))) {
+            // An owned element projection borrows the owner's
+            // storage (indexing does not move out): defer
+            // temporary-owner drops to the projection's last use
+            // instead of dropping the owner here and the shallow
+            // element copy again later.
             MirValue resultValue{result, type, false};
             resultValue.borrowedOwners = std::move(borrowedOwners);
+            resultValue.projectionBorrow =
+                hasOwnedTupleField(*resultResolvedType);
             return resultValue;
         }
         appendTemporaryDrops(context, blockIndex, borrowedOwners);
@@ -425,6 +444,7 @@ MirValue lowerExpr(
                                             : MirUseKind::Borrow;
         const ResolvedType* targetType = sema.lookupExprType(borrow->target.get());
         if (targetType && targetType->name != "Arena" && targetType->name != "Pool" && hasOwnedTupleField(*targetType) &&
+            !lowered.projectionBorrow &&
             !sema.isPlaceExpression(borrow->target.get())) {
             appendUniqueTemporaryDrop(
                 lowered.borrowedOwners,
@@ -727,6 +747,7 @@ MirValue lowerExpr(
                     appendUniqueTemporaryDrop(returnedBorrowOwners, owner);
                 }
                 if (methodReceiverType->name != "Arena" && methodReceiverType->name != "Pool" && hasOwnedTupleField(*methodReceiverType) &&
+                    !methodReceiver->projectionBorrow &&
                     !sema.isPlaceExpression(methodReceiverExpr)) {
                     appendUniqueTemporaryDrop(
                         returnedBorrowOwners,
@@ -738,7 +759,7 @@ MirValue lowerExpr(
                 }
                 if (methodSignature.has_value() && methodSignature->receiverType.isView() &&
                     methodReceiverType->name != "Arena" && methodReceiverType->name != "Pool" && hasOwnedTupleField(*methodReceiverType) &&
-                    !receiverIsBorrowedPlace &&
+                    !receiverIsBorrowedPlace && !methodReceiver->projectionBorrow &&
                     !sema.isPlaceExpression(methodReceiverExpr)) {
                     appendUniqueTemporaryDrop(
                         receiverPostCallDrops,
@@ -770,6 +791,7 @@ MirValue lowerExpr(
                     appendUniqueTemporaryDrop(returnedBorrowOwners, owner);
                 }
                 if (argumentType && argumentType->name != "Arena" && argumentType->name != "Pool" && hasOwnedTupleField(*argumentType) &&
+                    !loweredArg.projectionBorrow &&
                     !sema.isPlaceExpression(argumentExpr)) {
                     appendUniqueTemporaryDrop(
                         returnedBorrowOwners,
@@ -780,6 +802,7 @@ MirValue lowerExpr(
                     appendUniqueTemporaryDrop(postCallDrops, owner);
                 }
                 if (argumentType && argumentType->name != "Arena" && argumentType->name != "Pool" && hasOwnedTupleField(*argumentType) &&
+                    !loweredArg.projectionBorrow &&
                     !sema.isPlaceExpression(argumentExpr) && !transfersArgument &&
                     (borrowedRuntimePrint || borrowedParameter)) {
                     appendUniqueTemporaryDrop(

@@ -1,0 +1,9 @@
+// Owned Vec elements stay staged (PRD section 22 point 5):
+// Vec[String] checks in the frontend, but the default backend
+// must reject it by name until Vec element drop glue lands.
+// Array[String, N] is the native owned-element sequence today.
+fn main() {
+    var words: Vec[String] = vec[String.from("x"), String.from("yy")]
+    val old = words.replace(0, String.from("z"))
+    println(old.len())
+}

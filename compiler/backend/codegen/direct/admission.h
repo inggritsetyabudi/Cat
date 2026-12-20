@@ -161,7 +161,8 @@ bool direct_param_is_address(
 bool is_signed_direct_integer_type(std::string_view normalized_type);
 bool is_unsigned_direct_integer_type(std::string_view normalized_type);
 bool is_direct_integer_type(std::string_view normalized_type);
-// Collection element boundary for Array[T, N] / Vec[T] / Span[T]:
+// Collection element boundary for Vec[T] / Span[T] (Array[T, N]
+// admits any natively resolved element, drop types included):
 // plain scalars at every native width plus the plain arena handle
 // Id[T] ({index, generation, tag}, 24 bytes, align 8). Element
 // size/align come from resolve_direct_type, never a side table.

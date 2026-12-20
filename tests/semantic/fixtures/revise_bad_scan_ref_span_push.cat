@@ -1,0 +1,9 @@
+// Scanning an inline Span borrows the owner behind it: push may
+// reallocate the buffer under the item ref.
+fn main() {
+    var numbers = vec[1, 2, 3]
+    scan number over numbers.span() {
+        numbers.push(4)
+        println(number)
+    }
+}

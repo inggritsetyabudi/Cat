@@ -518,24 +518,27 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             ? indexTypeIt->second
             : makeUnknownType();
 
-        // Scanning a Vec or Array hands out a ref to each element for
-        // the whole body, so the owner is borrowed (ref) until the
-        // scan ends: reassigning, moving, or mutating it mid-scan
+        // Scanning a Vec, Array, or Span hands out a ref to each
+        // element for the whole body, so the owner behind the
+        // iterable is borrowed (ref) until the scan ends:
+        // reassigning, moving, or mutating it mid-scan
         // (push/pop/replace, an index store) would free or rewrite
-        // the elements under the item ref. A `ref mut` view is
-        // included because mutation through the view itself is a
-        // reborrow nested under the view's own borrow, so only this
-        // token stops it. A shared `ref` view needs no token:
-        // mutation through it is rejected by sema, and a local shared
-        // binding already holds a lexical borrow of its owner.
+        // the elements under the item ref. The view kind does not
+        // matter: an inline `ref names`, `ref holder.values`, or
+        // `numbers.span()` creates no lexical borrow binding, so
+        // without this token nothing stops mutation of the owner
+        // itself (sema only rejects mutation *through* a shared
+        // view). A `ref mut` view is included because mutation
+        // through the view itself is a reborrow nested under the
+        // view's own borrow, so only this token stops it.
         const ResolvedType iterableType = typeOfExpr(scan->iterable.get());
         std::optional<BorrowToken> scanBorrow;
         const bool scanBorrowsOwner =
-            (iterableType.name == "Vec" || iterableType.name == "Array") &&
-            (!iterableType.isView() || iterableType.viewKind == "ref mut");
+            iterableType.name == "Vec" || iterableType.name == "Array" ||
+            iterableType.name == "Span";
         if (scanBorrowsOwner) {
             if (auto token = resolveBorrowPath(scan->iterable.get())) {
-                // On a `ref mut` binding resolveBorrowPath returns the
+                // On a view binding resolveBorrowPath returns the
                 // binding's lexical token. The scan borrow is nested
                 // under it, so a read-only scan of the view does not
                 // conflict with the view itself, but it is a distinct

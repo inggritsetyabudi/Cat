@@ -13,9 +13,10 @@ namespace admission_detail {
 
 // Builtins admitted direct are exactly the families proven native on
 // the text path: ownership constructors/accessors,
-// sized len/is_empty (Str/String/Span/Vec), String/Vec capacity,
+// sized len/is_empty (Str/String/Span/Vec/Array), String/Vec capacity,
 // Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop and
-// Array.replace/Vec.replace for plain scalar or Id[T] elements,
+// Array.replace (any natively resolved element) / Vec.replace
+// (plain scalar or Id[T] elements),
 // Str search, and the final Arena[T]/Id[T]
 // surface (new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/
 // reset/len, owned payloads dropped in reverse order), and the
@@ -62,11 +63,13 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     if (tag == "Array.replace" || tag == "Vec.replace") {
         // PRD section 22 point 5: replace(index, value) swaps the
         // element and returns the old one, bounds-checked in every
-        // mode by the preceding LIR bounds check. Native lowering
-        // covers plain scalar and Id[T] elements only: they carry
-        // no drop glue, so load/store is the whole transfer. An
-        // owned element stays rejected by name below instead of
-        // inheriting a swap that would skip its drop.
+        // mode by the preceding LIR bounds check. The load/store
+        // swap is the whole transfer for every element type: the
+        // old element moves to the caller (who drops it), the new
+        // value moves in, and neither is dropped here. Array
+        // admits any natively resolved element, owned included;
+        // Vec keeps the plain scalar or Id[T] element boundary
+        // (owned Vec elements stay staged, rejected by name).
         if (!call.builtinReceiver.has_value()) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' has no explicit receiver value.");
@@ -82,15 +85,10 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         if (!collection.has_value() || collection->kind != expected_kind) {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
                 receiver.type + "' is not " +
-                (tag == "Array.replace" ? "Array[T, N]" : "Vec[T]") +
-                " over a plain scalar or Id[T] element.");
-        }
-        if (!is_direct_plain_scalar_type(collection->element_type)) {
-            reject_admission(context.where() + ": builtin '" + tag +
-                "' is not supported by the native backend yet: replace over "
-                "owned element type '" + collection->element_type +
-                "' is staged (element drop glue is not lowered); use a "
-                "plain scalar or Id[T] element today.");
+                (tag == "Array.replace"
+                     ? "Array[T, N] over a natively resolved element."
+                     : "Vec[T] over a plain scalar or Id[T] element (owned "
+                       "Vec element lowering is staged)."));
         }
         validate_value(context, receiver, receiver.type, "builtin receiver");
         // Mutable place, mirroring index store: a shared ref is
@@ -394,7 +392,8 @@ if (tag == "Arena.new") {
             "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
             "String.clone, String.len, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
-            "Vec.push, Vec.try_push, Vec.pop, Array.replace, Vec.replace, "
+            "Vec.push, Vec.try_push, Vec.pop, Array.len, Array.is_empty, "
+            "Array.replace, Vec.replace, "
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
@@ -445,7 +444,17 @@ if (tag == "Arena.new") {
         const auto array = resolve_direct_type(context.program, receiver_stripped);
         if (!array.has_value() || array->kind != DirectTypeKind::Array) {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                receiver.type + "' is not Array[T, N] over a plain scalar or Id[T] element.");
+                receiver.type + "' is not Array[T, N] over a natively resolved element.");
+        }
+        if (!is_direct_plain_scalar_type(array->element_type)) {
+            // Span[T] over an owned element is still staged even
+            // though the Array itself lowers; name that boundary
+            // instead of the generic result-type rejection.
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' is not supported by the native backend yet: Span over owned "
+                "element type '" + array->element_type +
+                "' is staged (only Span over a plain scalar or Id[T] element "
+                "is admitted); index or scan the Array itself today.");
         }
         validate_value(context, receiver, receiver.type, tag + " receiver");
         for (const auto& arg : call.args) {
@@ -483,9 +492,10 @@ if (tag == "Arena.new") {
     }
     if (is_sized_method) {
         if (receiver_base != "Str" && receiver_base != "String" &&
-            receiver_base != "Span" && receiver_base != "Vec") {
+            receiver_base != "Span" && receiver_base != "Vec" &&
+            receiver_base != "Array") {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                receiver.type + "' is not Str, String, Span or Vec.");
+                receiver.type + "' is not Str, String, Span, Vec or Array.");
         }
         validate_value(context, receiver, receiver.type, "builtin receiver");
         require_result_type(method == "len" ? "USize" : "Bool");

@@ -312,9 +312,11 @@ ADMITTED = {
         HERE / "e2e" / "e2e_shape_multiple_contracts.cat", "50\n200\n"),
     # Collections slice: plain-element replace (Array var, Vec,
     # Array[Float64], Array[Id[T]]) returns the old element and
-    # stores the new one; owned-element replace stays a pinned
-    # rejection in the default-matrix gate. Array plain scalars
-    # index/store/scan at Float64/Int64/Bool/Char widths.
+    # stores the new one. Array plain scalars index/store/scan
+    # at Float64/Int64/Bool/Char widths. Owned Array elements
+    # (drop glue, store/replace/scan, nested, shape field) and
+    # Array.len/is_empty lower natively; owned Vec/Span elements
+    # stay pinned rejections in the default-matrix gate.
     "replace-native": (
         FIXTURES / "revise_replace_native.cat",
         "20\n99\n7\n70\n2.5\n4.25\n20\n30\n"),
@@ -322,6 +324,19 @@ ADMITTED = {
         FIXTURES / "revise_array_plain_scalar.cat",
         "3.75\n1.5\n2.25\n4.5\n10000000027\n10000000000\n27\n"
         "true\ntrue\n3\n97\n121\n97\n121\n122\n"),
+    "array-drop-element": (
+        FIXTURES / "revise_array_drop_element.cat", "1\n1\nfalse\n"),
+    "replace-owned": (
+        FIXTURES / "revise_replace_owned.cat", "1\n1\n2\n"),
+    "array-len-is-empty": (
+        FIXTURES / "revise_array_len_is_empty.cat",
+        "3\nfalse\n2\nfalse\n2\nfalse\n2\n3\nfalse\n2\n4\n1\n"
+        "2\nfalse\n2\nfalse\n1\n"),
+    "array-owned-elements": (
+        FIXTURES / "revise_array_owned_elements.cat",
+        "1\n2\n0\n1\n1\n2\n3\n1\n1\n3\n2\n1\n2\n3\n4\n2\n10\n"
+        "3\n20\n2\n6\n1\n3\n2\n1\n1\n2\n2\n2\n1\n0\n2\n3\n2\n"
+        "3\n5\n2\n1\n1\n2\n2\n3\n"),
 }
 # Bounds defects trap (llvm.trap + unreachable, no message): the default
 # run must trap exactly, including the signal exit.
@@ -342,6 +357,9 @@ DEFECTS = {
         FIXTURES / "revise_str_range_inclusive_overflow_defect.cat",
     "string-view-utf8": FIXTURES / "revise_string_view_utf8_defect.cat",
     "replace-oob": FIXTURES / "revise_replace_oob.cat",
+    "replace-owned-oob": FIXTURES / "revise_replace_owned_oob.cat",
+    "array-owned-store-oob":
+        FIXTURES / "revise_array_owned_store_oob.cat",
 }
 # Still rejected before any artifact: byte-position text methods,
 # has_capacity and slice are

@@ -1234,10 +1234,10 @@ run_check_pass "plain indexed assignment mutates local fixed Array[Int32,N] and 
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_fixed_array_index_assignment.cat"
 run_check_fail "fixed-array element assignment through val remains rejected" \
   "$FIXTURE_DIR/revise_bad_fixed_array_index_assignment_immutable.cat" \
-  'Fixed Array element assignment requires a local mutable `var` binding.'
-run_check_fail "fixed-array element assignment through a function parameter remains rejected" \
+  'Array element assignment requires mutable storage or a ref mut view'
+run_check_fail "fixed-array element assignment through a by-value parameter remains rejected" \
   "$FIXTURE_DIR/revise_bad_fixed_array_index_assignment_parameter.cat" \
-  'Fixed Array element assignment requires a local mutable `var` binding.'
+  'Array element assignment requires mutable storage or a ref mut view'
 run_check_fail "fixed-array assignment still requires a USize index" \
   "$FIXTURE_DIR/revise_bad_fixed_array_index_assignment_index_type.cat" \
   "Index expression must have type USize, got Int32"
@@ -1581,6 +1581,31 @@ run_check_fail "index store on an Array while scanning it is rejected" \
   "still borrowed"
 run_check_pass "mutating Array/Vec after a scan (incl. stop) checks" \
   "$FIXTURE_DIR/revise_scan_mutate_after.cat"
+run_check_fail "replace on the owner while scanning ref Array is rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_ref_array_replace.cat" \
+  "still borrowed"
+run_check_fail "push on the owner while scanning ref Vec is rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_ref_vec_push.cat" \
+  "still borrowed"
+run_check_fail "push on the owner while scanning an inline Span is rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_ref_span_push.cat" \
+  "still borrowed"
+run_check_fail "replace on the field while scanning ref field is rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_ref_field_replace.cat" \
+  "still borrowed"
+run_check_pass "scan ref: read owner, mutate other field, mutate after stop" \
+  "$FIXTURE_DIR/revise_scan_ref_other_field.cat"
+run_check_pass "Array index store via ref mut param, field, val view" \
+  "$FIXTURE_DIR/revise_array_index_store_ref_mut.cat"
+run_check_fail "Array index store through a ref param is rejected" \
+  "$FIXTURE_DIR/revise_bad_array_index_store_ref_param.cat" \
+  "Array element assignment requires mutable storage or a ref mut view"
+run_check_fail "Array index store on a val owner is rejected" \
+  "$FIXTURE_DIR/revise_bad_array_index_store_val.cat" \
+  "Array element assignment requires mutable storage or a ref mut view"
+run_check_fail "Array index store via ref mut param during scan is rejected" \
+  "$FIXTURE_DIR/revise_bad_array_index_store_scan_ref_mut_param.cat" \
+  "still borrowed"
 run_check_fail "staged set literal is rejected by name" \
   "$FIXTURE_DIR/revise_bad_set_literal_staged.cat" \
   "Collection literal \`set(...)\` is not supported yet"
@@ -1648,11 +1673,13 @@ run_check_pass "span returned from a ref Vec parameter checks" \
 # Span range + unrestricted collection elements (Setya 2026-12-19,
 # PRD section 22 points 4-5), frontend tracking slice: span(a, b) /
 # try_span(a, b) / replace and Array[T, N]/Vec[T]/Span[T]/Set[T]/
-# Map[K, V] with drop elements check and track through HIR/MIR/LIR;
-# drop-element native lowering is staged by name at admission
-# (pinned in the default-matrix gate), plain-element replace
-# lowers natively. Borrow specification is dataflow; the
-# lexical checker is scaffolding that rejects a superset.
+# Map[K, V] with drop elements check and track through HIR/MIR/LIR.
+# Native lowering: Array[T, N] owned elements (drop glue,
+# store/replace/scan) and Array.len/is_empty lower on the default
+# backend; owned Vec/Span elements stay staged by name at
+# admission (pinned in the default-matrix gate). Borrow
+# specification is dataflow; the lexical checker is scaffolding
+# that rejects a superset.
 run_check_pass "span(a, b)/try_span/replace and drop-element collections check" \
   "$FIXTURE_DIR/revise_span_range_frontend.cat"
 run_check_fail "span(a, b) bound type is checked" \
@@ -1684,6 +1711,16 @@ run_check_fail "indexing does not move an owned element out" \
 run_check_fail "borrowed Array element is rejected" \
   "$FIXTURE_DIR/revise_bad_array_borrowed_element.cat" \
   "cannot store a borrowed view inside its payload"
+run_check_pass "Array len/is_empty receivers check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_array_len_is_empty.cat"
+run_check_pass "owned Array elements check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_array_owned_elements.cat"
+run_check_fail "Array len arity is checked" \
+  "$FIXTURE_DIR/revise_bad_array_len_arity.cat" \
+  "Call to 'values.len' expects 0 arguments, got 1"
+run_check_fail "Array is_empty arity is checked" \
+  "$FIXTURE_DIR/revise_bad_array_is_empty_arity.cat" \
+  "Call to 'values.is_empty' expects 0 arguments, got 1"
 count_case
 span_range_hir="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_span_range_frontend.cat")"
 if [[ "$span_range_hir" != *"Array[String, 2]"* ||

@@ -1,0 +1,7 @@
+// A `val` Array owner is not mutable storage, so an element store
+// is rejected; declare the owner with `var` instead.
+fn main() {
+    val values: Array[Int32, 3] = [1, 2, 3]
+    values[0] = 9
+    println(values[0])
+}

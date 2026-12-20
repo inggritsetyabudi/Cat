@@ -560,11 +560,19 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 } else if (!isSupportedFixedArrayType(*indexObjectType)) {
                     reportError(assign, "Indexed assignment is supported only for a fixed Array[T, N] value.");
                 } else {
-                    const auto* arrayIdent = dynamic_cast<const IdentExpr*>(index->object.get());
-                    const auto arraySymbol = arrayIdent ? lookupSymbol(arrayIdent->name) : nullptr;
-                    if (!arraySymbol || arraySymbol->kind != SymbolKind::Variable || !arraySymbol->isMutable ||
-                        arraySymbol->isStatic || arraySymbol->bindingDecl == nullptr) {
-                        reportError(assign, "Fixed Array element assignment requires a local mutable `var` binding.");
+                    // Same rule as Vec below: mutability is judged on
+                    // the owner place, so a `ref mut` parameter, an
+                    // Array field of a `var` owner, and a `val`
+                    // binding holding a `ref mut` view all store,
+                    // while a shared `ref` or a `val` owner does not.
+                    const bool arrayMutable = indexObjectType->viewKind == "ref mut" ||
+                        canBorrowExprAsRefMut(index->object.get());
+                    if (!arrayMutable) {
+                        reportError(
+                            assign,
+                            "Array element assignment requires mutable storage or a ref mut view. "
+                            "Hint: declare the owner with `var` instead of `val`, or take a "
+                            "`ref mut` view of it first.");
                     }
                 }
             } else if (indexObjectType && indexObjectType->name == "Vec") {

@@ -1,0 +1,10 @@
+// Span over an owned element stays staged even though the
+// owning Array[String, N] lowers natively: the default backend
+// must reject Array.span() here by name, never build a Span
+// whose element drop/borrow rules are not lowered.
+fn main() -> Int32 {
+    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    val view = names.span()
+    println(view.len())
+    return 0
+}

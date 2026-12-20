@@ -131,11 +131,14 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSizedRefMethods("Str");
         addSizedRefMethods("String");
         addSizedRefMethods("Span");
-        // Vec.len/is_empty/capacity lower in both backends for the
-        // plain scalar or Id[T] element slice. Map/Set types are
-        // frontend-tracked with no storage lowering yet, and Queue
-        // is staged entirely, so even len/is_empty are staged there.
+        // Vec.len/is_empty/capacity lower natively for the plain
+        // scalar or Id[T] element slice; Array.len/is_empty are
+        // the compile-time N from Array[T, N] (never empty: N >= 1).
+        // Map/Set types are frontend-tracked with no storage
+        // lowering yet, and Queue is staged entirely, so even
+        // len/is_empty are staged there.
         addSizedRefMethods("Vec");
+        addSizedRefMethods("Array");
         addSizedRefMethods("Map", true);
         addSizedRefMethods("Set", true);
         addSizedRefMethods("Queue", true);

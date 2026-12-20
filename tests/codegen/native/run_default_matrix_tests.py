@@ -144,14 +144,18 @@ EXTRA_REJECTED = {
     "builtin-default-staged": (
         GENERIC_CONTRACTS / "admission_builtin_default.cat",
         "builtin and derived Show/Default lowering is staged"),
-    # Plain-element replace lowers natively (replace-native in
-    # ADMITTED); owned-element replace stays staged by name.
-    "replace-lowering-staged": (
-        FIXTURES / "revise_replace_rejected.cat",
-        "general Array[T, N] element drop glue is staged"),
-    "array-drop-element-lowering-staged": (
-        FIXTURES / "revise_array_drop_element_rejected.cat",
-        "general Array[T, N] element drop glue is staged"),
+    # Owned Array elements lower natively (array-owned-elements
+    # in ADMITTED); owned Vec/Span elements stay staged by name,
+    # and Array[Vec[String], 1] names the Array element boundary.
+    "vec-owned-element-lowering-staged": (
+        FIXTURES / "revise_vec_owned_element_rejected.cat",
+        "owned Vec element drop glue"),
+    "array-span-owned-lowering-staged": (
+        FIXTURES / "revise_array_span_owned_rejected.cat",
+        "Span over owned element type 'String' is staged"),
+    "array-vec-owned-element-lowering-staged": (
+        FIXTURES / "revise_array_vec_owned_element_rejected.cat",
+        "Array[T, N] is admitted when its element type resolves"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
@@ -173,7 +177,8 @@ ROWS = [
       "fixed-array-index-assignment", "vec-literal",
       "vec-span-param", "span-float64-vec-len-param",
       "vec-span-return", "vec-push-pop", "replace-native",
-      "array-plain-scalar"]),
+      "array-plain-scalar", "array-drop-element", "replace-owned",
+      "array-len-is-empty", "array-owned-elements"]),
     ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
     ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
                              "duplicate-module-identity"]),
@@ -239,7 +244,7 @@ DEFECT_CASES = list(DEFECTS)
 SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "arena-final-owned-payload", "arena-final-try-get",
                    "tuple-owned-destructuring", "composition-owned-result-loops",
-                   "vec-push-pop"]
+                   "vec-push-pop", "array-owned-elements", "replace-owned"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]
