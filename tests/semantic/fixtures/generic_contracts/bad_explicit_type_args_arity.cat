@@ -1,0 +1,8 @@
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+fn main() -> Int32 {
+    val n: Int32 = 1
+    println(show_it[Int32, Bool](ref n))
+    return 0
+}

@@ -1,0 +1,10 @@
+shape Point {
+    x: Int32
+}
+
+fn main() -> Int32 {
+    val pt = Point { x: 1 }
+    val text = f"point={pt}"
+    println(text)
+    return 0
+}

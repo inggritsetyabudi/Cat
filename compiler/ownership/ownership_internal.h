@@ -16,6 +16,7 @@ bool isDefinitelyInitialized(StorageState state);
 
 bool isBorrowedStrMaybeType(const ResolvedType& type);
 
+bool isBorrowedSpanMaybeType(const ResolvedType& type);
 bool isBorrowedArenaResultType(const ResolvedType& type);
 
 bool isBorrowCarrierType(const ResolvedType& type);

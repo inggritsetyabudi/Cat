@@ -1,0 +1,5 @@
+fn bad() -> Maybe[Span[Int32]] {
+    var numbers: Array[Int32, 3] = [10, 20, 30]
+    val borrowed: ref Array[Int32, 3] = ref numbers
+    return borrowed.try_span(0, 2)
+}

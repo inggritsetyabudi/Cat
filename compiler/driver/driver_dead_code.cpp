@@ -633,6 +633,16 @@ private:
         } else if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
             walkExpr(pick->value.get());
             walkPickBranches(pick->branches);
+        } else if (const auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
+            scopes_.emplace_back();
+            for (const auto& param : closure->params) {
+                define(param.name, param.span, false);
+            }
+            walkExpr(closure->bodyExpr.get());
+            if (closure->bodyBlock) walkBlock(closure->bodyBlock.get());
+            scopes_.pop_back();
+        } else if (const auto* fstring = dynamic_cast<const FStringExpr*>(expr)) {
+            for (const auto& part : fstring->parts) walkExpr(part.expr.get());
         }
     }
 

@@ -4,31 +4,35 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_operator_overload::A
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_operator_overload::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_operator_overload::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.shape Vector2 [abi=claw link=internal symbol=revise_operator_overload::Vector2 ffi=false]
   layout repr=claw-internal kind=aggregate size=8 align=4 pass=direct ffi=false
   field x: Int32 @offset=0 size=4 align=4
   field y: Int32 @offset=4 size=4 align=4
-mir.fn Vector2.add(self: ref revise_operator_overload::Vector2 [borrow], other: ref revise_operator_overload::Vector2 [borrow]) -> revise_operator_overload::Vector2 [direct] [abi=claw link=internal symbol=revise_operator_overload::Vector2.add ffi=false]
+  facts send=true sync=true
+mir.fn Vector2.add(self: ref revise_operator_overload::Vector2 [borrow], other: ref revise_operator_overload::Vector2 [borrow]) -> revise_operator_overload::Vector2 [direct] [abi=claw link=internal symbol=revise_operator_overload::Vector2.add ffi=false] [contract=Add]
   block entry:
     val %t0: revise_operator_overload::Vector2
     %t1 = field self.x : Int32
     %t2 = field other.x : Int32
-    %t3 = add %t1, %t2 : Int32
+    %t3 = add %t1, %t2 : Int32 [overflow-check]
     store_field %t0.x <- %t3 : Int32
     %t4 = field self.y : Int32
     %t5 = field other.y : Int32
-    %t6 = add %t4, %t5 : Int32
+    %t6 = add %t4, %t5 : Int32 [overflow-check]
     store_field %t0.y <- %t6 : Int32
     return %t0 : revise_operator_overload::Vector2
-mir.fn Vector2.equal(self: ref revise_operator_overload::Vector2 [borrow], other: ref revise_operator_overload::Vector2 [borrow]) -> Bool [scalar] [abi=claw link=internal symbol=revise_operator_overload::Vector2.equal ffi=false]
+mir.fn Vector2.equal(self: ref revise_operator_overload::Vector2 [borrow], other: ref revise_operator_overload::Vector2 [borrow]) -> Bool [scalar] [abi=claw link=internal symbol=revise_operator_overload::Vector2.equal ffi=false] [contract=Equal]
   block entry:
     %t0 = field self.x : Int32
     %t1 = field other.x : Int32

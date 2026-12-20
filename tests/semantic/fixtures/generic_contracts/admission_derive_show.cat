@@ -1,0 +1,12 @@
+// Frontend-complete, native-staged: derived Show lowering is
+// rejected by name at admission.
+@derive(Show, Default)
+shape Point {
+    x: Int32
+    y: Int32
+}
+fn main() -> Int32 {
+    val p = Point.default()
+    println(p.show())
+    return p.x
+}

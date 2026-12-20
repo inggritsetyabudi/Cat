@@ -1,0 +1,5 @@
+@derive(Send)
+shape Point {
+    x: Int32
+}
+fn main() -> Int32 { return 0 }

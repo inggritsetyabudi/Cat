@@ -4,18 +4,22 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_if_pick_values::Aren
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_if_pick_values::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_if_pick_values::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.choice Route [abi=claw link=internal symbol=revise_if_pick_values::Route ffi=false]
   layout repr=claw-internal kind=tagged size=8 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=4
   case left(Int32) @payload_offset=4 size=4 align=4
   case right(Int32) @payload_offset=4 size=4 align=4
+  facts send=true sync=true
 mir.fn if_tail(flag: Bool [scalar]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_if_pick_values::if_tail ffi=false]
   block entry:
     var %t0: Int32
@@ -150,7 +154,7 @@ mir.fn pick_statement_with_wildcard(route: revise_if_pick_values::Route [direct]
     store selected <- value : Int32
     goto pick_join_0
   block pick___2:
-    %t0 = neg 1 : Int32
+    %t0 = neg 1 : Int32 [overflow-check]
     store selected <- %t0 : Int32
     goto pick_join_0
   block pick_join_0:
@@ -158,14 +162,14 @@ mir.fn pick_statement_with_wildcard(route: revise_if_pick_values::Route [direct]
     return selected : Int32
 mir.fn ownership_join(flag: Bool [scalar]) -> String [indirect] [abi=claw link=internal symbol=revise_if_pick_values::ownership_join ffi=false]
   block entry:
-    %t0 = call String.from("outer") : String
+    %t0 = call String.from("outer") : String [builtin=String.from]
     val x: String = %t0
     var %t1: String
     branch flag -> if_then_0, if_else_1
   block if_then_0:
     return x : String
   block if_else_1:
-    %t2 = call String.from("inner") : String
+    %t2 = call String.from("inner") : String [builtin=String.from]
     store %t1 <- %t2 : String
     goto if_join_2
   block if_join_2:
@@ -174,16 +178,16 @@ mir.fn ownership_join(flag: Bool [scalar]) -> String [indirect] [abi=claw link=i
     return y : String
 mir.fn anchor_ownership_join(flag: Bool [scalar]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_if_pick_values::anchor_ownership_join ffi=false]
   block entry:
-    %t0 = call String.from("outer") : String
-    %t1 = call Anchor.new(%t0) : Anchor[String]
+    %t0 = call String.from("outer") : String [builtin=String.from]
+    %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     val x: Anchor[String] = %t1
     var %t2: Anchor[String]
     branch flag -> if_then_0, if_else_1
   block if_then_0:
     return x : Anchor[String]
   block if_else_1:
-    %t3 = call String.from("inner") : String
-    %t4 = call Anchor.new(%t3) : Anchor[String]
+    %t3 = call String.from("inner") : String [builtin=String.from]
+    %t4 = call Anchor.new(%t3) : Anchor[String] [builtin=Anchor.new]
     store %t2 <- %t4 : Anchor[String]
     goto if_join_2
   block if_join_2:

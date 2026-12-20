@@ -4,18 +4,21 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_tuple_owned_destruct
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_tuple_owned_destructuring::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_tuple_owned_destructuring::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.fn allocate(value: Int32 [scalar]) -> Anchor[Int32] [direct] [abi=claw link=internal symbol=revise_tuple_owned_destructuring::allocate ffi=false]
   block entry:
     call println(value) : Unit
-    %t0 = call Anchor.new(value) : Anchor[Int32]
+    %t0 = call Anchor.new(value) : Anchor[Int32] [builtin=Anchor.new]
     return %t0 : Anchor[Int32]
 mir.fn make_pair() -> Tuple[Anchor[Int32], Anchor[Int32]] [direct] [abi=claw link=internal symbol=revise_tuple_owned_destructuring::make_pair ffi=false]
   block entry:
@@ -50,7 +53,7 @@ mir.fn consume_parameter(pair: Tuple[Anchor[Int32], Anchor[Int32]] [direct]) -> 
     drop %t0 : Anchor[Int32]
     %t1 = field pair.1 : Anchor[Int32]
     val kept: Anchor[Int32] = %t1
-    %t2 = call kept.get() : ref Int32
+    %t2 = call kept.get() : ref Int32 [builtin=Anchor.get]
     call println(%t2) : Unit
     drop kept : Anchor[Int32]
     return unit : Unit
@@ -59,13 +62,13 @@ mir.fn consume_named() -> Unit [void] [abi=claw link=internal symbol=revise_tupl
     %t0 = call make_pair() : Tuple[Anchor[Int32], Anchor[Int32]]
     val pair: Tuple[Anchor[Int32], Anchor[Int32]] = %t0
     %t1 = field pair.0 : Anchor[Int32]
-    %t2 = call %t1.get() : ref Int32
+    %t2 = call %t1.get() : ref Int32 [builtin=Anchor.get]
     call println(%t2) : Unit
     %t3 = field pair.0 : Anchor[Int32]
     drop %t3 : Anchor[Int32]
     %t4 = field pair.1 : Anchor[Int32]
     val kept: Anchor[Int32] = %t4
-    %t5 = call kept.get() : ref Int32
+    %t5 = call kept.get() : ref Int32 [builtin=Anchor.get]
     call println(%t5) : Unit
     drop kept : Anchor[Int32]
     return unit : Unit
@@ -76,7 +79,7 @@ mir.fn return_kept() -> Anchor[Int32] [direct] [abi=claw link=internal symbol=re
     val discarded: Anchor[Int32] = %t1
     %t2 = field %t0.1 : Anchor[Int32]
     val kept: Anchor[Int32] = %t2
-    %t3 = call kept.get() : ref Int32
+    %t3 = call kept.get() : ref Int32 [builtin=Anchor.get]
     call println(%t3) : Unit
     drop discarded : Anchor[Int32]
     return kept : Anchor[Int32]
@@ -92,7 +95,7 @@ mir.fn keep_after_pick() -> Int32 [scalar] [abi=claw link=internal symbol=revise
   block pick_join_1:
     val result: Int32 = %t1
     %t2 = field pair.0 : Anchor[Int32]
-    %t3 = call %t2.get() : ref Int32
+    %t3 = call %t2.get() : ref Int32 [builtin=Anchor.get]
     call println(%t3) : Unit
     %t4 = field pair.0 : Anchor[Int32]
     drop %t4 : Anchor[Int32]
@@ -110,7 +113,7 @@ mir.fn transfer_into_tuple() -> Unit [void] [abi=claw link=internal symbol=revis
     store_field %t2.1 <- right : Anchor[Int32]
     val pair: Tuple[Anchor[Int32], Anchor[Int32]] = %t2
     %t3 = field pair.1 : Anchor[Int32]
-    %t4 = call %t3.get() : ref Int32
+    %t4 = call %t3.get() : ref Int32 [builtin=Anchor.get]
     call println(%t4) : Unit
     %t5 = field pair.0 : Anchor[Int32]
     drop %t5 : Anchor[Int32]
@@ -148,7 +151,7 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_tuple_owned_d
     call consume_named() : Unit
     %t3 = call return_kept() : Anchor[Int32]
     val returned: Anchor[Int32] = %t3
-    %t4 = call returned.get() : ref Int32
+    %t4 = call returned.get() : ref Int32 [builtin=Anchor.get]
     call println(%t4) : Unit
     %t5 = call keep_after_pick() : Int32
     val pickValue: Int32 = %t5

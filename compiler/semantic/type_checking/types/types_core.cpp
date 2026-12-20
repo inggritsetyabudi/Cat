@@ -193,6 +193,24 @@ std::string describeImpl(
             out << '[' << type.scopeName << ']';
         }
     }
+    if (type.name == "Fn" && !type.params.empty()) {
+        // Function type spelling `fn(A, B) -> R` (return type last),
+        // never the internal Fn[A, B, R] encoding.
+        out.str("");
+        out.clear();
+        if (!type.viewKind.empty()) {
+            out << surfaceViewPrefix(type.viewKind) << ' ';
+        }
+        out << "fn(";
+        for (size_t i = 0; i + 1 < type.params.size(); ++i) {
+            if (i > 0) {
+                out << ", ";
+            }
+            out << describeImpl(type.params[i], mode, identityModule(type));
+        }
+        out << ") -> " << describeImpl(type.params.back(), mode, identityModule(type));
+        return out.str();
+    }
     if (!type.params.empty()) {
         out << "[";
         for (size_t i = 0; i < type.params.size(); ++i) {

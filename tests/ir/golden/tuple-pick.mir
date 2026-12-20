@@ -4,14 +4,17 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_tuple_pick::ArenaErr
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_tuple_pick::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_tuple_pick::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.fn make_nested() -> Tuple[Tuple[Int32, Int32], Int32] [direct] [abi=claw link=internal symbol=revise_tuple_pick::make_nested ffi=false]
   block entry:
     call println("selector-once") : Unit
@@ -34,7 +37,7 @@ mir.fn statement_pick() -> Unit [void] [abi=claw link=internal symbol=revise_tup
     val right: Int32 = %t3
     goto pick_tuple_0
   block pick_tuple_0:
-    %t4 = add left, right : Int32
+    %t4 = add left, right : Int32 [overflow-check]
     call println(%t4) : Unit
     goto pick_join_1
   block pick_join_1:
@@ -49,7 +52,7 @@ mir.fn expression_pick() -> Int32 [scalar] [abi=claw link=internal symbol=revise
     val right: Int32 = %t4
     goto pick_tuple_0
   block pick_tuple_0:
-    %t5 = add middle, right : Int32
+    %t5 = add middle, right : Int32 [overflow-check]
     store %t1 <- %t5 : Int32
     goto pick_join_1
   block pick_join_1:

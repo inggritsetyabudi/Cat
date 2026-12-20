@@ -81,6 +81,12 @@ std::string quoted(const std::string& text);
 
 std::string binaryOpName(const std::string& op);
 
+// Overflow policy stamps (PRD section 22 point 13) from the MIR op
+// name and the (possibly ref-spelled) result/operand type names.
+OverflowCheck overflowCheckForBinary(const std::string& op, const std::string& type);
+OverflowCheck overflowCheckForUnary(
+    const std::string& op, const std::string& operandType, const std::string& resultType);
+
 std::vector<MirModule> canonicalizeModuleOrder(std::vector<MirModule> modules, std::string_view entryModule);
 
 std::string exprType(const SemanticAnalyzer& sema, const Expr* expr);

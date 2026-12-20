@@ -47,6 +47,143 @@ std::string formatPickPattern(const PickPattern* pattern) {
     return text;
 }
 
+std::string formatTypeParams(const std::vector<std::string>& params) {
+    if (params.empty()) {
+        return {};
+    }
+    std::string text = "[";
+    for (size_t i = 0; i < params.size(); ++i) {
+        if (i != 0) {
+            text += ", ";
+        }
+        text += params[i];
+    }
+    return text + "]";
+}
+
+std::string formatBounds(const std::vector<BoundInfo>& bounds) {
+    if (bounds.empty()) {
+        return {};
+    }
+    std::string text = " with ";
+    for (size_t i = 0; i < bounds.size(); ++i) {
+        if (i != 0) {
+            text += ", ";
+        }
+        text += bounds[i].param + ": " + bounds[i].contract;
+        if (!bounds[i].contractArgs.empty()) {
+            text += "[";
+            for (size_t j = 0; j < bounds[i].contractArgs.size(); ++j) {
+                if (j != 0) {
+                    text += ", ";
+                }
+                text += bounds[i].contractArgs[j].describe();
+            }
+            text += "]";
+        }
+    }
+    return text;
+}
+
+std::string formatAnnotation(const Annotation& annotation) {
+    std::string text = "@" + annotation.name;
+    if (!annotation.args.empty()) {
+        text += "(";
+        for (size_t i = 0; i < annotation.args.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += annotation.args[i];
+        }
+        text += ")";
+    }
+    return text;
+}
+
+std::string formatTypeNode(const TypeNode& type) {
+    std::string text;
+    if (!type.viewKind.empty()) {
+        text += type.viewKind == "edit" ? "ref mut " : "ref ";
+    }
+    if (type.isTuple) {
+        text += "(";
+        for (size_t i = 0; i < type.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += formatTypeNode(*type.params[i]);
+        }
+        return text + ")";
+    }
+    text += type.name;
+    if (!type.params.empty()) {
+        text += "[";
+        for (size_t i = 0; i < type.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += formatTypeNode(*type.params[i]);
+        }
+        text += "]";
+    }
+    return text;
+}
+
+// Contract facts of a named type (PRD section 22 point 3): derived
+// contracts plus the auto-derived Send/Sync facts. A generic type
+// is Send/Sync conditionally, exactly when its parameters are.
+std::string formatContractFacts(const SemanticAnalyzer& sema,
+                                const std::string& name,
+                                const std::vector<std::string>& typeParams,
+                                const std::vector<std::string>& derived,
+                                int indent) {
+    ResolvedType type;
+    type.name = name;
+    type.category = TypeCategory::Owned;
+    for (const auto& param : typeParams) {
+        ResolvedType arg;
+        arg.name = param;
+        arg.category = TypeCategory::Owned;
+        arg.isGeneric = true;
+        type.params.push_back(arg);
+    }
+    std::string text = std::string(static_cast<size_t>(indent) * 2, ' ') +
+                       "hir.facts " + name;
+    if (!derived.empty()) {
+        text += " derive=[";
+        for (size_t i = 0; i < derived.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += derived[i];
+        }
+        text += "]";
+    }
+    for (const char* contract : {"Send", "Sync"}) {
+        std::vector<BoundInfo> bounds;
+        for (const auto& param : typeParams) {
+            bounds.push_back(BoundInfo{param, contract, {}});
+        }
+        const bool holds = sema.typeImplementsContract(type, contract, bounds);
+        text += " ";
+        text += contract == std::string("Send") ? "send=" : "sync=";
+        if (!holds) {
+            text += "false";
+        } else if (typeParams.empty()) {
+            text += "true";
+        } else {
+            text += "if ";
+            for (size_t i = 0; i < typeParams.size(); ++i) {
+                if (i != 0) {
+                    text += ", ";
+                }
+                text += typeParams[i] + ": " + contract;
+            }
+        }
+    }
+    return text + "\n";
+}
+
 } // namespace
 
 HirEmitter::HirEmitter(const SemanticAnalyzer& sema) : sema(sema) {}
@@ -94,6 +231,12 @@ std::string HirEmitter::emitDecl(const Decl* decl, int indent) const {
     if (auto* choice = dynamic_cast<const ChoiceDecl*>(decl)) {
         return emitChoice(choice, indent);
     }
+    if (auto* impl = dynamic_cast<const ImplementsDecl*>(decl)) {
+        return emitImplements(impl, indent);
+    }
+    if (auto* contract = dynamic_cast<const ContractDecl*>(decl)) {
+        return emitContract(contract, indent);
+    }
     return {};
 }
 
@@ -102,9 +245,14 @@ std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
     const auto* signature = sema.lookupFunctionSignature(fn);
 
     for (const auto& annotation : fn->annotations) {
-        out << indentText(indent) << "hir.annotation @" << annotation.name << "\n";
+        out << indentText(indent) << "hir.annotation "
+            << formatAnnotation(annotation) << "\n";
     }
-    out << indentText(indent) << "hir.fn " << fn->name << "(";
+    out << indentText(indent) << (fn->isForeignC ? "hir.foreign c fn " : "hir.fn ")
+        << fn->name
+        << formatTypeParams(signature ? signature->typeParams
+                                      : fn->typeParams)
+        << "(";
     for (size_t i = 0; i < fn->params.size(); ++i) {
         if (i > 0) {
             out << ", ";
@@ -117,7 +265,10 @@ std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
         }
     }
     out << ") -> ";
-    out << (signature ? signature->returnType.describe() : "<unknown>") << "\n";
+    out << (signature ? signature->returnType.describe() : "<unknown>")
+        << formatBounds(signature ? signature->bounds
+                                  : std::vector<BoundInfo>{})
+        << "\n";
 
     if (fn->body) {
         const ExprStmt* implicitTailExpr = nullptr;
@@ -156,12 +307,15 @@ std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
 std::string HirEmitter::emitShape(const ShapeDecl* shape, int indent) const {
     std::ostringstream out;
     for (const auto& annotation : shape->annotations) {
-        out << indentText(indent) << "hir.annotation @" << annotation.name << "\n";
+        out << indentText(indent) << "hir.annotation "
+            << formatAnnotation(annotation) << "\n";
     }
     out << indentText(indent) << "hir." << (shape->isViewShape ? "view_shape " : "shape ")
         << shape->name;
     if (shape->isViewShape && !shape->scopeParamName.empty()) {
         out << "[" << shape->scopeParamName << "]";
+    } else {
+        out << formatTypeParams(shape->typeParams);
     }
     out << "\n";
     const auto* info = sema.lookupShape(shape->name);
@@ -176,12 +330,21 @@ std::string HirEmitter::emitShape(const ShapeDecl* shape, int indent) const {
         }
         out << indentText(indent + 1) << fieldName << ": " << it->second.describe() << "\n";
     }
+    if (!shape->isViewShape) {
+        out << formatContractFacts(sema, shape->name, shape->typeParams,
+                                   info->derivedContracts, indent + 1);
+    }
     return out.str();
 }
 
 std::string HirEmitter::emitChoice(const ChoiceDecl* choice, int indent) const {
     std::ostringstream out;
-    out << indentText(indent) << "hir.choice " << choice->name << "\n";
+    for (const auto& annotation : choice->annotations) {
+        out << indentText(indent) << "hir.annotation "
+            << formatAnnotation(annotation) << "\n";
+    }
+    out << indentText(indent) << "hir.choice " << choice->name
+        << formatTypeParams(choice->typeParams) << "\n";
     const auto* info = sema.lookupChoice(choice->name);
     if (!info) {
         return out.str();
@@ -201,6 +364,80 @@ std::string HirEmitter::emitChoice(const ChoiceDecl* choice, int indent) const {
             out << ")";
         }
         out << "\n";
+    }
+    out << formatContractFacts(sema, choice->name, choice->typeParams,
+                               info->derivedContracts, indent + 1);
+    return out.str();
+}
+
+std::string HirEmitter::emitImplements(const ImplementsDecl* impl, int indent) const {
+    std::ostringstream out;
+    out << indentText(indent) << "hir.implements " << impl->typeName;
+    if (!impl->targetArgs.empty()) {
+        out << "[";
+        for (size_t i = 0; i < impl->targetArgs.size(); ++i) {
+            if (i != 0) {
+                out << ", ";
+            }
+            out << formatTypeNode(*impl->targetArgs[i]);
+        }
+        out << "]";
+    }
+    if (impl->contractName.has_value()) {
+        out << " with " << *impl->contractName;
+        if (!impl->contractArgs.empty()) {
+            out << "[";
+            for (size_t i = 0; i < impl->contractArgs.size(); ++i) {
+                if (i != 0) {
+                    out << ", ";
+                }
+                out << formatTypeNode(*impl->contractArgs[i]);
+            }
+            out << "]";
+        }
+    }
+    // Bounds come from a method signature: every method of the
+    // block carries the block's type parameters and bounds.
+    if (!impl->methods.empty()) {
+        if (const auto* signature =
+                sema.lookupFunctionSignature(impl->methods.front().get())) {
+            out << formatBounds(signature->bounds);
+        }
+    }
+    out << "\n";
+    for (const auto& method : impl->methods) {
+        out << emitFn(method.get(), indent + 1);
+    }
+    return out.str();
+}
+
+std::string HirEmitter::emitContract(const ContractDecl* contract, int indent) const {
+    std::ostringstream out;
+    out << indentText(indent) << "hir.contract " << contract->name
+        << formatTypeParams(contract->typeParams) << "\n";
+    const auto contractIt = sema.result().contractsByName.find(contract->name);
+    if (contractIt != sema.result().contractsByName.end()) {
+        for (const auto& methodName : contractIt->second.methodOrder) {
+            const auto methodIt = contractIt->second.methods.find(methodName);
+            if (methodIt == contractIt->second.methods.end()) {
+                continue;
+            }
+            const FunctionSignature& sig = methodIt->second;
+            out << indentText(indent + 1) << "fn " << methodName << "(";
+            bool first = true;
+            if (sig.receiverType.has_value()) {
+                out << "self: " << sig.receiverType->describe();
+                first = false;
+            }
+            for (const auto& paramType : sig.paramTypes) {
+                if (!first) {
+                    out << ", ";
+                }
+                first = false;
+                out << paramType.describe();
+            }
+            out << ") -> " << sig.returnType.describe() << "\n";
+        }
     }
     return out.str();
 }
@@ -449,7 +686,28 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
     } else if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
         out << emitExprValue(index->object.get()) << "[" << emitExpr(index->index.get()) << "]";
     } else if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
-        out << emitExprValue(call->callee.get()) << "(";
+        out << emitExprValue(call->callee.get());
+        const auto instantiationIt = sema.result().callInstantiations.find(call);
+        if (instantiationIt != sema.result().callInstantiations.end()) {
+            out << "[";
+            for (size_t i = 0; i < instantiationIt->second.typeArgs.size(); ++i) {
+                if (i != 0) {
+                    out << ", ";
+                }
+                out << instantiationIt->second.typeArgs[i].describe();
+            }
+            out << "]";
+        } else if (!call->typeArgs.empty()) {
+            out << "[";
+            for (size_t i = 0; i < call->typeArgs.size(); ++i) {
+                if (i != 0) {
+                    out << ", ";
+                }
+                out << formatTypeNode(*call->typeArgs[i]);
+            }
+            out << "]";
+        }
+        out << "(";
         for (size_t i = 0; i < call->args.size(); ++i) {
             if (i > 0) {
                 out << ", ";
@@ -470,8 +728,50 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
             out << shapeInit->fields[i].name << ": " << emitExpr(shapeInit->fields[i].value.get());
         }
         out << "}";
+    } else if (auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
+        out << (closure->isMove ? "move |" : "|");
+        for (size_t i = 0; i < closure->params.size(); ++i) {
+            if (i > 0) {
+                out << ", ";
+            }
+            out << closure->params[i].name;
+        }
+        out << "| captures(";
+        for (size_t i = 0; i < closure->captures.size(); ++i) {
+            if (i > 0) {
+                out << ", ";
+            }
+            out << closure->captures[i];
+        }
+        out << ") ";
+        if (closure->bodyBlock) {
+            out << "-> {\n" << emitBlock(closure->bodyBlock.get(), 1) << "}";
+        } else {
+            out << emitExprValue(closure->bodyExpr.get());
+        }
+    } else if (auto* fstring = dynamic_cast<const FStringExpr*>(expr)) {
+        out << "f\"";
+        for (const auto& part : fstring->parts) {
+            if (part.expr) {
+                out << "{" << emitExpr(part.expr.get()) << "}";
+            } else {
+                out << part.text;
+            }
+        }
+        out << "\"";
     } else if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
-        out << emitExprValue(member->object.get()) << "." << member->member;
+        out << emitExprValue(member->object.get());
+        if (!member->typeArgs.empty()) {
+            out << "[";
+            for (size_t i = 0; i < member->typeArgs.size(); ++i) {
+                if (i != 0) {
+                    out << ", ";
+                }
+                out << formatTypeNode(*member->typeArgs[i]);
+            }
+            out << "]";
+        }
+        out << "." << member->member;
     } else {
         out << "<expr>";
     }

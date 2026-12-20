@@ -92,6 +92,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
     } else if (dynamic_cast<StringExpr*>(expr)) {
         type = makeStrViewType();
+    } else if (auto* closureExpr = dynamic_cast<ClosureExpr*>(expr)) {
+        type = analyzeClosureExpr(closureExpr, expectedType);
+    } else if (auto* fstringExpr = dynamic_cast<FStringExpr*>(expr)) {
+        type = analyzeFStringExpr(fstringExpr);
     } else if (auto* tupleExpr = dynamic_cast<TupleExpr*>(expr)) {
         if (tupleExpr->elements.empty()) {
             type = makePlainType("Unit");
@@ -121,12 +125,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     elementType = normalizeInferredLiteralType(elementType);
                     analysisResult.exprTypes[tupleExpr->elements[i].get()] = elementType;
                 }
-                if (elementType.name == "Unit" && elementType.viewKind.empty()) {
-                    reportError(
-                        tupleExpr->elements[i].get(),
-                        "'Unit' cannot be stored inside a tuple yet; Unit is supported only as a function return type. Hint: run the Unit-valued call as its own statement, then build the tuple from the remaining values.");
-                    hasUnsupportedElement = true;
-                } else if (!isSupportedTupleDestructuringField(elementType)) {
+                if (!isSupportedTupleDestructuringField(elementType)) {
                     reportError(
                         tupleExpr->elements[i].get(),
                         "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T; views, Span, generic fields, and other owned types are not supported.");
@@ -142,19 +141,18 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
     } else if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
         if (arrayExpr->isVec) {
-            // PRD section 2 `vec[...]` slice: owned Vec over plain
-            // scalar elements. Other element types are staged by
-            // name here instead of passing check and failing in a
-            // backend.
+            // `vec[...]` with unrestricted element T (PRD section
+            // 22 point 5), including drop types. Borrowed elements
+            // and Float128 stay rejected by name below; general
+            // element drop glue is staged at admission.
             const bool expectedVec = expectedType && expectedType->name == "Vec" &&
-                expectedType->params.size() == 1 && expectedType->viewKind.empty() &&
-                isSupportedSequenceElementType(expectedType->params.front());
+                expectedType->params.size() == 1 && expectedType->viewKind.empty();
             if (arrayExpr->elements.empty() && !expectedVec) {
                 reportError(
                     arrayExpr,
                     "Empty `vec[]` needs a type from context. Hint: annotate it, for "
                     "example `val values: Vec[Int32] = vec[]`, or pass it where a "
-                    "Vec parameter or return type with a plain scalar or Id[T] element is expected.");
+                    "Vec parameter or return type is expected.");
             }
             std::vector<ResolvedType> elementTypes;
             elementTypes.reserve(arrayExpr->elements.size());
@@ -171,15 +169,32 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     if (isIntegerLiteralType(candidate) || candidate.isUnknown()) {
                         continue;
                     }
-                    if (candidate.name != "FloatLiteral" &&
-                        !isSupportedSequenceElementType(candidate)) {
+                    if (candidate.name == "Unit") {
                         reportError(
                             arrayExpr->elements[i].get(),
-                            "Vec element type '" + candidate.describe() +
-                                "' is staged: only plain scalar or Id[T] elements (Bool, Char, an "
-                                "integer width, USize, Float32 or Float64) are supported "
-                                "today. Hint: use a plain scalar or Id[T] element, or a shape with "
-                                "named fields for other data.");
+                            "'Unit' cannot be stored inside 'Vec[Unit]' "
+                            "yet: collection elements of type Unit are "
+                            "staged. Hint: store a plain value or "
+                            "Maybe[Unit] today.");
+                        elementReported[i] = true;
+                        continue;
+                    }
+                    if (candidate.name == "Float128") {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Vec element type 'Float128' is staged: Float128 is "
+                            "planned for v0.4. Hint: use Float64 elements today.");
+                        elementReported[i] = true;
+                        continue;
+                    }
+                    if (candidate.name != "FloatLiteral" &&
+                        (candidate.isView() || candidate.name == "Span")) {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Vec elements are owned values; borrowed element type '" +
+                                candidate.describe() +
+                                "' cannot be stored. Hint: store owned values "
+                                "instead, for example `String.from(view)` for text.");
                         elementReported[i] = true;
                         continue;
                     }
@@ -228,7 +243,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
 
             const bool expectedArray = expectedType && expectedType->name == "Array" &&
-                expectedType->params.size() == 2 && expectedType->isPlain();
+                expectedType->params.size() == 2 && expectedType->viewKind.empty();
             std::vector<ResolvedType> elementTypes;
             elementTypes.reserve(arrayExpr->elements.size());
             for (const auto& element : arrayExpr->elements) {
@@ -237,8 +252,38 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
 
             ResolvedType elementType = expectedArray ? expectedType->params.front() : makeUnknownType();
             if (!expectedArray) {
+                for (size_t i = 0; i < elementTypes.size(); ++i) {
+                    const ResolvedType& candidate = elementTypes[i];
+                    if (candidate.isView() || candidate.name == "Span") {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Array elements are owned values; borrowed element type '" +
+                                candidate.describe() +
+                                "' cannot be stored. Hint: store owned values "
+                                "instead, for example `String.from(view)` for text.");
+                    } else if (candidate.name == "Unit") {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "'Unit' cannot be stored inside 'Array[Unit, " +
+                                std::to_string(elementTypes.size()) +
+                                "]' yet: collection elements of type Unit "
+                                "are staged. Hint: store a plain value or "
+                                "Maybe[Unit] today.");
+                    } else if (candidate.name == "Float128") {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Array element type 'Float128' is staged: Float128 is "
+                            "planned for v0.4. Hint: use Float64 elements today.");
+                    }
+                }
                 for (const auto& candidate : elementTypes) {
-                    if (isIntegerLiteralType(candidate) || candidate.isUnknown()) {
+                    if (isIntegerLiteralType(candidate) || candidate.isUnknown() ||
+                        candidate.isView() || candidate.name == "Span" ||
+                        candidate.name == "Float128" ||
+                        candidate.name == "Unit") {
+                        // Already reported above; do not let a
+                        // rejected element type become the inferred
+                        // element type for the remaining elements.
                         continue;
                     }
                     if (elementType.isUnknown()) {
@@ -250,8 +295,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                 elementType.describe() + ", got " + candidate.describe() + ".");
                     }
                 }
-                if (elementType.isUnknown() ||
-                    !isSupportedCollectionElementType(elementType)) {
+                if (elementType.isUnknown()) {
                     elementType = makePlainType("Int32");
                 }
             }
@@ -264,7 +308,11 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     actualType = elementType;
                     analysisResult.exprTypes[element.get()] = actualType;
                 }
-                if (!actualType.isUnknown() && !canAssignType(actualType, elementType)) {
+                const bool alreadyReported = !expectedArray &&
+                    (actualType.isView() || actualType.name == "Span" ||
+                     actualType.name == "Unit" || actualType.name == "Float128");
+                if (!alreadyReported && !actualType.isUnknown() &&
+                    !canAssignType(actualType, elementType)) {
                     reportError(
                         element.get(),
                         "Fixed Array literal elements must have type " + elementType.describe() +
@@ -283,7 +331,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 type = *expectedType;
             } else {
                 type.name = "Array";
-                type.category = TypeCategory::Plain;
+                // Owned when elements drop, plain otherwise; the
+                // literal is evaluated fully before the array forms.
+                type.category = elementType.isOwned() ? TypeCategory::Owned
+                                                      : TypeCategory::Plain;
                 type.params.push_back(elementType);
                 ResolvedType length;
                 length.name = std::to_string(std::max<size_t>(1, arrayExpr->elements.size()));
@@ -441,6 +492,14 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     field->value.get(),
                     "Shape literal field type mismatch for '" + field->name + "': expected " +
                         expectedFieldType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+            }
+            if (valueType.name == "Fn" && valueType.isView()) {
+                reportError(
+                    field->value.get(),
+                    "This closure captures by borrow, so it cannot be stored "
+                    "in field '" + field->name + "' where it may outlive the "
+                    "captured variables. Hint: write `move |...| ...` to "
+                    "take ownership of the captures.");
             }
         }
 
@@ -617,16 +676,47 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             reportError(index->index.get(), opaqueExternalValueUseMessage(indexType, "index value"));
         }
         if (!indexType.isUnknown() && !strRangeIndex && !canAssignType(indexType, expectedIndexType)) {
-            reportError(index->index.get(), "Index expression must have type USize, got " + indexType.describe());
+            if (indexType.name == "Range" &&
+                (objectType.name == "Array" || objectType.name == "Vec" ||
+                 objectType.name == "Span")) {
+                // One way to make a Span (PRD section 22 point 4);
+                // range indexing a collection is not that way. The
+                // Str byte-range view is a separate surface.
+                reportError(
+                    index,
+                    "Indexing a collection with a range does not make a Span. "
+                    "Hint: use `values.span(start, end)` (panics out of range) or "
+                    "`values.try_span(start, end)` (returns `Maybe[Span[T]]`).");
+            } else {
+                reportError(index->index.get(), "Index expression must have type USize, got " + indexType.describe());
+            }
         }
 
         if (!objectType.isUnknown() && !objectType.isOpaqueExternal()) {
-            if (objectType.name == "Str") {
+            if (objectType.name == "Str" || objectType.name == "String") {
                 if (strRangeIndex) {
                     type = asViewType(makeOwnedType("Str"), "look");
                     type.viewScope = objectType.viewScope;
                 } else {
-                    type = makePlainType("UInt8");
+                    // Text is UTF-8 and cannot be indexed by an
+                    // integer (PRD section 22 point 12): a byte
+                    // position is not a character position. The
+                    // explicit byte surfaces stay: scan over Str
+                    // yields UInt8 bytes, byte_at yields UInt8, and
+                    // a Range[Int32] index
+                    // on Str is a byte-range view.
+                    reportError(
+                        index,
+                        "`" + objectType.name +
+                            "` cannot be indexed by an integer: text is UTF-8, so a byte "
+                            "position is not a character position. Hint: walk the "
+                            "bytes with `scan byte over text`, read one byte "
+                            "explicitly with `text.byte_at(i)`, or take a byte-range "
+                            "view with `text[a..b]`" +
+                            (objectType.name == "String"
+                                 ? " through `text.as_str()` first."
+                                 : "."));
+                    type = makeUnknownType();
                 }
             } else if ((objectType.name == "Span" || objectType.name == "Vec") && !objectType.params.empty()) {
                 type = objectType.params.front();
@@ -917,14 +1007,26 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
 
         std::string opMethod = getOpMethod(binary->op);
         const FunctionSignature* opMethodSig = nullptr;
+        std::optional<MethodSignature> boundOpMethod;
         if (!opMethod.empty() && !leftType.isUnknown()) {
-            opMethodSig = lookupFunctionSignature(leftType.name + "." + opMethod);
-            if (opMethodSig && !leftType.nominalIdentity.empty() &&
-                opMethodSig->receiverType.has_value() &&
-                !opMethodSig->receiverType->nominalIdentity.empty() &&
-                leftType.nominalIdentity !=
-                    opMethodSig->receiverType->nominalIdentity) {
-                opMethodSig = nullptr;
+            if (leftType.isGeneric) {
+                // An operator on a type parameter is available only
+                // when a bound contract provides the operator method
+                // (`add`/`equal`/`compare`); the definition is
+                // checked against the bound, not a concrete type.
+                boundOpMethod = contractMethodSignature(leftType, opMethod);
+                if (boundOpMethod.has_value()) {
+                    opMethodSig = &boundOpMethod->function;
+                }
+            } else {
+                opMethodSig = lookupFunctionSignature(leftType.name + "." + opMethod);
+                if (opMethodSig && !leftType.nominalIdentity.empty() &&
+                    opMethodSig->receiverType.has_value() &&
+                    !opMethodSig->receiverType->nominalIdentity.empty() &&
+                    leftType.nominalIdentity !=
+                        opMethodSig->receiverType->nominalIdentity) {
+                    opMethodSig = nullptr;
+                }
             }
         }
 
@@ -939,10 +1041,15 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         } else if (leftType.isOpaqueExternal() || rightType.isOpaqueExternal()) {
             type = makeUnknownType();
         } else if (opMethodSig != nullptr) {
-            // Right operand must match the method's other parameter.
-            if (opMethodSig->paramTypes.size() >= 2 && !rightType.isUnknown()) {
+            // Right operand must match the method's other parameter
+            // (paramTypes excludes the receiver).
+            if (!opMethodSig->paramTypes.empty() && !rightType.isUnknown()) {
                 const ResolvedType& other = opMethodSig->paramTypes.back();
-                if (!canAssignType(rightType, other) && !sameType(rightType, other)) {
+                ResolvedType otherReferent = other;
+                otherReferent.viewKind.clear();
+                otherReferent.viewScope.clear();
+                if (!canAssignType(rightType, other) && !sameType(rightType, other) &&
+                    !sameType(rightType, otherReferent)) {
                     reportError(binary->right.get(),
                         "Operator '" + binary->op + "' on '" + leftType.describe() +
                             "' expects '" + other.describe() + "', got '" +
@@ -972,7 +1079,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         } else if (isComparison) {
             // Comparison whitelist (maturity K11/K12): numeric scalars
             // (including Char) support every comparison; Bool and Str
-            // support equality only. Aggregates, String, Span, Unit and
+            // support equality only, as does Unit (one value, so ==
+            // is always true). Aggregates, String, Span and
             // collections have no ratified comparison semantics and no
             // backend lowering, so they are rejected here with a span
             // instead of passing check and failing (or, for Span in the
@@ -985,6 +1093,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             const bool supportedComparison =
                 (comparableScalar(leftType) && comparableScalar(rightType) &&
                  canCompareTypes(leftType, rightType)) ||
+                (equality && leftType.name == "Unit" && rightType.name == "Unit") ||
                 (equality && leftType.name == "Bool" && rightType.name == "Bool") ||
                 (equality && leftType.name == "Str" && rightType.name == "Str") ||
                 (equality && leftType.name == "Id" && sameType(leftType, rightType));
@@ -1004,7 +1113,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         binary,
                         "Comparison '" + binary->op + "' on type '" + leftType.describe() +
                             "' is not supported (numeric scalars and Char support all comparisons; "
-                            "Bool and Str support == and != only).");
+                            "Bool, Str and Unit support == and != only).");
                 }
             }
             type = makePlainType("Bool");
@@ -1183,7 +1292,18 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             } else {
                 const ShapeInfo* shape = lookupShapeForType(objectType);
                 if (!shape) {
-                    if (!objectType.nominalIdentity.empty() &&
+                    if (objectType.isGeneric) {
+                        reportError(
+                            member,
+                            "Type parameter '" + objectType.name +
+                                "' has no field '" + member->member +
+                                "': a generic parameter only offers what "
+                                "its bounds promise. Hint: add a bound "
+                                "contract with a method for this access, "
+                                "for example `with " + objectType.name +
+                                ": Show` and `" + objectType.name +
+                                "` value `.show()`.");
+                    } else if (!objectType.nominalIdentity.empty() &&
                         lookupChoiceForType(objectType) == nullptr) {
                         reportError(
                             member,

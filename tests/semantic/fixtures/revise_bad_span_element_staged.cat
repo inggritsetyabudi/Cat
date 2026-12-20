@@ -1,4 +1,4 @@
-fn size(values: Span[String]) -> USize {
+fn size(values: Span[Float128]) -> USize {
     return values.len()
 }
 

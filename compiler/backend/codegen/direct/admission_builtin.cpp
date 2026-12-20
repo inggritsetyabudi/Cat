@@ -32,6 +32,54 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         require_admitted_type(context, call.type, "builtin result");
     };
+    if (tag == "Generic.call" || tag == "Generic.method") {
+        // Generic functions and generic implements blocks are
+        // checked at the definition and monomorphized in the
+        // frontend (PRD section 22 points 1-2), but native
+        // monomorphization lowering is staged. Reject by name
+        // instead of emitting one shared body or dispatching
+        // dynamically.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: generic "
+            "monomorphization lowering is staged (frontend tracking "
+            "only); call a concrete function or method today.");
+    }
+    if (tag == "Show.show" || tag == "Default.default") {
+        // Builtin and `@derive`d Show/Default are tracked through
+        // the frontend (PRD section 22 point 3); their native
+        // lowering is staged. A hand-written contract method still
+        // lowers as an ordinary method call.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: builtin "
+            "and derived Show/Default lowering is staged (frontend "
+            "tracking only); write the method by hand in an "
+            "`implements ... with " +
+            (tag == "Show.show" ? std::string("Show") : std::string("Default")) +
+            "` block today.");
+    }
+    if (tag == "Array.replace" || tag == "Vec.replace") {
+        // Section 22 replace is tracked through sema/HIR/MIR/LIR
+        // (bounds check required in every mode), but its native
+        // lowering is not implemented yet. Reject by name instead
+        // of lowering a swap that skips element drop. Bounded
+        // span(a, b)/try_span(a, b) lower natively below.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: replace "
+            "lowering is staged (frontend tracking only).");
+    }
+    if (tag.rfind("Closure.", 0) == 0 || tag.rfind("FString.", 0) == 0) {
+        // Closures and f-strings are tracked through sema/HIR/MIR/LIR
+        // (capture/Show rules checked), but neither has native
+        // lowering yet. Reject by name instead of miscompiling.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: " +
+            (tag.rfind("Closure.", 0) == 0
+                 ? "closure lowering is staged (frontend tracking only); "
+                   "use a named `fn` today."
+                 : "f-string lowering is staged (frontend tracking only); "
+                   "build the text with `String.from(...)` and ordinary "
+                   "methods today."));
+    }
     if (tag.rfind("Pool.", 0) == 0) {
         // Pool[T, N] is tracked through sema/HIR/MIR/LIR with the
         // identical Arena API, but its inline fixed-capacity storage
@@ -274,26 +322,31 @@ if (tag == "Arena.new") {
         method == "contains";
     const bool is_known_receiver_method = tag == "Anchor.get" || tag == "String.as_str" ||
         tag == "String.clone" || tag == "Array.span" || tag == "Vec.span" ||
+        tag == "Array.try_span" || tag == "Vec.try_span" ||
         is_byte_method || is_sized_method ||
         is_search_method || method == "capacity";
     if (!is_known_receiver_method) {
         reject_admission(context.where() + ": builtin '" + tag +
             "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
             "String.clone, String.len, String.is_empty, String.capacity, "
-            "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, "
+            "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
             "Vec.push, Vec.try_push, Vec.pop, "
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
             "Str.ends_with, Str.contains, Str.byte_at, Str.first_byte, "
-            "Str.last_byte, Span.len, Span.is_empty and Array.span).");
+            "Str.last_byte, Span.len, Span.is_empty, Array.span and Array.try_span).");
     }
     if (!call.builtinReceiver.has_value()) {
         reject_admission(context.where() + ": builtin '" + tag +
             "' has no explicit receiver value.");
     }
-    const std::size_t expected_args =
-        (method == "byte_at" || is_search_method) ? 1 : 0;
+    // span() takes no arguments, span(a, b) and try_span(a, b)
+    // take the half-open range bounds.
+    const bool is_span_range = method == "try_span" ||
+        (method == "span" && call.args.size() == 2);
+    const std::size_t expected_args = is_span_range ? 2
+        : (method == "byte_at" || is_search_method) ? 1 : 0;
     if (call.args.size() != expected_args) {
         reject_admission(context.where() + ": builtin '" + tag + "' takes " +
             std::to_string(expected_args) + (expected_args == 1 ? " argument, got " : " arguments, got ") +
@@ -321,27 +374,37 @@ if (tag == "Arena.new") {
         require_result_type("ref " + anchor->element_type);
         return;
     }
-    if (tag == "Array.span") {
+    if (tag == "Array.span" || tag == "Array.try_span") {
         // Span construction from a borrowed fixed array (maturity
         // K6): the span points at the owner's elements with the
         // array's static length.
         const auto array = resolve_direct_type(context.program, receiver_stripped);
         if (!array.has_value() || array->kind != DirectTypeKind::Array) {
-            reject_admission(context.where() + ": builtin 'Array.span' receiver type '" +
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
                 receiver.type + "' is not Array[Int32/UInt8/Id[T], N].");
         }
-        validate_value(context, receiver, receiver.type, "Array.span receiver");
-        require_result_type("Span[" + array->element_type + "]");
+        validate_value(context, receiver, receiver.type, tag + " receiver");
+        for (const auto& arg : call.args) {
+            validate_value(context, arg, "USize", tag + " bound");
+        }
+        require_result_type(method == "try_span"
+            ? "Maybe[Span[" + array->element_type + "]]"
+            : "Span[" + array->element_type + "]");
         return;
     }
-    if (tag == "Vec.span") {
+    if (tag == "Vec.span" || tag == "Vec.try_span") {
         const auto vec = resolve_direct_type(context.program, receiver_stripped);
         if (!vec.has_value() || vec->kind != DirectTypeKind::Vec) {
-            reject_admission(context.where() + ": builtin 'Vec.span' receiver type '" +
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
                 receiver.type + "' is not a Vec over a plain scalar or Id[T] element.");
         }
-        validate_value(context, receiver, receiver.type, "Vec.span receiver");
-        require_result_type("Span[" + vec->element_type + "]");
+        validate_value(context, receiver, receiver.type, tag + " receiver");
+        for (const auto& arg : call.args) {
+            validate_value(context, arg, "USize", tag + " bound");
+        }
+        require_result_type(method == "try_span"
+            ? "Maybe[Span[" + vec->element_type + "]]"
+            : "Span[" + vec->element_type + "]");
         return;
     }
     if (is_byte_method || is_search_method) {

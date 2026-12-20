@@ -1,0 +1,7 @@
+foreign c {
+    fn measure(value: String) -> Int32
+}
+
+fn main() {
+    println(1)
+}

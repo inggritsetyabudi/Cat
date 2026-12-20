@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val value: Float64 = 1.5
+    val result = value.checked_add(1.5)
+    return 0
+}

@@ -1,0 +1,6 @@
+implements Vec[T] with Show {
+    fn show(self: ref) -> String {
+        return "vec"
+    }
+}
+fn main() -> Int32 { return 0 }

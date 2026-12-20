@@ -1,0 +1,67 @@
+// Explicit arithmetic (PRD section 22 point 13): checked_* returns
+// Maybe[T] (None on overflow or a zero divisor), wrapping_* wraps,
+// saturating_* clamps at the bounds. The receiver and the argument
+// share one integer type; literals adapt to it.
+fn main() -> Int32 {
+    val max32: Int32 = 2147483647
+    val checked: Maybe[Int32] = max32.checked_add(1)
+    val wrapped: Int32 = max32.wrapping_add(1)
+    val saturated: Int32 = max32.saturating_add(1)
+    val small: Int8 = 100
+    val checked_mul: Maybe[Int8] = small.checked_mul(2)
+    val saturated_mul: Int8 = small.saturating_mul(2)
+    val wrapped_sub: UInt8 = 0_UInt8.wrapping_sub(1)
+    val checked_div: Maybe[Int32] = max32.checked_div(0)
+    val checked_rem: Maybe[Int32] = max32.checked_rem(7)
+    val min32: Int32 = -2147483648
+    val saturated_div: Int32 = min32.saturating_div(-1)
+    val wrapped_div: Int32 = min32.wrapping_div(-1)
+    val saturated_rem: Int32 = min32.saturating_rem(-1)
+    val negated: Maybe[Int32] = max32.checked_neg()
+    val wrapped_neg: UInt8 = 1_UInt8.wrapping_neg()
+    val saturated_neg: Int8 = small.saturating_neg()
+    val wide: Int128 = 170141183460469231731687303715884105727_Int128
+    val checked_wide: Maybe[Int128] = wide.checked_add(1)
+    val size: USize = 3
+    val checked_size: Maybe[USize] = size.checked_sub(5)
+    var total: Int32 = 0
+    pick checked {
+        Some(value) { total += value }
+        None { total += 1 }
+    }
+    pick checked_mul {
+        Some(value) { total += value as Int32 }
+        None { total += 2 }
+    }
+    pick checked_div {
+        Some(value) { total += value }
+        None { total += 4 }
+    }
+    pick checked_rem {
+        Some(value) { total += value }
+        None { total += 8 }
+    }
+    pick negated {
+        Some(value) { total += 16 }
+        None { total += 32 }
+    }
+    pick checked_wide {
+        Some(value) { total += 64 }
+        None { total += 128 }
+    }
+    pick checked_size {
+        Some(value) { total += 256 }
+        None { total += 512 }
+    }
+    println(total)
+    println(wrapped)
+    println(saturated)
+    println(saturated_mul)
+    println(wrapped_sub)
+    println(saturated_div)
+    println(wrapped_div)
+    println(saturated_rem)
+    println(wrapped_neg)
+    println(saturated_neg)
+    return 0
+}

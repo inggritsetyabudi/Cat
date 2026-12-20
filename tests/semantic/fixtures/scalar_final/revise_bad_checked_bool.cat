@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val value: Bool = true
+    val result = value.saturating_add(true)
+    return 0
+}

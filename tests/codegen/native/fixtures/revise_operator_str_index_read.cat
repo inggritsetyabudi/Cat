@@ -1,5 +1,7 @@
+// Text is UTF-8 and not integer-indexable (PRD section 22 point
+// 12); explicit byte access goes through byte_at.
 fn main() -> Int32 {
     var text = "AB"
-    println(text[1])
+    println(text.byte_at(1))
     return 0
 }

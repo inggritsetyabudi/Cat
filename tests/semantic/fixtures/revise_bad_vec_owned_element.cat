@@ -1,4 +1,4 @@
-fn size(values: Vec[Anchor[Int32]]) -> USize {
+fn size(values: Vec[Span[Int32]]) -> USize {
     return values.len()
 }
 

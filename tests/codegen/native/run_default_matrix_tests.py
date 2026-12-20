@@ -87,6 +87,7 @@ EXTRA = {
 # tests/semantic/fixtures/arena_final/README.md (backend output table);
 # this gate executes them on the no-flag default, not only `claw check`.
 ARENA_FINAL = FRONTEND / "arena_final"
+GENERIC_CONTRACTS = FRONTEND / "generic_contracts"
 EXTRA.update({
     "arena-final-basic": (ARENA_FINAL / "revise_arena_final_basic.cat",
                           "2\n100\n200\ndifferent\n"),
@@ -112,23 +113,44 @@ CASES = {**ADMITTED, **EXTRA}
 
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
-# f-string interpolation is deferred, Arena.pool(...) is not a
-# constructor (Pool[T, N] is its own type, frontend-tracked only).
+# closure/f-string lowering is staged (frontend-tracked only),
+# Arena.pool(...) is not a constructor (Pool[T, N] is its own type,
+# frontend-tracked only).
 # Needles are substrings of the real diagnostics; sentinels must stay
 # byte-identical, so a silent fallback or partial artifact fails.
 EXTRA_REJECTED = {
     "float128-lowering": (FIXTURES / "revise_float128_rejected.cat",
                           "Float128 is planned for v0.4"),
-    # The parser diagnostic is generic today (it does not name
-    # f-strings yet); pin its exact text so any change is reviewed.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
-                              "Expected ')' after arguments"),
+                              "f-string lowering is staged"),
+    "closure-lowering-staged": (
+        FRONTEND / "closure_fstring" / "revise_closure_basic.cat",
+        "closure lowering is staged"),
     "arena-pool-not-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_pool.cat",
         "is not a constructor"),
     "pool-lowering-staged": (
         ARENA_FINAL / "revise_pool_basic.cat",
         "Pool[T, N] inline storage lowering is staged"),
+    # PRD section 22 points 1-3: generic functions/implements and
+    # builtin/derived Show/Default are frontend-complete; native
+    # monomorphization and derived lowering are staged and must be
+    # rejected by name, never silently shared or dispatched.
+    "generic-monomorphization-staged": (
+        GENERIC_CONTRACTS / "admission_generic_call.cat",
+        "generic monomorphization lowering is staged"),
+    "derive-show-default-staged": (
+        GENERIC_CONTRACTS / "admission_derive_show.cat",
+        "builtin and derived Show/Default lowering is staged"),
+    "builtin-default-staged": (
+        GENERIC_CONTRACTS / "admission_builtin_default.cat",
+        "builtin and derived Show/Default lowering is staged"),
+    "replace-lowering-staged": (
+        FIXTURES / "revise_replace_rejected.cat",
+        "replace lowering is staged"),
+    "array-drop-element-lowering-staged": (
+        FIXTURES / "revise_array_drop_element_rejected.cat",
+        "general Array[T, N] element drop glue is staged"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
@@ -194,7 +216,8 @@ ROWS = [
     ("S27 scan", ["int32-range-scan", "scan-reentry"]),
     ("S28 try chaining", ["try-contract"]),
     ("S31 Str range views/Span",
-     ["str-range-views", "builtin-string-span", "maturity-array-span"]),
+     ["str-range-views", "builtin-string-span", "maturity-array-span",
+      "span-range", "span-range-mutable"]),
     ("S33 implicit return", ["implicit-return", "composition-implicit-result"]),
     # Index compound eval-once is proven by the Span reborrow fixture:
     # span() from ref mut is the unique mutable view, so the compound

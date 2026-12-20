@@ -1,0 +1,9 @@
+foreign c {
+    fn abs(value: Int32) -> Int32 {
+        return value
+    }
+}
+
+fn main() {
+    println(1)
+}

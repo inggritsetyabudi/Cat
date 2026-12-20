@@ -1,0 +1,10 @@
+@derive(Show)
+shape Point {
+    x: Int32
+}
+implements Point with Show {
+    fn show(self: ref) -> String {
+        return "point"
+    }
+}
+fn main() -> Int32 { return 0 }

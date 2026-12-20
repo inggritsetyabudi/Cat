@@ -3,6 +3,16 @@
 namespace claw::codegen {
 
 std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
+    if (!fn.typeParams.empty()) {
+        // A generic template has no native body until
+        // monomorphization lowering exists (PRD section 22 points
+        // 1-2); reject by name instead of emitting it once.
+        throw std::runtime_error(
+            "The native backend does not yet support generic function '" +
+            fn.name +
+            "': generic monomorphization lowering is staged (frontend "
+            "tracking only).");
+    }
     FunctionState state{fn};
     for (const auto& block : fn.blocks) {
         for (const auto& inst : block.insts) {
@@ -309,7 +319,7 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                             opcode = bits(resultType) < bits(srcType) ? "trunc" : (srcSigned ? "sext" : "zext");
                             if (bits(resultType) == bits(srcType)) opcode = "add";
                         }
-                        if (integerTypeBitWidth(srcBase) != 0 &&
+                        if ((integerTypeBitWidth(srcBase) != 0 || srcBase == "Char") &&
                             integerTypeBitWidth(baseType) != 0) {
                             // Integer-to-integer `as` defects when the
                             // value is outside the target range, in
@@ -318,7 +328,10 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                             // changes and a negative signed value cast
                             // to a wider unsigned type. Conversions
                             // that provably always fit emit no check.
-                            const int srcBits = integerTypeBitWidth(srcBase);
+                            // Char is an unsigned 32-bit scalar value.
+                            const int srcBits = srcBase == "Char"
+                                ? 32
+                                : integerTypeBitWidth(srcBase);
                             const int dstBits = integerTypeBitWidth(baseType);
                             std::vector<std::string> conditions;
                             const auto compare = [&](const char* predicate,
@@ -430,6 +443,17 @@ std::string LlvmEmitter::emitFunction(const LirFunction& fn) {
                             ", i1 " + belowExclusiveEnd);
                         blockLines.push_back(
                             "  " + localName(value.result) + " = and i1 " + aboveStart + ", " + belowEnd);
+                        state.valueTypes[value.result] = value.type;
+                        state.namedValues[value.result] = localName(value.result);
+                        return;
+                    }
+                    if ((value.op == "eq" || value.op == "neq") && baseType == "Unit") {
+                        // Unit has one value; equality is constant
+                        // (PRD section 22 point 12).
+                        blockLines.push_back(
+                            "  " + localName(value.result) +
+                            " = icmp eq i1 true, " +
+                            (value.op == "eq" ? "true" : "false"));
                         state.valueTypes[value.result] = value.type;
                         state.namedValues[value.result] = localName(value.result);
                         return;

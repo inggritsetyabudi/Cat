@@ -659,7 +659,7 @@ if indexed_scan_reject_diagnostic="$("$CLAW_EXE" build --native-backend=clang "$
   echo "indexed scan over Str unexpectedly built a native executable" >&2
   exit 1
 fi
-if [[ "$indexed_scan_reject_diagnostic" != *"An indexed scan is supported only over supported Range values or fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N]."* ]]; then
+if [[ "$indexed_scan_reject_diagnostic" != *"An indexed scan is supported only over supported Range values or a fixed Array[T, N]."* ]]; then
   echo "unsupported indexed scan build failed without the expected sema diagnostic" >&2
   echo "$indexed_scan_reject_diagnostic" >&2
   exit 1
@@ -1127,6 +1127,28 @@ expect_generated_ll "$vec_span_output"
 vec_span_stdout="$(normalize_stdout "$vec_span_output")"
 if [[ "$vec_span_stdout" != "1" ]]; then
   echo "Vec.span legacy native output was unexpected: $vec_span_stdout" >&2
+  exit 1
+fi
+
+# Span range views (PRD section 22 point 4) on the legacy backend:
+# span(a, b)/try_span(a, b) exact stdout, writable span reaches owner.
+echo "[build/pass] span range views on legacy clang"
+span_range_output="$ARTIFACT_DIR/revise_span_range.exe"
+rm -f "$span_range_output" "${span_range_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_span_range.cat" "$span_range_output" >/dev/null
+expect_generated_ll "$span_range_output"
+span_range_stdout="$(normalize_stdout "$span_range_output")"
+if [[ "$span_range_stdout" != $'3\n20\n40\n90\n0\ntrue\n50\n7\n5\n-2\n-3\n0' ]]; then
+  echo "span range legacy native output was unexpected: $span_range_stdout" >&2
+  exit 1
+fi
+span_range_mutable_output="$ARTIFACT_DIR/revise_span_range_mutable.exe"
+rm -f "$span_range_mutable_output" "${span_range_mutable_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_span_range_mutable.cat" "$span_range_mutable_output" >/dev/null
+expect_generated_ll "$span_range_mutable_output"
+span_range_mutable_stdout="$(normalize_stdout "$span_range_mutable_output")"
+if [[ "$span_range_mutable_stdout" != $'20\n13\n6' ]]; then
+  echo "span range mutable legacy native output was unexpected: $span_range_mutable_stdout" >&2
   exit 1
 fi
 

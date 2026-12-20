@@ -1,0 +1,6 @@
+shape Point {
+    x: Int32
+}
+implements Point with Send {
+}
+fn main() -> Int32 { return 0 }

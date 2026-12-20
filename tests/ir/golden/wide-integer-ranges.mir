@@ -4,14 +4,17 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_wide_integer_ranges:
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_wide_integer_ranges::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_wide_integer_ranges::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.fn contains_i64(value: Int64 [scalar], bounds: Range[Int64] [indirect]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integer_ranges::contains_i64 ffi=false]
   block entry:
     %t0 = in value, bounds : Bool
@@ -81,7 +84,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
   block entry:
     %t0 = range_inclusive 9223372036854775806_Int64, 9223372036854775807_Int64 : Range[Int64]
     val signed: Range[Int64] = %t0
-    %t1 = neg 2_Int64 : Int64
+    %t1 = neg 2_Int64 : Int64 [overflow-check]
     %t2 = range_inclusive %t1, 0_Int64 : Range[Int64]
     val signed_negative: Range[Int64] = %t2
     %t3 = range_inclusive 1_UInt16, 65535_UInt16 : Range[UInt16]
@@ -102,7 +105,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     val usize_narrow: Range[USize] = %t10
     %t11 = call contains_i64(9223372036854775807_Int64, signed) : Int32
     call println(%t11) : Unit
-    %t12 = neg 2_Int64 : Int64
+    %t12 = neg 2_Int64 : Int64 [overflow-check]
     %t13 = call contains_i64(%t12, signed_negative) : Int32
     call println(%t13) : Unit
     %t14 = call contains_i64(1_Int64, signed_negative) : Int32
@@ -135,7 +138,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     call println(1) : Unit
     goto if_join_4
   block if_join_4:
-    %t24 = add signed_count, 1 : Int32
+    %t24 = add signed_count, 1 : Int32 [overflow-check]
     store signed_count <- %t24 : Int32
     goto scan_header_0
   block scan_exit_2:
@@ -165,7 +168,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     call println(1) : Unit
     goto if_join_14
   block if_join_14:
-    %t27 = add u16_count, 1 : Int32
+    %t27 = add u16_count, 1 : Int32 [overflow-check]
     store u16_count <- %t27 : Int32
     goto scan_header_10
   block scan_exit_12:
@@ -195,7 +198,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     call println(1) : Unit
     goto if_join_24
   block if_join_24:
-    %t30 = add u32_count, 1 : Int32
+    %t30 = add u32_count, 1 : Int32 [overflow-check]
     store u32_count <- %t30 : Int32
     goto scan_header_20
   block scan_exit_22:
@@ -225,7 +228,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     call println(1) : Unit
     goto if_join_34
   block if_join_34:
-    %t33 = add u64_count, 1 : Int32
+    %t33 = add u64_count, 1 : Int32 [overflow-check]
     store u64_count <- %t33 : Int32
     goto scan_header_30
   block scan_exit_32:
@@ -255,7 +258,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     call println(1) : Unit
     goto if_join_44
   block if_join_44:
-    %t36 = add usize_count, 1 : Int32
+    %t36 = add usize_count, 1 : Int32 [overflow-check]
     store usize_count <- %t36 : Int32
     goto scan_header_40
   block scan_exit_42:

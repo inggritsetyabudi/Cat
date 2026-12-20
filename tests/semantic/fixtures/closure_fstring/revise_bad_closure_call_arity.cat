@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val f = |x: Int32| x + 1
+    println(f(1, 2))
+    return 0
+}

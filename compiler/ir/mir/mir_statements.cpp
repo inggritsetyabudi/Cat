@@ -115,7 +115,9 @@ std::optional<size_t> lowerStmt(
             }
             const std::string result = context.tempName();
             const std::string type = exprType(sema, assign->target.get());
-            appendInst(context, currentBlockIndex, MirBinaryInst{result, binaryOpName(binaryOperator), oldValue, right, type});
+            appendInst(context, currentBlockIndex, MirBinaryInst{
+                result, binaryOpName(binaryOperator), oldValue, right, type,
+                overflowCheckForBinary(binaryOpName(binaryOperator), type)});
             value = MirValue{result, type, false};
         }
         appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));

@@ -310,6 +310,32 @@ void FunctionBuilder::build_store_index(const LirStoreIndexInst& store) {
 
 void FunctionBuilder::build_bounds_check(const LirBoundsCheckInst& check) {
     const LirValue& receiver = *check.receiver;
+    if (check.kind == "span") {
+        // span(a, b): a <= b <= owner length, checked in every
+        // mode; the fail block is the bounds defect trap.
+        const DirectTypeInfo owner_info =
+            type_info(strip_direct_ref(normalize_direct_type(receiver.type)));
+        llvm::Value* length = nullptr;
+        if (owner_info.kind == DirectTypeKind::Array) {
+            length = builder.getInt64(owner_info.array_length);
+        } else {
+            llvm::Value* receiver_value = materialize_value(receiver, receiver.type);
+            length = builder.CreateExtractValue(receiver_value, {1}, temp_name("vec.len"));
+        }
+        llvm::Value* start_value = materialize_for(check.args[0], "USize");
+        llvm::Value* end_value = materialize_for(check.args[1], "USize");
+        llvm::Value* ordered =
+            builder.CreateICmpULE(start_value, end_value, temp_name("bounds.span.ordered"));
+        llvm::Value* within =
+            builder.CreateICmpULE(end_value, length, temp_name("bounds.span.within"));
+        llvm::Value* in_range =
+            builder.CreateAnd(ordered, within, temp_name("bounds.span.valid"));
+        llvm::BasicBlock* fail_block = blocks_by_label.at(check.failLabel);
+        llvm::BasicBlock* continue_block = inline_block("bounds.ok");
+        builder.CreateCondBr(in_range, continue_block, fail_block);
+        builder.SetInsertPoint(continue_block);
+        return;
+    }
     llvm::Value* receiver_value = materialize_value(receiver, receiver.type);
     llvm::Value* length = builder.CreateExtractValue(receiver_value, {1}, temp_name("str.len"));
     llvm::BasicBlock* fail_block = blocks_by_label.at(check.failLabel);

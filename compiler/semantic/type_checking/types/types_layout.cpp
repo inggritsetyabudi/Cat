@@ -168,9 +168,12 @@ private:
         return builder.layout;
     }
 
+    // Array[T, N] inline layout for unrestricted T (PRD section
+    // 22 point 5): N element slots at element stride. A cycle
+    // through Array has no finite layout and resolves to nullopt
+    // via the depth/expansion caps (sema names the cycle first).
     std::optional<TypeLayoutInfo> computeFixedArray(const ResolvedType& type) {
-        if (type.params.size() != 2 ||
-            !isSupportedCollectionElementType(type.params.front())) {
+        if (type.params.size() != 2) {
             return std::nullopt;
         }
         const auto length = parseFixedArrayLength(type.params[1].name);
@@ -178,10 +181,13 @@ private:
             return std::nullopt;
         }
         const auto elementLayout = compute(type.params.front());
-        if (!elementLayout.has_value()) {
+        if (!elementLayout.has_value() || elementLayout->isTemplate) {
             return std::nullopt;
         }
-        const auto byteSize = fixedArrayByteSize(*length, elementLayout->sizeBytes, target);
+        const size_t stride = roundUp(
+            std::max<size_t>(elementLayout->sizeBytes, 1),
+            std::max<size_t>(elementLayout->alignBytes, 1));
+        const auto byteSize = fixedArrayByteSize(*length, stride, target);
         if (!byteSize.has_value()) {
             return std::nullopt;
         }

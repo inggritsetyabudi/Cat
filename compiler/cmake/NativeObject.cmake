@@ -199,6 +199,13 @@ if(BUILD_TESTING)
         --compiler "$<TARGET_FILE:claw>"
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-alloc-fault-artifacts"
         ${claw_alloc_fault_cc_args})
+    # PRD section 22 points 12-13: overflow panic in debug+release on
+    # both backends, checked_/wrapping_/saturating_ exact results.
+    add_test(NAME native-overflow COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_overflow_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-overflow-artifacts")
+    set_tests_properties(native-overflow PROPERTIES TIMEOUT 600)
     set_tests_properties(native-alloc-fault PROPERTIES TIMEOUT 240)
     set_tests_properties(native-object-api native-object-integration native-direct-integration native-direct-lld-integration PROPERTIES TIMEOUT 240)
     set_tests_properties(native-direct-sweep PROPERTIES TIMEOUT 1200)

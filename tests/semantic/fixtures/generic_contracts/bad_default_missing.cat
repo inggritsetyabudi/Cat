@@ -1,0 +1,7 @@
+shape Secret {
+    code: Int32
+}
+fn main() -> Int32 {
+    val s = Secret.default()
+    return s.code
+}

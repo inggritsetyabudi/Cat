@@ -14,35 +14,33 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
     const TypeNode* node,
     const std::unordered_set<std::string>& localTypeParams) {
     if (node && node->name == "Self") {
+        // `Self` is the implementing type parameter of a contract or
+        // implements block; marking it generic lets substitution
+        // replace it with the concrete target type.
         ResolvedType type = makePlainType("Self");
+        type.isGeneric = true;
         if (!node->viewKind.empty()) {
             type = asViewType(type, node->viewKind);
         }
         return type;
     }
+    if (node && node->isRawForeign && !inForeignSignature) {
+        reportError(
+            node->span,
+            "`raw CStr` may only appear in a `foreign c` signature. "
+            "Hint: declare the C function inside `foreign c { ... }` "
+            "and call it from a safe wrapper inside `raw { }`; Cat "
+            "values use `Str` / `String`.");
+    }
     ResolvedType type = typeCatalog.resolveType(node, localTypeParams, &diagnostics, target);
     if (node) {
         validateAnchorPayloadType(type, node, "type positions");
         validateArenaTypesInType(type, node);
-        // Unit is supported only as a function return type (maturity
-        // K4). A Unit nested in a tuple/generic argument or behind a
-        // borrow has no backend materialization; reject it here with a
-        // span instead of passing check and failing in a backend.
-        const std::function<bool(const ResolvedType&)> containsUnitParam =
-            [&](const ResolvedType& t) {
-                for (const ResolvedType& param : t.params) {
-                    if (param.name == "Unit" || containsUnitParam(param)) {
-                        return true;
-                    }
-                }
-                return false;
-            };
-        if ((type.name == "Unit" && !type.viewKind.empty()) || containsUnitParam(type)) {
-            reportError(
-                node->span,
-                "'Unit' cannot be stored inside '" + type.describe() +
-                    "' yet; Unit is supported only as a function return type.");
-        }
+        // Unit is a full value (PRD section 22 point 12): it may be
+        // stored in bindings, parameters, fields, payloads, tuples
+        // and generic arguments, and borrowed like any plain value.
+        // Native lowering of stored Unit values is staged by name at
+        // direct admission instead of being rejected here.
     }
     return type;
 }
@@ -75,9 +73,80 @@ ResolvedType SemanticAnalyzer::instantiateGenericType(
 
 std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
     const ResolvedType& receiverType,
-    const std::string& methodName) const {
+    const std::string& methodName,
+    std::optional<size_t> argCount) const {
     if (receiverType.isUnknown() || receiverType.isOpaqueExternal()) {
         return std::nullopt;
+    }
+
+    // Explicit arithmetic (PRD section 22 point 13): the ordinary
+    // operators panic on overflow in every mode, so the other
+    // behaviours are chosen by name. checked_* returns Maybe[T]
+    // (None on overflow and on a zero divisor), wrapping_* wraps
+    // modulo 2^width, saturating_* clamps at the bounds. Division
+    // and remainder by zero still panic for wrapping_*/saturating_*;
+    // only checked_* turns it into None. The receiver is copied
+    // (plain scalar), the argument shares its exact integer type,
+    // and integer literals adapt to it. Char is a Unicode scalar,
+    // not an integer, and floats follow IEEE 754, so neither has
+    // this family; those receivers are rejected by name below.
+    {
+        static const std::unordered_set<std::string> arithmeticMethods = {
+            "checked_add", "checked_sub", "checked_mul", "checked_div",
+            "checked_rem", "checked_neg",
+            "wrapping_add", "wrapping_sub", "wrapping_mul", "wrapping_div",
+            "wrapping_rem", "wrapping_neg",
+            "saturating_add", "saturating_sub", "saturating_mul",
+            "saturating_div", "saturating_rem", "saturating_neg"};
+        if (arithmeticMethods.contains(methodName)) {
+            const bool integerReceiver =
+                (isIntegerLikeTypeName(receiverType.name) &&
+                 receiverType.name != "Char" && receiverType.params.empty()) ||
+                isIntegerLiteralType(receiverType);
+            if (integerReceiver) {
+                const ResolvedType valueType = isIntegerLiteralType(receiverType)
+                    ? makePlainType("Int32")
+                    : makePlainType(receiverType.name);
+                MethodSignature signature;
+                signature.name = methodName;
+                // Preserve the receiver spelling (plain or ref) so a
+                // borrowed scalar copies out through the same path
+                // as an owned one; the value itself is never mutated.
+                signature.receiverType = receiverType;
+                if (isIntegerLiteralType(receiverType)) {
+                    signature.receiverType = valueType;
+                }
+                if (!methodName.ends_with("_neg")) {
+                    signature.function.paramTypes.push_back(valueType);
+                }
+                if (methodName.starts_with("checked_")) {
+                    ResolvedType maybeType = makeOwnedType("Maybe");
+                    maybeType.params.push_back(valueType);
+                    signature.function.returnType = std::move(maybeType);
+                } else {
+                    signature.function.returnType = valueType;
+                }
+                signature.function.isExternal = true;
+                signature.isBuiltin = true;
+                return signature;
+            }
+            static const std::unordered_set<std::string> nonIntegerReceivers = {
+                "Bool", "Char", "Float32", "Float64", "Float128",
+                "Str", "String", "Unit"};
+            if (nonIntegerReceivers.contains(receiverType.name)) {
+                MethodSignature signature;
+                signature.name = methodName;
+                signature.receiverType = receiverType;
+                if (!methodName.ends_with("_neg")) {
+                    signature.function.paramTypes.push_back(makeUnknownType());
+                }
+                signature.function.returnType = makeUnknownType();
+                signature.function.isExternal = true;
+                signature.isBuiltin = true;
+                signature.isUnratifiedBuiltin = true;
+                return signature;
+            }
+        }
     }
 
     if (receiverType.name == "Arena" || receiverType.name == "Pool") {
@@ -165,20 +234,65 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return signature;
     }
 
-    // Array[T, N] carries two type arguments (element + length); the
-    // old params.size()==1 condition could never match an Array, so
-    // Array.span() was rejected as an unknown method (maturity K2/K6).
-    if (methodName == "span" &&
+    // Span[T] construction (Setya, 2026-12-19, PRD section 22
+    // point 4): span() is the whole owner, x.span(a, b) borrows
+    // elements [a, b) and traps out of range in every mode, and
+    // x.try_span(a, b) returns Maybe[Span[T]] and never traps.
+    // The receiver borrow kind carries into the span: from a
+    // shared borrow the span is read-only, from ref mut it is
+    // the unique mutable view, and while it is live the source
+    // cannot change size (ordinary borrow rules; the
+    // specification is dataflow, the lexical checker is
+    // scaffolding that rejects a superset). Arity selects the
+    // form; a wrong arity keeps the span() signature so the
+    // call-site arity diagnostic fires. Span.span sub-spans
+    // are not part of the design and stay unknown methods, and
+    // indexing a collection with a range is not a Span form.
+    // Array[T, N] carries two type arguments (element + length);
+    // the old params.size()==1 condition could never match an
+    // Array, so Array.span() was rejected as an unknown method
+    // (maturity K2/K6).
+    if ((methodName == "span" || methodName == "try_span") &&
         ((receiverType.name == "Vec" && receiverType.params.size() == 1) ||
          (receiverType.name == "Array" && receiverType.params.size() == 2))) {
         MethodSignature signature;
         signature.name = methodName;
         signature.receiverType = asViewType(receiverType, "look");
+        if (methodName == "try_span" || (argCount.has_value() && *argCount == 2)) {
+            signature.function.paramTypes.push_back(makePlainType("USize"));
+            signature.function.paramTypes.push_back(makePlainType("USize"));
+        }
         ResolvedType spanType = makeOwnedType("Span");
         spanType.params.push_back(receiverType.params.front());
-        signature.function.returnType = std::move(spanType);
+        if (methodName == "try_span") {
+            ResolvedType maybeType = makeOwnedType("Maybe");
+            maybeType.params.push_back(std::move(spanType));
+            signature.function.returnType = std::move(maybeType);
+        } else {
+            signature.function.returnType = std::move(spanType);
+        }
         signature.function.isExternal = true;
         signature.viewReturnFromReceiver = true;
+        signature.isBuiltin = true;
+        return signature;
+    }
+
+    // replace (PRD section 22 point 5): indexing borrows an
+    // element, it never moves it out; replace(index, value) on a
+    // ref mut receiver swaps the element and returns the old one
+    // by value, bounds-checked in every mode. The exclusive
+    // receiver borrow is what keeps a live Span from observing
+    // the swap.
+    if (methodName == "replace" &&
+        ((receiverType.name == "Vec" && receiverType.params.size() == 1) ||
+         (receiverType.name == "Array" && receiverType.params.size() == 2))) {
+        MethodSignature signature;
+        signature.name = methodName;
+        signature.receiverType = asViewType(receiverType, "edit");
+        signature.function.paramTypes.push_back(makePlainType("USize"));
+        signature.function.paramTypes.push_back(receiverType.params.front());
+        signature.function.returnType = receiverType.params.front();
+        signature.function.isExternal = true;
         signature.isBuiltin = true;
         return signature;
     }
@@ -256,10 +370,74 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         signature.receiverType = it->second.receiverType.value();
         signature.function = it->second;
         signature.isBuiltin = false;
+        signature.contractName = it->second.contractName;
+        if (it->second.isGeneric()) {
+            // A generic implements block (`implements Box[T] with
+            // Show with T: Show`) monomorphizes at the receiver:
+            // bind its type parameters from the receiver's type
+            // arguments, substitute through the signature, and hand
+            // the bounds to the call site to prove.
+            std::unordered_map<std::string, ResolvedType> bindings;
+            const auto& declaredParams = declaredReceiver.params;
+            for (size_t i = 0; i < declaredParams.size() &&
+                                i < receiverType.params.size();
+                 ++i) {
+                if (declaredParams[i].isGeneric) {
+                    bindings[declaredParams[i].name] = receiverType.params[i];
+                }
+            }
+            // A parameter that only appears nested in the target
+            // (`implements Box[Vec[T]] ...`) binds from the matching
+            // nested argument position.
+            const std::function<void(const ResolvedType&, const ResolvedType&)>
+                bindNested = [&](const ResolvedType& pattern,
+                                 const ResolvedType& actual) {
+                    if (pattern.isGeneric) {
+                        bindings.emplace(pattern.name, actual);
+                        return;
+                    }
+                    for (size_t i = 0; i < pattern.params.size() &&
+                                        i < actual.params.size();
+                         ++i) {
+                        bindNested(pattern.params[i], actual.params[i]);
+                    }
+                };
+            bindNested(declaredReceiver, receiverType);
+            signature.function.returnType =
+                substituteType(signature.function.returnType, bindings);
+            for (auto& paramType : signature.function.paramTypes) {
+                paramType = substituteType(paramType, bindings);
+            }
+            const std::string viewKind = declaredReceiver.viewKind;
+            ResolvedType substitutedReceiver =
+                substituteType(declaredReceiver, bindings);
+            signature.receiverType = viewKind.empty()
+                ? substitutedReceiver
+                : asViewType(substitutedReceiver, viewKind);
+            signature.function.receiverType = signature.receiverType;
+            signature.isGenericImpl = true;
+            for (const auto& bound : it->second.bounds) {
+                const auto actualIt = bindings.find(bound.param);
+                if (actualIt == bindings.end()) {
+                    continue;
+                }
+                BoundCheck check;
+                check.param = bound.param;
+                check.contract = bound.contract;
+                for (const auto& arg : bound.contractArgs) {
+                    check.contractArgs.push_back(substituteType(arg, bindings));
+                }
+                check.actual = actualIt->second;
+                signature.boundChecks.push_back(std::move(check));
+            }
+        }
         return signature;
     }
 
-    return std::nullopt;
+    // Contract methods without a hand-written body in this module:
+    // a bound method on a generic parameter, and builtin/derived
+    // `Show` (`value.show()`).
+    return contractMethodSignature(receiverType, methodName);
 }
 
 } // namespace claw::frontend

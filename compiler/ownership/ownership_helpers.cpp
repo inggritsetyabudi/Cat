@@ -15,10 +15,28 @@ bool isDefinitelyInitialized(StorageState state) {
     return state == StorageState::Initialized;
 }
 
+// Borrow-carrier Maybe: Maybe[Str] and Maybe[Span[T]] (try_span).
+// Mirrors the sema helper of the same name.
 bool isBorrowedStrMaybeType(const ResolvedType& type) {
+    if (type.name != "Maybe" || type.params.size() != 1) {
+        return false;
+    }
+    const ResolvedType& payload = type.params.front();
+    if (payload.name == "Str") {
+        return payload.isView() && payload.viewKind == "look" &&
+            payload.params.empty();
+    }
+    return payload.name == "Span" && payload.params.size() == 1 &&
+        payload.viewKind.empty();
+}
+
+bool isBorrowedSpanMaybeType(const ResolvedType& type) {
+    // try_span result: the Span borrow lives in the Some payload,
+    // so the whole Maybe is a borrow carrier like Maybe[ref Str];
+    // the owner must not resize while it is live.
     return type.name == "Maybe" && type.params.size() == 1 &&
-        type.params.front().name == "Str" && type.params.front().isView() &&
-        type.params.front().viewKind == "look" && type.params.front().params.empty();
+        type.params.front().name == "Span" && !type.params.front().isView() &&
+        type.params.front().params.size() == 1;
 }
 
 bool isBorrowedArenaResultType(const ResolvedType& type) {
@@ -30,7 +48,7 @@ bool isBorrowedArenaResultType(const ResolvedType& type) {
 
 bool isBorrowCarrierType(const ResolvedType& type) {
     return type.isView() || type.name == "Span" || isBorrowedStrMaybeType(type) ||
-        isBorrowedArenaResultType(type);
+        isBorrowedSpanMaybeType(type) || isBorrowedArenaResultType(type);
 }
 
 bool isBorrowRootType(const ResolvedType& type) {

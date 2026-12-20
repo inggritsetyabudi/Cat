@@ -1,0 +1,458 @@
+#include "semantic/type_checking/sema/sema_internal.h"
+#include "semantic/type_checking/numeric_literals.h"
+
+#include "frontend/ast/ast.h"
+
+#include <algorithm>
+#include <unordered_set>
+
+namespace claw::frontend {
+
+using namespace sema_detail;
+using namespace numeric_literals;
+
+namespace {
+
+// Free-variable collection for closure captures. A name is a capture
+// candidate when it is read (or assigned) inside the closure body
+// without being bound there; semantic analysis then keeps only the
+// candidates that resolve to outer variables. Nested closures bind
+// their own parameters, and their free names are captures of the
+// outer closure too.
+struct CaptureCollector {
+    std::vector<std::string> uses;
+    std::vector<std::string> mutations;
+
+    void use(const std::string& name, const std::unordered_set<std::string>& bound) {
+        if (!bound.contains(name) &&
+            std::find(uses.begin(), uses.end(), name) == uses.end()) {
+            uses.push_back(name);
+        }
+    }
+
+    void mutate(const std::string& name, const std::unordered_set<std::string>& bound) {
+        use(name, bound);
+        if (!bound.contains(name) &&
+            std::find(mutations.begin(), mutations.end(), name) == mutations.end()) {
+            mutations.push_back(name);
+        }
+    }
+
+    void patternNames(const PickPattern* pattern, std::unordered_set<std::string>& bound) {
+        if (!pattern) {
+            return;
+        }
+        if (pattern->kind == PickPatternKind::Binding && pattern->name != "_") {
+            bound.insert(pattern->name);
+        }
+        for (const auto& element : pattern->elements) {
+            patternNames(element.get(), bound);
+        }
+    }
+
+    void expr(const Expr* node, std::unordered_set<std::string> bound) {
+        if (!node) {
+            return;
+        }
+        if (auto* ident = dynamic_cast<const IdentExpr*>(node)) {
+            use(ident->name, bound);
+        } else if (auto* binary = dynamic_cast<const BinaryExpr*>(node)) {
+            expr(binary->left.get(), bound);
+            // `value is variant`: the right side is a variant tag,
+            // not a variable read.
+            if (binary->op != "is") {
+                expr(binary->right.get(), bound);
+            }
+        } else if (auto* unary = dynamic_cast<const UnaryExpr*>(node)) {
+            expr(unary->operand.get(), bound);
+        } else if (auto* call = dynamic_cast<const CallExpr*>(node)) {
+            expr(call->callee.get(), bound);
+            for (const auto& arg : call->args) {
+                expr(arg.get(), bound);
+            }
+        } else if (auto* member = dynamic_cast<const MemberExpr*>(node)) {
+            expr(member->object.get(), bound);
+        } else if (auto* index = dynamic_cast<const IndexExpr*>(node)) {
+            expr(index->object.get(), bound);
+            expr(index->index.get(), bound);
+        } else if (auto* borrow = dynamic_cast<const BorrowExpr*>(node)) {
+            expr(borrow->target.get(), bound);
+        } else if (auto* tuple = dynamic_cast<const TupleExpr*>(node)) {
+            for (const auto& element : tuple->elements) {
+                expr(element.get(), bound);
+            }
+        } else if (auto* array = dynamic_cast<const ArrayExpr*>(node)) {
+            for (const auto& element : array->elements) {
+                expr(element.get(), bound);
+            }
+        } else if (auto* shape = dynamic_cast<const ShapeInitExpr*>(node)) {
+            for (const auto& field : shape->fields) {
+                expr(field.value.get(), bound);
+            }
+        } else if (auto* ifExpr = dynamic_cast<const IfExpr*>(node)) {
+            expr(ifExpr->condition.get(), bound);
+            block(ifExpr->thenBlock.get(), bound);
+            block(ifExpr->elseBlock.get(), bound);
+        } else if (auto* pick = dynamic_cast<const PickExpr*>(node)) {
+            expr(pick->value.get(), bound);
+            for (const auto& branch : pick->branches) {
+                std::unordered_set<std::string> branchBound = bound;
+                patternNames(branch.pattern.get(), branchBound);
+                block(branch.body.get(), branchBound);
+            }
+        } else if (auto* closure = dynamic_cast<const ClosureExpr*>(node)) {
+            for (const auto& param : closure->params) {
+                bound.insert(param.name);
+            }
+            expr(closure->bodyExpr.get(), bound);
+            block(closure->bodyBlock.get(), bound);
+        } else if (auto* fstring = dynamic_cast<const FStringExpr*>(node)) {
+            for (const auto& part : fstring->parts) {
+                expr(part.expr.get(), bound);
+            }
+        }
+    }
+
+    void block(const BlockStmt* node, std::unordered_set<std::string> bound) {
+        if (!node) {
+            return;
+        }
+        for (const auto& statement : node->statements) {
+            stmt(statement.get(), bound);
+        }
+    }
+
+    void stmt(const Stmt* node, std::unordered_set<std::string>& bound) {
+        if (!node) {
+            return;
+        }
+        if (auto* bind = dynamic_cast<const BindingStmt*>(node)) {
+            expr(bind->value.get(), bound);
+            if (bind->tuplePattern) {
+                patternNames(bind->tuplePattern.get(), bound);
+            } else if (!bind->name.empty()) {
+                bound.insert(bind->name);
+            }
+        } else if (auto* tryStmt = dynamic_cast<const TryStmt*>(node)) {
+            expr(tryStmt->expr.get(), bound);
+            if (!tryStmt->name.empty()) {
+                bound.insert(tryStmt->name);
+            }
+            std::unordered_set<std::string> failBound = bound;
+            if (!tryStmt->failName.empty()) {
+                failBound.insert(tryStmt->failName);
+            }
+            block(tryStmt->failBlock.get(), failBound);
+        } else if (auto* assign = dynamic_cast<const AssignStmt*>(node)) {
+            if (auto* target = dynamic_cast<const IdentExpr*>(assign->target.get())) {
+                mutate(target->name, bound);
+            } else {
+                expr(assign->target.get(), bound);
+            }
+            expr(assign->value.get(), bound);
+        } else if (auto* exprStmt = dynamic_cast<const ExprStmt*>(node)) {
+            expr(exprStmt->expr.get(), bound);
+        } else if (auto* returnStmt = dynamic_cast<const ReturnStmt*>(node)) {
+            expr(returnStmt->value.get(), bound);
+        } else if (auto* ifStmt = dynamic_cast<const IfStmt*>(node)) {
+            expr(ifStmt->condition.get(), bound);
+            block(ifStmt->thenBlock.get(), bound);
+            block(ifStmt->elseBlock.get(), bound);
+        } else if (auto* loop = dynamic_cast<const LoopStmt*>(node)) {
+            expr(loop->condition.get(), bound);
+            block(loop->body.get(), bound);
+        } else if (auto* scan = dynamic_cast<const ScanStmt*>(node)) {
+            expr(scan->iterable.get(), bound);
+            std::unordered_set<std::string> scanBound = bound;
+            scanBound.insert(scan->itemName);
+            if (!scan->indexName.empty()) {
+                scanBound.insert(scan->indexName);
+            }
+            block(scan->body.get(), scanBound);
+        } else if (auto* pick = dynamic_cast<const PickStmt*>(node)) {
+            expr(pick->value.get(), bound);
+            for (const auto& branch : pick->branches) {
+                std::unordered_set<std::string> branchBound = bound;
+                patternNames(branch.pattern.get(), branchBound);
+                block(branch.body.get(), branchBound);
+            }
+        } else if (auto* nested = dynamic_cast<const BlockStmt*>(node)) {
+            block(nested, bound);
+        } else if (auto* scope = dynamic_cast<const ScopeStmt*>(node)) {
+            block(scope->body.get(), bound);
+        } else if (auto* raw = dynamic_cast<const RawStmt*>(node)) {
+            block(raw->body.get(), bound);
+        }
+    }
+};
+
+
+// A block closure whose every path returns has block type Never;
+// its return type is the type of the returned values.
+void collectReturnTypes(
+    const SemanticAnalyzer& sema, const Stmt* stmt,
+    std::vector<ResolvedType>& out) {
+    if (!stmt) {
+        return;
+    }
+    if (auto* returnStmt = dynamic_cast<const ReturnStmt*>(stmt)) {
+        if (returnStmt->value) {
+            if (const ResolvedType* type = sema.lookupExprType(returnStmt->value.get())) {
+                out.push_back(*type);
+            }
+        } else {
+            ResolvedType unit;
+            unit.name = "Unit";
+            unit.category = TypeCategory::Plain;
+            out.push_back(unit);
+        }
+        return;
+    }
+    if (auto* block = dynamic_cast<const BlockStmt*>(stmt)) {
+        for (const auto& nested : block->statements) {
+            collectReturnTypes(sema, nested.get(), out);
+        }
+    } else if (auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
+        collectReturnTypes(sema, ifStmt->thenBlock.get(), out);
+        collectReturnTypes(sema, ifStmt->elseBlock.get(), out);
+    } else if (auto* loop = dynamic_cast<const LoopStmt*>(stmt)) {
+        collectReturnTypes(sema, loop->body.get(), out);
+    } else if (auto* scan = dynamic_cast<const ScanStmt*>(stmt)) {
+        collectReturnTypes(sema, scan->body.get(), out);
+    } else if (auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
+        for (const auto& branch : pick->branches) {
+            collectReturnTypes(sema, branch.body.get(), out);
+        }
+    } else if (auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
+        collectReturnTypes(sema, scope->body.get(), out);
+    } else if (auto* raw = dynamic_cast<const RawStmt*>(stmt)) {
+        collectReturnTypes(sema, raw->body.get(), out);
+    }
+    // Nested closures keep their own returns; do not descend into
+    // expression statements.
+}
+
+bool isBuiltinShowType(const ResolvedType& type) {
+    static const std::unordered_set<std::string> showTypes = {
+        "Bool", "Char", "Str", "String",
+        "Int8", "Int16", "Int32", "Int64", "Int128",
+        "UInt8", "UInt16", "UInt32", "UInt64", "UInt128",
+        "Float32", "Float64", "USize"};
+    return showTypes.contains(canonicalTypeName(type.name));
+}
+
+} // namespace
+
+bool SemanticAnalyzer::typeHasShow(const ResolvedType& type) const {
+    ResolvedType peeled = type;
+    peeled.viewKind.clear();
+    peeled.viewScope.clear();
+    if (peeled.isUnknown() || peeled.isGeneric) {
+        return false;
+    }
+    if (isBuiltinShowType(peeled)) {
+        return true;
+    }
+    const auto it = analysisResult.shapeContracts.find(peeled.name);
+    return it != analysisResult.shapeContracts.end() &&
+        std::find(it->second.begin(), it->second.end(), "Show") != it->second.end();
+}
+
+ResolvedType SemanticAnalyzer::analyzeClosureExpr(
+    ClosureExpr* closure, const ResolvedType* expectedType) {
+    const bool expectedFn = expectedType && expectedType->name == "Fn" &&
+        !expectedType->params.empty();
+    if (expectedFn && expectedType->params.size() - 1 != closure->params.size()) {
+        reportError(
+            closure,
+            "Closure takes " + std::to_string(closure->params.size()) +
+                " parameter(s), but the expected type " + expectedType->describe() +
+                " takes " + std::to_string(expectedType->params.size() - 1) + ".");
+    }
+
+    std::vector<ResolvedType> paramTypes;
+    std::unordered_set<std::string> seenParams;
+    for (size_t i = 0; i < closure->params.size(); ++i) {
+        ClosureParam& param = closure->params[i];
+        if (!seenParams.insert(param.name).second) {
+            reportError(param.span, "Duplicate closure parameter: " + param.name);
+        }
+        if (param.type) {
+            paramTypes.push_back(resolveTypeNode(param.type.get(), {}));
+        } else if (expectedFn && i + 1 < expectedType->params.size()) {
+            paramTypes.push_back(expectedType->params[i]);
+        } else {
+            reportError(
+                param.span,
+                "Cannot infer the type of closure parameter '" + param.name +
+                    "'. Hint: annotate it, `|" + param.name +
+                    ": Int32| ...`, or pass the closure where a "
+                    "`fn(...) -> ...` type is expected.");
+            paramTypes.push_back(makeUnknownType());
+        }
+    }
+
+    // Captures resolve against the enclosing scope, before the
+    // closure parameters are defined.
+    CaptureCollector collector;
+    std::unordered_set<std::string> bound;
+    for (const auto& param : closure->params) {
+        bound.insert(param.name);
+    }
+    collector.expr(closure->bodyExpr.get(), bound);
+    collector.block(closure->bodyBlock.get(), bound);
+    closure->captures.clear();
+    bool capturesOwned = false;
+    for (const std::string& name : collector.uses) {
+        const auto symbol = lookupSymbol(name);
+        if (!symbol || symbol->kind != SymbolKind::Variable) {
+            continue;
+        }
+        closure->captures.push_back(name);
+        capturesOwned = capturesOwned || symbol->type.isOwned();
+        if (closure->isMove && symbol->type.isView()) {
+            reportError(
+                closure,
+                "`move` closure cannot take ownership of '" + name +
+                    "' because it is a borrowed `" + symbol->type.describe() +
+                    "` view. Hint: capture the owning value, or store an "
+                    "owned copy (for example `String.from(...)`) first.");
+        }
+        if (!closure->isMove &&
+            std::find(collector.mutations.begin(), collector.mutations.end(), name) !=
+                collector.mutations.end()) {
+            reportError(
+                closure,
+                "Closure captures '" + name +
+                    "' by borrow, so it cannot assign to it. Hint: write "
+                    "`move |...| -> { ... }` to take ownership of '" + name +
+                    "', or return the new value and assign it outside.");
+        }
+        if (closure->isMove && !symbol->isMutable &&
+            std::find(collector.mutations.begin(), collector.mutations.end(), name) !=
+                collector.mutations.end()) {
+            reportError(
+                closure,
+                "Closure assigns to captured '" + name +
+                    "', but '" + name + "' is declared with `val`. Hint: "
+                    "declare it with `var` before capturing it by `move`.");
+        }
+    }
+
+    const ResolvedType expectedReturn = expectedFn
+        ? expectedType->params.back()
+        : makeUnknownType();
+
+    enterSemanticScope();
+    for (size_t i = 0; i < closure->params.size(); ++i) {
+        defineVariable(
+            closure->params[i].name,
+            paramTypes[i],
+            false,
+            "Duplicate closure parameter: " + closure->params[i].name,
+            closure->params[i].span,
+            std::nullopt,
+            nullptr,
+            &closure->params[i].backendBindingKey);
+    }
+
+    // `return` inside a closure leaves the closure (PRD section 22
+    // point 10), and `stop`/`skip` cannot target an outer loop.
+    FunctionSignature closureSignature;
+    closureSignature.paramTypes = paramTypes;
+    closureSignature.returnType = expectedReturn;
+    const FunctionSignature* previousSignature = currentSignature;
+    const int previousLoopDepth = loopDepth;
+    const int previousRawDepth = rawDepth;
+    currentSignature = &closureSignature;
+    loopDepth = 0;
+    rawDepth = 0;
+
+    ResolvedType returnType;
+    if (closure->bodyBlock) {
+        returnType = analyzeBlockValue(
+            closure->bodyBlock.get(),
+            expectedFn ? &expectedReturn : nullptr);
+        if (returnType.name == "Never" && !expectedFn) {
+            std::vector<ResolvedType> returned;
+            collectReturnTypes(*this, closure->bodyBlock.get(), returned);
+            for (const ResolvedType& candidate : returned) {
+                if (candidate.name != "Never") {
+                    returnType = candidate;
+                    break;
+                }
+            }
+            if (returnType.name == "Never") {
+                returnType = makePlainType("Unit");
+            }
+        }
+        if (expectedFn && returnType.name != "Never" &&
+            !canAssignType(normalizeInferredLiteralType(returnType), expectedReturn)) {
+            reportError(
+                closure,
+                "Closure body returns " + returnType.describeWithOrigin() +
+                    ", but the expected type " + expectedType->describe() +
+                    " returns " + expectedReturn.describeWithOrigin() + ".");
+        }
+    } else {
+        returnType = analyzeExpr(
+            closure->bodyExpr.get(),
+            expectedFn ? &expectedReturn : nullptr);
+        if (expectedFn && !canAssignType(returnType, expectedReturn)) {
+            reportError(
+                closure->bodyExpr.get(),
+                "Closure body returns " + returnType.describeWithOrigin() +
+                    ", but the expected type " + expectedType->describe() +
+                    " returns " + expectedReturn.describeWithOrigin() + ".");
+        }
+    }
+
+    currentSignature = previousSignature;
+    loopDepth = previousLoopDepth;
+    rawDepth = previousRawDepth;
+    exitSemanticScope();
+
+    ResolvedType type;
+    type.name = "Fn";
+    // Borrow capture is borrowed storage: the value may be bound and
+    // called locally, but returning or storing it is rejected until
+    // it is written with `move`. Move capture owns its captures.
+    type.category = closure->isMove
+        ? (capturesOwned ? TypeCategory::Owned : TypeCategory::Plain)
+        : (closure->captures.empty() ? TypeCategory::Plain : TypeCategory::View);
+    type.params = paramTypes;
+    type.params.push_back(expectedFn ? expectedReturn
+                                    : normalizeInferredLiteralType(returnType));
+    return type;
+}
+
+ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
+    for (auto& part : fstring->parts) {
+        if (!part.expr) {
+            continue;
+        }
+        const ResolvedType partType = analyzeExpr(part.expr.get());
+        if (partType.isOpaqueExternal()) {
+            reportError(
+                part.expr.get(),
+                opaqueExternalValueUseMessage(partType, "f-string interpolation"));
+            continue;
+        }
+        if (!typeHasShow(partType)) {
+            reportError(
+                part.expr.get(),
+                "F-string interpolation requires the `Show` contract, but `" +
+                    partType.describe() +
+                    "` does not implement `Show`. Hint: implement `Show` for "
+                    "the type (`implements " + partType.name +
+                    " with Show`), or interpolate a field that already has "
+                    "`Show`, such as an Int32 or Str field. There is no "
+                    "format mini-language; format with an ordinary method "
+                    "first.");
+        }
+    }
+    // Expansion is compile-time string addition producing owned text.
+    return makeOwnedType("String");
+}
+
+} // namespace claw::frontend

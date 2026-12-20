@@ -106,8 +106,9 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
                     receiverName, family + "_neg", "", {}, returnType});
             }
         };
-        // Span.slice: sub-span bounds/defect semantics are not ratified;
-        // rejected in sema.
+        // Span.slice is not a Cat method: sub-spans are made with
+        // span(a, b)/try_span(a, b) on the owning Array/Vec (PRD
+        // section 22 point 4); rejected in sema with that hint.
         auto addSliceViewMethod = [&](const std::string& receiverName) {
             entries.push_back(BuiltinMethodSpec{
                 receiverName,
@@ -124,9 +125,9 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSizedLookMethods("String");
         addSizedLookMethods("Span");
         // Vec.len/is_empty/capacity lower in both backends for the
-        // plain scalar or Id[T] element slice. Map/Set/Queue have no storage
-        // representation or lowering at all, so even len/is_empty
-        // are staged there.
+        // plain scalar or Id[T] element slice. Map/Set types are
+        // frontend-tracked with no storage lowering yet, and Queue
+        // is staged entirely, so even len/is_empty are staged there.
         addSizedLookMethods("Vec");
         addSizedLookMethods("Map", true);
         addSizedLookMethods("Set", true);
@@ -200,6 +201,15 @@ std::string unratifiedBuiltinMethodMessage(
             "`alloc` aborts on allocation failure and `try_alloc` returns "
             "`Maybe[Id[T]]`.";
     }
+    if (methodName.starts_with("checked_") || methodName.starts_with("wrapping_") ||
+        methodName.starts_with("saturating_")) {
+        return call + " is only available on integer types: `" + receiverName +
+            "` has no overflow behaviour to choose. Hint: Char is a Unicode "
+            "scalar value (convert with `value as UInt32` first if you need "
+            "arithmetic), floats follow IEEE 754 and never panic on overflow, "
+            "and Bool/Unit/text have no arithmetic; the ordinary operators "
+            "panic on integer overflow in every mode.";
+    }
     if (methodName == "find_byte" || methodName == "count_byte" || methodName == "contains_byte") {
         hint = "Hint: walk the bytes with `scan byte over text { ... }` and compare each `UInt8` yourself; "
                "the not-found convention for a search builtin has not been decided yet.";
@@ -211,15 +221,17 @@ std::string unratifiedBuiltinMethodMessage(
                "until a real need ratifies them.";
     } else if (receiverName == "Vec" || receiverName == "Map" ||
                receiverName == "Set" || receiverName == "Queue") {
-        hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), push(), "
-               "try_push(), pop(), indexing and scan over a Vec with plain scalar or "
-               "Id[T] elements today; Set, Map and Queue have no native lowering yet.";
+        hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), "
+               "span(a, b), try_span(a, b), push(), try_push(), pop(), replace(), "
+               "indexing and scan today; Set/Map storage and Queue have no "
+               "native lowering yet.";
     } else if (methodName == "has_capacity") {
         hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "
                "has not been decided yet.";
     } else if (methodName == "slice") {
-        hint = "Hint: index or `scan` the span elements directly; sub-span slicing bounds "
-               "have not been decided yet.";
+        hint = "Hint: make a sub-span from the owning collection with "
+               "`values.span(start, end)` or `values.try_span(start, end)`, "
+               "or index/`scan` this span directly.";
     } else {
         hint = "Hint: use the supported methods on `" + receiverName + "` instead.";
     }

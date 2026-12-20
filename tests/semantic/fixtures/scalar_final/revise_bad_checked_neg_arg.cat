@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val value: Int32 = 1
+    val result = value.checked_neg(1)
+    return 0
+}

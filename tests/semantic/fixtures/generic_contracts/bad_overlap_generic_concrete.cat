@@ -1,0 +1,18 @@
+shape Box[T] {
+    value: T
+}
+@derive(Show)
+shape Point {
+    x: Int32
+}
+implements Box[T] with Show with T: Show {
+    fn show(self: ref) -> String {
+        return self.value.show()
+    }
+}
+implements Box[Point] with Show {
+    fn show(self: ref) -> String {
+        return "point box"
+    }
+}
+fn main() -> Int32 { return 0 }

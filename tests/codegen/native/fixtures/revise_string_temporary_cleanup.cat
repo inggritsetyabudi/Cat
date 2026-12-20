@@ -4,7 +4,7 @@ fn main() {
     println(String.from("temporary").clone())
     println(String.from("borrowed").as_str())
     println(String.from("borrowed").as_str().len())
-    println(String.from("abc").as_str()[0])
+    println(String.from("abc").as_str().byte_at(0))
 
     val retained = String.from("retained")
     println(retained)

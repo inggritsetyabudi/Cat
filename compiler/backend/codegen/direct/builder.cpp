@@ -356,6 +356,15 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
                 : "Int32";
         }
     }
+    if (is_comparison && (binary.op == "eq" || binary.op == "neq") &&
+        operand_type == "Unit") {
+        // Unit has one value, so equality is constant; there is no
+        // payload to materialize (PRD section 22 point 12).
+        values_by_identity[binary.result] =
+            binary.op == "eq" ? builder.getTrue() : builder.getFalse();
+        addresses_by_identity.erase(binary.result);
+        return;
+    }
     llvm::Value* left = materialize_for(binary.left, operand_type);
     llvm::Value* right = materialize_for(binary.right, operand_type);
     llvm::Value* result = nullptr;
@@ -807,7 +816,8 @@ void FunctionBuilder::build() {
                     }
                     else if (dst_float) result = src_signed ? builder.CreateSIToFP(operand, target, name) : builder.CreateUIToFP(operand, target, name);
                     else if ((is_signed_direct_integer_type(operand_type) ||
-                              is_unsigned_direct_integer_type(operand_type)) &&
+                              is_unsigned_direct_integer_type(operand_type) ||
+                              operand_type == "Char") &&
                              (is_signed_direct_integer_type(result_type) ||
                               is_unsigned_direct_integer_type(result_type))) {
                         // Integer `as` is checked in every mode (PRD
@@ -815,8 +825,10 @@ void FunctionBuilder::build() {
                         // target range defects instead of truncating
                         // or flipping sign. Provably-fitting widening
                         // casts skip the check entirely.
-                        const unsigned src_width =
-                            direct_integer_bit_width(operand_type);
+                        // Char is an unsigned 32-bit scalar value.
+                        const unsigned src_width = operand_type == "Char"
+                            ? 32
+                            : direct_integer_bit_width(operand_type);
                         const unsigned dst_width =
                             direct_integer_bit_width(result_type);
                         const bool provably_fits =

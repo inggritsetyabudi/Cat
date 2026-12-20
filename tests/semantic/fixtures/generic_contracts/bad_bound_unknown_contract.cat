@@ -1,0 +1,4 @@
+fn show_it[T](value: ref T) -> String with T: Sparkle {
+    return "x"
+}
+fn main() -> Int32 { return 0 }

@@ -1,0 +1,7 @@
+fn size(values: Array[Span[Int32], 2]) -> USize {
+    return 0
+}
+
+fn main() {
+    println(1)
+}

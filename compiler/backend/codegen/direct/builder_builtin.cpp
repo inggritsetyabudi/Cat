@@ -587,35 +587,81 @@ if (tag == "Arena.new") {
     }
 
     const LirValue& receiver = *call.builtinReceiver;
-    if (tag == "Array.span") {
+    if (tag == "Array.span" || tag == "Vec.span" ||
+        tag == "Array.try_span" || tag == "Vec.try_span") {
+        // Span views (PRD section 22 point 4): span() covers the
+        // whole owner; span(a, b) is the half-open range [a, b)
+        // and traps when a > b or b > len in every mode (the same
+        // silent llvm.trap as index bounds); try_span(a, b)
+        // returns Maybe[Span[T]] and never traps.
         if (!call.result.has_value()) {
             return;
         }
-        const DirectTypeInfo array =
+        const bool is_array = tag.starts_with("Array.");
+        const bool fallible = tag.ends_with("try_span");
+        const DirectTypeInfo owner_info =
             type_info(strip_direct_ref(normalize_direct_type(receiver.type)));
-        llvm::Value* owner_address = materialize_address(receiver, receiver.type);
-        llvm::Value* base = builder.CreateInsertValue(
-            llvm::PoisonValue::get(module_builder.slice_type), owner_address, {0},
-            temp_name("array.span.base"));
-        values_by_identity[*call.result] = builder.CreateInsertValue(
-            base, builder.getInt64(array.array_length), {1},
-            sanitize_local_name(*call.result));
-        addresses_by_identity.erase(*call.result);
-        return;
-    }
-    if (tag == "Vec.span") {
-        if (!call.result.has_value()) {
+        llvm::Value* owner_pointer = nullptr;
+        llvm::Value* owner_length = nullptr;
+        if (is_array) {
+            owner_pointer = materialize_address(receiver, receiver.type);
+            owner_length = builder.getInt64(owner_info.array_length);
+        } else {
+            llvm::Value* vec_value = materialize_value(receiver, receiver.type);
+            owner_pointer = extract(vec_value, 0, "vec.ptr");
+            owner_length = extract(vec_value, 1, "vec.len");
+        }
+        llvm::Value* start = builder.getInt64(0);
+        llvm::Value* length = owner_length;
+        llvm::Value* in_range = nullptr;
+        if (call.args.size() == 2) {
+            start = materialize_for(call.args[0], "USize");
+            llvm::Value* end = materialize_for(call.args[1], "USize");
+            llvm::Value* ordered = builder.CreateICmpULE(
+                start, end, temp_name("span.range.ordered"));
+            llvm::Value* within = builder.CreateICmpULE(
+                end, owner_length, temp_name("span.range.within"));
+            in_range = builder.CreateAnd(ordered, within, temp_name("span.range.valid"));
+            length = builder.CreateSub(end, start, temp_name("span.range.len"));
+        }
+        const auto make_span = [&](llvm::Value* span_start, llvm::Value* span_length) {
+            llvm::Value* element_pointer = builder.CreateInBoundsGEP(
+                abi_type(owner_info.element_type), owner_pointer, {span_start},
+                temp_name("span.range.ptr"));
+            llvm::Value* base = builder.CreateInsertValue(
+                llvm::PoisonValue::get(module_builder.slice_type), element_pointer, {0},
+                temp_name("span.range.base"));
+            return builder.CreateInsertValue(
+                base, span_length, {1}, sanitize_local_name(*call.result));
+        };
+        if (!fallible) {
+            // The LIR bounds-check instruction before this call
+            // already trapped out-of-range bounds.
+            values_by_identity[*call.result] = make_span(start, length);
+            addresses_by_identity.erase(*call.result);
             return;
         }
-        llvm::Value* vec_value = materialize_value(receiver, receiver.type);
-        llvm::Value* pointer = extract(vec_value, 0, "vec.ptr");
-        llvm::Value* length = extract(vec_value, 1, "vec.len");
-        llvm::Value* base = builder.CreateInsertValue(
-            llvm::PoisonValue::get(module_builder.slice_type), pointer, {0},
-            temp_name("vec.span.base"));
-        values_by_identity[*call.result] = builder.CreateInsertValue(
-            base, length, {1}, sanitize_local_name(*call.result));
-        addresses_by_identity.erase(*call.result);
+        llvm::Value* slot = create_entry_alloca(
+            abi_type(call.type), type_info(call.type).align_bytes,
+            temp_name(sanitize_local_name(*call.result) + ".try_span.addr"));
+        llvm::BasicBlock* some_block = inline_block("span.try_span.some");
+        llvm::BasicBlock* none_block = inline_block("span.try_span.none");
+        llvm::BasicBlock* join_block = inline_block("span.try_span.join");
+        builder.CreateCondBr(in_range, some_block, none_block);
+        builder.SetInsertPoint(some_block);
+        const std::string payload_name = temp_name("span.try_span.value");
+        values_by_identity[payload_name] = make_span(start, length);
+        construct_choice(
+            slot, call.type, "Some",
+            {LirValue{payload_name, "Span[" + owner_info.element_type + "]", false}});
+        values_by_identity.erase(payload_name);
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(none_block);
+        construct_choice(slot, call.type, "None", {});
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(join_block);
+        addresses_by_identity[*call.result] = slot;
+        values_by_identity.erase(*call.result);
         return;
     }
     llvm::Value* receiver_value = materialize_value(receiver, receiver.type);

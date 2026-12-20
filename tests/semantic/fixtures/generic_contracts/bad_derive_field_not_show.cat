@@ -1,0 +1,8 @@
+shape Secret {
+    code: Int32
+}
+@derive(Show)
+shape Holder {
+    secret: Secret
+}
+fn main() -> Int32 { return 0 }

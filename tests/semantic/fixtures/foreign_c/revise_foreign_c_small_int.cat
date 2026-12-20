@@ -1,0 +1,7 @@
+foreign c {
+    fn toupper(value: UInt8) -> UInt8
+}
+
+fn main() {
+    println(1)
+}

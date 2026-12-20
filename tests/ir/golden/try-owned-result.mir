@@ -4,24 +4,27 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_try_owned_result::Ar
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_try_owned_result::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_try_owned_result::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.fn make_anchor(flag: Bool [scalar]) -> Result[Anchor[String], String] [indirect] [abi=claw link=internal symbol=revise_try_owned_result::make_anchor ffi=false]
   block entry:
     branch flag -> if_then_0, if_join_1
   block if_then_0:
-    %t0 = call String.from("owned") : String
-    %t1 = call Anchor.new(%t0) : Anchor[String]
+    %t0 = call String.from("owned") : String [builtin=String.from]
+    %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     %t2 = Ok(%t1) : Result[Anchor[String], String]
     return %t2 : Result[Anchor[String], String]
   block if_join_1:
-    %t3 = call String.from("no-anchor") : String
+    %t3 = call String.from("no-anchor") : String [builtin=String.from]
     %t4 = Fail(%t3) : Result[Anchor[String], String]
     return %t4 : Result[Anchor[String], String]
 mir.fn take_owned_result(flag: Bool [scalar]) -> Result[Anchor[String], String] [indirect] [abi=claw link=internal symbol=revise_try_owned_result::take_owned_result ffi=false]
@@ -42,33 +45,33 @@ mir.fn drop_temporary_result(flag: Bool [scalar]) -> Unit [void] [abi=claw link=
     drop payload : Anchor[String]
     return unit : Unit
   block try_fail_0:
-    %t1 = call err.as_str() : ref Str
+    %t1 = call err.as_str() : ref Str [builtin=String.as_str]
     call println(%t1) : Unit
     drop err : String
     return unit : Unit
 mir.fn drop_shadowed_try_result(flag: Bool [scalar]) -> Unit [void] [abi=claw link=internal symbol=revise_try_owned_result::drop_shadowed_try_result ffi=false]
   block entry:
-    %t0 = call String.from("outer") : String
-    %t1 = call Anchor.new(%t0) : Anchor[String]
+    %t0 = call String.from("outer") : String [builtin=String.from]
+    %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     val payload: Anchor[String] = %t1
     branch true -> if_then_0, if_join_1
   block if_then_0:
     %t2 = call make_anchor(flag) : Result[Anchor[String], String]
     try %t2 -> payload, else err -> try_fail_2
-    %t4 = call payload.get() : ref String
-    %t5 = call %t4.as_str() : ref Str
+    %t4 = call payload.get() : ref String [builtin=Anchor.get]
+    %t5 = call %t4.as_str() : ref Str [builtin=String.as_str]
     call println(%t5) : Unit
     drop payload : Anchor[String]
     goto if_join_1
   block try_fail_2:
-    %t3 = call err.as_str() : ref Str
+    %t3 = call err.as_str() : ref Str [builtin=String.as_str]
     call println(%t3) : Unit
     drop err : String
     drop payload : Anchor[String]
     return unit : Unit
   block if_join_1:
-    %t6 = call payload.get() : ref String
-    %t7 = call %t6.as_str() : ref Str
+    %t6 = call payload.get() : ref String [builtin=Anchor.get]
+    %t7 = call %t6.as_str() : ref Str [builtin=String.as_str]
     call println(%t7) : Unit
     drop payload : Anchor[String]
     return unit : Unit
@@ -82,13 +85,13 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_try_owned_res
     case Ok(anchor) -> pick_Ok_1
     case Fail(error) -> pick_Fail_2
   block pick_Ok_1:
-    %t1 = call anchor.get() : ref String
-    %t2 = call %t1.as_str() : ref Str
+    %t1 = call anchor.get() : ref String [builtin=Anchor.get]
+    %t2 = call %t1.as_str() : ref Str [builtin=String.as_str]
     call println(%t2) : Unit
     drop anchor : Anchor[String]
     goto pick_join_0
   block pick_Fail_2:
-    %t3 = call error.as_str() : ref Str
+    %t3 = call error.as_str() : ref Str [builtin=String.as_str]
     call println(%t3) : Unit
     drop error : String
     goto pick_join_0
@@ -99,13 +102,13 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_try_owned_res
     case Ok(anchor) -> pick_Ok_4
     case Fail(error) -> pick_Fail_5
   block pick_Ok_4:
-    %t5 = call anchor.get() : ref String
-    %t6 = call %t5.as_str() : ref Str
+    %t5 = call anchor.get() : ref String [builtin=Anchor.get]
+    %t6 = call %t5.as_str() : ref Str [builtin=String.as_str]
     call println(%t6) : Unit
     drop anchor : Anchor[String]
     goto pick_join_3
   block pick_Fail_5:
-    %t7 = call error.as_str() : ref Str
+    %t7 = call error.as_str() : ref Str [builtin=String.as_str]
     call println(%t7) : Unit
     drop error : String
     goto pick_join_3

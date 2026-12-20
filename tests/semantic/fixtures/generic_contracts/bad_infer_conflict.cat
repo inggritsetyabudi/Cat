@@ -1,0 +1,8 @@
+fn pick_first[T](left: T, right: T) -> T {
+    return left
+}
+fn main() -> Int32 {
+    val n: Int32 = 1
+    val picked = pick_first(n, true)
+    return 0
+}

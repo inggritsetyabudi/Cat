@@ -1,0 +1,7 @@
+fn send_it[T](value: T) -> T with T: Send {
+    return value
+}
+fn forward[U](value: U) -> U {
+    return send_it(value)
+}
+fn main() -> Int32 { return 0 }

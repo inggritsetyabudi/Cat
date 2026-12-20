@@ -1,0 +1,5 @@
+fn main() {
+    var names: Array[String, 1] = [String.from("a")]
+    val taken = names[0]
+    println(taken.len())
+}

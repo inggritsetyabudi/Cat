@@ -25,6 +25,7 @@ ResolvedType makeStrViewType();
 bool isInt32RangeType(const ResolvedType& type);
 bool isSupportedFixedArrayType(const ResolvedType& type);
 bool isBorrowedStrMaybeType(const ResolvedType& type);
+bool isBorrowedSpanMaybeType(const ResolvedType& type);
 bool isBorrowedArenaResultType(const ResolvedType& type);
 bool hasBorrowedStorageType(const ResolvedType& type);
 std::string stringOwnershipHint(const ResolvedType& expected, const ResolvedType& actual);
@@ -75,8 +76,11 @@ std::string anchorPayloadTypeError(const ResolvedType& type);
 ResolvedType makeOpaqueExternalCallType(const Expr* callee);
 std::string opaqueExternalValueUseMessage(const ResolvedType& type, const std::string& context);
 std::string opaqueExternalRawRequirementMessage(const Expr* callee);
-std::string typedExternalRawRequirementMessage(const Expr* callee);
+std::string typedExternalRawRequirementMessage(const Expr* callee, bool fromForeignBlock = false);
 ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind);
+// Builtin stdlib contracts of PRD section 22 point 3.
+bool isBuiltinContractName(const std::string& name);
+std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type);
 
 } // namespace sema_detail
 

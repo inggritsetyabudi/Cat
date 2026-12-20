@@ -19,11 +19,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 ARTIFACTS = HERE / "artifacts" / "division_by_zero"
 FIXTURES = HERE / "fixtures"
 FATAL = "fatal: integer division or remainder by zero; the divisor must be nonzero.\n"
-# PRD section 22 point 13: MIN / -1 is overflow in every mode.
-OVERFLOW_FATAL = (
-    "fatal: integer overflow; the result is outside the range of "
-    "the integer type.\n"
-)
+# PRD section 22 point 13: MIN / -1 is overflow in every mode;
+# MIN % -1 is exactly 0 (ratified by Setya, 2026-12-19).
+OVERFLOW_FATAL = ("fatal: integer overflow; the result does not fit the integer type. "
+                  "Use checked_*, wrapping_* or saturating_* to choose another behaviour.\n")
 WIDTHS = {**{f"Int{n}": n for n in (8, 16, 32, 64, 128)},
           **{f"UInt{n}": n for n in (8, 16, 32, 64, 128)},
           "USize": 64, "Int": 64, "UInt": 64}
@@ -148,7 +147,9 @@ def dynamic_module(typ):
         minimum = -(2 ** (width - 1))
         for op, opname, expected in (("/", "quot", minimum), ("%", "rem", 0)):
             for form in ("binary", "compound", "field"):
-                # Both modes are checked: MIN/-1 and its valid MIN/1 neighbour.
+                # Both modes are checked: MIN/-1 overflows and
+                # panics in every mode (PRD section 22 point 13);
+                # its valid MIN/1 neighbour succeeds.
                 common = (f"    val d: {typ} = if mode == 0 {{ {literal(-1, typ)} }} "
                           f"else {{ {literal(1, typ)} }}\n")
                 if form == "binary":
@@ -204,7 +205,9 @@ def assert_integer_ir(path):
 def execute_cases(executable, cases, label):
     for index, (name, zero_traps, overflow_traps) in enumerate(cases):
         success([executable, index, 1], f"{label} {name} nonzero")
-        if zero_traps:
+        if zero_traps == "overflow":
+            trap([executable, index, 0], f"{label} {name} overflow", OVERFLOW_FATAL)
+        elif zero_traps:
             trap([executable, index, 0], f"{label} {name} zero")
         elif overflow_traps:
             trap([executable, index, 0], f"{label} {name} overflow",
@@ -376,7 +379,7 @@ def test_expression_paths(claw, clang, sanflags):
                      "expression overflow " + index + " " + label,
                      OVERFLOW_FATAL)
             else:
-                success([executable, index, 0], "expression skipped/wrapped " + index + " " + label)
+                success([executable, index, 0], "expression skipped " + index + " " + label)
     return len(rows)
 
 

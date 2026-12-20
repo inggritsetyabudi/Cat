@@ -15,6 +15,14 @@ void validate_function(const DirectProgram& program, const LirFunction& function
     FunctionContext context{program, function};
     context.block_label = "<signature>";
 
+    if (!function.typeParams.empty()) {
+        reject_admission(
+            "function '" + function.name +
+            "' is a generic template and is not supported by the "
+            "native backend yet: generic monomorphization lowering "
+            "is staged (frontend tracking only).");
+    }
+
     if (function.linkage.linkage != LinkageKind::Internal &&
         function.linkage.linkage != LinkageKind::Shared) {
         reject_admission("function '" + function.name +
@@ -91,6 +99,20 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                 block.label + "'.");
         }
         if (block.rawRegion.has_value()) {
+            // A `foreign c` call inside the raw region is named first
+            // (PRD section 22.6): the staged boundary is foreign
+            // lowering/linking, not the raw region itself, which is
+            // where the call is required to live.
+            for (const LirInst& inst : block.insts) {
+                if (const auto* call = std::get_if<LirCallInst>(&inst);
+                    call && call->externalInfo.has_value() &&
+                    call->externalInfo->fromForeignBlock) {
+                    reject_admission(context.where() + ": `foreign c` call '" +
+                        call->callee + "' is not supported by the native "
+                        "backend yet (frontend tracking only; lowering and "
+                        "linking are not implemented).");
+                }
+            }
             reject_admission(context.where() +
                 ": carries a raw region, which the native backend does not support yet.");
         }

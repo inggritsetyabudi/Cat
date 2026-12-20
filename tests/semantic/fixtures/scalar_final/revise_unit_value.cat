@@ -1,0 +1,62 @@
+// Unit is a full value (PRD section 22 point 12): it can be bound,
+// passed, stored in a field/payload/tuple/generic, borrowed, compared
+// for equality, and returned. A function without a return type
+// returns Unit.
+shape Holder {
+    marker: Unit
+    value: Int32
+}
+
+choice Signal {
+    ping(Unit)
+    pong(Int32)
+}
+
+fn take(value: Unit) -> Int32 {
+    if value == () { 1 } else { 0 }
+}
+
+fn give() -> Unit {
+    return ()
+}
+
+fn announce() {
+    println(1)
+}
+
+fn borrow_marker(value: ref Unit) -> Int32 {
+    if value == () { 2 } else { 0 }
+}
+
+fn main() -> Int32 {
+    val unit_value: Unit = ()
+    val inferred = ()
+    val from_call: () = announce()
+    val holder = Holder { marker: (), value: 3 }
+    val signal: Signal = ping(())
+    val pair: (Unit, Int32) = ((), 4)
+    val maybe: Maybe[Unit] = Some(())
+    val result: Result[Unit, Int32] = Ok(())
+    var total: Int32 = 0
+    total += take(unit_value)
+    total += take(inferred)
+    total += take(from_call)
+    total += take(holder.marker)
+    total += take(pair.0)
+    total += borrow_marker(ref unit_value)
+    pick signal {
+        ping(marker) { total += take(marker) }
+        pong(value) { total += value }
+    }
+    pick maybe {
+        Some(marker) { total += take(marker) }
+        None { total += 100 }
+    }
+    pick result {
+        Ok(marker) { total += take(marker) }
+        Fail(code) { total += code }
+    }
+    if give() != () { total += 100 }
+    println(total)
+    return 0
+}

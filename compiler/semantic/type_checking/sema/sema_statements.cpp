@@ -118,6 +118,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             : makeUnknownType();
         const bool opaqueInitializer = bind->value && valueType.isOpaqueExternal();
         ResolvedType finalType = bind->type ? declaredType : normalizeInferredLiteralType(valueType);
+        if (valueType.name == "Fn" && valueType.isView()) {
+            // A borrow-capture closure stays borrowed storage even
+            // under an fn type annotation, so return/store escape
+            // checks still see it.
+            finalType.category = TypeCategory::View;
+        }
 
         if (!bind->type && !bind->value && !bind->isMutable) {
             reportError(bind, "Binding requires a type or an initializer: " + bind->name);
@@ -126,14 +132,6 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
         if (!bind->isMutable && !bind->value) {
             reportError(bind, "Immutable binding requires an initializer: " + bind->name);
-        }
-
-        if (finalType.name == "Unit") {
-            reportError(
-                bind,
-                "Binding '" + bind->name +
-                    "' cannot hold a Unit value yet; Unit is supported only as a "
-                    "function return type. Call the function as a statement instead.");
         }
 
         if (opaqueInitializer) {
@@ -198,7 +196,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
         const std::optional<size_t> viewSourceParamIndex =
             ((finalType.isView() || finalType.name == "Span" || typeContainsScopeName(finalType) ||
-              (isBorrowedStrMaybeType(finalType) || isBorrowedArenaResultType(finalType))) && bind->value)
+              (isBorrowedStrMaybeType(finalType) || isBorrowedSpanMaybeType(finalType) || isBorrowedArenaResultType(finalType))) && bind->value)
             ? resolveViewSourceParam(bind->value.get())
             : std::nullopt;
 
@@ -316,6 +314,15 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
     if (auto* assign = dynamic_cast<AssignStmt*>(stmt)) {
         const ResolvedType targetType = assign->target ? analyzeExpr(assign->target.get()) : makeUnknownType();
         const ResolvedType valueType = assign->value ? analyzeExpr(assign->value.get(), &targetType) : makeUnknownType();
+        if (valueType.name == "Fn" && valueType.isView() &&
+            (dynamic_cast<MemberExpr*>(assign->target.get()) ||
+             dynamic_cast<IndexExpr*>(assign->target.get()))) {
+            reportError(
+                assign->value.get(),
+                "This closure captures by borrow, so it cannot be stored "
+                "where it may outlive the captured variables. Hint: write "
+                "`move |...| ...` to take ownership of the captures.");
+        }
 
         if (assign->op != "=") {
             const bool integerTarget =
@@ -545,13 +552,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         } else if (auto* index = dynamic_cast<IndexExpr*>(assign->target.get())) {
             const auto* indexObjectType = lookupExprType(index->object.get());
-            if (indexObjectType && indexObjectType->name == "Str") {
-                reportError(assign, "Indexed assignment is not supported for Str; string indexing is read-only.");
+            if (indexObjectType && (indexObjectType->name == "Str" || indexObjectType->name == "String")) {
+                reportError(assign, "Indexed assignment is not supported for " + indexObjectType->name + ": text is UTF-8 and cannot be indexed by an integer.");
             } else if (indexObjectType && indexObjectType->name == "Array") {
                 if (assign->op != "=") {
                     reportError(assign, "Compound assignment to fixed Array elements is out of scope; use plain indexed assignment.");
                 } else if (!isSupportedFixedArrayType(*indexObjectType)) {
-                    reportError(assign, "Indexed assignment is supported only for fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N].");
+                    reportError(assign, "Indexed assignment is supported only for a fixed Array[T, N] value.");
                 } else {
                     const auto* arrayIdent = dynamic_cast<const IdentExpr*>(index->object.get());
                     const auto arraySymbol = arrayIdent ? lookupSymbol(arrayIdent->name) : nullptr;
@@ -598,6 +605,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         const ResolvedType valueType = returnStmt->value
             ? analyzeExpr(returnStmt->value.get(), currentSignature ? &currentSignature->returnType : nullptr)
             : makePlainType("Unit");
+        if (valueType.name == "Fn" && valueType.isView()) {
+            reportError(
+                returnStmt->value.get(),
+                "This closure captures by borrow, so it cannot be returned "
+                "where it may outlive the captured variables. Hint: write "
+                "`move |...| ...` to take ownership of the captures.");
+        }
         if (returnStmt->value && typeContainsBorrowedStorage(valueType) &&
             expressionReturnsBorrowFromOwnedTemporary(*this, returnStmt->value.get())) {
             reportError(
@@ -627,7 +641,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "` because it contains a view that is only valid inside `scope " + scopeName + "`.");
             }
         } else if (currentSignature &&
-                   (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
+                   (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
                             currentSignature->returnType.name == "Span")) {
             const bool returnTypeMatches = currentSignature->returnType.isView()
                 ? canBorrowAsView(valueType, currentSignature->returnType)
@@ -719,6 +733,22 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                     "it to `_` explicitly if you intend to ignore it.";
                             }
                         }
+                        if (receiverType &&
+                            (receiverType->name == "Vec" ||
+                             receiverType->name == "Array") &&
+                            member->member == "try_span") {
+                            arenaMustUse =
+                                "the `Maybe` from `try_span` must be used; handle "
+                                "`None` for an out-of-range span with `pick`, or bind "
+                                "it to `_` explicitly if you intend to ignore it.";
+                        }
+                        if (receiverType && member->member.starts_with("checked_")) {
+                            arenaMustUse =
+                                "the `Maybe` from `" + member->member +
+                                "` must be used; handle `None` for overflow with "
+                                "`pick`, or bind it to `_` explicitly if you "
+                                "intend to ignore it.";
+                        }
                         if (receiverType && receiverType->name == "Vec") {
                             if (member->member == "pop") {
                                 arenaMustUse =
@@ -790,20 +820,18 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(scan->iterable.get(), opaqueExternalValueUseMessage(iterableType, "scan iterable"));
         }
         const bool supportedFixedArray = isSupportedFixedArrayType(iterableType);
-        // Scan whitelist (maturity K10): only the iterable forms the
-        // native backends actually lower. A parameterized type is not
-        // iterable merely because it has a first type argument; Maybe,
-        // Result, Anchor, collections and shapes are rejected here with
-        // a span instead of passing check and failing in a backend.
+        // Scan whitelist: Range, Str, and the sequence collections
+        // Array[T, N] / Vec[T] / Span[T] with unrestricted T (PRD
+        // section 22 point 5). A parameterized type is not iterable
+        // merely because it has a first type argument; Maybe,
+        // Result, Anchor, Set, Map, Queue and shapes are rejected
+        // here with a span. General element drop glue is staged by
+        // name at admission, not by rejecting the scan in check.
         const bool supportedSpan = iterableType.name == "Span" &&
-            iterableType.params.size() == 1 &&
-            isSupportedSequenceElementType(iterableType.params.front());
-        const bool supportedArrayScan = iterableType.name == "Array" &&
-            iterableType.params.size() == 2 &&
-            isSupportedCollectionElementType(iterableType.params.front());
+            iterableType.params.size() == 1;
+        const bool supportedArrayScan = supportedFixedArray;
         const bool supportedVecScan = iterableType.name == "Vec" &&
-            iterableType.params.size() == 1 &&
-            isSupportedSequenceElementType(iterableType.params.front());
+            iterableType.params.size() == 1;
         const bool supportedIterable = iterableType.isUnknown() ||
             iterableType.name == "Str" || supportedSpan || supportedArrayScan ||
             supportedVecScan ||
@@ -813,14 +841,23 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 scan->iterable.get(),
                 "scan iterable type '" + iterableType.describe() +
-                    "' is not a supported iterable (only Range, Array[Int32/UInt8/Id[T], N], "
-                    "Vec and Span over plain scalar or Id[T] elements, and Str).");
+                    "' is not a supported iterable (only Range, Array[T, N], "
+                    "Vec[T], Span[T], and Str).");
         }
         ResolvedType itemType = makeUnknownType();
         if (iterableType.name == "Str") {
             itemType = makePlainType("UInt8");
         } else if (supportedIterable && !iterableType.params.empty()) {
             itemType = iterableType.params.front();
+            // Scanning borrows each element, like indexing: an
+            // owned element binds as `ref T`, never as a moved-out
+            // copy that would drop twice. Plain elements keep
+            // binding by value, as before.
+            if (itemType.isOwned() &&
+                (iterableType.name == "Array" || iterableType.name == "Vec" ||
+                 iterableType.name == "Span")) {
+                itemType = asViewType(itemType, "look");
+            }
         }
         analysisResult.scanItemTypes[scan] = itemType;
 
@@ -838,7 +875,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             scan->indexBindingKey = "$scan.binding." + std::to_string(nextScanBindingIdentity++);
             analysisResult.scanIndexTypes[scan] = indexType;
             if (!isSupportedRangeType(iterableType) && !supportedFixedArray) {
-                reportError(scan, "An indexed scan is supported only over supported Range values or fixed Array[Int32, N], Array[UInt8, N] and Array[Id[T], N].");
+                reportError(scan, "An indexed scan is supported only over supported Range values or a fixed Array[T, N].");
             }
             defineVariable(
                 scan->indexName,

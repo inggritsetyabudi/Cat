@@ -4,14 +4,17 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_int32_range::ArenaEr
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_int32_range::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_int32_range::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.fn contains(value: Int32 [scalar], range: Range[Int32] [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_int32_range::contains ffi=false]
   block entry:
     %t0 = in value, range : Bool
@@ -109,7 +112,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int32_rang
     call println(0) : Unit
     goto if_join_2
   block if_join_2:
-    %t5 = add 2, 3 : Int32
+    %t5 = add 2, 3 : Int32 [overflow-check]
     %t6 = range_exclusive 1, %t5 : Range[Int32]
     val mixed_precedence: Range[Int32] = %t6
     %t7 = call contains(4, mixed_precedence) : Int32
@@ -154,10 +157,10 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int32_rang
     val equal_inclusive: Range[Int32] = %t27
     %t28 = call contains(4, equal_inclusive) : Int32
     call println(%t28) : Unit
-    %t29 = neg 2 : Int32
+    %t29 = neg 2 : Int32 [overflow-check]
     %t30 = range_inclusive %t29, 2 : Range[Int32]
     val signed: Range[Int32] = %t30
-    %t31 = neg 2 : Int32
+    %t31 = neg 2 : Int32 [overflow-check]
     %t32 = call contains(%t31, signed) : Int32
     call println(%t32) : Unit
     %t33 = call contains(2, signed) : Int32

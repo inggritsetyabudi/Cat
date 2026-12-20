@@ -160,7 +160,8 @@ std::string formatInst(const LirInst& inst, int indent) {
             } else {
                 out << pad;
             }
-            out << "call." << callKindName(value.kind) << ' ' << value.callee << '(';
+            out << "call." << callKindName(value.kind) << ' ' << value.callee
+                << formatBracketParams(value.typeArgs) << '(';
             for (size_t i = 0; i < value.args.size(); ++i) {
                 if (i > 0) {
                     out << ", ";
@@ -172,7 +173,11 @@ std::string formatInst(const LirInst& inst, int indent) {
                 out << " hook " << value.hook;
             }
             out << externalInfoSuffix(value.externalInfo) << safetySuffix(value.safety)
-                << calleeSymbolSuffix(value.callee, value.calleeSymbol) << "\n";
+                << calleeSymbolSuffix(value.callee, value.calleeSymbol);
+            if (!value.contractName.empty()) {
+                out << " [contract=" << value.contractName << "]";
+            }
+            out << "\n";
             return out.str();
         },
         [&](const LirFieldInst& value) {
@@ -205,13 +210,15 @@ std::string formatInst(const LirInst& inst, int indent) {
         [&](const LirUnaryInst& value) {
             std::ostringstream out;
             out << pad << value.result << " = " << (value.op == "-" ? "neg" : value.op) << ' '
-                << formatValue(value.operand) << " : " << value.type << "\n";
+                << formatValue(value.operand) << " : " << value.type
+                << (value.overflow == OverflowCheck::Panic ? " [overflow-check]" : "") << "\n";
             return out.str();
         },
         [&](const LirBinaryInst& value) {
             std::ostringstream out;
             out << pad << value.result << " = " << value.op << ' ' << formatValue(value.left) << ", "
-                << formatValue(value.right) << " : " << value.type << "\n";
+                << formatValue(value.right) << " : " << value.type
+                << (value.overflow == OverflowCheck::Panic ? " [overflow-check]" : "") << "\n";
             return out.str();
         },
         [&](const LirDefectInst& value) {
@@ -234,15 +241,20 @@ std::string formatDecl(const LirDecl& decl) {
     return std::visit(Overloaded{
         [&](const LirFunction& fn) {
             std::ostringstream out;
-            out << "lir.fn " << fn.name << '(';
+            out << "lir.fn " << fn.name << formatBracketParams(fn.typeParams) << '(';
             for (size_t i = 0; i < fn.params.size(); ++i) {
                 if (i > 0) {
                     out << ", ";
                 }
                 out << formatParam(fn.params[i]);
             }
-            out << ") -> " << fn.returnType << " [" << describeAbiPassKind(fn.returnPassKind) << "]"
-                << formatSymbolLinkInfo(fn.linkage) << "\n";
+            out << ") -> " << fn.returnType << formatBounds(fn.bounds)
+                << " [" << describeAbiPassKind(fn.returnPassKind) << "]"
+                << formatSymbolLinkInfo(fn.linkage);
+            if (!fn.contractName.empty()) {
+                out << " [contract=" << fn.contractName << "]";
+            }
+            out << "\n";
             for (const auto& block : fn.blocks) {
                 out << "  block " << block.label;
                 if (block.rawRegion.has_value()) {
@@ -288,6 +300,8 @@ std::string formatDecl(const LirDecl& decl) {
                 }
                 out << "\n";
             }
+            out << formatContractFacts(shape.derivedContracts, shape.sendFact,
+                                       shape.syncFact);
             return out.str();
         },
         [&](const LirChoice& choice) {
@@ -318,6 +332,8 @@ std::string formatDecl(const LirDecl& decl) {
                 }
                 out << "\n";
             }
+            out << formatContractFacts(choice.derivedContracts, choice.sendFact,
+                                       choice.syncFact);
             return out.str();
         },
         [&](const LirStatic& stat) {

@@ -1,0 +1,5 @@
+fn main() {
+    val names: Array[String, 1] = [String.from("a")]
+    val old = names.replace(0, String.from("z"))
+    println(old.len())
+}

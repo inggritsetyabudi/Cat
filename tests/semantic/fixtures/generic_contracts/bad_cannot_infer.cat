@@ -1,0 +1,7 @@
+fn make_default[T]() -> T with T: Default {
+    return T.default()
+}
+fn main() -> Int32 {
+    val anything = make_default()
+    return 0
+}

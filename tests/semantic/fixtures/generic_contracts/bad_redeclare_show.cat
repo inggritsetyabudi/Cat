@@ -1,0 +1,4 @@
+contract Show {
+    fn show(self: ref) -> String
+}
+fn main() -> Int32 { return 0 }

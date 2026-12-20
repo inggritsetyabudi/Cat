@@ -439,7 +439,9 @@ MirValue lowerExpr(
         }
         const std::string result = context.tempName();
         const std::string type = exprType(sema, expr);
-        appendInst(context, blockIndex, MirUnaryInst{result, unary->op, operand, type});
+        appendInst(context, blockIndex, MirUnaryInst{
+            result, unary->op, operand, type,
+            overflowCheckForUnary(unary->op, operand.type, type)});
         appendTemporaryDrops(context, blockIndex, operand.borrowedOwners);
         return MirValue{result, type, false};
     }
@@ -595,7 +597,9 @@ MirValue lowerExpr(
         }
         const std::string result = context.tempName();
         const std::string type = exprType(sema, expr);
-        appendInst(context, blockIndex, MirBinaryInst{result, binaryOpName(binary->op), left, right, type});
+        appendInst(context, blockIndex, MirBinaryInst{
+            result, binaryOpName(binary->op), left, right, type,
+            overflowCheckForBinary(binaryOpName(binary->op), type)});
         std::vector<MirTemporaryDrop> borrowedOwners = left.borrowedOwners;
         for (const auto& owner : right.borrowedOwners) {
             appendUniqueTemporaryDrop(borrowedOwners, owner);
@@ -657,7 +661,7 @@ MirValue lowerExpr(
         // it names the owner's slot, so it is never a temporary to drop.
         bool receiverIsBorrowedPlace = false;
         if (auto* memberCallee = dynamic_cast<const MemberExpr*>(call->callee.get())) {
-            methodSignature = sema.lookupMethodSignature(call->callee.get());
+            methodSignature = sema.lookupMethodSignature(call->callee.get(), call->args.size());
             if (methodSignature.has_value()) {
                 methodReceiverExpr = memberCallee->object.get();
                 methodReceiverType = sema.lookupExprType(methodReceiverExpr);
@@ -818,20 +822,88 @@ MirValue lowerExpr(
                     callee != "println"
                 ? callableSignature->identity
                 : std::string{};
+        // Monomorphization and contract provenance (PRD section 22
+        // points 1-3) ride on the call instruction.
+        std::vector<std::string> callTypeArgs;
+        if (const auto instantiationIt =
+                sema.result().callInstantiations.find(call);
+            instantiationIt != sema.result().callInstantiations.end()) {
+            for (const auto& typeArg : instantiationIt->second.typeArgs) {
+                callTypeArgs.push_back(typeArg.describeQualified());
+            }
+        }
+        const std::string callContract =
+            methodSignature.has_value() ? methodSignature->contractName
+                                        : std::string{};
         if (type == "Unit") {
-            appendInst(context, blockIndex, MirCallInst{
-                std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver});
+            MirCallInst inst{
+                std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
+            inst.typeArgs = callTypeArgs;
+            inst.contractName = callContract;
+            appendInst(context, blockIndex, std::move(inst));
             appendPostCallDrops();
             return MirValue{"unit", "Unit", true};
         }
 
         const std::string result = context.tempName();
-        appendInst(context, blockIndex, MirCallInst{
-            result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver});
+        MirCallInst inst{
+            result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
+        inst.typeArgs = callTypeArgs;
+        inst.contractName = callContract;
+        appendInst(context, blockIndex, std::move(inst));
         appendPostCallDrops();
         MirValue resultValue{result, type, false};
         resultValue.borrowedOwners = std::move(returnedBorrowOwners);
         return resultValue;
+    }
+
+    if (auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
+        // Frontend tracking only: the closure value is a builtin-tag
+        // call carrying its captures; native closure lowering
+        // (environment layout, indirect call) is staged and rejected
+        // by name at admission / on the legacy path.
+        std::vector<MirValue> args;
+        for (const std::string& capture : closure->captures) {
+            args.push_back(MirValue{capture, "<capture>", false});
+        }
+        const std::string type = exprType(sema, expr);
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirCallInst{
+            result,
+            closure->isMove ? "closure.create_move" : "closure.create",
+            std::move(args), type,
+            std::optional<std::string>{
+                closure->isMove ? "Closure.create_move" : "Closure.create"},
+            std::nullopt, std::nullopt, std::string{}, std::nullopt, false});
+        return MirValue{result, type, false};
+    }
+
+    if (auto* fstring = dynamic_cast<const FStringExpr*>(expr)) {
+        // Frontend tracking only: literal segments and interpolated
+        // values in source order under one builtin tag; Show
+        // conversion + string addition lowering is staged and
+        // rejected by name at admission / on the legacy path.
+        std::vector<MirValue> args;
+        for (const auto& part : fstring->parts) {
+            if (part.expr) {
+                const MirValue value = lowerExpr(sema, part.expr.get(), context, blockIndex);
+                if (value.terminates) {
+                    return value;
+                }
+                args.push_back(value);
+            } else if (!part.text.empty()) {
+                args.push_back(MirValue{quoted(part.text), "Str", false});
+            }
+        }
+        const std::string type = exprType(sema, expr);
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirCallInst{
+            result, "fstring.format", std::move(args), type,
+            std::optional<std::string>{"FString.format"},
+            std::nullopt, std::nullopt, std::string{}, std::nullopt, false});
+        MirValue value{result, type, false};
+        value.placeKind = MirPlaceKind::Owned;
+        return value;
     }
 
     return MirValue{"<expr>", exprType(sema, expr), false};

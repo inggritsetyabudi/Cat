@@ -3,12 +3,15 @@ hir.choice ArenaError
   StaleId
   ForeignId
   OutOfBounds
-hir.choice Result
+  hir.facts ArenaError send=true sync=true
+hir.choice Result[T, E]
   Ok(T)
   Fail(E)
-hir.choice Maybe
+  hir.facts Result send=if T: Send, E: Send sync=if T: Sync, E: Sync
+hir.choice Maybe[T]
   None
   Some(T)
+  hir.facts Maybe send=if T: Send sync=if T: Sync
 hir.fn main() -> Int32
   val signed: Int8 = 127 : Int8
   val unsigned: UInt128 = 340282366920938463463374607431768211455 : UInt128

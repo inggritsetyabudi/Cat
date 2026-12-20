@@ -4,18 +4,22 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_tuples::ArenaError f
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_tuples::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_tuples::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.choice Route [abi=claw link=internal symbol=revise_tuples::Route ffi=false]
   layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
   case left @payload_offset=4 size=0 align=1
   case right @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.fn typed_pair() -> Tuple[Int64, Int64] [direct] [abi=claw link=internal symbol=revise_tuples::typed_pair ffi=false]
   block entry:
     val %t0: Tuple[Int64, Int64]
@@ -77,11 +81,11 @@ mir.fn sum_pair(pair: Tuple[Int64, Int64] [direct]) -> Int64 [scalar] [abi=claw 
   block entry:
     %t0 = field pair.0 : Int64
     %t1 = field pair.1 : Int64
-    %t2 = add %t0, %t1 : Int64
+    %t2 = add %t0, %t1 : Int64 [overflow-check]
     return %t2 : Int64
 mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_tuples::main ffi=false]
   block entry:
-    %t0 = add 20, 22 : Int32
+    %t0 = add 20, 22 : Int32 [overflow-check]
     val grouped: Int32 = %t0
     val %t1: Tuple[Int32]
     store_field %t1.0 <- 42 : Int32
@@ -105,22 +109,22 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_tuples::main 
     call println(%t8) : Unit
     %t9 = field pair.0 : Int64
     %t10 = field pair.1 : Int64
-    %t11 = add %t9, %t10 : Int64
+    %t11 = add %t9, %t10 : Int64 [overflow-check]
     call println(%t11) : Unit
     %t12 = call sum_pair(pair) : Int64
     call println(%t12) : Unit
     %t13 = field nested.0 : Tuple[Int32, Int32]
     %t14 = field %t13.1 : Int32
     %t15 = field nested.1 : Int32
-    %t16 = add %t14, %t15 : Int32
+    %t16 = add %t14, %t15 : Int32 [overflow-check]
     call println(%t16) : Unit
     %t17 = field selected_if.0 : Int64
     %t18 = field selected_if.1 : Int64
-    %t19 = add %t17, %t18 : Int64
+    %t19 = add %t17, %t18 : Int64 [overflow-check]
     call println(%t19) : Unit
     %t20 = field selected_pick.0 : Int64
     %t21 = field selected_pick.1 : Int64
-    %t22 = add %t20, %t21 : Int64
+    %t22 = add %t20, %t21 : Int64 [overflow-check]
     call println(%t22) : Unit
     %t23 = field decimal.0 : Float64
     %t24 = field decimal.1 : Float64

@@ -31,6 +31,8 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "contains",
         "contains_byte",
         "slice",
+        "span",
+        "try_span",
         "capacity",
         "has_capacity",
         "reserve",
@@ -66,6 +68,9 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "saturating_div",
         "saturating_rem",
         "saturating_neg",
+        "span",
+        "try_span",
+        "replace",
     };
     return methods.contains(std::string(name));
 }
@@ -142,7 +147,15 @@ LirSafetyTag classifyCallSafety(const MirCallInst& call) {
     if (!isKnownBuiltinMethod(builtinName) && !call.builtinTag.has_value()) {
         return LirSafetyTag::None;
     }
-    return requiresBoundsCheck(builtinName) ? LirSafetyTag::BoundsCheckRequired : LirSafetyTag::ProvenSafe;
+    // Bounded span(a, b) and replace(i, v) panic out of range in
+    // every mode (PRD section 22), so LIR carries the bounds
+    // requirement; whole-collection span() and try_span (None on
+    // out of range) need no defect edge.
+    const bool boundedSpan = builtinName == "span" && call.args.size() == 2;
+    return (requiresBoundsCheck(builtinName) || boundedSpan ||
+            builtinName == "replace")
+        ? LirSafetyTag::BoundsCheckRequired
+        : LirSafetyTag::ProvenSafe;
 }
 
 std::string classifyHook(const MirCallInst& call, LirCallKind kind) {

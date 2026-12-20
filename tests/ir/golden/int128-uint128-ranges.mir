@@ -4,14 +4,17 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_int128_uint128_range
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_int128_uint128_ranges::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_int128_uint128_ranges::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.fn contains_i128(value: Int128 [scalar], bounds: Range[Int128] [indirect]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uint128_ranges::contains_i128 ffi=false]
   block entry:
     %t0 = in value, bounds : Bool
@@ -30,11 +33,11 @@ mir.fn contains_u128(value: UInt128 [scalar], bounds: Range[UInt128] [indirect])
     return 0 : Int32
 mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uint128_ranges::main ffi=false]
   block entry:
-    %t0 = neg 170141183460469231731687303715884105728_Int128 : Int128
+    %t0 = neg 170141183460469231731687303715884105728_Int128 : Int128 [overflow-check]
     val signed_min: Int128 = %t0
-    %t1 = neg 170141183460469231731687303715884105727_Int128 : Int128
+    %t1 = neg 170141183460469231731687303715884105727_Int128 : Int128 [overflow-check]
     val signed_min_plus1: Int128 = %t1
-    %t2 = neg 170141183460469231731687303715884105726_Int128 : Int128
+    %t2 = neg 170141183460469231731687303715884105726_Int128 : Int128 [overflow-check]
     val signed_min_plus2: Int128 = %t2
     val signed_max_minus2: Int128 = 170141183460469231731687303715884105725_Int128
     val signed_max_minus1: Int128 = 170141183460469231731687303715884105726_Int128
@@ -135,7 +138,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_header_0:
     scan item: Int128 over signed_low -> scan_body_1, scan_exit_2
   block scan_body_1:
-    %t43 = add signed_low_count, 1 : Int32
+    %t43 = add signed_low_count, 1 : Int32 [overflow-check]
     store signed_low_count <- %t43 : Int32
     goto scan_header_0
   block scan_exit_2:
@@ -152,7 +155,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
     call println(index) : Unit
     goto if_join_7
   block if_join_7:
-    %t45 = add signed_high_count, 1 : Int32
+    %t45 = add signed_high_count, 1 : Int32 [overflow-check]
     store signed_high_count <- %t45 : Int32
     goto scan_header_3
   block scan_exit_5:
@@ -163,7 +166,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_header_8:
     scan item: Int128 over signed_singleton -> scan_body_9, scan_exit_10
   block scan_body_9:
-    %t46 = add signed_singleton_count, 1 : Int32
+    %t46 = add signed_singleton_count, 1 : Int32 [overflow-check]
     store signed_singleton_count <- %t46 : Int32
     goto scan_header_8
   block scan_exit_10:
@@ -174,7 +177,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_header_11:
     scan item: UInt128 over unsigned_low -> scan_body_12, scan_exit_13
   block scan_body_12:
-    %t47 = add unsigned_low_count, 1 : Int32
+    %t47 = add unsigned_low_count, 1 : Int32 [overflow-check]
     store unsigned_low_count <- %t47 : Int32
     goto scan_header_11
   block scan_exit_13:
@@ -191,7 +194,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
     call println(index) : Unit
     goto if_join_18
   block if_join_18:
-    %t49 = add unsigned_high_count, 1 : Int32
+    %t49 = add unsigned_high_count, 1 : Int32 [overflow-check]
     store unsigned_high_count <- %t49 : Int32
     goto scan_header_14
   block scan_exit_16:
@@ -202,7 +205,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_header_19:
     scan item: UInt128 over unsigned_singleton -> scan_body_20, scan_exit_21
   block scan_body_20:
-    %t50 = add unsigned_singleton_count, 1 : Int32
+    %t50 = add unsigned_singleton_count, 1 : Int32 [overflow-check]
     store unsigned_singleton_count <- %t50 : Int32
     goto scan_header_19
   block scan_exit_21:
@@ -213,7 +216,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_header_22:
     scan item: UInt128 over unsigned_high_bit_range -> scan_body_23, scan_exit_24
   block scan_body_23:
-    %t51 = add unsigned_high_bit_count, 1 : Int32
+    %t51 = add unsigned_high_bit_count, 1 : Int32 [overflow-check]
     store unsigned_high_bit_count <- %t51 : Int32
     goto scan_header_22
   block scan_exit_24:

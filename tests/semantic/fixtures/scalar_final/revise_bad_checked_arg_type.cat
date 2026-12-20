@@ -1,0 +1,6 @@
+fn main() -> Int32 {
+    val value: Int32 = 1
+    val other: Int64 = 2
+    val result = value.checked_add(other)
+    return 0
+}

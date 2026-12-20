@@ -1,0 +1,9 @@
+shape Box[T] {
+    value: T
+}
+implements Box[T] {
+    fn map[U](self: ref, other: U) -> U {
+        return other
+    }
+}
+fn main() -> Int32 { return 0 }

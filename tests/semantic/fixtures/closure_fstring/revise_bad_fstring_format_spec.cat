@@ -1,0 +1,6 @@
+fn main() -> Int32 {
+    val x = 42
+    val text = f"value={x:04}"
+    println(text)
+    return 0
+}

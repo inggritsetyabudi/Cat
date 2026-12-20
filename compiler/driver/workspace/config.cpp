@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iostream>
 #include <sstream>
 #include <string_view>
 #include <unordered_set>
@@ -121,6 +122,33 @@ void pushConfigDiagnostic(
         message,
         {line, column, std::max<size_t>(1, length)},
         path.string()});
+}
+
+// Legacy dependency function signatures in claw.toml are deprecated
+// (PRD section 22.6, CAT0303): foreign signatures live only in code,
+// in `foreign c { ... }` blocks, and claw.toml keeps linking options
+// only. The legacy contract still works during the deprecation; the
+// warning is printed, never fatal, mirroring CAT0302.
+void pushLegacySignatureDeprecation(
+    std::vector<Diagnostic>* diagnostics,
+    const std::filesystem::path& path,
+    size_t line,
+    size_t column,
+    size_t length,
+    const std::string& dependencyName) {
+    diagnostics->push_back(Diagnostic{
+        "deprecated-config-signature",
+        "dependency '" + dependencyName +
+            "' declares function signatures in claw.toml, which is "
+            "deprecated: foreign signatures belong in code, in a "
+            "`foreign c { ... }` block, and claw.toml keeps linking "
+            "options only. Hint: move each signature into "
+            "`foreign c { fn name(...) -> Type }` and call it inside "
+            "`raw { }` behind a safe wrapper; the legacy contract "
+            "still works for now.",
+        {line, column, std::max<size_t>(1, length)},
+        path.string(),
+        DiagnosticSeverity::Warning});
 }
 
 std::vector<std::string> splitInlineTableEntries(std::string_view text) {
@@ -243,6 +271,11 @@ bool parseTomlDependencyInlineSpec(
         parsed.functions[key] = std::move(contract);
     }
 
+    if (!parsed.functions.empty()) {
+        pushLegacySignatureDeprecation(
+            diagnostics, path, lineNumber, valueColumn,
+            std::max<size_t>(1, value.size()), dependencyName);
+    }
     *spec = std::move(parsed);
     return true;
 }
@@ -558,8 +591,16 @@ ProjectConfig ProjectLoader::loadProjectConfig(const std::filesystem::path& path
         throwDiagnostic(normalized, "config", "Unsupported workspace config file type.");
     }
 
-    if (!diagnostics.empty()) {
-        throwDiagnostics(std::move(diagnostics));
+    std::vector<Diagnostic> errors;
+    for (const auto& diagnostic : diagnostics) {
+        if (diagnostic.severity == DiagnosticSeverity::Warning) {
+            std::cerr << formatDiagnostic(diagnostic, normalized.string(), source) << "\n";
+        } else {
+            errors.push_back(diagnostic);
+        }
+    }
+    if (!errors.empty()) {
+        throwDiagnostics(std::move(errors));
     }
 
     return config;

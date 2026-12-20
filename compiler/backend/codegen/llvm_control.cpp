@@ -243,6 +243,13 @@ void LlvmEmitter::emitIterNext(
 }
 
 void LlvmEmitter::emitBoundsCheck(const LirBoundsCheckInst& value, FunctionState& state, std::vector<std::string>& lines) {
+    if (value.kind == "replace") {
+        throw std::runtime_error(
+            "The native backend does not yet support replace "
+            "lowering (bounds check '" +
+            value.kind +
+            "'); it is tracked in the frontend only in this slice.");
+    }
     const std::string receiverType = value.receiver.has_value()
         ? value.receiver->type
         : valueTypeForName(value.subject, state);
@@ -253,6 +260,30 @@ void LlvmEmitter::emitBoundsCheck(const LirBoundsCheckInst& value, FunctionState
     const std::string receiverValue = value.receiver.has_value()
         ? ensureValue(*value.receiver, state, lines)
         : ensureNamedValue(value.subject, state, lines);
+    if (value.kind == "span") {
+        // span(a, b): a <= b <= owner length in every mode; the
+        // fail block is the bounds defect trap.
+        if (value.args.size() != 2) {
+            throw std::runtime_error("internal compiler error: native code generation expected two arguments for span bounds check.");
+        }
+        const ParsedTypeName ownerType = parseTypeName(stripViewPrefix(receiverType));
+        const std::string lengthValue = ownerType.base == "Array"
+            ? ownerType.args[1]
+            : extractLength(receiverValue, receiverType, state, lines);
+        const std::string startValue = ensureValue(value.args[0], state, lines);
+        const std::string endValue = ensureValue(value.args[1], state, lines);
+        const std::string orderedValue = state.temp("bounds.span.ordered");
+        const std::string withinValue = state.temp("bounds.span.within");
+        const std::string validValue = state.temp("bounds.span.valid");
+        const std::string failLabel = blockLabel(value.failLabel);
+        const std::string continueLabel = state.inlineLabel("bounds.ok");
+        lines.push_back("  " + orderedValue + " = icmp ule i64 " + startValue + ", " + endValue);
+        lines.push_back("  " + withinValue + " = icmp ule i64 " + endValue + ", " + lengthValue);
+        lines.push_back("  " + validValue + " = and i1 " + orderedValue + ", " + withinValue);
+        lines.push_back("  br i1 " + validValue + ", label %" + continueLabel + ", label %" + failLabel);
+        lines.push_back(continueLabel + ":");
+        return;
+    }
     const std::string lengthValue = extractLength(receiverValue, receiverType, state, lines);
     const std::string failLabel = blockLabel(value.failLabel);
     const std::string continueLabel = state.inlineLabel("bounds.ok");
@@ -432,6 +463,28 @@ bool LlvmEmitter::emitTry(const LirTryInst& value, FunctionState& state, std::ve
 
 void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state, std::vector<std::string>& lines) {
     const std::string builtinTag = value.builtinTag.value_or(tailSegment(value.callee));
+    if (builtinTag == "Generic.call" || builtinTag == "Generic.method" ||
+        builtinTag == "Show.show" || builtinTag == "Default.default") {
+        // Generic monomorphization and builtin/derived Show/Default
+        // lowering are staged in both backends (PRD section 22
+        // points 1-3); name the boundary instead of falling through
+        // to a generic call.
+        throw std::runtime_error(
+            "The native backend does not yet support '" + builtinTag +
+            "' lowering; generic functions, generic implements, and "
+            "builtin/derived Show/Default are tracked in the frontend "
+            "only in this slice.");
+    }
+    if (builtinTag.rfind("Closure.", 0) == 0 ||
+        builtinTag.rfind("FString.", 0) == 0) {
+        throw std::runtime_error(
+            "The native backend does not yet support " +
+            std::string(builtinTag.rfind("Closure.", 0) == 0
+                            ? "closure lowering"
+                            : "f-string lowering") +
+            " (builtin '" + builtinTag +
+            "'); it is tracked in the frontend only in this slice.");
+    }
     if (builtinTag.rfind("Pool.", 0) == 0) {
         // Pool[T, N] inline storage has no lowering in either
         // backend yet; name the staged boundary instead of falling
@@ -441,6 +494,18 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
             "lowering (builtin '" + builtinTag +
             "'); Pool is tracked in the frontend only in this slice. "
             "Use Arena[T] for a heap arena today.");
+    }
+    if (builtinTag == "Array.replace" || builtinTag == "Vec.replace") {
+        // Replace (PRD section 22 point 5) is frontend-tracked
+        // only in this slice; name the staged boundary instead of
+        // falling through to a generic call or a swap that skips
+        // element drop. Bounded span(a, b)/try_span(a, b) lower
+        // natively below.
+        throw std::runtime_error(
+            "The native backend does not yet support replace "
+            "lowering (builtin '" +
+            builtinTag +
+            "'); it is tracked in the frontend only in this slice.");
     }
     if (builtinTag == "Char.from") {
         if (value.args.size() != 1) {
@@ -500,7 +565,7 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
             !(plainScalarElements.contains(vecType.args.front()) ||
               isCollectionElementTypeText(vecType.args.front()))) {
             throw std::runtime_error(
-                "LLVM lowering expected a Vec over a plain scalar or Id[T] element for Vec.literal, got '" +
+                "The native backend does not yet support Vec[T] general element lowering (staged) for Vec.literal; only plain scalar or Id[T] elements are lowered today, got '" +
                 value.type + "'.");
         }
         const std::string elementType = vecType.args.front();
@@ -856,45 +921,101 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         }
     }
 
-    if (baseType == "Array" && methodName == "span") {
+    if ((baseType == "Array" || baseType == "Vec") &&
+        (methodName == "span" || methodName == "try_span")) {
+        // Span views (PRD section 22 point 4): span() covers the
+        // whole owner; span(a, b) is the half-open range [a, b)
+        // and traps when a > b or b > len in every mode (the same
+        // silent llvm.trap as index bounds); try_span(a, b)
+        // returns Maybe[Span[T]] and never traps. Vec shares the
+        // %claw.buffer layout, so its span is buffer pointer +
+        // length as a %claw.slice, exactly like String.as_str.
         if (!value.result.has_value()) {
             return;
         }
-        const ParsedTypeName arrayType = parseTypeName(stripViewPrefix(receiverType));
-        if (arrayType.args.size() != 2) {
+        const ParsedTypeName ownerType = parseTypeName(stripViewPrefix(receiverType));
+        const bool isArray = baseType == "Array";
+        if (ownerType.args.size() != (isArray ? 2u : 1u)) {
             throw std::runtime_error(
-                "internal compiler error: native code generation expected Array[T, N] receiver for Array.span, got '" +
-                receiverType + "'.");
+                "internal compiler error: native code generation expected " +
+                std::string(isArray ? "Array[T, N]" : "Vec[T]") + " receiver for " +
+                baseType + "." + methodName + ", got '" + receiverType + "'.");
         }
-        const std::string ownerAddress = ensureAddress(receiver, state, lines);
-        const std::string sliceBase = state.temp("array.span.base");
-        const std::string result = localName(*value.result);
-        lines.push_back("  " + sliceBase + " = insertvalue %claw.slice poison, ptr " + ownerAddress + ", 0");
-        lines.push_back("  " + result + " = insertvalue %claw.slice " + sliceBase + ", i64 " + arrayType.args[1] + ", 1");
-        state.namedValues[*value.result] = result;
-        state.namedAddresses.erase(*value.result);
-        state.params.erase(*value.result);
-        storeResultType();
-        return;
-    }
-
-    if (baseType == "Vec" && methodName == "span") {
-        // Vec shares the %claw.buffer layout with String, so the span
-        // is the buffer pointer + length as a %claw.slice, exactly
-        // like String.as_str. Without this branch check accepted
-        // Vec.span() and the legacy backend failed on it, while the
-        // direct admission rejects the Vec type by name.
-        if (!value.result.has_value()) {
+        const std::string elementType = ownerType.args.front();
+        std::string ownerPointer;
+        std::string ownerLength;
+        if (isArray) {
+            ownerPointer = ensureAddress(receiver, state, lines);
+            ownerLength = ownerType.args[1];
+        } else {
+            ownerPointer = extractPointer(receiverValue, receiverType, state, lines);
+            ownerLength = extractLength(receiverValue, receiverType, state, lines);
+        }
+        std::string start = "0";
+        std::string length = ownerLength;
+        std::string inRange;
+        if (value.args.size() == 2) {
+            start = ensureValue(value.args[0], state, lines);
+            const std::string end = ensureValue(value.args[1], state, lines);
+            const std::string ordered = state.temp("span.range.ordered");
+            const std::string within = state.temp("span.range.within");
+            inRange = state.temp("span.range.valid");
+            lines.push_back("  " + ordered + " = icmp ule i64 " + start + ", " + end);
+            lines.push_back("  " + within + " = icmp ule i64 " + end + ", " + ownerLength);
+            lines.push_back("  " + inRange + " = and i1 " + ordered + ", " + within);
+            length = state.temp("span.range.len");
+            lines.push_back("  " + length + " = sub i64 " + end + ", " + start);
+        }
+        const auto makeSpan = [&]() {
+            const std::string elementPointer = state.temp("span.range.ptr");
+            lines.push_back(
+                "  " + elementPointer + " = getelementptr inbounds " +
+                llvmType(elementType) + ", ptr " + ownerPointer + ", i64 " + start);
+            const std::string sliceBase = state.temp("span.range.base");
+            const std::string result = state.temp("span.range.value");
+            lines.push_back("  " + sliceBase + " = insertvalue %claw.slice poison, ptr " + elementPointer + ", 0");
+            lines.push_back("  " + result + " = insertvalue %claw.slice " + sliceBase + ", i64 " + length + ", 1");
+            return result;
+        };
+        if (methodName == "span") {
+            // The LIR bounds-check instruction before this call
+            // already trapped out-of-range bounds; inRange is
+            // only consumed by try_span below.
+            state.namedValues[*value.result] = makeSpan();
+            state.namedAddresses.erase(*value.result);
+            state.params.erase(*value.result);
+            storeResultType();
             return;
         }
-        const std::string pointerValue = extractPointer(receiverValue, receiverType, state, lines);
-        const std::string lengthValue = extractLength(receiverValue, receiverType, state, lines);
-        const std::string sliceBase = state.temp("vec.span.base");
-        const std::string result = localName(*value.result);
-        lines.push_back("  " + sliceBase + " = insertvalue %claw.slice poison, ptr " + pointerValue + ", 0");
-        lines.push_back("  " + result + " = insertvalue %claw.slice " + sliceBase + ", i64 " + lengthValue + ", 1");
-        state.namedValues[*value.result] = result;
-        state.namedAddresses.erase(*value.result);
+        const auto maybeLayout = abiLayoutForType(value.type);
+        const std::string resultSlot = state.temp("span.try_span.addr");
+        state.entryAllocas.push_back(
+            "  " + resultSlot + " = alloca " + llvmType(value.type) + ", align " +
+            std::to_string(maybeLayout.has_value() ? maybeLayout->align : 1));
+        const std::string suffix = std::to_string(state.nextInlineBlock++);
+        const std::string someLabel = "span.try_span.some." + suffix;
+        const std::string noneLabel = "span.try_span.none." + suffix;
+        const std::string joinLabel = "span.try_span.join." + suffix;
+        lines.push_back("  br i1 " + inRange + ", label %" + someLabel +
+                        ", label %" + noneLabel);
+        lines.push_back(someLabel + ":");
+        {
+            const std::string payloadName = state.temp("span.try_span.value");
+            state.namedValues[payloadName] = makeSpan();
+            state.valueTypes[payloadName] = "Span[" + elementType + "]";
+            constructChoiceValueAtAddress(
+                resultSlot, value.type, "Some",
+                {LirValue{payloadName, "Span[" + elementType + "]", false}}, state, lines);
+            state.namedValues.erase(payloadName);
+            state.valueTypes.erase(payloadName);
+        }
+        lines.push_back("  br label %" + joinLabel);
+        lines.push_back(noneLabel + ":");
+        constructChoiceValueAtAddress(resultSlot, value.type, "None", {}, state, lines);
+        lines.push_back("  br label %" + joinLabel);
+        lines.push_back(joinLabel + ":");
+        state.namedAddresses[*value.result] = resultSlot;
+        state.namedValues.erase(*value.result);
         state.params.erase(*value.result);
         storeResultType();
         return;

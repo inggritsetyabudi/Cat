@@ -36,6 +36,9 @@ std::string MirEmitter::emit(const ModuleDecl* module) const {
 
 std::optional<MirDecl> MirEmitter::lowerDecl(const Decl* decl, std::string_view moduleName) const {
     if (auto* fn = dynamic_cast<const FnDecl*>(decl)) {
+        if (fn->isForeignC) {
+            return std::nullopt;
+        }
         return MirDecl{lowerFn(fn, moduleName)};
     }
     if (auto* shape = dynamic_cast<const ShapeDecl*>(decl)) {
@@ -63,6 +66,11 @@ MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, s
     }
 
     const auto* signature = !overrideName.empty() ? sema.lookupFunctionSignature(std::string(overrideName)) : sema.lookupFunctionSignature(fn);
+    if (signature) {
+        context.function.typeParams = signature->typeParams;
+        context.function.bounds = signature->bounds;
+        context.function.contractName = signature->contractName;
+    }
     if (fn) {
         size_t nonSelfParamIdx = 0;
         for (size_t i = 0; i < fn->params.size(); ++i) {
@@ -153,6 +161,42 @@ MirShape MirEmitter::lowerShape(const ShapeDecl* shape, std::string_view moduleN
     lowered.isViewShape = info->isViewShape;
     lowered.scopeParamName = info->scopeParamName;
     lowered.typeParams = info->typeParams;
+    lowered.derivedContracts = info->derivedContracts;
+    if (!info->isViewShape) {
+        ResolvedType factType;
+        factType.name = shape->name;
+        factType.category = TypeCategory::Owned;
+        factType.nominalIdentity = nominalTypeIdentity(moduleName, shape->name);
+        for (const auto& param : info->typeParams) {
+            ResolvedType arg;
+            arg.name = param;
+            arg.category = TypeCategory::Owned;
+            arg.isGeneric = true;
+            factType.params.push_back(arg);
+        }
+        const auto fact = [&](const char* contract) {
+            std::vector<BoundInfo> bounds;
+            for (const auto& param : info->typeParams) {
+                bounds.push_back(BoundInfo{param, contract, {}});
+            }
+            if (!sema.typeImplementsContract(factType, contract, bounds)) {
+                return std::string("false");
+            }
+            if (info->typeParams.empty()) {
+                return std::string("true");
+            }
+            std::string text = "if ";
+            for (size_t i = 0; i < info->typeParams.size(); ++i) {
+                if (i != 0) {
+                    text += ", ";
+                }
+                text += info->typeParams[i] + ": " + contract;
+            }
+            return text;
+        };
+        lowered.sendFact = fact("Send");
+        lowered.syncFact = fact("Sync");
+    }
     ResolvedType namedType = makeUnknownType();
     namedType.name = shape->name;
     namedType.nominalIdentity = nominalTypeIdentity(moduleName, shape->name);
@@ -183,6 +227,42 @@ MirChoice MirEmitter::lowerChoice(const ChoiceDecl* choice, std::string_view mod
     }
 
     lowered.typeParams = info->typeParams;
+    lowered.derivedContracts = info->derivedContracts;
+    {
+        ResolvedType factType;
+        factType.name = choice->name;
+        factType.category = TypeCategory::Owned;
+        factType.nominalIdentity = nominalTypeIdentity(moduleName, choice->name);
+        for (const auto& param : info->typeParams) {
+            ResolvedType arg;
+            arg.name = param;
+            arg.category = TypeCategory::Owned;
+            arg.isGeneric = true;
+            factType.params.push_back(arg);
+        }
+        const auto fact = [&](const char* contract) {
+            std::vector<BoundInfo> bounds;
+            for (const auto& param : info->typeParams) {
+                bounds.push_back(BoundInfo{param, contract, {}});
+            }
+            if (!sema.typeImplementsContract(factType, contract, bounds)) {
+                return std::string("false");
+            }
+            if (info->typeParams.empty()) {
+                return std::string("true");
+            }
+            std::string text = "if ";
+            for (size_t i = 0; i < info->typeParams.size(); ++i) {
+                if (i != 0) {
+                    text += ", ";
+                }
+                text += info->typeParams[i] + ": " + contract;
+            }
+            return text;
+        };
+        lowered.sendFact = fact("Send");
+        lowered.syncFact = fact("Sync");
+    }
     ResolvedType namedType = makeUnknownType();
     namedType.name = choice->name;
     namedType.nominalIdentity = nominalTypeIdentity(moduleName, choice->name);

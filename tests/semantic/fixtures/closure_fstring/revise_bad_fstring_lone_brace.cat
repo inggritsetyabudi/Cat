@@ -1,0 +1,5 @@
+fn main() -> Int32 {
+    val text = f"close } brace"
+    println(text)
+    return 0
+}

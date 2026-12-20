@@ -1,0 +1,4 @@
+fn poke[T](value: ref T) -> String with T: Show {
+    return value.describe()
+}
+fn main() -> Int32 { return 0 }

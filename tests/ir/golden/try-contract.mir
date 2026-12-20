@@ -4,14 +4,17 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_try_contract::ArenaE
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_try_contract::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_try_contract::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.fn step(flag: Bool [scalar]) -> Result[Int32, String] [indirect] [abi=claw link=internal symbol=revise_try_contract::step ffi=false]
   block entry:
     branch flag -> if_then_0, if_join_1
@@ -19,7 +22,7 @@ mir.fn step(flag: Bool [scalar]) -> Result[Int32, String] [indirect] [abi=claw l
     %t0 = Ok(37) : Result[Int32, String]
     return %t0 : Result[Int32, String]
   block if_join_1:
-    %t1 = call String.from("step-failed") : String
+    %t1 = call String.from("step-failed") : String [builtin=String.from]
     %t2 = Fail(%t1) : Result[Int32, String]
     return %t2 : Result[Int32, String]
 mir.fn propagate(flag: Bool [scalar]) -> Result[Int32, String] [indirect] [abi=claw link=internal symbol=revise_try_contract::propagate ffi=false]
@@ -37,9 +40,9 @@ mir.fn handle_locally(flag: Bool [scalar]) -> Int32 [scalar] [abi=claw link=inte
     try %t0 -> value, else err -> try_fail_0
     return value : Int32
   block try_fail_0:
-    %t1 = call err.as_str() : ref Str
+    %t1 = call err.as_str() : ref Str [builtin=String.as_str]
     call println(%t1) : Unit
-    %t2 = neg 1 : Int32
+    %t2 = neg 1 : Int32 [overflow-check]
     drop err : String
     return %t2 : Int32
 mir.fn nested() -> Result[Result[Int32, String], String] [indirect] [abi=claw link=internal symbol=revise_try_contract::nested ffi=false]
@@ -83,7 +86,7 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_try_contract:
     call println("unexpected") : Unit
     goto pick_join_3
   block pick_Fail_5:
-    %t4 = call error.as_str() : ref Str
+    %t4 = call error.as_str() : ref Str [builtin=String.as_str]
     call println(%t4) : Unit
     drop error : String
     goto pick_join_3
@@ -97,7 +100,7 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_try_contract:
     call println(value) : Unit
     goto pick_join_6
   block pick_Fail_8:
-    %t6 = call error.as_str() : ref Str
+    %t6 = call error.as_str() : ref Str [builtin=String.as_str]
     call println(%t6) : Unit
     drop error : String
     goto pick_join_6

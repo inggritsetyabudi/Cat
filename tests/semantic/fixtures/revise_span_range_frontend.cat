@@ -1,0 +1,75 @@
+fn span_len(values: Span[String]) -> USize {
+    return values.len()
+}
+
+share fn set_size(values: Set[String]) -> USize {
+    return 0
+}
+
+share fn map_size(values: Map[String, Int32]) -> USize {
+    return 0
+}
+
+fn read_part(names: ref Array[String, 2]) {
+    val first: ref String = ref names[0]
+    println(first.len())
+    scan item over names {
+        println(item.len())
+    }
+}
+
+fn span_part(names: ref Array[String, 2]) {
+    val view: Span[String] = names.span(0, 1)
+    println(span_len(view))
+}
+
+fn try_part(names: ref Array[String, 2]) {
+    val maybe = names.try_span(0, 5)
+    pick maybe {
+        Some(part) { println(part.len()) }
+        None { println(0) }
+    }
+}
+
+fn replace_part(names: ref mut Array[String, 2]) {
+    val old = names.replace(0, String.from("z"))
+    println(old.len())
+}
+
+fn vec_span_part(words: ref Vec[String]) {
+    val view: Span[String] = words.span(1, 2)
+    println(view.len())
+}
+
+fn vec_try_part(words: ref Vec[String]) {
+    val maybe = words.try_span(0, 9)
+    pick maybe {
+        Some(part) { println(part.len()) }
+        None { println(0) }
+    }
+}
+
+fn vec_replace_part(words: ref mut Vec[String]) {
+    val old = words.replace(0, String.from("w"))
+    println(old.len())
+}
+
+fn main() {
+    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    read_part(ref names)
+    span_part(ref names)
+    try_part(ref names)
+    replace_part(ref mut names)
+    var words: Vec[String] = vec[String.from("x"), String.from("yy")]
+    vec_span_part(ref words)
+    vec_try_part(ref words)
+    vec_replace_part(ref mut words)
+    var wide: Array[UInt16, 2] = [1, 2]
+    println(wide[1])
+    var nested: Array[Array[Int32, 2], 2] = [[1, 2], [3, 4]]
+    println(nested[1][0])
+    var anchors: Vec[Anchor[Int32]] = vec[Anchor.new(1)]
+    println(anchors.len())
+    var matrix: Vec[Vec[Int32]] = vec[vec[1], vec[2]]
+    println(matrix.len())
+}

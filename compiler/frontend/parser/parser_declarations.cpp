@@ -211,12 +211,14 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
 
 namespace {
 
-// The closed v1 builtin annotation list (PRD section 15). Adding a
-// name here is a language decision, not a parser convenience:
-// `@derive`/`@inline` from design examples stay unknown until the
-// macro/annotation design that owns them is ratified.
+// The closed builtin annotation list (PRD sections 15 and 22).
+// Adding a name here is a language decision, not a parser
+// convenience: `@inline` from design examples stays unknown until
+// its design is ratified. `@derive(Show, Default)` joined the list
+// with the final decisions of 2026-12-19 (point 3).
 bool isBuiltinAnnotation(const std::string& name) {
-    return name == "constructor" || name == "test" || name == "deprecated";
+    return name == "constructor" || name == "test" ||
+           name == "deprecated" || name == "derive";
 }
 
 std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type) {
@@ -256,11 +258,41 @@ std::vector<Annotation> Parser::parseAnnotations() {
             failAt(atToken,
                    "Unknown annotation '@" + annotation.name +
                        "'. Cat has only the compiler-builtin annotations "
-                       "`@constructor`, `@test`, and `@deprecated`; an unknown "
+                       "`@constructor`, `@test`, `@deprecated`, and "
+                       "`@derive(Show, Default)`; an unknown "
                        "annotation is an error, never ignored. Hint: check the "
                        "spelling, or remove the annotation.");
         }
-        if (check(TokenKind::LParen)) {
+        if (annotation.name == "derive") {
+            // `@derive(Show, Default)`: the argument list names the
+            // contracts to derive; semantic analysis checks that
+            // each one is derivable and every field satisfies it.
+            if (!match(TokenKind::LParen)) {
+                failAt(nameToken,
+                       "Annotation '@derive' needs the contracts to derive "
+                       "in parentheses, for example `@derive(Show, Default)`.");
+            }
+            if (check(TokenKind::RParen)) {
+                failAtCurrent(
+                    "Annotation '@derive' needs at least one contract, "
+                    "for example `@derive(Show)` or `@derive(Show, Default)`.");
+            }
+            do {
+                consumeNameToken("Expected a contract name inside '@derive(...)'");
+                const std::string arg = previous().text;
+                for (const auto& existing : annotation.args) {
+                    if (existing == arg) {
+                        failAt(previous(),
+                               "Duplicate contract '" + arg +
+                                   "' in '@derive(...)'. Hint: list each "
+                                   "contract once, for example "
+                                   "`@derive(Show, Default)`.");
+                    }
+                }
+                annotation.args.push_back(arg);
+            } while (match(TokenKind::Comma));
+            consume(TokenKind::RParen, "Expected ')' after '@derive(...)' contracts");
+        } else if (check(TokenKind::LParen)) {
             failAt(nameToken,
                    "Annotation '@" + annotation.name +
                        "' takes no arguments. Hint: write it without "
@@ -283,6 +315,8 @@ void Parser::validateAnnotations(
     for (const auto& annotation : annotations) {
         const bool allowed =
             (annotation.name == "constructor" && targetKind == "shape") ||
+            (annotation.name == "derive" &&
+             (targetKind == "shape" || targetKind == "choice")) ||
             (annotation.name == "test" && targetKind == "fn") ||
             (annotation.name == "deprecated" &&
              (targetKind == "fn" || targetKind == "method"));
@@ -292,9 +326,12 @@ void Parser::validateAnnotations(
         const std::string remedy =
             annotation.name == "constructor"
                 ? "`@constructor` goes on a `shape` and generates its `new(...)` constructor."
-                : annotation.name == "test"
-                    ? "`@test` goes on a top-level `fn`."
-                    : "`@deprecated` goes on a `fn` or a method.";
+                : annotation.name == "derive"
+                    ? "`@derive(Show, Default)` goes on a `shape` or `choice` "
+                      "and derives the named contracts from its fields."
+                    : annotation.name == "test"
+                        ? "`@test` goes on a top-level `fn`."
+                        : "`@deprecated` goes on a `fn` or a method.";
         // failAt needs a token; rebuild the message through the
         // recorded span by failing at the current position is wrong,
         // so throw the diagnostic directly with the annotation span.
@@ -312,11 +349,12 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
     std::vector<Annotation> annotations = parseAnnotations();
     if (annotations.empty() && check(TokenKind::Identifier)) {
         const std::string word = peek().text;
-        if (isBuiltinAnnotation(word) || word == "derive" || word == "inline") {
+        if (isBuiltinAnnotation(word) || word == "inline") {
             failAtCurrent(
                 "Annotations start with '@': write `@" + word +
                 "`, not `" + word + "`. The builtin annotations are "
-                "`@constructor`, `@test`, and `@deprecated`.");
+                "`@constructor`, `@test`, `@deprecated`, and "
+                "`@derive(Show, Default)`.");
         }
     }
     bool isShared = match(TokenKind::KwShare);
@@ -326,6 +364,108 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         advance();
     }
 
+    if (match(TokenKind::KwForeign)) {
+        // `foreign c { fn name(...) -> T }` (PRD section 15, decided
+        // final in section 22.6): signatures live only in code;
+        // claw.toml keeps linking options only. Each signature is a
+        // body-less FnDecl flagged isForeignC; sema registers it as a
+        // raw-only external contract, callable only inside `raw { }`.
+        const Token foreignToken = previous();
+        if (!annotations.empty()) {
+            failAt(foreignToken,
+                   "Annotations cannot be used on a `foreign c` block. "
+                   "Hint: remove the annotation; foreign signatures are "
+                   "plain `fn name(...) -> Type` declarations.");
+        }
+        if (isShared) {
+            failAt(foreignToken,
+                   "`share` cannot be combined with `foreign c`: a foreign "
+                   "signature is module-local and is reached through a safe "
+                   "wrapper. Hint: write `share fn wrapper(...)` that calls "
+                   "the foreign function inside `raw { }`.");
+        }
+        if (isViewShape) {
+            failAt(foreignToken, "'view' may only be used with 'shape'.");
+        }
+        if (!check(TokenKind::Identifier)) {
+            failAtCurrent(
+                "Expected a language name after 'foreign', for example "
+                "`foreign c { fn abs(value: Int32) -> Int32 }`.");
+        }
+        advance();
+        const Token languageToken = previous();
+        if (languageToken.text != "c") {
+            failAt(languageToken,
+                   "Only `foreign c` is supported; `foreign " +
+                       languageToken.text +
+                       "` is not a Cat declaration. Hint: declare C "
+                       "signatures in `foreign c { ... }` and wrap them in "
+                       "a safe Cat function.");
+        }
+        consume(TokenKind::LBrace, "Expected '{' to start the `foreign c` block");
+        if (check(TokenKind::RBrace)) {
+            failAtCurrent(
+                "A `foreign c` block must declare at least one function "
+                "signature, for example `foreign c { fn abs(value: Int32) "
+                "-> Int32 }`.");
+        }
+        std::vector<std::unique_ptr<FnDecl>> foreignFns;
+        while (!check(TokenKind::RBrace) && !isAtEnd()) {
+            if (check(TokenKind::At)) {
+                failAtCurrent(
+                    "Annotations cannot be used on a `foreign c` signature. "
+                    "Hint: remove the annotation; foreign signatures are "
+                    "plain `fn name(...) -> Type` declarations.");
+            }
+            if (match(TokenKind::KwShare)) {
+                failAt(previous(),
+                       "`share` cannot be used on a `foreign c` signature: "
+                       "a foreign signature is module-local and is reached "
+                       "through a safe wrapper function.");
+            }
+            if (!match(TokenKind::KwFn)) {
+                failAtCurrent(
+                    "Expected a function signature inside the `foreign c` "
+                    "block, for example `fn abs(value: Int32) -> Int32`.");
+            }
+            auto fn = parseFnDeclaration();
+            if (fn->body) {
+                throw DiagnosticError(
+                    "Parsing failed.",
+                    std::vector<Diagnostic>{Diagnostic{
+                        "parse",
+                        "Foreign function '" + fn->name +
+                            "' cannot have a body: a `foreign c` entry is "
+                            "only a signature, and the implementation is "
+                            "the C function it names. Hint: remove the "
+                            "body, or move the implementation into a "
+                            "regular Cat `fn` outside the block.",
+                        fn->span}});
+            }
+            for (const auto& param : fn->params) {
+                if (param.isSelf) {
+                    throw DiagnosticError(
+                        "Parsing failed.",
+                        std::vector<Diagnostic>{Diagnostic{
+                            "parse",
+                            "Foreign function '" + fn->name +
+                                "' cannot take a `self` receiver: C "
+                                "functions are free functions. Hint: pass "
+                                "the receiver as an ordinary parameter, or "
+                                "wrap the call in a method.",
+                            param.span}});
+                }
+            }
+            fn->isForeignC = true;
+            foreignFns.push_back(std::move(fn));
+        }
+        consume(TokenKind::RBrace, "Expected '}' to end the `foreign c` block");
+        auto first = std::move(foreignFns.front());
+        for (size_t i = 1; i < foreignFns.size(); ++i) {
+            pendingDecls.push_back(std::move(foreignFns[i]));
+        }
+        return first;
+    }
     if (match(TokenKind::KwFn)) {
         if (isViewShape) {
             failAt(previous(), "'view' may only be used with 'shape'.");
@@ -447,12 +587,73 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
     failAtCurrent("Unexpected token at top level.");
 }
 
-std::unique_ptr<FnDecl> Parser::parseFnDeclaration() {
+std::vector<TypeBound> Parser::parseBoundClause() {
+    // The caller matched `with`. Bounds are a comma list of
+    // `T: Contract` pairs; one parameter may repeat to carry
+    // several contracts (`with T: Show, T: Default`). There is no
+    // second spelling (Simple): no `+`, no bounds inside `[...]`.
+    std::vector<TypeBound> bounds;
+    do {
+        TypeBound bound;
+        consumeNameToken("Expected a type parameter name in the 'with' bound clause");
+        bound.span = spanFromToken(previous());
+        bound.param = previous().text;
+        consume(TokenKind::Colon,
+                "Expected ':' after type parameter '" + bound.param +
+                    "' in the 'with' bound clause, for example `with " +
+                    bound.param + ": Show`");
+        consumeNameToken("Expected a contract name after ':' in the 'with' bound clause");
+        bound.contract = previous().text;
+        if (check(TokenKind::LBracket)) {
+            bound.contractArgs = parseBracketTypeArguments();
+        }
+        bounds.push_back(std::move(bound));
+    } while (match(TokenKind::Comma));
+    return bounds;
+}
+
+std::unique_ptr<FnDecl> Parser::parseFnDeclaration(bool allowGeneric) {
     auto fn = std::make_unique<FnDecl>();
     fn->span = spanFromToken(previous());
 
     consumeNameToken("Expected function name");
     fn->name = previous().text;
+
+    if (check(TokenKind::LBracket)) {
+        if (!allowGeneric) {
+            failAtCurrent(
+                "Generic methods are not supported yet: '" + fn->name +
+                "[...]' cannot declare its own type parameters. Hint: put "
+                "the type parameters on the `implements` block, for "
+                "example `implements Box[T] with Show with T: Show { ... }`, "
+                "or move the logic to a generic top-level `fn`.");
+        }
+        // `fn print_all[T](items: Span[T]) with T: Show` (PRD section
+        // 22 point 1). The superseded spelling put the bound inside
+        // the brackets, `[T with Show]`; name it instead of failing
+        // on the `with` generically.
+        advance();
+        if (check(TokenKind::RBracket)) {
+            failAtCurrent(
+                "Generic function '" + fn->name +
+                    "' declares no type parameters. Hint: write the "
+                    "parameters inside the brackets, for example `fn " +
+                    fn->name + "[T](value: T)`, or drop the brackets.");
+        }
+        do {
+            consumeNameToken("Expected type parameter");
+            fn->typeParams.push_back(previous().text);
+            if (check(TokenKind::KwWith)) {
+                failAtCurrent(
+                    "Contract bounds do not go inside the brackets: write "
+                    "`fn " + fn->name + "[" + fn->typeParams.front() +
+                    "](...) with " + fn->typeParams.front() +
+                    ": Show`, with the `with` clause after the parameter "
+                    "list, not `[" + fn->typeParams.front() + " with Show]`.");
+            }
+        } while (match(TokenKind::Comma));
+        consume(TokenKind::RBracket, "Expected ']' after type parameters");
+    }
 
     consume(TokenKind::LParen, "Expected '(' for parameters");
     if (!check(TokenKind::RParen)) {
@@ -492,6 +693,16 @@ std::unique_ptr<FnDecl> Parser::parseFnDeclaration() {
 
     if (match(TokenKind::Arrow)) {
         fn->returnType = parseType();
+    }
+
+    if (match(TokenKind::KwWith)) {
+        if (!allowGeneric) {
+            failAt(previous(),
+                   "Methods cannot declare contract bounds of their own. "
+                   "Hint: put the bound on the `implements` block, for "
+                   "example `implements Box[T] with Show with T: Show { ... }`.");
+        }
+        fn->bounds = parseBoundClause();
     }
 
     if (check(TokenKind::LBrace)) {
@@ -538,11 +749,42 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
 
     consumeNameToken("Expected shape name after 'implements'");
     impl->typeName = previous().text;
-    parseTypeParameterList(&impl->typeParams);
+    if (check(TokenKind::LBracket)) {
+        // Target type arguments as written: `Box[T]` declares the
+        // block generic over T, `Box[Int32]` implements for one
+        // concrete instantiation. Semantic analysis tells the two
+        // apart (a bare name that is not a known type is a type
+        // parameter of this block).
+        impl->targetArgs = parseBracketTypeArguments(true);
+        for (const auto& arg : impl->targetArgs) {
+            if (arg->params.empty() && arg->viewKind.empty() &&
+                !arg->isTuple && !arg->isIntegerConst) {
+                impl->typeParams.push_back(arg->name);
+            }
+        }
+    }
 
     if (match(TokenKind::KwWith)) {
-        consumeNameToken("Expected contract name after 'with'");
-        impl->contractName = previous().text;
+        // `implements Box[T] with Show with T: Show`: the first
+        // `with` names the contract, the second is the bound clause
+        // of PRD section 22 point 1. An inherent block may carry the
+        // bound clause alone (`implements Box[T] with T: Show`),
+        // which the `Name:` lookahead tells apart from a contract
+        // name.
+        const bool boundClauseOnly =
+            check(TokenKind::Identifier) && checkAhead(1, TokenKind::Colon);
+        if (boundClauseOnly) {
+            impl->bounds = parseBoundClause();
+        } else {
+            consumeNameToken("Expected contract name after 'with'");
+            impl->contractName = previous().text;
+            if (check(TokenKind::LBracket)) {
+                impl->contractArgs = parseBracketTypeArguments();
+            }
+            if (match(TokenKind::KwWith)) {
+                impl->bounds = parseBoundClause();
+            }
+        }
     }
 
     consume(TokenKind::LBrace, "Expected '{' to start implements body");
@@ -552,7 +794,7 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
             failAtCurrent("Expected 'fn' inside 'implements' block");
         }
         validateAnnotations(annotations, "method");
-        auto fn = parseFnDeclaration();
+        auto fn = parseFnDeclaration(false);
         fn->annotations = std::move(annotations);
         impl->methods.push_back(std::move(fn));
     }
@@ -575,7 +817,7 @@ std::unique_ptr<ContractDecl> Parser::parseContractDeclaration() {
             failAtCurrent("Expected 'fn' inside 'contract' block");
         }
         validateAnnotations(annotations, "method");
-        auto fn = parseFnDeclaration();
+        auto fn = parseFnDeclaration(false);
         fn->annotations = std::move(annotations);
         // In contracts, methods usually have no body. 
         // parseFnDeclaration() parses an optional block if '{' is present, otherwise expects no block.
@@ -647,6 +889,23 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     const Token startToken = peek();
     type->span = spanFromToken(startToken);
 
+    if (match(TokenKind::KwRaw)) {
+        // `raw CStr` (PRD section 15 example): the only raw-prefixed
+        // type spelling. Sema confines it to `foreign c` signatures.
+        const Token rawToken = previous();
+        if (!check(TokenKind::Identifier) || peek().text != "CStr") {
+            failAt(rawToken,
+                   "`raw` may only prefix `CStr` in a type, for example "
+                   "`fn strlen(s: raw CStr) -> USize` inside `foreign c`. "
+                   "Hint: borrowed values are written `ref T` / "
+                   "`ref mut T`.");
+        }
+        advance();
+        type->name = "CStr";
+        type->isRawForeign = true;
+        return type;
+    }
+
     if (match(TokenKind::KwRef)) {
         if (match(TokenKind::KwMut)) {
             type->viewKind = "edit";
@@ -661,6 +920,29 @@ std::unique_ptr<TypeNode> Parser::parseType() {
             type->viewScope = previous().text;
             consume(TokenKind::RBracket, "Expected ']' after scope name");
         }
+    }
+
+    if (match(TokenKind::KwFn)) {
+        // Function type `fn(A, B) -> R` (PRD section 22 point 10);
+        // the return type defaults to Unit.
+        type->name = "Fn";
+        type->isFnType = true;
+        consume(TokenKind::LParen, "Expected '(' after `fn` in a function type, for example `fn(Int32) -> Int32`.");
+        if (!check(TokenKind::RParen)) {
+            do {
+                type->params.push_back(parseType());
+            } while (match(TokenKind::Comma));
+        }
+        consume(TokenKind::RParen, "Expected ')' after function type parameters.");
+        if (match(TokenKind::Arrow)) {
+            type->fnReturnType = parseType();
+        } else {
+            auto unit = std::make_unique<TypeNode>();
+            unit->span = type->span;
+            unit->name = "Unit";
+            type->fnReturnType = std::move(unit);
+        }
+        return type;
     }
 
     if (match(TokenKind::LParen)) {

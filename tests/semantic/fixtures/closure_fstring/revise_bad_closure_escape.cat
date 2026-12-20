@@ -1,0 +1,8 @@
+fn make() -> fn(Int32) -> Int32 {
+    val base = 10
+    return |x| x + base
+}
+
+fn main() -> Int32 {
+    return 0
+}
