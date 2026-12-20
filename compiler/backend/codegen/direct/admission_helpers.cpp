@@ -89,22 +89,35 @@ DirectTypeInfo require_admitted_type(
     } else if (mentions("Float128")) {
         detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"
                   ". Hint: use Float64 for floating-point values today";
+    } else if (base == "Array") {
+        // The Array itself is the outermost type: name its element
+        // boundary, not a nested Vec/Span mention (Array[Vec[String], 1]
+        // is blocked by the owned Vec element, and saying only
+        // "Vec" hid which type the user wrote).
+        detail += " (Array[T, N] is admitted when its element type resolves "
+                  "natively, owned drop elements included; this element type "
+                  "does not, and borrowed elements cannot be stored)"
+                  ". Hint: change the element to a natively resolved owned "
+                  "type (String, a shape, Maybe[T], Anchor[T], Arena[T], a "
+                  "plain-element Vec, or a nested Array); owned Vec/Span "
+                  "elements and Set/Map/Queue storage are still staged";
     } else if (mentionsAny({"Vec", "Map", "Set", "Queue"})) {
         detail += " (only Vec over a plain scalar or Id[T] element is admitted; "
-                  "general element drop glue and Set/Map storage lowering are staged)"
+                  "owned Vec element drop glue and Set/Map storage lowering are staged)"
                   ". Hint: use vec[...] with plain scalar or Id[T] elements, or "
-                  "Array[T, N] over a plain scalar or Id[T] element for a "
+                  "Array[T, N] (owned elements included) for a "
                   "fixed-size sequence today";
     } else if (mentions("Span")) {
         detail += " (only Span over a plain scalar or Id[T] element is admitted; "
-                  "general element lowering is staged)"
+                  "owned Span element lowering is staged)"
                   ". Hint: pass a Span with a plain scalar or Id[T] element, or the owning "
                   "Array/String itself, instead of this element type";
     } else if (mentions("Array")) {
-        detail += " (only Array over a plain scalar or Id[T] element is admitted; "
-                  "general Array[T, N] element drop glue is staged)"
-                  ". Hint: use a plain scalar or Id[T] element type, or a shape "
-                  "with named fields";
+        detail += " (Array[T, N] is admitted when its element type resolves "
+                  "natively, owned drop elements included; a nested element "
+                  "here does not)"
+                  ". Hint: change the nested Array element to a natively "
+                  "resolved owned type, or use a shape with named fields";
     } else if (mentionsAny({"Addr", "RawPtr", "RawMut", "Fn", "CStr", "OwnedCStr"})) {
         detail += " (raw/foreign handle types are not supported yet; the PRD foreign declaration "
                   "is not implemented yet). Hint: keep the value in owned Cat types "

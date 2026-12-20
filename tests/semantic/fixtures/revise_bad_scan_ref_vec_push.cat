@@ -1,0 +1,9 @@
+// Scanning through an inline shared `ref` still borrows the Vec
+// owner: push may reallocate the buffer under the item ref.
+fn main() {
+    var numbers = vec[1, 2, 3]
+    scan number over ref numbers {
+        numbers.push(4)
+        println(number)
+    }
+}

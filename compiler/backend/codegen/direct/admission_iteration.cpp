@@ -38,8 +38,9 @@ IterableInfo require_iterable(
         result.element_type = "UInt8";
     } else {
         reject_admission(context.where() + ": " + role + " type '" + iterable.type +
-            "' is not an iterable type supported by the native backend yet (only Range, Array, "
-            "Vec and Span over plain scalar or Id[T] elements, and Str).");
+            "' is not an iterable type supported by the native backend yet (only Range, "
+            "Array[T, N] over a natively resolved element, Vec and Span over plain scalar "
+            "or Id[T] elements, and Str).");
     }
     // A borrowed fixed array scans through its address, exactly as
     // the builder materializes it (proven by the Arena.alloc fixture).
@@ -50,10 +51,14 @@ IterableInfo require_iterable(
 void require_scan_shape(
     FunctionContext& context, const IterableInfo& iterable, std::string_view item_type,
     std::string_view index_name, const std::string& role) {
-    if (normalize_direct_type(item_type) != iterable.element_type) {
+    // Plain elements bind by value; an owned element binds as
+    // `ref T`, the element address inside the owner (PRD section
+    // 22 point 5), never a moved-out copy.
+    const std::string item = normalize_direct_type(item_type);
+    if (item != iterable.element_type && item != "ref " + iterable.element_type) {
         reject_admission(context.where() + ": " + role + " item type '" +
             std::string(item_type) + "' does not match iterable element type '" +
-            iterable.element_type + "'.");
+            iterable.element_type + "' (or its `ref` borrow).");
     }
     if (!index_name.empty() && iterable.kind != DirectTypeKind::Range &&
         iterable.kind != DirectTypeKind::Array) {
@@ -97,7 +102,7 @@ void validate_scan_init(FunctionContext& context, const LirScanInitInst& init) {
     }
     ScanStateInfo state;
     state.iterable_type = iterable.stripped_type;
-    state.item_type = iterable.element_type;
+    state.item_type = normalize_direct_type(init.itemType);
     state.index_name = init.indexName;
     state.item_identity = item_identity;
     state.index_identity = index_identity;
@@ -123,7 +128,8 @@ void validate_iter_next(FunctionContext& context, const LirIterNextInst& iter) {
         ? std::string()
         : binding_identity(iter.indexBindingKey, iter.indexName);
     if (iterable.stripped_type != state.iterable_type ||
-        iterable.element_type != state.item_type || iter.indexName != state.index_name ||
+        normalize_direct_type(iter.itemType) != state.item_type ||
+        iter.indexName != state.index_name ||
         item_identity != state.item_identity || index_identity != state.index_identity) {
         reject_admission(context.where() + ": iterator next for '" + iter.itemName +
             "' does not match its scan init.");

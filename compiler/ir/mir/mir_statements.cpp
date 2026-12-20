@@ -180,6 +180,7 @@ std::optional<size_t> lowerStmt(
             appendInst(context, currentBlockIndex, MirDiscardInst{value});
             appendTemporaryDrops(context, currentBlockIndex, value.borrowedOwners);
             if (exprType && exprType->isOwned() && exprType->name == "Anchor" &&
+                !value.projectionBorrow &&
                 !sema.isPlaceExpression(exprStmt->expr.get())) {
                 appendInst(context, currentBlockIndex, MirDropInst{value.text, exprType->describeQualified()});
             }
@@ -280,7 +281,7 @@ std::optional<size_t> lowerStmt(
         // for the whole scan and drop at exit/unwind, never leak.
         std::vector<MirTemporaryDrop> scanDrops = iterable.borrowedOwners;
         const auto* iterableType = sema.lookupExprType(scan->iterable.get());
-        if (iterableType && iterableType->isOwned() &&
+        if (iterableType && iterableType->isOwned() && !iterable.projectionBorrow &&
             !sema.isPlaceExpression(scan->iterable.get())) {
             appendUniqueTemporaryDrop(
                 scanDrops,

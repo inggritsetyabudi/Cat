@@ -1,0 +1,149 @@
+// Owned Array[T, N] elements lower natively end to end (PRD
+// section 22 point 5): drop glue in reverse index order,
+// indexed store dropping the old element exactly once, replace
+// moving the old element out (kept and explicitly discarded),
+// nested Array[Array[String, N], M], a shape field holding an
+// Array[String, N] (reassigned in place), whole-array move into
+// a parameter with early return, return by value, scan binding
+// owned elements as ref T (field reads through the borrow),
+// Maybe/Vec-plain/Anchor/Arena elements, a choice payload
+// holding an Array, temporary-owner projections (make()[0],
+// Anchor.get()[i], scan over a temporary holder's field), and
+// a recursive shape through Array[Arena[Tree], 1]. The
+// default-matrix gate relinks this
+// fixture under ASan/UBSan/LSan: a leak or double drop fails it.
+shape Node {
+    name: String
+    value: Int32
+}
+
+shape Holder {
+    names: Array[String, 2]
+    count: Int32
+}
+
+choice Wrap {
+    full(Array[String, 2])
+    empty
+}
+
+fn early(names: Array[String, 2]) -> Int32 {
+    if names[0].len() > 0 {
+        return 1
+    }
+    return 0
+}
+
+fn make() -> Array[String, 2] {
+    return [String.from("x"), String.from("yy")]
+}
+
+fn make_holder() -> Holder {
+    return Holder { names: [String.from("p"), String.from("qq")], count: 1 }
+}
+
+shape Tree {
+    name: String
+    kids: Array[Arena[Tree], 1]
+}
+
+fn main() -> Int32 {
+    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    scan item over names {
+        println(item.len())
+    }
+    scan item, i over names {
+        println(i)
+        println(item.len())
+    }
+    names[1] = String.from("ccc")
+    println(names[1].len())
+    val old = names.replace(0, String.from("z"))
+    println(old.len())
+    val _ = names.replace(1, String.from("w"))
+    println(names[1].len())
+
+    var nested: Array[Array[String, 2], 2] = [[String.from("a"), String.from("bb")], [String.from("ccc"), String.from("dddd")]]
+    println(nested[1][0].len())
+    val old_row = nested.replace(0, [String.from("z"), String.from("ww")])
+    println(old_row[1].len())
+    scan row over nested {
+        scan item over row {
+            println(item.len())
+        }
+    }
+
+    var nodes: Array[Node, 2] = [Node { name: String.from("n1"), value: 10 }, Node { name: String.from("n22"), value: 20 }]
+    scan node over nodes {
+        println(node.name.len())
+        println(node.value)
+    }
+    val old_node = nodes.replace(0, Node { name: String.from("longer"), value: 11 })
+    println(old_node.name.len())
+    println(nodes[0].name.len())
+
+    var holder: Holder = Holder { names: names, count: 3 }
+    println(holder.names[0].len())
+    println(holder.count)
+    holder.names = [String.from("q"), String.from("rr")]
+    println(holder.names[1].len())
+
+    var whole: Array[String, 2] = [String.from("m"), String.from("nn")]
+    whole = [String.from("o"), String.from("pp")]
+    println(whole[0].len())
+    println(early(whole))
+
+    var made: Array[String, 2] = make()
+    println(made[1].len())
+    var counter: Int32 = 0
+    scan item over made {
+        counter += 1
+        if counter == 1 {
+            skip
+        }
+        println(item.len())
+        stop
+    }
+    println(counter)
+
+    var maybes: Array[Maybe[String], 2] = [Some(String.from("s")), None]
+    scan item over maybes {
+        if item is Some {
+            println(1)
+        } else {
+            println(0)
+        }
+    }
+
+    var vecs: Array[Vec[Int32], 2] = [vec[1, 2], vec[3]]
+    println(vecs[0].len())
+    vecs[1] = vec[4, 5, 6]
+    println(vecs[1].len())
+
+    var anchors: Array[Anchor[String], 2] = [Anchor.new(String.from("a")), Anchor.new(String.from("bb"))]
+    println(anchors[1].get().len())
+    anchors[0] = Anchor.new(String.from("ccc"))
+    println(anchors[0].get().len())
+
+    var arenas: Array[Arena[String], 1] = [Arena[String].new()]
+    val id = arenas[0].alloc(String.from("hello"))
+    println(arenas[0].get(id).len())
+
+    var wrap: Wrap = full([String.from("x"), String.from("yy")])
+    pick wrap {
+        full(wrapped) { println(wrapped[1].len()) }
+        empty { println(0) }
+    }
+
+    println(make()[0].clone().len())
+    scan item over make_holder().names {
+        println(item.len())
+    }
+    var boxed: Array[Anchor[Array[String, 2]], 1] = [Anchor.new([String.from("a"), String.from("bb")])]
+    println(boxed[0].get()[1].len())
+
+    var tree: Tree = Tree { name: String.from("root"), kids: [Arena[Tree].new()] }
+    val kid = tree.kids[0].alloc(Tree { name: String.from("kid"), kids: [Arena[Tree].new()] })
+    println(tree.kids[0].get(kid).name.len())
+    return 0
+}

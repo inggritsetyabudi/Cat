@@ -1,0 +1,23 @@
+// Fixed Array element stores follow the Vec rule: mutable storage
+// or a `ref mut` view. That covers a `ref mut` parameter, an Array
+// field of a `var` owner, and a `val` binding holding a `ref mut`
+// view (the binding is immutable, the view is not).
+shape Box {
+    values: Array[Int32, 3]
+}
+
+fn set_first(values: ref mut Array[Int32, 3]) {
+    values[0] = 9
+}
+
+fn main() {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    set_first(ref mut values)
+    val view: ref mut Array[Int32, 3] = ref mut values
+    view[1] = 8
+    println(values[0])
+    println(values[1])
+    var box = Box { values: [4, 5, 6] }
+    box.values[2] = 7
+    println(box.values[2])
+}

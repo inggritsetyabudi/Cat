@@ -1,0 +1,14 @@
+// An element store through a `ref mut` parameter is legal in
+// general, but not while a scan over a shared ref of the same
+// Array is handing out element refs.
+fn bad(values: ref mut Array[Int32, 3]) {
+    scan value over ref values {
+        values[0] = 9
+        println(value)
+    }
+}
+
+fn main() {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    bad(ref mut values)
+}

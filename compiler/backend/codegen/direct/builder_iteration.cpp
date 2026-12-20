@@ -149,13 +149,22 @@ void FunctionBuilder::materialize_iter_binding(const PendingIterBinding& binding
         element_pointer = builder.CreateInBoundsGEP(
             abi_type(binding.item_type), pointer, {index}, temp_name("iter.item.ptr"));
     }
-    llvm::Value* item = load_from_align(
-        element_pointer, binding.item_type, item_align, temp_name("iter.item"));
-    store_to_align(state.item_slot, binding.item_type, item_align, item);
+    // An owned element binds as `ref T` (PRD section 22 point 5):
+    // the item identity holds the element address inside the
+    // owner, never a shallow copy that could drop twice. Plain
+    // elements keep the by-value item slot.
+    const bool ref_item =
+        is_direct_ref_type(normalize_direct_type(binding.item_type));
+    if (!ref_item) {
+        llvm::Value* item = load_from_align(
+            element_pointer, binding.item_type, item_align, temp_name("iter.item"));
+        store_to_align(state.item_slot, binding.item_type, item_align, item);
+    }
     llvm::Value* next_index =
         builder.CreateAdd(index, builder.getInt64(1), temp_name("iter.next.index"));
     store_to_align(state.index_slot, "USize", 8, next_index);
-    addresses_by_identity[item_identity] = state.item_slot;
+    addresses_by_identity[item_identity] =
+        ref_item ? element_pointer : state.item_slot;
     values_by_identity.erase(item_identity);
     if (!index_identity.empty() && state.visible_index_slot != nullptr) {
         addresses_by_identity[index_identity] = state.visible_index_slot;
@@ -303,8 +312,15 @@ void FunctionBuilder::build_index(const LirIndexInst& index) {
 
 void FunctionBuilder::build_store_index(const LirStoreIndexInst& store) {
     const std::string element = iterable_element(*this, store.object);
+    // Bounds check first (an out-of-range index traps before any
+    // drop), then materialize the new value, then drop the old
+    // owned element exactly once before the store. Plain scalar
+    // and Id[T] elements carry no drop glue.
     llvm::Value* pointer = index_address(store.object, store.index, element);
     llvm::Value* operand = materialize_for(store.value, element);
+    if (type_info(element).owned_drop) {
+        emit_owned_drop(element, pointer);
+    }
     store_to_align(pointer, element, type_info(element).align_bytes, operand);
 }
 

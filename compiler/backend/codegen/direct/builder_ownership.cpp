@@ -116,7 +116,14 @@ void FunctionBuilder::build_store_field(const LirStoreFieldInst& store) {
     if (first_initialization) {
         auto& initialized = initialized_fields[identity];
         initialized.insert(store.field);
-        if (!aggregate.fields.empty() && initialized.size() >= aggregate.fields.size()) {
+        // Array literal elements are numeric fields with no fields
+        // list; the element count is the completion bound, so a
+        // later field store drops the old value instead of treating
+        // the array as still uninitialized.
+        const std::size_t field_count = aggregate.kind == DirectTypeKind::Array
+            ? aggregate.array_length
+            : aggregate.fields.size();
+        if (field_count != 0 && initialized.size() >= field_count) {
             uninitialized_owned_aggregates.erase(identity);
             initialized_fields.erase(identity);
         }
@@ -326,6 +333,19 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
             builder.CreateCall(
                 module_builder.runtime_function("claw.runtime.anchor.free", void_type, {pointer_type}),
                 {cell});
+        }
+        return;
+    }
+    if (info.kind == DirectTypeKind::Array) {
+        // Owned elements drop exactly once in reverse index order
+        // (PRD section 22 point 5), recursing into nested Arrays,
+        // shapes, choices, Anchor/Arena and plain-element Vecs.
+        for (std::size_t i = info.array_length; i-- > 0;) {
+            llvm::Value* element_address = builder.CreateInBoundsGEP(
+                abi_type(normalized), address,
+                {builder.getInt64(0), builder.getInt64(i)},
+                temp_name("array.drop.element.addr"));
+            emit_owned_drop(info.element_type, element_address);
         }
         return;
     }

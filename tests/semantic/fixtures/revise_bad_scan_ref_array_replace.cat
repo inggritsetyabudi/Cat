@@ -1,0 +1,11 @@
+// Scanning through an inline shared `ref` still hands out a ref to
+// each element, so replacing an element of the owner mid-scan is
+// rejected even though the iterable itself is read-only.
+fn main() {
+    var names: Array[String, 2] = [String.from("a"), String.from("b")]
+    scan name over ref names {
+        val old = names.replace(0, String.from("z"))
+        println(name)
+        println(old)
+    }
+}

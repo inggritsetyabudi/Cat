@@ -524,6 +524,33 @@ std::optional<DirectTypeInfo> resolve_type(
             info.owned_drop = true;
             return info;
         }
+        // The same cycle through a fixed array of heap cells
+        // (Tree { kids: Array[Arena[Tree], 1] }): each element is
+        // one pointer slot, so the array layout is known without
+        // resolving the payload again; drop recurses through the
+        // outlined Arena/Anchor glue.
+        if (parsed.has_value() && !parsed->is_ref && parsed->base == "Array" &&
+            parsed->args.size() == 2) {
+            const auto element_parsed = parse_type(parsed->args.front());
+            const auto length = parse_array_length(parsed->args[1]);
+            if (element_parsed.has_value() && !element_parsed->is_ref &&
+                (element_parsed->base == "Arena" ||
+                 element_parsed->base == "Anchor") &&
+                element_parsed->args.size() == 1 &&
+                !is_direct_ref_type(element_parsed->args.front()) &&
+                length.has_value() &&
+                *length <= kMaxTypeSizeBytes / 8) {
+                DirectTypeInfo info;
+                info.normalized = normalized;
+                info.kind = DirectTypeKind::Array;
+                info.element_type = parsed->args.front();
+                info.array_length = *length;
+                info.size_bytes = *length * 8;
+                info.align_bytes = 8;
+                info.owned_drop = true;
+                return info;
+            }
+        }
         return std::nullopt;
     }
     const auto finish = [&](std::optional<DirectTypeInfo> info) {
@@ -680,15 +707,41 @@ std::optional<DirectTypeInfo> resolve_type(
         info.size_bytes = round_up_to(size, info.align_bytes);
         return finish(info);
     }
-    if (base == "Array" && parsed->args.size() == 2 &&
-        is_direct_plain_scalar_type(parsed->args.front())) {
-        // Plain scalar or Id[T] elements at every native width, as
-        // in Vec/Span: no per-element drop glue, and the stride is
-        // the resolved element size (Range pattern), so Bool/Char/
-        // Int128/Float64/Id[T] all lay out from one definition.
-        const auto element = resolve_type(program, parsed->args.front(), active);
-        if (!element.has_value()) {
+    if (base == "Array" && parsed->args.size() == 2) {
+        // PRD section 22 point 5: the element type is unrestricted,
+        // including drop types (String, shape, choice/Maybe,
+        // Anchor, Arena, plain-element Vec, nested Array). The
+        // array admits exactly when its element resolves natively;
+        // owned_drop follows the element and the builder drops
+        // elements in reverse order. Borrowed elements (ref T,
+        // Str, Span, a view shape, a ref payload) and Unit stay
+        // rejected: an Array owns its elements, it cannot store a
+        // borrow. Vec/Span keep the plain scalar or Id[T] element
+        // boundary below, so Vec[String] still rejects by name.
+        // The stride is the resolved element size (Range pattern),
+        // so every element width lays out from one definition.
+        const std::string& element_type = parsed->args.front();
+        if (is_direct_ref_type(element_type) ||
+            element_type.find("ref ") != std::string::npos) {
             return finish(std::nullopt);
+        }
+        const auto element = resolve_type(program, element_type, active);
+        if (!element.has_value() || element->size_bytes == 0 ||
+            element->kind == DirectTypeKind::Unit ||
+            element->kind == DirectTypeKind::Str ||
+            element->kind == DirectTypeKind::Span ||
+            element->kind == DirectTypeKind::Ref ||
+            element->size_bytes % element->align_bytes != 0) {
+            return finish(std::nullopt);
+        }
+        if (element->kind == DirectTypeKind::Shape) {
+            const auto element_parsed = parse_type(element_type);
+            const LirShape* element_shape = element_parsed.has_value()
+                ? find_direct_shape(program, element_parsed->base)
+                : nullptr;
+            if (element_shape != nullptr && element_shape->isViewShape) {
+                return finish(std::nullopt);
+            }
         }
         const auto length = parse_array_length(parsed->args[1]);
         if (!length.has_value() ||
@@ -696,10 +749,11 @@ std::optional<DirectTypeInfo> resolve_type(
             return finish(std::nullopt);
         }
         info.kind = DirectTypeKind::Array;
-        info.element_type = parsed->args.front();
+        info.element_type = element_type;
         info.array_length = *length;
         info.size_bytes = *length * element->size_bytes;
         info.align_bytes = element->align_bytes;
+        info.owned_drop = element->owned_drop;
         return finish(info);
     }
     if (base == "Span" && parsed->args.size() == 1 &&

@@ -1,0 +1,7 @@
+// Array[Vec[String], 1] is blocked by its owned Vec element:
+// the admission diagnostic must name the Array element boundary
+// (the type the user wrote), not only the nested Vec mention.
+fn main() {
+    var groups: Array[Vec[String], 1] = [vec[String.from("x")]]
+    println(groups.len())
+}

@@ -1,0 +1,15 @@
+// Scanning through `ref holder.values` borrows that field path:
+// replacing an element of the same field mid-scan is rejected.
+shape Holder {
+    values: Array[Int32, 3]
+    other: Int32
+}
+
+fn main() {
+    var holder = Holder { values: [1, 2, 3], other: 0 }
+    scan value over ref holder.values {
+        val old = holder.values.replace(0, 9)
+        println(value)
+        println(old)
+    }
+}

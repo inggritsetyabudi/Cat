@@ -1,0 +1,41 @@
+// Array.len()/is_empty() lower natively as the compile-time N
+// from Array[T, N] (N >= 1, so is_empty is always false): plain
+// and owned elements, val/var bindings, a ref view, a shape
+// field receiver, a by-value parameter, temporaries, and a
+// nested scan row (ref Array) receiver all take the same path.
+shape Holder {
+    names: Array[String, 2]
+    values: Array[Int32, 3]
+}
+
+fn sized(names: Array[String, 2]) -> USize {
+    return names.len()
+}
+
+fn main() -> Int32 {
+    val plain: Array[Int32, 3] = [10, 20, 30]
+    println(plain.len())
+    println(plain.is_empty())
+    var owned: Array[String, 2] = [String.from("a"), String.from("bb")]
+    println(owned.len())
+    println(owned.is_empty())
+    val view: ref Array[String, 2] = ref owned
+    println(view.len())
+    println(view.is_empty())
+    var holder: Holder = Holder { names: [String.from("x"), String.from("yy")], values: [1, 2, 3] }
+    println(holder.names.len())
+    println(holder.values.len())
+    println(holder.values.is_empty())
+    println(sized([String.from("m"), String.from("nn")]))
+    println([1, 2, 3, 4].len())
+    println([String.from("q")].len())
+    var nested: Array[Array[String, 2], 2] = [[String.from("a"), String.from("b")], [String.from("c"), String.from("d")]]
+    scan row over nested {
+        println(row.len())
+        println(row.is_empty())
+    }
+    if plain.len() == 3 {
+        println(1)
+    }
+    return 0
+}

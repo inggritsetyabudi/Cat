@@ -75,6 +75,12 @@ struct MirValue {
     std::vector<MirTemporaryDrop> borrowedOwners;
     MirPlaceKind placeKind = MirPlaceKind::Unknown;
     MirUseKind useKind = MirUseKind::Unknown;
+    // Field/index projection of an owned value: the result is a
+    // borrow of the owner's storage, never an owned temporary to
+    // drop itself (indexing/field access does not move out).
+    // Temporary owners behind it ride in borrowedOwners and drop
+    // after the projection's last use.
+    bool projectionBorrow = false;
 };
 
 struct MirParam {
