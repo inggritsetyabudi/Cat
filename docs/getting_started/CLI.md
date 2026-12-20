@@ -74,7 +74,7 @@ Native backends (`--native-backend=`):
   error[CAT0302]: the legacy '--native-backend=clang' backend has been retired
    = help: remove '--native-backend=clang' to use the default 'llvm-direct-lld' backend (no external clang)
   ```
-- `llvm-object` and `llvm-direct` — explicit transitional paths (object emission / direct module construction, still linked by external `clang`; the text emitter also remains). Fase 4 retires these separately; the no-clang claim belongs to the default backend only.
+- `llvm-object` and `llvm-direct` — explicit transitional paths (object emission / direct module construction, still linked by external `clang`; the text emitter also remains). The Fase 4 retirement package was ratified on 2026-12-20, but slice 1 only migrated test expectations to the no-flag default: both tokens still work today, and their coded retirement (with `claw llvm` moving onto the direct builder and the `emit-llvm` alias retiring) is slices 2-4, not yet done. The no-clang claim belongs to the default backend only.
 
 Before generating code, the default backend verifies declared shape/choice layouts against the natural layout, CFG initialization/ownership state (double drop, use-after-drop, uninitialized use), mutability/address rules for stores, and finite size/depth caps on types; malformed LIR is rejected with a named diagnostic instead of reaching code generation. The safe foreign contract boundary is `abi = "c"` with Int32/Int64/UInt32/UInt64/USize/Float32/Float64 scalars only. Span index/store/scan are supported, and `Array.span()` constructs a `Span[Int32]`/`Span[UInt8]` from a borrowed fixed array, executed through `main` on the default backend; returning a Span of a local array is rejected and there is no implicit Array-to-Span coercion.
 
