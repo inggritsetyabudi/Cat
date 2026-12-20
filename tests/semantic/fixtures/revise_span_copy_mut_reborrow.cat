@@ -26,7 +26,10 @@ fn fill_part(values: ref mut Array[Int32, 3]) {
     }
 }
 
-fn main() {
+// No `fn main`: `ref mut Array` parameters are frontend-tracked but
+// not yet admitted by the default native backend, while the text
+// path lowers them, so an executable fixture would pin a divergence.
+share fn run_it() {
     var numbers: Array[Int32, 3] = [1, 2, 3]
     println(fill(ref mut numbers))
     fill_part(ref mut numbers)
