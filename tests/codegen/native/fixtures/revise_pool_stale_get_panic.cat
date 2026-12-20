@@ -1,0 +1,10 @@
+// Debug get on a stale id (issued before reset) panics; the
+// never-panic path is try_get returning Fail(StaleId).
+fn main() -> Int32 {
+    var pool: Pool[Int32, 2] = Pool[Int32, 2].new()
+    val id = pool.alloc(1)
+    println(pool.get(id))
+    pool.reset()
+    println(pool.get(id))
+    return 0
+}

@@ -2,8 +2,8 @@
 // (PRD section 22 point 5): Array[Int32, N] on a `var` binding,
 // Vec[Int32], Array[Float64, N], and Array[Id[T], N] each return
 // the old element and store the new one in place. Owned Array
-// elements replace natively too (revise_replace_owned.cat);
-// owned Vec elements stay staged.
+// elements replace natively too (revise_replace_owned.cat,
+// revise_vec_owned_elements.cat).
 shape Node {
     value: Int32
 }

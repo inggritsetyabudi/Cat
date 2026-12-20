@@ -123,7 +123,7 @@ At the time of this file:
 - must-use for `Result` and `Maybe` statement values is enforced
 - LLVM IR and native executable generation exist for the supported subset
 - product default backend `llvm-direct-lld` (no external `clang`); legacy `--native-backend=clang` and the C runtime retired 2026-12-20 (Fase 3, flag rejected `error[CAT0302]`); Fase 4 slices 2-4 completed 2026-12-20 (both tokens rejected `error[CAT0302]`, text emitter + external-clang tail removed, `claw llvm` on the direct builder, `emit-llvm` retired)
-- Arena final `Arena[T]`/`Id[T]` is implemented (PRD section 21); `Pool[T, N]` is frontend-tracked with native inline lowering staged (PRD section 22 point 14); the 13 final decisions of 2026-12-19 (PRD section 22) are implemented or frontend-tracked per point, with native lowering staged by name where noted in STATUS
+- Arena final `Arena[T]`/`Id[T]` is implemented (PRD section 21); `Pool[T, N]` native inline lowering is implemented on the default backend (PRD section 22 point 14; `static` Pool still rejected by name); the 13 final decisions of 2026-12-19 (PRD section 22) are implemented or frontend-tracked per point, with native lowering staged by name where noted in STATUS
 - implementation status: `docs/compiler/STATUS.md` (dated); do not restate status here
 
 ## Near-Term Roadmap

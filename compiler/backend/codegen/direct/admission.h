@@ -95,6 +95,7 @@ enum class DirectTypeKind {
     String,
     Anchor,
     Arena,
+    Pool,
     Id,
     Tuple,
     Shape,
@@ -129,9 +130,10 @@ struct DirectTypeInfo {
     DirectTypeKind kind = DirectTypeKind::Unit;
     std::size_t size_bytes = 0;
     std::size_t align_bytes = 1;
-    // Anchor payload, Range/Array/Span element, or Ref inner type.
+    // Anchor/Arena/Pool payload, Range/Array/Span/Vec element, or
+    // Ref inner type.
     std::string element_type;
-    std::size_t array_length = 0; // Array element count
+    std::size_t array_length = 0; // Array element count / Pool capacity
     std::vector<DirectFieldInfo> fields; // Tuple and Shape
     std::vector<DirectCaseInfo> cases;   // Choice
     std::size_t tag_size_bytes = 4;      // Choice
@@ -161,12 +163,9 @@ bool direct_param_is_address(
 bool is_signed_direct_integer_type(std::string_view normalized_type);
 bool is_unsigned_direct_integer_type(std::string_view normalized_type);
 bool is_direct_integer_type(std::string_view normalized_type);
-// Collection element boundary for Vec[T] / Span[T] (Array[T, N]
-// admits any natively resolved element, drop types included):
-// plain scalars at every native width plus the plain arena handle
-// Id[T] ({index, generation, tag}, 24 bytes, align 8). Element
-// size/align come from resolve_direct_type, never a side table.
-bool is_direct_plain_scalar_type(std::string_view normalized_type);
+// Collection elements (Array/Vec/Span) admit any natively
+// resolved element, drop types included; element size/align come
+// from resolve_direct_type, never a side table.
 bool is_direct_floating_type(std::string_view normalized_type);
 unsigned direct_integer_bit_width(std::string_view normalized_type);
 

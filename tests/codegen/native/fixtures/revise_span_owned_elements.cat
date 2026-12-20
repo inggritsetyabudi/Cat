@@ -1,0 +1,64 @@
+// Span[T] over owned elements lowers natively (PRD section 22
+// points 4-5): span() / span(a, b) / try_span(a, b) from Vec and
+// Array owners, Span[String] parameters, scan binding ref T, and
+// indexed store through a writable span from a named ref mut
+// binding (dropping the old element exactly once; verification
+// reads back through scan and the owner after the view ends).
+// A Span never drops its elements: the owner does, exactly
+// once. The default-matrix gate relinks this fixture under
+// ASan/UBSan/LSan.
+fn total_len(view: Span[String]) -> USize {
+    var total: USize = 0
+    scan item over view {
+        total += item.len()
+    }
+    return total
+}
+
+fn main() -> Int32 {
+    var words: Vec[String] = vec[String.from("a"), String.from("bb"), String.from("ccc")]
+    if true {
+        val r: ref mut Vec[String] = ref mut words
+        var view = r.span(0, 2)
+        view[0] = String.from("zzzz")
+        scan item over view {
+            println(item.len())
+        }
+    }
+    println(words[0].len())
+    println(total_len(words.span()))
+    println(total_len(words.span(1, 3)))
+    val whole = words.span()
+    println(whole.len())
+    println(whole.is_empty())
+    println(whole[2].len())
+    val maybe_view = words.try_span(1, 3)
+    pick maybe_view {
+        Some(view) { println(total_len(view)) }
+        None { println(0 - 1) }
+    }
+    val missing = words.try_span(2, 9)
+    pick missing {
+        Some(view) { println(view.len()) }
+        None { println(0 - 1) }
+    }
+
+    var names: Array[String, 2] = [String.from("p"), String.from("qq")]
+    if true {
+        val r: ref mut Array[String, 2] = ref mut names
+        var view = r.span()
+        view[1] = String.from("rrr")
+        scan item over view {
+            println(item.len())
+        }
+    }
+    println(names[1].len())
+    println(total_len(names.span()))
+    println(total_len(names.span(0, 1)))
+    val array_missing = names.try_span(0, 3)
+    pick array_missing {
+        Some(view) { println(view.len()) }
+        None { println(0 - 2) }
+    }
+    return 0
+}

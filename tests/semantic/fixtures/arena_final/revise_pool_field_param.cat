@@ -1,5 +1,6 @@
 // Pool[T, N] in a shape field, behind ref mut, and as an Arena
-// payload: frontend tracking only, lowering staged by name.
+// payload: lowered natively on the default backend (exact stdout
+// pinned in run_llvm_direct_tests.py).
 shape Node {
     value: Int32
 }

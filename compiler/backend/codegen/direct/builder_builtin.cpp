@@ -1,7 +1,9 @@
 #include "backend/codegen/direct/builder_internal.h"
 
+#include <llvm/IR/Attributes.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Function.h>
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Value.h>
 
@@ -27,7 +29,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
     auto* void_type = llvm::Type::getVoidTy(module_builder.context);
     auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
-    const auto extract = [&](llvm::Value* aggregate, unsigned index, const char* prefix) {
+    const auto extract = [&](llvm::Value* aggregate, unsigned index, std::string_view prefix) {
         return builder.CreateExtractValue(aggregate, {index}, temp_name(prefix));
     };
     const auto make_buffer = [&](llvm::Value* data, llvm::Value* length, llvm::Value* capacity,
@@ -267,8 +269,9 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
                 {buffer});
             construct_choice(result_slot, call.type, "None", {});
         } else {
-            // Move the element out; plain scalar and Id[T] elements
-            // carry no drop glue, so the load is the whole transfer.
+            // Move the element out; len already moved down, so the
+            // Vec drop never drops it and the load is the whole
+            // transfer, owned elements included.
             const std::string element_name = temp_name("vec.pop.element");
             values_by_identity[element_name] = load_from_align(
                 slot, vec.element_type, element.align_bytes, element_name);
@@ -358,8 +361,30 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         return;
     }
 
-if (tag == "Arena.new") {
+    if (tag == "Arena.new" || tag == "Pool.new") {
         if (!call.result.has_value()) {
+            return;
+        }
+        if (tag == "Pool.new") {
+            // Inline storage starts empty: {tag, generation=1,
+            // len=0, slots poison}. The tag is unique per pool for
+            // the life of the process, minted from the same counter
+            // as Arena[T] so ids are foreign across profiles.
+            llvm::Value* pool_tag = builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.pool.next_tag", i64_type, {}),
+                {}, temp_name("pool.new.tag"));
+            llvm::Type* pool_type = abi_type(call.type);
+            llvm::Value* value = builder.CreateInsertValue(
+                llvm::PoisonValue::get(pool_type), pool_tag, {0},
+                temp_name("pool.new.first"));
+            value = builder.CreateInsertValue(
+                value, builder.getInt64(1), {1}, temp_name("pool.new.second"));
+            value = builder.CreateInsertValue(
+                value, builder.getInt64(0), {2},
+                sanitize_local_name(*call.result));
+            values_by_identity[*call.result] = value;
+            addresses_by_identity.erase(*call.result);
             return;
         }
         const DirectTypeInfo arena = type_info(call.type);
@@ -374,15 +399,32 @@ if (tag == "Arena.new") {
         addresses_by_identity.erase(*call.result);
         return;
     }
+    // Arena[T] heap and Pool[T, N] inline share the identical API;
+    // only storage access differs (runtime handle vs inline fields
+    // at the owner's address, admission proved the Pool place).
     if (tag == "Arena.alloc" || tag == "Arena.try_alloc" ||
         tag == "Arena.get" || tag == "Arena.get_mut" ||
         tag == "Arena.try_get" || tag == "Arena.try_get_mut" ||
-        tag == "Arena.reset" || tag == "Arena.len") {
+        tag == "Arena.reset" || tag == "Arena.len" ||
+        tag == "Pool.alloc" || tag == "Pool.try_alloc" ||
+        tag == "Pool.get" || tag == "Pool.get_mut" ||
+        tag == "Pool.try_get" || tag == "Pool.try_get_mut" ||
+        tag == "Pool.reset" || tag == "Pool.len") {
+        const bool is_pool = tag.rfind("Pool.", 0) == 0;
+        const std::string fam = is_pool ? "pool" : "arena";
+        const std::string method_name = tail_segment(tag);
         const LirValue& arena_receiver = *call.builtinReceiver;
         const DirectTypeInfo arena = type_info(
             strip_direct_ref(normalize_direct_type(arena_receiver.type)));
         const std::string payload_type = arena.element_type;
-        llvm::Value* handle = materialize_value(arena_receiver, arena_receiver.type);
+        const std::string pool_type =
+            strip_direct_ref(normalize_direct_type(arena_receiver.type));
+        llvm::Value* handle = is_pool
+            ? nullptr
+            : materialize_value(arena_receiver, arena_receiver.type);
+        llvm::Value* pool_address = is_pool
+            ? materialize_address(arena_receiver, arena_receiver.type)
+            : nullptr;
         const auto runtime_call = [&](const char* symbol, llvm::Type* result_type,
                                       std::vector<llvm::Type*> params,
                                       std::vector<llvm::Value*> args,
@@ -391,49 +433,121 @@ if (tag == "Arena.new") {
                 module_builder.runtime_function(symbol, result_type, params),
                 args, temp_name(name));
         };
-        if (tag == "Arena.len") {
+        const auto defect_function = [&](const char* symbol) {
+            llvm::Function* function =
+                module_builder.runtime_function(symbol, void_type, {});
+            function->addFnAttr(llvm::Attribute::NoReturn);
+            return function;
+        };
+        // Pool header fields: 0 tag, 1 generation, 2 len.
+        const auto load_pool_field = [&](unsigned index, const char* name) {
+            llvm::Value* field_ptr = builder.CreateInBoundsGEP(
+                abi_type(pool_type), pool_address,
+                {builder.getInt32(0), builder.getInt32(index)},
+                temp_name(std::string(name) + ".ptr"));
+            llvm::LoadInst* load = builder.CreateLoad(
+                i64_type, field_ptr, temp_name(name));
+            load->setAlignment(llvm::Align(8));
+            return static_cast<llvm::Value*>(load);
+        };
+        const auto store_pool_field = [&](unsigned index, llvm::Value* value,
+                                          const char* name) {
+            llvm::Value* field_ptr = builder.CreateInBoundsGEP(
+                abi_type(pool_type), pool_address,
+                {builder.getInt32(0), builder.getInt32(index)},
+                temp_name(std::string(name) + ".ptr"));
+            llvm::StoreInst* store = builder.CreateStore(value, field_ptr);
+            store->setAlignment(llvm::Align(8));
+        };
+        const auto len_value = [&]() {
+            return is_pool
+                ? load_pool_field(2, "pool.len")
+                : runtime_call("claw.runtime.arena.len", i64_type,
+                               {pointer_type}, {handle}, "arena.len");
+        };
+        const auto slot_at = [&](llvm::Value* index) -> llvm::Value* {
+            if (is_pool) {
+                return builder.CreateInBoundsGEP(
+                    abi_type(pool_type), pool_address,
+                    {builder.getInt32(0), builder.getInt32(3), index},
+                    temp_name("pool.slot"));
+            }
+            return runtime_call(
+                "claw.runtime.arena.slot", pointer_type,
+                {pointer_type, i64_type}, {handle, index}, "arena.slot");
+        };
+        if (method_name == "len") {
             if (call.result.has_value()) {
-                values_by_identity[*call.result] = runtime_call(
-                    "claw.runtime.arena.len", i64_type, {pointer_type}, {handle},
-                    "arena.len");
+                values_by_identity[*call.result] = len_value();
                 addresses_by_identity.erase(*call.result);
             }
             return;
         }
-        if (tag == "Arena.reset") {
+        if (method_name == "reset") {
             // Drop owned payloads in reverse allocation order, then
-            // len = 0 and generation rises; capacity is retained.
-            emit_arena_drop_payloads(handle, payload_type);
-            builder.CreateCall(
-                module_builder.runtime_function(
-                    "claw.runtime.arena.reset", void_type, {pointer_type}),
-                {handle});
+            // len = 0 and generation rises; Arena capacity and Pool
+            // inline slots are retained for reuse.
+            if (is_pool) {
+                emit_pool_drop_payloads(pool_address, pool_type);
+                llvm::Value* generation =
+                    load_pool_field(1, "pool.reset.generation");
+                store_pool_field(2, builder.getInt64(0), "pool.reset.len");
+                store_pool_field(
+                    1, builder.CreateAdd(generation, builder.getInt64(1),
+                                         temp_name("pool.reset.next.generation")),
+                    "pool.reset.generation.store");
+            } else {
+                emit_arena_drop_payloads(handle, payload_type);
+                builder.CreateCall(
+                    module_builder.runtime_function(
+                        "claw.runtime.arena.reset", void_type, {pointer_type}),
+                    {handle});
+            }
             return;
         }
-        if (tag == "Arena.alloc" || tag == "Arena.try_alloc") {
-            const bool fallible = tag == "Arena.try_alloc";
-            llvm::Value* index = runtime_call(
-                "claw.runtime.arena.len", i64_type, {pointer_type}, {handle},
-                "arena.alloc.index");
-            llvm::Value* generation = runtime_call(
-                "claw.runtime.arena.generation", i64_type, {pointer_type}, {handle},
-                "arena.alloc.generation");
-            llvm::Value* arena_tag = runtime_call(
-                "claw.runtime.arena.tag", i64_type, {pointer_type}, {handle},
-                "arena.alloc.tag");
-            llvm::Value* slot = runtime_call(
-                fallible ? "claw.runtime.arena.try_reserve"
-                         : "claw.runtime.arena.reserve",
-                pointer_type, {pointer_type}, {handle}, "arena.alloc.slot");
+        if (method_name == "alloc" || method_name == "try_alloc") {
+            const bool fallible = method_name == "try_alloc";
+            llvm::Value* index = len_value();
+            llvm::Value* generation = is_pool
+                ? load_pool_field(1, "pool.alloc.generation")
+                : runtime_call("claw.runtime.arena.generation", i64_type,
+                               {pointer_type}, {handle},
+                               "arena.alloc.generation");
+            llvm::Value* owner_tag = is_pool
+                ? load_pool_field(0, "pool.alloc.tag")
+                : runtime_call("claw.runtime.arena.tag", i64_type,
+                               {pointer_type}, {handle}, "arena.alloc.tag");
+            llvm::Value* slot = nullptr;
+            llvm::Value* has_room = nullptr;
+            if (is_pool) {
+                // Pool-full is OOM: alloc aborts, try_alloc is None.
+                // The slot GEP at index == capacity is one past the
+                // slots array and is never dereferenced on that path.
+                has_room = builder.CreateICmpSLT(
+                    index, builder.getInt64(arena.array_length),
+                    temp_name("pool.alloc.has_room"));
+                slot = slot_at(index);
+            } else {
+                slot = runtime_call(
+                    fallible ? "claw.runtime.arena.try_reserve"
+                             : "claw.runtime.arena.reserve",
+                    pointer_type, {pointer_type}, {handle},
+                    "arena.alloc.slot");
+                has_room = builder.CreateICmpNE(
+                    slot, llvm::ConstantPointerNull::get(
+                              llvm::PointerType::getUnqual(
+                                  module_builder.context)),
+                    temp_name("arena.try_alloc.ok"));
+            }
             const auto make_id = [&]() {
                 llvm::Type* id_type = abi_type("Id[" + payload_type + "]");
                 llvm::Value* id = builder.CreateInsertValue(
                     llvm::PoisonValue::get(id_type), index, {0},
-                    temp_name("arena.id.first"));
+                    temp_name(fam + ".id.first"));
                 id = builder.CreateInsertValue(
-                    id, generation, {1}, temp_name("arena.id.second"));
+                    id, generation, {1}, temp_name(fam + ".id.second"));
                 return builder.CreateInsertValue(
-                    id, arena_tag, {2}, temp_name("arena.id"));
+                    id, owner_tag, {2}, temp_name(fam + ".id"));
             };
             const auto store_and_commit = [&]() {
                 const DirectTypeInfo payload = type_info(payload_type);
@@ -442,12 +556,26 @@ if (tag == "Arena.new") {
                         materialize_for(call.args.front(), payload_type);
                     store_to_align(slot, payload_type, payload.align_bytes, operand);
                 }
-                builder.CreateCall(
-                    module_builder.runtime_function(
-                        "claw.runtime.arena.commit", void_type, {pointer_type}),
-                    {handle});
+                if (is_pool) {
+                    store_pool_field(
+                        2,
+                        builder.CreateAdd(index, builder.getInt64(1),
+                                          temp_name("pool.alloc.next.len")),
+                        "pool.alloc.len.store");
+                } else {
+                    builder.CreateCall(
+                        module_builder.runtime_function(
+                            "claw.runtime.arena.commit", void_type, {pointer_type}),
+                        {handle});
+                }
             };
             if (!fallible) {
+                if (is_pool) {
+                    emit_defect_branch(
+                        builder.CreateNot(has_room, temp_name("pool.alloc.full")),
+                        defect_function("claw.runtime.pool.full"),
+                        "pool.alloc");
+                }
                 store_and_commit();
                 if (call.result.has_value()) {
                     values_by_identity[*call.result] = make_id();
@@ -459,23 +587,21 @@ if (tag == "Arena.new") {
                 return;
             }
             // Maybe[Id[T]]: Some(id) on success; on allocation
-            // failure the moved value is dropped exactly once.
+            // failure (or a full pool) the moved value is dropped
+            // exactly once.
             const DirectTypeInfo maybe = type_info(call.type);
             llvm::Value* result_slot = create_entry_alloca(
                 abi_type(call.type), maybe.align_bytes,
-                temp_name(sanitize_local_name(*call.result) + ".arena.try_alloc.addr"));
-            llvm::Value* allocated = builder.CreateICmpNE(
-                slot, llvm::ConstantPointerNull::get(
-                          llvm::PointerType::getUnqual(module_builder.context)),
-                temp_name("arena.try_alloc.ok"));
-            llvm::BasicBlock* some_block = inline_block("arena.try_alloc.some");
-            llvm::BasicBlock* none_block = inline_block("arena.try_alloc.none");
-            llvm::BasicBlock* join_block = inline_block("arena.try_alloc.join");
-            builder.CreateCondBr(allocated, some_block, none_block);
+                temp_name(sanitize_local_name(*call.result) + "." + fam +
+                          ".try_alloc.addr"));
+            llvm::BasicBlock* some_block = inline_block(fam + ".try_alloc.some");
+            llvm::BasicBlock* none_block = inline_block(fam + ".try_alloc.none");
+            llvm::BasicBlock* join_block = inline_block(fam + ".try_alloc.join");
+            builder.CreateCondBr(has_room, some_block, none_block);
             builder.SetInsertPoint(some_block);
             store_and_commit();
             {
-                const std::string id_name = temp_name("arena.try_alloc.id");
+                const std::string id_name = temp_name(fam + ".try_alloc.id");
                 values_by_identity[id_name] = make_id();
                 construct_choice(
                     result_slot, call.type, "Some",
@@ -498,16 +624,48 @@ if (tag == "Arena.new") {
         }
         // get / get_mut / try_get / try_get_mut over an Id[T] argument.
         llvm::Value* id_value = materialize_for(call.args.front(), call.args.front().type);
-        llvm::Value* index = extract(id_value, 0, "arena.id.index");
-        llvm::Value* generation = extract(id_value, 1, "arena.id.generation");
-        llvm::Value* arena_tag = extract(id_value, 2, "arena.id.tag");
-        if (tag == "Arena.get" || tag == "Arena.get_mut") {
-            llvm::Value* slot = runtime_call(
-                "claw.runtime.arena.check", pointer_type,
-                {pointer_type, i64_type, i64_type, i64_type, i64_type},
-                {handle, index, generation, arena_tag,
-                 builder.getInt64(module_builder.release ? 0 : 1)},
-                "arena.get.slot");
+        llvm::Value* index = extract(id_value, 0, fam + ".id.index");
+        llvm::Value* generation = extract(id_value, 1, fam + ".id.generation");
+        llvm::Value* id_tag = extract(id_value, 2, fam + ".id.tag");
+        if (method_name == "get" || method_name == "get_mut") {
+            llvm::Value* slot = nullptr;
+            if (is_pool) {
+                // Debug panics on foreign/stale id; release keeps
+                // only the bounds check, mirroring arena.check.
+                if (!module_builder.release) {
+                    emit_defect_branch(
+                        builder.CreateICmpNE(
+                            id_tag, load_pool_field(0, "pool.get.tag"),
+                            temp_name("pool.get.foreign")),
+                        defect_function("claw.runtime.pool.panic_foreign"),
+                        "pool.get.foreign");
+                    emit_defect_branch(
+                        builder.CreateICmpNE(
+                            generation,
+                            load_pool_field(1, "pool.get.generation"),
+                            temp_name("pool.get.stale")),
+                        defect_function("claw.runtime.pool.panic_stale"),
+                        "pool.get.stale");
+                }
+                llvm::Value* in_bounds = builder.CreateAnd(
+                    builder.CreateICmpSGE(index, builder.getInt64(0),
+                                          temp_name("pool.get.index.nonnegative")),
+                    builder.CreateICmpSLT(index, len_value(),
+                                          temp_name("pool.get.index.within")),
+                    temp_name("pool.get.in_bounds"));
+                emit_defect_branch(
+                    builder.CreateNot(in_bounds, temp_name("pool.get.out_of_bounds")),
+                    defect_function("claw.runtime.pool.panic_out_of_bounds"),
+                    "pool.get.bounds");
+                slot = slot_at(index);
+            } else {
+                slot = runtime_call(
+                    "claw.runtime.arena.check", pointer_type,
+                    {pointer_type, i64_type, i64_type, i64_type, i64_type},
+                    {handle, index, generation, id_tag,
+                     builder.getInt64(module_builder.release ? 0 : 1)},
+                    "arena.get.slot");
+            }
             if (call.result.has_value()) {
                 addresses_by_identity[*call.result] = slot;
                 values_by_identity.erase(*call.result);
@@ -519,14 +677,40 @@ if (tag == "Arena.new") {
         }
         // Result[ref T, ArenaError]: never panics; tag and generation
         // are checked in every profile.
-        llvm::Value* error_code = runtime_call(
-            "claw.runtime.arena.try_check", i64_type,
-            {pointer_type, i64_type, i64_type, i64_type},
-            {handle, index, generation, arena_tag}, "arena.try_get.code");
+        llvm::Value* error_code = nullptr;
+        if (is_pool) {
+            llvm::Value* foreign = builder.CreateICmpNE(
+                id_tag, load_pool_field(0, "pool.try_get.tag"),
+                temp_name("pool.try_get.foreign"));
+            llvm::Value* stale = builder.CreateICmpNE(
+                generation, load_pool_field(1, "pool.try_get.generation"),
+                temp_name("pool.try_get.stale"));
+            llvm::Value* in_bounds = builder.CreateAnd(
+                builder.CreateICmpSGE(index, builder.getInt64(0),
+                                      temp_name("pool.try_get.index.nonnegative")),
+                builder.CreateICmpSLT(index, len_value(),
+                                      temp_name("pool.try_get.index.within")),
+                temp_name("pool.try_get.in_bounds"));
+            error_code = builder.CreateSelect(
+                foreign, builder.getInt64(2),
+                builder.CreateSelect(
+                    stale, builder.getInt64(1),
+                    builder.CreateSelect(
+                        in_bounds, builder.getInt64(0), builder.getInt64(3),
+                        temp_name("pool.try_get.bounds.code")),
+                    temp_name("pool.try_get.stale.code")),
+                temp_name("pool.try_get.code"));
+        } else {
+            error_code = runtime_call(
+                "claw.runtime.arena.try_check", i64_type,
+                {pointer_type, i64_type, i64_type, i64_type},
+                {handle, index, generation, id_tag}, "arena.try_get.code");
+        }
         const DirectTypeInfo result_info = type_info(call.type);
         llvm::Value* result_slot = create_entry_alloca(
             abi_type(call.type), result_info.align_bytes,
-            temp_name(sanitize_local_name(*call.result) + ".arena.try_get.addr"));
+            temp_name(sanitize_local_name(*call.result) + "." + fam +
+                      ".try_get.addr"));
         const DirectCaseInfo* ok_case = nullptr;
         const DirectCaseInfo* err_case = nullptr;
         for (const DirectCaseInfo& item : result_info.cases) {
@@ -548,7 +732,7 @@ if (tag == "Arena.new") {
             llvm::Value* tag_ptr = builder.CreateInBoundsGEP(
                 abi_type(call.type), result_slot,
                 {builder.getInt32(0), builder.getInt32(0)},
-                temp_name("arena.try_get.tag.ptr"));
+                temp_name(fam + ".try_get.tag.ptr"));
             llvm::StoreInst* tag_store = builder.CreateStore(
                 builder.getInt32(case_index_of(item)), tag_ptr);
             tag_store->setAlignment(llvm::Align(result_info.tag_size_bytes));
@@ -556,7 +740,7 @@ if (tag == "Arena.new") {
                 llvm::Value* payload_ptr = builder.CreateInBoundsGEP(
                     llvm::Type::getInt8Ty(module_builder.context), result_slot,
                     {builder.getInt64(result_info.payload_offset_bytes)},
-                    temp_name("arena.try_get.payload.ptr"));
+                    temp_name(fam + ".try_get.payload.ptr"));
                 llvm::StoreInst* payload_store =
                     builder.CreateStore(payload_value, payload_ptr);
                 payload_store->setAlignment(llvm::Align(
@@ -566,16 +750,13 @@ if (tag == "Arena.new") {
             }
         };
         llvm::Value* is_ok = builder.CreateICmpEQ(
-            error_code, builder.getInt64(0), temp_name("arena.try_get.is_ok"));
-        llvm::BasicBlock* ok_block = inline_block("arena.try_get.ok");
-        llvm::BasicBlock* err_block = inline_block("arena.try_get.err");
-        llvm::BasicBlock* join_block = inline_block("arena.try_get.join");
+            error_code, builder.getInt64(0), temp_name(fam + ".try_get.is_ok"));
+        llvm::BasicBlock* ok_block = inline_block(fam + ".try_get.ok");
+        llvm::BasicBlock* err_block = inline_block(fam + ".try_get.err");
+        llvm::BasicBlock* join_block = inline_block(fam + ".try_get.join");
         builder.CreateCondBr(is_ok, ok_block, err_block);
         builder.SetInsertPoint(ok_block);
-        llvm::Value* slot = runtime_call(
-            "claw.runtime.arena.slot", pointer_type, {pointer_type, i64_type},
-            {handle, index}, "arena.try_get.slot");
-        construct_result(ok_case, slot, pointer_type);
+        construct_result(ok_case, slot_at(index), pointer_type);
         builder.CreateBr(join_block);
         builder.SetInsertPoint(err_block);
         {
@@ -592,17 +773,17 @@ if (tag == "Arena.new") {
             };
             llvm::Value* error_tag = builder.CreateSelect(
                 builder.CreateICmpEQ(error_code, builder.getInt64(1),
-                                     temp_name("arena.try_get.stale")),
+                                     temp_name(fam + ".try_get.stale")),
                 builder.getInt32(error_case_index("StaleId")),
                 builder.CreateSelect(
                     builder.CreateICmpEQ(error_code, builder.getInt64(2),
-                                         temp_name("arena.try_get.foreign")),
+                                         temp_name(fam + ".try_get.foreign")),
                     builder.getInt32(error_case_index("ForeignId")),
                     builder.getInt32(error_case_index("OutOfBounds"))),
-                temp_name("arena.try_get.error.tag"));
+                    temp_name(fam + ".try_get.error.tag"));
             llvm::Value* error_value = builder.CreateInsertValue(
                 llvm::PoisonValue::get(abi_type("ArenaError")), error_tag, {0},
-                temp_name("arena.try_get.error"));
+                temp_name(fam + ".try_get.error"));
             construct_result(err_case, error_value, abi_type("ArenaError"));
         }
         builder.CreateBr(join_block);

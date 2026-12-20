@@ -7,7 +7,9 @@ malloc/realloc request, so these paths run instead of remaining
 code-reviewed claims:
 
 - Vec.try_push returns Some(value), leaves the Vec unchanged, and a
-  retry stores the element.
+  retry stores the element, over plain and owned (String) elements;
+  the owned element handed back on failure is dropped exactly once
+  (alloc/free report on its 5-byte buffer).
 - Arena.try_alloc returns None for both the block-directory realloc
   and the payload-block malloc, drops the owned payload exactly once,
   leaves the arena unchanged, and a retry stores it.
@@ -42,12 +44,24 @@ ARENA_TRY = (
     "42\n1\ncat\n2\n",
     "out of memory\n0\ncat\n1\n",
 )
+VEC_OWNED_TRY = (
+    FIXTURES / "revise_vec_owned_try_push_oom.cat",
+    "stored\n5\n10\nstored\n6\n5\n",
+    "5\n4\n10\nstored\n5\n5\n",
+)
+VEC_OWNED_REPORT = "alloc-report size=5 allocations=2 frees=2 overflow=0\n"
 ARENA_REPORT = "alloc-report size=3 allocations=2 frees=2 overflow=0\n"
 ABORT_CASES = (
     (
         "vec-push",
         FIXTURES / "revise_vec_push_oom_abort.cat",
         "realloc:32",
+        "fatal: Vec allocation failed.\n",
+    ),
+    (
+        "vec-push-owned",
+        FIXTURES / "revise_vec_owned_push_oom_abort.cat",
+        "realloc:192",
         "fatal: Vec allocation failed.\n",
     ),
     (
@@ -188,6 +202,25 @@ def main() -> int:
         f"default vec try_push OOM",
         execute(vec_output, artifacts, interposer, "realloc:32"),
         vec_failed,
+    )
+    executions += 1
+
+    owned_source, owned_control, owned_failed = VEC_OWNED_TRY
+    owned_output = artifacts / "default-vec-owned-try-push-oom.exe"
+    build(claw, owned_source, owned_output, artifacts)
+    expect_exact(
+        "default vec owned control",
+        execute(owned_output, artifacts, interposer, report_size=5),
+        owned_control,
+        VEC_OWNED_REPORT,
+    )
+    executions += 1
+    expect_exact(
+        "default vec owned try_push OOM",
+        execute(owned_output, artifacts, interposer, "realloc:192",
+                report_size=5),
+        owned_failed,
+        VEC_OWNED_REPORT,
     )
     executions += 1
 

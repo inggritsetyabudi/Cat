@@ -113,8 +113,8 @@ CASES = {**ADMITTED, **EXTRA}
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
 # closure/f-string lowering is staged (frontend-tracked only),
-# Arena.pool(...) is not a constructor (Pool[T, N] is its own type,
-# frontend-tracked only).
+# Arena.pool(...) is not a constructor (Pool[T, N] is its own type
+# with inline native lowering, executed in the S11 row).
 # Needles are substrings of the real diagnostics; sentinels must stay
 # byte-identical, so a silent fallback or partial artifact fails.
 EXTRA_REJECTED = {
@@ -128,9 +128,6 @@ EXTRA_REJECTED = {
     "arena-pool-not-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_pool.cat",
         "is not a constructor"),
-    "pool-lowering-staged": (
-        ARENA_FINAL / "revise_pool_basic.cat",
-        "Pool[T, N] inline storage lowering is staged"),
     # PRD section 22 points 1-3: generic functions/implements and
     # builtin/derived Show/Default are frontend-complete; native
     # monomorphization and derived lowering are staged and must be
@@ -144,18 +141,6 @@ EXTRA_REJECTED = {
     "builtin-default-staged": (
         GENERIC_CONTRACTS / "admission_builtin_default.cat",
         "builtin and derived Show/Default lowering is staged"),
-    # Owned Array elements lower natively (array-owned-elements
-    # in ADMITTED); owned Vec/Span elements stay staged by name,
-    # and Array[Vec[String], 1] names the Array element boundary.
-    "vec-owned-element-lowering-staged": (
-        FIXTURES / "revise_vec_owned_element_rejected.cat",
-        "owned Vec element drop glue"),
-    "array-span-owned-lowering-staged": (
-        FIXTURES / "revise_array_span_owned_rejected.cat",
-        "Span over owned element type 'String' is staged"),
-    "array-vec-owned-element-lowering-staged": (
-        FIXTURES / "revise_array_vec_owned_element_rejected.cat",
-        "Array[T, N] is admitted when its element type resolves"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
@@ -170,15 +155,18 @@ ROWS = [
                          "duplicate-module-identity"]),
     # Section 3: Char scalar slice only; Float128 stays staged.
     ("S3 Char slice", ["char-range", "nan-cast-char-from"]),
-    # Vec growth (ratified 2026-12-19) rides the S4 plain slice:
-    # push/try_push/pop over plain scalar and Id[T] elements.
-    ("S4 fixed-array/tuple/Vec plain slice",
+    # Vec growth (ratified 2026-12-19) rides the S4 slice:
+    # push/try_push/pop over plain scalar, Id[T] and owned
+    # drop elements (vec-owned-elements, span-owned-elements).
+    ("S4 fixed-array/tuple/Vec slice",
      ["fixed-array", "fixed-array-uint8", "tuples",
       "fixed-array-index-assignment", "vec-literal",
       "vec-span-param", "span-float64-vec-len-param",
       "vec-span-return", "vec-push-pop", "replace-native",
       "array-plain-scalar", "array-drop-element", "replace-owned",
-      "array-len-is-empty", "array-owned-elements"]),
+      "array-len-is-empty", "array-owned-elements",
+      "vec-owned-elements", "span-owned-elements",
+      "vec-owned-try-push-oom", "vec-owned-push-oom-abort"]),
     ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
     ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
                              "duplicate-module-identity"]),
@@ -203,7 +191,8 @@ ROWS = [
       "arena-final-basic", "arena-final-graph", "arena-final-try-alloc",
       "arena-final-reset-stale", "arena-final-wrong-arena",
       "arena-final-owned-payload", "arena-final-try-get",
-      "arena-final-try-get-foreign"]),
+      "arena-final-try-get-foreign", "pool-basic", "pool-field-param",
+      "pool-native", "vec-pool-element"]),
     # Section 12 is a K v0.4 slice executed here for completeness;
     # it is not credited to v0.1-v0.3.
     ("S12 string escapes (v0.4 slice)",
@@ -226,7 +215,7 @@ ROWS = [
     ("S28 try chaining", ["try-contract"]),
     ("S31 Str range views/Span",
      ["str-range-views", "builtin-string-span", "maturity-array-span",
-      "span-range", "span-range-mutable"]),
+      "span-range", "span-range-mutable", "span-owned-elements"]),
     ("S33 implicit return", ["implicit-return", "composition-implicit-result"]),
     # Index compound eval-once is proven by the Span reborrow fixture:
     # span() from ref mut is the unique mutable view, so the compound
@@ -244,7 +233,9 @@ DEFECT_CASES = list(DEFECTS)
 SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "arena-final-owned-payload", "arena-final-try-get",
                    "tuple-owned-destructuring", "composition-owned-result-loops",
-                   "vec-push-pop", "array-owned-elements", "replace-owned"]
+                   "vec-push-pop", "array-owned-elements", "replace-owned",
+                   "vec-owned-elements", "span-owned-elements",
+                   "pool-native"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]

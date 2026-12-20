@@ -15,11 +15,12 @@ namespace admission_detail {
 // the text path: ownership constructors/accessors,
 // sized len/is_empty (Str/String/Span/Vec/Array), String/Vec capacity,
 // Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop and
-// Array.replace (any natively resolved element) / Vec.replace
-// (plain scalar or Id[T] elements),
+// Array.replace / Vec.replace (any natively resolved element,
+// owned drop elements included),
 // Str search, and the final Arena[T]/Id[T]
 // surface (new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/
-// reset/len, owned payloads dropped in reverse order), and the
+// reset/len, owned payloads dropped in reverse order) with the
+// identical Pool[T, N] inline-storage surface, and the
 // integer checked_*/wrapping_*/saturating_* families.
 // Registered-but-unlowered methods (byte-position text methods,
 // has_capacity,
@@ -66,10 +67,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // mode by the preceding LIR bounds check. The load/store
         // swap is the whole transfer for every element type: the
         // old element moves to the caller (who drops it), the new
-        // value moves in, and neither is dropped here. Array
-        // admits any natively resolved element, owned included;
-        // Vec keeps the plain scalar or Id[T] element boundary
-        // (owned Vec elements stay staged, rejected by name).
+        // value moves in, and neither is dropped here. Both admit
+        // any natively resolved element, owned included.
         if (!call.builtinReceiver.has_value()) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' has no explicit receiver value.");
@@ -87,8 +86,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 receiver.type + "' is not " +
                 (tag == "Array.replace"
                      ? "Array[T, N] over a natively resolved element."
-                     : "Vec[T] over a plain scalar or Id[T] element (owned "
-                       "Vec element lowering is staged)."));
+                     : "Vec[T] over a natively resolved element."));
         }
         validate_value(context, receiver, receiver.type, "builtin receiver");
         // Mutable place, mirroring index store: a shared ref is
@@ -108,12 +106,13 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         if (collection->kind == DirectTypeKind::Array) {
             const std::string identity =
                 binding_identity(receiver.bindingKey, receiver.text);
-            const auto definition = context.definitions.find(identity);
-            if (definition == context.definitions.end() ||
-                (definition->second.kind != Definition::Kind::Object &&
-                 definition->second.kind != Definition::Kind::Param) ||
-                (definition->second.kind == Definition::Kind::Param &&
-                 !definition->second.is_address &&
+            const auto definition = lookup_definition(context, identity);
+            if (!definition.has_value() ||
+                (definition->kind != Definition::Kind::Object &&
+                 definition->kind != Definition::Kind::Param &&
+                 !definition->is_address) ||
+                (definition->kind == Definition::Kind::Param &&
+                 !definition->is_address &&
                  receiver_type_text.rfind("ref mut ", 0) != 0)) {
                 reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
                     receiver.text +
@@ -143,16 +142,6 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                  : "f-string lowering is staged (frontend tracking only); "
                    "build the text with `String.from(...)` and ordinary "
                    "methods today."));
-    }
-    if (tag.rfind("Pool.", 0) == 0) {
-        // Pool[T, N] is tracked through sema/HIR/MIR/LIR with the
-        // identical Arena API, but its inline fixed-capacity storage
-        // has no native lowering yet. Reject by name here instead of
-        // silently heap-allocating like Arena[T].
-        reject_admission(context.where() + ": builtin '" + tag +
-            "' is not supported by the native backend yet: Pool[T, N] inline "
-            "storage lowering is staged (frontend tracking only); use "
-            "Arena[T] for a heap arena today.");
     }
     {
         // Integer overflow families (PRD section 22 point 13):
@@ -236,7 +225,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         const DirectTypeInfo result = require_admitted_type(context, call.type, "builtin result");
         if (result.kind != DirectTypeKind::Vec) {
             reject_admission(context.where() + ": builtin 'Vec.literal' result type '" +
-                call.type + "' is not a Vec over a plain scalar or Id[T] element.");
+                call.type + "' is not a Vec over a natively resolved element.");
         }
         for (const LirValue& arg : call.args) {
             validate_value(context, arg, result.element_type, "Vec.literal element");
@@ -255,7 +244,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             context.program, strip_direct_ref(vec_receiver_type.normalized));
         if (!vec.has_value() || vec->kind != DirectTypeKind::Vec) {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                vec_receiver.type + "' is not a Vec over a plain scalar or Id[T] element.");
+                vec_receiver.type + "' is not a Vec over a natively resolved element.");
         }
         validate_value(context, vec_receiver, vec_receiver.type, "builtin receiver");
         // Growth writes the buffer header back into the owner slot, so
@@ -314,23 +303,35 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         validate_value(context, call.args.front(), result.element_type, "Anchor.new argument");
         return;
     }
-if (tag == "Arena.new") {
+    if (tag == "Arena.new" || tag == "Pool.new") {
         if (call.builtinReceiver.has_value() || !call.args.empty()) {
             reject_admission(context.where() +
-                ": builtin 'Arena.new' must take exactly zero arguments.");
+                ": builtin '" + tag + "' must take exactly zero arguments.");
         }
         const DirectTypeInfo result =
             require_admitted_type(context, call.type, "builtin result");
-        if (result.kind != DirectTypeKind::Arena) {
-            reject_admission(context.where() + ": builtin 'Arena.new' result type '" +
-                call.type + "' is not Arena[T].");
+        const DirectTypeKind expected_kind = tag == "Arena.new"
+            ? DirectTypeKind::Arena
+            : DirectTypeKind::Pool;
+        if (result.kind != expected_kind) {
+            reject_admission(context.where() + ": builtin '" + tag + "' result type '" +
+                call.type + "' is not " +
+                (tag == "Arena.new" ? "Arena[T]." : "Pool[T, N]."));
         }
         return;
     }
+    // Arena[T] heap and Pool[T, N] inline share the identical
+    // seven-method API plus len (Arena revision); admission checks
+    // the same signatures for both families.
     if (tag == "Arena.alloc" || tag == "Arena.try_alloc" ||
         tag == "Arena.get" || tag == "Arena.get_mut" ||
         tag == "Arena.try_get" || tag == "Arena.try_get_mut" ||
-        tag == "Arena.reset" || tag == "Arena.len") {
+        tag == "Arena.reset" || tag == "Arena.len" ||
+        tag == "Pool.alloc" || tag == "Pool.try_alloc" ||
+        tag == "Pool.get" || tag == "Pool.get_mut" ||
+        tag == "Pool.try_get" || tag == "Pool.try_get_mut" ||
+        tag == "Pool.reset" || tag == "Pool.len") {
+        const bool is_pool = starts_with(tag, "Pool.");
         if (!call.builtinReceiver.has_value()) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' has no explicit receiver value.");
@@ -340,20 +341,61 @@ if (tag == "Arena.new") {
             require_admitted_type(context, arena_receiver.type, "builtin receiver");
         const auto arena = resolve_direct_type(
             context.program, strip_direct_ref(arena_receiver_type.normalized));
-        if (!arena.has_value() || arena->kind != DirectTypeKind::Arena) {
+        const DirectTypeKind expected_kind = is_pool
+            ? DirectTypeKind::Pool
+            : DirectTypeKind::Arena;
+        if (!arena.has_value() || arena->kind != expected_kind) {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                arena_receiver.type + "' is not Arena[T].");
+                arena_receiver.type + "' is not " +
+                (is_pool ? "Pool[T, N]." : "Arena[T]."));
         }
         validate_value(context, arena_receiver, arena_receiver.type, "builtin receiver");
+        if (is_pool) {
+            // Inline storage lives inside the owner value, so a
+            // mutating method needs the owner's real address:
+            // alloc/reset write len/generation, get_mut returns a
+            // ref mut into the owner's slots. A by-value copy would
+            // mutate a detached snapshot, so the receiver must
+            // resolve to a stack object or an address identity
+            // (field place, ref mut parameter, Arena.get result,
+            // Pool payload binding), mirroring Vec.push. Read-only
+            // methods (len/get/try_get) may read a snapshot copy
+            // (index/field projection); the returned shared ref
+            // cannot write through it. Mutating methods through a
+            // shared ref are read-only, mirroring Array.replace.
+            const bool mutating = method == "alloc" || method == "try_alloc" ||
+                method == "get_mut" || method == "try_get_mut" ||
+                method == "reset";
+            const std::string identity =
+                binding_identity(arena_receiver.bindingKey, arena_receiver.text);
+            const auto definition = lookup_definition(context, identity);
+            if (mutating && (!definition.has_value() ||
+                (definition->kind != Definition::Kind::Object &&
+                 !definition->is_address))) {
+                reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
+                    arena_receiver.text +
+                    "' does not resolve to a Pool place; bind the Pool to a "
+                    "`var` or pass `ref mut` so the inline storage "
+                    "reaches the owner.");
+            }
+            const std::string receiver_type_text =
+                normalize_direct_type(arena_receiver.type);
+            if (mutating && starts_with(receiver_type_text, "ref ") &&
+                !starts_with(receiver_type_text, "ref mut ")) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' through shared ref '" + arena_receiver.text +
+                    "' is not supported by the native backend yet.");
+            }
+        }
         const std::string payload_type = arena->element_type;
         const std::string id_type = "Id[" + payload_type + "]";
-        if (tag == "Arena.reset" || tag == "Arena.len") {
+        if (method == "reset" || method == "len") {
             if (!call.args.empty()) {
                 reject_admission(context.where() +
                     ": builtin '" + tag + "' takes no arguments, got " +
                     std::to_string(call.args.size()) + ".");
             }
-            require_result_type(tag == "Arena.reset" ? "Unit" : "USize");
+            require_result_type(method == "reset" ? "Unit" : "USize");
             return;
         }
         if (call.args.size() != 1) {
@@ -361,18 +403,18 @@ if (tag == "Arena.new") {
                 ": builtin '" + tag + "' takes 1 argument, got " +
                 std::to_string(call.args.size()) + ".");
         }
-        if (tag == "Arena.alloc" || tag == "Arena.try_alloc") {
+        if (method == "alloc" || method == "try_alloc") {
             validate_value(context, call.args.front(), payload_type, tag + " argument");
             require_result_type(
-                tag == "Arena.alloc" ? id_type : "Maybe[" + id_type + "]");
+                method == "alloc" ? id_type : "Maybe[" + id_type + "]");
             return;
         }
         validate_value(context, call.args.front(), id_type, tag + " argument");
-        if (tag == "Arena.get") {
+        if (method == "get") {
             require_result_type("ref " + payload_type);
-        } else if (tag == "Arena.get_mut") {
+        } else if (method == "get_mut") {
             require_result_type("ref mut " + payload_type);
-        } else if (tag == "Arena.try_get") {
+        } else if (method == "try_get") {
             require_result_type("Result[ref " + payload_type + ", ArenaError]");
         } else {
             require_result_type("Result[ref mut " + payload_type + ", ArenaError]");
@@ -396,6 +438,8 @@ if (tag == "Arena.new") {
             "Array.replace, Vec.replace, "
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
+            "Pool.new, Pool.alloc, Pool.try_alloc, Pool.get, Pool.get_mut, "
+            "Pool.try_get, Pool.try_get_mut, Pool.reset, Pool.len, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
             "Str.ends_with, Str.contains, Span.len, Span.is_empty, "
             "Array.span and Array.try_span).");
@@ -446,16 +490,6 @@ if (tag == "Arena.new") {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
                 receiver.type + "' is not Array[T, N] over a natively resolved element.");
         }
-        if (!is_direct_plain_scalar_type(array->element_type)) {
-            // Span[T] over an owned element is still staged even
-            // though the Array itself lowers; name that boundary
-            // instead of the generic result-type rejection.
-            reject_admission(context.where() + ": builtin '" + tag +
-                "' is not supported by the native backend yet: Span over owned "
-                "element type '" + array->element_type +
-                "' is staged (only Span over a plain scalar or Id[T] element "
-                "is admitted); index or scan the Array itself today.");
-        }
         validate_value(context, receiver, receiver.type, tag + " receiver");
         for (const auto& arg : call.args) {
             validate_value(context, arg, "USize", tag + " bound");
@@ -469,7 +503,7 @@ if (tag == "Arena.new") {
         const auto vec = resolve_direct_type(context.program, receiver_stripped);
         if (!vec.has_value() || vec->kind != DirectTypeKind::Vec) {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                receiver.type + "' is not a Vec over a plain scalar or Id[T] element.");
+                receiver.type + "' is not a Vec over a natively resolved element.");
         }
         validate_value(context, receiver, receiver.type, tag + " receiver");
         for (const auto& arg : call.args) {

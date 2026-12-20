@@ -3075,6 +3075,31 @@
       }
     ]
   },
+  "G2-POOL-NATIVE": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_pool_native.cat",
+      "tests/semantic/fixtures/arena_final/revise_pool_basic.cat",
+      "tests/semantic/fixtures/arena_final/revise_pool_field_param.cat",
+      "tests/codegen/native/fixtures/revise_vec_pool_element.cat",
+      "tests/codegen/native/fixtures/revise_pool_full_abort.cat",
+      "tests/codegen/native/fixtures/revise_pool_stale_get_panic.cat",
+      "tests/codegen/native/fixtures/revise_pool_foreign_get_panic.cat",
+      "tests/codegen/native/fixtures/revise_pool_oob_get_panic.cat",
+      "tests/codegen/native/fixtures/revise_pool_static_rejected.cat",
+      "tests/codegen/native/fixtures/revise_pool_unit_payload_rejected.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"pool-native\": ("
+      },
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"pool-full-abort\": ("
+      }
+    ]
+  },
   "G2-CLOSURE-FRONTEND": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [

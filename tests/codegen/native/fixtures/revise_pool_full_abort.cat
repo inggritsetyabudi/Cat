@@ -1,0 +1,11 @@
+// Pool-full is OOM: alloc on a full pool aborts with the fatal
+// diagnostic (try_alloc returns None instead, proven by
+// revise_pool_native.cat).
+fn main() -> Int32 {
+    var pool: Pool[Int32, 1] = Pool[Int32, 1].new()
+    val first = pool.alloc(1)
+    println(pool.get(first))
+    val second = pool.alloc(2)
+    println(pool.get(second))
+    return 0
+}

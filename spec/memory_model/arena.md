@@ -246,9 +246,10 @@ panic: arena id is out of bounds for this arena
   identik dengan `Arena[T]` (`alloc`, `try_alloc`, `get`, `get_mut`,
   `try_get`, `try_get_mut`, `reset`), pool penuh adalah semantik OOM
   (`alloc` abort, `try_alloc` mengembalikan `Maybe[Id[T]]`), tanpa
-  `free` per slot, dan alamat tetap lewat `static`. Ia **belum
-  terimplementasi**: belum ada fixture positif dan penolakan bernama
-  hari ini berarti belum dikerjakan, bukan belum diputuskan. Bump
+  `free` per slot, dan alamat tetap lewat `static`. Lowering native
+  inline-nya **terimplementasi** sejak 21 Des 2026 (G2-POOL-NATIVE);
+  `static` Pool masih ditolak bernama, konflik yang menunggu
+  keputusan Setya. Bump
   campur tipe dan ref yang disimpan di dalam arena/pool tetap ditolak
   sebagai keputusan desain, bukan penundaan. `try_get_mut` ada
   (ditegaskan Setya 19 Des 2026 19:13 WIB) sebagai cermin `try_get`:
@@ -274,16 +275,23 @@ panic: arena id is out of bounds for this arena
   indireksi dan tetap sah untuk rekursi. Alamat tetap lewat `static`
   adalah bagian kontrak revisi, tetapi `static` Pool belum diterima
   compiler (aturan static saat ini hanya skalar/teks).
-- Status implementasi Pool: **frontend saja** pada irisan ini. Parser,
-  sema (tipe, kapasitas, payload, borrow, must-use), HIR, MIR dan LIR
-  (tag builtin `Pool.*` terpisah dari `Arena.*`) melacaknya; lowering
-  native inline **belum ada** dan ditolak bernama di admission backend
-  default (`Pool[T, N] inline storage lowering is
-  staged`), bukan diam-diam dialokasikan di heap seperti `Arena[T]`.
-  Pekerjaan tersisa: representasi inline + drop glue slot hidup,
-  `alloc`/`try_alloc` penuh=OOM, `get`/`get_mut`/`try_get`/
-  `try_get_mut` generasi+tag, `reset`/drop urutan terbalik, `static`
-  Pool, dan fixture runtime backend default.
+- Status implementasi Pool: **native inline** di backend default
+  sejak 21 Des 2026 (G2-POOL-NATIVE). Parser, sema (tipe, kapasitas,
+  payload, borrow, must-use), HIR, MIR dan LIR (tag builtin `Pool.*`
+  terpisah dari `Arena.*`) melacaknya; representasi inline adalah
+  header `{tag, generation, len}` lalu `N` slot payload di dalam
+  nilai owner (layout frontend), bukan diam-diam dialokasikan di
+  heap seperti `Arena[T]`. `alloc` penuh abort diagnostik fatal,
+  `try_alloc` penuh `None` dengan payload owned yang dipindah
+  di-drop tepat sekali, `get`/`get_mut` panic debug id basi/asing
+  dan bounds check release, `try_get`/`try_get_mut` tidak panic
+  dengan cek generasi+tag semua mode, `reset`/drop meng-drop payload
+  owned tepat sekali urutan terbalik, tag unik lintas Arena/Pool.
+  Pekerjaan tersisa: `static` Pool (konflik alamat tetap menunggu
+  keputusan Setya) dan payload `Unit` yang ditolak bernama di
+  admission, batas yang sama dengan `Arena[Unit]`. Fixture:
+  `tests/codegen/native/fixtures/revise_pool_native.cat` beserta
+  fixture panic/penolakan pendamping.
 - Bukan tujuan: arena heterogen tanpa `choice`, penghapusan per elemen,
   generational `Id` yang bisa ditempa pengguna, akses `raw` ke slot,
   dan jaminan tata letak/ABI `Id[T]` atau `Arena[T]`.

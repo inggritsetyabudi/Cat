@@ -403,15 +403,16 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
     if (!definition.has_value() ||
         (definition->kind != Definition::Kind::Object &&
          definition->kind != Definition::Kind::Param &&
-         !(definition->kind == Definition::Kind::Binding &&
-           definition->is_address))) {
+         !definition->is_address)) {
         reject_admission(context.where() + ": field store object '" + store.object.text +
-            "' does not resolve to a stack object or parameter.");
+            "' does not resolve to a stack object, parameter, or address "
+            "place (Arena/Pool get_mut result, field/index address).");
     }
     // Mutability/address: storing through a shared ref, or into a
     // by-value parameter aggregate (a spill copy), silently mutates
     // the wrong memory. Only a stack object, an address parameter,
-    // or a ref mut parameter has a real store target.
+    // a ref mut parameter, or an address place (get_mut result,
+    // field/index address, ref payload binding) has a real target.
     const std::string object_type = normalize_direct_type(store.object.type);
     if (object_type.rfind("ref ", 0) == 0 &&
         object_type.rfind("ref mut ", 0) != 0) {

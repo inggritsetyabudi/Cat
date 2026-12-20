@@ -981,8 +981,8 @@
       "id": "G2-PRD-12-CONTAINER-STORAGE",
       "source": "PRD:12",
       "source_anchor": "design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-      "requirement_description": "Sampai propagasi borrow dan element-drop glue tersedia, Vec/Set/Map/Queue menolak payload Str.",
-      "source_excerpt": "Sampai generic storage memiliki propagasi borrow dan element-drop glue, `Vec`/`Set`/`Map`/`Queue` menolak payload `Str` maupun `String`."
+      "requirement_description": "Payload borrowed Str ditolak di Vec/Set/Map/Queue (elemen borrowed tidak disimpan).",
+      "source_excerpt": "Payload borrowed `Str` ditolak di `Vec`/`Set`/`Map`/`Queue` (elemen borrowed tidak disimpan)."
     },
     {
       "id": "G2-PRD-12-DOC-ATTACH",
@@ -1254,8 +1254,8 @@
       "id": "G2-PRD-12-CONTAINER-OWNED",
       "source": "PRD:12",
       "source_anchor": "design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-      "requirement_description": "Sampai propagasi borrow dan element-drop glue tersedia, Vec/Set/Map/Queue menolak payload String.",
-      "source_excerpt": "Sampai generic storage memiliki propagasi borrow dan element-drop glue, `Vec`/`Set`/`Map`/`Queue` menolak payload `Str` maupun `String`."
+      "requirement_description": "Payload owned String diterima di Vec (drop glue elemen, 2026-12-21); storage Set/Map/Queue tetap staged.",
+      "source_excerpt": "Payload owned `String` diterima: `Vec[String]` ter-lowering native dengan element-drop glue (21 Des 2026); storage `Set`/`Map`/`Queue` tetap staged."
     },
     {
       "id": "G2-PRD-12-CHOICE-STRING",
@@ -3342,6 +3342,13 @@
       "source_anchor": "design/prd/PRD.md#21-arena-final-arenat-dan-idt",
       "requirement_description": "Pool[T, N] frontend revisi Arena Setya 2026-12-19.",
       "source_excerpt": "Arena final bertipe homogen `Arena[T]`"
+    },
+    {
+      "id": "G2-POOL-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Pool[T, N] lowering native inline sejajar Arena[T], pool penuh semantik OOM.",
+      "source_excerpt": "`Pool[T, N]` adalah penyimpanan inline sebanyak `N` slot tanpa heap"
     },
     {
       "id": "G2-CLOSURE-FRONTEND",

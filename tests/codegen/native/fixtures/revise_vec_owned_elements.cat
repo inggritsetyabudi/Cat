@@ -1,0 +1,193 @@
+// Owned Vec[T] elements lower natively end to end (PRD section
+// 22 point 5): literal, push/try_push/pop with owned payloads
+// (bind the Maybe before pick), indexed store dropping the old
+// element exactly once, replace moving the old element out (kept
+// and explicitly discarded), scan binding owned elements as
+// ref T, growth realloc moving owned elements bitwise, nested
+// Vec[Vec[String]] / Vec[Array[String, N]] / Array[Vec[String],
+// N], a shape field holding Vec[String], ref mut parameter
+// growth, whole-Vec move with early return, return by value,
+// Maybe/Anchor/Arena elements, a recursive shape through
+// Vec[Node], a choice payload holding Vec[Tree], and
+// temporary-owner projections. Remaining elements drop exactly
+// once in reverse order through outlined glue; the
+// default-matrix gate relinks this fixture under
+// ASan/UBSan/LSan: a leak or double drop fails it.
+shape Node {
+    name: String
+    kids: Vec[Node]
+}
+
+shape Bag {
+    names: Vec[String]
+    count: Int32
+}
+
+choice Tree {
+    branch(Vec[Tree])
+    leaf(String)
+}
+
+fn append_and_pop(values: ref mut Vec[String]) {
+    values.push(String.from("dddd"))
+    println(values.len())
+    val popped = values.pop()
+    pick popped {
+        Some(item) { println(item.len()) }
+        None { println(0) }
+    }
+    println(values.len())
+}
+
+fn early(words: Vec[String]) -> Int32 {
+    if words[0].len() > 0 {
+        return 1
+    }
+    return 0
+}
+
+fn make_words() -> Vec[String] {
+    return vec[String.from("x"), String.from("yy")]
+}
+
+fn main() -> Int32 {
+    var words: Vec[String] = vec[String.from("a"), String.from("bb")]
+    println(words.len())
+    println(words.is_empty())
+    words.push(String.from("ccc"))
+    scan item over words {
+        println(item.len())
+    }
+    println(words[1].len())
+    words[0] = String.from("zzzz")
+    println(words[0].len())
+    val old = words.replace(1, String.from("q"))
+    println(old.len())
+    val _ = words.replace(2, String.from("ww"))
+    println(words[2].len())
+    val tried = words.try_push(String.from("eee"))
+    pick tried {
+        Some(item) { println(item.len()) }
+        None { println("stored") }
+    }
+    println(words.len())
+    append_and_pop(ref mut words)
+    println(words.len())
+    println(words[3].len())
+
+    var empty: Vec[String] = vec[]
+    println(empty.is_empty())
+    val nothing = empty.pop()
+    pick nothing {
+        Some(item) { println(item.len()) }
+        None { println("empty") }
+    }
+    empty.push(String.from("solo"))
+    println(empty[0].len())
+
+    var grown: Vec[String] = vec[]
+    var next: Int32 = 0
+    loop next < 10 {
+        grown.push(String.from("growth"))
+        next += 1
+    }
+    println(grown.len())
+    println(grown.capacity() >= grown.len())
+    var total: USize = 0
+    scan item over grown {
+        total += item.len()
+    }
+    println(total)
+
+    var groups: Vec[Vec[String]] = vec[vec[String.from("a")], vec[String.from("bb"), String.from("ccc")]]
+    println(groups[1][1].len())
+    scan group over groups {
+        println(group.len())
+    }
+    groups.push(vec[String.from("dddd")])
+    println(groups[2][0].len())
+    val old_group = groups.replace(0, vec[String.from("zz")])
+    println(old_group[0].len())
+
+    var rows: Vec[Array[String, 2]] = vec[[String.from("a"), String.from("bb")]]
+    rows.push([String.from("ccc"), String.from("dddd")])
+    println(rows[1][0].len())
+    scan row over rows {
+        scan item over row {
+            println(item.len())
+        }
+    }
+
+    var boxed: Array[Vec[String], 1] = [vec[String.from("a"), String.from("bb")]]
+    println(boxed[0][1].len())
+    boxed[0] = vec[String.from("ccc")]
+    println(boxed[0].len())
+    println(boxed[0][0].len())
+
+    var bag: Bag = Bag { names: words, count: 3 }
+    bag.names.push(String.from("tail"))
+    println(bag.names.len())
+    println(bag.count)
+    bag.names = vec[String.from("q"), String.from("rr")]
+    println(bag.names[1].len())
+
+    var whole: Vec[String] = vec[String.from("m"), String.from("nn")]
+    whole = vec[String.from("o"), String.from("pp")]
+    println(whole[0].len())
+    println(early(whole))
+
+    var made: Vec[String] = make_words()
+    println(made[1].len())
+    println(make_words()[0].len())
+    scan item over make_words() {
+        println(item.len())
+    }
+
+    var maybes: Vec[Maybe[String]] = vec[Some(String.from("s")), None]
+    maybes.push(Some(String.from("tt")))
+    scan item over maybes {
+        if item is Some {
+            println(1)
+        } else {
+            println(0)
+        }
+    }
+    var maybe_words: Maybe[Vec[String]] = Some(vec[String.from("in")])
+    pick maybe_words {
+        Some(inner) { println(inner[0].len()) }
+        None { println(0) }
+    }
+
+    var anchors: Vec[Anchor[String]] = vec[Anchor.new(String.from("a")), Anchor.new(String.from("bb"))]
+    println(anchors[1].get().len())
+    anchors[0] = Anchor.new(String.from("ccc"))
+    println(anchors[0].get().len())
+
+    var arena: Arena[String] = Arena[String].new()
+    val id = arena.alloc(String.from("hello"))
+    println(arena.get(id).len())
+    var arenas: Vec[Arena[String]] = vec[arena]
+    scan item over arenas {
+        println(item.len())
+    }
+
+    var root: Node = Node { name: String.from("root"), kids: vec[] }
+    root.kids.push(Node { name: String.from("kid"), kids: vec[Node { name: String.from("gk"), kids: vec[] }] })
+    root.kids.push(Node { name: String.from("kid2"), kids: vec[] })
+    println(root.name.len())
+    println(root.kids.len())
+    println(root.kids[0].kids[0].name.len())
+    scan kid over root.kids {
+        println(kid.name.len())
+    }
+
+    var tree: Tree = branch(vec[leaf(String.from("a")), branch(vec[leaf(String.from("bb"))])])
+    pick tree {
+        branch(children) { println(children.len()) }
+        leaf(text) { println(text.len()) }
+    }
+
+    var boxed_nodes: Vec[Anchor[Node]] = vec[Anchor.new(Node { name: String.from("root"), kids: vec[Node { name: String.from("kid"), kids: vec[] }] })]
+    println(boxed_nodes[0].get().kids[0].name.len())
+    return 0
+}

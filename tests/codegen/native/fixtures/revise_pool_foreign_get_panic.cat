@@ -1,0 +1,10 @@
+// Debug get on a foreign id (issued by another pool) panics;
+// the never-panic path is try_get returning Fail(ForeignId).
+fn main() -> Int32 {
+    var pool: Pool[Int32, 2] = Pool[Int32, 2].new()
+    var other: Pool[Int32, 2] = Pool[Int32, 2].new()
+    val id = other.alloc(1)
+    println(other.get(id))
+    println(pool.get(id))
+    return 0
+}

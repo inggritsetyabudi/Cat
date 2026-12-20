@@ -1016,7 +1016,7 @@ rm -f "$arena_heap_output" "${arena_heap_output%.exe}.ll"
 "$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_arena_heap.cat" "$arena_heap_output" >/dev/null
 expect_generated_ll "$arena_heap_output"
 arena_heap_stdout="$(normalize_stdout "$arena_heap_output")"
-if [[ "$arena_heap_stdout" != $'100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n10\n20\n30\n123\ntrue\n65\n3.5\n1\n170141183460469231731687303715884105727\n1000\n199990000\narena-heap-ok' ]]; then
+if [[ "$arena_heap_stdout" != $'100\n101\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n10\n20\n30\n123\ntrue\n65\n3.5\n1\n170141183460469231731687303715884105727\n1000\n199990000\narena-heap-ok' ]]; then
   echo "revised arena heap native output was unexpected: $arena_heap_stdout" >&2
   exit 1
 fi

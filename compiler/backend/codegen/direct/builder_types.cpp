@@ -110,6 +110,16 @@ llvm::Type* ModuleBuilder::llvm_type(std::string_view normalized_type) {
     case DirectTypeKind::Array:
         result = llvm::ArrayType::get(abi_type(info.element_type), info.array_length);
         break;
+    case DirectTypeKind::Pool:
+        // Inline storage: header {tag, generation, len} then the
+        // capacity slots; natural struct layout puts the slots at
+        // round_up(24, align(T)), matching the frontend layout.
+        result = llvm::StructType::get(
+            context,
+            {llvm::Type::getInt64Ty(context), llvm::Type::getInt64Ty(context),
+             llvm::Type::getInt64Ty(context),
+             llvm::ArrayType::get(abi_type(info.element_type), info.array_length)});
+        break;
     case DirectTypeKind::Span:
         result = slice_type;
         break;

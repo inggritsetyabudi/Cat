@@ -245,8 +245,8 @@ private:
         return layout;
     }
 
-    // Pool[T, N] inline layout (frontend model; native lowering is
-    // staged by name at admission): a header of owning tag,
+    // Pool[T, N] inline layout (the native lowering mirrors this
+    // model exactly): a header of owning tag,
     // generation and live length (one word each, matching Id[T]),
     // then N payload slots at payload stride. Slots past the live
     // length hold no T; drop/reset walk only the live prefix in

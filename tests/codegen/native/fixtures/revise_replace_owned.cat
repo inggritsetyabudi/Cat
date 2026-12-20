@@ -1,7 +1,8 @@
 // replace(i, v) lowers natively for owned Array elements (PRD
 // section 22 point 5): the old element moves out to the caller
 // and the new value moves in; the swap itself drops neither.
-// Owned Vec elements stay staged (revise_vec_owned_element_rejected.cat).
+// Owned Vec elements replace natively too
+// (revise_vec_owned_elements.cat).
 fn main() {
     var names: Array[String, 2] = [String.from("a"), String.from("bb")]
     val old = names.replace(0, String.from("z"))
