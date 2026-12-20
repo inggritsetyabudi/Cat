@@ -46,6 +46,17 @@ kode CAT, dispatch per lapisan, dan hitungan fixture langsung dari
 tree, lalu menggagalkan diri bila ada AST struct/TokenKind/kode
 CAT/MirInst/LirInst yang tidak disebut dokumen ini atau fixture yang
 dikutip tidak ada. Angka di bawah dari skrip itu pada basis `4f413f4`.
+Sejak 20 Des 2026 audit ini dan guard inventaris bentuk sintaks
+(`tests/semantic/run_syntax_inventory_guard.py`, dipulihkan dari probe
+divergensi yang dihapus Fase 4) berjalan di ctest kedua varian build
+dan di `tests/run_all_tests.sh` — bentuk sintaks baru tidak bisa lagi
+mendarat tanpa terlacak diam-diam. Pada pemulihan itu audit menemukan
+21 nama belum disebut dokumen ini (node/token closure, f-string,
+bitwise, annotation `@`, TypeBound dari irisan keputusan final);
+baris-baris terkait kini menyebutnya. Hitungan mekanis 20 Des 2026:
+58 AST struct, 95 TokenKind (38 keyword), MirInst/LirInst 21/25,
+14 kode CAT (CAT0302/CAT0303 ikut), 645 fixture semantik
+(465 `revise_bad_*`), 110 baris bentuk.
 
 ## Angka mekanis (basis 4f413f4)
 
@@ -298,7 +309,7 @@ field `owner.map` tetap boleh).
 | F-LEX-06 | literal float fraksi/eksponen/suffix; `1.` ditolak; `0..10` bukan float (PRD §7/§11) | ● | ● | ● | ● | — | CAT0006 | `revise_bad_trailing_decimal_dot.cat`, `revise_bad_float_repeated_separator.cat`; Float128 literal: F-TYPE-03 |
 | F-LEX-07 | literal Char satu scalar Unicode + escape `\n \t \r \\ \' \" \0 \u{hex}` (PRD §11) | ● | ● | ◐ | ● | — | CAT0002 | `revise_char_literals.cat`, `revise_bad_char_*.cat`; HIR mencetak nilai numerik Char, bukan literalnya |
 | F-LEX-08 | literal string UTF-8 Str + escape sama, NUL length-aware, tanpa raw newline (PRD §12) | ● | ● | ● | ● | — | CAT0002 | `revise_string_escapes.cat`, `revise_bad_string_*.cat`, `revise_bad_string_raw_newline.cat` |
-| F-LEX-09 | f-string `f"..."` interpolasi (PRD §22 butir 11) | ● | ● | ● | ● | ○ | CAT0006 | lexer bermode nested + `{{`/`}}`, sema wajib Show tanpa mini-bahasa format, HIR/MIR/LIR tag `FString.format`; lowering native ditolak bernama di admission; fixture `closure_fstring/` |
+| F-LEX-09 | f-string `f"..."` interpolasi (PRD §22 butir 11) | ● | ● | ● | ● | ○ | CAT0006 | lexer bermode nested (token FStringStart/FStringMiddle/FStringEnd, FStringError untuk bentuk rusak) + `{{`/`}}`, AST FStringExpr/FStringPart, sema wajib Show tanpa mini-bahasa format, HIR/MIR/LIR tag `FString.format`; lowering native ditolak bernama di admission; fixture `closure_fstring/` |
 | F-LEX-10 | raw string | ✕ | — | — | — | — | CAT0002 generik | PRD §12: tidak ada raw string di v1 — penolakan generik, bukan bernama |
 | F-LEX-11 | sintaks legacy realm/hold/slot/give/look/edit/when/otherwise/Rune/air/oir/Bits/lift (generic `of` dikecualikan Setya 20 Des 2026) | ◐ | ◐ | — | — | — | CAT0002/CAT0006 | SPEC/keputusan Setya 18 Des: dihapus, ditolak. Kata-kata itu Identifier biasa hari ini; penolakan kontekstual (posisi deklarasi/tipe), bukan daftar kata terlarang lexer — probe P1: `val hold: Int32 = 1` **lolos check** (nama legacy hidup sebagai identifier). `of` boleh dipakai dengan penyesuaian desain saat ini; bentuk penyesuaiannya keputusan terbuka Setya, tidak dipin ditolak; render MIR `Result of T, E` representasi internal |
 | F-LEX-12 | nesting/chain sangat dalam | ✕ | — | — | — | — | CAT0002 | guard parser 256, rantai biner/postfix 512, cap recovery 100; `revise_bad_deep_nesting.cat` |
@@ -339,7 +350,7 @@ bound generik.
 |---|---|---|---|---|---|---|---|---|
 | F-DECL-01 | `fn name(params) -> T { body }`, return dihilangkan = Unit, argumen posisional (PRD §1) | ● | ● | ● | ● | ● | CAT0006 | named argument ditolak bernama CAT0002 + hint posisional/shape (19 Des 2026, `revise_bad_choice_named_payload_construct.cat`); param >4 lint PRD §1 tidak ada |
 | F-DECL-02 | `fn` tanpa body di top-level | ● | ◐ | ◐ | ◐ | — (exempt) | ? | probe P5: `fn ghost(x: Int32)` (Unit, tanpa body) **lolos check**, bisa dipanggil, dan MIR mencetak `mir.fn ghost` berbadan kosong; return non-Unit tanpa body ditolak CAT0006. Apakah ini deklarasi foreign resmi atau celah — tidak ada fixture/keputusan yang ditemukan. Dead code mengecualikan body-less |
-| F-DECL-03 | generic fn `fn f[T](...) with T: Contract` (PRD §22 butir 1) | ● | ● | ● | ● | — | CAT0006 | irisan frontend generik: bound dicek saat definisi, inferensi/argumen tipe eksplisit, instansiasi dilacak HIR/MIR/LIR (`generic_contracts/`); ejaan lama `[T with C]` ditolak; lowering native monomorphization staged bernama. |
+| F-DECL-03 | generic fn `fn f[T](...) with T: Contract` (PRD §22 butir 1) | ● | ● | ● | ● | — | CAT0006 | irisan frontend generik: bound (AST TypeBound) dicek saat definisi, inferensi/argumen tipe eksplisit, instansiasi dilacak HIR/MIR/LIR (`generic_contracts/`); ejaan lama `[T with C]` ditolak; lowering native monomorphization staged bernama. |
 | F-DECL-04 | receiver `self` / `self: ref` / `self: ref mut` / `self: Tipe` | ● | ● | ◐ | ● | — | CAT0006 | `revise_bad_implements_mut_on_val.cat`; HIR mencetak param tanpa penanda receiver khusus |
 | F-DECL-05 | `shape Name[T] { share? field: T }`, field borrowed dilarang | ● | ● | ● | ● | ○ | CAT0006 | `revise_bad_shape_ref_field.cat`, `revise_bad_shape_*_name.cat` (nama builtin cadangan); unused shape tidak dilaporkan dead code |
 | F-DECL-06 | `view shape Name[s] { ... }` lokal + literal `Name[s] { ... }` | ● | ● | ● | ● | ○ | CAT0006 | `revise_view_shape_scope.cat`, `revise_bad_view_shape_*.cat` |
@@ -356,7 +367,7 @@ bound generik.
 | F-DECL-17 | `import super.{ item }` satu level (PRD §17) | ● | ● | ◐ | ● | ○ | CAT0003 | `revise_super_import/`, `revise_bad_super_directory/`; `import super.name` tanpa kurung tidak terparse — probe P8: `error[CAT0002]: Expected '{' for import items` |
 | F-DECL-18 | siklus import, alias ganda, path tak teratasi, bocor tipe privat | ● | ● | — | — | — | CAT0003 | `revise_bad_module_cycle/`, `revise_bad_duplicate_module_aliases/` |
 | F-DECL-19 | `foreign c { fn ... }` (PRD §15, §22 butir 6) | ● | ● | ● | ◐ | — (exempt) | CAT0002/CAT0006/CAT0303 | keputusan final Setya 19 Des 2026 poin 6: signature hanya di kode, claw.toml penautan; parser menolak bahasa selain c/body/self/share/annotation/blok kosong bernama, sema external contract raw-only (panggilan hanya raw, tipe skalar terbukti + `raw CStr`), HIR `hir.foreign c fn`, MIR/LIR metadata fromForeignBlock, admission menolak lowering bernama; signature legacy claw.toml warning CAT0303 masih bekerja (`tests/semantic/fixtures/foreign_c/`) |
-| F-DECL-20 | annotation `@constructor/@test/@deprecated` (PRD §15) | ● | ● | ● | ● | ● | CAT0002/CAT0006 | keputusan final Setya 19 Des 2026 poin 7 menutup [conflict] butir 2: token `@`, daftar tertutup PRD §15, annotation tak dikenal (`@derive`/`@inline`) error bernama tidak diabaikan, tanpa `@` ditolak bernama, argumen/duplikat/target salah ditolak; `@constructor` shape non-generik membangkitkan `new` di modul yang sama, `@test` fn root dead-code, `@deprecated` fn/metode warning di call site (`revise_annotation_builtins.cat`, `revise_annotation_deprecated.cat`, `revise_bad_annotation_*.cat`) |
+| F-DECL-20 | annotation `@constructor/@test/@deprecated` (PRD §15) | ● | ● | ● | ● | ● | CAT0002/CAT0006 | keputusan final Setya 19 Des 2026 poin 7 menutup [conflict] butir 2: token `@` (TokenKind At), daftar tertutup PRD §15, annotation tak dikenal (`@derive`/`@inline`) error bernama tidak diabaikan, tanpa `@` ditolak bernama, argumen/duplikat/target salah ditolak; `@constructor` shape non-generik membangkitkan `new` di modul yang sama, `@test` fn root dead-code, `@deprecated` fn/metode warning di call site (`revise_annotation_builtins.cat`, `revise_annotation_deprecated.cat`, `revise_bad_annotation_*.cat`) |
 | F-DECL-21 | entry `fn main` root main.cat, claw.toml entry, single-file tanpa claw.toml | ● | ● | — | ● | — (exempt) | CAT0004 | `revise_bad_double_main.cat`, `revise_bad_non_entry_main/`, `revise_bad_main_*.cat`, `revise_bad_call_main.cat`; main.cat tidak bisa diimport |
 | F-DECL-22 | nama tipe cadangan builtin (Arena/Id/Vec/Result/... dideklarasikan pengguna) | ● | ✕ | — | — | — | CAT0006 | `revise_bad_shape_arena_name.cat` dkk.; PRD §21 Arena/Id cadangan |
 
@@ -414,10 +425,10 @@ pemakaian nama (literal tidak membawa nama).
 | F-EXPR-16 | member `x.field`, proyeksi tuple `t.0`, `x.0.1` | ● | ◐ | ● | ● | ● | CAT0006 | partial move field owned ditolak; `revise_bad_tuple_projection.cat`, `revise_bad_member_assign_immutable_hint.cat` |
 | F-EXPR-17 | `if cond { } else if { } else { }` sebagai nilai, else wajib (PRD §3) | ● | ● | ● | ● | ● | CAT0006 | `revise_bad_if_value_*.cat`, `revise_bad_inline_*.cat`; posisi operan/argumen/tail teruji komposisi |
 | F-EXPR-18 | `pick value { pattern { } ... }` sebagai nilai, exhaustive (PRD §3/§4) | ● | ● | ● | ● | ◐ | CAT0006 | PickBranch+PickPattern; binding pattern tidak dilaporkan unused; `revise_bad_pick_value_*.cat` |
-| F-EXPR-19 | bitwise `& \| ^ ~ << >>` + compound `&= \|= ^= <<= >>=` (PRD §6 grup C) | ● | ● | ● | ● | ● | CAT0006 | keputusan final Setya 19 Des 2026 poin 9 menutup [conflict] butir 6 (bitwise): presedensi di atas perbandingan (`a & b == c` = `(a & b) == c`), operan integer satu tipe, `>>` aritmetik signed/logika unsigned, overshift/negatif defect runtime semua mode backend default (`revise_bitwise_operators.cat`, `revise_bitwise_is_annotation.cat`, `run_shift_defect_tests.py`) |
+| F-EXPR-19 | bitwise `& \| ^ ~ << >>` + compound `&= \|= ^= <<= >>=` (PRD §6 grup C) | ● | ● | ● | ● | ● | CAT0006 | keputusan final Setya 19 Des 2026 poin 9 menutup [conflict] butir 6 (bitwise): presedensi di atas perbandingan (`a & b == c` = `(a & b) == c`), operan integer satu tipe, `>>` aritmetik signed/logika unsigned, overshift/negatif defect runtime semua mode backend default; token Amp/Pipe/Caret/Tilde/ShiftLeft/ShiftRight + compound AmpEqual/PipeEqual/CaretEqual/ShiftLeftEqual/ShiftRightEqual (`revise_bitwise_operators.cat`, `revise_bitwise_is_annotation.cat`, `run_shift_defect_tests.py`) |
 | F-EXPR-20 | `value is variant` uji varian choice → Bool | ● | ● | ● | ● | ● | CAT0002/CAT0006 | keputusan final Setya 19 Des 2026 poin 9 menggantikan arti ref-identity PRD §6 lama: hanya varian choice (termasuk Result/Maybe), tanpa binding/konsumsi, misuse non-choice/varian tak dikenal/binding ditolak bernama + hint `pick` (`revise_is_operator.cat`, `revise_bad_is_*.cat`); keyword `is` (`KwIs`) |
 | F-EXPR-21 | postfix `x!` rewrite/macro (PRD §15 v1.x) | ○ | ○ | ○ | ○ | — | CAT0002 generik | Bang dilex, parser tidak mengonsumsi; staging v1.x dinyatakan PRD — penolakan generik, bukan bernama |
-| F-EXPR-22 | closure / fn sebagai nilai | ● | ● | ● | ● | ○ | CAT0006 | F-TYPE-18; badan closure tidak di-lower sebagai fn terpisah di MIR (tag `Closure.create`/`create_move` + tangkapan) |
+| F-EXPR-22 | closure / fn sebagai nilai | ● | ● | ● | ● | ○ | CAT0006 | F-TYPE-18; AST ClosureExpr/ClosureParam; badan closure tidak di-lower sebagai fn terpisah di MIR (tag `Closure.create`/`create_move` + tangkapan) |
 
 ## F. Pattern pick (PickPatternKind: Wildcard Binding Tuple Variant)
 

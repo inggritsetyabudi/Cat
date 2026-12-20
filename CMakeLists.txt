@@ -49,6 +49,16 @@ if(BUILD_TESTING)
     add_executable(claw-mir-analysis-tests tests/ir/mir_analysis_tests.cpp)
     target_link_libraries(claw-mir-analysis-tests PRIVATE claw_frontend)
     add_test(NAME mir-analysis COMMAND claw-mir-analysis-tests)
+    # Syntax-inventory guards: frontend-only checks over the tree, so
+    # both build variants register them. A new AST node, token, or
+    # keyword cannot land without an inventory classification.
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME syntax-form-inventory COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/semantic/run_syntax_inventory_guard.py"
+        --root "${PROJECT_SOURCE_DIR}")
+    add_test(NAME frontend-inventory-audit COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/semantic/audit_frontend_inventory.py"
+        --root "${PROJECT_SOURCE_DIR}" --quiet)
     # CI builds the claw target before ctest; keep the registered test
     # executable present for that workflow.
     add_dependencies(claw claw-mir-analysis-tests)

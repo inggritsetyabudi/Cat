@@ -17,7 +17,8 @@ exists. Exit code is non-zero when anything is missing, so a new AST
 node / token / diagnostic code cannot silently escape the inventory.
 
 Usage: python3 tests/semantic/audit_frontend_inventory.py [--root DIR]
-This is an audit aid, not part of the frontend test gate.
+Runs in ctest (frontend-inventory-audit) and run_all_tests.sh
+since 2026-12-20; --quiet suppresses the dispatch table.
 """
 
 import argparse
@@ -57,6 +58,8 @@ def main():
     ap.add_argument("--root", default=".")
     ap.add_argument(
         "--doc", default="docs/compiler/frontend-syntax-inventory.md")
+    ap.add_argument("--quiet", action="store_true",
+                    help="summary and failures only, no dispatch table")
     args = ap.parse_args()
     root = pathlib.Path(args.root)
     doc = read(root, args.doc)
@@ -103,14 +106,15 @@ def main():
     print("semantic fixtures:      %d .cat (%d revise_bad_*)"
           % (len(fixtures), len(bad_fixtures)))
     print("inventory form rows:    %d" % len(rows))
-    print()
-    print("%-18s %-9s %s" % ("AST struct", "parser-ctor",
-                               " ".join("%-10s" % k for k in layers)))
-    for a in ast:
-        print("%-18s %-9s %s" % (
-            a, "yes" if a in constructed else "-",
-            " ".join("%-10s" % ("cast" if a in casts[k] else "-")
-                     for k in layers)))
+    if not args.quiet:
+        print()
+        print("%-18s %-9s %s" % ("AST struct", "parser-ctor",
+                                   " ".join("%-10s" % k for k in layers)))
+        for a in ast:
+            print("%-18s %-9s %s" % (
+                a, "yes" if a in constructed else "-",
+                " ".join("%-10s" % ("cast" if a in casts[k] else "-")
+                         for k in layers)))
 
     problems = []
     for label, names in (("AST struct", ast), ("TokenKind", tokens),

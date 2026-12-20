@@ -10,6 +10,10 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # native-no-llvm-rejection suite instead.
 echo "=== C@ test suite (CLAW_EXE=${CLAW_EXE:-unset}) ==="
 
+echo "=== Running C@ Syntax Inventory Guard Suite ==="
+python3 "$SCRIPT_DIR/semantic/run_syntax_inventory_guard.py"
+python3 "$SCRIPT_DIR/semantic/audit_frontend_inventory.py" --quiet
+echo ""
 echo "=== Running C@ PRD Doc-Test Suite (tagged slice) ==="
 bash "$SCRIPT_DIR/docs/run_doc_tests.sh"
 
