@@ -1,0 +1,7 @@
+share fn accept(value: Array[Maybe[Int64], 1152921504606846976]) -> Int32 {
+    return 0
+}
+
+fn main() -> Int32 {
+    return 0
+}

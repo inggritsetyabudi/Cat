@@ -1,0 +1,20 @@
+share fn accept_int64(value: Array[Int64, 2305843009213693951]) -> Int32 {
+    return 0
+}
+
+share fn accept_string(value: Array[String, 768614336404564650]) -> Int32 {
+    return 0
+}
+
+share fn accept_pair(value: Array[Pair, 1152921504606846975]) -> Int32 {
+    return 0
+}
+
+shape Pair {
+    a: Int64,
+    b: Int64
+}
+
+fn main() -> Int32 {
+    return 0
+}

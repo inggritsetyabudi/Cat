@@ -344,14 +344,33 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             captureState.storageState = StorageState::Initialized;
             captureState.activeBorrows.clear();
             captureState.lexicalBorrow.reset();
+            captureState.isClosureCapture = true;
             defineTrackedVar(name, captureState);
         }
+        // The tail expression is the closure's return value, so it is
+        // a consume context exactly like a function tail/return:
+        // owned projections (index/field) cannot move out, whole
+        // captures cannot move out (the closure can be called again),
+        // while whole parameters and fresh locals move freely.
+        const ResolvedType returnType = closureType.params.size() > closure->params.size()
+            ? closureType.params.back()
+            : (closure->bodyExpr ? typeOfExpr(closure->bodyExpr.get()) : makeUnknownType());
         if (closure->bodyExpr) {
-            checkExpr(closure->bodyExpr.get(), false);
+            checkExpr(closure->bodyExpr.get(), returnType.isOwned());
         }
         if (closure->bodyBlock) {
-            for (auto& statement : closure->bodyBlock->statements) {
-                checkStmt(statement.get());
+            for (size_t i = 0; i < closure->bodyBlock->statements.size(); ++i) {
+                Stmt* statement = closure->bodyBlock->statements[i].get();
+                if (i + 1 == closure->bodyBlock->statements.size() && returnType.isOwned()) {
+                    if (auto* tail = dynamic_cast<ExprStmt*>(statement); tail && tail->expr) {
+                        const ResolvedType tailType = typeOfExpr(tail->expr.get());
+                        if (tailType.isOwned()) {
+                            checkExpr(tail->expr.get(), true);
+                            continue;
+                        }
+                    }
+                }
+                checkStmt(statement);
             }
         }
         exitScope();
@@ -391,6 +410,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         }
 
         if (isConsume && isTrackedOwned(state.type)) {
+            rejectCaptureMove(ident, ident->name, state);
             if (hasActiveBorrow(state)) {
                 if (const auto* borrow = firstActiveBorrow(state)) {
                     const auto origin = borrowOrigin(*borrow);

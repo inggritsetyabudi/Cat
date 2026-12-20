@@ -25,6 +25,9 @@ bool OwnershipChecker::shouldScheduleDrop(const TrackedVar& state) const {
 void OwnershipChecker::mergeTrackedState(TrackedVar& target, const TrackedVar& source) const {
     target.storageState = mergeStorageState(target.storageState, source.storageState);
     target.isStaticBorrow = target.isStaticBorrow && source.isStaticBorrow;
+    // If either branch still holds the closure capture, a later move
+    // may move the capture, so the merged binding stays a capture.
+    target.isClosureCapture = target.isClosureCapture || source.isClosureCapture;
     for (const auto& borrow : source.activeBorrows) {
         if (std::find(target.activeBorrows.begin(), target.activeBorrows.end(), borrow) == target.activeBorrows.end()) {
             target.activeBorrows.push_back(borrow);

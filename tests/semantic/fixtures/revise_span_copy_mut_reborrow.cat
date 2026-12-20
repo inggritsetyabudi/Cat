@@ -1,0 +1,34 @@
+// Copying a Span that is proven to be the unique mutable view keeps
+// that proof: the source binding is moved by the copy, so the copy
+// is still the only mutable view. A `ref mut Span` parameter is the
+// proven form at a function boundary.
+fn bump(values: ref mut Span[Int32]) {
+    var copy = values
+    copy[0] += 5
+}
+
+fn fill(values: ref mut Array[Int32, 3]) -> Int32 {
+    var span = values.span()
+    var copy = span
+    copy[1] += 5
+    bump(ref mut copy)
+    return copy[0] + copy[1]
+}
+
+fn fill_part(values: ref mut Array[Int32, 3]) {
+    pick values.try_span(0, 2) {
+        Some(part) {
+            var copy = part
+            copy[0] = 7
+            println(copy[0])
+        }
+        None { println(0) }
+    }
+}
+
+fn main() {
+    var numbers: Array[Int32, 3] = [1, 2, 3]
+    println(fill(ref mut numbers))
+    fill_part(ref mut numbers)
+    println(numbers[0])
+}

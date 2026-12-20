@@ -1,0 +1,11 @@
+// The closure tail is a return context: returning an owned element
+// through an index would move it out on every call.
+fn main() -> Int32 {
+    var names: Vec[String] = vec[String.from("a")]
+    val take = move || names[0]
+    val first = take()
+    val second = take()
+    println(first.len())
+    println(second.len())
+    return 0
+}

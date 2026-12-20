@@ -724,6 +724,14 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
                     const auto fieldTypeIt = info->fields.find(field.name);
                     if (fieldTypeIt != info->fields.end()) {
                         validateArenaTypesInType(fieldTypeIt->second, shape);
+                        // Same re-validation for Array[T, N] byte
+                        // size: the element shape may only be
+                        // registered now. A specific overflow
+                        // diagnostic replaces the generic layout
+                        // error below.
+                        hadSpecificError =
+                            validateArrayLayoutSizesInType(fieldTypeIt->second, field.span) ||
+                            hadSpecificError;
                     }
                     const auto fieldIt = info->fields.find(field.name);
                     if (fieldIt == info->fields.end()) {
@@ -764,6 +772,10 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
                     }
                     for (size_t i = 0; i < variant.payloads.size() && i < variantIt->second.payloadTypes.size(); ++i) {
                         hadSpecificError = validateOwnedLayoutDependency(choice->name, variantIt->second.payloadTypes[i], variant.payloads[i].span, stack) || hadSpecificError;
+                        hadSpecificError =
+                            validateArrayLayoutSizesInType(
+                                variantIt->second.payloadTypes[i], variant.payloads[i].span) ||
+                            hadSpecificError;
                     }
                 }
             }
@@ -772,6 +784,44 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
             const auto layout = computeTypeLayout(type, analysisResult, target);
             if (!layout.has_value() && !hadSpecificError) {
                 reportError(choice, "Type layout could not be resolved for '" + choice->name + "'. Use indirection or remove recursive owned payloads.");
+            }
+        }
+    }
+
+    // Function and method signatures were resolved before every
+    // shape/choice field was registered, so an Array[Shape, N]
+    // parameter spelled before Shape's declaration could not
+    // stride-check at its spelling. Re-check every signature now
+    // that the analysis is complete; the per-type dedupe keeps
+    // this from repeating a diagnostic already reported.
+    const auto validateSignature = [this](const FnDecl* fn) {
+        const auto sigIt = analysisResult.functionSignatures.find(fn);
+        if (sigIt == analysisResult.functionSignatures.end()) {
+            return;
+        }
+        const FunctionSignature& signature = sigIt->second;
+        const size_t paramOffset =
+            fn->params.size() == signature.paramTypes.size() + 1 ? 1 : 0;
+        for (size_t i = 0; i < signature.paramTypes.size(); ++i) {
+            const size_t declIndex = i + paramOffset;
+            validateArrayLayoutSizesInType(
+                signature.paramTypes[i],
+                declIndex < fn->params.size() ? fn->params[declIndex].span : fn->span);
+        }
+        validateArrayLayoutSizesInType(
+            signature.returnType,
+            fn->returnType ? fn->returnType->span : fn->span);
+    };
+    for (const auto& decl : module->declarations) {
+        if (auto* fn = dynamic_cast<FnDecl*>(decl.get())) {
+            validateSignature(fn);
+        } else if (auto* impl = dynamic_cast<ImplementsDecl*>(decl.get())) {
+            for (const auto& method : impl->methods) {
+                validateSignature(method.get());
+            }
+        } else if (auto* contract = dynamic_cast<ContractDecl*>(decl.get())) {
+            for (const auto& method : contract->methods) {
+                validateSignature(method.get());
             }
         }
     }

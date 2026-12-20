@@ -1,0 +1,13 @@
+// The same laundering through an `if` tail: both branches hand back
+// the plain Span parameter, whose borrow kind is unproven.
+fn poke(values: Span[Int32], pick_first: Bool) {
+    var copy = if pick_first { values } else { values }
+    copy[0] = 99
+}
+
+fn main() {
+    var numbers: Array[Int32, 3] = [1, 2, 3]
+    val shared: ref Array[Int32, 3] = ref numbers
+    poke(shared.span(), true)
+    println(numbers[0])
+}

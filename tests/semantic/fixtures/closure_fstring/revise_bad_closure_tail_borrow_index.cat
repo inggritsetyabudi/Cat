@@ -1,0 +1,9 @@
+// A borrow capture does not change the tail rule: the element is
+// still owned by the captured Vec.
+fn main() -> Int32 {
+    var names: Vec[String] = vec[String.from("a")]
+    val take = || names[0]
+    val first = take()
+    println(first.len())
+    return 0
+}

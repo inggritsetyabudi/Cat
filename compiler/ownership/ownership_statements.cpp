@@ -132,7 +132,13 @@ void OwnershipChecker::checkStmt(Stmt* stmt) {
                     const auto sourceIt = varStates.find(source->name);
                     if (sourceIt != varStates.end() && isDefinitelyInitialized(sourceIt->second.storageState)) {
                         auto& sourceState = sourceIt->second;
-                        if (hasActiveBorrow(sourceState)) {
+                        std::unordered_set<std::string> ownedVisiting;
+                        if (sourceState.isClosureCapture &&
+                            pickTypeContainsOwned(sourceState.type, ownedVisiting) &&
+                            rejectCaptureMove(source, source->name, sourceState)) {
+                            sourceState.storageState = StorageState::Moved;
+                            sourceState.activeBorrows.clear();
+                        } else if (hasActiveBorrow(sourceState)) {
                             if (const auto* borrow = firstActiveBorrow(sourceState)) {
                                 const auto origin = borrowOrigin(*borrow);
                                 if (origin.has_value() && origin->isValid()) {
@@ -177,7 +183,9 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         state.backendBindingKey = bind->backendBindingKey;
         state.isStaticBorrow = bind->value && isStaticBorrowExpr(bind->value.get());
         if (isBorrowCarrierType(bindingType) && bind->value) {
-            if (auto token = resolveBorrowToken(bind->value.get(), bindingType)) {
+            // The initializer moves a source Span binding, so a proven
+            // mutable Span keeps its proof on the copy.
+            if (auto token = resolveBorrowToken(bind->value.get(), bindingType, false, true)) {
                 token->borrowId = nextBorrowId++;
                 std::optional<std::pair<size_t, size_t>> targetPosition;
                 if (!scopeStack.empty()) {
@@ -282,42 +290,107 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         // borrows are suspended while it is the unique mutable view). A
         // Span from a shared `ref` authorizes nothing, so mutating through
         // it still conflicts with its own shared borrow.
+        //
+        // A store through a Span additionally needs proven mutable
+        // provenance, not merely the absence of a conflicting borrow:
+        // a plain `Span[T]` parameter may come from a shared borrow,
+        // and copying it into a `var` moves the parameter binding, so
+        // no active borrow remains to conflict with. Only a Span from
+        // `ref mut`, a `ref mut Span`, or a copy of either may store.
         const auto checkPathMutation = [&](Expr* objectExpr, Expr* targetExpr) {
             const ResolvedType objectType = typeOfExpr(objectExpr);
             const auto objectPath = resolveBorrowPath(objectExpr);
             const auto targetPath = resolveBorrowPath(targetExpr);
+
+            // The Span this store crosses, if any: the object itself
+            // for `span[i] = ...`, or an inner object for a field
+            // store through an element.
+            Expr* spanExpr = nullptr;
+            for (Expr* node = objectExpr; node;) {
+                if (typeOfExpr(node).name == "Span") {
+                    spanExpr = node;
+                    break;
+                }
+                if (auto* indexNode = dynamic_cast<IndexExpr*>(node)) {
+                    node = indexNode->object.get();
+                } else if (auto* memberNode = dynamic_cast<MemberExpr*>(node)) {
+                    node = memberNode->object.get();
+                } else if (auto* borrowNode = dynamic_cast<BorrowExpr*>(node)) {
+                    node = borrowNode->target.get();
+                } else {
+                    break;
+                }
+            }
+            std::optional<BorrowToken> spanPath;
+            bool spanProvenMutable = false;
+            if (spanExpr) {
+                const ResolvedType spanType = typeOfExpr(spanExpr);
+                spanPath = resolveBorrowPath(spanExpr);
+                spanProvenMutable =
+                    (spanType.isView() && spanType.viewKind == "ref mut") ||
+                    (spanPath.has_value() && spanPath->viewKind == "ref mut");
+                if (!spanProvenMutable &&
+                    (dynamic_cast<CallExpr*>(spanExpr) ||
+                     dynamic_cast<IdentExpr*>(spanExpr) ||
+                     dynamic_cast<BorrowExpr*>(spanExpr))) {
+                    if (const auto source = resolveSpanReborrowSource(spanExpr)) {
+                        spanProvenMutable = source->viewKind == "ref mut";
+                    }
+                }
+            }
+            const auto reportUnprovenSpanStore = [&]() {
+                if (spanExpr && !spanProvenMutable) {
+                    reportError(
+                        assign,
+                        "Cannot mutate through this `Span` borrow because it is not proven to be the unique mutable view. Hint: create the Span from a `ref mut` owner, or take the parameter as `ref mut Span[T]`; a plain `Span[T]` parameter may come from a shared borrow.");
+                }
+            };
+
             if (!targetPath.has_value()) {
+                reportUnprovenSpanStore();
                 return;
             }
             const auto it = varStates.find(targetPath->rootName);
             if (it == varStates.end() || !isBorrowRootType(it->second.type)) {
+                reportUnprovenSpanStore();
                 return;
             }
             BorrowToken mutationTarget = *targetPath;
             mutationTarget.viewKind = "ref mut";
 
-            const bool authorizedCarrier = objectPath.has_value() &&
-                ((objectType.isView() && objectType.viewKind == "ref mut") ||
-                 (objectType.name == "Span" && !objectType.isView() &&
-                  objectPath->viewKind == "ref mut"));
+            const bool authorizedCarrier = spanProvenMutable ||
+                (objectPath.has_value() && objectType.isView() &&
+                 objectType.viewKind == "ref mut");
             std::vector<size_t> exemptBorrowIds;
             std::optional<BorrowToken> authorizingBorrow;
             if (authorizedCarrier) {
-                if (objectPath->borrowId != 0) {
-                    exemptBorrowIds.push_back(objectPath->borrowId);
-                }
-                exemptBorrowIds.insert(
-                    exemptBorrowIds.end(),
-                    objectPath->reborrowAncestorIds.begin(),
-                    objectPath->reborrowAncestorIds.end());
+                const auto addExempt = [&](const std::optional<BorrowToken>& path) {
+                    if (!path.has_value()) {
+                        return;
+                    }
+                    if (path->borrowId != 0) {
+                        exemptBorrowIds.push_back(path->borrowId);
+                    }
+                    exemptBorrowIds.insert(
+                        exemptBorrowIds.end(),
+                        path->reborrowAncestorIds.begin(),
+                        path->reborrowAncestorIds.end());
+                };
+                addExempt(objectPath);
+                addExempt(spanPath);
                 for (const auto& active : it->second.activeBorrows) {
-                    if (active.viewKind == "ref mut" && borrowPathIsPrefix(active, *objectPath)) {
+                    if (active.viewKind != "ref mut") {
+                        continue;
+                    }
+                    if ((objectPath.has_value() && borrowPathIsPrefix(active, *objectPath)) ||
+                        (spanPath.has_value() && borrowPathIsPrefix(active, *spanPath))) {
                         authorizingBorrow = active;
                         break;
                     }
                 }
             }
 
+            bool reported = false;
             bool authorizingSkipped = false;
             for (const auto& active : it->second.activeBorrows) {
                 if (active.borrowId != 0 &&
@@ -332,8 +405,12 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
                 if (borrowTokensConflict(active, mutationTarget)) {
                     reportError(assign, pathMutationConflictMessage(formatBorrowTarget(mutationTarget), active));
+                    reported = true;
                     break;
                 }
+            }
+            if (!reported) {
+                reportUnprovenSpanStore();
             }
         };
 
