@@ -8,9 +8,8 @@ defect, never a wrap. MIN / -1 is overflow; MIN % -1 is 0 and
 checked_rem(MIN, -1) is Some(0) (ratified by Setya, 2026-12-19).
 checked_* returns Maybe, wrapping_* wraps, saturating_* clamps.
 Unit equality and String byte iteration (point 12) ride along in
-the success program. Cases run on the explicit legacy backend and,
-when the compiler has the product default, on the no-flag default
-too; trap cases also run under --release.
+the success program. Cases run on the no-flag default backend
+(llvm-direct-lld), in debug and under --release.
 """
 from __future__ import annotations
 
@@ -240,58 +239,33 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--compiler", default=None)
     parser.add_argument("--artifacts", default=None)
-    parser.add_argument("--legacy-only", action="store_true")
     args = parser.parse_args()
     claw = compiler(args.compiler)
     if args.artifacts:
         work = pathlib.Path(args.artifacts)
         work.mkdir(parents=True, exist_ok=True)
-        run_cases(claw, work, legacy_only=args.legacy_only)
+        run_cases(claw, work)
         return
     with tempfile.TemporaryDirectory(prefix="claw-overflow-") as tmp:
-        run_cases(claw, pathlib.Path(tmp), legacy_only=args.legacy_only)
+        run_cases(claw, pathlib.Path(tmp))
 
 
-def run_cases(claw, work, legacy_only=False):
-    # The explicit legacy backend is always available.
+def run_cases(claw, work):
     expect_success(
-        claw, work, "valid_legacy", VALID,
-        ["--native-backend=clang"], VALID_STDOUT,
+        claw, work, "valid_default", VALID, [], VALID_STDOUT,
+    )
+    expect_success(
+        claw, work, "valid_default_release", VALID,
+        ["--release"], VALID_STDOUT,
     )
     for stem, source in TRAPS.items():
-        expect_trap(claw, work, f"{stem}_legacy", source,
-                    ["--native-backend=clang"])
-        expect_trap(claw, work, f"{stem}_legacy_release", source,
-                    ["--release", "--native-backend=clang"])
-    # The no-flag default exists only on the product build; the
-    # no-LLVM variant rejects it by name, which is not a failure
-    # of this contract.
-    if legacy_only:
-        print(
-            f"[overflow/pass] {COUNTS['success']} success runs, "
-            f"{COUNTS['traps']} defect traps"
-        )
-        return
-    probe_source = work / "probe.cat"
-    probe_source.write_text(VALID, encoding="utf-8")
-    probe = run([claw, "build", probe_source, work / "probe.exe"])
-    if probe.returncode == 0:
-        expect_success(claw, work, "valid_default", VALID, [], VALID_STDOUT)
-        expect_success(
-            claw, work, "valid_default_release", VALID,
-            ["--release"], VALID_STDOUT,
-        )
-        for stem, source in TRAPS.items():
-            expect_trap(claw, work, f"{stem}_default", source, [])
-            expect_trap(claw, work, f"{stem}_default_release", source,
-                        ["--release"])
-    elif "without LLVM" not in probe.stderr and "no-LLVM" not in probe.stderr:
-        fail("default build probe failed unexpectedly", probe)
+        expect_trap(claw, work, f"{stem}_default", source, [])
+        expect_trap(claw, work, f"{stem}_default_release", source,
+                    ["--release"])
     print(
-    f"[overflow/pass] {COUNTS['success']} success runs, "
-    f"{COUNTS['traps']} defect traps"
+        f"[overflow/pass] {COUNTS['success']} success runs, "
+        f"{COUNTS['traps']} defect traps"
     )
-
 
 if __name__ == "__main__":
     main()

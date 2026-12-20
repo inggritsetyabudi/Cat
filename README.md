@@ -55,7 +55,7 @@ fn main() -> Int32 {
 
 ## Build and run
 
-The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK, and `claw build` defaults to `llvm-direct-lld`: LIR goes directly through the LLVM Module API and LLD links in-process, with **no external `clang`** and no silent fallback. The legacy `--native-backend=clang` path is deprecated (`warning[CAT0302]`) and being retired together with the C runtime; `-DCLAW_WITHOUT_LLVM=ON` is the explicit legacy-only variant. See [Building Claw](docs/getting_started/BUILDING.md) for dependencies and troubleshooting.
+The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK, and `claw build` defaults to `llvm-direct-lld`: LIR goes directly through the LLVM Module API and LLD links in-process, with **no external `clang`** and no silent fallback. The legacy `--native-backend=clang` path and the C runtime were retired on 2026-12-20 (Fase 3): selecting that flag is rejected with `error[CAT0302]`, whose help names the default `llvm-direct-lld` backend. `-DCLAW_WITHOUT_LLVM=ON` is the explicit frontend-only variant (check/fmt/doc/mir-check and IR inspection work; native build/run are rejected honestly — rebuild with the exact LLVM SDK 23.1.3 for native builds). See [Building Claw](docs/getting_started/BUILDING.md) for dependencies and troubleshooting.
 
 ```bash
 cmake -S . -B build-product -G Ninja \
@@ -128,17 +128,17 @@ Output lives under `target/`: `target/build/` for cache and intermediates, `targ
 
 ## Project status
 
-Development is **Linux-first**: CI runs the Linux product LLVM backend and the explicit no-LLVM variant; Windows jobs are currently disabled by decision, not by accident. Only GNU/Linux x86_64 is proven today.
+Development is **Linux-first**: CI runs the Linux product LLVM backend and the explicit no-LLVM frontend-only variant; Windows jobs are currently disabled by decision, not by accident, and Windows has no native backend until a product Windows backend exists. Only GNU/Linux x86_64 is proven today.
 
 Implemented and merged slices include the default zero-clang `llvm-direct-lld` path, workspace checks, typed errors, tested ownership paths, `Vec` growth, the final `Arena[T]`/`Id[T]` design (heap arena, `alloc` returning `Id[T]`, `try_get`/`try_get_mut` returning `Result` with `ArenaError`, payloads dropped exactly once in reverse order), dead-code diagnostics (`CAT0301`: warning in debug, rejected in release), and the frontend syntax inventory. `Pool[T, N]` is tracked through the frontend with the identical API; its native lowering is not built yet and is rejected by name rather than silently becoming a heap arena.
 
-Still incomplete, stated plainly: native lowering for generic functions with `with` constraints, generic `implements`, builtin/derived `Show`/`Default`, closures, f-strings, `foreign c` linking, and `Pool[T, N]` inline storage (all frontend-tracked and rejected by name at native admission today); bounded `span(a, b)`/`try_span(a, b)` lower natively in both backends for plain-scalar/`Id[T]` elements, plus general dataflow borrow checking and broad aggregate lowering. None of these is claimed as done. The [implementation status](docs/compiler/STATUS.md) and the [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) record the boundaries and point to evidence. **The frontend is not yet declared ready for perfect production lowering.**
+Still incomplete, stated plainly: native lowering for generic functions with `with` constraints, generic `implements`, builtin/derived `Show`/`Default`, closures, f-strings, `foreign c` linking, and `Pool[T, N]` inline storage (all frontend-tracked and rejected by name at native admission today); bounded `span(a, b)`/`try_span(a, b)` lower natively on the default backend for plain-scalar/`Id[T]` elements, plus general dataflow borrow checking and broad aggregate lowering. None of these is claimed as done. The [implementation status](docs/compiler/STATUS.md) and the [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) record the boundaries and point to evidence. **The frontend is not yet declared ready for perfect production lowering.**
 
 ## Repository layout
 
 ```text
 compiler/    Claw compiler (C++20): frontend, semantic, ownership, IR, backend, driver
-runtime/     Runtime support (legacy C runtime being retired)
+runtime/     Staged runtime areas (the product runtime is emitted as LLVM IR; the C runtime was retired 2026-12-20)
 stdlib/      Standard library (core, alloc, std, prelude)
 tools/       Developer tools
 tests/       Frontend, ownership, MIR, backend, and CLI test suites

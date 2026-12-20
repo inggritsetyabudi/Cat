@@ -3,11 +3,11 @@
 if(CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
    NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR
    NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-    message(FATAL_ERROR "The Cat product build (LLVM) currently requires native Linux x86_64 GNU; other platforms are not validated. For the explicit no-LLVM legacy-only variant, configure with -DCLAW_WITHOUT_LLVM=ON")
+    message(FATAL_ERROR "The Cat product build (LLVM) currently requires native Linux x86_64 GNU; other platforms are not validated. For the explicit no-LLVM frontend-only variant, configure with -DCLAW_WITHOUT_LLVM=ON")
 endif()
 set(CLAW_LLVM_CONFIG "" CACHE FILEPATH "Explicit path to LLVM 23.1.3 llvm-config")
 if(NOT CLAW_LLVM_CONFIG OR NOT IS_ABSOLUTE "${CLAW_LLVM_CONFIG}" OR NOT EXISTS "${CLAW_LLVM_CONFIG}")
-    message(FATAL_ERROR "The Cat product build requires an explicit absolute CLAW_LLVM_CONFIG path to the exact LLVM 23.1.3 SDK (e.g. -DCLAW_LLVM_CONFIG=/path/to/llvm-23.1.3/bin/llvm-config). For the explicit no-LLVM legacy-only variant, configure with -DCLAW_WITHOUT_LLVM=ON")
+    message(FATAL_ERROR "The Cat product build requires an explicit absolute CLAW_LLVM_CONFIG path to the exact LLVM 23.1.3 SDK (e.g. -DCLAW_LLVM_CONFIG=/path/to/llvm-23.1.3/bin/llvm-config). For the explicit no-LLVM frontend-only variant, configure with -DCLAW_WITHOUT_LLVM=ON")
 endif()
 function(cat_object_sdk_query result)
     execute_process(COMMAND "${CLAW_LLVM_CONFIG}" ${ARGN}
@@ -127,6 +127,19 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/native-object-sdk.txt"
     "llvm-config=${CLAW_LLVM_CONFIG}\nversion=${version}\nheaders=${headers}\nhost=${host}\nrtti=${rtti}\narchives=${archives}\nlld-archives=${lld_archive_list}\nsystem-libraries=${system_libs}\n")
 message(STATUS "Cat product build: LLVM ${version}; ${host}; default backend llvm-direct-lld")
 
+# Test-only artifact generator (product build only): writes the
+# runtime IR text (emitRuntimeIrText) to argv[1] for test relink
+# plumbing (e.g. sanitizer relink of program IR with the IR runtime).
+# Not installed and not user surface; it builds beside claw so test
+# runners can find it next to the compiler binary.
+add_executable(claw-runtime-ir
+    compiler/native/src/claw_runtime_ir_main.cpp
+    compiler/backend/linker/target_stubs.cpp)
+target_include_directories(claw-runtime-ir PRIVATE compiler)
+target_link_options(claw-runtime-ir PRIVATE -Wl,--gc-sections)
+target_link_libraries(claw-runtime-ir PRIVATE claw_native_object claw_frontend)
+add_dependencies(claw claw-runtime-ir)
+
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -189,7 +202,7 @@ if(BUILD_TESTING)
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-text-direct-divergence-artifacts")
     set_tests_properties(native-text-direct-divergence PROPERTIES TIMEOUT 1800)
     # Allocation-failure contracts executed by LD_PRELOAD fault
-    # injection into generated programs (default + legacy backends).
+    # injection into generated programs (default backend).
     set(claw_alloc_fault_cc_args "")
     if(EXISTS "${bindir}/clang")
         set(claw_alloc_fault_cc_args --cc "${bindir}/clang")
@@ -200,7 +213,7 @@ if(BUILD_TESTING)
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-alloc-fault-artifacts"
         ${claw_alloc_fault_cc_args})
     # PRD section 22 points 12-13: overflow panic in debug+release on
-    # both backends, checked_/wrapping_/saturating_ exact results.
+    # native backends, checked_/wrapping_/saturating_ exact results.
     add_test(NAME native-overflow COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_overflow_tests.py"
         --compiler "$<TARGET_FILE:claw>"

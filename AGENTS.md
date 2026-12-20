@@ -59,7 +59,7 @@ Important directories:
 - `compiler/backend/codegen/`
 - `compiler/driver/`
 - `compiler/driver/workspace/`
-- `runtime/legacy/`
+- `runtime/` (staged runtime areas; the product runtime is IR emitted by the compiler — the C runtime was retired 2026-12-20, Fase 3)
 - `tests/semantic/`
 - `tests/codegen/backend/`
 - `tests/codegen/native/`
@@ -73,7 +73,7 @@ The outer `README.md` is the professional user-facing language overview. Keep it
 
 ## Build And Test
 
-The product build is the CMake default on GNU/Linux x86_64: LLVM 23.1.3 is linked into Claw and `claw build` defaults to `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback). `--native-backend=clang` is the explicit legacy path, deprecated since 2026-12-19 (`warning[CAT0302]` when selected; still builds and runs). Its parity is frozen: new features are not required to be implemented in the C runtime, while security bugfixes to it still are; it will be removed in a future release. Completeness work is frontend-first (sema/HIR/MIR/LIR) plus the default backend; C-runtime retirement and true legacy removal remain required future work — deprecation is the notice, not the removal. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit legacy-only variant — the only variant on Windows MSYS2 UCRT64 — and rejects the default/`llvm-*` backends with a diagnostic.
+The product build is the CMake default on GNU/Linux x86_64 (the only proven target): LLVM 23.1.3 is linked into Claw and `claw build` defaults to `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback). The legacy `--native-backend=clang` path and the C runtime were retired on 2026-12-20 (Fase 3); selecting that flag is rejected with `error[CAT0302]` naming the default backend — do not reintroduce either. The transitional `llvm-object`/`llvm-direct` paths and the text emitter remain until Fase 4 and still link through external `clang`. Completeness work is frontend-first (sema/HIR/MIR/LIR) plus the default backend. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit frontend-only variant (check/fmt/doc/mir-check and IR inspection work; native build/run are rejected honestly, rebuild with the exact LLVM SDK 23.1.3). Windows has no native backend until a product Windows backend exists; Windows CI stays parked disabled.
 
 Canonical commands live in `docs/getting_started/BUILDING.md` (build) and `docs/compiler/TESTING.md` (suites); do not copy them here. In short, from the repository root:
 
@@ -121,7 +121,7 @@ At the time of this file:
 - borrowed fields in normal `shape` are rejected
 - must-use for `Result` and `Maybe` statement values is enforced
 - LLVM IR and native executable generation exist for the supported subset
-- product default backend `llvm-direct-lld` (no external `clang`); explicit deprecated legacy `--native-backend=clang` (CAT0302, parity frozen)
+- product default backend `llvm-direct-lld` (no external `clang`); legacy `--native-backend=clang` and the C runtime retired 2026-12-20 (Fase 3, flag rejected `error[CAT0302]`); transitional `llvm-object`/`llvm-direct` + text emitter remain until Fase 4 (external `clang` link)
 - Arena final `Arena[T]`/`Id[T]` is implemented (PRD section 21); `Pool[T, N]` is frontend-tracked with native inline lowering staged (PRD section 22 point 14); the 13 final decisions of 2026-12-19 (PRD section 22) are implemented or frontend-tracked per point, with native lowering staged by name where noted in STATUS
 - implementation status: `docs/compiler/STATUS.md` (dated); do not restate status here
 

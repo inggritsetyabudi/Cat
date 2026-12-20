@@ -141,8 +141,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
     // the block directory reallocs. Tag is unique per arena for the
     // life of the process; generation starts at 1 and rises on reset.
     // Typed payload drop is codegen glue (reverse order) before
-    // reset/free here move counters and release storage. This mirrors
-    // runtime/legacy/native_runtime.c exactly.
+    // reset/free here move counters and release storage.
     auto* arenaNextTag = new llvm::GlobalVariable(
         rt.module, rt.i64Ty, false, llvm::GlobalValue::InternalLinkage,
         i64(rt, 1), "claw.runtime.internal.arena_next_tag");

@@ -5,9 +5,8 @@ A shift count that is negative or at least the integer width is a
 runtime defect in every mode (Setya, 2026-12-19): the process stops
 with the fatal diagnostic instead of reaching an LLVM shift. Valid
 shifts, arithmetic `>>` on signed types, and logical `>>` on
-unsigned types run normally. Cases run on the explicit legacy
-backend and, when the compiler has the product default, on the
-no-flag default too.
+unsigned types run normally. Cases run on the no-flag default
+backend (llvm-direct-lld).
 """
 from __future__ import annotations
 
@@ -139,26 +138,11 @@ def main():
     claw = compiler()
     with tempfile.TemporaryDirectory(prefix="claw-shift-defect-") as tmp:
         work = pathlib.Path(tmp)
-        # The explicit legacy backend is always available.
         expect_success(
-            claw, work, "valid_legacy", VALID,
-            ["--native-backend=clang"], VALID_STDOUT,
+            claw, work, "valid_default", VALID, [], VALID_STDOUT,
         )
         for stem, source in TRAPS.items():
-            expect_trap(claw, work, f"{stem}_legacy", source,
-                        ["--native-backend=clang"])
-        # The no-flag default exists only on the product build; the
-        # no-LLVM variant rejects it by name, which is not a failure
-        # of this contract.
-        probe_source = work / "probe.cat"
-        probe_source.write_text(VALID, encoding="utf-8")
-        probe = run([claw, "build", probe_source, work / "probe.exe"])
-        if probe.returncode == 0:
-            expect_success(claw, work, "valid_default", VALID, [], VALID_STDOUT)
-            for stem, source in TRAPS.items():
-                expect_trap(claw, work, f"{stem}_default", source, [])
-        elif "without LLVM" not in probe.stderr and "no-LLVM" not in probe.stderr:
-            fail("default build probe failed unexpectedly", probe)
+            expect_trap(claw, work, f"{stem}_default", source, [])
     print(
         f"[shift-defect/pass] {COUNTS['success']} success runs, "
         f"{COUNTS['traps']} defect traps"

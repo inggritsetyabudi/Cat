@@ -45,7 +45,7 @@ void printUsage(bool toStderr) {
               << "Build options:\n"
               << "  --release                    Build with optimizations; warnings are errors\n"
               << "  --native-backend=<backend>   llvm-direct-lld (default, no external clang),\n"
-              << "                               clang (deprecated legacy path), llvm-object, or llvm-direct\n"
+              << "                               llvm-object, or llvm-direct\n"
               << "\n"
               << "Aliases: emit-hir, emit-mir, emit-lir, emit-llvm, build-native\n"
               << "Run `claw --help` for this text or `claw --version` for the compiler version.\n";

@@ -31,8 +31,7 @@ llvm::Value* fieldPtr(RuntimeIr& rt, llvm::Value* buffer, unsigned index) {
 // come from codegen; the plain scalar or Id[T] element slice has
 // alignment at most 16, which malloc/realloc guarantee, so growth is
 // a plain realloc and a failed realloc leaves the old buffer
-// untouched for try_push. This mirrors runtime/legacy/native_runtime.c
-// exactly.
+// untouched for try_push.
 void addVecDefinitions(RuntimeIr& rt) {
     const auto loadField = [&](llvm::Value* buffer, unsigned index) {
         return rt.builder.CreateLoad(rt.i64Ty, fieldPtr(rt, buffer, index));

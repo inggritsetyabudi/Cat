@@ -143,28 +143,21 @@ def assert_native(exe: Path, expected: str, label: str, *, sanitized: bool = Fal
 def main() -> int:
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     compiler = compiler_path()
-    # First clang on PATH may lack compiler-rt; probe versioned
-    # candidates with the sanitizer flags this gate links with.
-    clang = None
-    override = os.environ.get("CLAW_SANITIZER_CLANG")
-    names = [override] if override else \
-        ["clang", "clang.exe"] + [f"clang-{n}" for n in range(23, 13, -1)]
-    probe = ARTIFACTS / "sanitizer_clang_probe.exe"
-    for name in names:
-        found = shutil.which(name) if name else None
-        if not found:
-            continue
-        result = subprocess.run(
-            [found, "-fsanitize=address,undefined", "-x", "c", "-",
-             "-o", str(probe)],
-            input="int main(void) { return 0; }\n", text=True,
-            capture_output=True, timeout=60)
-        if result.returncode == 0:
-            clang = found
-            break
+    # Relink clang must parse LLVM 23 IR with ASan/UBSan (probe in
+    # claw_runtime_ir); runtime is runtime-ir.ll from the
+    # claw-runtime-ir helper beside claw, never the retired C runtime.
+    sys.path.insert(0, str(TEST_DIR.parent.parent))
+    from claw_runtime_ir import RelinkFailure, runtime_ir, sanitizer_clang
+    try:
+        clang = sanitizer_clang()
+        runtime = runtime_ir(Path(compiler), ARTIFACTS)
+    except RelinkFailure as exc:
+        raise RuntimeError(str(exc)) from exc
     if not clang:
-        raise RuntimeError("clang with a working ASan/UBSan runtime is "
-                           "required for actual LLVM/native regression gates")
+        raise RuntimeError("clang that parses LLVM 23 IR with a working "
+                           "ASan/UBSan runtime is required for actual "
+                           "LLVM/native regression gates "
+                           "(set CLAW_SANITIZER_CLANG to the LLVM SDK clang)")
     cases = [("revise_int16_range", EXPECTED_INT16),
              ("revise_fixed_alloca_stress", "625023\n"),
              ("revise_fixed_alloca_condition", "200000\n200006\n")]
@@ -180,7 +173,7 @@ def main() -> int:
         alloca_checks += assert_allocas_in_entry(llvm.stdout, name + "/claw llvm")
         require_success([clang, "-O0", "-c", native_arg(direct), "-o", native_arg(direct.with_suffix(".o"))], name + "/LLVM verify")
         built = ARTIFACTS / f"{name}_built.exe"
-        require_success([compiler, "build", "--native-backend=clang", native_arg(fixture), native_arg(built)], name + "/build")
+        require_success([compiler, "build", native_arg(fixture), native_arg(built)], name + "/build")
         generated = built.with_suffix(".ll")
         if not generated.is_file():
             raise AssertionError(f"{name}: build did not preserve native LLVM")
@@ -189,7 +182,7 @@ def main() -> int:
         # Explicit relinks avoid assumptions about the driver's default profile.
         for opt in ("-O0", "-O2"):
             exe = ARTIFACTS / f"{name}_{opt[1:]}.exe"
-            args = [clang, opt, "-std=c11", native_arg(generated), native_arg(ROOT / "runtime/legacy/native_runtime.c")]
+            args = [clang, opt, native_arg(generated), native_arg(runtime)]
             require_success([*args, "-o", native_arg(exe)], name + "/link " + opt)
             compile_commands += 1
             assert_native(exe, expected, name + "/" + opt)

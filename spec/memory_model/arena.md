@@ -278,12 +278,12 @@ panic: arena id is out of bounds for this arena
   sema (tipe, kapasitas, payload, borrow, must-use), HIR, MIR dan LIR
   (tag builtin `Pool.*` terpisah dari `Arena.*`) melacaknya; lowering
   native inline **belum ada** dan ditolak bernama di admission backend
-  default maupun jalur legacy (`Pool[T, N] inline storage lowering is
+  default (`Pool[T, N] inline storage lowering is
   staged`), bukan diam-diam dialokasikan di heap seperti `Arena[T]`.
   Pekerjaan tersisa: representasi inline + drop glue slot hidup,
   `alloc`/`try_alloc` penuh=OOM, `get`/`get_mut`/`try_get`/
   `try_get_mut` generasi+tag, `reset`/drop urutan terbalik, `static`
-  Pool, dan fixture runtime kedua backend.
+  Pool, dan fixture runtime backend default.
 - Bukan tujuan: arena heterogen tanpa `choice`, penghapusan per elemen,
   generational `Id` yang bisa ditempa pengguna, akses `raw` ke slot,
   dan jaminan tata letak/ABI `Id[T]` atau `Arena[T]`.

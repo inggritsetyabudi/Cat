@@ -8,7 +8,10 @@ permissions:
 
 jobs:
   baseline-vs-fixed:
-    # Disabled by Setya (2026-12-19): Linux-first focus; re-enable by removing this line.
+    # Parked (Setya, 2026-12-19/20): Linux-first focus and no native
+    # backend on Windows until a product Windows backend exists; the
+    # frontend-only build cannot run the native suite. Re-enable only
+    # with that backend, by removing this line.
     if: false
     name: Windows (UCRT64 baseline vs fixed stack diagnostic)
     runs-on: windows-latest
@@ -80,6 +83,9 @@ jobs:
             "$(cygpath -w tests/codegen/native/fixtures/windows_stack_status_probe.c)" \
             -o "$PWD/diagnostic-artifacts/windows_stack_status_probe.exe"
 
+      # Parked diagnostic: runtime-ir.ll inputs above must be generated
+      # (claw-runtime-ir beside a product claw) when this is reworked
+      # for a product Windows backend; the retired C runtime is gone.
       - name: Run baseline-vs-fixed diagnostic
         id: diagnostic
         continue-on-error: true
@@ -88,8 +94,8 @@ jobs:
           python3 tests/codegen/native/probe_windows_stack.py \
             --baseline "$PWD/stack-baseline/build-stack-diagnostic/claw.exe" \
             --fixed "$PWD/build-stack-diagnostic/claw.exe" \
-            --baseline-runtime "$PWD/stack-baseline/runtime/legacy/native_runtime.c" \
-            --fixed-runtime "$PWD/runtime/legacy/native_runtime.c" \
+            --baseline-runtime-ir "$PWD/diagnostic-artifacts/baseline-runtime-ir.ll" \
+            --fixed-runtime-ir "$PWD/diagnostic-artifacts/fixed-runtime-ir.ll" \
             --baseline-source "$PWD/stack-baseline/tests/codegen/native/fixtures/revise_int16_range.cat" \
             --fixed-source "$PWD/tests/codegen/native/fixtures/revise_int16_range.cat" \
             --probe "$PWD/diagnostic-artifacts/windows_stack_status_probe.exe" \

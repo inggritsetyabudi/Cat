@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Mechanical text-vs-direct divergence probe (legacy retirement Fase 0).
+"""Mechanical text-vs-direct divergence probe (legacy retirement).
 
-Enumerates every form the text path accepts but the product default
-(``llvm-direct-lld``, no flag) rejects, over two corpora:
+Enumerates every form the text path (llvm-object) accepts but the
+product default (``llvm-direct-lld``, no flag) rejects, over two
+corpora:
 
 - every ``*.cat`` fixture under ``tests/`` and ``examples/`` (workspace
   module files are skipped except the ``main.cat`` entry;
@@ -19,23 +20,27 @@ Enumerates every form the text path accepts but the product default
 Verdicts per case:
 
 - MATCH       default and llvm-object (text) build and run identically
-- DIVERGENCE  default rejects, llvm-object and/or legacy clang builds
-              and runs -- the exact list Fase 1 must close or decide
-- ALL-FAIL    check passes but every backend rejects (staged boundary)
+- DIVERGENCE  default rejects, llvm-object builds and runs -- a form
+              only the text path accepts; Fase 4 removes the text
+              emitter, so each entry must close in direct or be
+              decided before then
+- ALL-FAIL    check passes but both backends reject (staged boundary)
 - REVERSE / RUN-MISMATCH  default builds but text disagrees -- a bug,
               never allowed
 
 The divergence list is pinned in ``EXPECTED_DIVERGENCES`` with its
-Fase 1 classification (close-in-direct / reject-in-sema /
-escalate-Setya; the same table lives in docs/compiler/STATUS.md).
-The probe fails when a divergence appears that is not pinned, when a
-pinned divergence closes (update the pin and STATUS together), or on
-any REVERSE/RUN-MISMATCH. When the default builds, only llvm-object
-is compared: a legacy-clang-only disagreement with an agreeing
-default+text pair is a legacy bug, not a retirement blocker. When
-the default rejects, both text paths (llvm-object and clang) are
-tried, because Fase 3 removes the clang path and Fase 4 would remove
-the text emitter; either one accepting is a divergence.
+classification (close-in-direct / reject-in-sema / escalate-Setya;
+the same table lives in docs/compiler/STATUS.md). The probe fails
+when a divergence appears that is not pinned, when a pinned
+divergence closes (update the pin and STATUS together), or on any
+REVERSE/RUN-MISMATCH.
+
+Fase 3 reclassification: the legacy clang leg is gone with the
+retired backend. EXPECTED_DIVERGENCES was empty when the leg was
+dropped -- no pinned form was accepted only by legacy clang -- so
+nothing was silently reclassified as passing: a form only legacy
+accepted would now surface as ALL-FAIL (listed in the summary and
+printed per case), never as MATCH.
 
 Frontend-first seed (Setya, 2026-12-19): the probe also guards the
 syntax-form inventory (docs/compiler/syntax-form-inventory.md).
@@ -62,11 +67,13 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 
-# Pinned divergences: case name -> Fase 1 classification.
+# Pinned divergences: case name -> classification.
 # Regenerate by running this probe; it prints the exact list.
 # Fase 1 (2026-12-19) closed all eight Fase 0 divergences (nested field
 # reads through a borrowed aggregate) in direct admission/builder; the
-# pinned list is now empty and any new divergence fails this probe.
+# pinned list is empty and any new divergence fails this probe. Fase 3
+# dropped the legacy clang leg with the list still empty (see module
+# docstring): no legacy-only form was pinned or hidden by the drop.
 EXPECTED_DIVERGENCES: dict[str, str] = {}
 
 PLAIN_SCALARS = [
@@ -553,19 +560,14 @@ def probe_one(claw: Path, artifacts: Path,
                 return name, "MATCH", f"exit={default[1]}"
             return name, "RUN-MISMATCH", json.dumps(
                 {"default": default[1:], "object": text[1:]})
-        legacy = build_and_run(claw, source, work, "clang",
-                               "--native-backend=clang")
-        return name, "REVERSE", json.dumps(
-            {"object": text[3], "clang": legacy[0]})
+        return name, "REVERSE", json.dumps({"object": text[3]})
     text = build_and_run(claw, source, work, "object",
                          "--native-backend=llvm-object")
-    legacy = build_and_run(claw, source, work, "clang",
-                           "--native-backend=clang")
-    if text[0] == "OK" or legacy[0] == "OK":
+    if text[0] == "OK":
         return name, "DIVERGENCE", json.dumps({
-            "default": default[3], "object": text[0], "clang": legacy[0]})
+            "default": default[3], "object": text[0]})
     return name, "ALL-FAIL", json.dumps(
-        {"default": default[3], "object": text[3], "clang": legacy[3]})
+        {"default": default[3], "object": text[3]})
 
 
 def corpus_items(artifacts: Path) -> list[tuple[str, Path]]:

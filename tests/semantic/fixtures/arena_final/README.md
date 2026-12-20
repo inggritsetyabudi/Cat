@@ -25,7 +25,7 @@ memory-unsafe. `Pool[T, N]` (revisi 19 Des 2026) API identik termasuk
 `try_get_mut`, kapasitas compile-time positif, penuh = OOM, tanpa
 `free` per slot, tanpa bump campur tipe; irisan ini frontend saja
 (parser/sema/HIR/MIR/LIR), lowering inline ditolak bernama di
-admission + legacy.
+admission.
 
 ## Positif (wajib lolos `claw check`, output persis bila dijalankan)
 

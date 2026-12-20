@@ -11,9 +11,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Threads REQUIRED)
 # Product default (Setya, 13 Dec 2026): LLVM is part of the compiler;
 # `claw build` defaults to llvm-direct-lld with no external clang.
-# The no-LLVM build is an explicit legacy-only variant, opted into by
-# name: -DCLAW_WITHOUT_LLVM=ON (frontend + explicit clang backend).
-option(CLAW_WITHOUT_LLVM "Build the explicit no-LLVM legacy-only variant (no product default backend)" OFF)
+# The no-LLVM build is an explicit frontend-only variant, opted into
+# by name: -DCLAW_WITHOUT_LLVM=ON (frontend only; build/run are
+# rejected, check/fmt/doc/inspection commands keep working).
+option(CLAW_WITHOUT_LLVM "Build the explicit no-LLVM frontend-only variant (no native backend)" OFF)
 set(CLAW_WITH_LLVM ON)
 if(CLAW_WITHOUT_LLVM)
     set(CLAW_WITH_LLVM OFF)
@@ -28,7 +29,7 @@ if(DEFINED CLAW_ENABLE_LLVM_OBJECT)
     if(NOT CLAW_ENABLE_LLVM_OBJECT AND NOT CLAW_WITHOUT_LLVM)
         # The legacy alias must not silently select the no-LLVM variant:
         # that choice is explicit and named.
-        message(FATAL_ERROR "CLAW_ENABLE_LLVM_OBJECT=OFF no longer selects the no-LLVM variant silently; configure with -DCLAW_WITHOUT_LLVM=ON for the explicit legacy-only build, or drop the alias for the product build")
+        message(FATAL_ERROR "CLAW_ENABLE_LLVM_OBJECT=OFF no longer selects the no-LLVM variant silently; configure with -DCLAW_WITHOUT_LLVM=ON for the explicit frontend-only build, or drop the alias for the product build")
     endif()
     set(CLAW_WITH_LLVM ${CLAW_ENABLE_LLVM_OBJECT})
     message(STATUS "CLAW_ENABLE_LLVM_OBJECT is a legacy alias; prefer the product default or -DCLAW_WITHOUT_LLVM=ON")
@@ -58,7 +59,7 @@ target_link_libraries(claw PRIVATE claw_frontend Threads::Threads)
 if(CLAW_WITH_LLVM)
     include(compiler/cmake/NativeObject.cmake)
 else()
-    message(STATUS "Cat no-LLVM legacy-only variant: product default backend unavailable; use --native-backend=clang explicitly")
+    message(STATUS "Cat no-LLVM frontend-only variant: no native backend included; build/run unavailable, check/fmt/doc/inspection commands only; rebuild with LLVM SDK 23.1.3 for the product default backend")
     include(CTest)
     if(BUILD_TESTING)
         find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -67,26 +68,5 @@ else()
             --compiler "$<TARGET_FILE:claw>"
             --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-no-llvm-rejection-artifacts")
         set_tests_properties(native-no-llvm-rejection PROPERTIES TIMEOUT 240)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            # Same allocation-failure contracts on the explicit legacy
-            # backend; the runner detects the no-LLVM variant and
-            # reports legacy-only scope.
-            add_test(NAME native-alloc-fault COMMAND "${Python3_EXECUTABLE}"
-                "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_alloc_fault_tests.py"
-                --compiler "$<TARGET_FILE:claw>"
-                --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-alloc-fault-artifacts")
-            set_tests_properties(native-alloc-fault PROPERTIES TIMEOUT 240)
-        endif()
     endif()
 endif()
-
-set(CLAW_NATIVE_RUNTIME_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/runtime/legacy/native_runtime.c")
-set_property(TARGET claw APPEND PROPERTY LINK_DEPENDS "${CLAW_NATIVE_RUNTIME_SOURCE}")
-add_custom_command(TARGET claw POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:claw>/runtime"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CLAW_NATIVE_RUNTIME_SOURCE}"
-            "$<TARGET_FILE_DIR:claw>/runtime/native_runtime.c"
-    COMMENT "Bundling Claw native runtime"
-    VERBATIM
-)

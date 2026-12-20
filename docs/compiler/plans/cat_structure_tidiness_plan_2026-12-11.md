@@ -1,5 +1,8 @@
 # Rencana perapian struktur/nama Cat — untuk Setya, 11 Des 2026
 
+> **Banner Fase 3 (20 Des 2026):** dokumen rencana bertanggal ini historis. Runtime C dan jalur legacy `--native-backend=clang` sudah pensiun (flag ditolak `error[CAT0302]`, backend default `llvm-direct-lld`); varian tanpa LLVM frontend-only; `llvm-object`/`llvm-direct` + emitter teks tetap sampai Fase 4 dan masih me-link `clang` eksternal. Sebutan legacy/runtime C di bawah dibaca sebagai keadaan saat rencana ditulis, bukan kontrak saat ini — lihat `docs/compiler/STATUS.md` dan `docs/getting_started/CLI.md`.
+
+
 Standar libwk Setya: folder nyata per tanggung jawab, build logic
 terdelegasi ke fragment CMake, satu sumber kebenaran daftar source,
 snake_case deskriptif, tanpa singkatan alay, komentar pendek teknis,

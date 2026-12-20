@@ -122,11 +122,15 @@ std::string colorizeDiagnosticToken(std::string text, std::string_view token, st
 
 void printBuildError(std::string_view message);
 
-// CAT0302: one coded deprecation warning when the legacy
-// --native-backend=clang path is explicitly selected. Printed by the
-// driver (no source span); not a source warning, so --release does
-// not turn it into an error. See driver_output.cpp.
-void printLegacyBackendDeprecationWarning();
+// CAT0302: coded retirement error when the retired
+// --native-backend=clang token is explicitly selected. The token is
+// recognized only to reject it; printed by the driver (no source
+// span). See driver_output.cpp.
+void printRetiredBackendError();
+
+// Frontend-only (no-LLVM) build/run rejection, printed early after
+// command-line parsing, before progress or semantic analysis.
+void printFrontendOnlyBuildRejection(std::string_view backendName);
 
 void printBuildFailure(std::string_view name);
 

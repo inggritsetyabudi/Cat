@@ -21,12 +21,12 @@ std::string diagnosticCode(const Diagnostic& d) {
     if (d.stage == "semantic") return "CAT0006";
     if (d.stage == "doc") return "CAT0007";
     if (d.stage == "dead-code") return "CAT0301";
-    // CAT0302 is the legacy-backend deprecation warning. It has no
-    // source span, so the driver prints it directly
-    // (printLegacyBackendDeprecationWarning); the code is allocated
-    // here, in the 03xx warning family next to CAT0301, so the
-    // registry stays in one place.
-    if (d.stage == "deprecated-backend") return "CAT0302";
+    // CAT0302 is the retired-backend error: --native-backend=clang is
+    // recognized only to reject it. It has no source span, so the
+    // driver prints it directly (printRetiredBackendError); the code
+    // stays allocated here, in the 03xx family next to CAT0301, so
+    // the registry stays in one place.
+    if (d.stage == "retired-backend") return "CAT0302";
     // CAT0303 is the legacy claw.toml dependency-signature
     // deprecation (PRD section 22.6): signatures belong in
     // `foreign c` blocks in code, claw.toml keeps linking only.

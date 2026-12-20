@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
                          " (development build; language surface v0.1-v0.3; LLVM backend)\n";
 #else
             std::cout << "claw (C@ compiler) " CLAW_VERSION
-                         " (development build; language surface v0.1-v0.3; no-LLVM legacy-only variant)\n";
+                         " (development build; language surface v0.1-v0.3; no-LLVM frontend-only variant)\n";
 #endif
             return 0;
         }
@@ -203,11 +203,12 @@ int main(int argc, char** argv) {
     }
     claw::driver::NativeBuildProfile buildProfile = claw::driver::NativeBuildProfile::Debug;
         // Product default (Setya, 13 Dec 2026): llvm-direct-lld, no external
-    // clang. --native-backend=clang is the explicit legacy path,
-    // deprecated since 19 Dec 2026 (CAT0302, parity frozen).
+    // clang. --native-backend=clang was retired in Fase 3: the token
+    // is recognized only to reject it (error[CAT0302]).
     claw::driver::NativeBuildBackend buildBackend = claw::driver::NativeBuildBackend::LlvmDirectLld;
     std::vector<std::string> positional;
     bool backendFlagSeen = false;
+    bool retiredBackendFlagSeen = false;
     bool releaseFlagSeen = false;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -240,8 +241,10 @@ int main(int argc, char** argv) {
             backendFlagSeen = true;
             buildBackend = claw::driver::NativeBuildBackend::LlvmDirectLld;
         } else if (command == "build" && arg == "--native-backend=clang") {
+            // Recognized only to reject it below; it still counts for
+            // the duplicate-backend-flag guard above.
             backendFlagSeen = true;
-            buildBackend = claw::driver::NativeBuildBackend::Clang;
+            retiredBackendFlagSeen = true;
         } else if (command == "build" && arg.size() > 1 && arg.front() == '-') {
             printBuildError("unknown build option " + std::string(arg));
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
@@ -260,15 +263,30 @@ int main(int argc, char** argv) {
         }
         return 1;
     }
-    if (backendFlagSeen &&
-        buildBackend == claw::driver::NativeBuildBackend::Clang) {
-        // Explicit legacy selection only: the default build never
-        // warns, and a rejected command line (duplicate flag, bad
-        // usage above) never selected a backend for a build. Printed
-        // before the progress line opens so it is never interleaved
-        // with it; the build then proceeds exactly as before.
-        printLegacyBackendDeprecationWarning();
+    if (retiredBackendFlagSeen) {
+        // Retired token only: a rejected command line (duplicate
+        // flag, bad usage above) never reaches this point. Printed
+        // before the progress line opens; no build is attempted and
+        // no artifact is produced.
+        printRetiredBackendError();
+        printBuildFailure(positional.empty() ? "<input>" : positional[0]);
+        return 1;
     }
+#ifndef CLAW_ENABLE_LLVM_OBJECT
+    if (command == "build") {
+        // Frontend-only variant: reject build/run early, after
+        // command-line parsing and before progress or semantic
+        // analysis. Check/fmt/doc/mir-check/validate/hir/mir/lir/
+        // llvm/init/clean keep working in this build.
+        const char* backendName =
+            buildBackend == claw::driver::NativeBuildBackend::LlvmObject ? "llvm-object" :
+            buildBackend == claw::driver::NativeBuildBackend::LlvmDirect ? "llvm-direct" :
+            "llvm-direct-lld";
+        printFrontendOnlyBuildRejection(backendName);
+        printBuildFailure(positional.empty() ? "<input>" : positional[0]);
+        return 1;
+    }
+#endif
     std::string filepath = positional.empty() ? "." : positional[0];
     if (isRun) {
         namespace fs = std::filesystem;
@@ -504,7 +522,6 @@ int main(int argc, char** argv) {
                     project,
                     project.units[project.entryIndex].ast->name,
                     units,
-                    std::filesystem::path(argv[0]),
                     outputPath,
                     buildProfile,
                     [&buildProgress](claw::driver::NativeBuildStage stage) {

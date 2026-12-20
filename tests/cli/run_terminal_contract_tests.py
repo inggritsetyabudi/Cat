@@ -102,7 +102,7 @@ def main() -> int:
         assert rc == 1 and b"error[CAT0001]: Unterminated block comment." in output and b"\x1b" not in output, output
         print("[terminal-contract/pass] check keeps the legacy lexer header and NO_COLOR/no-ESC predicate")
         output_path = root / "main.exe"
-        rc, output = terminal([str(Path(compiler).resolve()), "build", "--native-backend=clang", str(source), str(output_path)])
+        rc, output = terminal([str(Path(compiler).resolve()), "build", str(source), str(output_path)])
         assert (rc == 1
                 and output.count(b"error[CAT0001]: Unterminated block comment.") == 1
                 and output.count(b"error: build failed for `main`") == 1), output

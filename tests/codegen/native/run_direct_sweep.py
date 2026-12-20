@@ -8,7 +8,7 @@ MISMATCH both build but runs disagree -- must stay 0
 
 Scope is exactly the top-level ``*.cat`` fixtures; workspace fixtures
 (foreign contracts) are covered by run_llvm_direct_tests.py. The
-reference is the llvm-object text path, not the legacy clang+C runtime;
+reference is the llvm-object text path;
 hardcoded stdout expectations live in run_llvm_direct_tests.py.
 """
 from __future__ import annotations

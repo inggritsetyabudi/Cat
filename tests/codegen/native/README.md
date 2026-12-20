@@ -8,7 +8,7 @@ Recommended runner (from ``):
 
 Artifacts:
 - Built executables and generated LLVM IR are left in `artifacts/` so both `.exe` and `.ll` outputs can be inspected after the runner finishes.
-- A regression build runs from a temporary working directory and verifies the compiler can still locate its bundled native runtime.
+- A regression build runs from a temporary working directory; the default backend is self-contained (no bundled runtime file). Sanitizer relinks link program `.ll` against `runtime-ir.ll` from the `claw-runtime-ir` helper beside `claw` (`CLAW_RUNTIME_IR` overrides).
 
 Native-only fixtures live in `fixtures/`; cross-suite frontend fixtures are listed with their paths below.
 
@@ -37,7 +37,7 @@ compiler with `subprocess` argument vectors and an unrelated working directory,
 then verifies:
 
 - a `.cat` input with spaces, output directories and a literal `& marker; $ value.exe` filename;
-- a copied compiler and `runtime/legacy/native_runtime.c` under `compiler bundle with spaces/runtime/`;
+- a lone copied compiler under `compiler bundle with spaces/` (no bundled runtime file);
 - both `build` and `build-native` with no explicit output target;
 - a no-space control case.
 

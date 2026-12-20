@@ -535,7 +535,7 @@
       },
       {
         "path": "tests/codegen/native/run_native_tests.sh",
-        "text": "\"$CLAW_EXE\" build --native-backend=clang \"$NATIVE_FIXTURE_DIR/revise_bitwise_is_annotation.cat\" \"$bitwise_is_output\" >/dev/null"
+        "text": "\"$CLAW_EXE\" build \"$NATIVE_FIXTURE_DIR/revise_bitwise_is_annotation.cat\" \"$bitwise_is_output\" >/dev/null"
       }
     ]
   },
@@ -3116,7 +3116,7 @@
       },
       {
         "path": "tests/codegen/native/run_native_tests.sh",
-        "text": "\"$CLAW_EXE\" build --native-backend=clang \"$NATIVE_FIXTURE_DIR/revise_vec_push_pop.cat\" \"$vec_push_pop_output\" >/dev/null"
+        "text": "\"$CLAW_EXE\" build \"$NATIVE_FIXTURE_DIR/revise_vec_push_pop.cat\" \"$vec_push_pop_output\" >/dev/null"
       }
     ]
   },
