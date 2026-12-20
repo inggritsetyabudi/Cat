@@ -33,6 +33,11 @@ struct FunctionLoweringContext {
     int nextRawRegion = 0;
     IrSpan currentSpan;
     std::vector<LoopTargets> loopStack;
+    // Temporary owners borrowed by live scan iterables, innermost
+    // last: dropped at scan exit and on return/try-fail unwind from
+    // inside the body, so scanning a temporary view cannot leak
+    // its owner.
+    std::vector<std::vector<MirTemporaryDrop>> scanTemporaryDrops;
     std::vector<std::string> rawRegionStack;
 
     std::string tempName() {

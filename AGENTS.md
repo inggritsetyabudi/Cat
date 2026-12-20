@@ -31,7 +31,8 @@ C@ is aiming for:
 
 Current non-negotiable design rules:
 - revised syntax only: `val`, `var`, `ref`, `ref mut`, `return`, `if`, `else`, `Result[T, E]`, `Maybe[T]`, `try`, `pick`
-- do not reintroduce legacy syntax such as `hold`, `slot`, `give`, `look`, `edit`, `when`, `otherwise`, `realm`, or generic `of`
+- do not reintroduce legacy syntax such as `hold`, `slot`, `give`, `look`, `edit`, `when`, `otherwise`, or `realm`. Generic `of` is excepted by Setya (2026-12-20): it may still be used, with usage adjusted to the current design; the adjusted surface form is his open decision, so do not pin `of` as rejected and do not invent a form
+- byte-position methods on text (`byte_at`, `first_byte`, `last_byte`, `find_byte`, `count_byte`, `contains_byte`) are not part of Cat (Setya, 2026-12-20): text is UTF-8, bytes are walked with `scan byte over text`, ranges are byte-range views
 - normal `shape` declarations may not store borrowed fields
 - `Result[T, E]` and `Maybe[T]` are must-use
 - `Anchor[T]` is a stable owned heap cell, not a smart-pointer family

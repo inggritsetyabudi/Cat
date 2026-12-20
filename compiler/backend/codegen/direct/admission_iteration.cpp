@@ -238,9 +238,7 @@ void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& c
             "' is not supported by the native backend yet: replace "
             "lowering is staged (frontend tracking only).");
     }
-    const bool is_byte = check.kind == "byte_at" || check.kind == "first_byte" ||
-        check.kind == "last_byte";
-    if (!is_byte && check.kind != "slice" && check.kind != "span") {
+    if (check.kind != "slice" && check.kind != "span") {
         reject_admission(context.where() + ": bounds check kind '" + check.kind +
             "' is not supported by the native backend yet.");
     }
@@ -264,7 +262,7 @@ void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& c
     }
     validate_value(context, *check.receiver, check.receiver->type, "bounds check receiver");
     const std::size_t expected_args =
-        check.kind == "byte_at" ? 1 : (check.kind == "slice" || check.kind == "span") ? 2 : 0;
+        (check.kind == "slice" || check.kind == "span") ? 2 : 0;
     if (check.args.size() != expected_args) {
         reject_admission(context.where() + ": bounds check '" + check.kind + "' takes " +
             std::to_string(expected_args) + (expected_args == 1 ? " argument, got " : " arguments, got ") +

@@ -183,7 +183,7 @@ ResolvedType TypeCatalog::resolveType(
     } else if (contains(builtinViewTypes, type.name)) {
         type.category = TypeCategory::View;
         if (type.viewKind.empty()) {
-            type.viewKind = "look";
+            type.viewKind = "ref";
         }
         expectedArity = lookupKnownTypeArity(type.name);
     } else if (contains(builtinOwnedTypes, type.name) || contains(shapeNames, type.name) || contains(choiceNames, type.name)) {
@@ -252,7 +252,7 @@ ResolvedType TypeCatalog::resolveType(
                         type.name == "Pool"
                             ? "Pool capacity must be a positive integer literal; "
                               "zero-capacity pools are not supported. Hint: write "
-                              "`Pool[Node, 4]` with the slot count as a literal."
+                              "`Pool[Node, 4]` with the capacity as a literal."
                             : "Fixed Array length must be a positive integer literal; zero-length arrays are not supported.",
                         lengthNode ? lengthNode->span : node->span});
                 }
@@ -335,7 +335,7 @@ ResolvedType TypeCatalog::resolveType(
     };
     const bool trackedMaybeStr = type.name == "Maybe" && type.params.size() == 1 &&
         type.params.front().name == "Str" && type.params.front().isView() &&
-        type.params.front().viewKind == "look" && type.params.front().params.empty() &&
+        type.params.front().viewKind == "ref" && type.params.front().params.empty() &&
         type.params.front().scopeName.empty() && type.params.front().viewScope.empty();
     // Maybe[Span[T]] is the try_span result (PRD section 22 point
     // 4): the span inside is a tracked borrow rooted in the source

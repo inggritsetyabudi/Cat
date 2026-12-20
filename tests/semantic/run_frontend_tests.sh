@@ -289,7 +289,7 @@ run_check_fail "Anchor temporary as if-statement branch tail is rejected, not le
 run_check_fail "negative literal does not wrap into UInt8" "$FIXTURE_DIR/revise_bad_negative_unsigned_literal.cat" "does not fit target type UInt8"
 run_check_fail "negative literal does not wrap into USize argument" "$FIXTURE_DIR/revise_bad_negative_usize_literal.cat" "does not fit target type USize"
 run_check_fail "member projection from owned temporary is rejected" "$FIXTURE_DIR/revise_bad_discarded_member_temporary.cat" "Cannot discard an expression projected from an owned temporary"
-run_check_pass "String temporary byte_at while the expression is live" "$FIXTURE_DIR/revise_index_from_string_temporary.cat"
+run_check_pass "String temporary scan while the expression is live" "$FIXTURE_DIR/revise_index_from_string_temporary.cat"
 run_check_fail "discarding a borrowed view from a temporary owner is rejected" "$FIXTURE_DIR/revise_bad_discarded_borrowed_receiver.cat" "Cannot discard a borrowed view whose owner is a temporary"
 run_check_fail "borrowed String view cannot escape a temporary owner" "$FIXTURE_DIR/revise_bad_temporary_string_view.cat" "This view refers to a temporary value that is about to be destroyed"
 run_check_fail "borrowed temporary cannot cross an if-expression branch join" "$FIXTURE_DIR/revise_bad_temporary_string_view_if.cat" 'Borrowed view from a temporary owner cannot cross an `if` expression branch'
@@ -924,14 +924,19 @@ EOF
 run_check_fail "as cast to Char" "$TEMP_DIR/cast_bad.cat" "casting target must be a numeric type"
 run_check_fail "legacy realm" "$TEMP_DIR/legacy_realm.cat" "error["
 
-cat > "$TEMP_DIR/legacy_of.cat" <<'EOF'
-choice Box of T {
-    Some(value: T)
+# Generic application in the current design is bracket form
+# (Box[T]). Setya excepted `of` from legacy removal on
+# 2026-12-20: it may still be used with usage adjusted to the
+# current design, so this suite no longer pins `of` as rejected;
+# the adjusted surface form is Setya's open decision.
+cat > "$TEMP_DIR/generic_bracket.cat" <<'EOF'
+choice Box[T] {
+    full(T)
 }
 
 fn main() {}
 EOF
-run_check_fail "legacy of" "$TEMP_DIR/legacy_of.cat" "error["
+run_check_pass "generic bracket form" "$TEMP_DIR/generic_bracket.cat"
 
 cat > "$TEMP_DIR/legacy_lift.cat" <<'EOF'
 choice Result[T, E] {
@@ -1443,15 +1448,24 @@ run_check_fail "pick branch after a binding branch is unreachable" \
 run_check_fail "pick binding pattern over a temporary asks for a local" \
   "$FIXTURE_DIR/revise_bad_pick_binding_temporary.cat" \
   "bind the picked value to a local first"
-run_check_fail "unratified Str.find_byte is rejected in sema" \
+run_check_fail "legacy Str.byte_at is rejected in sema" \
+  "$FIXTURE_DIR/revise_bad_str_byte_at.cat" \
+  "\`Str.byte_at(...)\` is not part of Cat"
+run_check_fail "legacy Str.first_byte is rejected in sema" \
+  "$FIXTURE_DIR/revise_bad_str_first_byte.cat" \
+  "\`Str.first_byte(...)\` is not part of Cat"
+run_check_fail "legacy Str.last_byte is rejected in sema" \
+  "$FIXTURE_DIR/revise_bad_str_last_byte.cat" \
+  "\`Str.last_byte(...)\` is not part of Cat"
+run_check_fail "legacy Str.find_byte is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_str_find_byte.cat" \
-  "\`Str.find_byte(...)\` is not available in Cat yet"
-run_check_fail "unratified Str.count_byte is rejected in sema" \
+  "\`Str.find_byte(...)\` is not part of Cat"
+run_check_fail "legacy Str.count_byte is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_str_count_byte.cat" \
-  "\`Str.count_byte(...)\` is not available in Cat yet"
-run_check_fail "unratified Str.contains_byte is rejected in sema" \
+  "\`Str.count_byte(...)\` is not part of Cat"
+run_check_fail "legacy Str.contains_byte is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_str_contains_byte.cat" \
-  "\`Str.contains_byte(...)\` is not available in Cat yet"
+  "\`Str.contains_byte(...)\` is not part of Cat"
 run_check_fail "unratified String.has_capacity is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_string_has_capacity.cat" \
   "\`String.has_capacity(...)\` is not available in Cat yet"

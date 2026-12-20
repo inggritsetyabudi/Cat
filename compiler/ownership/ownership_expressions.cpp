@@ -316,7 +316,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             } else {
                 BorrowToken token;
                 token.rootName = name;
-                token.viewKind = "look";
+                token.viewKind = "ref";
                 token.rootBindingIdentity = it->second.bindingIdentity;
                 token.borrowId = nextBorrowId++;
                 token.originSpan = closure->span;

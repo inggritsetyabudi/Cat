@@ -89,8 +89,8 @@ std::optional<std::vector<std::string>> split_type_args(std::string_view text) {
 
 // Parses one type spelling. A scoped ref[s] prefix is the same borrow
 // as ref (PRD Bagian 9: the scope name is a checker fact, not an ABI
-// fact), so it parses as is_ref. Legacy look/edit prefixes and scoped
-// ref mut[...] stay unparsed (base keeps the whole text) so resolution
+// fact), so it parses as is_ref. Scoped ref mut[...] stays
+// unparsed (base keeps the whole text) so resolution
 // rejects them by name instead of silently accepting a borrowed form.
 std::optional<ParsedType> parse_type(std::string_view type_text) {
     std::string trimmed = trim_text(type_text);

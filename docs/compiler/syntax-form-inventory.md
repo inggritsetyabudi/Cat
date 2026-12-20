@@ -176,9 +176,9 @@ declarations, with non-fatal warnings carried on the module).
 | --- | --- | --- |
 | `print(x)` / `println(x)` | accepted+validated | exactly one argument, scalar/Str/String domains; aggregates/Unit/Float128 rejected at the argument |
 | `Str.len/is_empty/starts_with/ends_with/contains` | accepted+validated | byte-based; search argument is `ref Str` |
-| `Str.byte_at/first_byte/last_byte` | accepted+validated | bounds behaviour fixture-pinned |
+| `Str.byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte` | honestly rejected | not part of Cat (Setya, 2026-12-20); `check` rejects by name with scan hint; no lowering |
 | `Str[a..b]`, `Str.get(range)` | accepted+validated | UTF-8 boundary rules; `get` never defects |
-| `Str.find_byte/count_byte/contains_byte`, `Str.slice`, `Span.slice` | honestly rejected | unratified/removed; `check` rejects by name |
+| `Str.slice`, `Span.slice` | honestly rejected | removed/unratified; `check` rejects by name |
 | `String.from/as_str/clone/len/is_empty/capacity` | accepted+validated | owned storage, recursive cleanup within tested bounds |
 | `Vec.len/is_empty/capacity/span/push/try_push/pop` | accepted+validated | plain scalar/Id[T] elements; growth ratified 2026-12-19 |
 | `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity`, `Vec.new/from` | honestly rejected | staged; hint points at push/try_push/pop or `vec[...]` |
@@ -197,9 +197,11 @@ Every keyword token is accounted for above or here: `fn` `val`
 `fail` `pick` `raw` `and` `or` `not` `in` `ref` `mut` `try`
 `foreign` `static` `contract` `implements` `with` `self` `true`
 `false`. Legacy words (`realm`, `hold`, `slot`, `give`, `look`,
-`edit`, `when`, `otherwise`, generic `of`, `Rune`, `air`, `oir`,
-`Bits`, `lift`) are honestly rejected: they are not keywords and
-using them as the old syntax is a diagnostic, not a fallback.
+`edit`, `when`, `otherwise`, `Rune`, `air`, `oir`, `Bits`, `lift`)
+are honestly rejected: they are not keywords and using them as the
+old syntax is a diagnostic, not a fallback. Generic `of` is excepted
+by Setya (2026-12-20): it may still be used with usage adjusted to
+the current design; the adjusted surface form is his open decision.
 
 ## Conflicts surfaced, not resolved here
 

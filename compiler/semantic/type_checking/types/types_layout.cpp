@@ -247,7 +247,7 @@ private:
         layout.fields.push_back(LayoutFieldInfo{"generation", makeUnknownType("USize"), word, word, word});
         layout.fields.push_back(LayoutFieldInfo{"len", makeUnknownType("USize"), word * 2, word, word});
         layout.fields.push_back(LayoutFieldInfo{
-            "slots", type.params.front(), headerSize, *slotsSize,
+            "elements", type.params.front(), headerSize, *slotsSize,
             payloadLayout->alignBytes});
         layout.passKind = classifyAggregatePass(layout);
         return layout;
@@ -318,7 +318,7 @@ private:
             layout.sizeBytes = pointerSizeBytes(target) * 3;
             layout.fields.push_back(LayoutFieldInfo{"arena_tag", makeUnknownType("USize"), 0, pointerSizeBytes(target), pointerSizeBytes(target)});
             layout.fields.push_back(LayoutFieldInfo{"generation", makeUnknownType("USize"), pointerSizeBytes(target), pointerSizeBytes(target), pointerSizeBytes(target)});
-            layout.fields.push_back(LayoutFieldInfo{"slot", makeUnknownType("USize"), pointerSizeBytes(target) * 2, pointerSizeBytes(target), pointerSizeBytes(target)});
+            layout.fields.push_back(LayoutFieldInfo{"index", makeUnknownType("USize"), pointerSizeBytes(target) * 2, pointerSizeBytes(target), pointerSizeBytes(target)});
             layout.passKind = classifyAggregatePass(layout);
             return layout;
         }

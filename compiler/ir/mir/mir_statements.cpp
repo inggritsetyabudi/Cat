@@ -159,6 +159,10 @@ std::optional<size_t> lowerStmt(
             return std::nullopt;
         }
         appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
+        for (auto it = context.scanTemporaryDrops.rbegin();
+             it != context.scanTemporaryDrops.rend(); ++it) {
+            appendTemporaryDrops(context, currentBlockIndex, *it);
+        }
         appendInst(context, currentBlockIndex, MirReturnInst{value});
         return std::nullopt;
     }
@@ -271,10 +275,25 @@ std::optional<size_t> lowerStmt(
                 exitLabel,
                 scan->itemBindingKey,
                 scan->indexBindingKey});
+        // Temporary owners behind the iterable (a view of a
+        // temporary, or an owned temporary iterable itself) live
+        // for the whole scan and drop at exit/unwind, never leak.
+        std::vector<MirTemporaryDrop> scanDrops = iterable.borrowedOwners;
+        const auto* iterableType = sema.lookupExprType(scan->iterable.get());
+        if (iterableType && iterableType->isOwned() &&
+            !sema.isPlaceExpression(scan->iterable.get())) {
+            appendUniqueTemporaryDrop(
+                scanDrops,
+                MirTemporaryDrop{iterable.text, iterableType->describeQualified(), iterable.bindingKey});
+        }
         context.loopStack.push_back(LoopTargets{headerLabel, exitLabel});
+        context.scanTemporaryDrops.push_back(scanDrops);
         lowerBlock(sema, ownership, scan->body.get(), bodyLabel, context, headerLabel, emitter);
+        context.scanTemporaryDrops.pop_back();
         context.loopStack.pop_back();
-        return context.addBlock(exitLabel);
+        const size_t exitIndex = context.addBlock(exitLabel);
+        appendTemporaryDrops(context, exitIndex, scanDrops);
+        return exitIndex;
     }
 
     if (auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
@@ -427,6 +446,10 @@ std::optional<size_t> lowerStmt(
             appendInst(context, failIndex, MirChoiceMakeInst{
                 result, context.function.returnType, "Fail", {MirValue{failName, failType, false}}});
             appendDropInsts(context, failIndex, dropsBeforeStmt(ownership, stmt));
+            for (auto it = context.scanTemporaryDrops.rbegin();
+                 it != context.scanTemporaryDrops.rend(); ++it) {
+                appendTemporaryDrops(context, failIndex, *it);
+            }
             appendInst(context, failIndex, MirReturnInst{MirValue{result, context.function.returnType, false}});
             return currentBlockIndex;
         }

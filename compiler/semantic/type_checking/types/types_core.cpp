@@ -345,9 +345,9 @@ bool canAssignType(const ResolvedType& from, const ResolvedType& to) {
         return true;
     }
 
-    if (from.viewKind == "edit" && to.viewKind == "look") {
+    if (from.viewKind == "ref mut" && to.viewKind == "ref") {
         ResolvedType weakened = from;
-        weakened.viewKind = "look";
+        weakened.viewKind = "ref";
         return sameType(weakened, to);
     }
 

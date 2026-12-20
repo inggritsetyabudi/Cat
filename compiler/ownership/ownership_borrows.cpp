@@ -30,7 +30,7 @@ void OwnershipChecker::acquireReceiverView(Expr* expr, const ResolvedType& viewT
     if (receiverExprType.isView()) {
         if (const auto source = resolveSpanReborrowSource(expr);
             source.has_value() && source->hasLexicalChain &&
-            !(token->viewKind == "edit" && source->viewKind != "edit")) {
+            !(token->viewKind == "ref mut" && source->viewKind != "ref mut")) {
             token->reborrowAncestorIds = source->ancestorIds;
         }
     }
@@ -276,7 +276,7 @@ std::optional<OwnershipChecker::ReborrowSource> OwnershipChecker::resolveSpanReb
         // Parameter carriers have no lexical token on the root; the kind
         // comes from the declared type and there is no ancestor to exempt.
         ReborrowSource source;
-        source.viewKind = it->second.type.isView() ? it->second.type.viewKind : "look";
+        source.viewKind = it->second.type.isView() ? it->second.type.viewKind : "ref";
         return source;
     }
     return std::nullopt;
@@ -295,9 +295,9 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
 
     token->viewKind = viewType.isView() ? viewType.viewKind
         : isBorrowedArenaResultType(viewType) ? viewType.params.front().viewKind
-                                              : "look";
+                                              : "ref";
     if (auto* borrowExpr = dynamic_cast<BorrowExpr*>(expr)) {
-        token->viewKind = borrowExpr->isMutable ? "edit" : "look";
+        token->viewKind = borrowExpr->isMutable ? "ref mut" : "ref";
     }
     // A resolved token is a new borrow, never the carrier's own token;
     // lexical bindings assign a fresh borrowId before acquiring.
@@ -313,7 +313,7 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
             if (methodSignature.has_value() && methodSignature->isBuiltin &&
                 methodSignature->name == "try_span") {
                 if (const auto source = resolveSpanReborrowSource(expr)) {
-                    token->viewKind = source->viewKind == "edit" ? "edit" : "look";
+                    token->viewKind = source->viewKind == "ref mut" ? "ref mut" : "ref";
                     token->reborrowAncestorIds = source->ancestorIds;
                 }
             }
@@ -330,7 +330,7 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
                 (methodSignature->name == "span" ||
                  methodSignature->name == "try_span")) {
                 if (const auto source = resolveSpanReborrowSource(expr)) {
-                    token->viewKind = source->viewKind == "edit" ? "edit" : "look";
+                    token->viewKind = source->viewKind == "ref mut" ? "ref mut" : "ref";
                     token->reborrowAncestorIds = source->ancestorIds;
                 }
             }
@@ -341,7 +341,7 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
         // conflicting borrow and is rejected as before.
         if (const auto source = resolveSpanReborrowSource(expr);
             source.has_value() && source->hasLexicalChain &&
-            !(token->viewKind == "edit" && source->viewKind != "edit")) {
+            !(token->viewKind == "ref mut" && source->viewKind != "ref mut")) {
             token->reborrowAncestorIds = source->ancestorIds;
         }
     } else if (spanReceiver) {

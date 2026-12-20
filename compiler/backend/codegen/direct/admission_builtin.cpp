@@ -12,14 +12,15 @@ using namespace admission_detail;
 namespace admission_detail {
 
 // Builtins admitted direct are exactly the families proven native on
-// the text path: ownership constructors/accessors, Str byte access,
+// the text path: ownership constructors/accessors,
 // sized len/is_empty (Str/String/Span/Vec), String/Vec capacity,
 // Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop for plain scalar
 // or Id[T] elements, Str search, and the final Arena[T]/Id[T]
 // surface (new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/
 // reset/len, owned payloads dropped in reverse order), and the
 // integer checked_*/wrapping_*/saturating_* families.
-// Registered-but-unlowered methods (find_byte, has_capacity,
+// Registered-but-unlowered methods (byte-position text methods,
+// has_capacity,
 // Span.slice, Vec truncate/clear/reserve/shrink_to_fit, ...) stay
 // rejected.
 void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
@@ -315,15 +316,13 @@ if (tag == "Arena.new") {
         }
         return;
     }
-    const bool is_byte_method = method == "byte_at" || method == "first_byte" ||
-        method == "last_byte";
     const bool is_sized_method = method == "len" || method == "is_empty";
     const bool is_search_method = method == "starts_with" || method == "ends_with" ||
         method == "contains";
     const bool is_known_receiver_method = tag == "Anchor.get" || tag == "String.as_str" ||
         tag == "String.clone" || tag == "Array.span" || tag == "Vec.span" ||
         tag == "Array.try_span" || tag == "Vec.try_span" ||
-        is_byte_method || is_sized_method ||
+        is_sized_method ||
         is_search_method || method == "capacity";
     if (!is_known_receiver_method) {
         reject_admission(context.where() + ": builtin '" + tag +
@@ -334,8 +333,8 @@ if (tag == "Arena.new") {
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
-            "Str.ends_with, Str.contains, Str.byte_at, Str.first_byte, "
-            "Str.last_byte, Span.len, Span.is_empty, Array.span and Array.try_span).");
+            "Str.ends_with, Str.contains, Span.len, Span.is_empty, "
+            "Array.span and Array.try_span).");
     }
     if (!call.builtinReceiver.has_value()) {
         reject_admission(context.where() + ": builtin '" + tag +
@@ -346,7 +345,7 @@ if (tag == "Arena.new") {
     const bool is_span_range = method == "try_span" ||
         (method == "span" && call.args.size() == 2);
     const std::size_t expected_args = is_span_range ? 2
-        : (method == "byte_at" || is_search_method) ? 1 : 0;
+        : is_search_method ? 1 : 0;
     if (call.args.size() != expected_args) {
         reject_admission(context.where() + ": builtin '" + tag + "' takes " +
             std::to_string(expected_args) + (expected_args == 1 ? " argument, got " : " arguments, got ") +
@@ -407,21 +406,14 @@ if (tag == "Arena.new") {
             : "Span[" + vec->element_type + "]");
         return;
     }
-    if (is_byte_method || is_search_method) {
+    if (is_search_method) {
         if (receiver_base != "Str") {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
                 receiver.type + "' is not Str.");
         }
         validate_value(context, receiver, receiver.type, "builtin receiver");
-        if (is_byte_method) {
-            if (expected_args == 1) {
-                validate_value(context, call.args.front(), "USize", "byte_at index");
-            }
-            require_result_type("UInt8");
-        } else {
-            validate_value(context, call.args.front(), "ref Str", "Str search argument");
-            require_result_type("Bool");
-        }
+        validate_value(context, call.args.front(), "ref Str", "Str search argument");
+        require_result_type("Bool");
         return;
     }
     if (is_sized_method) {

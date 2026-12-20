@@ -340,21 +340,6 @@ void FunctionBuilder::build_bounds_check(const LirBoundsCheckInst& check) {
     llvm::Value* length = builder.CreateExtractValue(receiver_value, {1}, temp_name("str.len"));
     llvm::BasicBlock* fail_block = blocks_by_label.at(check.failLabel);
     llvm::BasicBlock* continue_block = inline_block("bounds.ok");
-    if (check.kind == "byte_at") {
-        llvm::Value* index_value = materialize_for(check.args.front(), "USize");
-        llvm::Value* in_bounds =
-            builder.CreateICmpULT(index_value, length, temp_name("bounds.byte_at"));
-        builder.CreateCondBr(in_bounds, continue_block, fail_block);
-        builder.SetInsertPoint(continue_block);
-        return;
-    }
-    if (check.kind == "first_byte" || check.kind == "last_byte") {
-        llvm::Value* non_empty =
-            builder.CreateICmpNE(length, builder.getInt64(0), temp_name("bounds.non_empty"));
-        builder.CreateCondBr(non_empty, continue_block, fail_block);
-        builder.SetInsertPoint(continue_block);
-        return;
-    }
     // slice: start <= length, then count <= length - start.
     llvm::Value* start_value = materialize_for(check.args[0], "USize");
     llvm::Value* count_value = materialize_for(check.args[1], "USize");

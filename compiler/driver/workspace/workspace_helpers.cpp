@@ -153,7 +153,7 @@ bool canSourceViewReturnFromParam(const ResolvedType& returnType, const Resolved
     if (returnType.viewKind == paramType.viewKind) {
         return true;
     }
-    return returnType.viewKind == "look" && paramType.viewKind == "edit";
+    return returnType.viewKind == "ref" && paramType.viewKind == "ref mut";
 }
 
 std::optional<FunctionSignature> parseDependencyFunctionSignature(
@@ -206,7 +206,7 @@ std::optional<FunctionSignature> parseDependencyFunctionSignature(
                 pushContractDiagnostic(diagnostics, configPath, dependencyRoot, itemName, "safe contracts may not expose raw address types in returns.");
                 return std::nullopt;
             }
-            if (signature.returnType.viewKind == "edit") {
+            if (signature.returnType.viewKind == "ref mut") {
                 pushContractDiagnostic(diagnostics, configPath, dependencyRoot, itemName, "safe contracts may not return ref mut views.");
                 return std::nullopt;
             }

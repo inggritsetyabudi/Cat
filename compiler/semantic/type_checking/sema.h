@@ -245,7 +245,7 @@ private:
     std::optional<size_t> resolveViewSourceParam(const Expr* expr) const;
     bool canBorrowAsView(const ResolvedType& from, const ResolvedType& to) const;
     bool canPassArgumentType(Expr* expr, const ResolvedType& from, const ResolvedType& to) const;
-    bool canBorrowExprAsEdit(const Expr* expr) const;
+    bool canBorrowExprAsRefMut(const Expr* expr) const;
     bool isRawAddressType(const ResolvedType& type) const;
     bool typeContainsBorrowedStorage(const ResolvedType& type) const;
     bool typeUsesOnlyNamedScope(const ResolvedType& type, std::string_view scopeName) const;
