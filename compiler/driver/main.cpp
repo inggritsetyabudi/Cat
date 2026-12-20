@@ -2,7 +2,9 @@
 
 #include "ownership/ownership.h"
 #include "semantic/type_checking/sema.h"
-#include "backend/codegen/llvm.h"
+#if defined(CLAW_ENABLE_LLVM_OBJECT)
+#include "backend/codegen/llvm_direct.h"
+#endif
 #include "frontend/diagnostics/diagnostics.h"
 #include "driver/native_build.h"
 #include "ir/hir/hir.h"
@@ -195,6 +197,12 @@ int main(int argc, char** argv) {
     }
 
     const std::string rawCommand = argv[1];
+    if (rawCommand == "emit-llvm") {
+        // Fase 4: retired alias, named rejection with hint. This
+        // spelling error wins over variant limits below.
+        printRetiredEmitLlvmError();
+        return 1;
+    }
     const std::string command = canonicalizeCommand(rawCommand);
     if (command.empty()) {
         std::cerr << "error: unknown command '" << rawCommand << "'\n";
@@ -202,13 +210,13 @@ int main(int argc, char** argv) {
         return 1;
     }
     claw::driver::NativeBuildProfile buildProfile = claw::driver::NativeBuildProfile::Debug;
-        // Product default (Setya, 13 Dec 2026): llvm-direct-lld, no external
-    // clang. --native-backend=clang was retired in Fase 3: the token
-    // is recognized only to reject it (error[CAT0302]).
-    claw::driver::NativeBuildBackend buildBackend = claw::driver::NativeBuildBackend::LlvmDirectLld;
+        // Product default (Setya, 13 Dec 2026): llvm-direct-lld, no
+    // external clang, the only backend. --native-backend=clang
+    // (Fase 3), =llvm-direct and =llvm-object (Fase 4) are retired:
+    // recognized only to reject them (error[CAT0302]).
     std::vector<std::string> positional;
     bool backendFlagSeen = false;
-    bool retiredBackendFlagSeen = false;
+    std::string_view retiredBackendToken;
     bool releaseFlagSeen = false;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -231,20 +239,16 @@ int main(int argc, char** argv) {
         } else if (command == "build" && arg == "--release") {
             releaseFlagSeen = true;
             buildProfile = claw::driver::NativeBuildProfile::Release;
-        } else if (command == "build" && arg == "--native-backend=llvm-object") {
-            backendFlagSeen = true;
-            buildBackend = claw::driver::NativeBuildBackend::LlvmObject;
-        } else if (command == "build" && arg == "--native-backend=llvm-direct") {
-            backendFlagSeen = true;
-            buildBackend = claw::driver::NativeBuildBackend::LlvmDirect;
         } else if (command == "build" && arg == "--native-backend=llvm-direct-lld") {
             backendFlagSeen = true;
-            buildBackend = claw::driver::NativeBuildBackend::LlvmDirectLld;
-        } else if (command == "build" && arg == "--native-backend=clang") {
+        } else if (command == "build" &&
+                   (arg == "--native-backend=llvm-object" ||
+                    arg == "--native-backend=llvm-direct" ||
+                    arg == "--native-backend=clang")) {
             // Recognized only to reject it below; it still counts for
             // the duplicate-backend-flag guard above.
             backendFlagSeen = true;
-            retiredBackendFlagSeen = true;
+            retiredBackendToken = arg.substr(std::string_view("--native-backend=").size());
         } else if (command == "build" && arg.size() > 1 && arg.front() == '-') {
             printBuildError("unknown build option " + std::string(arg));
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
@@ -263,12 +267,12 @@ int main(int argc, char** argv) {
         }
         return 1;
     }
-    if (retiredBackendFlagSeen) {
+    if (!retiredBackendToken.empty()) {
         // Retired token only: a rejected command line (duplicate
         // flag, bad usage above) never reaches this point. Printed
         // before the progress line opens; no build is attempted and
         // no artifact is produced.
-        printRetiredBackendError();
+        printRetiredBackendError(retiredBackendToken);
         printBuildFailure(positional.empty() ? "<input>" : positional[0]);
         return 1;
     }
@@ -277,13 +281,14 @@ int main(int argc, char** argv) {
         // Frontend-only variant: reject build/run early, after
         // command-line parsing and before progress or semantic
         // analysis. Check/fmt/doc/mir-check/validate/hir/mir/lir/
-        // llvm/init/clean keep working in this build.
-        const char* backendName =
-            buildBackend == claw::driver::NativeBuildBackend::LlvmObject ? "llvm-object" :
-            buildBackend == claw::driver::NativeBuildBackend::LlvmDirect ? "llvm-direct" :
-            "llvm-direct-lld";
-        printFrontendOnlyBuildRejection(backendName);
+        // init/clean keep working in this build; claw llvm does
+        // not (Fase 4: IR inspection uses the direct builder).
+        printFrontendOnlyBuildRejection();
         printBuildFailure(positional.empty() ? "<input>" : positional[0]);
+        return 1;
+    }
+    if (command == "llvm") {
+        printFrontendOnlyLlvmRejection();
         return 1;
     }
 #endif
@@ -502,14 +507,28 @@ int main(int argc, char** argv) {
                     std::cout << claw::frontend::emitLirProgram(program);
                 }
             } else if (command == "llvm") {
-                if (emitWholeProject) {
-                    std::cout << claw::codegen::emitLlvmIr(project.units[project.entryIndex].ast->name, units);
-                } else {
-                    claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
-                    const std::string entryModule = project.units[project.entryIndex].ast->name;
-                    const claw::frontend::MirProgram program{entryModule, entryModule + "::main", {mir.lowerModule(project.units[project.entryIndex].ast.get())}};
-                    std::cout << claw::codegen::emitLlvmIr(claw::frontend::buildLirProgram(program));
+#if defined(CLAW_ENABLE_LLVM_OBJECT)
+                // Fase 4: inspection prints exactly what the default
+                // build lowers -- same LIR, same admission, same
+                // direct builder, debug profile. A form admission
+                // rejects is rejected here with the same diagnostic,
+                // never displayed as if it could be built.
+                const auto lir = claw::frontend::buildLirProgram(
+                    project.units[project.entryIndex].ast->name, units);
+                try {
+                    std::cout << claw::codegen::emitDirectNativeIr(lir, false);
+                } catch (const std::exception& error) {
+                    const std::string message = error.what();
+                    if (message.rfind("unsupported for native compilation:", 0) != 0) {
+                        throw;
+                    }
+                    throw std::runtime_error(
+                        message + " The 'llvm-direct-lld' backend (the default) "
+                        "supports a defined subset of the language today; this "
+                        "program uses something outside that subset. No "
+                        "fallback was attempted.");
                 }
+#endif
             } else {
                 std::filesystem::path outputPath = outputArg.empty()
                     ? claw::driver::defaultNativeOutputPath(project, buildProfile)
@@ -527,8 +546,7 @@ int main(int argc, char** argv) {
                     [&buildProgress](claw::driver::NativeBuildStage stage) {
                         buildProgress.stage(stage);
                     },
-                    [&buildProgress]() { buildProgress.beforeMessage(); },
-                    buildBackend);
+                    [&buildProgress]() { buildProgress.beforeMessage(); });
                 const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - buildStarted).count();
                 if (project.structuredPackage) {
                     namespace fs = std::filesystem;

@@ -101,7 +101,7 @@ sebenarnya; contoh dokumen sumber hanya ilustrasi). Butir 1–8 dan
 implementasi per baris bentuk di bawah tidak berubah dan tidak ada
 label G2 yang naik. Butir 9 tertutup sebagian (`Unit` diputuskan
 sebagai nilai; aritmetika `Char` tetap terbuka). Butir 16 (runtime
-C/legacy) tidak dicakup keputusan ini; **tertutup Fase 3 20 Des 2026** (runtime C + `--native-backend=clang` pensiun, flag ditolak `error[CAT0302]`; `llvm-object`/`llvm-direct` + emitter teks tetap sampai Fase 4 slice 2–4 dan masih me-link `clang` eksternal; paket Fase 4 diratifikasi Setya 20 Des 2026, slice 1 hanya memigrasi ekspektasi tes ke backend default tanpa flag). Teks butir
+C/legacy) tidak dicakup keputusan ini; **tertutup Fase 3 20 Des 2026** (runtime C + `--native-backend=clang` pensiun, flag ditolak `error[CAT0302]`; Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun ditolak `error[CAT0302]` tanpa jeda deprekasi, ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias `emit-llvm` pensiun bernama, varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal).). Teks butir
 asli dipertahankan sebagai catatan audit; baris **Resolusi** sesudah
 tiap butir adalah keadaan sesudah §22.
 
@@ -263,8 +263,8 @@ tiap butir adalah keadaan sesudah §22.
     sekadar utang backend.
 
    **Status 19 Des 2026:** butir 16 tidak dicakup 13 keputusan + revisi Arena; saat itu tetap terbuka, deprekasi legacy (`warning[CAT0302]`) dan probe divergensi Fase 0/1 dicatat di STATUS.
-   **Penutupan Fase 3 20 Des 2026:** runtime C dan jalur legacy `--native-backend=clang` pensiun; flag ditolak `error[CAT0302]` berkode tutor yang menunjuk backend default `llvm-direct-lld`. Varian tanpa LLVM frontend-only (check/fmt/doc/mir-check + inspeksi IR; build/run native ditolak jujur, rebuild SDK LLVM tepat 23.1.3). `llvm-object`/`llvm-direct` + emitter teks tetap sampai Fase 4 terpisah dan masih me-link `clang` eksternal — klaim tanpa-clang hanya backend default. Windows belum backend native, CI Windows parkir; target terbukti hanya GNU/Linux x86_64. Label G2 tidak naik (74/297/124, 495 ID). Butir 16 tertutup.
-   **Fase 4 (paket diratifikasi Setya 20 Des 2026):** slice 1 memigrasi ekspektasi tes `llvm-direct` ke build tanpa flag (backend default `llvm-direct-lld`) dan sweep menjadi default-vs-`llvm-object`. Slice 2–4 — pensiun token `llvm-direct`, pensiun `llvm-object` + ekor link `clang`, `claw llvm` di atas builder direct lalu hapus emitter teks dan alias `emit-llvm`, penolakan berkode tanpa jeda deprekasi — diratifikasi tetapi **belum dikerjakan**; kedua token dan emitter masih hidup, `claw llvm` masih lewat emitter teks. Label G2 tidak naik dari slice 1 (74/297/124, 495 ID).
+   **Penutupan Fase 3 20 Des 2026:** runtime C dan jalur legacy `--native-backend=clang` pensiun; flag ditolak `error[CAT0302]` berkode tutor yang menunjuk backend default `llvm-direct-lld`. Varian tanpa LLVM frontend-only (check/fmt/doc/mir-check + inspeksi IR; build/run native ditolak jujur, rebuild SDK LLVM tepat 23.1.3). Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun ditolak `error[CAT0302]` tanpa jeda deprekasi, ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias `emit-llvm` pensiun bernama, varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal). Windows belum backend native, CI Windows parkir; target terbukti hanya GNU/Linux x86_64. Label G2 tidak naik (74/297/124, 495 ID). Butir 16 tertutup.
+   **Fase 4 selesai 20 Des 2026:** Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun ditolak `error[CAT0302]` tanpa jeda deprekasi, ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias `emit-llvm` pensiun bernama, varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal). Label G2 tidak naik (74/297/124, 495 ID).
 
 ## A. Leksikal
 
@@ -701,7 +701,7 @@ tanpa menurunkan standar):
    nyatakan permanen di luar cakupan atas keputusan Setya.
 7. ~~Enumerasi divergensi teks-vs-direct lalu tutup/putuskan tiap butir
    sebelum runtime C dihapus.~~ Selesai Fase 0/1/3 (20 Des 2026); sisa
-   emitter teks + `llvm-object`/`llvm-direct` adalah Fase 4 terpisah (paket diratifikasi Setya 20 Des 2026; slice 1 = migrasi ekspektasi tes ke default tanpa flag + sweep default-vs-`llvm-object`, slice 2–4 pensiun token/emitter belum dikerjakan).
+   Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun ditolak `error[CAT0302]` tanpa jeda deprekasi, ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias `emit-llvm` pensiun bernama, varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal).
 
 Dokumen ini tidak mengubah perilaku compiler. Perbaikan docs trivial
 yang menyertainya: kalimat SPEC soal `as` ([conflict] butir 12)

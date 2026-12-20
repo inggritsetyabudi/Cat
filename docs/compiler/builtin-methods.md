@@ -14,7 +14,7 @@ The following `Str` methods are exercised by Cat fixtures through semantic analy
 - `text[a..b] -> ref Str` and `text[a..=b] -> ref Str` for `Range[Int32]`
 - `text.get(a..b) -> Maybe[ref Str]` and the inclusive `Range[Int32]` form
 
-The direct admission (product default `llvm-direct-lld`, explicit `llvm-direct`) admits the
+The direct admission (product default `llvm-direct-lld`, the only backend) admits the
 same verified `Str` families plus `String.len/is_empty/capacity` and
 `Span.len/is_empty`; registered-but-unlowered methods below stay
 rejected there with an admission diagnostic.

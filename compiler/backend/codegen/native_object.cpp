@@ -1,9 +1,7 @@
-#include "backend/codegen/native_object.h"
 #include "backend/codegen/llvm.h"
 #include "backend/codegen/native_object_internal.h"
 
 #include <llvm/ADT/SmallVector.h>
-#include <llvm/AsmParser/Parser.h>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/LLVMContext.h>
@@ -153,21 +151,34 @@ std::string finishNativeModule(
     return verifiedIr;
 }
 
-std::string emitNativeObject(std::string_view nativeIr, const std::filesystem::path& output, bool optimize) {
+std::string printVerifiedNativeModule(std::unique_ptr<llvm::Module> module) {
     initializeNativeTarget();
-
-    llvm::LLVMContext context;
-    llvm::SMDiagnostic diagnostic;
-    auto module = llvm::parseAssemblyString(
-        llvm::StringRef(nativeIr.data(), nativeIr.size()), diagnostic, context);
-    if (!module) {
-        std::string message;
-        llvm::raw_string_ostream stream(message);
-        diagnostic.print("Cat LLVM object", stream);
-        throw std::runtime_error("Cannot parse Cat native LLVM IR: " + message);
+    const llvm::Triple expected{std::string(nativeTargetTriple())};
+    if (module->getTargetTriple() != expected || expected.getArch() != llvm::Triple::x86_64 ||
+        !expected.isOSLinux() || !expected.isOSBinFormatELF()) {
+        throw std::runtime_error("Cat LLVM object target must match native Linux x86_64 ELF.");
     }
-    return finishNativeModule(
-        std::move(module), output, optimize, std::string(nativeIr));
+    std::string targetError;
+    const auto* target = llvm::TargetRegistry::lookupTarget(expected, targetError);
+    if (!target) throw std::runtime_error("Cannot resolve Cat LLVM target: " + targetError);
+    llvm::TargetOptions options;
+    std::unique_ptr<llvm::TargetMachine> machine(target->createTargetMachine(
+        expected, "generic", "", options, llvm::Reloc::PIC_, std::nullopt,
+        llvm::CodeGenOptLevel::None));
+    if (!machine) throw std::runtime_error("Cannot create Cat LLVM TargetMachine.");
+    const auto layout = machine->createDataLayout();
+    const bool hadLayout = !module->getDataLayoutStr().empty();
+    if (!layout.isLittleEndian() || layout.getPointerSizeInBits() != 64 ||
+        (hadLayout && module->getDataLayout() != layout)) {
+        throw std::runtime_error("Cat LLVM object DataLayout is incompatible with its native target.");
+    }
+    module->setDataLayout(layout);
+    verify(*module);
+    std::string ir;
+    llvm::raw_string_ostream stream(ir);
+    module->print(stream, nullptr);
+    stream.flush();
+    return ir;
 }
 
 } // namespace claw::codegen

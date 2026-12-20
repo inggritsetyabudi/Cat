@@ -122,15 +122,22 @@ std::string colorizeDiagnosticToken(std::string text, std::string_view token, st
 
 void printBuildError(std::string_view message);
 
-// CAT0302: coded retirement error when the retired
-// --native-backend=clang token is explicitly selected. The token is
-// recognized only to reject it; printed by the driver (no source
-// span). See driver_output.cpp.
-void printRetiredBackendError();
+// CAT0302: coded retirement error when a retired
+// --native-backend token (clang, llvm-direct, llvm-object) is
+// explicitly selected. Tokens are recognized only to reject them;
+// printed by the driver (no source span). See driver_output.cpp.
+void printRetiredBackendError(std::string_view token);
+
+// Retired emit-llvm alias: named rejection with a hint to claw llvm.
+void printRetiredEmitLlvmError();
 
 // Frontend-only (no-LLVM) build/run rejection, printed early after
 // command-line parsing, before progress or semantic analysis.
-void printFrontendOnlyBuildRejection(std::string_view backendName);
+void printFrontendOnlyBuildRejection();
+
+// Frontend-only claw llvm rejection: IR inspection needs the direct
+// builder, which the frontend-only variant does not include.
+void printFrontendOnlyLlvmRejection();
 
 void printBuildFailure(std::string_view name);
 

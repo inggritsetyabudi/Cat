@@ -10,7 +10,7 @@ import tempfile
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 MODES = ("check", "validate", "hir", "emit-hir", "mir", "emit-mir",
-         "lir", "emit-lir", "llvm", "emit-llvm", "build", "build-native", "doc")
+         "lir", "emit-lir", "llvm", "build", "build-native", "doc")
 BUILDS = ("build", "build-native")
 ENV = dict(os.environ, NO_COLOR="1", TERM="xterm")
 HEADER = "error[CAT0001]: Unterminated block comment."

@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""Sweep every top-level native fixture: default vs llvm-object.
+"""Sweep every top-level native fixture on the product default.
 
-The candidate is the product default backend (llvm-direct-lld), built
-with no --native-backend flag; the reference is llvm-object.
+Fase 4 retired the llvm-object text reference, so there is no second
+backend to compare against. The sweep now pins, per fixture, that
+the no-flag default (llvm-direct-lld) either builds and runs, or
+fails to build for a recorded reason class:
 
-MATCH    both build and runs agree exactly (stdout/stderr/exit)
-REJECTED reference builds, default admission rejects (none allowed)
-REF-FAIL reference build fails (no main, frontend reject, text-path gap)
-MISMATCH both build but runs disagree -- must stay 0
+PASS        default builds and the program runs to completion/trap
+BUILD-FAIL  default build fails (no main, frontend reject, or a
+            form outside the admitted subset) -- the exact set is
+            pinned in EXPECTED_BUILD_FAIL below
+TIMEOUT     build or run timed out -- must stay 0
 
-Scope is exactly the top-level ``*.cat`` fixtures; workspace fixtures
-(foreign contracts) are covered by run_llvm_direct_tests.py. The
-reference is the llvm-object text path;
-hardcoded stdout expectations live in run_llvm_direct_tests.py.
+A fixture moving between PASS and BUILD-FAIL fails the sweep, so
+admission changes are reviewed, never silent. Hardcoded stdout
+expectations live in run_llvm_direct_tests.py.
 """
 from __future__ import annotations
 
@@ -23,7 +25,25 @@ import resource
 import subprocess
 import sys
 
-ALLOWED_REJECTED = set()
+# Pinned at Fase 4 (20 Dec 2026) from the default-only sweep over
+# the top-level fixtures; update only with the admission change
+# that moves a fixture.
+EXPECTED_BUILD_FAIL = {
+    "revise_array_drop_element_rejected.cat",
+    "revise_builtin_rejected_find_byte.cat",
+    "revise_builtin_rejected_has_capacity.cat",
+    "revise_builtin_rejected_span_slice.cat",
+    "revise_float128_rejected.cat",
+    "revise_float_overflow_rejected.cat",
+    "revise_fstring_rejected.cat",
+    "revise_integer_division_paths.cat",
+    "revise_normal_borrowed_field_rejected.cat",
+    "revise_operator_index_compound.cat",
+    "revise_ref_mut_scope_rejected.cat",
+    "revise_replace_rejected.cat",
+    "revise_span_construction_rejected.cat",
+    "revise_str_byte_at_discard_defect.cat",
+}
 
 
 def no_core() -> None:
@@ -40,29 +60,20 @@ def sweep_one(claw: Path, source: Path, artifacts: Path) -> tuple[str, str, str]
     work = artifacts / source.stem
     work.mkdir(parents=True, exist_ok=True)
     try:
-        reference = work / "reference.exe"
-        result = run([str(claw), "build", "--native-backend=llvm-object",
-                      str(source), str(reference)], work, 120)
-        if result.returncode != 0:
-            tail = (result.stdout + result.stderr).strip().splitlines()
-            return source.name, "REF-FAIL", tail[-1] if tail else ""
-        reference_run = run([str(reference)], work, 15)
         candidate = work / "default.exe"
         result = run([str(claw), "build",
                       str(source), str(candidate)], work, 120)
         if result.returncode != 0:
             tail = (result.stdout + result.stderr).strip().splitlines()
-            detail = next((line for line in reversed(tail) if "admission" in line),
+            detail = next((line for line in reversed(tail)
+                           if "unsupported for native compilation" in line
+                           or "error" in line),
                           tail[-1] if tail else "")
-            return source.name, "REJECTED", detail
+            return source.name, "BUILD-FAIL", detail
         candidate_run = run([str(candidate)], work, 15)
-        ref = (reference_run.returncode, reference_run.stdout, reference_run.stderr)
-        got = (candidate_run.returncode, candidate_run.stdout, candidate_run.stderr)
-        if ref == got:
-            return source.name, "MATCH", f"exit={ref[0]}"
-        return source.name, "MISMATCH", f"reference={ref!r} default={got!r}"
+        return source.name, "PASS", f"exit={candidate_run.returncode}"
     except subprocess.TimeoutExpired:
-        return source.name, "MISMATCH", "timeout"
+        return source.name, "TIMEOUT", "timeout"
 
 
 def main() -> int:
@@ -79,20 +90,24 @@ def main() -> int:
         results = list(pool.map(
             lambda source: sweep_one(claw, source, args.artifacts), sources))
     counts: dict[str, int] = {}
-    unexpected_rejected = []
+    build_fail = set()
     for name, verdict, detail in results:
         counts[verdict] = counts.get(verdict, 0) + 1
-        if verdict == "REJECTED" and name not in ALLOWED_REJECTED:
-            unexpected_rejected.append(name)
-        print(f"{verdict:9s} {name}  {detail}")
+        if verdict == "BUILD-FAIL":
+            build_fail.add(name)
+        print(f"{verdict:10s} {name}  {detail}")
     print("SUMMARY " + " ".join(
         f"{key}={counts.get(key, 0)}"
-        for key in ("MATCH", "REJECTED", "REF-FAIL", "MISMATCH"))
+        for key in ("PASS", "BUILD-FAIL", "TIMEOUT"))
         + f" total={len(results)}")
-    if unexpected_rejected:
-        print(f"unexpected REJECTED (none allowed): {unexpected_rejected}",
+    unexpected = build_fail - EXPECTED_BUILD_FAIL
+    missing = EXPECTED_BUILD_FAIL - build_fail
+    if unexpected:
+        print(f"unexpected BUILD-FAIL: {sorted(unexpected)}", file=sys.stderr)
+    if missing:
+        print(f"pinned BUILD-FAIL now builds: {sorted(missing)}",
               file=sys.stderr)
-    return 1 if counts.get("MISMATCH", 0) or unexpected_rejected else 0
+    return 1 if counts.get("TIMEOUT", 0) or unexpected or missing else 0
 
 
 if __name__ == "__main__":

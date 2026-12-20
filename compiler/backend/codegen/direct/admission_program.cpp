@@ -151,7 +151,7 @@ const LirStatic* find_direct_static(
     return found != program.statics_by_name.end() ? found->second : nullptr;
 }
 
-DirectProgram admit_direct_program(const LirProgram& program) {
+DirectProgram admit_direct_program(const LirProgram& program, bool require_entry) {
     DirectProgram admitted;
     std::unordered_set<std::string> global_symbols;
     std::unordered_set<std::string> named_struct_symbols;
@@ -254,6 +254,9 @@ DirectProgram admit_direct_program(const LirProgram& program) {
         }
     }
     if (admitted.entry_function == nullptr) {
+        if (!require_entry) {
+            return admitted;
+        }
         reject_admission("entry symbol '" + program.entrySymbol +
             "' does not resolve to a supported function.");
     }

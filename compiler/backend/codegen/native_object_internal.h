@@ -23,4 +23,8 @@ std::string finishNativeModule(
     bool optimize,
     std::optional<std::string> preserved_ir = std::nullopt);
 
+// Inspection only: same triple/DataLayout validation and verifier as
+// finishNativeModule, then print. No optimization, no object.
+std::string printVerifiedNativeModule(std::unique_ptr<llvm::Module> module);
+
 } // namespace claw::codegen

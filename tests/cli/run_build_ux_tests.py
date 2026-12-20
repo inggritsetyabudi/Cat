@@ -166,12 +166,14 @@ def run_dead_code_and_run_tests(root: Path) -> None:
         fail("claw run project must print Completed before Running", projected)
 
 
-RETIRED_HEADER = (
-    "error[CAT0302]: the legacy '--native-backend=clang' backend has "
-    "been retired")
-RETIRED_HELP_PRODUCT = (
-    " = help: remove '--native-backend=clang' to use the default "
-    "'llvm-direct-lld' backend (no external clang)")
+def retired_header(token: str) -> str:
+    return (f"error[CAT0302]: the legacy '--native-backend={token}' "
+            "backend has been retired")
+
+
+def retired_help_product(token: str) -> str:
+    return (f" = help: remove '--native-backend={token}' to use the "
+            "default 'llvm-direct-lld' backend (no external clang)")
 RETIRED_HELP_FRONTEND_ONLY = (
     " = help: the replacement is the product default "
     "'llvm-direct-lld' backend (no external clang), which this "
@@ -187,15 +189,16 @@ def is_frontend_only_variant() -> bool:
 
 
 def assert_retired_backend(result: subprocess.CompletedProcess[str],
-                           frontend_only: bool) -> None:
+                           frontend_only: bool,
+                           token: str = "clang") -> None:
     """Exactly one CAT0302 error, exact text, variant-honest help."""
     if result.returncode != 1 or result.stdout:
         fail("retired backend selection must fail on stderr only", result)
     if result.stderr.count("CAT0302") != 1:
         fail("retired backend must print CAT0302 exactly once", result)
     help_line = (RETIRED_HELP_FRONTEND_ONLY if frontend_only
-                 else RETIRED_HELP_PRODUCT)
-    for expect in (RETIRED_HEADER, help_line):
+                 else retired_help_product(token))
+    for expect in (retired_header(token), help_line):
         if expect not in result.stderr:
             fail(f"retired backend text changed, missing: {expect}", result)
     if "Completed" in result.stderr or "Output " in result.stderr:
@@ -268,6 +271,45 @@ def run_retired_backend_tests(root: Path) -> None:
                     "--native-backend=clang", hello, root / "dup.exe")
     if duplicate.returncode == 0 or "CAT0302" in duplicate.stderr:
         fail("duplicate backend flag must fail without CAT0302", duplicate)
+
+    # Fase 4: llvm-direct and llvm-object retired the same way, no
+    # deprecation pause; emit-llvm alias retired by name with hint.
+    for token in ("llvm-direct", "llvm-object"):
+        rejected = run("build", f"--native-backend={token}", hello,
+                       root / f"retired-{token}.exe")
+        assert_retired_backend(rejected, frontend_only, token)
+        if (root / f"retired-{token}.exe").exists():
+            fail(f"retired {token} rejection created an executable", rejected)
+    alias = run("emit-llvm", hello)
+    if (alias.returncode != 1 or alias.stdout
+            or "the 'emit-llvm' alias has been retired" not in alias.stderr
+            or "use 'claw llvm'" not in alias.stderr):
+        fail("emit-llvm must be rejected by name with claw llvm hint", alias)
+    # claw llvm: product prints direct-builder IR; frontend-only
+    # rejects honestly (inspection needs the builder).
+    inspected = run("llvm", hello)
+    if frontend_only:
+        if (inspected.returncode != 1 or inspected.stdout
+                or "'claw llvm' is unavailable" not in inspected.stderr
+                or "frontend-only" not in inspected.stderr):
+            fail("frontend-only claw llvm must be rejected honestly",
+                 inspected)
+    else:
+        if (inspected.returncode != 0
+                or "define i32 @main" not in inspected.stdout
+                or "target datalayout" not in inspected.stdout):
+            fail("claw llvm must print direct-builder IR", inspected)
+        # Library inspection: no fn main prints the admitted
+        # functions with no native entry wrapper.
+        library = root / "library.cat"
+        library.write_text(
+            "share fn answer() -> Int32 {\n    return 42\n}\n",
+            encoding="utf-8")
+        inspected_library = run("llvm", library)
+        if (inspected_library.returncode != 0
+                or "library::answer" not in inspected_library.stdout
+                or "define i32 @main" in inspected_library.stdout):
+            fail("claw llvm library inspection wrong", inspected_library)
 
 
 def main() -> int:

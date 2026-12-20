@@ -44,10 +44,9 @@ void printUsage(bool toStderr) {
               << "\n"
               << "Build options:\n"
               << "  --release                    Build with optimizations; warnings are errors\n"
-              << "  --native-backend=<backend>   llvm-direct-lld (default, no external clang),\n"
-              << "                               llvm-object, or llvm-direct\n"
+              << "  --native-backend=<backend>   llvm-direct-lld (default, no external clang)\n"
               << "\n"
-              << "Aliases: emit-hir, emit-mir, emit-lir, emit-llvm, build-native\n"
+              << "Aliases: emit-hir, emit-mir, emit-lir, build-native\n"
               << "Run `claw --help` for this text or `claw --version` for the compiler version.\n";
 }
 
@@ -73,7 +72,7 @@ std::string canonicalizeCommand(std::string_view rawCommand) {
     if (rawCommand == "lir" || rawCommand == "emit-lir") {
         return "lir";
     }
-    if (rawCommand == "llvm" || rawCommand == "emit-llvm") {
+    if (rawCommand == "llvm") {
         return "llvm";
     }
     if (rawCommand == "build" || rawCommand == "build-native" || rawCommand == "run") {

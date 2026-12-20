@@ -1,6 +1,6 @@
 # Syntax-form inventory (frontend-first seed, 2026-12-19)
 
-Seeded by the legacy-retirement Fase 0 probe (retirement completed Fase 3, 2026-12-20: C runtime + `--native-backend=clang` retired, flag rejected `error[CAT0302]`; transitional `llvm-object`/`llvm-direct` + text emitter remain until Fase 4, external `clang` link) under Setya's
+Seeded by the legacy-retirement Fase 0 probe (retirement completed Fase 3, 2026-12-20: C runtime + `--native-backend=clang` retired, flag rejected `error[CAT0302]`; Fase 4 completed 2026-12-20: both tokens rejected `error[CAT0302]`, text emitter removed, `claw llvm` on direct builder) under Setya's
 frontend-first direction (2026-12-19): completeness means every
 syntax form is accounted for in sema/HIR/MIR/LIR — accepted and
 validated, or honestly rejected with a coded diagnostic — before
@@ -12,10 +12,11 @@ reject the form in sema.
 This inventory is seeded mechanically from the parser's own
 vocabulary: every AST node kind in `compiler/frontend/ast/ast.h`
 and every keyword token in `compiler/frontend/lexer/lexer.h` must
-appear below. The Fase 0 probe
-(`tests/codegen/native/run_text_direct_divergence_probe.py`) fails
-when a new AST node or keyword is not mentioned here, so a new
-syntax form cannot land untracked. Forms that exist in the PRD/SPEC
+appear below. The Fase 0 probe that mechanically failed when a
+new AST node or keyword was not mentioned here was removed in
+Fase 4 with the text oracle it measured; keeping this inventory
+complete for new syntax forms is now a review obligation, stated
+honestly rather than enforced by that probe. Forms that exist in the PRD/SPEC
 but have no AST node yet are listed as rejected or as gaps — that
 is the point of the inventory, not a defect in it.
 

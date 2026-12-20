@@ -46,11 +46,16 @@ struct DirectProgram {
 
 // Throws std::runtime_error with an admission diagnostic for anything
 // outside the direct admission. Pure LIR validation, no LLVM types.
-DirectProgram admit_direct_program(const frontend::LirProgram& program);
+// require_entry is false only for `claw llvm` inspection of a
+// library module without `fn main`: every function is still
+// admission-validated, but no native entry wrapper is produced.
+// Builds always require the entry function.
+DirectProgram admit_direct_program(
+    const frontend::LirProgram& program, bool require_entry = true);
 
 // A carried callee symbol resolves exactly by identity. Without one,
 // exact unique bare name first, then unique tail segment, mirroring
-// the text emitter; ambiguous bare names resolve to nullptr.
+// the retired text emitter; ambiguous bare names resolve to nullptr.
 // A qualified base ("src.left::Point") resolves by symbol; a bare
 // base resolves only while unique across the program.
 const frontend::LirShape* find_direct_shape(

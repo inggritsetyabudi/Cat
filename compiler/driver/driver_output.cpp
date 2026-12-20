@@ -54,19 +54,22 @@ void printBuildError(std::string_view message) {
               << message << '\n';
 }
 
-void printRetiredBackendError() {
-    // Fase 3 retirement: --native-backend=clang is recognized only to
-    // reject it. No build is attempted and no artifact is produced.
-    // The help line is variant-honest: on the frontend-only no-LLVM
-    // build the replacement default backend is not included, so it
-    // must not tell the user to simply drop the flag there.
+void printRetiredBackendError(std::string_view token) {
+    // Fase 3/4 retirement: --native-backend=clang, =llvm-direct and
+    // =llvm-object are recognized only to reject them. No build is
+    // attempted and no artifact is produced. The help line is
+    // variant-honest: on the frontend-only no-LLVM build the
+    // replacement default backend is not included, so it must not
+    // tell the user to simply drop the flag there.
     const bool color = diagnosticColorEnabled();
     std::cerr << (color ? "\033[1;31merror[CAT0302]:\033[0m "
                         : "error[CAT0302]: ")
-              << "the legacy '--native-backend=clang' backend has been retired\n"
+              << "the legacy '--native-backend=" << token
+              << "' backend has been retired\n"
               << (color ? "\033[36m = help:\033[0m " : " = help: ");
 #ifdef CLAW_ENABLE_LLVM_OBJECT
-    std::cerr << "remove '--native-backend=clang' to use the default "
+    std::cerr << "remove '--native-backend=" << token
+              << "' to use the default "
                  "'llvm-direct-lld' backend (no external clang)\n";
 #else
     std::cerr << "the replacement is the product default "
@@ -76,14 +79,36 @@ void printRetiredBackendError() {
 #endif
 }
 
-void printFrontendOnlyBuildRejection(std::string_view backendName) {
-    // Frontend-only (CLAW_WITHOUT_LLVM=ON) variant: no native backend
-    // is included, so build/run are rejected early and honestly,
-    // before progress or semantic analysis. Check, fmt, doc and the
-    // inspection commands keep working in this build.
+void printRetiredEmitLlvmError() {
+    // Fase 4: emit-llvm was a second name for claw llvm; one name
+    // only (Simple). Named rejection, not unknown-command.
     const bool color = diagnosticColorEnabled();
     std::cerr << (color ? "\033[1;31merror:\033[0m " : "error: ")
-              << "native backend '" << backendName
+              << "the 'emit-llvm' alias has been retired\n"
+              << (color ? "\033[36m = help:\033[0m " : " = help: ")
+              << "use 'claw llvm' to print the LLVM IR for a program\n";
+}
+
+void printFrontendOnlyLlvmRejection() {
+    const bool color = diagnosticColorEnabled();
+    std::cerr << (color ? "\033[1;31merror:\033[0m " : "error: ")
+              << "'claw llvm' is unavailable: this claw binary is a "
+                 "frontend-only build without LLVM, and LLVM IR "
+                 "inspection uses the direct builder\n"
+              << (color ? "\033[36m = help:\033[0m " : " = help: ")
+              << "rebuild Claw with LLVM SDK 23.1.3 (the CMake default, "
+                 "via CLAW_LLVM_CONFIG); check/fmt/doc and hir/mir/lir "
+                 "inspection still work in this frontend-only build\n";
+}
+
+void printFrontendOnlyBuildRejection() {
+    // Frontend-only (CLAW_WITHOUT_LLVM=ON) variant: no native backend
+    // is included, so build/run are rejected early and honestly,
+    // before progress or semantic analysis. Check, fmt, doc and
+    // hir/mir/lir inspection keep working in this build.
+    const bool color = diagnosticColorEnabled();
+    std::cerr << (color ? "\033[1;31merror:\033[0m " : "error: ")
+              << "native backend 'llvm-direct-lld"
               << "' is unavailable: this claw binary is a frontend-only "
                  "build without LLVM and cannot build or run native "
                  "executables\n"
@@ -91,8 +116,8 @@ void printFrontendOnlyBuildRejection(std::string_view backendName) {
               << "rebuild Claw with LLVM SDK 23.1.3 (the CMake default, "
                  "via CLAW_LLVM_CONFIG) to use the product default "
                  "'llvm-direct-lld' backend (no external clang); "
-                 "check/fmt/doc and inspection commands still work in "
-                 "this frontend-only build\n";
+                 "check/fmt/doc and hir/mir/lir inspection still work "
+                 "in this frontend-only build\n";
 }
 
 void printBuildFailure(std::string_view name) {

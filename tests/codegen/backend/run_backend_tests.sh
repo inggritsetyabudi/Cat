@@ -64,8 +64,8 @@ run_llvm "test_backend/revise_result_llvm.cat" "$BACKEND_FIXTURE_DIR/revise_resu
 llvm_output="$(tr -d '\r' < "$result_ll")"
 if [[ "$llvm_output" != *'define internal void @"revise_result_llvm::step"'* ]] ||
    [[ "$llvm_output" != *'define internal void @"revise_result_llvm::show"'* ]] ||
-   [[ "$llvm_output" != *'@"claw.runtime.println.i32"'* ]] ||
-   [[ "$llvm_output" != *'@"claw.runtime.println.slice"'* ]] ||
+   [[ "$llvm_output" != *'@claw.runtime.println.i32'* ]] ||
+   [[ "$llvm_output" != *'@claw.runtime.println.slice'* ]] ||
    [[ "$llvm_output" != *'entry.try_ok.0:'* ]] ||
    [[ "$llvm_output" != *'try_fail_0:'* ]]; then
   echo "revised backend LLVM output did not include the expected Result/try lowering markers" >&2
@@ -81,7 +81,7 @@ run_llvm "test_frontend/revise_maybe.cat" "$FRONTEND_FIXTURE_DIR/revise_maybe.ca
 run_llvm "test_backend/revise_scope_refs.cat" "$BACKEND_FIXTURE_DIR/revise_scope_refs.cat" "$scope_ll"
 scope_output="$(tr -d '\r' < "$scope_ll")"
 if [[ "$scope_output" != *'define internal void @"revise_scope_refs::main"'* ]] ||
-   [[ "$scope_output" != *'@"claw.runtime.println.slice"'* ]] ||
+   [[ "$scope_output" != *'@claw.runtime.println.slice'* ]] ||
    [[ "$scope_output" != *'scope_s_0:'* ]]; then
   echo "revised scope-ref LLVM output did not include the expected lowering markers" >&2
   exit 1
@@ -89,17 +89,17 @@ fi
 
 run_llvm "test_backend/revise_anchor.cat" "$BACKEND_FIXTURE_DIR/revise_anchor.cat" "$anchor_ll"
 anchor_output="$(tr -d '\r' < "$anchor_ll")"
-if [[ "$anchor_output" != *'@"claw.runtime.anchor.alloc"'* ]] ||
-   [[ "$anchor_output" != *'@"claw.runtime.anchor.free"'* ]] ||
-   [[ "$anchor_output" != *'@"claw.runtime.println.slice"'* ]]; then
+if [[ "$anchor_output" != *'@claw.runtime.anchor.alloc'* ]] ||
+   [[ "$anchor_output" != *'@claw.runtime.anchor.free'* ]] ||
+   [[ "$anchor_output" != *'@claw.runtime.println.slice'* ]]; then
   echo "revised anchor LLVM output did not include the expected anchor lowering markers" >&2
   exit 1
 fi
 
 run_llvm "test_backend/revise_anchor_choice.cat" "$BACKEND_FIXTURE_DIR/revise_anchor_choice.cat" "$anchor_choice_ll"
 anchor_choice_output="$(tr -d '\r' < "$anchor_choice_ll")"
-if [[ "$anchor_choice_output" != *'@"claw.runtime.anchor.alloc"'* ]] ||
-   [[ "$anchor_choice_output" != *'@"claw.runtime.anchor.free"'* ]] ||
+if [[ "$anchor_choice_output" != *'@claw.runtime.anchor.alloc'* ]] ||
+   [[ "$anchor_choice_output" != *'@claw.runtime.anchor.free'* ]] ||
    [[ "$anchor_choice_output" != *'switch i32'* ]]; then
   echo "revised anchor-choice LLVM output did not include the expected choice + anchor lowering markers" >&2
   exit 1
@@ -108,7 +108,7 @@ fi
 run_llvm "test_backend/revise_view_shape_scope.cat" "$BACKEND_FIXTURE_DIR/revise_view_shape_scope.cat" "$view_shape_ll"
 view_shape_output="$(tr -d '\r' < "$view_shape_ll")"
 if [[ "$view_shape_output" != *'define internal void @"revise_view_shape_scope::main"'* ]] ||
-   [[ "$view_shape_output" != *'@"claw.runtime.println.slice"'* ]]; then
+   [[ "$view_shape_output" != *'@claw.runtime.println.slice'* ]]; then
   echo "revised view-shape LLVM output did not include the expected lowering markers" >&2
   exit 1
 fi
@@ -118,7 +118,7 @@ scoped_type_output="$(tr -d '\r' < "$scoped_type_ll")"
 if [[ "$scoped_type_output" != *'call %claw.slice @"revise_scoped_type_propagation::identity_ref"('* ]] ||
    [[ "$scoped_type_output" != *'call void @"revise_scoped_type_propagation::identity_pair"(ptr '* ]] ||
    [[ "$scoped_type_output" != *'call %claw.slice @"revise_scoped_type_propagation::first_text"('* ]] ||
-   [[ "$scoped_type_output" != *'@"claw.runtime.println.slice"'* ]]; then
+   [[ "$scoped_type_output" != *'@claw.runtime.println.slice'* ]]; then
   echo "scoped-type LLVM output did not include signature propagation markers" >&2
   exit 1
 fi
@@ -138,9 +138,9 @@ run_llvm "test_frontend/revise_nested_scoped_workspace" "$FRONTEND_FIXTURE_DIR/r
 
 run_llvm "test_frontend/revise_str_search_methods.cat" "$FRONTEND_FIXTURE_DIR/revise_str_search_methods.cat" "$str_search_ll"
 str_search_output="$(tr -d '\r' < "$str_search_ll")"
-if [[ "$str_search_output" != *'call i1 @"claw.runtime.str.starts_with"(ptr '* ]] ||
-   [[ "$str_search_output" != *'call i1 @"claw.runtime.str.ends_with"(ptr '* ]] ||
-   [[ "$str_search_output" != *'call i1 @"claw.runtime.str.contains"(ptr '* ]]; then
+if [[ "$str_search_output" != *'call i1 @claw.runtime.str.starts_with(ptr '* ]] ||
+   [[ "$str_search_output" != *'call i1 @claw.runtime.str.ends_with(ptr '* ]] ||
+   [[ "$str_search_output" != *'call i1 @claw.runtime.str.contains(ptr '* ]]; then
   echo "Str search LLVM output did not include receiver-first runtime calls" >&2
   exit 1
 fi
@@ -154,19 +154,19 @@ if [[ "$if_pick_values_output" != *'br i1'* ]] ||
    [[ "$if_pick_values_output" != *'label %pick___'* ]] ||
    [[ "$if_pick_values_output" != *'store i32'* ]] ||
    [[ "$if_pick_values_output" != *'load i32'* ]] ||
-   [[ "$if_pick_values_output" != *'call void @"claw.runtime.anchor.free"'* ]]; then
+   [[ "$if_pick_values_output" != *'call void @claw.runtime.anchor.free'* ]]; then
   echo "if/pick value LLVM output did not contain branch/result storage and choice switch markers" >&2
   exit 1
 fi
 
 run_llvm "test_native/revise_inline_value_composition.cat" "$SCRIPT_DIR/../native/fixtures/revise_inline_value_composition.cat" "$inline_value_composition_ll"
 inline_value_output="$(tr -d '\r' < "$inline_value_composition_ll")"
-if [[ "$inline_value_output" == *'call void @"claw.runtime.println.void"'* ]] ||
-   [[ "$inline_value_output" == *'declare void @"claw.runtime.println.void"'* ]] ||
+if [[ "$inline_value_output" == *'call void @claw.runtime.println.void'* ]] ||
+   [[ "$inline_value_output" == *'declare void @claw.runtime.println.void'* ]] ||
    [[ "$inline_value_output" == *'void (void)'* ]] ||
-   [[ "$inline_value_output" != *'call void @"claw.runtime.println.i32"(i32 '* ]] ||
-   [[ "$inline_value_output" != *'call void @"claw.runtime.println.u8"(i8 zeroext '* ]] ||
-   [[ "$inline_value_output" != *'call void @"claw.runtime.println.buffer"(ptr '* ]] ||
+   [[ "$inline_value_output" != *'call void @claw.runtime.println.i32(i32 '* ]] ||
+   [[ "$inline_value_output" != *'call void @claw.runtime.println.u8(i8 zeroext '* ]] ||
+   [[ "$inline_value_output" != *'call void @claw.runtime.println.buffer(ptr '* ]] ||
    [[ "$inline_value_output" != *'call i32 @"revise_inline_value_composition::bump"(i32 '* ]] ||
    [[ "$inline_value_output" != *'call i32 @"revise_inline_value_composition::pick_number"('* ]] ||
    [[ "$inline_value_output" != *'call i8 @"revise_inline_value_composition::take_byte"(i8 '* ]] ||
@@ -211,8 +211,8 @@ if [[ "$uint8_range_output" != *'define internal i32 @"revise_uint8_range::conta
    [[ "$uint8_range_output" != *'icmp ule i8'* ]] ||
    [[ "$uint8_range_output" != *'add i8'* ]] ||
    [[ "$uint8_range_output" != *'icmp eq i8'* ]] ||
-   [[ "$uint8_range_output" != *'declare void @"claw.runtime.println.u8"(i8 zeroext)'* ]] ||
-   [[ "$uint8_range_output" != *'call void @"claw.runtime.println.u8"(i8 zeroext '* ]]; then
+   [[ "$uint8_range_output" != *'declare void @claw.runtime.println.u8(i8 zeroext)'* ]] ||
+   [[ "$uint8_range_output" != *'call void @claw.runtime.println.u8(i8 zeroext '* ]]; then
   echo "UInt8 range LLVM output did not contain its i8 ABI, unsigned bounds, narrow increment, and unsigned printer" >&2
   exit 1
 fi
@@ -314,17 +314,17 @@ for spec in 'u16|i16 zeroext' 'u32|i32' 'u64|i64' 'usize|i64'; do
   suffix="${spec%%|*}"
   llvm_param="${spec#*|}"
   for callee in print println; do
-    if [[ "$wide_unsigned_print_output" != *"declare void @\"claw.runtime.${callee}.${suffix}\"(${llvm_param})"* ]] ||
-       [[ "$wide_unsigned_print_output" != *"call void @\"claw.runtime.${callee}.${suffix}\"(${llvm_param} "* ]]; then
+    if [[ "$wide_unsigned_print_output" != *"declare void @claw.runtime.${callee}.${suffix}(${llvm_param})"* ]] ||
+       [[ "$wide_unsigned_print_output" != *"call void @claw.runtime.${callee}.${suffix}(${llvm_param} "* ]]; then
       echo "${callee}(${suffix}) declaration/call ABI did not match ${llvm_param}" >&2
       exit 1
     fi
   done
 done
-if [[ "$wide_unsigned_print_output" != *'declare void @"claw.runtime.print.i64"(i64)'* ]] ||
-   [[ "$wide_unsigned_print_output" != *'call void @"claw.runtime.print.i64"(i64 '* ]] ||
-   [[ "$wide_unsigned_print_output" != *'declare void @"claw.runtime.println.i64"(i64)'* ]] ||
-   [[ "$wide_unsigned_print_output" != *'call void @"claw.runtime.println.i64"(i64 '* ]]; then
+if [[ "$wide_unsigned_print_output" != *'declare void @claw.runtime.print.i64(i64)'* ]] ||
+   [[ "$wide_unsigned_print_output" != *'call void @claw.runtime.print.i64(i64 '* ]] ||
+   [[ "$wide_unsigned_print_output" != *'declare void @claw.runtime.println.i64(i64)'* ]] ||
+   [[ "$wide_unsigned_print_output" != *'call void @claw.runtime.println.i64(i64 '* ]]; then
   echo "signed Int64 runtime print path was not preserved" >&2
   exit 1
 fi
@@ -332,10 +332,10 @@ int8_print_ll="$ARTIFACT_DIR/revise_int8_print.ll"
 rm -f "$int8_print_ll"
 run_llvm "test_native/revise_int8_print.cat" "$SCRIPT_DIR/../native/fixtures/revise_int8_print.cat" "$int8_print_ll"
 int8_print_output="$(tr -d '\r' < "$int8_print_ll")"
-if [[ "$int8_print_output" != *'declare void @"claw.runtime.print.i8"(i8 signext)'* ]] ||
-   [[ "$int8_print_output" != *'call void @"claw.runtime.print.i8"(i8 signext '* ]] ||
-   [[ "$int8_print_output" != *'declare void @"claw.runtime.println.i8"(i8 signext)'* ]] ||
-   [[ "$int8_print_output" != *'call void @"claw.runtime.println.i8"(i8 signext '* ]] ||
+if [[ "$int8_print_output" != *'declare void @claw.runtime.print.i8(i8 signext)'* ]] ||
+   [[ "$int8_print_output" != *'call void @claw.runtime.print.i8(i8 signext '* ]] ||
+   [[ "$int8_print_output" != *'declare void @claw.runtime.println.i8(i8 signext)'* ]] ||
+   [[ "$int8_print_output" != *'call void @claw.runtime.println.i8(i8 signext '* ]] ||
    [[ "$int8_print_output" == *'i8 zeroext'* ]]; then
   echo "Int8 runtime printer LLVM output did not use signed extension consistently at declarations and callsites" >&2
   exit 1
@@ -344,8 +344,8 @@ int16_print_ll="$ARTIFACT_DIR/revise_int16_print.ll"
 rm -f "$int16_print_ll"
 run_llvm "test_native/revise_int16_print.cat" "$SCRIPT_DIR/../native/fixtures/revise_int16_print.cat" "$int16_print_ll"
 int16_print_output="$(tr -d '\r' < "$int16_print_ll")"
-if [[ "$int16_print_output" != *'declare void @"claw.runtime.println.i16"(i16 signext)'* ]] ||
-   [[ "$int16_print_output" != *'call void @"claw.runtime.println.i16"(i16 signext '* ]] ||
+if [[ "$int16_print_output" != *'declare void @claw.runtime.println.i16(i16 signext)'* ]] ||
+   [[ "$int16_print_output" != *'call void @claw.runtime.println.i16(i16 signext '* ]] ||
    [[ "$int16_print_output" == *'i16 zeroext'* ]]; then
   echo "Int16 runtime printer LLVM output did not use signed extension consistently at declarations and callsites" >&2
   exit 1
@@ -354,8 +354,8 @@ uint8_print_ll="$ARTIFACT_DIR/revise_uint8_print.ll"
 rm -f "$uint8_print_ll"
 run_llvm "test_native/revise_uint8_print.cat" "$SCRIPT_DIR/../native/fixtures/revise_uint8_print.cat" "$uint8_print_ll"
 uint8_print_output="$(tr -d '\r' < "$uint8_print_ll")"
-if [[ "$uint8_print_output" != *'declare void @"claw.runtime.print.u8"(i8 zeroext)'* ]] ||
-   [[ "$uint8_print_output" != *'call void @"claw.runtime.print.u8"(i8 zeroext '* ]]; then
+if [[ "$uint8_print_output" != *'declare void @claw.runtime.print.u8(i8 zeroext)'* ]] ||
+   [[ "$uint8_print_output" != *'call void @claw.runtime.print.u8(i8 zeroext '* ]]; then
   echo "UInt8 print LLVM output did not apply zeroext to its declaration and callsite" >&2
   exit 1
 fi
@@ -393,11 +393,13 @@ fixed_array_output="$(tr -d '\r' < "$fixed_array_ll")"
 fixed_array_main="$(sed -n '/define internal i32 @"revise_fixed_array::main"/,/^}/p' "$fixed_array_ll")"
 array_index_guard_line="$(printf '%s\n' "$fixed_array_main" | grep -m1 -nE 'array\.index\.in_bounds.* = icmp ult i64' | cut -d: -f1 || true)"
 array_index_gep_line="$(printf '%s\n' "$fixed_array_main" | grep -m1 -nE 'array\.index\.element_ptr.* = getelementptr inbounds \[3 x i32\]' | cut -d: -f1 || true)"
-array_scan_guard_line="$(printf '%s\n' "$fixed_array_main" | grep -m1 -nE 'array\.scan\.has_item.* = icmp ult i64' | cut -d: -f1 || true)"
+array_scan_guard_line="$(printf '%s\n' "$fixed_array_main" | grep -m1 -nE 'iter\.has_item.* = icmp ult i64' | cut -d: -f1 || true)"
 array_scan_gep_line="$(printf '%s\n' "$fixed_array_main" | grep -m1 -nE 'array\.iter\.item\.ptr.* = getelementptr inbounds \[3 x i32\]' | cut -d: -f1 || true)"
-array_scan_header_line="$(printf '%s\n' "$fixed_array_main" | grep -m1 -n '^scan_header_6:' | cut -d: -f1 || true)"
 array_factory_call_count="$(printf '%s\n' "$fixed_array_main" | grep -c 'call \[3 x i32\] @"revise_fixed_array::make_array"()' || true)"
 array_last_factory_call_line="$(printf '%s\n' "$fixed_array_main" | grep -n 'call \[3 x i32\] @"revise_fixed_array::make_array"()' | tail -1 | cut -d: -f1 || true)"
+# The scan-rvalue factory call must precede its own loop header
+# (the first header after that call), not the first header overall.
+array_scan_header_line="$(printf '%s\n' "$fixed_array_main" | awk -v call_line="$array_last_factory_call_line" '/^scan_header_[0-9]+:/ && NR > call_line { print NR; exit }' || true)"
 if [[ "$fixed_array_output" != *'define internal [3 x i32] @"revise_fixed_array::make_array"()'* ]] ||
    [[ "$fixed_array_output" != *'define internal i32 @"revise_fixed_array::select"([3 x i32] %arg.array, i64 %arg.index)'* ]] ||
    [[ "$fixed_array_output" != *'call void @llvm.trap()'* ]] ||
@@ -454,9 +456,9 @@ uint8_fixed_array_select="$(sed -n '/define internal i8 @"revise_fixed_array_uin
 uint8_index_guard_line="$(printf '%s\n' "$uint8_fixed_array_select" | grep -m1 -nE 'array\.index\.in_bounds.* = icmp ult i64' | cut -d: -f1 || true)"
 uint8_index_gep_line="$(printf '%s\n' "$uint8_fixed_array_select" | grep -m1 -nE 'array\.index\.element_ptr.* = getelementptr inbounds \[3 x i8\]' | cut -d: -f1 || true)"
 uint8_fixed_array_main="$(sed -n '/define internal i32 @"revise_fixed_array_uint8::main"/,/^}/p' "$uint8_fixed_array_ll")"
-uint8_scan_guard_line="$(printf '%s\n' "$uint8_fixed_array_main" | grep -m1 -nE 'array\.scan\.has_item.* = icmp ult i64' | cut -d: -f1 || true)"
+uint8_scan_guard_line="$(printf '%s\n' "$uint8_fixed_array_main" | grep -m1 -nE 'iter\.has_item.* = icmp ult i64' | cut -d: -f1 || true)"
 uint8_scan_gep_line="$(printf '%s\n' "$uint8_fixed_array_main" | grep -m1 -nE 'array\.iter\.item\.ptr.* = getelementptr inbounds \[3 x i8\]' | cut -d: -f1 || true)"
-uint8_scan_load_line="$(printf '%s\n' "$uint8_fixed_array_main" | grep -m1 -nE 'array\.iter\.item.* = load i8' | cut -d: -f1 || true)"
+uint8_scan_load_line="$(printf '%s\n' "$uint8_fixed_array_main" | grep -m1 -nE 'iter\.item\.[0-9]+ = load i8' | cut -d: -f1 || true)"
 uint8_last_factory_call_line="$(printf '%s\n' "$uint8_fixed_array_main" | grep -n 'call \[3 x i8\] @"revise_fixed_array_uint8::make_array"()' | tail -1 | cut -d: -f1 || true)"
 uint8_scan_header_line="$(printf '%s\n' "$uint8_fixed_array_main" | grep -nE '^scan_header_[0-9]+:' | awk -F: -v call_line="$uint8_last_factory_call_line" '$1 > call_line { print $1; exit }' || true)"
 uint8_factory_call_count="$(printf '%s\n' "$uint8_fixed_array_main" | grep -c 'call \[3 x i8\] @"revise_fixed_array_uint8::make_array"()' || true)"
@@ -465,8 +467,8 @@ if [[ "$uint8_fixed_array_output" != *'define internal i8 @"revise_fixed_array_u
    [[ "$uint8_fixed_array_output" != *'define internal void @"revise_fixed_array_uint8::make_large"(ptr %ret.slot)'* ]] ||
    [[ "$uint8_fixed_array_output" != *'define internal i8 @"revise_fixed_array_uint8::last_large"(ptr %arg.values.addr)'* ]] ||
    [[ "$uint8_fixed_array_output" != *'getelementptr inbounds [17 x i8]'* ]] ||
-   [[ "$uint8_fixed_array_output" != *'declare void @"claw.runtime.println.u8"(i8 zeroext)'* ]] ||
-   [[ "$uint8_fixed_array_output" != *'call void @"claw.runtime.println.u8"(i8 zeroext'* ]] ||
+   [[ "$uint8_fixed_array_output" != *'declare void @claw.runtime.println.u8(i8 zeroext)'* ]] ||
+   [[ "$uint8_fixed_array_output" != *'call void @claw.runtime.println.u8(i8 zeroext'* ]] ||
    [[ -z "$uint8_index_guard_line" || -z "$uint8_index_gep_line" || "$uint8_index_guard_line" -ge "$uint8_index_gep_line" ]] ||
    [[ -z "$uint8_scan_guard_line" || -z "$uint8_scan_gep_line" || -z "$uint8_scan_load_line" || "$uint8_scan_guard_line" -ge "$uint8_scan_gep_line" || "$uint8_scan_gep_line" -ge "$uint8_scan_load_line" ]] ||
    [[ "$uint8_factory_call_count" != "2" || -z "$uint8_scan_header_line" || "$uint8_last_factory_call_line" -ge "$uint8_scan_header_line" ]]; then

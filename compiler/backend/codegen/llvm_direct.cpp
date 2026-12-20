@@ -25,4 +25,17 @@ std::string emitDirectNativeObject(
     return finishNativeModule(std::move(module), output, optimize);
 }
 
+std::string emitDirectNativeIr(
+    const claw::frontend::LirProgram& program,
+    bool optimize) {
+    // Inspection admits a library module without `fn main` (no
+    // entry wrapper); staged forms still reject in admission with
+    // the same diagnostic a build produces.
+    const direct::DirectProgram admitted =
+        direct::admit_direct_program(program, false);
+    llvm::LLVMContext context;
+    auto module = direct::build_direct_module(admitted, context, optimize);
+    return printVerifiedNativeModule(std::move(module));
+}
+
 } // namespace claw::codegen

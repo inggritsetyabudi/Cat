@@ -4,13 +4,15 @@
 Registered as ctest only in the explicit no-LLVM build
 (-DCLAW_WITHOUT_LLVM=ON), so the contract is executed, not skipped:
 
-- `claw build` (default and every --native-backend=llvm-* spelling)
-  and `claw run` are rejected early and honestly: the diagnostic
-  names the unavailable backend, says this binary is a frontend-only
+- `claw build` (default and explicit llvm-direct-lld) and
+  `claw run` are rejected early and honestly: the diagnostic names
+  the unavailable backend, says this binary is a frontend-only
   build without LLVM, and prior artifacts stay byte-identical.
-- The retired --native-backend=clang token is rejected with
-  error[CAT0302] and the frontend-only help line (it must not tell
-  the user to simply drop the flag here).
+- The retired --native-backend=clang/llvm-direct/llvm-object tokens
+  are rejected with error[CAT0302] and the frontend-only help line
+  (it must not tell the user to simply drop the flag here).
+- `claw llvm` is rejected honestly (Fase 4: IR inspection uses the
+  direct builder); emit-llvm is rejected by name with a hint.
 - Frontend commands keep working: check, fmt --check, doc, and
   mir-check all pass on a valid source.
 """
@@ -37,13 +39,12 @@ FRONTEND_ONLY_HELP = (
     "rebuild Claw with LLVM SDK 23.1.3 (the CMake default, "
     "via CLAW_LLVM_CONFIG) to use the product default "
     "'llvm-direct-lld' backend (no external clang); "
-    "check/fmt/doc and inspection commands still work in "
-    "this frontend-only build"
+    "check/fmt/doc and hir/mir/lir inspection still work "
+    "in this frontend-only build"
 )
-RETIRED_HEADER = (
-    "error[CAT0302]: the legacy '--native-backend=clang' backend has "
-    "been retired"
-)
+def retired_header(token: str) -> str:
+    return (f"error[CAT0302]: the legacy '--native-backend={token}' "
+            "backend has been retired")
 RETIRED_HELP = (
     " = help: the replacement is the product default "
     "'llvm-direct-lld' backend (no external clang), which this "
@@ -91,10 +92,10 @@ def main() -> int:
         f"this suite must run against the frontend-only build: "
         f"{version.stdout}{version.stderr}")
 
-    # build: default + every llvm-* spelling rejected honestly.
-    for backend in (None, "llvm-object", "llvm-direct", "llvm-direct-lld"):
+    # build: default + explicit llvm-direct-lld rejected honestly.
+    for backend in (None, "llvm-direct-lld"):
         label = backend or "default"
-        name = backend or "llvm-direct-lld"
+        name = "llvm-direct-lld"
         output = artifacts / f"rejected-{label}.exe"
         sentinels = sentinels_for(output)
         argv = [str(claw), "build"]
@@ -122,19 +123,40 @@ def main() -> int:
             f"{result.stderr}")
         assert_sentinels_intact(sentinels, label)
 
-    # Retired legacy token: CAT0302 with frontend-only help.
-    output = artifacts / "rejected-clang.exe"
-    sentinels = sentinels_for(output)
-    result = run([str(claw), "build", "--native-backend=clang",
-                  str(source), str(output)], artifacts)
+    # Retired legacy tokens: CAT0302 with frontend-only help.
+    for token in ("clang", "llvm-direct", "llvm-object"):
+        output = artifacts / f"rejected-{token}.exe"
+        sentinels = sentinels_for(output)
+        result = run([str(claw), "build", f"--native-backend={token}",
+                      str(source), str(output)], artifacts)
+        assert result.returncode == 1 and result.stdout == "", (
+            f"retired-flag build must fail on stderr only: {result!r}")
+        assert result.stderr.count("CAT0302") == 1, (
+            f"retired-flag build must print CAT0302 exactly once: "
+            f"{result.stderr}")
+        for needle in (retired_header(token), RETIRED_HELP):
+            assert needle in result.stderr, (
+                f"retired-flag diagnostic does not pin {needle!r}: "
+                f"{result.stderr}")
+        assert_sentinels_intact(sentinels, token)
+
+    # claw llvm: frontend-only rejection; emit-llvm: named alias
+    # rejection wins over the variant limit.
+    result = run([str(claw), "llvm", str(source)], artifacts)
     assert result.returncode == 1 and result.stdout == "", (
-        f"retired-flag build must fail on stderr only: {result!r}")
-    assert result.stderr.count("CAT0302") == 1, (
-        f"retired-flag build must print CAT0302 exactly once: {result.stderr}")
-    for needle in (RETIRED_HEADER, RETIRED_HELP):
+        f"frontend-only claw llvm must fail on stderr only: {result!r}")
+    for needle in ("'claw llvm' is unavailable", "frontend-only",
+                   "hir/mir/lir"):
         assert needle in result.stderr, (
-            f"retired-flag diagnostic does not pin {needle!r}: {result.stderr}")
-    assert_sentinels_intact(sentinels, "clang")
+            f"frontend-only claw llvm diagnostic does not pin "
+            f"{needle!r}: {result.stderr}")
+    result = run([str(claw), "emit-llvm", str(source)], artifacts)
+    assert result.returncode == 1 and result.stdout == "", (
+        f"emit-llvm must fail on stderr only: {result!r}")
+    assert "the 'emit-llvm' alias has been retired" in result.stderr, (
+        f"emit-llvm rejection must name the alias: {result.stderr}")
+    assert "use 'claw llvm'" in result.stderr, (
+        f"emit-llvm rejection must hint claw llvm: {result.stderr}")
 
     # run: rejected the same honest way, no program output.
     result = run([str(claw), "run", str(source)], artifacts)
