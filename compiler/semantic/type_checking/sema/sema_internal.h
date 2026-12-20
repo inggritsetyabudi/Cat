@@ -25,6 +25,7 @@ ResolvedType makeStrViewType();
 bool isInt32RangeType(const ResolvedType& type);
 bool isSupportedFixedArrayType(const ResolvedType& type);
 bool isBorrowedStrMaybeType(const ResolvedType& type);
+bool isBorrowedSpanMaybeType(const ResolvedType& type);
 bool isBorrowedArenaResultType(const ResolvedType& type);
 bool hasBorrowedStorageType(const ResolvedType& type);
 std::string stringOwnershipHint(const ResolvedType& expected, const ResolvedType& actual);

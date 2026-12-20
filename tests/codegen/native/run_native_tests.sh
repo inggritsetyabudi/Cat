@@ -1130,6 +1130,28 @@ if [[ "$vec_span_stdout" != "1" ]]; then
   exit 1
 fi
 
+# Span range views (PRD section 22 point 4) on the legacy backend:
+# span(a, b)/try_span(a, b) exact stdout, writable span reaches owner.
+echo "[build/pass] span range views on legacy clang"
+span_range_output="$ARTIFACT_DIR/revise_span_range.exe"
+rm -f "$span_range_output" "${span_range_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_span_range.cat" "$span_range_output" >/dev/null
+expect_generated_ll "$span_range_output"
+span_range_stdout="$(normalize_stdout "$span_range_output")"
+if [[ "$span_range_stdout" != $'3\n20\n40\n90\n0\ntrue\n50\n7\n5\n-2\n-3\n0' ]]; then
+  echo "span range legacy native output was unexpected: $span_range_stdout" >&2
+  exit 1
+fi
+span_range_mutable_output="$ARTIFACT_DIR/revise_span_range_mutable.exe"
+rm -f "$span_range_mutable_output" "${span_range_mutable_output%.exe}.ll"
+"$CLAW_EXE" build --native-backend=clang "$NATIVE_FIXTURE_DIR/revise_span_range_mutable.cat" "$span_range_mutable_output" >/dev/null
+expect_generated_ll "$span_range_mutable_output"
+span_range_mutable_stdout="$(normalize_stdout "$span_range_mutable_output")"
+if [[ "$span_range_mutable_stdout" != $'20\n13\n6' ]]; then
+  echo "span range mutable legacy native output was unexpected: $span_range_mutable_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] vec literal plain Int32/UInt8 slice on legacy clang"
 vec_literal_output="$ARTIFACT_DIR/revise_vec_literal.exe"
 vec_literal_ll="${vec_literal_output%.exe}.ll"

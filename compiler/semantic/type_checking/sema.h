@@ -3,6 +3,7 @@
 #include "semantic/name_resolution/scope.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -52,7 +53,8 @@ public:
     const FunctionSignature* lookupFunctionSignature(const FnDecl* fn) const;
     const FunctionSignature* lookupFunctionSignature(const std::string& name) const;
     const FunctionSignature* lookupCallableSignature(const Expr* callee) const;
-    std::optional<MethodSignature> lookupMethodSignature(const Expr* callee) const;
+    std::optional<MethodSignature> lookupMethodSignature(const Expr* callee,
+        std::optional<size_t> argCount = std::nullopt) const;
     const ResolvedType* lookupExprType(const Expr* expr) const;
     bool isPlaceExpression(const Expr* expr) const;
     const ShapeInfo* lookupShape(const std::string& name) const;
@@ -238,7 +240,8 @@ private:
         const std::vector<std::string>& paramNames,
         const std::vector<ResolvedType>& argTypes,
         const std::string& context);
-    std::optional<MethodSignature> lookupMethodSignature(const ResolvedType& receiverType, const std::string& methodName) const;
+    std::optional<MethodSignature> lookupMethodSignature(const ResolvedType& receiverType, const std::string& methodName,
+        std::optional<size_t> argCount = std::nullopt) const;
     std::optional<size_t> resolveViewSourceParam(const Expr* expr) const;
     bool canBorrowAsView(const ResolvedType& from, const ResolvedType& to) const;
     bool canPassArgumentType(Expr* expr, const ResolvedType& from, const ResolvedType& to) const;

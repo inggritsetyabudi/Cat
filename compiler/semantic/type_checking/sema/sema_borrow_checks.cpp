@@ -108,7 +108,7 @@ std::optional<size_t> SemanticAnalyzer::resolveViewSourceParam(const Expr* expr)
 
         const std::optional<size_t> sourceParam =
             (signature->returnType.isView() || signature->returnType.name == "Span" ||
-             (isBorrowedStrMaybeType(signature->returnType) || isBorrowedArenaResultType(signature->returnType)))
+             (isBorrowedStrMaybeType(signature->returnType) || isBorrowedSpanMaybeType(signature->returnType) || isBorrowedArenaResultType(signature->returnType)))
             ? signature->viewReturnSourceParam
             : (typeContainsScopeName(signature->returnType) ? signature->scopeReturnSourceParam : std::nullopt);
         if (!sourceParam.has_value()) {

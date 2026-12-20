@@ -545,6 +545,28 @@ run_check_fail "using the parent ref mut while its Span is live stays rejected" 
   "$FIXTURE_DIR/revise_bad_span_parent_use_while_live.cat" \
   'Cannot create ref mut view of `box.values` while `box.values` is still borrowed.'
 
+# Span range views (PRD section 22 point 4): span(a, b) traps out of
+# range, try_span(a, b) returns Maybe[Span[T]]; the Maybe carrier keeps
+# the owner borrowed so resize/escape stay rejected.
+run_check_fail "Vec push while a try_span Maybe is live stays rejected" \
+  "$FIXTURE_DIR/revise_bad_try_span_push_while_live.cat" \
+  'Cannot create ref mut view of `values` while `values` is still borrowed.'
+run_check_fail "Vec push inside a try_span pick branch stays rejected" \
+  "$FIXTURE_DIR/revise_bad_try_span_pick_push.cat" \
+  'Cannot create ref mut view of `values` while `values` is still borrowed.'
+run_check_fail "returning a try_span of a local owner stays rejected" \
+  "$FIXTURE_DIR/revise_bad_try_span_escape.cat" \
+  "Returned ref value must come from one of the function's ref parameters."
+run_check_fail "mutating through a span(a, b) from a shared ref stays rejected" \
+  "$FIXTURE_DIR/revise_bad_span_range_shared_mutate.cat" \
+  'Cannot mutate `numbers[]` while `numbers` is still borrowed.'
+run_check_fail "span with one argument stays an arity error" \
+  "$FIXTURE_DIR/revise_bad_span_range_arity.cat" \
+  "expects 0 arguments, got 1"
+run_check_fail "Span.span sub-span stays an unknown method" \
+  "$FIXTURE_DIR/revise_bad_span_sub_span.cat" \
+  "Type 'Span' does not provide method 'span'."
+
 run_check_pass "test_frontend/revise_field_borrow_paths.cat" "$FIXTURE_DIR/revise_field_borrow_paths.cat"
 run_check_fail "test_frontend/revise_bad_field_prefix_borrow.cat" "$FIXTURE_DIR/revise_bad_field_prefix_borrow.cat" 'Cannot create ref mut view of `local.db.port` while `local.db` is still borrowed.'
 run_check_fail "test_frontend/revise_bad_field_prefix_mutation.cat" "$FIXTURE_DIR/revise_bad_field_prefix_mutation.cat" 'Cannot create ref mut view of `local.db` while `local.db.host` is still borrowed.'
@@ -1570,18 +1592,12 @@ run_check_pass "span(a, b)/try_span/replace and drop-element collections check" 
 run_check_fail "span(a, b) bound type is checked" \
   "$FIXTURE_DIR/revise_bad_span_range_arg_type.cat" \
   "expected USize, got Bool"
-run_check_fail "span with one bound is rejected" \
-  "$FIXTURE_DIR/revise_bad_span_range_arity.cat" \
-  "expects 2 arguments, got 1"
 run_check_fail "unused try_span result is rejected" \
   "$FIXTURE_DIR/revise_bad_try_span_unused.cat" \
   "the \`Maybe\` from \`try_span\` must be used"
 run_check_fail "push while a bounded span is live is rejected" \
   "$FIXTURE_DIR/revise_bad_span_range_push_while_live.cat" \
   "still borrowed"
-run_check_fail "try_span of a local cannot escape" \
-  "$FIXTURE_DIR/revise_bad_try_span_escape.cat" \
-  "borrowed"
 run_check_fail "replace on an immutable Array is rejected" \
   "$FIXTURE_DIR/revise_bad_replace_immutable.cat" \
   "\`replace\` needs a mutable Array"

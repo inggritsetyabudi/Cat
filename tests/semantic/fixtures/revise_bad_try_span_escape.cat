@@ -1,8 +1,5 @@
 fn bad() -> Maybe[Span[Int32]] {
-    var values: Vec[Int32] = vec[1, 2]
-    return values.try_span(0, 1)
-}
-
-fn main() {
-    println(1)
+    var numbers: Array[Int32, 3] = [10, 20, 30]
+    val borrowed: ref Array[Int32, 3] = ref numbers
+    return borrowed.try_span(0, 2)
 }

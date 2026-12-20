@@ -529,7 +529,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(member->object.get(), opaqueExternalValueUseMessage(receiverType, "method receiver"));
                 skipCalleeAnalysis = true;
             } else {
-                methodSignature = lookupMethodSignature(receiverType, member->member);
+                methodSignature = lookupMethodSignature(receiverType, member->member, call->args.size());
                 if (methodSignature.has_value()) {
                     if (methodSignature->isUnratifiedBuiltin) {
                         reportError(

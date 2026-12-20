@@ -4,14 +4,17 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_tuple_destructuring:
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_tuple_destructuring::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_tuple_destructuring::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.fn once(value: Int32 [scalar]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_tuple_destructuring::once ffi=false]
   block entry:
     call println(value) : Unit

@@ -73,7 +73,8 @@ ResolvedType SemanticAnalyzer::instantiateGenericType(
 
 std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
     const ResolvedType& receiverType,
-    const std::string& methodName) const {
+    const std::string& methodName,
+    std::optional<size_t> argCount) const {
     if (receiverType.isUnknown() || receiverType.isOpaqueExternal()) {
         return std::nullopt;
     }
@@ -234,26 +235,33 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
     }
 
     // Span[T] construction (Setya, 2026-12-19, PRD section 22
-    // point 4): x.span(a, b) borrows elements [a, b) and panics
-    // out of range in every mode; x.try_span(a, b) returns
-    // Maybe[Span[T]] and never panics. The receiver borrow kind
-    // carries into the span: from a shared borrow the span is
-    // read-only, from ref mut it is the unique mutable view, and
-    // while it is live the source cannot change size (ordinary
-    // borrow rules; the specification is dataflow, the lexical
-    // checker is scaffolding that rejects a superset). The
-    // pre-existing whole-collection x.span() form keeps working
-    // with zero arguments (arity is relaxed for it in sema_calls);
+    // point 4): span() is the whole owner, x.span(a, b) borrows
+    // elements [a, b) and traps out of range in every mode, and
+    // x.try_span(a, b) returns Maybe[Span[T]] and never traps.
+    // The receiver borrow kind carries into the span: from a
+    // shared borrow the span is read-only, from ref mut it is
+    // the unique mutable view, and while it is live the source
+    // cannot change size (ordinary borrow rules; the
+    // specification is dataflow, the lexical checker is
+    // scaffolding that rejects a superset). Arity selects the
+    // form; a wrong arity keeps the span() signature so the
+    // call-site arity diagnostic fires. Span.span sub-spans
+    // are not part of the design and stay unknown methods, and
     // indexing a collection with a range is not a Span form.
-    // Array[T, N] carries two type arguments (element + length).
+    // Array[T, N] carries two type arguments (element + length);
+    // the old params.size()==1 condition could never match an
+    // Array, so Array.span() was rejected as an unknown method
+    // (maturity K2/K6).
     if ((methodName == "span" || methodName == "try_span") &&
         ((receiverType.name == "Vec" && receiverType.params.size() == 1) ||
          (receiverType.name == "Array" && receiverType.params.size() == 2))) {
         MethodSignature signature;
         signature.name = methodName;
         signature.receiverType = asViewType(receiverType, "look");
-        signature.function.paramTypes.push_back(makePlainType("USize"));
-        signature.function.paramTypes.push_back(makePlainType("USize"));
+        if (methodName == "try_span" || (argCount.has_value() && *argCount == 2)) {
+            signature.function.paramTypes.push_back(makePlainType("USize"));
+            signature.function.paramTypes.push_back(makePlainType("USize"));
+        }
         ResolvedType spanType = makeOwnedType("Span");
         spanType.params.push_back(receiverType.params.front());
         if (methodName == "try_span") {

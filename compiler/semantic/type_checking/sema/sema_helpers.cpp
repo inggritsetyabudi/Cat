@@ -64,6 +64,15 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
         payload.viewKind.empty();
 }
 
+bool isBorrowedSpanMaybeType(const ResolvedType& type) {
+    // try_span result: the Span borrow lives in the Some payload,
+    // so the whole Maybe is a borrow carrier like Maybe[ref Str];
+    // the owner must not resize while it is live.
+    return type.name == "Maybe" && type.params.size() == 1 &&
+        type.params.front().name == "Span" && !type.params.front().isView() &&
+        type.params.front().params.size() == 1;
+}
+
 bool isBorrowedArenaResultType(const ResolvedType& type) {
     // try_get / try_get_mut result: the borrow lives in the Ok
     // payload, so provenance and must-use handling treat the whole

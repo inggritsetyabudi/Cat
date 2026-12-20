@@ -145,9 +145,9 @@ EXTRA_REJECTED = {
     "builtin-default-staged": (
         GENERIC_CONTRACTS / "admission_builtin_default.cat",
         "builtin and derived Show/Default lowering is staged"),
-    "span-range-lowering-staged": (
-        FIXTURES / "revise_span_range_rejected.cat",
-        "bounded span(a, b)/try_span(a, b) and replace lowering is staged"),
+    "replace-lowering-staged": (
+        FIXTURES / "revise_replace_rejected.cat",
+        "replace lowering is staged"),
     "array-drop-element-lowering-staged": (
         FIXTURES / "revise_array_drop_element_rejected.cat",
         "general Array[T, N] element drop glue is staged"),
@@ -216,7 +216,8 @@ ROWS = [
     ("S27 scan", ["int32-range-scan", "scan-reentry"]),
     ("S28 try chaining", ["try-contract"]),
     ("S31 Str range views/Span",
-     ["str-range-views", "builtin-string-span", "maturity-array-span"]),
+     ["str-range-views", "builtin-string-span", "maturity-array-span",
+      "span-range", "span-range-mutable"]),
     ("S33 implicit return", ["implicit-return", "composition-implicit-result"]),
     # Index compound eval-once is proven by the Span reborrow fixture:
     # span() from ref mut is the unique mutable view, so the compound

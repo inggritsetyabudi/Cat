@@ -196,7 +196,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
         const std::optional<size_t> viewSourceParamIndex =
             ((finalType.isView() || finalType.name == "Span" || typeContainsScopeName(finalType) ||
-              (isBorrowedStrMaybeType(finalType) || isBorrowedArenaResultType(finalType))) && bind->value)
+              (isBorrowedStrMaybeType(finalType) || isBorrowedSpanMaybeType(finalType) || isBorrowedArenaResultType(finalType))) && bind->value)
             ? resolveViewSourceParam(bind->value.get())
             : std::nullopt;
 
@@ -641,7 +641,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "` because it contains a view that is only valid inside `scope " + scopeName + "`.");
             }
         } else if (currentSignature &&
-                   (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
+                   (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
                             currentSignature->returnType.name == "Span")) {
             const bool returnTypeMatches = currentSignature->returnType.isView()
                 ? canBorrowAsView(valueType, currentSignature->returnType)

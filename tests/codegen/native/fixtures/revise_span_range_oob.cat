@@ -1,0 +1,7 @@
+fn main() -> Int32 {
+    var numbers: Array[Int32, 3] = [10, 20, 30]
+    val borrowed: ref Array[Int32, 3] = ref numbers
+    val part = borrowed.span(1, 9)
+    println(part.len())
+    return 0
+}

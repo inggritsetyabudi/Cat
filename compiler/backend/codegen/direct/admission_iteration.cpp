@@ -230,18 +230,17 @@ void validate_store_index(FunctionContext& context, const LirStoreIndexInst& sto
 }
 
 void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& check) {
-    if (check.kind == "span" || check.kind == "replace") {
-        // The LIR bounds requirement for bounded span(a, b) /
-        // replace reaches admission before the builtin call;
-        // name the staged lowering here too.
+    if (check.kind == "replace") {
+        // The LIR bounds requirement for replace reaches admission
+        // before the builtin call; name the staged lowering here
+        // too. Bounded span(a, b) bounds checks lower natively.
         reject_admission(context.where() + ": bounds check '" + check.kind +
-            "' is not supported by the native backend yet: bounded "
-            "span(a, b)/try_span(a, b) and replace lowering is staged "
-            "(frontend tracking only).");
+            "' is not supported by the native backend yet: replace "
+            "lowering is staged (frontend tracking only).");
     }
     const bool is_byte = check.kind == "byte_at" || check.kind == "first_byte" ||
         check.kind == "last_byte";
-    if (!is_byte && check.kind != "slice") {
+    if (!is_byte && check.kind != "slice" && check.kind != "span") {
         reject_admission(context.where() + ": bounds check kind '" + check.kind +
             "' is not supported by the native backend yet.");
     }
@@ -255,7 +254,9 @@ void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& c
     const auto receiver_info = resolve_direct_type(context.program, stripped);
     const bool receiver_ok = receiver_info.has_value() &&
         (receiver_info->kind == DirectTypeKind::Str ||
-         (check.kind == "slice" && receiver_info->kind == DirectTypeKind::Span));
+         (check.kind == "slice" && receiver_info->kind == DirectTypeKind::Span) ||
+         (check.kind == "span" && (receiver_info->kind == DirectTypeKind::Array ||
+                                   receiver_info->kind == DirectTypeKind::Vec)));
     if (!receiver_ok) {
         reject_admission(context.where() + ": bounds check '" + check.kind +
             "' receiver type '" + check.receiver->type +
@@ -263,7 +264,7 @@ void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& c
     }
     validate_value(context, *check.receiver, check.receiver->type, "bounds check receiver");
     const std::size_t expected_args =
-        check.kind == "byte_at" ? 1 : check.kind == "slice" ? 2 : 0;
+        check.kind == "byte_at" ? 1 : (check.kind == "slice" || check.kind == "span") ? 2 : 0;
     if (check.args.size() != expected_args) {
         reject_admission(context.where() + ": bounds check '" + check.kind + "' takes " +
             std::to_string(expected_args) + (expected_args == 1 ? " argument, got " : " arguments, got ") +

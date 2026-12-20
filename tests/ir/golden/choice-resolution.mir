@@ -4,18 +4,22 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_choice_resolution::A
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_choice_resolution::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.choice Packet of T [abi=claw link=internal symbol=revise_choice_resolution::Packet ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case data(T)
   case empty
+  facts send=if T: Send sync=if T: Sync
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_choice_resolution::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.fn packet_value(packet: revise_choice_resolution::Packet[Int32] [direct]) -> Int32 [scalar] [abi=claw link=internal symbol=revise_choice_resolution::packet_value ffi=false]
   block entry:
     pick packet : revise_choice_resolution::Packet[Int32]

@@ -490,7 +490,7 @@ const Symbol* SemanticAnalyzer::resolveBorrowSourceSymbol(const Expr* expr) cons
 
         if (signature &&
             (signature->returnType.isView() || signature->returnType.name == "Span" ||
-             (isBorrowedStrMaybeType(signature->returnType) || isBorrowedArenaResultType(signature->returnType))) &&
+             (isBorrowedStrMaybeType(signature->returnType) || isBorrowedSpanMaybeType(signature->returnType) || isBorrowedArenaResultType(signature->returnType))) &&
             signature->viewReturnSourceParam.has_value()) {
             const size_t sourceIndex = *signature->viewReturnSourceParam;
             if (sourceIndex < call->args.size()) {

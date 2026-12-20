@@ -4,26 +4,30 @@ mir.choice ArenaError [abi=claw link=internal symbol=revise_anchor_choice::Arena
   case StaleId @payload_offset=4 size=0 align=1
   case ForeignId @payload_offset=4 size=0 align=1
   case OutOfBounds @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice Result of T, E [abi=claw link=internal symbol=revise_anchor_choice::Result ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case Ok(T)
   case Fail(E)
+  facts send=if T: Send, E: Send sync=if T: Sync, E: Sync
 mir.choice Maybe of T [abi=claw link=internal symbol=revise_anchor_choice::Maybe ffi=false]
   layout repr=claw-internal kind=template size=0 align=4 pass=indirect ffi=false unresolved=true
   case None
   case Some(T)
+  facts send=if T: Send sync=if T: Sync
 mir.choice StableText [abi=claw link=internal symbol=revise_anchor_choice::StableText ffi=false]
   layout repr=claw-internal kind=tagged size=16 align=8 pass=direct ffi=false tag=4 payload_offset=8 payload_size=8
   case some(Anchor[String]) @payload_offset=8 size=8 align=8
   case none @payload_offset=8 size=0 align=1
+  facts send=true sync=true
 mir.fn print_value(value: revise_anchor_choice::StableText [direct]) -> Unit [void] [abi=claw link=internal symbol=revise_anchor_choice::print_value ffi=false]
   block entry:
     pick value : revise_anchor_choice::StableText
     case some(stable) -> pick_some_1
     case none -> pick_none_2
   block pick_some_1:
-    %t0 = call stable.get() : ref String
-    %t1 = call %t0.as_str() : ref Str
+    %t0 = call stable.get() : ref String [builtin=Anchor.get]
+    %t1 = call %t0.as_str() : ref Str [builtin=String.as_str]
     call println(%t1) : Unit
     drop stable : Anchor[String]
     goto pick_join_0
@@ -33,8 +37,8 @@ mir.fn print_value(value: revise_anchor_choice::StableText [direct]) -> Unit [vo
   block pick_join_0:
 mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_anchor_choice::main ffi=false]
   block entry:
-    %t0 = call String.from("choice") : String
-    %t1 = call Anchor.new(%t0) : Anchor[String]
+    %t0 = call String.from("choice") : String [builtin=String.from]
+    %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     %t2 = some(%t1) : revise_anchor_choice::StableText
     call print_value(%t2) : Unit
     %t3 = none() : revise_anchor_choice::StableText

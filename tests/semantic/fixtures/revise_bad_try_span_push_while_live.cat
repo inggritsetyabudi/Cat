@@ -1,0 +1,9 @@
+fn bad() {
+    var values: Vec[Int32] = vec[1, 2, 3]
+    val maybe = values.try_span(0, 2)
+    values.push(4)
+    pick maybe {
+        Some(view) { println(view[0]) }
+        None { println(0) }
+    }
+}

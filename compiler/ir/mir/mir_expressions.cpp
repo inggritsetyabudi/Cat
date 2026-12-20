@@ -661,7 +661,7 @@ MirValue lowerExpr(
         // it names the owner's slot, so it is never a temporary to drop.
         bool receiverIsBorrowedPlace = false;
         if (auto* memberCallee = dynamic_cast<const MemberExpr*>(call->callee.get())) {
-            methodSignature = sema.lookupMethodSignature(call->callee.get());
+            methodSignature = sema.lookupMethodSignature(call->callee.get(), call->args.size());
             if (methodSignature.has_value()) {
                 methodReceiverExpr = memberCallee->object.get();
                 methodReceiverType = sema.lookupExprType(methodReceiverExpr);

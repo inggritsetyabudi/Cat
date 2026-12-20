@@ -3164,12 +3164,42 @@
   "G2-PRD-22-SPAN": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [
-      "tests/semantic/fixtures/revise_span_range_frontend.cat"
+      "tests/semantic/fixtures/revise_span_range_frontend.cat",
+      "tests/codegen/native/fixtures/revise_span_range.cat",
+      "tests/codegen/native/fixtures/revise_span_range_mutable.cat",
+      "tests/codegen/native/fixtures/revise_span_range_oob.cat",
+      "tests/semantic/fixtures/revise_bad_try_span_push_while_live.cat",
+      "tests/semantic/fixtures/revise_bad_try_span_escape.cat",
+      "tests/semantic/fixtures/revise_bad_span_sub_span.cat"
     ],
     "assertions": [
       {
         "path": "tests/semantic/run_frontend_tests.sh",
         "text": "run_check_pass \"span(a, b)/try_span/replace and drop-element collections check\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"Vec push while a try_span Maybe is live stays rejected\" \\"
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"returning a try_span of a local owner stays rejected\" \\"
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"Span.span sub-span stays an unknown method\" \\"
+      },
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "FIXTURES / \"revise_span_range.cat\","
+      },
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "FIXTURES / \"revise_span_range_mutable.cat\", \"20\\n13\\n6\\n\"),"
+      },
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"span-range-oob\": FIXTURES / \"revise_span_range_oob.cat\","
       }
     ]
   },

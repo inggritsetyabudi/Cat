@@ -1,0 +1,38 @@
+fn main() -> Int32 {
+    var numbers: Array[Int32, 5] = [10, 20, 30, 40, 50]
+    val borrowed: ref Array[Int32, 5] = ref numbers
+    val part = borrowed.span(1, 4)
+    println(part.len())
+    println(part[0])
+    println(part[2])
+    var total: Int32 = 0
+    scan item over part {
+        total += item
+    }
+    println(total)
+    val empty = borrowed.span(5, 5)
+    println(empty.len())
+    println(empty.is_empty())
+    val whole = borrowed.span(0, 5)
+    println(whole[4])
+    var values: Vec[Int32] = vec[1, 2, 3, 4]
+    val tail = values.span(2, 4)
+    println(tail[0] + tail[1])
+    pick values.try_span(1, 3) {
+        Some(view) { println(view[0] + view[1]) }
+        None { println(0 - 1) }
+    }
+    pick values.try_span(3, 9) {
+        Some(view) { println(view.len()) }
+        None { println(0 - 2) }
+    }
+    pick values.try_span(3, 2) {
+        Some(view) { println(view.len()) }
+        None { println(0 - 3) }
+    }
+    pick borrowed.try_span(0, 0) {
+        Some(view) { println(view.len()) }
+        None { println(0 - 4) }
+    }
+    return 0
+}

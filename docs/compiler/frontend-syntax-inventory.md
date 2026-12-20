@@ -230,7 +230,7 @@ tiap butir adalah keadaan sesudah §22.
     range/slice ditolak bernama (`revise_bad_span_slice.cat`).
     `docs/compiler/builtin-methods.md` mencatat perbedaan PRD ini
     sebagai "requiring design reconciliation".
-   **Resolusi 19 Des 2026 (PRD §22 butir 4):** diputuskan — `x.span(a, b)` panic / `x.try_span(a, b)` `Maybe`, borrow dataflow, cek batas semua mode; indexing range koleksi untuk Span superseded, view range byte `Str` tetap. Implementasi `span(a, b)`/`try_span` terlacak frontend; lowering native ditolak bernama di admission; `span()` seluruh koleksi lama dipertahankan (konflik permukaan dicatat).
+   **Resolusi 19 Des 2026 (PRD §22 butir 4):** diputuskan — `x.span(a, b)` panic / `x.try_span(a, b)` `Maybe`, borrow dataflow, cek batas semua mode; indexing range koleksi untuk Span superseded, view range byte `Str` tetap. Implementasi `span(a, b)`/`try_span` selesai 20 Des 2026 kedua backend elemen plain-scalar/Id[T] (trap diam seperti cek batas indeks, pilihan koordinator belum ratifikasi terpisah); `span()` seluruh koleksi lama dipertahankan (konflik permukaan dicatat).
 14. **[conflict] Kontrak bawaan `Show`/`Default`/`Send`/`Sync`
     (PRD §10/§20.3) vs tidak ada kontrak bawaan.**
     PRD menamai kontrak konversi teks `Show`, nilai awal `Default`
@@ -442,9 +442,9 @@ keluarga bentuknya; registrasi sema ≠ lowering terbukti.
 | F-BUILTIN-02 | `String.from`, `as_str`, `clone`, `len/is_empty/capacity` | ● | ● | ● | ● | ● | CAT0006 | `revise_bad_string_*.cat`, `revise_bad_string_has_capacity.cat` |
 | F-BUILTIN-03 | `Char.from(UInt32) -> Maybe[Char]`, `x.to[T]()` | ◐ | ◐ | ◐ | ◐ | ● | CAT0006 | Char.from ada `revise_bad_char_from_arg.cat`; `to[T]` PRD §20.2 tidak ditemukan: [conflict] butir 10 |
 | F-BUILTIN-04 | Str `len/is_empty/starts_with/ends_with/contains/byte_at/first_byte/last_byte/get(range)` | ● | ● | ● | ● | ● | CAT0006 | `revise_str_search_methods.cat`, `revise_bad_str_legacy_slice.cat`; find_byte/count_byte/contains_byte + Span.slice ditolak bernama belum diratifikasi |
-| F-BUILTIN-05 | Vec `len/is_empty/capacity/span/span(a,b)/try_span/push/try_push/pop/replace` | ● | ● | ● | ● | ◐ | CAT0006 | span terbatas/replace frontend, lowering staged bernama; truncate/clear/reserve/shrink_to_fit/has_capacity ditolak bernama staged |
+| F-BUILTIN-05 | Vec `len/is_empty/capacity/span/span(a,b)/try_span/push/try_push/pop/replace` | ● | ● | ● | ● | ◐ | CAT0006 | span terbatas native kedua backend elemen plain-scalar/Id[T], replace frontend lowering staged bernama; truncate/clear/reserve/shrink_to_fit/has_capacity ditolak bernama staged |
 | F-BUILTIN-06 | Arena+Pool `new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len`, Id `==`/`!=` | ● | ● | ◐ | ● | ◐ | CAT0006 | F-TYPE-16; Pool API identik frontend, lowering inline staged ditolak bernama; tanpa `free` per slot |
-| F-BUILTIN-07 | Anchor `new/get`, Array/Vec `span()`/`span(a,b)`/`try_span`/`replace` | ● | ◐ | ● | ● | ◐ | CAT0006 | F-TYPE-15; Span dari koleksi lokal return ditolak; span terbatas/replace lowering staged bernama |
+| F-BUILTIN-07 | Anchor `new/get`, Array/Vec `span()`/`span(a,b)`/`try_span`/`replace` | ● | ◐ | ● | ● | ◐ | CAT0006 | F-TYPE-15; Span dari koleksi lokal return ditolak; span terbatas native kedua backend elemen plain-scalar/Id[T], replace lowering staged bernama |
 | F-BUILTIN-08 | Set/Map/Queue metode + konstruktor `.new/.from` Vec/Set/Map/Queue | ● | ✕ | — | — | — | CAT0006 | ditolak bernama staged; `revise_bad_queue_new_staged.cat`, `revise_bad_vec_new_staged.cat` |
 | F-BUILTIN-09 | `checked_*/wrapping_*/saturating_*` integer, `Default.default()`, `show()`/`@derive(Show, Default)`, Send/Sync | ● | ● | ● | ● | ● | CAT0006 | §22 butir 3+13: 18 method × 11 tipe integer (add/sub/mul/div/rem/neg) terimplementasi kedua backend debug+release, checked `Maybe[T]`, receiver float/Char/Bool/Unit ditolak bernama; `revise_overflow_checked_methods.cat`, `revise_bad_checked_*.cat`, `scalar_final/revise_overflow_methods.cat`, `run_overflow_tests.py`. Show/Default builtin+derive frontend, lowering staged bernama; Send/Sync turunan otomatis, manual ditolak (`generic_contracts/`). |
 

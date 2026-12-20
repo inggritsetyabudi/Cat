@@ -341,7 +341,8 @@ ResolvedType TypeCatalog::resolveType(
     // 4): the span inside is a tracked borrow rooted in the source
     // collection, exactly like Maybe[Str]; it is not stored payload.
     const bool trackedMaybeSpan = type.name == "Maybe" && type.params.size() == 1 &&
-        type.params.front().name == "Span" && type.params.front().params.size() == 1 &&
+        type.params.front().name == "Span" && !type.params.front().isView() &&
+        type.params.front().params.size() == 1 &&
         type.params.front().viewKind.empty() &&
         type.params.front().scopeName.empty() && type.params.front().viewScope.empty();
     // Arena final: `Result[ref T, ArenaError]` / `Result[ref mut T,

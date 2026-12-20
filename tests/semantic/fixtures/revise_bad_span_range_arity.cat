@@ -1,5 +1,6 @@
-fn main() {
-    var values: Vec[Int32] = vec[1, 2]
-    val view = values.span(0)
-    println(view.len())
+fn bad() {
+    var numbers: Array[Int32, 3] = [10, 20, 30]
+    val borrowed: ref Array[Int32, 3] = ref numbers
+    val part = borrowed.span(1)
+    println(part.len())
 }

@@ -267,6 +267,15 @@ ADMITTED = {
     "span-index-compound-eval-once": (
         FIXTURES / "revise_span_index_compound_eval_once.cat",
         "99\n25\n37\n25\n37\n"),
+    # Span range views (PRD section 22 point 4): half-open
+    # span(a, b)/try_span(a, b) over Array and Vec, empty range,
+    # reversed/out-of-range try_span is None, writable span from
+    # an exclusive borrow reaches the owner.
+    "span-range": (
+        FIXTURES / "revise_span_range.cat",
+        "3\n20\n40\n90\n0\ntrue\n50\n7\n5\n-2\n-3\n0\n"),
+    "span-range-mutable": (
+        FIXTURES / "revise_span_range_mutable.cat", "20\n13\n6\n"),
     # Arena final observability/recursion/collections (19 Des 2026):
     # ArenaError pick cases, recursive Arena[Node]/Anchor drop,
     # Id[T] stored in Array/Vec/Span.
@@ -295,6 +304,7 @@ DEFECTS = {
     "vec-literal-oob": FIXTURES / "revise_vec_literal_oob.cat",
     "span-float64-param-oob":
         FIXTURES / "revise_span_float64_param_oob.cat",
+    "span-range-oob": FIXTURES / "revise_span_range_oob.cat",
     "fixed-array-uint8-oob": FIXTURES / "revise_fixed_array_uint8_oob.cat",
     "fixed-array-index-assignment-oob":
         FIXTURES / "revise_fixed_array_index_assignment_oob.cat",

@@ -221,9 +221,10 @@ bool OwnershipChecker::pickTypeContainsOwned(
     const ResolvedType& type, std::unordered_set<std::string>& visiting) {
     // Choice and tuple types carry the Owned category as containers;
     // what matters is whether a payload inside them owns data.
-    if (type.name == "Id") {
-        // A plain handle: the payload type argument is not stored in
-        // the value, so Maybe[Id[T]] owns nothing.
+    if (type.name == "Id" || type.name == "Span") {
+        // Plain handles: Id stores no payload, Span is a borrowed
+        // view, so Maybe[Id[T]] and Maybe[Span[T]] own nothing and
+        // may be picked straight from a try_alloc/try_span call.
         return false;
     }
     const bool container = type.name == "Tuple" ||

@@ -123,7 +123,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
             false,
             "Duplicate parameter name: " + fn->params[i].name,
             fn->params[i].span,
-            (type.isView() || type.name == "Span" || typeContainsScopeName(type) || (isBorrowedStrMaybeType(type) || isBorrowedArenaResultType(type)))
+            (type.isView() || type.name == "Span" || typeContainsScopeName(type) || (isBorrowedStrMaybeType(type) || isBorrowedSpanMaybeType(type) || isBorrowedArenaResultType(type)))
                 ? std::optional<size_t>(i)
                 : std::nullopt);
     }
@@ -171,7 +171,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                                 "` leave that scope because it contains a view tied to `scope " + scopeName + "`.");
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
-                           (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
+                           (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
          currentSignature->returnType.name == "Span")) {
                     const bool returnTypeMatches = currentSignature->returnType.isView()
                         ? canBorrowAsView(valueType, currentSignature->returnType)
@@ -218,7 +218,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         currentSignature->returnType.name == "Unit";
 
     if (currentSignature &&
-        (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
+        (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
          currentSignature->returnType.name == "Span")) {
         auto signatureIt = analysisResult.functionSignatures.find(fn);
         if (signatureIt != analysisResult.functionSignatures.end()) {

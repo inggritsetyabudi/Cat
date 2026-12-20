@@ -124,7 +124,8 @@ const ChoiceInfo* SemanticAnalyzer::lookupChoiceForType(const ResolvedType& type
     return lookupChoice(type.name);
 }
 
-std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(const Expr* callee) const {
+std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(const Expr* callee,
+    std::optional<size_t> argCount) const {
     // A signature recorded during analysis wins: it was resolved
     // with the generic bounds of the enclosing definition active,
     // which no longer exist when ownership/MIR ask afterwards.
@@ -149,7 +150,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(const Exp
         return std::nullopt;
     }
 
-    return lookupMethodSignature(*receiverType, member->member);
+    return lookupMethodSignature(*receiverType, member->member, argCount);
 }
 
 const ChoiceInfo* SemanticAnalyzer::lookupChoice(const std::string& name) const {

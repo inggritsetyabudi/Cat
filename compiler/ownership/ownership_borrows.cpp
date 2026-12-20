@@ -208,6 +208,7 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
         if (!signature ||
             !(signature->returnType.isView() || signature->returnType.name == "Span" ||
               isBorrowedStrMaybeType(signature->returnType) ||
+              isBorrowedSpanMaybeType(signature->returnType) ||
               isBorrowedArenaResultType(signature->returnType)) ||
             !signature->viewReturnSourceParam.has_value()) {
             return std::nullopt;
@@ -303,9 +304,22 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
     token->borrowId = 0;
     token->reborrowAncestorIds.clear();
 
-    const bool spanCarrier = (viewType.name == "Span" && !viewType.isView()) ||
-        isBorrowedStrMaybeType(viewType);
-    if (spanCarrier) {
+    if (isBorrowedSpanMaybeType(viewType)) {
+        // try_span reborrows like span: the Maybe carrier inherits
+        // the receiver carrier's kind, so a writable Span can only
+        // come out of an exclusive receiver borrow.
+        if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+            const auto methodSignature = resolveMethodSignature(call->callee.get());
+            if (methodSignature.has_value() && methodSignature->isBuiltin &&
+                methodSignature->name == "try_span") {
+                if (const auto source = resolveSpanReborrowSource(expr)) {
+                    token->viewKind = source->viewKind == "edit" ? "edit" : "look";
+                    token->reborrowAncestorIds = source->ancestorIds;
+                }
+            }
+        }
+    } else if ((viewType.name == "Span" && !viewType.isView()) ||
+        isBorrowedStrMaybeType(viewType)) {
         // Only a direct builtin `span()` call reborrows: the Span inherits
         // the receiver carrier's kind, so a Span from `ref mut` is the
         // unique mutable view and a Span from a shared `ref` stays shared.

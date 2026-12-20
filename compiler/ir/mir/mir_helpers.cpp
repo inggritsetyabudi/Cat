@@ -110,15 +110,18 @@ MirPlaceKind mirPlaceKind(const ResolvedType* type) {
                                         : MirPlaceKind::Ref;
     }
     // Borrow carriers mirror isBorrowCarrierType in the AST pass:
-    // Span, Maybe[ref Str], and scoped view shapes copy without
+    // Span, Maybe[ref Str], Maybe[Span[T]], and scoped view shapes copy without
     // moving an owner.
     if (!type->scopeName.empty() || !type->viewScope.empty() ||
         type->name == "Span" ||
         (type->name == "Maybe" && type->params.size() == 1 &&
-         type->params.front().name == "Str" &&
-         type->params.front().isView() &&
-         type->params.front().viewKind == "look" &&
-         type->params.front().params.empty())) {
+         ((type->params.front().name == "Str" &&
+           type->params.front().isView() &&
+           type->params.front().viewKind == "look" &&
+           type->params.front().params.empty()) ||
+          (type->params.front().name == "Span" &&
+           !type->params.front().isView() &&
+           type->params.front().params.size() == 1)))) {
         return MirPlaceKind::Carrier;
     }
     if (type->isOwned()) {
@@ -220,7 +223,7 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
     if (sema.result().callInstantiations.contains(call)) {
         return std::string("Generic.call");
     }
-    if (const auto methodSignature = sema.lookupMethodSignature(call->callee.get());
+    if (const auto methodSignature = sema.lookupMethodSignature(call->callee.get(), call->args.size());
         methodSignature.has_value()) {
         if ((methodSignature->contractName == "Show" ||
              methodSignature->contractName == "Default") &&

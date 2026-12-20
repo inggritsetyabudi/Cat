@@ -31,6 +31,8 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "contains",
         "contains_byte",
         "slice",
+        "span",
+        "try_span",
         "capacity",
         "has_capacity",
         "reserve",
