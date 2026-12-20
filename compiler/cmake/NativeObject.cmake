@@ -167,8 +167,16 @@ if(BUILD_TESTING)
         --compiler "$<TARGET_FILE:claw>")
     add_test(NAME composition-default COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/integration/run_composition_tests.py")
+    # Relink tests parse LLVM 23 runtime IR; pin the SDK clang so a
+    # bare ctest run does not probe an older system clang (CI apt
+    # clang cannot parse the IR). Full-suite jobs already export
+    # CLAW_SANITIZER_CLANG; ctest jobs rely on this property.
+    set(claw_ctest_env "CLAW_EXE=$<TARGET_FILE:claw>")
+    if(EXISTS "${bindir}/clang")
+        list(APPEND claw_ctest_env "CLAW_SANITIZER_CLANG=${bindir}/clang")
+    endif()
     set_tests_properties(composition-default PROPERTIES
-        ENVIRONMENT "CLAW_EXE=$<TARGET_FILE:claw>" TIMEOUT 600)
+        ENVIRONMENT "${claw_ctest_env}" TIMEOUT 600)
     # v0.1-v0.3 matrix rows on the no-flag default + target sanitizer
     # relink of default program IR with the IR runtime text that the
     # native-object API test emits (fixture dependency, not ordering luck).
@@ -222,4 +230,12 @@ if(BUILD_TESTING)
     set_tests_properties(native-alloc-fault PROPERTIES TIMEOUT 240)
     set_tests_properties(native-object-api native-object-integration native-direct-integration native-direct-lld-integration PROPERTIES TIMEOUT 240)
     set_tests_properties(native-direct-sweep PROPERTIES TIMEOUT 1200)
+    if(EXISTS "${bindir}/clang")
+        set_tests_properties(native-object-api native-object-integration
+            native-direct-integration native-direct-lld-integration
+            public-examples-default native-default-matrix
+            native-direct-sweep native-text-direct-divergence
+            native-alloc-fault native-overflow PROPERTIES
+            ENVIRONMENT "CLAW_SANITIZER_CLANG=${bindir}/clang")
+    endif()
 endif()
