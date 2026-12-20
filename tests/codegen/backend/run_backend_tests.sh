@@ -32,7 +32,12 @@ run_llvm() {
   local output="$3"
   echo "[llvm/pass] $label"
   "$CLAW_EXE" llvm "$input" > "$output"
-  if command -v llvm-as >/dev/null 2>&1; then
+  # claw llvm prints direct-builder LLVM 23 IR; an older system clang
+  # (CI apt clang 18) cannot parse it. Prefer the pinned SDK clang the
+  # harness already provides for sanitizer work.
+  if [[ -n "${CLAW_SANITIZER_CLANG:-}" && -x "${CLAW_SANITIZER_CLANG}" ]]; then
+    "$CLAW_SANITIZER_CLANG" -x ir -c "$output" -o /dev/null
+  elif command -v llvm-as >/dev/null 2>&1; then
     llvm-as "$output" -o /dev/null
   else
     clang -x ir -c "$output" -o /dev/null
