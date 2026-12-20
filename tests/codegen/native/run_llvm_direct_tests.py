@@ -3,7 +3,7 @@
 
 Candidate builds pass no --native-backend flag, so they exercise the
 product default exactly as users get it. Admitted fixtures must execute
-identically to the llvm-object (text IR) reference path in debug and
+identically to the pinned expected stdout in debug and
 release. A rejected fixture must fail with an admission diagnostic,
 leave prior artifacts byte-identical, and never fall back.
 """
@@ -26,8 +26,8 @@ ADMITTED = {
     "single-file": (FIXTURES / "revise_single_file.cat", "3\n"),
     "implicit-return": (FIXTURES / "revise_implicit_return.cat", "42\n"),
     # Ownership slice: aggregate (shape/tuple) + choice + try + owned drop
-    # as one admission unit. Expected stdout is the llvm-object reference
-    # output; the default run must match the reference run exactly.
+    # as one admission unit. Expected stdout is pinned;
+    # the default run must match it exactly.
     "tuples": (FIXTURES / "revise_tuples.cat",
                "42\n42\n42\n42\n42\n42\n42\nfloat-ok\n"),
     "tuple-destructuring": (FIXTURES / "revise_tuple_destructuring.cat",
@@ -70,7 +70,7 @@ ADMITTED = {
         "7\n99\n8\n99\n12\n99\n14\n99\n"),
     # Iteration/index slice: Range/Array/Str/Span scan, index/store,
     # bounds checks and safe Str views as one admission unit. Expected
-    # stdout is the llvm-object reference output (native runner values).
+    # stdout is pinned from the native runner values.
     "int32-range": (FIXTURES / "revise_int32_range.cat",
                     "10\n1\n1\n1\n1\nstart\nend\n0\n1\n1\n0\n1\n1\n0\n0\n0\n0\n1\n1\n1\n0\n1\n"),
     "int32-range-scan": (FIXTURES / "revise_int32_range_scan.cat",
@@ -232,7 +232,7 @@ ADMITTED = {
         FIXTURES / "revise_ref_mut_scalar_write_through.cat",
         "2\n3\n5\n5\n16\n42\ntrue\n11\n12\n11\n11\n2\n"),
     # View + ref[s] slice: scoped borrows and view shapes as one unit.
-    # Expected stdout is the llvm-object reference output.
+    # Expected stdout is pinned exactly.
     "view-shape": (FIXTURES / "revise_view_shape_scope.cat", "hello\n"),
     "scope-refs": (FIXTURES / "revise_scope_refs.cat", "scope\n"),
     "scoped-type-propagation": (
@@ -302,7 +302,7 @@ ADMITTED = {
         "1000\n199990000\narena-heap-ok\n"),
 }
 # Bounds defects trap (llvm.trap + unreachable, no message): the default
-# run must match the llvm-object run exactly, including the signal exit.
+# run must trap exactly, including the signal exit.
 DEFECTS = {
     "fixed-array-oob": FIXTURES / "revise_fixed_array_oob.cat",
     "vec-literal-oob": FIXTURES / "revise_vec_literal_oob.cat",
@@ -470,7 +470,8 @@ def remove_outputs(output: Path) -> None:
 def build(runner: TestRun, claw: Path, backend: str | None, source: Path,
           output: Path, *, release: bool = False) -> subprocess.CompletedProcess[str]:
     # backend=None builds with no flag: the product default (llvm-direct-lld).
-    # An explicit backend string is only for the llvm-object reference.
+    # Fase 4: no explicit backend reference remains; backend=None
+    # (no flag) is the only spelling this suite builds with.
     args: list[object] = [claw, "build"]
     if backend is not None:
         args.append(f"--native-backend={backend}")
@@ -499,15 +500,6 @@ def main() -> int:
         for release in (False, True):
             mode = "release" if release else "debug"
             for name, (source, expected) in ADMITTED.items():
-                reference = artifacts / f"llvm-object-{mode}-{name}.exe"
-                remove_outputs(reference)
-                result = build(runner, claw, "llvm-object", source, reference, release=release)
-                assert result.returncode == 0, (
-                    f"{mode}/{name} llvm-object reference failed: {result.stdout}{result.stderr}")
-                reference_run = execute(runner, reference, f"{mode}/{name} reference")
-                assert reference_run == (0, expected, ""), (
-                    f"{mode}/{name} reference run mismatch: {reference_run!r}")
-
                 candidate = artifacts / f"default-{mode}-{name}.exe"
                 remove_outputs(candidate)
                 result = build(runner, claw, None, source, candidate, release=release)
@@ -526,28 +518,20 @@ def main() -> int:
                 assert "target datalayout" in text, f"{mode}/{name} default IR has no DataLayout"
                 assert "define i32 @main" in text, f"{mode}/{name} default IR has no main wrapper"
                 candidate_run = execute(runner, candidate, f"{mode}/{name} default")
-                assert candidate_run == reference_run, (
-                    f"{mode}/{name} default run {candidate_run!r} != llvm-object run {reference_run!r}")
+                assert candidate_run == (0, expected, ""), (
+                    f"{mode}/{name} default run mismatch: {candidate_run!r}")
 
-        # Bounds defects: both backends build, both runs trap identically.
+        # Bounds defects: default builds, run traps cleanly.
         for name, source in DEFECTS.items():
-            reference = artifacts / f"llvm-object-defect-{name}.exe"
-            remove_outputs(reference)
-            result = build(runner, claw, "llvm-object", source, reference)
-            assert result.returncode == 0, (
-                f"defect/{name} llvm-object reference failed: {result.stdout}{result.stderr}")
-            reference_run = execute(runner, reference, f"defect/{name} reference")
-            # llvm.trap lowers to ud2: SIGILL (or SIGTRAP), no output.
-            assert reference_run[0] in (-4, -5) and reference_run[1:] == ("", ""), (
-                f"defect/{name} reference run did not trap cleanly: {reference_run!r}")
             candidate = artifacts / f"default-defect-{name}.exe"
             remove_outputs(candidate)
             result = build(runner, claw, None, source, candidate)
             assert result.returncode == 0, (
                 f"defect/{name} default backend failed: {result.stdout}{result.stderr}")
             candidate_run = execute(runner, candidate, f"defect/{name} default")
-            assert candidate_run == reference_run, (
-                f"defect/{name} default run {candidate_run!r} != llvm-object run {reference_run!r}")
+            # llvm.trap lowers to ud2: SIGILL (or SIGTRAP), no output.
+            assert candidate_run[0] in (-4, -5) and candidate_run[1:] == ("", ""), (
+                f"defect/{name} default run did not trap cleanly: {candidate_run!r}")
 
         # Admission rejection: prior artifacts stay byte-identical (sentinels),
         # which also proves no fallback rewrote .ll/object/executable.

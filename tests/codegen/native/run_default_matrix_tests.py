@@ -3,14 +3,13 @@
 
 Every case is built with `claw build` and NO --native-backend flag, so the
 evidence is the real default (llvm-direct-lld: direct admission, IR
-runtime, in-process LLD), not the explicit llvm-direct/llvm-object
-paths. PATH during those builds contains only spy wrappers for external
+runtime, in-process LLD), the only backend since Fase 4. PATH during those builds contains only spy wrappers for external
 compiler/linker tools; any spy invocation fails the gate.
 
 Rows name the PRD-CHANGES sections of
 docs/compiler/v0.1-v0.3-acceptance-matrix.md. Expected stdout is imported
 from run_llvm_direct_tests.ADMITTED (single source; those expectations
-were pinned against the llvm-object reference and the native runner), so
+were pinned against the native runner), so
 this gate cannot drift into agreeing with itself. Rows without a default
 executable case are mapped in the matrix document's
 default-evidence table and stay honest gaps in STATUS/changelog, not
@@ -228,8 +227,6 @@ ROWS = [
      ["composition-core", "composition-ownership-ranges",
       "composition-implicit-result", "composition-workspace"]),
 ]
-# Bounds defects must trap on the default too, not only agree with the
-# llvm-object reference in the direct suite.
 # Every bounds defect pinned by the direct suite traps on the
 # default too, not a representative pair.
 DEFECT_CASES = list(DEFECTS)

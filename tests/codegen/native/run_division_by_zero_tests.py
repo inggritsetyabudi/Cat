@@ -200,7 +200,10 @@ def assert_integer_ir(path):
     operations = re.findall(r"^\s+%[^=]+ = (?:sdiv|udiv|srem|urem) .+$", text, re.MULTILINE)
     if not operations or any(not re.search(r", %div\.safe\.divisor\.\d+$", line) for line in operations):
         fail("integer division bypasses the safe divisor lowering: " + path.name)
-    if 'declare void @"claw.runtime.defect.division_by_zero"() noreturn' not in text:
+    # Direct builder spells noreturn as an attribute group on the
+    # declaration; the contract is declaration + noreturn attribute.
+    if not re.search(r"declare void @claw\.runtime\.defect\.division_by_zero\(\) #\d+", text) \
+            or "attributes #" not in text or "noreturn" not in text:
         fail("missing noreturn runtime contract: " + path.name)
 
 

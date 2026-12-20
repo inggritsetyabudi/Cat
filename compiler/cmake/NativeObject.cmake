@@ -150,10 +150,6 @@ if(BUILD_TESTING)
     target_link_libraries(claw-native-object-tests PRIVATE claw_native_object claw_frontend)
     add_test(NAME native-object-api COMMAND claw-native-object-tests
         "${CMAKE_CURRENT_BINARY_DIR}/native-object-api-artifacts")
-    add_test(NAME native-object-integration COMMAND "${Python3_EXECUTABLE}"
-        "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_llvm_object_tests.py"
-        --compiler "$<TARGET_FILE:claw>"
-        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-object-integration-artifacts")
     add_test(NAME native-direct-integration COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_llvm_direct_tests.py"
         --compiler "$<TARGET_FILE:claw>"
@@ -201,14 +197,6 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_direct_sweep.py"
         --compiler "$<TARGET_FILE:claw>"
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-direct-sweep-artifacts")
-    # Legacy-retirement Fase 0: mechanical text-vs-direct divergence
-    # probe over every fixture plus generated boundary forms; the
-    # pinned divergence list must match exactly.
-    add_test(NAME native-text-direct-divergence COMMAND "${Python3_EXECUTABLE}"
-        "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_text_direct_divergence_probe.py"
-        --compiler "$<TARGET_FILE:claw>"
-        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-text-direct-divergence-artifacts")
-    set_tests_properties(native-text-direct-divergence PROPERTIES TIMEOUT 1800)
     # Allocation-failure contracts executed by LD_PRELOAD fault
     # injection into generated programs (default backend).
     set(claw_alloc_fault_cc_args "")
@@ -228,13 +216,13 @@ if(BUILD_TESTING)
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-overflow-artifacts")
     set_tests_properties(native-overflow PROPERTIES TIMEOUT 600)
     set_tests_properties(native-alloc-fault PROPERTIES TIMEOUT 240)
-    set_tests_properties(native-object-api native-object-integration native-direct-integration native-direct-lld-integration PROPERTIES TIMEOUT 240)
+    set_tests_properties(native-object-api native-direct-integration native-direct-lld-integration PROPERTIES TIMEOUT 240)
     set_tests_properties(native-direct-sweep PROPERTIES TIMEOUT 1200)
     if(EXISTS "${bindir}/clang")
-        set_tests_properties(native-object-api native-object-integration
+        set_tests_properties(native-object-api
             native-direct-integration native-direct-lld-integration
             public-examples-default native-default-matrix
-            native-direct-sweep native-text-direct-divergence
+            native-direct-sweep
             native-alloc-fault native-overflow PROPERTIES
             ENVIRONMENT "CLAW_SANITIZER_CLANG=${bindir}/clang")
     endif()

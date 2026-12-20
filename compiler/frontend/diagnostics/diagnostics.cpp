@@ -21,8 +21,9 @@ std::string diagnosticCode(const Diagnostic& d) {
     if (d.stage == "semantic") return "CAT0006";
     if (d.stage == "doc") return "CAT0007";
     if (d.stage == "dead-code") return "CAT0301";
-    // CAT0302 is the retired-backend error: --native-backend=clang is
-    // recognized only to reject it. It has no source span, so the
+    // CAT0302 is the retired-backend error: --native-backend=clang,
+    // =llvm-direct and =llvm-object are recognized only to reject
+    // them. It has no source span, so the
     // driver prints it directly (printRetiredBackendError); the code
     // stays allocated here, in the 03xx family next to CAT0301, so
     // the registry stays in one place.

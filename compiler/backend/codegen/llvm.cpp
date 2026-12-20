@@ -1,4 +1,4 @@
-#include "backend/codegen/llvm_internal.h"
+#include "backend/codegen/llvm.h"
 
 namespace claw::codegen {
 
@@ -20,26 +20,6 @@ std::string_view nativeTargetTriple() noexcept {
 #else
     return "x86_64-unknown-unknown";
 #endif
-}
-
-std::string emitLlvmIr(const LirProgram& program) {
-    return LlvmEmitter(program).emit();
-}
-
-std::string emitLlvmIr(std::string_view entryModule, const std::vector<MirUnitView>& units) {
-    return emitLlvmIr(buildLirProgram(entryModule, units));
-}
-
-std::string emitNativeLlvmIr(const LirProgram& program) {
-    return LlvmEmitter(program, true).emit();
-}
-
-std::string emitNativeLlvmIr(const LirProgram& program, bool release) {
-    return LlvmEmitter(program, true, release).emit();
-}
-
-std::string emitNativeLlvmIr(std::string_view entryModule, const std::vector<MirUnitView>& units) {
-    return emitNativeLlvmIr(buildLirProgram(entryModule, units));
 }
 
 } // namespace claw::codegen

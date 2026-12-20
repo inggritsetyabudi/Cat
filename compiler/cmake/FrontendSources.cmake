@@ -28,14 +28,6 @@ set(CLAW_FRONTEND_SOURCES
     compiler/ir/lir/lir_format.cpp
     compiler/ir/lir/lir_program.cpp
     compiler/backend/codegen/llvm.cpp
-    compiler/backend/codegen/llvm_types.cpp
-    compiler/backend/codegen/llvm_values.cpp
-    compiler/backend/codegen/llvm_control.cpp
-    compiler/backend/codegen/llvm_vec.cpp
-    compiler/backend/codegen/llvm_emit_calls.cpp
-    compiler/backend/codegen/llvm_emit_memory.cpp
-    compiler/backend/codegen/llvm_emit_function.cpp
-    compiler/backend/codegen/llvm_emit.cpp
     compiler/semantic/type_checking/types/types_helpers.cpp
     compiler/semantic/type_checking/types/types_layout.cpp
     compiler/semantic/type_checking/types/types_core.cpp

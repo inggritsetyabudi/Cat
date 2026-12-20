@@ -20,4 +20,11 @@ std::string emitDirectNativeObject(
     const std::filesystem::path& output,
     bool optimize);
 
+// Inspection (claw llvm): admission + direct builder + verification,
+// printing exactly the verified pre-optimization IR the default
+// build writes as its .ll artifact. No object is emitted.
+std::string emitDirectNativeIr(
+    const claw::frontend::LirProgram& program,
+    bool optimize);
+
 } // namespace claw::codegen

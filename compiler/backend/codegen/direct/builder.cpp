@@ -1052,7 +1052,12 @@ std::unique_ptr<llvm::Module> build_direct_module(
     }
     module_builder.build_drop_functions();
 
-    // Native entry wrapper, same contract as the text emitter.
+    if (program.entry_function == nullptr) {
+        // Library inspection (`claw llvm` without `fn main`): the
+        // admitted functions only, no native entry wrapper.
+        return std::move(module_builder.module);
+    }
+    // Native entry wrapper.
     auto* main_type = llvm::FunctionType::get(llvm::Type::getInt32Ty(context), {}, false);
     auto* main_function = llvm::Function::Create(
         main_type, llvm::GlobalValue::ExternalLinkage, "main", module_builder.module.get());
