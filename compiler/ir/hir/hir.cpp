@@ -103,7 +103,7 @@ std::string formatAnnotation(const Annotation& annotation) {
 std::string formatTypeNode(const TypeNode& type) {
     std::string text;
     if (!type.viewKind.empty()) {
-        text += type.viewKind == "edit" ? "ref mut " : "ref ";
+        text += type.viewKind == "ref mut" ? "ref mut " : "ref ";
     }
     if (type.isTuple) {
         text += "(";

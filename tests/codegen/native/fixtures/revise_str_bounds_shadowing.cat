@@ -5,9 +5,11 @@ fn main() {
         if text.is_empty() {
         }
         val text: Str = "Y"
-        println(text.first_byte())
-        println(text.last_byte())
-        println(text.byte_at(0))
+        scan byte over text {
+            println(byte)
+            println(byte)
+            println(byte)
+        }
         println(text[0..1])
     }
 }

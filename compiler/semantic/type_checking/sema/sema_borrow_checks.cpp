@@ -159,7 +159,7 @@ bool SemanticAnalyzer::canBorrowAsView(const ResolvedType& from, const ResolvedT
             return false;
         }
     } else if (from.isView() && !from.viewScope.empty()) {
-        return to.viewKind == "look";
+        return to.viewKind == "ref";
     }
 
     if (from.isOwned()) {
@@ -170,7 +170,7 @@ bool SemanticAnalyzer::canBorrowAsView(const ResolvedType& from, const ResolvedT
         return true;
     }
 
-    return from.viewKind == "edit" && to.viewKind == "look";
+    return from.viewKind == "ref mut" && to.viewKind == "ref";
 }
 
 bool SemanticAnalyzer::canPassArgumentType(Expr* expr, const ResolvedType& from, const ResolvedType& to) const {
@@ -182,7 +182,7 @@ bool SemanticAnalyzer::canPassArgumentType(Expr* expr, const ResolvedType& from,
         return true;
     }
 
-    if (from.isView() && !from.viewScope.empty() && to.isView() && to.viewScope.empty() && to.viewKind == "look") {
+    if (from.isView() && !from.viewScope.empty() && to.isView() && to.viewScope.empty() && to.viewKind == "ref") {
         return true;
     }
 
@@ -190,18 +190,18 @@ bool SemanticAnalyzer::canPassArgumentType(Expr* expr, const ResolvedType& from,
         return false;
     }
 
-    if (to.viewKind != "edit") {
+    if (to.viewKind != "ref mut") {
         return true;
     }
 
     if (from.isView()) {
-        return from.viewKind == "edit";
+        return from.viewKind == "ref mut";
     }
 
-    return canBorrowExprAsEdit(expr);
+    return canBorrowExprAsRefMut(expr);
 }
 
-bool SemanticAnalyzer::canBorrowExprAsEdit(const Expr* expr) const {
+bool SemanticAnalyzer::canBorrowExprAsRefMut(const Expr* expr) const {
     if (!expr) {
         return false;
     }
@@ -212,7 +212,7 @@ bool SemanticAnalyzer::canBorrowExprAsEdit(const Expr* expr) const {
             return false;
         }
         if (sym->type.isView()) {
-            return sym->type.viewKind == "edit";
+            return sym->type.viewKind == "ref mut";
         }
         // A `var` scalar is mutable storage just like a `var` shape:
         // `ref mut x` for `var x: Int32` and `ref mut m.value` for a
@@ -229,7 +229,7 @@ bool SemanticAnalyzer::canBorrowExprAsEdit(const Expr* expr) const {
     if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
         if (const auto* objectType = lookupExprType(member->object.get())) {
             if (objectType->isView()) {
-                return objectType->viewKind == "edit";
+                return objectType->viewKind == "ref mut";
             }
         }
 
@@ -240,7 +240,7 @@ bool SemanticAnalyzer::canBorrowExprAsEdit(const Expr* expr) const {
             }
         }
 
-        return canBorrowExprAsEdit(member->object.get());
+        return canBorrowExprAsRefMut(member->object.get());
     }
 
     if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
@@ -249,7 +249,7 @@ bool SemanticAnalyzer::canBorrowExprAsEdit(const Expr* expr) const {
                 return false;
             }
             if (objectType->isView()) {
-                return objectType->viewKind == "edit";
+                return objectType->viewKind == "ref mut";
             }
         }
 
@@ -260,11 +260,11 @@ bool SemanticAnalyzer::canBorrowExprAsEdit(const Expr* expr) const {
             }
         }
 
-        return canBorrowExprAsEdit(index->object.get());
+        return canBorrowExprAsRefMut(index->object.get());
     }
 
     if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
-        return borrow->isMutable && canBorrowExprAsEdit(borrow->target.get());
+        return borrow->isMutable && canBorrowExprAsRefMut(borrow->target.get());
     }
 
     return false;

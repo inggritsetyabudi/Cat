@@ -1,0 +1,19 @@
+// Scanning a temporary view or an owned temporary iterable drops
+// the temporary owner at scan exit (and on return from the body):
+// no leak, exactly one drop per temporary.
+fn early() -> Int32 {
+    scan byte over String.from("xyz").as_str() {
+        if byte == 121_UInt8 { return 7 }
+    }
+    return 0
+}
+
+fn main() {
+    scan byte over String.from("abc").as_str() {
+        println(byte)
+    }
+    scan item over vec[10, 20] {
+        println(item)
+    }
+    println(early())
+}

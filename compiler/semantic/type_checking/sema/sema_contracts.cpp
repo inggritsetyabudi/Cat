@@ -147,7 +147,7 @@ void SemanticAnalyzer::registerBuiltinContracts() {
     FunctionSignature showSig;
     ResolvedType showSelf = makeOwnedType("Self");
     showSelf.isGeneric = true;
-    showSig.receiverType = asViewType(showSelf, "look");
+    showSig.receiverType = asViewType(showSelf, "ref");
     showSig.returnType = makeOwnedType("String");
     show.methods["show"] = showSig;
     show.methodOrder.push_back("show");
@@ -504,7 +504,7 @@ bool SemanticAnalyzer::satisfiesSendSync(
         referent.viewKind.clear();
         referent.viewScope.clear();
         referent.category = TypeCategory::Owned;
-        if (type.viewKind == "edit") {
+        if (type.viewKind == "ref mut") {
             return contract == "Send" &&
                 satisfiesSendSync(referent, "Send", activeBounds, visiting);
         }
@@ -731,7 +731,7 @@ std::optional<MethodSignature> SemanticAnalyzer::contractMethodSignature(
         ResolvedType base = receiverType;
         base.viewKind.clear();
         base.viewScope.clear();
-        signature.receiverType = asViewType(base, "look");
+        signature.receiverType = asViewType(base, "ref");
         signature.function.receiverType = signature.receiverType;
         signature.function.returnType = makeOwnedType("String");
         signature.function.isExternal = true;

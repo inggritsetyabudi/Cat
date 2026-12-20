@@ -64,9 +64,6 @@ inline std::string stripViewPrefix(std::string_view type) {
     if (trimmed.rfind("ref ", 0) == 0) {
         return trim(std::string_view(trimmed).substr(4));
     }
-    if (trimmed.rfind("look ", 0) == 0 || trimmed.rfind("edit ", 0) == 0) {
-        return trim(std::string_view(trimmed).substr(5));
-    }
     return trimmed;
 }
 
@@ -416,9 +413,7 @@ inline std::string substituteTypeText(
     } else {
         prefix =
             trimmed.rfind("ref mut ", 0) == 0 ? std::string("ref mut ") :
-            (trimmed.rfind("ref ", 0) == 0 ? std::string("ref ") :
-            (trimmed.rfind("look ", 0) == 0 ? std::string("look ") :
-            (trimmed.rfind("edit ", 0) == 0 ? std::string("edit ") : std::string{})));
+            (trimmed.rfind("ref ", 0) == 0 ? std::string("ref ") : std::string{});
     }
     const ParsedTypeName parsed = parseTypeName(typeText);
     if (parsed.args.empty()) {

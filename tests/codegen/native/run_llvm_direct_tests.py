@@ -133,6 +133,8 @@ ADMITTED = {
         FIXTURES / "revise_fixed_array_index_assignment.cat",
         "index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254\n"),
     "str-index-read": (FIXTURES / "revise_operator_str_index_read.cat", "66\n"),
+    "scan-temporary-owner": (FIXTURES / "revise_scan_temporary_owner.cat",
+                             "97\n98\n99\n10\n20\n7\n"),
     "str-bounds-shadowing": (FIXTURES / "revise_str_bounds_shadowing.cat", "89\n89\n89\nY\n"),
     "str-range-views": (FIXTURES / "revise_str_range_views.cat",
                         "A\nA\n\u00e9\n\u00e9\n\u00e9\n\u00e9\n\n\nA\u00e9B\nA\n\u00e9B\n\nnone\nnone\nnone\nnone\nnone\nnone\nA\n"),
@@ -315,15 +317,17 @@ DEFECTS = {
     "str-range-inclusive-overflow":
         FIXTURES / "revise_str_range_inclusive_overflow_defect.cat",
     "string-view-utf8": FIXTURES / "revise_string_view_utf8_defect.cat",
-    "str-byte-at-discard": FIXTURES / "revise_str_byte_at_discard_defect.cat",
 }
-# Still rejected before any artifact: find_byte/has_capacity/slice are
+# Still rejected before any artifact: byte-position text methods,
+# has_capacity and slice are
 # not part of the ratified surface, so sema rejects them with a tutor
 # diagnostic before admission ever sees them. Each rejection pins the
 # specific diagnostic: a fixture rejected for the wrong reason must fail.
 REJECTED = {
     "builtin-find-byte": (FIXTURES / "revise_builtin_rejected_find_byte.cat",
-                          "`Str.find_byte(...)` is not available in Cat yet"),
+                          "`Str.find_byte(...)` is not part of Cat"),
+    "builtin-byte-at": (FIXTURES / "revise_str_byte_at_discard_defect.cat",
+                        "`Str.byte_at(...)` is not part of Cat"),
     "builtin-has-capacity": (
         FIXTURES / "revise_builtin_rejected_has_capacity.cat",
         "`String.has_capacity(...)` is not available in Cat yet"),

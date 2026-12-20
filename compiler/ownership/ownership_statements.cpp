@@ -278,7 +278,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
 
         // Path mutation conflicts with every active borrow of the target
         // except the exact carrier authorizing it: a `ref mut` view, or a
-        // Span derived from one (its token kind is "edit" and its ancestor
+        // Span derived from one (its token kind is "ref mut" and its ancestor
         // borrows are suspended while it is the unique mutable view). A
         // Span from a shared `ref` authorizes nothing, so mutating through
         // it still conflicts with its own shared borrow.
@@ -294,12 +294,12 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 return;
             }
             BorrowToken mutationTarget = *targetPath;
-            mutationTarget.viewKind = "edit";
+            mutationTarget.viewKind = "ref mut";
 
             const bool authorizedCarrier = objectPath.has_value() &&
-                ((objectType.isView() && objectType.viewKind == "edit") ||
+                ((objectType.isView() && objectType.viewKind == "ref mut") ||
                  (objectType.name == "Span" && !objectType.isView() &&
-                  objectPath->viewKind == "edit"));
+                  objectPath->viewKind == "ref mut"));
             std::vector<size_t> exemptBorrowIds;
             std::optional<BorrowToken> authorizingBorrow;
             if (authorizedCarrier) {
@@ -311,7 +311,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     objectPath->reborrowAncestorIds.begin(),
                     objectPath->reborrowAncestorIds.end());
                 for (const auto& active : it->second.activeBorrows) {
-                    if (active.viewKind == "edit" && borrowPathIsPrefix(active, *objectPath)) {
+                    if (active.viewKind == "ref mut" && borrowPathIsPrefix(active, *objectPath)) {
                         authorizingBorrow = active;
                         break;
                     }
@@ -441,14 +441,14 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             : makeUnknownType();
 
         // Scanning a Vec reads through its heap buffer for the whole
-        // body, so the owner is borrowed (look) until the scan ends:
+        // body, so the owner is borrowed (ref) until the scan ends:
         // reassigning or mutating it mid-scan would free or rewrite
         // the buffer under the iterator.
         const ResolvedType iterableType = typeOfExpr(scan->iterable.get());
         std::optional<BorrowToken> scanBorrow;
         if (iterableType.name == "Vec" && !iterableType.isView()) {
             if (auto token = resolveBorrowPath(scan->iterable.get())) {
-                token->viewKind = "look";
+                token->viewKind = "ref";
                 scanBorrow = token;
             }
         }

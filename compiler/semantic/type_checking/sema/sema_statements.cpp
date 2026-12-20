@@ -366,8 +366,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // Assigning through a `ref mut` scalar view writes to the
             // borrowed storage, exactly like `view.field = ...` does for
             // a `ref mut` shape; the binding itself is not rebound.
-            const bool writeThroughEditScalar = sym && sym->kind == SymbolKind::Variable &&
-                sym->type.viewKind == "edit" &&
+            const bool writeThroughRefMutScalar = sym && sym->kind == SymbolKind::Variable &&
+                sym->type.viewKind == "ref mut" &&
                 (isNumericTypeName(sym->type.name) || sym->type.name == "Bool" ||
                  sym->type.name == "Char");
             if (!sym) {
@@ -383,13 +383,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "Assignment target '" + ident->name +
                             "' is not mutable storage. Hint: assign to a `var` variable or a "
                             "field of a `var` shape instead.");
-                } else if (!sym->isMutable && !writeThroughEditScalar) {
+                } else if (!sym->isMutable && !writeThroughRefMutScalar) {
                     std::string hint;
-                    if (sym->type.viewKind == "look") {
+                    if (sym->type.viewKind == "ref") {
                         hint = " Hint: '" + ident->name +
                             "' is a read-only `ref` view; declare it `ref mut` at the source "
                             "if mutation through it is intended.";
-                    } else if (sym->type.viewKind == "edit") {
+                    } else if (sym->type.viewKind == "ref mut") {
                         hint = " Hint: mutate through the view instead, for example `" +
                             ident->name + ".field = ...`; the view binding itself cannot "
                             "be rebound.";
@@ -451,11 +451,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     // which claimed a mismatch between identical types.
                     // Read-only `ref` rebinding stays supported.
                     const bool viewRebind = sym->type.isView() && valueType.isView() &&
-                        sym->type.viewKind == "edit" && valueType.viewKind == "edit" &&
+                        sym->type.viewKind == "ref mut" && valueType.viewKind == "ref mut" &&
                         sym->type.describe() == valueType.describe();
                     const bool assignmentTypeMatches = viewRebind
                         ? false
-                        : writeThroughEditScalar
+                        : writeThroughRefMutScalar
                         ? canAssignType(valueType, underlyingType)
                         : sym->type.isView()
                             ? canPassArgumentType(assign->value.get(), valueType, sym->type)
@@ -474,7 +474,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                     sym->type.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
                         }
                     }
-                    if (!writeThroughEditScalar && sym->type.isView() && !sym->type.viewScope.empty()) {
+                    if (!writeThroughRefMutScalar && sym->type.isView() && !sym->type.viewScope.empty()) {
                         validateScopedBorrowSource(assign->value.get(), sym->type, assign, "assignment");
                     }
                     if (valueType.isView() && !valueType.viewScope.empty() &&
@@ -485,7 +485,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 "`. Keep it inside `scope " + valueType.viewScope + "` or store an owned value instead.");
                     }
 
-                    if (!writeThroughEditScalar &&
+                    if (!writeThroughRefMutScalar &&
                         (sym->type.isView() || typeContainsScopeName(sym->type))) {
                         sym->viewSourceParamIndex = resolveViewSourceParam(assign->value.get());
                     }
@@ -494,7 +494,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         } else if (auto* member = dynamic_cast<MemberExpr*>(assign->target.get())) {
             bool canMutate = false;
             if (const auto* objectType = lookupExprType(member->object.get())) {
-                if (objectType->viewKind == "edit") {
+                if (objectType->viewKind == "ref mut") {
                     canMutate = true;
                 }
             }
@@ -511,7 +511,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 if (auto* objectIdent = dynamic_cast<const IdentExpr*>(root)) {
                     const auto sym = lookupSymbol(objectIdent->name);
                     if (sym && sym->kind == SymbolKind::Variable &&
-                        (sym->type.viewKind == "edit" ||
+                        (sym->type.viewKind == "ref mut" ||
                          (sym->isMutable && !sym->type.isView()))) {
                         canMutate = true;
                     }
@@ -571,8 +571,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 // Element stores write through the heap buffer; this
                 // is not an element borrow (those still require a
                 // Span), so mutability is judged on the owner place.
-                const bool vecMutable = indexObjectType->viewKind == "edit" ||
-                    canBorrowExprAsEdit(index->object.get());
+                const bool vecMutable = indexObjectType->viewKind == "ref mut" ||
+                    canBorrowExprAsRefMut(index->object.get());
                 if (!vecMutable) {
                     reportError(
                         assign,
@@ -580,7 +580,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "Hint: declare the owner with `var` instead of `val`, or take a "
                         "`ref mut` view of it first.");
                 }
-            } else if (!canBorrowExprAsEdit(index)) {
+            } else if (!canBorrowExprAsRefMut(index)) {
                 reportError(
                     assign,
                     "Index assignment requires mutable storage or a ref mut view. "
@@ -856,7 +856,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             if (itemType.isOwned() &&
                 (iterableType.name == "Array" || iterableType.name == "Vec" ||
                  iterableType.name == "Span")) {
-                itemType = asViewType(itemType, "look");
+                itemType = asViewType(itemType, "ref");
             }
         }
         analysisResult.scanItemTypes[scan] = itemType;

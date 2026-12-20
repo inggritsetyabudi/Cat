@@ -299,13 +299,13 @@ field `owner.map` tetap boleh).
 | F-LEX-08 | literal string UTF-8 Str + escape sama, NUL length-aware, tanpa raw newline (PRD §12) | ● | ● | ● | ● | — | CAT0002 | `revise_string_escapes.cat`, `revise_bad_string_*.cat`, `revise_bad_string_raw_newline.cat` |
 | F-LEX-09 | f-string `f"..."` interpolasi (PRD §22 butir 11) | ● | ● | ● | ● | ○ | CAT0006 | lexer bermode nested + `{{`/`}}`, sema wajib Show tanpa mini-bahasa format, HIR/MIR/LIR tag `FString.format`; lowering native ditolak bernama di admission; fixture `closure_fstring/` |
 | F-LEX-10 | raw string | ✕ | — | — | — | — | CAT0002 generik | PRD §12: tidak ada raw string di v1 — penolakan generik, bukan bernama |
-| F-LEX-11 | sintaks legacy realm/hold/slot/give/look/edit/when/otherwise/Rune/air/oir/Bits/lift/of | ◐ | ◐ | — | — | — | CAT0002/CAT0006 | SPEC/keputusan Setya 18 Des: dihapus, ditolak. Kata-kata itu Identifier biasa hari ini; penolakan kontekstual (posisi deklarasi/tipe), bukan daftar kata terlarang lexer — probe P1: `val hold: Int32 = 1` **lolos check** (nama legacy hidup sebagai identifier) |
+| F-LEX-11 | sintaks legacy realm/hold/slot/give/look/edit/when/otherwise/Rune/air/oir/Bits/lift (generic `of` dikecualikan Setya 20 Des 2026) | ◐ | ◐ | — | — | — | CAT0002/CAT0006 | SPEC/keputusan Setya 18 Des: dihapus, ditolak. Kata-kata itu Identifier biasa hari ini; penolakan kontekstual (posisi deklarasi/tipe), bukan daftar kata terlarang lexer — probe P1: `val hold: Int32 = 1` **lolos check** (nama legacy hidup sebagai identifier). `of` boleh dipakai dengan penyesuaian desain saat ini; bentuk penyesuaiannya keputusan terbuka Setya, tidak dipin ditolak; render MIR `Result of T, E` representasi internal |
 | F-LEX-12 | nesting/chain sangat dalam | ✕ | — | — | — | — | CAT0002 | guard parser 256, rantai biner/postfix 512, cap recovery 100; `revise_bad_deep_nesting.cat` |
 
 ## B. Tipe (TypeNode)
 
 TypeNode satu struct untuk semua: `name`, `params`, `isTuple`,
-`isIntegerConst`, `viewKind` (`look`/`edit` internal untuk ref/ref mut),
+`isIntegerConst`, `viewKind` (`ref`/`ref mut`, kosakata desain; string legacy `look`/`edit` dihapus 20 Des 2026),
 `scopeName`, `viewScope`. Tidak ada node tipe fungsi, tipe raw, atau
 bound generik.
 
@@ -442,7 +442,7 @@ keluarga bentuknya; registrasi sema ≠ lowering terbukti.
 | F-BUILTIN-01 | `print(x)` / `println(x)` satu argumen domain terbatas | ● | ● | ● | ● | ● | CAT0006 | agregat/Unit/Float128 ditolak di lokasi argumen; `tests/semantic/run_inline_value_errors.py` |
 | F-BUILTIN-02 | `String.from`, `as_str`, `clone`, `len/is_empty/capacity` | ● | ● | ● | ● | ● | CAT0006 | `revise_bad_string_*.cat`, `revise_bad_string_has_capacity.cat` |
 | F-BUILTIN-03 | `Char.from(UInt32) -> Maybe[Char]`, `x.to[T]()` | ◐ | ◐ | ◐ | ◐ | ● | CAT0006 | Char.from ada `revise_bad_char_from_arg.cat`; `to[T]` PRD §20.2 tidak ditemukan: [conflict] butir 10 |
-| F-BUILTIN-04 | Str `len/is_empty/starts_with/ends_with/contains/byte_at/first_byte/last_byte/get(range)` | ● | ● | ● | ● | ● | CAT0006 | `revise_str_search_methods.cat`, `revise_bad_str_legacy_slice.cat`; find_byte/count_byte/contains_byte + Span.slice ditolak bernama belum diratifikasi |
+| F-BUILTIN-04 | Str `len/is_empty/starts_with/ends_with/contains/get(range)` | ● | ● | ● | ● | ● | CAT0006 | `revise_str_search_methods.cat`, `revise_bad_str_legacy_slice.cat`; byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte ditolak bernama bukan bagian Cat (Setya 2026-12-20) + Span.slice ditolak bernama belum diratifikasi |
 | F-BUILTIN-05 | Vec `len/is_empty/capacity/span/span(a,b)/try_span/push/try_push/pop/replace` | ● | ● | ● | ● | ◐ | CAT0006 | span terbatas native backend default elemen plain-scalar/Id[T], replace frontend lowering staged bernama; truncate/clear/reserve/shrink_to_fit/has_capacity ditolak bernama staged |
 | F-BUILTIN-06 | Arena+Pool `new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len`, Id `==`/`!=` | ● | ● | ◐ | ● | ◐ | CAT0006 | F-TYPE-16; Pool API identik frontend, lowering inline staged ditolak bernama; tanpa `free` per slot |
 | F-BUILTIN-07 | Anchor `new/get`, Array/Vec `span()`/`span(a,b)`/`try_span`/`replace` | ● | ◐ | ● | ● | ◐ | CAT0006 | F-TYPE-15; Span dari koleksi lokal return ditolak; span terbatas native backend default elemen plain-scalar/Id[T], replace lowering staged bernama |

@@ -667,7 +667,7 @@ std::unique_ptr<FnDecl> Parser::parseFnDeclaration(bool allowGeneric) {
                     if (match(TokenKind::KwRef)) {
                         auto selfType = std::make_unique<TypeNode>();
                         selfType->span = spanFromToken(previous());
-                        selfType->viewKind = match(TokenKind::KwMut) ? "edit" : "look";
+                        selfType->viewKind = match(TokenKind::KwMut) ? "ref mut" : "ref";
                         selfType->name = "Self";
                         param.type = std::move(selfType);
                     } else {
@@ -908,12 +908,12 @@ std::unique_ptr<TypeNode> Parser::parseType() {
 
     if (match(TokenKind::KwRef)) {
         if (match(TokenKind::KwMut)) {
-            type->viewKind = "edit";
+            type->viewKind = "ref mut";
         } else {
-            type->viewKind = "look";
+            type->viewKind = "ref";
         }
         if (match(TokenKind::LBracket)) {
-            if (type->viewKind == "edit") {
+            if (type->viewKind == "ref mut") {
                 failAt(previous(), "`ref mut[s]` is not supported. Scoped views are written `ref[s]`.");
             }
             consumeNameToken("Expected scope name inside ref[]");

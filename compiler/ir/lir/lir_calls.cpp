@@ -21,15 +21,9 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "is_empty",
         "new",
         "get",
-        "byte_at",
-        "first_byte",
-        "last_byte",
-        "find_byte",
-        "count_byte",
         "starts_with",
         "ends_with",
         "contains",
-        "contains_byte",
         "slice",
         "span",
         "try_span",
@@ -68,8 +62,6 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "saturating_div",
         "saturating_rem",
         "saturating_neg",
-        "span",
-        "try_span",
         "replace",
     };
     return methods.contains(std::string(name));
@@ -77,9 +69,6 @@ bool isKnownBuiltinMethod(std::string_view name) {
 
 bool requiresBoundsCheck(std::string_view name) {
     static const std::unordered_set<std::string> methods = {
-        "byte_at",
-        "first_byte",
-        "last_byte",
         "slice",
     };
     return methods.contains(std::string(name));

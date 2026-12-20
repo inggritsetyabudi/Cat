@@ -695,23 +695,21 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         if (!objectType.isUnknown() && !objectType.isOpaqueExternal()) {
             if (objectType.name == "Str" || objectType.name == "String") {
                 if (strRangeIndex) {
-                    type = asViewType(makeOwnedType("Str"), "look");
+                    type = asViewType(makeOwnedType("Str"), "ref");
                     type.viewScope = objectType.viewScope;
                 } else {
                     // Text is UTF-8 and cannot be indexed by an
                     // integer (PRD section 22 point 12): a byte
                     // position is not a character position. The
                     // explicit byte surfaces stay: scan over Str
-                    // yields UInt8 bytes, byte_at yields UInt8, and
-                    // a Range[Int32] index
+                    // yields UInt8 bytes, and a Range[Int32] index
                     // on Str is a byte-range view.
                     reportError(
                         index,
                         "`" + objectType.name +
                             "` cannot be indexed by an integer: text is UTF-8, so a byte "
                             "position is not a character position. Hint: walk the "
-                            "bytes with `scan byte over text`, read one byte "
-                            "explicitly with `text.byte_at(i)`, or take a byte-range "
+                            "bytes with `scan byte over text`, or take a byte-range "
                             "view with `text[a..b]`" +
                             (objectType.name == "String"
                                  ? " through `text.as_str()` first."
@@ -750,13 +748,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 }
             }
         }
-        if (borrow->isMutable && !canBorrowExprAsEdit(borrow->target.get())) {
+        if (borrow->isMutable && !canBorrowExprAsRefMut(borrow->target.get())) {
             // Name the actual reason: an immutable `val`, a read-only
             // `ref` view that cannot be upgraded, or non-mutable storage.
             std::string message;
             const auto* targetIdent = dynamic_cast<const IdentExpr*>(borrow->target.get());
             const auto targetSym = targetIdent ? lookupSymbol(targetIdent->name) : nullptr;
-            if (targetSym && targetSym->type.isView() && targetSym->type.viewKind == "look") {
+            if (targetSym && targetSym->type.isView() && targetSym->type.viewKind == "ref") {
                 message = "Cannot create `ref mut` borrow of '" + targetIdent->name +
                     "' because '" + targetIdent->name +
                     "' is a read-only `ref` view. Hint: declare the parameter or binding as "
@@ -783,7 +781,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
         if (!borrow->scopeName.empty()) {
             ResolvedType scopedType = targetType;
-            scopedType.viewKind = "look";
+            scopedType.viewKind = "ref";
             scopedType.viewScope = borrow->scopeName;
             scopedType.category = TypeCategory::View;
             validateScopedViewType(scopedType, borrow, "borrow expressions");
@@ -791,7 +789,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
 
         type = targetType;
-        type.viewKind = borrow->isMutable ? "edit" : "look";
+        type.viewKind = borrow->isMutable ? "ref mut" : "ref";
         type.viewScope = borrow->scopeName;
         type.category = TypeCategory::View;
     } else if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {

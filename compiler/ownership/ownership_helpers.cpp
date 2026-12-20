@@ -23,7 +23,7 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
     }
     const ResolvedType& payload = type.params.front();
     if (payload.name == "Str") {
-        return payload.isView() && payload.viewKind == "look" &&
+        return payload.isView() && payload.viewKind == "ref" &&
             payload.params.empty();
     }
     return payload.name == "Span" && payload.params.size() == 1 &&
@@ -129,7 +129,7 @@ bool borrowPathIsPrefix(const BorrowToken& prefix, const BorrowToken& value) {
 }
 
 bool borrowTokensConflict(const BorrowToken& left, const BorrowToken& right) {
-    return borrowPathsOverlap(left, right) && (left.viewKind == "edit" || right.viewKind == "edit");
+    return borrowPathsOverlap(left, right) && (left.viewKind == "ref mut" || right.viewKind == "ref mut");
 }
 
 const BorrowToken* firstActiveBorrow(const TrackedVar& state) {
@@ -141,7 +141,7 @@ bool hasActiveBorrow(const TrackedVar& state) {
 }
 
 std::string borrowKindLabel(std::string_view viewKind) {
-    return viewKind == "edit" ? "ref mut view" : "ref view";
+    return viewKind == "ref mut" ? "ref mut view" : "ref view";
 }
 
 std::string borrowConflictMessage(const BorrowToken& requested, const BorrowToken& existing) {
