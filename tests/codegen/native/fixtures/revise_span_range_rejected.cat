@@ -1,8 +1,0 @@
-// Bounded span(a, b) is frontend-tracked only in this slice
-// (PRD section 22 point 4): the default backend must reject it
-// by name, never lower an unchecked sub-span.
-fn main() {
-    var values: Vec[Int32] = vec[1, 2, 3]
-    val view = values.span(0, 2)
-    println(view.len())
-}
