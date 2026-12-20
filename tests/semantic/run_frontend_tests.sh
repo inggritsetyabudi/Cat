@@ -197,6 +197,7 @@ fi
 run_check_pass "Int64 range endpoints are supported" "$FIXTURE_DIR/revise_bad_int32_range_int64.cat"
 run_check_fail "floating-point range endpoints remain unsupported" "$FIXTURE_DIR/revise_bad_int32_range_float.cat" "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char"
 run_check_fail "Range endpoints reject mixed scalar types" "$FIXTURE_DIR/revise_bad_range_mixed_bounds.cat" "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types"
+run_check_fail "Range[Char] cannot be returned as Range[Int32]" "$FIXTURE_DIR/revise_bad_int32_range_char.cat" "expected Range[Int32], got Range[Char]"
 run_check_fail "Range membership rejects mixed scalar types" "$FIXTURE_DIR/revise_bad_range_mixed_membership.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
 run_check_fail "Int16 and Int8 range bounds cannot be mixed" "$FIXTURE_DIR/revise_bad_int16_range_mixed_bounds.cat" "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types"
 run_check_fail "Int8 membership rejects Range[Int16]" "$FIXTURE_DIR/revise_bad_int8_in_int16_range.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
@@ -1572,6 +1573,14 @@ run_check_fail "printing a Vec aggregate is rejected in check" \
 run_check_fail "reassigning a Vec while scanning it is rejected" \
   "$FIXTURE_DIR/revise_bad_vec_scan_reassign.cat" \
   "still borrowed"
+run_check_fail "replace on an Array while scanning it is rejected" \
+  "$FIXTURE_DIR/revise_bad_array_scan_replace.cat" \
+  "still borrowed"
+run_check_fail "index store on an Array while scanning it is rejected" \
+  "$FIXTURE_DIR/revise_bad_array_scan_index_store.cat" \
+  "still borrowed"
+run_check_pass "mutating Array/Vec after a scan (incl. stop) checks" \
+  "$FIXTURE_DIR/revise_scan_mutate_after.cat"
 run_check_fail "staged set literal is rejected by name" \
   "$FIXTURE_DIR/revise_bad_set_literal_staged.cat" \
   "Collection literal \`set(...)\` is not supported yet"
@@ -1640,8 +1649,9 @@ run_check_pass "span returned from a ref Vec parameter checks" \
 # PRD section 22 points 4-5), frontend tracking slice: span(a, b) /
 # try_span(a, b) / replace and Array[T, N]/Vec[T]/Span[T]/Set[T]/
 # Map[K, V] with drop elements check and track through HIR/MIR/LIR;
-# native lowering is staged by name at admission (pinned in the
-# default-matrix gate). Borrow specification is dataflow; the
+# drop-element native lowering is staged by name at admission
+# (pinned in the default-matrix gate), plain-element replace
+# lowers natively. Borrow specification is dataflow; the
 # lexical checker is scaffolding that rejects a superset.
 run_check_pass "span(a, b)/try_span/replace and drop-element collections check" \
   "$FIXTURE_DIR/revise_span_range_frontend.cat"
@@ -1657,6 +1667,14 @@ run_check_fail "push while a bounded span is live is rejected" \
 run_check_fail "replace on an immutable Array is rejected" \
   "$FIXTURE_DIR/revise_bad_replace_immutable.cat" \
   "\`replace\` needs a mutable Array"
+run_check_pass "replace on a var plain-element Array checks" \
+  "$FIXTURE_DIR/revise_replace_array_var.cat"
+run_check_fail "replace on a val plain-element Array is rejected" \
+  "$FIXTURE_DIR/revise_bad_replace_array_val.cat" \
+  "\`replace\` needs a mutable Array"
+run_check_fail "replace on a ref plain-element Array is rejected" \
+  "$FIXTURE_DIR/revise_bad_replace_array_ref.cat" \
+  "not a read-only \`ref\`"
 run_check_fail "replace value type is checked" \
   "$FIXTURE_DIR/revise_bad_replace_value_type.cat" \
   "\`replace\` needs \`String\`"

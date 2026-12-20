@@ -338,11 +338,19 @@ DirectFieldInfo require_field(
                 std::string(field) + "' is not a valid element index for type '" +
                 object.type + "'.");
         }
-        const std::size_t element_size =
-            direct_collection_element_size(aggregate->element_type);
+        // Stride from the resolved element type, matching the
+        // Array layout in admission_types at every native width.
+        const auto element =
+            resolve_direct_type(context.program, aggregate->element_type);
+        if (!element.has_value()) {
+            reject_admission(context.where() + ": " + role + " element type '" +
+                aggregate->element_type +
+                "' is not supported by the native backend yet.");
+        }
         return DirectFieldInfo{
-            std::string(field), aggregate->element_type, index * element_size,
-            element_size, direct_collection_element_align(aggregate->element_type)};
+            std::string(field), aggregate->element_type,
+            index * element->size_bytes, element->size_bytes,
+            element->align_bytes};
     }
     for (const DirectFieldInfo& item : aggregate->fields) {
         if (item.name == field) {

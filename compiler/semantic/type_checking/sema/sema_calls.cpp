@@ -605,10 +605,19 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     // on a plain scalar receiver is the same borrow
                     // as `p.describe()` on a shape, even though a
                     // plain function argument must write `ref`
-                    // explicitly.
+                    // explicitly. A plain Array[T, N] receiver also
+                    // auto-borrows as `ref mut` (replace writes its
+                    // elements in place), but only when the receiver
+                    // expression is mutable storage: a `val` Array, a
+                    // read-only `ref` Array, and a temporary still
+                    // fall through to the mutable-receiver diagnostic
+                    // below.
                     const bool plainReceiverBorrow =
                         receiverType.isPlain() &&
-                        methodSignature->receiverType.viewKind == "ref" &&
+                        (methodSignature->receiverType.viewKind == "ref" ||
+                         (receiverType.name == "Array" &&
+                          methodSignature->receiverType.viewKind == "ref mut" &&
+                          canBorrowExprAsRefMut(member->object.get()))) &&
                         receiverType.name ==
                             methodSignature->receiverType.name &&
                         receiverType.params.size() ==
@@ -850,7 +859,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         call->args[i].get(),
                         "`" + vecMethodName + "` needs `" + element.describe() +
                             "`, but got `" + got +
-                            "`. Hint: this Vec stores `" + element.describe() +
+                            "`. Hint: this " + vecReceiverType->name +
+                            " stores `" + element.describe() +
                             "` elements; convert the value first or use a `" +
                             vecReceiverType->name + "[" + got +
                             (vecReceiverType->name == "Array" ? ", N]`." : "]`."));

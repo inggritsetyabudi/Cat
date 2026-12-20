@@ -300,6 +300,28 @@ ADMITTED = {
         "10\n20\n30\n123\ntrue\n65\n3.5\n1\n"
         "170141183460469231731687303715884105727\n"
         "1000\n199990000\narena-heap-ok\n"),
+    # Orphaned e2e contract fixtures, registered in place under
+    # e2e/ (outside the direct sweep's fixtures/*.cat glob, so the
+    # sweep needs no entry for them): concrete contract method
+    # call, Self return, and one shape with two contracts.
+    "e2e-contract-bounds": (
+        HERE / "e2e" / "e2e_contract_bounds.cat", "Valid\n"),
+    "e2e-contract-self": (
+        HERE / "e2e" / "e2e_contract_self.cat", "42\n"),
+    "e2e-shape-multiple-contracts": (
+        HERE / "e2e" / "e2e_shape_multiple_contracts.cat", "50\n200\n"),
+    # Collections slice: plain-element replace (Array var, Vec,
+    # Array[Float64], Array[Id[T]]) returns the old element and
+    # stores the new one; owned-element replace stays a pinned
+    # rejection in the default-matrix gate. Array plain scalars
+    # index/store/scan at Float64/Int64/Bool/Char widths.
+    "replace-native": (
+        FIXTURES / "revise_replace_native.cat",
+        "20\n99\n7\n70\n2.5\n4.25\n20\n30\n"),
+    "array-plain-scalar": (
+        FIXTURES / "revise_array_plain_scalar.cat",
+        "3.75\n1.5\n2.25\n4.5\n10000000027\n10000000000\n27\n"
+        "true\ntrue\n3\n97\n121\n97\n121\n122\n"),
 }
 # Bounds defects trap (llvm.trap + unreachable, no message): the default
 # run must trap exactly, including the signal exit.
@@ -319,6 +341,7 @@ DEFECTS = {
     "str-range-inclusive-overflow":
         FIXTURES / "revise_str_range_inclusive_overflow_defect.cat",
     "string-view-utf8": FIXTURES / "revise_string_view_utf8_defect.cat",
+    "replace-oob": FIXTURES / "revise_replace_oob.cat",
 }
 # Still rejected before any artifact: byte-position text methods,
 # has_capacity and slice are

@@ -1,0 +1,35 @@
+// replace(i, v) lowers natively for plain-element collections
+// (PRD section 22 point 5): Array[Int32, N] on a `var` binding,
+// Vec[Int32], Array[Float64, N], and Array[Id[T], N] each return
+// the old element and store the new one in place. Owned-element
+// replace stays staged (revise_replace_rejected.cat).
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var fixed: Array[Int32, 3] = [10, 20, 30]
+    val old_fixed = fixed.replace(1, 99)
+    println(old_fixed)
+    println(fixed[1])
+
+    var values: Vec[Int32] = vec[7, 8, 9]
+    val old_value = values.replace(0, 70)
+    println(old_value)
+    println(values[0])
+
+    var floats: Array[Float64, 2] = [1.5, 2.5]
+    val old_float = floats.replace(1, 4.25)
+    println(old_float)
+    println(floats[1])
+
+    var arena: Arena[Node] = Arena[Node].new()
+    val a = arena.alloc(Node { value: 10 })
+    val b = arena.alloc(Node { value: 20 })
+    val c = arena.alloc(Node { value: 30 })
+    var ids: Array[Id[Node], 2] = [a, b]
+    val old_id = ids.replace(1, c)
+    println(arena.get(old_id).value)
+    println(arena.get(ids[1]).value)
+    return 0
+}

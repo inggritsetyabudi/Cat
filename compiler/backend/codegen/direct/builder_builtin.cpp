@@ -291,6 +291,31 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         values_by_identity.erase(*call.result);
         return;
     }
+    if (tag == "Array.replace" || tag == "Vec.replace") {
+        // Swap one plain scalar or Id[T] element and return the old
+        // value; admission proved the element needs no drop glue
+        // and the receiver is a mutable place. The new value is
+        // materialized first so a value read from the same element
+        // is captured before the store. The preceding bounds check
+        // already trapped an out-of-range index in every mode.
+        const LirValue& receiver = *call.builtinReceiver;
+        const DirectTypeInfo collection = type_info(
+            strip_direct_ref(normalize_direct_type(receiver.type)));
+        const std::string element_type = collection.element_type;
+        const std::size_t element_align = type_info(element_type).align_bytes;
+        llvm::Value* operand = materialize_for(call.args[1], element_type);
+        llvm::Value* pointer = index_address(receiver, call.args[0], element_type);
+        llvm::Value* old_value = load_from_align(
+            pointer, element_type, element_align,
+            call.result.has_value() ? sanitize_local_name(*call.result)
+                                    : temp_name("replace.old"));
+        store_to_align(pointer, element_type, element_align, operand);
+        if (call.result.has_value()) {
+            values_by_identity[*call.result] = old_value;
+            addresses_by_identity.erase(*call.result);
+        }
+        return;
+    }
     if (tag == "String.from") {
         if (!call.result.has_value()) {
             return;

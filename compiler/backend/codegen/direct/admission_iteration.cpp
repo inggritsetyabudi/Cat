@@ -38,7 +38,7 @@ IterableInfo require_iterable(
         result.element_type = "UInt8";
     } else {
         reject_admission(context.where() + ": " + role + " type '" + iterable.type +
-            "' is not an iterable type supported by the native backend yet (only Range, Array[Int32/UInt8/Id[T], N], "
+            "' is not an iterable type supported by the native backend yet (only Range, Array, "
             "Vec and Span over plain scalar or Id[T] elements, and Str).");
     }
     // A borrowed fixed array scans through its address, exactly as
@@ -230,15 +230,7 @@ void validate_store_index(FunctionContext& context, const LirStoreIndexInst& sto
 }
 
 void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& check) {
-    if (check.kind == "replace") {
-        // The LIR bounds requirement for replace reaches admission
-        // before the builtin call; name the staged lowering here
-        // too. Bounded span(a, b) bounds checks lower natively.
-        reject_admission(context.where() + ": bounds check '" + check.kind +
-            "' is not supported by the native backend yet: replace "
-            "lowering is staged (frontend tracking only).");
-    }
-    if (check.kind != "slice" && check.kind != "span") {
+    if (check.kind != "slice" && check.kind != "span" && check.kind != "replace") {
         reject_admission(context.where() + ": bounds check kind '" + check.kind +
             "' is not supported by the native backend yet.");
     }
@@ -251,26 +243,32 @@ void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& c
     const std::string stripped = strip_direct_ref(receiver.normalized);
     const auto receiver_info = resolve_direct_type(context.program, stripped);
     const bool receiver_ok = receiver_info.has_value() &&
-        (receiver_info->kind == DirectTypeKind::Str ||
+        (((check.kind == "slice" || check.kind == "span") &&
+          receiver_info->kind == DirectTypeKind::Str) ||
          (check.kind == "slice" && receiver_info->kind == DirectTypeKind::Span) ||
-         (check.kind == "span" && (receiver_info->kind == DirectTypeKind::Array ||
-                                   receiver_info->kind == DirectTypeKind::Vec)));
+         ((check.kind == "span" || check.kind == "replace") &&
+          (receiver_info->kind == DirectTypeKind::Array ||
+           receiver_info->kind == DirectTypeKind::Vec)));
     if (!receiver_ok) {
         reject_admission(context.where() + ": bounds check '" + check.kind +
             "' receiver type '" + check.receiver->type +
             "' is not supported by the native backend yet.");
     }
     validate_value(context, *check.receiver, check.receiver->type, "bounds check receiver");
-    const std::size_t expected_args =
-        (check.kind == "slice" || check.kind == "span") ? 2 : 0;
+    // slice/span carry two USize bounds; replace(index, value)
+    // carries a USize index plus the new element value, validated
+    // against the element type here and again at the builtin call.
+    const std::size_t expected_args = 2;
     if (check.args.size() != expected_args) {
         reject_admission(context.where() + ": bounds check '" + check.kind + "' takes " +
-            std::to_string(expected_args) + (expected_args == 1 ? " argument, got " : " arguments, got ") +
+            std::to_string(expected_args) + " arguments, got " +
             std::to_string(check.args.size()) + ".");
     }
-    for (const LirValue& arg : check.args) {
-        validate_value(context, arg, "USize", "bounds check argument");
-    }
+    validate_value(context, check.args[0], "USize", "bounds check argument");
+    validate_value(
+        context, check.args[1],
+        check.kind == "replace" ? receiver_info->element_type : std::string("USize"),
+        "bounds check argument");
     const auto fail = context.block_indices.find(check.failLabel);
     if (fail == context.block_indices.end()) {
         reject_admission(context.where() + ": bounds check '" + check.kind +

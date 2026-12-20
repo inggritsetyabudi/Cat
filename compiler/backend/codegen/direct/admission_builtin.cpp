@@ -14,8 +14,9 @@ namespace admission_detail {
 // Builtins admitted direct are exactly the families proven native on
 // the text path: ownership constructors/accessors,
 // sized len/is_empty (Str/String/Span/Vec), String/Vec capacity,
-// Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop for plain scalar
-// or Id[T] elements, Str search, and the final Arena[T]/Id[T]
+// Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop and
+// Array.replace/Vec.replace for plain scalar or Id[T] elements,
+// Str search, and the final Arena[T]/Id[T]
 // surface (new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/
 // reset/len, owned payloads dropped in reverse order), and the
 // integer checked_*/wrapping_*/saturating_* families.
@@ -59,14 +60,78 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "` block today.");
     }
     if (tag == "Array.replace" || tag == "Vec.replace") {
-        // Section 22 replace is tracked through sema/HIR/MIR/LIR
-        // (bounds check required in every mode), but its native
-        // lowering is not implemented yet. Reject by name instead
-        // of lowering a swap that skips element drop. Bounded
-        // span(a, b)/try_span(a, b) lower natively below.
-        reject_admission(context.where() + ": builtin '" + tag +
-            "' is not supported by the native backend yet: replace "
-            "lowering is staged (frontend tracking only).");
+        // PRD section 22 point 5: replace(index, value) swaps the
+        // element and returns the old one, bounds-checked in every
+        // mode by the preceding LIR bounds check. Native lowering
+        // covers plain scalar and Id[T] elements only: they carry
+        // no drop glue, so load/store is the whole transfer. An
+        // owned element stays rejected by name below instead of
+        // inheriting a swap that would skip its drop.
+        if (!call.builtinReceiver.has_value()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' has no explicit receiver value.");
+        }
+        const LirValue& receiver = *call.builtinReceiver;
+        const DirectTypeInfo receiver_type =
+            require_admitted_type(context, receiver.type, "builtin receiver");
+        const auto collection = resolve_direct_type(
+            context.program, strip_direct_ref(receiver_type.normalized));
+        const DirectTypeKind expected_kind = tag == "Array.replace"
+            ? DirectTypeKind::Array
+            : DirectTypeKind::Vec;
+        if (!collection.has_value() || collection->kind != expected_kind) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                receiver.type + "' is not " +
+                (tag == "Array.replace" ? "Array[T, N]" : "Vec[T]") +
+                " over a plain scalar or Id[T] element.");
+        }
+        if (!is_direct_plain_scalar_type(collection->element_type)) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' is not supported by the native backend yet: replace over "
+                "owned element type '" + collection->element_type +
+                "' is staged (element drop glue is not lowered); use a "
+                "plain scalar or Id[T] element today.");
+        }
+        validate_value(context, receiver, receiver.type, "builtin receiver");
+        // Mutable place, mirroring index store: a shared ref is
+        // read-only. An Array swap must reach the owner's storage,
+        // so the receiver is a stack object or an address/ref mut
+        // parameter; a by-value copy would lose the swap. A Vec
+        // header copy still points at the owner's heap elements
+        // and the header is never rewritten, so any admitted Vec
+        // definition (field projection included) is a real place.
+        const std::string receiver_type_text = normalize_direct_type(receiver.type);
+        if (starts_with(receiver_type_text, "ref ") &&
+            !starts_with(receiver_type_text, "ref mut ")) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' through shared ref '" + receiver.text +
+                "' is not supported by the native backend yet.");
+        }
+        if (collection->kind == DirectTypeKind::Array) {
+            const std::string identity =
+                binding_identity(receiver.bindingKey, receiver.text);
+            const auto definition = context.definitions.find(identity);
+            if (definition == context.definitions.end() ||
+                (definition->second.kind != Definition::Kind::Object &&
+                 definition->second.kind != Definition::Kind::Param) ||
+                (definition->second.kind == Definition::Kind::Param &&
+                 !definition->second.is_address &&
+                 receiver_type_text.rfind("ref mut ", 0) != 0)) {
+                reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
+                    receiver.text +
+                    "' does not resolve to a stack object or address "
+                    "parameter (a by-value copy would lose the swap).");
+            }
+        }
+        if (call.args.size() != 2) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' takes 2 arguments, got " +
+                std::to_string(call.args.size()) + ".");
+        }
+        validate_value(context, call.args[0], "USize", tag + " index");
+        validate_value(context, call.args[1], collection->element_type, tag + " value");
+        require_result_type(collection->element_type);
+        return;
     }
     if (tag.rfind("Closure.", 0) == 0 || tag.rfind("FString.", 0) == 0) {
         // Closures and f-strings are tracked through sema/HIR/MIR/LIR
@@ -329,7 +394,7 @@ if (tag == "Arena.new") {
             "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
             "String.clone, String.len, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
-            "Vec.push, Vec.try_push, Vec.pop, "
+            "Vec.push, Vec.try_push, Vec.pop, Array.replace, Vec.replace, "
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
@@ -380,7 +445,7 @@ if (tag == "Arena.new") {
         const auto array = resolve_direct_type(context.program, receiver_stripped);
         if (!array.has_value() || array->kind != DirectTypeKind::Array) {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                receiver.type + "' is not Array[Int32/UInt8/Id[T], N].");
+                receiver.type + "' is not Array[T, N] over a plain scalar or Id[T] element.");
         }
         validate_value(context, receiver, receiver.type, tag + " receiver");
         for (const auto& arg : call.args) {

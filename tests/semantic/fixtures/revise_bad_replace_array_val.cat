@@ -1,0 +1,7 @@
+// A `val` plain-element Array is not mutable storage, so
+// replace keeps the mutable-receiver diagnostic.
+fn main() {
+    val values: Array[Int32, 3] = [10, 20, 30]
+    val old = values.replace(1, 99)
+    println(old)
+}

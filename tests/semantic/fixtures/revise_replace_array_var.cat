@@ -1,0 +1,13 @@
+// replace on a `var` plain-element Array auto-borrows the
+// receiver as `ref mut`, the same mutable storage indexed
+// stores write through (PRD section 22 point 5).
+fn main() {
+    var values: Array[Int32, 3] = [10, 20, 30]
+    val old = values.replace(1, 99)
+    println(old)
+    println(values[1])
+    var floats: Array[Float64, 2] = [1.5, 2.5]
+    val old_float = floats.replace(0, 4.25)
+    println(old_float)
+    println(floats[0])
+}

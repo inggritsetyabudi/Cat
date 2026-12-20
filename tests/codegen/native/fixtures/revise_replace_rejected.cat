@@ -1,9 +1,10 @@
-// replace(i, v) is frontend-tracked only in this slice (PRD
-// section 22 point 5): the default backend must reject it by
-// name, never lower a swap that skips element drop. Bounded
-// span(a, b)/try_span(a, b) lower natively since 2026-12-20.
+// replace(i, v) lowers natively for plain elements
+// (revise_replace_native.cat), but an owned element is still
+// frontend-tracked only (PRD section 22 point 5): the default
+// backend must reject Array[String, N] replace by name, never
+// lower a swap that skips element drop.
 fn main() {
-    var values: Vec[Int32] = vec[1, 2, 3]
-    val old = values.replace(0, 9)
-    println(old)
+    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    val old = names.replace(0, String.from("z"))
+    println(old.len())
 }
