@@ -429,6 +429,27 @@ std::optional<TypeLayoutInfo> computeTypeLayout(
     const ResolvedType& type,
     const AnalysisResult& analysis,
     const TargetSpec& target);
+// Inline stride of one Array[T, N] element slot: the real layout
+// size of T rounded up to its alignment, computed with checked
+// arithmetic and without the 16 MiB materialization cap that
+// computeTypeLayout applies, so a huge-but-legal element (for
+// example Array[Int64, 2305843009213693951] nested inside another
+// Array) still yields its exact stride. Nullopt when T has no
+// concrete layout here (generic parameter, unknown or cyclic
+// type, a shape/choice missing from `analysis`, or a layout whose
+// own size already overflows the target size limit).
+std::optional<size_t> fixedArrayElementStrideBytes(
+    const ResolvedType& elementType,
+    const AnalysisResult& analysis,
+    const TargetSpec& target);
+// Shared tutor diagnostic for an Array[T, N] whose N element slots
+// overflow the target size limit, used by both the type catalog
+// (builtin/nested elements) and semantic validation (shape,
+// choice and Maybe/Result elements).
+std::string fixedArrayOverflowDiagnostic(
+    const ResolvedType& arrayType,
+    size_t length,
+    size_t elementStrideBytes);
 std::string describeTypeLayoutKind(TypeLayoutKind kind);
 std::string describeAbiPassKind(AbiPassKind kind);
 std::string describeLinkageKind(LinkageKind kind);

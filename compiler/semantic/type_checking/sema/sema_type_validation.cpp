@@ -3,6 +3,7 @@
 #include "frontend/ast/ast.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <unordered_set>
 
@@ -445,6 +446,62 @@ bool SemanticAnalyzer::validateArenaTypesInType(const ResolvedType& type, const 
         valid = validateArenaTypesInType(param, node) && valid;
     }
     return valid;
+}
+
+// Array[T, N] byte-size guard, semantic layer. The type catalog
+// already rejects overflow for builtin and nested elements while
+// resolving the spelling (and marks that Array Unknown, which this
+// walk skips); element types whose layout needs the declaration
+// table -- shapes, choices, Maybe/Result -- only resolve here,
+// against the full analysis. Called at every type spelling
+// (resolveTypeNode) and again from validateNamedLayouts for
+// signatures and fields resolved before their element shape was
+// registered; each distinct overflowing Array type reports once,
+// so the second pass never duplicates the first.
+bool SemanticAnalyzer::validateArrayLayoutSizesInType(
+    const ResolvedType& type, const SourceSpan& span) {
+    if (type.name == "Array" && type.params.size() == 2) {
+        // The length argument is a count, not a type: walk only
+        // the element (a nested Array element checks itself).
+        bool reported = validateArrayLayoutSizesInType(type.params.front(), span);
+        if (type.isUnknown()) {
+            return reported;
+        }
+        unsigned long long length = 0;
+        const std::string& lengthText = type.params[1].name;
+        const auto parsed = std::from_chars(
+            lengthText.data(), lengthText.data() + lengthText.size(), length);
+        if (parsed.ec != std::errc{} ||
+            parsed.ptr != lengthText.data() + lengthText.size() || length == 0) {
+            return reported;
+        }
+        const auto stride = fixedArrayElementStrideBytes(
+            type.params.front(), analysisResult, target);
+        if (!stride.has_value() ||
+            fixedArrayByteSize(static_cast<size_t>(length), *stride, target)
+                .has_value()) {
+            return reported;
+        }
+        // Overflow found counts even when this exact type was
+        // already reported at an earlier spelling, so callers
+        // suppressing a generic layout error stay suppressed.
+        reported = true;
+        if (reportedArrayLayoutOverflows.insert(type.describeQualified()).second) {
+            reportError(
+                span,
+                fixedArrayOverflowDiagnostic(
+                    type, static_cast<size_t>(length), *stride));
+        }
+        return reported;
+    }
+    if (type.name == "Pool" && type.params.size() == 2) {
+        return validateArrayLayoutSizesInType(type.params.front(), span);
+    }
+    bool reported = false;
+    for (const auto& param : type.params) {
+        reported = validateArrayLayoutSizesInType(param, span) || reported;
+    }
+    return reported;
 }
 const Symbol* SemanticAnalyzer::resolveBorrowSourceSymbol(const Expr* expr) const {
     if (!expr) {

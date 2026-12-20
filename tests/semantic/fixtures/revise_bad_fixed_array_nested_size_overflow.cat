@@ -1,0 +1,7 @@
+share fn accept(value: Array[Array[Int64, 4], 576460752303423488]) -> Int32 {
+    return 0
+}
+
+fn main() -> Int32 {
+    return 0
+}

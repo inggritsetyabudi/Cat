@@ -77,6 +77,12 @@ struct TrackedVar {
     std::string backendBindingKey;
     std::string bindingIdentity;
     bool isStaticBorrow = false;
+    // Inside a closure body, a capture binding is the closure's own
+    // storage, reused on every call. Moving an owned capture (into a
+    // local, a call, or the tail/return value) would leave it empty
+    // for the next call, so capture moves are rejected; parameters
+    // and fresh locals are per-call and may move freely.
+    bool isClosureCapture = false;
 };
 
 struct ScopeBinding {
@@ -183,8 +189,17 @@ private:
     std::optional<BorrowToken> resolveBorrowPath(Expr* expr) const;
     bool isStaticBorrowExpr(Expr* expr) const;
     std::optional<std::string> resolveBorrowRootName(Expr* expr) const;
+    // preserveSpanBorrowKind is set only for a binding initializer,
+    // which moves the source Span binding: copying a Span that is
+    // proven to be the unique mutable view keeps that proof on the
+    // copy. Assignment does not move the source, so it must not
+    // preserve the proof and alias two mutable views.
     std::optional<BorrowToken> resolveBorrowToken(
-        Expr* expr, const ResolvedType& viewType, bool spanReceiver = false) const;
+        Expr* expr, const ResolvedType& viewType, bool spanReceiver = false,
+        bool preserveSpanBorrowKind = false) const;
+    // Reports the repeatable-closure capture move error when `state`
+    // is an owned closure capture; returns true when it fired.
+    bool rejectCaptureMove(const AstNode* node, const std::string& name, const TrackedVar& state);
     // For a Span reborrow source: the source carrier's view kind and the
     // ancestor borrow ids a derived Span/`ref mut Span` is nested under.
     // `hasLexicalChain` is false for parameter carriers, which keep the

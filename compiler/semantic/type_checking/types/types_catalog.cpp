@@ -278,22 +278,30 @@ ResolvedType TypeCatalog::resolveType(
                 // Capacity is part of the type; nothing else to check
                 // here. Inline byte size is a lowering concern and
                 // Pool lowering is staged by name at admission.
-            } else if (length.has_value() && *length > 0 &&
-                       isSupportedCollectionElementType(elementType) &&
-                       !fixedArrayByteSize(
-                            *length,
-                            elementType.name == "UInt8" ? 1
-                            : elementType.name == "Id"  ? 24
-                                                        : 4,
-                            target)
-                            .has_value()) {
-                if (diagnostics) {
-                    diagnostics->push_back(Diagnostic{
-                        "semantic",
-                        "Fixed Array byte size overflows the target size limit.",
-                        lengthNode ? lengthNode->span : node->span});
+            } else if (length.has_value() && *length > 0) {
+                // Array[T, N] stores N element slots inline for
+                // every T (PRD section 22 point 5), so the byte
+                // size guard uses T's real layout stride from
+                // types_layout, not a hardcoded scalar size. The
+                // catalog has no declaration table, so this layer
+                // resolves builtin and nested Array/Pool/Tuple
+                // elements against an empty analysis; shape,
+                // choice and Maybe/Result elements resolve in
+                // semantic validation, which re-checks every
+                // spelled Array against the full analysis.
+                const AnalysisResult emptyAnalysis;
+                const auto stride = fixedArrayElementStrideBytes(
+                    elementType, emptyAnalysis, target);
+                if (stride.has_value() &&
+                    !fixedArrayByteSize(*length, *stride, target).has_value()) {
+                    if (diagnostics) {
+                        diagnostics->push_back(Diagnostic{
+                            "semantic",
+                            fixedArrayOverflowDiagnostic(type, *length, *stride),
+                            lengthNode ? lengthNode->span : node->span});
+                    }
+                    type.category = TypeCategory::Unknown;
                 }
-                type.category = TypeCategory::Unknown;
             }
         }
     } else if (!isViewShape) {

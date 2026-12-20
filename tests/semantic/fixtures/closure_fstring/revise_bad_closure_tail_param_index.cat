@@ -1,0 +1,9 @@
+// A closure parameter is fresh on every call, but indexing still
+// only borrows the element; it never moves it out.
+fn main() -> Int32 {
+    val take = |values: Vec[String]| values[0]
+    var names: Vec[String] = vec[String.from("a")]
+    val first = take(names)
+    println(first.len())
+    return 0
+}

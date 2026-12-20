@@ -1,0 +1,14 @@
+// A plain Span[T] parameter may have been created from a shared
+// borrow, so copying it into a `var` must not launder it into a
+// mutable view.
+fn poke(values: Span[Int32]) {
+    var copy = values
+    copy[0] = 99
+}
+
+fn main() {
+    var numbers: Array[Int32, 3] = [1, 2, 3]
+    val shared: ref Array[Int32, 3] = ref numbers
+    poke(shared.span())
+    println(numbers[0])
+}

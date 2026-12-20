@@ -1,0 +1,12 @@
+shape Box {
+    name: String
+}
+
+// The same projection rule for an owned field of a closure
+// parameter.
+fn main() -> Int32 {
+    val take = |box: Box| box.name
+    val first = take(Box { name: String.from("owned") })
+    println(first.len())
+    return 0
+}

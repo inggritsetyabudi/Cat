@@ -544,6 +544,18 @@ run_check_fail "a second mutable Span from the same ref mut stays rejected" \
 run_check_fail "using the parent ref mut while its Span is live stays rejected" \
   "$FIXTURE_DIR/revise_bad_span_parent_use_while_live.cat" \
   'Cannot create ref mut view of `box.values` while `box.values` is still borrowed.'
+# Span borrow kind at boundaries (20 Des 2026): a plain Span[T]
+# parameter carries no proof it came from ref mut, and copying it
+# into a var (directly or through an if tail) must not launder it
+# into a mutable view. Copying a proven mutable Span keeps the proof.
+run_check_fail "mutating through a copied plain Span parameter stays rejected" \
+  "$FIXTURE_DIR/revise_bad_span_param_copy_mutate.cat" \
+  'not proven to be the unique mutable view'
+run_check_fail "mutating through an if-copied plain Span parameter stays rejected" \
+  "$FIXTURE_DIR/revise_bad_span_param_if_copy_mutate.cat" \
+  'not proven to be the unique mutable view'
+run_check_pass "copying a proven mutable Span keeps the mutable view" \
+  "$FIXTURE_DIR/revise_span_copy_mut_reborrow.cat"
 
 # Span range views (PRD section 22 point 4): span(a, b) traps out of
 # range, try_span(a, b) returns Maybe[Span[T]]; the Maybe carrier keeps
@@ -741,6 +753,19 @@ run_check_fail "closure/param_infer" "$closure_fstring_dir/revise_bad_closure_pa
 run_check_fail "closure/call_arity" "$closure_fstring_dir/revise_bad_closure_call_arity.cat" "expects 1 argument, got 2"
 run_check_fail "closure/call_type" "$closure_fstring_dir/revise_bad_closure_call_type.cat" "Argument type mismatch: expected Int32, got ref Str"
 run_check_fail "closure/store_borrowed" "$closure_fstring_dir/revise_bad_closure_store_borrowed.cat" "captures by borrow, so it cannot be stored in field 'f'"
+# Closure tail is a return (consume) context, and a closure can be
+# called more than once: owned projections and whole captures cannot
+# be moved out of the tail, for move and borrow captures alike.
+# Parameters are fresh per call but projections still only borrow.
+run_check_fail "closure/tail_move_index" "$closure_fstring_dir/revise_bad_closure_tail_move_index.cat" "Indexing borrows the element; it does not move it out."
+run_check_fail "closure/tail_borrow_index" "$closure_fstring_dir/revise_bad_closure_tail_borrow_index.cat" "Indexing borrows the element; it does not move it out."
+run_check_fail "closure/tail_move_whole" "$closure_fstring_dir/revise_bad_closure_tail_move_whole.cat" "move captured value"
+run_check_fail "closure/tail_borrow_whole" "$closure_fstring_dir/revise_bad_closure_tail_borrow_whole.cat" "move captured value"
+run_check_fail "closure/tail_move_field" "$closure_fstring_dir/revise_bad_closure_tail_move_field.cat" "Cannot move an owned shape field through projection"
+run_check_fail "closure/tail_param_index" "$closure_fstring_dir/revise_bad_closure_tail_param_index.cat" "Indexing borrows the element; it does not move it out."
+run_check_fail "closure/tail_param_field" "$closure_fstring_dir/revise_bad_closure_tail_param_field.cat" "Cannot move an owned shape field through projection"
+run_check_fail "closure/block_tail_index" "$closure_fstring_dir/revise_bad_closure_block_tail_index.cat" "Indexing borrows the element; it does not move it out."
+run_check_pass "closure/tail_owned" "$closure_fstring_dir/revise_closure_tail_owned.cat"
 run_check_fail "fstring/format_spec" "$closure_fstring_dir/revise_bad_fstring_format_spec.cat" "no format mini-language"
 run_check_fail "fstring/no_show" "$closure_fstring_dir/revise_bad_fstring_no_show.cat" "does not implement \`Show\`"
 run_check_fail "fstring/lone_brace" "$closure_fstring_dir/revise_bad_fstring_lone_brace.cat" "Unmatched \`}\` in f-string"
@@ -1144,6 +1169,23 @@ run_check_fail "suffix in fixed-array length remains unsupported" \
 run_check_fail "fixed-array byte-size overflow is rejected during type resolution" \
   "$FIXTURE_DIR/revise_bad_fixed_array_size_overflow.cat" \
   "Fixed Array byte size overflows the target size limit"
+run_check_fail "fixed Array[String, N] byte-size overflow uses the real 24-byte element stride" \
+  "$FIXTURE_DIR/revise_bad_fixed_array_string_size_overflow.cat" \
+  "stores 18446744073709551615 elements of 'String' inline at 24 bytes each"
+run_check_fail "fixed Array[Int64, N] byte-size overflow uses the real 8-byte element stride" \
+  "$FIXTURE_DIR/revise_bad_fixed_array_int64_size_overflow.cat" \
+  "stores 2305843009213693952 elements of 'Int64' inline at 8 bytes each"
+run_check_fail "fixed Array[Pair, N] byte-size overflow resolves the shape layout declared later" \
+  "$FIXTURE_DIR/revise_bad_fixed_array_shape_size_overflow.cat" \
+  "stores 1152921504606846976 elements of 'Pair' inline at 16 bytes each"
+run_check_fail "nested fixed Array byte-size overflow uses the inner array stride" \
+  "$FIXTURE_DIR/revise_bad_fixed_array_nested_size_overflow.cat" \
+  "stores 576460752303423488 elements of 'Array[Int64, 4]' inline at 32 bytes each"
+run_check_fail "fixed Array[Maybe[Int64], N] byte-size overflow resolves the choice layout" \
+  "$FIXTURE_DIR/revise_bad_fixed_array_maybe_size_overflow.cat" \
+  "stores 1152921504606846976 elements of 'Maybe[Int64]' inline at 16 bytes each"
+run_check_pass "largest legal fixed Array lengths at the byte-size boundary still check" \
+  "$FIXTURE_DIR/revise_fixed_array_size_boundary.cat"
 run_check_fail "heterogeneous fixed-array elements" "$FIXTURE_DIR/revise_bad_fixed_array_heterogeneous.cat" \
   "borrowed element type 'ref Str' cannot be stored"
 run_check_fail "fixed-array annotation length mismatch" "$FIXTURE_DIR/revise_bad_fixed_array_length_mismatch.cat" \

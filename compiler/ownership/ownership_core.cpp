@@ -113,6 +113,18 @@ void OwnershipChecker::checkFnDecl(FnDecl* fn) {
     exitScope();
 }
 
+bool OwnershipChecker::rejectCaptureMove(
+    const AstNode* node, const std::string& name, const TrackedVar& state) {
+    if (!state.isClosureCapture || !isTrackedOwned(state.type)) {
+        return false;
+    }
+    reportError(
+        node,
+        "Cannot move captured value `" + name +
+            "` inside a closure that can be called more than once, because the first call would leave the capture empty. Hint: borrow the capture, clone it inside the closure, or move a fresh local value instead.");
+    return true;
+}
+
 void OwnershipChecker::consumePatternSource(const Expr* expr) {
     const auto* source = dynamic_cast<const IdentExpr*>(expr);
     if (!source) {
@@ -125,6 +137,17 @@ void OwnershipChecker::consumePatternSource(const Expr* expr) {
     }
 
     auto& sourceState = sourceIt->second;
+    // Picking/destructuring an owned payload out of a capture is a
+    // capture move like any other: the next call would pick from an
+    // empty capture.
+    std::unordered_set<std::string> ownedVisiting;
+    if (sourceState.isClosureCapture &&
+        pickTypeContainsOwned(sourceState.type, ownedVisiting) &&
+        rejectCaptureMove(source, source->name, sourceState)) {
+        sourceState.storageState = StorageState::Moved;
+        sourceState.activeBorrows.clear();
+        return;
+    }
     if (hasActiveBorrow(sourceState)) {
         if (const auto* borrow = firstActiveBorrow(sourceState)) {
             const auto origin = borrowOrigin(*borrow);

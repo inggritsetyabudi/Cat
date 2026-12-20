@@ -126,6 +126,12 @@ private:
     bool validateAnchorPayloadType(const ResolvedType& type, const AstNode* node, std::string_view context);
     bool validateArenaPayloadType(const ResolvedType& type, const AstNode* node);
     bool validateArenaTypesInType(const ResolvedType& type, const AstNode* node);
+    // Every spelled Array[T, N] re-checked against the full
+    // analysis so shape/choice/Maybe/Result element strides (which
+    // the type catalog cannot resolve) still overflow-check.
+    // Reports each distinct overflowing Array type once.
+    bool validateArrayLayoutSizesInType(const ResolvedType& type, const SourceSpan& span);
+    std::unordered_set<std::string> reportedArrayLayoutOverflows;
     const Symbol* resolveBorrowSourceSymbol(const Expr* expr) const;
     bool validateScopedBorrowSource(const Expr* expr, const ResolvedType& targetType, const AstNode* node, std::string_view context);
     void registerPrelude();

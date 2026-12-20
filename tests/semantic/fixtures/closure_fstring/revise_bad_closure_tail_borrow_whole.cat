@@ -1,0 +1,10 @@
+// A borrow capture cannot be moved out either; the owner still
+// holds the value.
+fn main() -> Int32 {
+    val text = String.from("owned")
+    val take = || text
+    val first = take()
+    println(first.len())
+    println(text.len())
+    return 0
+}

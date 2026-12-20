@@ -36,6 +36,7 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
     if (node) {
         validateAnchorPayloadType(type, node, "type positions");
         validateArenaTypesInType(type, node);
+        validateArrayLayoutSizesInType(type, node->span);
         // Unit is a full value (PRD section 22 point 12): it may be
         // stored in bindings, parameters, fields, payloads, tuples
         // and generic arguments, and borrowed like any plain value.

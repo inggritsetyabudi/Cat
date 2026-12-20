@@ -1,0 +1,34 @@
+// Legitimate owned tails stay legal: a whole parameter is fresh on
+// every call, a fresh local can be returned, and captures can be
+// read or cloned without moving them out.
+fn main() -> Int32 {
+    val identity = |text: String| text
+    println(identity(String.from("a")).len())
+    println(identity(String.from("bb")).len())
+
+    val pick_text = |text: String, keep: Bool| if keep { text } else { String.from("fallback") }
+    println(pick_text(String.from("kept"), true).len())
+    println(pick_text(String.from("dropped"), false).len())
+
+    val fresh = |x: Int32| -> {
+        val text = String.from("fresh")
+        return text
+    }
+    println(fresh(1).len())
+    println(fresh(2).len())
+
+    var names: Vec[String] = vec[String.from("clone-me")]
+    val cloned = move || names[0].clone()
+    println(cloned().len())
+    println(cloned().len())
+
+    val text = String.from("shadowed")
+    println(text.len())
+    val shadow = move |x: Int32| -> {
+        val text = String.from("local")
+        return text
+    }
+    println(shadow(1).len())
+    println(shadow(2).len())
+    return 0
+}

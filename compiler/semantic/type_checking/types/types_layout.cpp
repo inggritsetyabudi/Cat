@@ -11,26 +11,55 @@ using namespace types_detail;
 
 namespace types_detail {
 
+// roundUp with overflow detection: a layout size near the target
+// limit must resolve to "no layout", never wrap to a small size
+// that later passes an Array[T, N] byte-size guard.
+std::optional<size_t> roundUpChecked(size_t value, size_t align) {
+    if (align <= 1) {
+        return value;
+    }
+    const size_t remainder = value % align;
+    if (remainder == 0) {
+        return value;
+    }
+    const size_t padding = align - remainder;
+    if (value > std::numeric_limits<size_t>::max() - padding) {
+        return std::nullopt;
+    }
+    return value + padding;
+}
+
 struct AggregateLayoutBuilder {
     TypeLayoutInfo layout;
 
-    void pushField(const std::string& name, const ResolvedType& type, const TypeLayoutInfo& fieldLayout) {
-        const size_t offset = roundUp(layout.sizeBytes, fieldLayout.alignBytes);
-        layout.fields.push_back(LayoutFieldInfo{name, type, offset, fieldLayout.sizeBytes, fieldLayout.alignBytes});
-        layout.sizeBytes = offset + fieldLayout.sizeBytes;
+    bool pushField(const std::string& name, const ResolvedType& type, const TypeLayoutInfo& fieldLayout) {
+        const auto offset = roundUpChecked(layout.sizeBytes, fieldLayout.alignBytes);
+        if (!offset.has_value() ||
+            *offset > std::numeric_limits<size_t>::max() - fieldLayout.sizeBytes) {
+            return false;
+        }
+        layout.fields.push_back(LayoutFieldInfo{name, type, *offset, fieldLayout.sizeBytes, fieldLayout.alignBytes});
+        layout.sizeBytes = *offset + fieldLayout.sizeBytes;
         layout.alignBytes = std::max(layout.alignBytes, fieldLayout.alignBytes);
+        return true;
     }
 
-    void finalize() {
-        layout.sizeBytes = roundUp(layout.sizeBytes, layout.alignBytes);
+    bool finalize() {
+        const auto size = roundUpChecked(layout.sizeBytes, layout.alignBytes);
+        if (!size.has_value()) {
+            return false;
+        }
+        layout.sizeBytes = *size;
+        return true;
     }
 };
 
 
 class LayoutComputer {
 public:
-    LayoutComputer(const AnalysisResult& analysis, const TargetSpec& target)
-        : analysis(analysis), target(target) {}
+    LayoutComputer(const AnalysisResult& analysis, const TargetSpec& target,
+                   bool enforceSizeCap = true)
+        : analysis(analysis), target(target), enforceSizeCap(enforceSizeCap) {}
 
     // Memoized, budgeted entry: Pair[T]{a:T,b:T} nested to depth d
     // otherwise expands 2^d layouts. Caps reject crafted annotations
@@ -46,7 +75,7 @@ public:
         ++depth;
         std::optional<TypeLayoutInfo> result = computeInner(type);
         --depth;
-        if (result.has_value() && result->sizeBytes > 16 * 1024 * 1024) {
+        if (enforceSizeCap && result.has_value() && result->sizeBytes > 16 * 1024 * 1024) {
             result = std::nullopt;
         }
         cache.emplace(key, result);
@@ -104,6 +133,11 @@ private:
 
     const AnalysisResult& analysis;
     const TargetSpec& target;
+    // The 16 MiB cap keeps materialized layouts (MIR/backend)
+    // bounded; stride queries for the Array[T, N] overflow guard
+    // disable it so huge-but-legal element layouts stay exact.
+    // Checked arithmetic above keeps uncapped sizes from wrapping.
+    bool enforceSizeCap;
     std::vector<std::string> stack;
     std::unordered_map<std::string, std::optional<TypeLayoutInfo>> cache;
     int depth = 0;
@@ -156,11 +190,15 @@ private:
             if (!elementLayout.has_value()) {
                 return std::nullopt;
             }
-            builder.pushField(std::to_string(i), elementType, *elementLayout);
+            if (!builder.pushField(std::to_string(i), elementType, *elementLayout)) {
+                return std::nullopt;
+            }
         }
 
         if (!builder.layout.isTemplate) {
-            builder.finalize();
+            if (!builder.finalize()) {
+                return std::nullopt;
+            }
             builder.layout.passKind = classifyAggregatePass(builder.layout);
         } else {
             builder.layout.passKind = AbiPassKind::Indirect;
@@ -184,10 +222,13 @@ private:
         if (!elementLayout.has_value() || elementLayout->isTemplate) {
             return std::nullopt;
         }
-        const size_t stride = roundUp(
+        const auto stride = roundUpChecked(
             std::max<size_t>(elementLayout->sizeBytes, 1),
             std::max<size_t>(elementLayout->alignBytes, 1));
-        const auto byteSize = fixedArrayByteSize(*length, stride, target);
+        if (!stride.has_value()) {
+            return std::nullopt;
+        }
+        const auto byteSize = fixedArrayByteSize(*length, *stride, target);
         if (!byteSize.has_value()) {
             return std::nullopt;
         }
@@ -224,10 +265,13 @@ private:
             return std::nullopt;
         }
         const size_t word = pointerSizeBytes(target);
-        const size_t stride = roundUp(
+        const auto stride = roundUpChecked(
             std::max<size_t>(payloadLayout->sizeBytes, 1),
             std::max<size_t>(payloadLayout->alignBytes, 1));
-        const auto slotsSize = fixedArrayByteSize(*capacity, stride, target);
+        if (!stride.has_value()) {
+            return std::nullopt;
+        }
+        const auto slotsSize = fixedArrayByteSize(*capacity, *stride, target);
         if (!slotsSize.has_value()) {
             return std::nullopt;
         }
@@ -242,7 +286,11 @@ private:
         if (*slotsSize > std::numeric_limits<size_t>::max() - headerSize) {
             return std::nullopt;
         }
-        layout.sizeBytes = roundUp(headerSize + *slotsSize, layout.alignBytes);
+        const auto poolSize = roundUpChecked(headerSize + *slotsSize, layout.alignBytes);
+        if (!poolSize.has_value()) {
+            return std::nullopt;
+        }
+        layout.sizeBytes = *poolSize;
         layout.fields.push_back(LayoutFieldInfo{"arena_tag", makeUnknownType("USize"), 0, word, word});
         layout.fields.push_back(LayoutFieldInfo{"generation", makeUnknownType("USize"), word, word, word});
         layout.fields.push_back(LayoutFieldInfo{"len", makeUnknownType("USize"), word * 2, word, word});
@@ -276,10 +324,12 @@ private:
             layout.alignBytes = 1;
             AggregateLayoutBuilder builder;
             builder.layout = layout;
-            builder.pushField("start", type.params.front(), *boundLayout);
-            builder.pushField("end", type.params.front(), *boundLayout);
-            builder.pushField("inclusive", boolType, *inclusiveLayout);
-            builder.finalize();
+            if (!builder.pushField("start", type.params.front(), *boundLayout) ||
+                !builder.pushField("end", type.params.front(), *boundLayout) ||
+                !builder.pushField("inclusive", boolType, *inclusiveLayout) ||
+                !builder.finalize()) {
+                return std::nullopt;
+            }
             builder.layout.passKind = classifyAggregatePass(builder.layout);
             return builder.layout;
         }
@@ -451,12 +501,17 @@ private:
                 stack.pop_back();
                 return std::nullopt;
             }
-            builder.pushField(fieldName, fieldType, *fieldLayout);
+            if (!builder.pushField(fieldName, fieldType, *fieldLayout)) {
+                stack.pop_back();
+                return std::nullopt;
+            }
         }
         stack.pop_back();
 
         if (!builder.layout.isTemplate) {
-            builder.finalize();
+            if (!builder.finalize()) {
+                return std::nullopt;
+            }
             builder.layout.passKind = classifyAggregatePass(builder.layout);
         }
         return builder.layout;
@@ -518,18 +573,27 @@ private:
                     stack.pop_back();
                     return std::nullopt;
                 }
-                const size_t offset = roundUp(payloadSize, payloadLayout->alignBytes);
+                const auto offset = roundUpChecked(payloadSize, payloadLayout->alignBytes);
+                if (!offset.has_value() ||
+                    *offset > std::numeric_limits<size_t>::max() - payloadLayout->sizeBytes) {
+                    stack.pop_back();
+                    return std::nullopt;
+                }
                 variant.payloadFields.push_back(LayoutFieldInfo{
                     "payload" + std::to_string(i),
                     payloadType,
-                    offset,
+                    *offset,
                     payloadLayout->sizeBytes,
                     payloadLayout->alignBytes});
-                payloadSize = offset + payloadLayout->sizeBytes;
+                payloadSize = *offset + payloadLayout->sizeBytes;
                 payloadAlign = std::max(payloadAlign, payloadLayout->alignBytes);
             }
             if (!layout.isTemplate) {
-                payloadSize = roundUp(payloadSize, payloadAlign);
+                const auto roundedPayload = roundUpChecked(payloadSize, payloadAlign);
+                if (!roundedPayload.has_value()) {
+                    return std::nullopt;
+                }
+                payloadSize = *roundedPayload;
                 variant.payloadSizeBytes = payloadSize;
                 variant.payloadAlignBytes = payloadAlign;
                 maxPayloadSize = std::max(maxPayloadSize, payloadSize);
@@ -545,9 +609,19 @@ private:
         }
 
         layout.alignBytes = std::max(layout.alignBytes, maxPayloadAlign);
-        layout.payloadOffsetBytes = roundUp(layout.tagSizeBytes, maxPayloadAlign);
+        const auto payloadOffset = roundUpChecked(layout.tagSizeBytes, maxPayloadAlign);
+        if (!payloadOffset.has_value() ||
+            *payloadOffset > std::numeric_limits<size_t>::max() - maxPayloadSize) {
+            return std::nullopt;
+        }
+        layout.payloadOffsetBytes = *payloadOffset;
         layout.payloadSizeBytes = maxPayloadSize;
-        layout.sizeBytes = roundUp(layout.payloadOffsetBytes + layout.payloadSizeBytes, layout.alignBytes);
+        const auto choiceSize = roundUpChecked(
+            layout.payloadOffsetBytes + layout.payloadSizeBytes, layout.alignBytes);
+        if (!choiceSize.has_value()) {
+            return std::nullopt;
+        }
+        layout.sizeBytes = *choiceSize;
         for (auto& variant : layout.variants) {
             variant.payloadOffsetBytes = layout.payloadOffsetBytes;
         }
@@ -564,6 +638,35 @@ std::optional<TypeLayoutInfo> computeTypeLayout(
     const TargetSpec& target) {
     LayoutComputer computer(analysis, target);
     return computer.compute(type);
+}
+
+std::optional<size_t> fixedArrayElementStrideBytes(
+    const ResolvedType& elementType,
+    const AnalysisResult& analysis,
+    const TargetSpec& target) {
+    LayoutComputer computer(analysis, target, /*enforceSizeCap=*/false);
+    const auto layout = computer.compute(elementType);
+    if (!layout.has_value() || layout->isTemplate) {
+        return std::nullopt;
+    }
+    return roundUpChecked(
+        std::max<size_t>(layout->sizeBytes, 1),
+        std::max<size_t>(layout->alignBytes, 1));
+}
+
+std::string fixedArrayOverflowDiagnostic(
+    const ResolvedType& arrayType,
+    size_t length,
+    size_t elementStrideBytes) {
+    const std::string elementName =
+        arrayType.params.empty() ? std::string{"element"} : arrayType.params.front().describe();
+    return "Fixed Array byte size overflows the target size limit: '" +
+        arrayType.describe() + "' stores " + std::to_string(length) +
+        " elements of '" + elementName + "' inline at " +
+        std::to_string(elementStrideBytes) +
+        " bytes each, which does not fit in the target address space. "
+        "Hint: reduce the length, or keep the elements on the heap "
+        "with Vec[" + elementName + "] instead of an inline Array.";
 }
 
 std::string describeTypeLayoutKind(TypeLayoutKind kind) {
