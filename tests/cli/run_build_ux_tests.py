@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Black-box tests for the native build progress and diagnostic contract.
 
-Successful native builds pin the explicit legacy clang backend; the
-product default (llvm-direct-lld) is covered by the ctest suites.
-The legacy backend is deprecated (CAT0302): selecting it explicitly
-warns once, in both build variants, without changing build behavior.
+Successful native builds use the product default (llvm-direct-lld,
+no flag). The legacy --native-backend=clang backend was retired in
+Fase 3: selecting it is rejected with error[CAT0302] and no artifact
+is produced; the frontend-only no-LLVM build rejects build/run
+honestly while its help line stays variant-true.
 """
 from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -89,89 +89,6 @@ def assert_no_override(stderr: str) -> None:
         raise AssertionError(f"native build emitted override-module message/diagnostic flag: {stderr!r}")
 
 
-def assert_native_target(argv: list[str], flag: str, ir_path: Path) -> None:
-    if sys.platform.startswith("linux") or WINDOWS_NATIVE:
-        targets = [arg for arg in argv if arg.startswith("--target=")]
-        if len(targets) != 1:
-            raise AssertionError(f"native Clang must receive exactly one --target= argument: {argv!r}")
-        ir_paths = [arg for arg in argv if arg.lower().endswith(".ll")]
-        if ir_paths != [native_arg(ir_path)]:
-            raise AssertionError(f"native Clang argv did not identify the generated IR file: {argv!r}")
-        # Use the interpreter-native path for I/O, not the Win32 argv spelling.
-        match = re.search(r'^target triple = "([^"]+)"$', ir_path.read_text(encoding="utf-8"), re.MULTILINE)
-        if not match or targets[0] != "--target=" + match.group(1):
-            raise AssertionError(f"native target did not match generated IR triple: {argv!r}")
-    options = [arg for arg in argv if re.fullmatch(r"-O[0-9sz]", arg)]
-    if options != [flag]:
-        raise AssertionError(f"native profile sent incorrect optimization flags: {argv!r}")
-
-
-def run_sentinel_builds(root: Path) -> None:
-    """Use a copied compiler/runtime fixture to prove genuine Clang warnings survive."""
-    sentinel_dir = root / "sentinel compiler"
-    runtime_dir = sentinel_dir / "runtime"
-    runtime_dir.mkdir(parents=True)
-    sentinel_exe = sentinel_dir / CLAW.name
-    shutil.copy2(CLAW, sentinel_exe)
-    runtime = ROOT / "runtime" / "legacy" / "native_runtime.c"
-    (runtime_dir / "native_runtime.c").write_text(
-        "#warning claw-native-target-diagnostic-sentinel\n" + runtime.read_text(encoding="utf-8"),
-        encoding="utf-8")
-    single = FIXTURES / "revise_maybe.cat"
-    for args, profile in [((), "debug + unoptimized"), (("--release",), "optimized")]:
-        output = root / ("sentinel-" + ("debug" if not args else "release") + ".exe")
-        result = run("build", "--native-backend=clang", *args, single, output, executable=sentinel_exe)
-        assert_build(result, output, profile)
-        if "claw-native-target-diagnostic-sentinel" not in result.stderr or "warning:" not in result.stderr:
-            fail("genuine Clang sentinel warning was not preserved", result)
-        if sys.platform.startswith("linux") or WINDOWS_NATIVE:
-            assert_no_override(result.stderr)
-        executed = subprocess.run([native_arg(output)], executable=str(output),
-                                  capture_output=True, text=True, timeout=30)
-        if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "42\n0\nC@\nworld\n":
-            fail("Clang sentinel changed native executable behavior", executed)
-
-
-def verify_native_flags(root: Path, single: Path) -> None:
-    """Record native argv with a compiled, platform-native fake Clang."""
-    fake_dir = root / "fake clang"
-    fake_dir.mkdir()
-    c_source = root / "record_clang.c"
-    c_source.write_text(r'''#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-int main(int argc, char **argv) {
-    FILE *log = fopen(getenv("CLAW_ARG_LOG"), "wb");
-    if (!log) return 90;
-    for (int i = 1; i < argc; ++i) fprintf(log, "%s\n", argv[i]);
-    fclose(log);
-    for (int i = 1; i + 1 < argc; ++i) if (!strcmp(argv[i], "-o")) {
-        FILE *out = fopen(argv[i + 1], "wb");
-        if (!out) return 91;
-        return fclose(out) == 0 ? 0 : 92;
-    }
-    return 93;
-}
-''', encoding="utf-8")
-    real_clang = shutil.which("clang")
-    if not real_clang:
-        raise AssertionError("native Clang is required for argv regression")
-    fake = fake_dir / ("clang.exe" if WINDOWS_NATIVE else "clang")
-    compiled = subprocess.run([native_arg(Path(real_clang)), native_arg(c_source), "-o", native_arg(fake)],
-                              executable=real_clang, capture_output=True, text=True, timeout=60)
-    if compiled.returncode:
-        fail("could not compile native argv recorder", compiled)
-    log = root / "clang-argv.log"
-    env = dict(os.environ, CLAW_ARG_LOG=native_arg(log))
-    env["PATH"] = str(fake_dir) + os.pathsep + os.environ["PATH"]
-    for flag, args in [("-O0", ()), ("-O2", ("--release",))]:
-        output = root / (flag + " output.exe")
-        result = run("build", "--native-backend=clang", *args, single, output, env=env)
-        assert_build(result, output, "optimized" if args else "debug + unoptimized")
-        actual = log.read_text(encoding="utf-8").splitlines()
-        assert_native_target(actual, flag, output.with_suffix(".ll"))
-
-
 def run_dead_code_and_run_tests(root: Path) -> None:
     """CAT0301: amber warning in debug, error in release; claw run
     prints Completed, then the green Running line, then program output."""
@@ -185,7 +102,7 @@ def run_dead_code_and_run_tests(root: Path) -> None:
         "    println(\"unreachable\")\n"
         "    return 1\n"
         "}\n", encoding="utf-8")
-    debug = run("build", "--native-backend=clang", dead, root / "dead.exe")
+    debug = run("build", dead, root / "dead.exe")
     assert_build(debug, root / "dead.exe", "debug + unoptimized")
     for expect in ("warning[CAT0301]: unused private function 'unused_helper'",
                    "warning[CAT0301]: unused variable 'unused_value': its value is never read",
@@ -196,7 +113,7 @@ def run_dead_code_and_run_tests(root: Path) -> None:
             fail(f"debug build missing dead-code diagnostic: {expect}", debug)
 
     release_output = root / "dead-release.exe"
-    release = run("build", "--native-backend=clang", "--release", dead, release_output)
+    release = run("build", "--release", dead, release_output)
     if release.returncode == 0 or release.stdout:
         fail("release build with dead code must be rejected on stderr only", release)
     for expect in ("error[CAT0301]: unused private function 'unused_helper'",
@@ -214,7 +131,7 @@ def run_dead_code_and_run_tests(root: Path) -> None:
     hello = root / "hello.cat"
     hello.write_text('fn main() -> Int32 { println("hello-run") return 0 }\n',
                      encoding="utf-8")
-    single = run("run", "--native-backend=clang", hello, cwd=root)
+    single = run("run", hello, cwd=root)
     if single.returncode != 0:
         fail("claw run single file failed", single)
     if single.stdout.replace("\r\n", "\n") != "hello-run\n":
@@ -238,7 +155,7 @@ def run_dead_code_and_run_tests(root: Path) -> None:
     (project / "src" / "main.cat").write_text(
         'fn main() -> Int32 { println("hello-project") return 0 }\n',
         encoding="utf-8")
-    projected = run("run", "--native-backend=clang", project, cwd=project)
+    projected = run("run", project, cwd=project)
     if projected.returncode != 0:
         fail("claw run project failed", projected)
     if projected.stdout.replace("\r\n", "\n") != "hello-project\n":
@@ -249,119 +166,108 @@ def run_dead_code_and_run_tests(root: Path) -> None:
         fail("claw run project must print Completed before Running", projected)
 
 
-LEGACY_DEPRECATION_HEADER = (
-    "warning[CAT0302]: the legacy '--native-backend=clang' backend is "
-    "deprecated and will be removed in a future release")
-LEGACY_DEPRECATION_HELP_PRODUCT = (
+RETIRED_HEADER = (
+    "error[CAT0302]: the legacy '--native-backend=clang' backend has "
+    "been retired")
+RETIRED_HELP_PRODUCT = (
     " = help: remove '--native-backend=clang' to use the default "
-    "'llvm-direct-lld' backend (no external clang); "
-    "this build still uses the legacy backend")
-LEGACY_DEPRECATION_HELP_NO_LLVM = (
-    " = help: the replacement is the product compiler's default "
-    "'llvm-direct-lld' backend (no external clang), which this no-LLVM "
-    "build does not include; this build still uses the legacy backend")
+    "'llvm-direct-lld' backend (no external clang)")
+RETIRED_HELP_FRONTEND_ONLY = (
+    " = help: the replacement is the product default "
+    "'llvm-direct-lld' backend (no external clang), which this "
+    "frontend-only build does not include; rebuild Claw with LLVM "
+    "SDK 23.1.3")
 
 
-def is_no_llvm_variant() -> bool:
+def is_frontend_only_variant() -> bool:
     version = run("--version")
     if version.returncode != 0:
         fail("claw --version failed", version)
-    return "no-LLVM legacy-only variant" in version.stdout
+    return "no-LLVM frontend-only variant" in version.stdout
 
 
-def assert_legacy_deprecation(result: subprocess.CompletedProcess[str],
-                              no_llvm: bool) -> None:
-    """Exactly one CAT0302, exact text, variant-honest help line."""
+def assert_retired_backend(result: subprocess.CompletedProcess[str],
+                           frontend_only: bool) -> None:
+    """Exactly one CAT0302 error, exact text, variant-honest help."""
+    if result.returncode != 1 or result.stdout:
+        fail("retired backend selection must fail on stderr only", result)
     if result.stderr.count("CAT0302") != 1:
-        fail("legacy build must print the CAT0302 deprecation exactly once",
-             result)
-    help_line = (LEGACY_DEPRECATION_HELP_NO_LLVM if no_llvm
-                 else LEGACY_DEPRECATION_HELP_PRODUCT)
-    for expect in (LEGACY_DEPRECATION_HEADER, help_line):
+        fail("retired backend must print CAT0302 exactly once", result)
+    help_line = (RETIRED_HELP_FRONTEND_ONLY if frontend_only
+                 else RETIRED_HELP_PRODUCT)
+    for expect in (RETIRED_HEADER, help_line):
         if expect not in result.stderr:
-            fail(f"legacy deprecation text changed, missing: {expect}", result)
-    if result.stdout and "CAT0302" in result.stdout:
-        fail("legacy deprecation leaked onto stdout", result)
+            fail(f"retired backend text changed, missing: {expect}", result)
+    if "Completed" in result.stderr or "Output " in result.stderr:
+        fail("retired backend rejection produced a success summary", result)
 
 
-def run_legacy_deprecation_tests(root: Path) -> None:
-    """CAT0302: explicit legacy selection warns once and still builds
-    and runs (debug and --release alike; the deprecation is not a
-    warnings-as-errors rejection). The default build never warns.
-    The no-LLVM variant's only native backend is the legacy one, so
-    its help line must not tell the user to drop the flag there."""
-    no_llvm = is_no_llvm_variant()
-    hello = root / "deprecation-hello.cat"
-    hello.write_text('fn main() -> Int32 { println("deprecation-hello") return 0 }\n',
+def run_retired_backend_tests(root: Path) -> None:
+    """CAT0302: explicit legacy selection is rejected (build, build
+    --release, and run), prior artifacts stay byte-identical, and the
+    default build never prints CAT0302. On the frontend-only build
+    the default itself is rejected honestly, still without CAT0302,
+    because the retired flag was not selected."""
+    frontend_only = is_frontend_only_variant()
+    hello = root / "retired-hello.cat"
+    hello.write_text('fn main() -> Int32 { println("retired-hello") return 0 }\n',
                      encoding="utf-8")
 
-    legacy_output = root / "deprecation-legacy.exe"
-    legacy = run("build", "--native-backend=clang", hello, legacy_output)
-    assert_build(legacy, legacy_output, "debug + unoptimized")
-    assert_legacy_deprecation(legacy, no_llvm)
-    executed = subprocess.run([native_arg(legacy_output)],
-                              executable=str(legacy_output),
-                              capture_output=True, text=True, timeout=30)
-    if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "deprecation-hello\n":
-        fail("legacy build after deprecation warning changed behavior", executed)
+    retired_output = root / "retired-legacy.exe"
+    sentinels = {
+        retired_output: b"sentinel-executable\n",
+        retired_output.with_suffix(".ll"): b"sentinel-llvm-ir\n",
+        Path(str(retired_output) + ".cat.o"): b"sentinel-object\n",
+    }
+    for path, content in sentinels.items():
+        path.write_bytes(content)
+    retired = run("build", "--native-backend=clang", hello, retired_output)
+    assert_retired_backend(retired, frontend_only)
+    for path, content in sentinels.items():
+        if path.read_bytes() != content:
+            fail(f"retired backend rejection overwrote prior artifact: {path}",
+                 retired)
 
-    # --release: warnings are errors for source diagnostics, but the
-    # backend deprecation alone must not reject an otherwise clean
-    # legacy release build.
-    release_output = root / "deprecation-legacy-release.exe"
     release = run("build", "--native-backend=clang", "--release", hello,
-                  release_output)
-    assert_build(release, release_output, "optimized")
-    assert_legacy_deprecation(release, no_llvm)
-    if "error[CAT0302]" in release.stderr or "error[CAT0008]" in release.stderr:
-        fail("legacy deprecation must not become a release error", release)
+                  root / "retired-legacy-release.exe")
+    assert_retired_backend(release, frontend_only)
+    if (root / "retired-legacy-release.exe").exists():
+        fail("retired release rejection created an executable", release)
 
-    # claw run with the explicit legacy flag: warning on stderr,
-    # program output clean on stdout.
     ran = run("run", "--native-backend=clang", hello, cwd=root)
-    if ran.returncode != 0:
-        fail("claw run on the legacy backend failed", ran)
-    assert_legacy_deprecation(ran, no_llvm)
-    if ran.stdout.replace("\r\n", "\n") != "deprecation-hello\n":
-        fail("claw run program output is not clean on stdout", ran)
+    assert_retired_backend(ran, frontend_only)
 
-    # Default build (no flag): never a deprecation warning. On the
-    # product compiler it builds and runs; on the no-LLVM variant it
-    # is rejected by name instead -- still without CAT0302, because
-    # the legacy backend was not selected.
-    default_output = root / "deprecation-default.exe"
+    # Default build (no flag): never CAT0302. Product builds and
+    # runs; frontend-only rejects build/run by name instead.
+    default_output = root / "retired-default.exe"
     default = run("build", hello, default_output)
-    # No CAT0302 warning; the no-LLVM rejection may still name the
-    # deprecated flag it points at, which is not the warning itself.
-    if "CAT0302" in default.stderr or LEGACY_DEPRECATION_HEADER in default.stderr:
-        fail("default build must not print the legacy deprecation", default)
-    if no_llvm:
-        if default.returncode == 0:
-            fail("no-LLVM default build must be rejected, not silently built",
+    if "CAT0302" in default.stderr:
+        fail("default build must not print the retired-backend error", default)
+    if frontend_only:
+        if default.returncode == 0 or "frontend-only" not in default.stderr:
+            fail("frontend-only default build must be rejected honestly",
                  default)
     else:
         assert_build(default, default_output, "debug + unoptimized")
         executed = subprocess.run([native_arg(default_output)],
                                   executable=str(default_output),
                                   capture_output=True, text=True, timeout=30)
-        if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "deprecation-hello\n":
+        if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "retired-hello\n":
             fail("default build behavior changed", executed)
-        # Explicitly naming the default backend is not deprecated either.
-        explicit_output = root / "deprecation-explicit-default.exe"
+        # Explicitly naming the default backend is not retired either.
+        explicit_output = root / "retired-explicit-default.exe"
         explicit = run("build", "--native-backend=llvm-direct-lld", hello,
                        explicit_output)
         assert_build(explicit, explicit_output, "debug + unoptimized")
-        if "CAT0302" in explicit.stderr or LEGACY_DEPRECATION_HEADER in explicit.stderr:
-            fail("explicit llvm-direct-lld must not print the deprecation",
-                 explicit)
+        if "CAT0302" in explicit.stderr:
+            fail("explicit llvm-direct-lld must not print CAT0302", explicit)
 
     # A rejected command line never selected a backend for a build, so
-    # it must not warn: the duplicate-flag error stands alone.
+    # it must not print CAT0302: the duplicate-flag error stands alone.
     duplicate = run("build", "--native-backend=clang",
                     "--native-backend=clang", hello, root / "dup.exe")
     if duplicate.returncode == 0 or "CAT0302" in duplicate.stderr:
-        fail("duplicate backend flag must fail without a deprecation warning",
-             duplicate)
+        fail("duplicate backend flag must fail without CAT0302", duplicate)
 
 
 def main() -> int:
@@ -369,9 +275,9 @@ def main() -> int:
     workspace = FIXTURES / "revise_nested_scoped_workspace"
     with tempfile.TemporaryDirectory(prefix="claw-build-ux-") as directory:
         root = Path(directory)
-        run_legacy_deprecation_tests(root)
+        run_retired_backend_tests(root)
         default_output = root / "default.exe"
-        default = run("build", "--native-backend=clang", single, default_output)
+        default = run("build", single, default_output)
         assert_build(default, default_output, "debug + unoptimized")
         assert_stage_contract(default.stderr, ("revise_maybe::main",))
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
@@ -380,18 +286,16 @@ def main() -> int:
             fail("default build was not reported as unoptimized", default)
         warning_source = root / "warning with spaces.cat"
         warning_source.write_text("/// A documented private entry produces a real Cat warning.\nfn main() -> Int32 { return 0 }\n", encoding="utf-8")
-        warning_result = run("build", "--native-backend=clang", warning_source, root / "warning output.exe")
+        warning_result = run("build", warning_source, root / "warning output.exe")
         assert_build(warning_result, root / "warning output.exe", "debug + unoptimized")
-        # The source warning, not the CAT0302 legacy deprecation that
-        # selecting --native-backend=clang now prints first.
-        source_warning = re.search(r"warning\[(?!CAT0302\])", warning_result.stderr)
+        source_warning = re.search(r"warning\[", warning_result.stderr)
         warning = source_warning.start() if source_warning else -1
         ownership_stage = warning_result.stderr.find("Completed")
         if warning < 0 or ownership_stage < warning:
             fail("Cat warning did not print before safe ownership/codegen continuation", warning_result)
 
         release_output = root / "release.exe"
-        release = run("build", "--native-backend=clang", "--release", single, release_output)
+        release = run("build", "--release", single, release_output)
         assert_build(release, release_output, "optimized")
         assert_stage_contract(release.stderr, ("revise_maybe::main",))
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
@@ -400,13 +304,13 @@ def main() -> int:
             fail("--release build was not reported as optimized", release)
 
         workspace_output = root / "workspace.exe"
-        workspace_result = run("build", "--native-backend=clang", workspace, workspace_output)
+        workspace_result = run("build", workspace, workspace_output)
         assert_build(workspace_result, workspace_output, "debug + unoptimized")
         assert_stage_contract(workspace_result.stderr, ("main::main", "main::src::nested"))
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
             assert_no_override(workspace_result.stderr)
         workspace_release_output = root / "workspace-release.exe"
-        workspace_release = run("build", "--native-backend=clang", "--release", workspace, workspace_release_output)
+        workspace_release = run("build", "--release", workspace, workspace_release_output)
         assert_build(workspace_release, workspace_release_output, "optimized")
         if sys.platform.startswith("linux") or WINDOWS_NATIVE:
             assert_no_override(workspace_release.stderr)
@@ -417,13 +321,13 @@ def main() -> int:
         if "Completed" in invalid.stderr or "Output " in invalid.stderr:
             fail("invalid build flags produced a success summary", invalid)
 
-        parse = run("build", "--native-backend=clang", FIXTURES / "revise_bad_char_empty.cat", root / "bad-source.exe")
+        parse = run("build", FIXTURES / "revise_bad_char_empty.cat", root / "bad-source.exe")
         if parse.returncode == 0 or parse.stdout:
             fail("source parse failure changed build stream contract", parse)
         if "error[CAT0002]: Character literal must contain exactly one Unicode scalar value." not in parse.stderr:
             fail("compact source diagnostic text is missing", parse)
 
-        ownership = run("build", "--native-backend=clang", FIXTURES / "revise_bad_str_branch_owner_move.cat", root / "bad-owner.exe")
+        ownership = run("build", FIXTURES / "revise_bad_str_branch_owner_move.cat", root / "bad-owner.exe")
         if ownership.returncode == 0 or ownership.stdout:
             fail("ownership failure changed build stream contract", ownership)
         if "error[CAT0201]: Cannot move `first`" not in ownership.stderr:
@@ -448,8 +352,8 @@ def main() -> int:
                                       capture_output=True, text=True, timeout=30)
             if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != expected:
                 fail(f"native program behavior changed for {output.name}", executed)
-        for argv in [("build", "--native-backend=clang", single, release_output, "--release"),
-                     ("build-native", "--release", "--native-backend=clang", single, release_output)]:
+        for argv in [("build", single, release_output, "--release"),
+                     ("build-native", "--release", single, release_output)]:
             assert_build(run(*argv), release_output, "optimized")
         for argv in [("build",), ("build", "--release"),
                      ("build", single, root / "one.exe", root / "extra.exe")]:
@@ -462,9 +366,6 @@ def main() -> int:
         if check.returncode != 1 or check.stdout or "Usage:" not in check.stderr:
             fail("check must reject an extra positional argument", check)
         run_dead_code_and_run_tests(root)
-        verify_native_flags(root, single)
-        if sys.platform.startswith("linux") or WINDOWS_NATIVE:
-            run_sentinel_builds(root)
 
     print("[build-ux/pass] native build UX contract")
     return 0

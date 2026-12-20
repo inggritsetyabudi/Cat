@@ -34,7 +34,6 @@ CASES = {
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser()
     p.add_argument("--compiler", required=True, type=Path)
-    p.add_argument("--baseline", type=Path, help="legacy compiler used for the explicit-clang differential check")
     p.add_argument("--artifacts", required=True, type=Path)
     p.add_argument("--disabled-compiler", type=Path)
     return p
@@ -172,7 +171,6 @@ def main() -> int:
         return 0
     args = parser().parse_args()
     claw = compiler_path(args.compiler)
-    baseline = compiler_path(args.baseline) if args.baseline else claw
     artifacts = args.artifacts.resolve()
     runner = TestRun(artifacts)
     work = artifacts / "inputs"
@@ -191,14 +189,6 @@ def main() -> int:
         build_object(runner, claw, CASES["simple"][0], alias_output, alias="build-native")
         execute(runner, alias_output, CASES["simple"][1], "build-native")
 
-        # Explicit clang remains legacy and must not create the transitional object.
-        legacy = artifacts / "legacy-clang.exe"
-        remove_outputs(legacy)
-        result = runner.run([claw, "build", "--native-backend=clang", CASES["simple"][0], legacy])
-        assert result.returncode == 0, f"explicit clang backend failed: {result.stdout}{result.stderr}"
-        assert legacy.is_file() and legacy.with_suffix(".ll").is_file() and not object_path(legacy).exists()
-        execute(runner, legacy, CASES["simple"][1], "explicit clang")
-
         # No backend flag is the product default (llvm-direct-lld): it
         # emits the direct object and needs no external clang.
         default = artifacts / "product-default.exe"
@@ -207,16 +197,6 @@ def main() -> int:
         assert result.returncode == 0, f"default backend failed: {result.stdout}{result.stderr}"
         assert_artifacts(default)
         execute(runner, default, CASES["simple"][1], "default backend")
-
-        # If supplied, the immutable legacy compiler is only an
-        # explicit-clang differential check.
-        if args.baseline:
-            baseline_default = artifacts / "baseline-legacy.exe"
-            remove_outputs(baseline_default)
-            result = runner.run([baseline, "build", "--native-backend=clang", CASES["simple"][0], baseline_default])
-            assert result.returncode == 0, f"baseline legacy backend failed: {result.stdout}{result.stderr}"
-            assert baseline_default.is_file() and baseline_default.with_suffix(".ll").is_file() and not object_path(baseline_default).exists()
-            execute(runner, baseline_default, CASES["simple"][1], "baseline legacy backend")
 
         # Unknown backend and a compiler built without the option must fail, never fall back.
         unknown = artifacts / "unknown.exe"
@@ -235,18 +215,18 @@ def main() -> int:
                 [disabled, "build", "--native-backend=llvm-object", CASES["simple"][0], disabled_output],
                 disabled_output,
                 "disabled LLVM backend",
-                diagnostic=("without LLVM", "No fallback", "--native-backend=clang"),
+                diagnostic=("frontend-only build without LLVM", "rebuild Claw with LLVM SDK 23.1.3"),
             )
-            # The no-LLVM variant also rejects the product default
-            # instead of silently falling back to clang.
+            # The frontend-only variant also rejects the product
+            # default instead of silently falling back.
             disabled_default = artifacts / "disabled-default.exe"
             assert_rejected(
                 runner,
                 [disabled, "build", CASES["simple"][0], disabled_default],
                 disabled_default,
                 "disabled default backend",
-                diagnostic=("llvm-direct-lld", "without LLVM", "No fallback",
-                            "--native-backend=clang"),
+                diagnostic=("llvm-direct-lld", "frontend-only build without LLVM",
+                            "rebuild Claw with LLVM SDK 23.1.3"),
             )
         else:
             runner.records.append({"case": "disabled compiler", "skipped": True, "reason": "--disabled-compiler not supplied"})
@@ -275,7 +255,7 @@ def main() -> int:
         assert len(invocations) == 1, f"expected one external runtime/link step, got: {invocations}"
         flat = [item for invocation in invocations for item in invocation]
         assert any(".claw-runtime-staging" in item and item.endswith(".o") for item in flat), f"runtime IR object was not passed to clang: {invocations}"
-        assert not any(item.endswith("native_runtime.c") for item in flat), f"C runtime source must not be compiled on the LLVM path: {invocations}"
+        assert not any(item.endswith(".c") for item in flat), f"C source must not be compiled on the LLVM path: {invocations}"
         assert "--target=x86_64-unknown-linux-gnu" in flat, f"clang target was not explicit: {invocations}"
         assert str(object_path(spaced_output)) in flat, f"linker did not receive the current object's argv: {invocations}"
         assert not any(item.endswith(".ll") for item in flat), f"linker unexpectedly received LLVM IR: {invocations}"

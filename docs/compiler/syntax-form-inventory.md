@@ -1,6 +1,6 @@
 # Syntax-form inventory (frontend-first seed, 2026-12-19)
 
-Seeded by the legacy-retirement Fase 0 probe under Setya's
+Seeded by the legacy-retirement Fase 0 probe (retirement completed Fase 3, 2026-12-20: C runtime + `--native-backend=clang` retired, flag rejected `error[CAT0302]`; transitional `llvm-object`/`llvm-direct` + text emitter remain until Fase 4, external `clang` link) under Setya's
 frontend-first direction (2026-12-19): completeness means every
 syntax form is accounted for in sema/HIR/MIR/LIR — accepted and
 validated, or honestly rejected with a coded diagnostic — before
@@ -154,7 +154,7 @@ declarations, with non-fatal warnings carried on the module).
 | unary `-` (`UnaryExpr`) | accepted+validated | numeric scalars incl. Float64; unsigned/Char negation rejected |
 | ranges `a..b`, `a..=b`, membership `x in range` | accepted+validated | endpoint types must match; Str ranges are `Range[Int32]` byte offsets |
 | cast `value as Type` | accepted+validated | numeric casts; `Char` is not an `as` target (`Char.from` instead) |
-| bitwise `& \| ^ ~ << >>`, compound `&= \|= ^= <<= >>=` | accepted+validated | integer operands of one type; precedence above comparison; overshift/negative count is a runtime defect in both backends (`revise_bitwise_operators.cat`, `run_shift_defect_tests.py`) |
+| bitwise `& \| ^ ~ << >>`, compound `&= \|= ^= <<= >>=` | accepted+validated | integer operands of one type; precedence above comparison; overshift/negative count is a runtime defect on the default backend (`revise_bitwise_operators.cat`, `run_shift_defect_tests.py`) |
 | `value is variant` (`KwIs`) | accepted+validated | tests a choice variant (incl. Result/Maybe), yields Bool, binds nothing, does not consume; non-choice/unknown variant/binding form honestly rejected (`revise_is_operator.cat`, `revise_bad_is_*.cat`) |
 | postfix `!` | honestly rejected | rewrite/macro staged to v1.x; no silent parsing as something else |
 | direct call `f(args)` (`CallExpr`) | accepted+validated | positional; arity/type checked; `main` not callable |

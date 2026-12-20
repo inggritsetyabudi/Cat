@@ -280,18 +280,7 @@ def compiler_path() -> str:
     return str(Path(os.environ.get("CLAW_EXE", Path(__file__).resolve().parents[2] / "build" / "claw")).resolve())
 
 
-def product_default(compiler: str) -> bool:
-    # Product compiler: oracle native builds use `claw build` with no
-    # backend flag (llvm-direct-lld). The no-LLVM legacy-only variant
-    # rejects that default by design, so it keeps the explicit legacy
-    # path; the summary line names which backend produced the evidence.
-    version = subprocess.run([compiler, "--version"], capture_output=True,
-                             text=True, check=False)
-    return "no-LLVM legacy-only" not in (version.stdout + version.stderr)
-
-
-def run(compiler: str, case: Case, root: Path,
-        default_backend: bool) -> tuple[bool, str]:
+def run(compiler: str, case: Case, root: Path) -> tuple[bool, str]:
     path = root / f"{case.name}.cat"
     path.write_text(case.source, encoding="utf-8")
     env = dict(os.environ, NO_COLOR="1")
@@ -308,7 +297,7 @@ def run(compiler: str, case: Case, root: Path,
         return True, output
     if case.build:
         exe = root / f"{case.name}.exe"
-        build_args = [compiler, "build"] + ([] if default_backend else ["--native-backend=clang"]) + [str(path), str(exe)]
+        build_args = [compiler, "build", str(path), str(exe)]
         built = subprocess.run(build_args, capture_output=True, text=True, timeout=30, env=env)
         if built.returncode != 0:
             return False, "check accepted but bounded build failed\n" + (built.stdout + built.stderr)
@@ -324,11 +313,10 @@ def main() -> int:
     if not Path(compiler).is_file() or not os.access(compiler, os.X_OK):
         print(f"pattern oracle: missing executable: {compiler}", file=sys.stderr); return 2
     cases = generated_cases()
-    default_backend = product_default(compiler)
     with tempfile.TemporaryDirectory(prefix="claw-pattern-oracle-") as td:
         root = Path(td)
         for case in cases:
-            ok, detail = run(compiler, case, root, default_backend)
+            ok, detail = run(compiler, case, root)
             if not ok:
                 print(f"pattern oracle mismatch: {case.name}", file=sys.stderr)
                 print(f"finite universe: {sorted(case.universe)}", file=sys.stderr)
@@ -338,8 +326,7 @@ def main() -> int:
                 return 1
     accepted = sum(c.expected_accept for c in cases)
     built = sum(c.build and c.expected_accept for c in cases)
-    backend = "default llvm-direct-lld (no flag)" if default_backend else "legacy clang (no-LLVM variant)"
-    print(f"pattern oracle: {len(cases)} deterministic cases passed (seed={SEED}, accept={accepted}, reject={len(cases)-accepted}, built={built}, native backend={backend})")
+    print(f"pattern oracle: {len(cases)} deterministic cases passed (seed={SEED}, accept={accepted}, reject={len(cases)-accepted}, built={built}, native backend=default llvm-direct-lld (no flag))")
     print("scope: finite independent choice-tag, nested tuple-shape, and nested variant matching; not a general exhaustiveness proof")
     return 0
 

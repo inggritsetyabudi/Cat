@@ -1,5 +1,8 @@
 # Desain beku identitas native Cat — untuk Setya, 11 Des 2026
 
+> **Banner Fase 3 (20 Des 2026):** dokumen rencana bertanggal ini historis. Runtime C dan jalur legacy `--native-backend=clang` sudah pensiun (flag ditolak `error[CAT0302]`, backend default `llvm-direct-lld`); varian tanpa LLVM frontend-only; `llvm-object`/`llvm-direct` + emitter teks tetap sampai Fase 4 dan masih me-link `clang` eksternal. Sebutan legacy/runtime C di bawah dibaca sebagai keadaan saat rencana ditulis, bukan kontrak saat ini — lihat `docs/compiler/STATUS.md` dan `docs/getting_started/CLI.md`.
+
+
 Status: BEKU untuk irisan pertama. Acuan: ide + PRD Setya
 (`design/prd/PRD.md`, `PRD-CHANGES-v0.1-to-v1.0.md`, `ROADMAP-v1-plus.md`),
 lalu `SPEC.md`, `docs/compiler/native-llvm-migration.md`, matriks v0.1–v0.3.

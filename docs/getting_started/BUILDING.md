@@ -10,14 +10,14 @@ Claw is the C++20 compiler for C@. Build the compiler first, then use it to chec
 | CMake 3.20+ | Configure the compiler build |
 | Ninja | Build generator used by CI and these instructions |
 | LLVM SDK exactly 23.1.3 (static components + headers) | Product build: linked into Claw for the default `llvm-direct-lld` backend |
-| `clang` on `PATH` | Only the explicit deprecated legacy backend (`--native-backend=clang`, see below) and test relinks |
+| `clang` on `PATH` | Building Claw itself, the transitional `llvm-object`/`llvm-direct` paths (external `clang` link, Fase 4), and test relinks; the default backend needs no external `clang` |
 | Bash, Python 3, `diff`, standard shell utilities | Run the repository's regression suites |
 
-The **product build is the CMake default**: LLVM is linked into Claw and `claw build` defaults to `llvm-direct-lld` with no external `clang`. It currently requires native GNU/Linux x86_64 and an explicit exact LLVM 23.1.3 SDK (`-DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config`); configuring without that path fails with a message naming the alternative. The **explicit no-LLVM variant** (`-DCLAW_WITHOUT_LLVM=ON`) is a legacy-only build: frontend plus the explicit `--native-backend=clang` path; the product default and `llvm-*` backends are rejected there with a diagnostic, never a silent fallback. The legacy alias `CLAW_ENABLE_LLVM_OBJECT=ON` is still honored when given explicitly; `=OFF` no longer selects the no-LLVM variant silently and fails configure with a pointer to `-DCLAW_WITHOUT_LLVM=ON`.
+The **product build is the CMake default**: LLVM is linked into Claw and `claw build` defaults to `llvm-direct-lld` with no external `clang`. It currently requires native GNU/Linux x86_64 (the only proven target) and an explicit exact LLVM 23.1.3 SDK (`-DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config`); configuring without that path fails with a message naming the alternative. The **explicit no-LLVM variant** (`-DCLAW_WITHOUT_LLVM=ON`) is frontend-only: `check`, `fmt`, `doc`, `mir-check`, and IR inspection work, while native `build`/`run` and every `llvm-*` backend are rejected honestly with a diagnostic naming the rebuild with the exact LLVM SDK 23.1.3 — never a silent fallback.
 
-**The legacy backend is deprecated.** `--native-backend=clang` (textual LLVM IR plus the bundled C runtime, compiled and linked by external `clang`) still builds and runs exactly as before, but selecting it now prints a `warning[CAT0302]` deprecation diagnostic naming the default `llvm-direct-lld` backend as its replacement; the legacy backend will be removed in a future release. Its parity is frozen: new language features are not required to be implemented in the C runtime, while security bugfixes to it still are. Completeness work is frontend-first (semantic analysis, HIR, MIR, LIR) plus the default backend; retiring the C runtime and removing the legacy backend outright remain required future work after the remaining divergences are closed or decided and this deprecation has stood for a full milestone — deprecation is the notice, not the removal. The default build prints no such warning. On the no-LLVM variant the legacy backend is the only native backend that build includes, so its warning says so instead of telling you to drop the flag there; the replacement is the product compiler's default backend. See [CLI](CLI.md#build-output-and-runtime).
+**The legacy backend and the C runtime were retired on 2026-12-20 (Fase 3).** `--native-backend=clang` no longer builds anything: selecting it is rejected with `error[CAT0302]`, a coded tutor diagnostic naming the default `llvm-direct-lld` backend — remove the flag to use the default. The explicit transitional `llvm-object`/`llvm-direct` paths and the text emitter remain until Fase 4 and still link through external `clang`; the no-clang claim belongs to the default backend only. Windows has no native backend until a product Windows backend exists, and Windows CI stays parked disabled. See [CLI](CLI.md#build-output-and-runtime).
 
-The automated matrix in [ci.yml](../../.github/workflows/ci.yml) uses Ubuntu 24.04 and Windows with MSYS2 UCRT64. Linux jobs build the explicit no-LLVM variant (Release and sanitizers, plus its rejection ctest), the product LLVM backend (exact 23.1.3 SDK downloaded from the official LLVM release with a pinned SHA-256, full product ctest including the direct sweep), and the product backend under ASan/UBSan/LSan (Cat's own code instrumented; the prebuilt LLVM/LLD archives are not). Windows remains the no-LLVM variant. Other hosts and compilers are not established by that matrix.
+The automated matrix in [ci.yml](../../.github/workflows/ci.yml) uses Ubuntu 24.04. Linux jobs build the explicit no-LLVM frontend-only variant (Release and sanitizers, plus its rejection ctest), the product LLVM backend (exact 23.1.3 SDK downloaded from the official LLVM release with a pinned SHA-256, full product ctest including the direct sweep), and the product backend under ASan/UBSan/LSan (Cat's own code instrumented; the prebuilt LLVM/LLD archives are not). Windows jobs are parked disabled and Windows has no native backend until a product Windows backend exists. Other hosts and compilers are not established by that matrix.
 
 All commands below run from the repository root (the directory containing the top-level `CMakeLists.txt`).
 
@@ -53,7 +53,7 @@ export CLAW_EXE="$PWD/build-product/claw"
 ctest --test-dir build-product --output-on-failure
 ```
 
-For the explicit no-LLVM legacy-only variant instead (also built by CI, and the only variant on Windows):
+For the explicit no-LLVM frontend-only variant instead (also built by CI; native build/run are rejected there):
 
 ```bash
 cmake -S . -B build-ci -G Ninja \
@@ -71,9 +71,9 @@ bash tests/run_all_tests.sh
 
 For a compiler development build, use a separate directory such as `build-dev` with `-DCMAKE_BUILD_TYPE=Debug`. Do not reuse a CMake cache after changing toolchains. Native Cat builds independently default to the unoptimized profile on the default `llvm-direct-lld` backend; use `claw build --release` for the optimized profile. This optimization selection does not complete PRD debug/release language semantics.
 
-## Windows: MSYS2 UCRT64
+## Windows: MSYS2 UCRT64 (frontend-only)
 
-Use the **MSYS2 UCRT64 shell**, not a plain PowerShell or a different MSYS2 environment, for the commands in this section. The CI installs the following packages:
+Windows has **no native backend** until a product Windows backend exists, and Windows CI is parked disabled. The build below produces the frontend-only no-LLVM variant: `check`/`fmt`/`doc`/`mir-check` and IR inspection work; native `build`/`run` are rejected honestly. Use the **MSYS2 UCRT64 shell**, not a plain PowerShell or a different MSYS2 environment, for the commands in this section. The CI installs the following packages:
 
 ```bash
 pacman -S --needed \
@@ -94,7 +94,7 @@ export CLAW_EXE="$PWD/build-ci/claw.exe"
 bash tests/run_all_tests.sh
 ```
 
-Check `which clang clang++ cmake ninja` if paths resolve outside `/ucrt64/bin`. Avoid mixing UCRT64 tools with a different MinGW runtime.
+Check `which clang clang++ cmake ninja` if paths resolve outside `/ucrt64/bin`. Avoid mixing UCRT64 tools with a different MinGW runtime. Do not read a successful frontend build here as Windows native support: only GNU/Linux x86_64 is proven.
 
 ## Compile a Cat program
 
@@ -115,7 +115,7 @@ With `CLAW_EXE` still set to the absolute compiler path:
 /path/to/hello.exe
 ```
 
-Replace the illustrative paths with your actual paths; quote any path containing spaces. Claw appends `.exe` when an explicit output has no extension. Without an explicit output, it creates `build/<name>.exe` under the loaded package root, using the manifest project name if present or the entry source stem otherwise. A sibling `.ll` file is retained for inspection. On Linux, the output is a Linux native binary despite the `.exe` name.
+Replace the illustrative paths with your actual paths; quote any path containing spaces. Claw appends `.exe` when an explicit output has no extension. Without an explicit output, it creates `build/<name>.exe` under the loaded package root, using the manifest project name if present or the entry source stem otherwise. A sibling `.ll` file is retained for inspection. On Linux, the output is a Linux native binary despite the `.exe` name. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
 
 For a structured workspace, put `main.cat` at its root and run `check`, `validate`, or `build` on the directory or `claw.toml`. A minimal manifest is:
 
@@ -130,9 +130,9 @@ edition = "2025"
 
 The manifest's project version is not the compiler's release version. See the [language reference](../../SPEC.md#modules-and-workspaces) and [CLI reference](CLI.md) for entry rules and input behavior.
 
-## Runtime packaging
+## Runtime
 
-The CMake target copies [native_runtime.c](../../runtime/legacy/native_runtime.c) to `runtime/legacy/native_runtime.c` next to the built compiler. Only the explicit deprecated legacy `--native-backend=clang` path locates that source relative to the compiler and passes it to `clang` with the emitted LLVM IR; the default backend emits its runtime as IR and needs no bundle. Keep the executable and its adjacent `runtime/` directory together when moving a build that must serve the legacy path. This is a source-build workflow, not an installer or a claim of a supported release distribution.
+There is no runtime bundle to package: the C runtime was retired on 2026-12-20 (Fase 3) together with the legacy `--native-backend=clang` path, and the default backend emits its runtime as LLVM IR inside the program module. Nothing needs to sit beside the compiler executable for native builds. This is a source-build workflow, not an installer or a claim of a supported release distribution.
 
 ## Common failures
 
@@ -140,10 +140,9 @@ The CMake target copies [native_runtime.c](../../runtime/legacy/native_runtime.c
 | --- | --- |
 | CMake cannot find a C++ compiler | Install the toolchain, inspect `PATH`, and configure a fresh build directory. |
 | A test uses the wrong binary | Export an absolute `CLAW_EXE` pointing to this build, including `.exe` on Windows. |
-| Native build cannot launch `clang` | Only the explicit deprecated legacy backend needs it: run `clang --version` in the same shell; Claw searches `PATH` on that path. The default backend needs no external `clang`. |
+| Native build cannot launch `clang` | Only the transitional `llvm-object`/`llvm-direct` paths need it (external `clang` link until Fase 4): run `clang --version` in the same shell. The default backend needs no external `clang`; `--native-backend=clang` itself was retired 2026-12-20 and is rejected with `error[CAT0302]`. |
 | Configure fails asking for `CLAW_LLVM_CONFIG` | The product default needs the exact LLVM 23.1.3 SDK path, or configure the explicit no-LLVM variant with `-DCLAW_WITHOUT_LLVM=ON`. |
-| `claw build` rejects the default backend | That binary is the no-LLVM variant; rebuild the product compiler or rerun with `--native-backend=clang`. |
-| Native runtime cannot be found | Restore the bundled `runtime/legacy/native_runtime.c` beside the compiler or rebuild the target. |
+| `claw build` rejects the default backend | That binary is the no-LLVM frontend-only variant; rebuild the product compiler with the exact LLVM SDK 23.1.3. There is no legacy rerun: `--native-backend=clang` was retired 2026-12-20 (`error[CAT0302]`). |
 | `check` succeeds but `llvm` or `build` fails | Frontend acceptance is broader than the tested native subset; inspect [status](../compiler/STATUS.md) and the generated diagnostics/IR. |
 | Workspace has an entry error | Ensure root `main.cat` contains exactly one parameterless `main` returning `Unit` or `Int32`. |
 | Tests fail only on Windows output bytes | Preserve the existing platform-aware assertions; UCRT text stdout can expand LF to CRLF. Do not globally weaken byte checks. |

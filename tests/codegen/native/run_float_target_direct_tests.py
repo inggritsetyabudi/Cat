@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
-import shutil
 import struct
 import subprocess
 import sys
@@ -15,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[3]
 TESTS = ROOT / "tests"
 FIXTURE = TESTS / "codegen" / "native" / "fixtures" / "revise_float_target_direct.cat"
 ARTIFACTS = TESTS / "codegen" / "native" / "artifacts"
-RUNTIME = ROOT / "runtime" / "legacy" / "native_runtime.c"
 SUCCESS = "float-target-direct-ok\n"
 
 
@@ -40,9 +38,25 @@ def require_success(result: subprocess.CompletedProcess[str], description: str) 
         raise AssertionError(f"{description} failed ({result.returncode}):\n{result.stdout}")
 
 
-def promoted32(bits: int) -> str:
-    value = struct.unpack(">f", struct.pack(">I", bits))[0]
-    return "0X" + struct.pack(">d", value).hex().upper()
+def constant_bits(token: str, width: int) -> int:
+    """Exact bits of an LLVM IR float/double constant token.
+
+    The default backend's .ll uses the LLVM printer spelling: decimal
+    scientific for exactly-representable values, f0x<hex> otherwise.
+    """
+    if token.lower().startswith("f0x"):
+        return int(token[3:], 16)
+    value = float(token)
+    if width == 32:
+        return struct.unpack(">I", struct.pack(">f", value))[0]
+    return struct.unpack(">Q", struct.pack(">d", value))[0]
+
+
+def stored_bits(ir: str, kind: str, binding: str, width: int) -> int:
+    match = re.search(
+        rf"store {kind} (\S+), ptr %{binding}\.addr\b", ir)
+    assert match, f"no store for {binding} in default IR"
+    return constant_bits(match.group(1), width)
 
 
 def main() -> None:
@@ -53,12 +67,12 @@ def main() -> None:
     for path in (output, ll):
         path.unlink(missing_ok=True)
     require_success(run([claw, "check", str(FIXTURE)]), "positive semantic check")
-    require_success(run([claw, "build", "--native-backend=clang", str(FIXTURE), str(output)]), "positive native build")
+    require_success(run([claw, "build", str(FIXTURE), str(output)]), "positive native build")
     assert output.is_file() and ll.is_file(), "native build omitted expected artifacts"
     native = run([str(output)])
     require_success(native, "positive native execution")
     assert native.stdout.replace("\r", "") == SUCCESS, repr(native.stdout)
-    ir = ll.read_text().upper()
+    ir = ll.read_text()
     expected32 = {
         "one32": 0x3F800000, "tie32": 0x3F800000,
         "above_tie32": 0x3F800001, "max32": 0x7F7FFFFF,
@@ -66,15 +80,16 @@ def main() -> None:
         "min_normal32": 0x00800000, "subnormal32": 0x00000001,
     }
     for binding, bits in expected32.items():
-        pattern = rf"STORE FLOAT {promoted32(bits)}, PTR %{binding.upper()}\.ADDR"
-        assert re.search(pattern, ir), f"wrong Float32 bits for {binding}: {promoted32(bits)}"
-    for binding, bits in {"max64": "7FEFFFFFFFFFFFFF", "min_normal64": "0010000000000000",
-                          "subnormal64": "0000000000000001", "rounded64": "3FF0000000000001"}.items():
-        assert f"STORE DOUBLE 0X{bits}, PTR %{binding.upper()}.ADDR" in ir, binding
+        actual = stored_bits(ir, "float", binding, 32)
+        assert actual == bits, f"wrong Float32 bits for {binding}: {actual:#010x} != {bits:#010x}"
+    for binding, bits in {"max64": 0x7FEFFFFFFFFFFFFF, "min_normal64": 0x0010000000000000,
+                          "subnormal64": 0x0000000000000001, "rounded64": 0x3FF0000000000001}.items():
+        actual = stored_bits(ir, "double", binding, 64)
+        assert actual == bits, f"wrong Float64 bits for {binding}: {actual:#018x} != {bits:#018x}"
     # Unary minus must retain fneg on positive zero, not lose the sign while parsing.
-    assert "FNEG FLOAT 0X0000000000000000" in ir, "missing Float32 signed zero"
-    assert "FNEG DOUBLE 0X0000000000000000" in ir, "missing Float64 signed zero"
-    assert "FCMP" in ir
+    assert re.search(r"fneg float 0\.0+e\+00", ir), "missing Float32 signed zero"
+    assert re.search(r"fneg double 0\.0+e\+00", ir), "missing Float64 signed zero"
+    assert "fcmp" in ir
     print("[float/pass] check, native, target bits, direct rounding and signed-zero IR")
 
     paths_fixture = FIXTURE.with_name("revise_float_literal_paths.cat")
@@ -83,13 +98,15 @@ def main() -> None:
     for path in (paths_output, paths_ll):
         path.unlink(missing_ok=True)
     require_success(run([claw, "check", str(paths_fixture)]), "literal paths semantic check")
-    require_success(run([claw, "build", "--native-backend=clang", str(paths_fixture), str(paths_output)]), "literal paths build")
+    require_success(run([claw, "build", str(paths_fixture), str(paths_output)]), "literal paths build")
     paths_native = run([str(paths_output)])
     require_success(paths_native, "static/tuple/carrier/assignment native execution")
     assert paths_native.stdout == "", paths_native.stdout
-    paths_ir = paths_ll.read_text().upper()
-    assert "CONSTANT FLOAT 0X3FF4000000000000" in paths_ir, "incorrect static Float32"
-    assert "CONSTANT DOUBLE 0X0000000000000001" in paths_ir, "incorrect static subnormal"
+    paths_ir = paths_ll.read_text()
+    static32 = re.search(r"::ratio\" = internal constant float (\S+)", paths_ir)
+    assert static32 and constant_bits(static32.group(1), 32) == 0x3FA00000, "incorrect static Float32"
+    static64 = re.search(r"::tiny\" = internal constant double (\S+)", paths_ir)
+    assert static64 and constant_bits(static64.group(1), 64) == 0x0000000000000001, "incorrect static subnormal"
     print("[float/pass] static, tuple, unary, carrier, assignment, contextual if/pick")
 
     # Each case is a separate compilation: an earlier diagnostic cannot mask a bug.
@@ -129,7 +146,7 @@ def main() -> None:
             source.write_text((body + "\nfn main() -> Int32 { return 0 }\n") if body.startswith("static ") else
                               ("fn main() -> Int32 {\n" + body + "\nreturn 0\n}\n"))
             for command in ("check", "build"):
-                result = run([claw, command, str(source)] + (["--native-backend=clang", str(target)] if command == "build" else []))
+                result = run([claw, command, str(source)] + ([str(target)] if command == "build" else []))
                 assert result.returncode != 0, f"{name} unexpectedly passed {command}"
                 headers = re.findall(r"^error(?:\[[^\]]+\])?: .*\S.*$",
                                      result.stdout, re.MULTILINE)
@@ -145,38 +162,34 @@ def main() -> None:
                 assert not target.exists() and not target.with_suffix(".ll").exists(), name
     print(f"[float/pass] {len(cases)} independent rejection cases through check and build")
 
-    # First clang on PATH may lack compiler-rt; probe candidates below.
-    clang = None
-    override = os.environ.get("CLAW_SANITIZER_CLANG")
-    candidate_names = [override] if override else \
-        ["clang"] + [f"clang-{n}" for n in range(23, 13, -1)]
-    with tempfile.TemporaryDirectory(prefix="claw-float-sanitizer-") as temp:
-        tempdir = Path(temp)
-        probe_c = tempdir / "probe.c"
-        probe_out = tempdir / "probe.exe"
-        probe_c.write_text("int main(void) { return 0; }\n")
-        flags = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer"]
-        probe = None
-        for name in candidate_names:
-            found = shutil.which(name) if name else None
-            if not found:
-                continue
-            probe = run([found, *flags, str(probe_c), "-o", str(probe_out)])
-            if probe.returncode == 0:
-                clang = found
-                break
-        if clang is None:
-            print("[float/sanitizer/skip] toolchain cannot link ASan/UBSan/LSan probe")
-        else:
+    # Sanitizer relink: program .ll + runtime-ir.ll (IR runtime text
+    # from the claw-runtime-ir helper beside claw), clang probed for
+    # LLVM 23 IR + ASan/UBSan/LSan. Mandatory on Linux.
+    sys.path.insert(0, str(TESTS))
+    from claw_runtime_ir import RelinkFailure, runtime_ir, sanitizer_clang
+    try:
+        clang = sanitizer_clang()
+        runtime = runtime_ir(Path(claw), ARTIFACTS)
+    except RelinkFailure as exc:
+        raise AssertionError(str(exc)) from exc
+    flags = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer"]
+    if clang is None:
+        if sys.platform.startswith("linux"):
+            raise AssertionError(
+                "Linux ASan/UBSan/LSan target runtime is mandatory: "
+                "set CLAW_SANITIZER_CLANG to the LLVM SDK clang")
+        print("[float/sanitizer/skip] toolchain cannot link ASan/UBSan/LSan probe")
+    else:
+        with tempfile.TemporaryDirectory(prefix="claw-float-sanitizer-") as temp:
+            tempdir = Path(temp)
             for index, (input_ll, expected) in enumerate(((ll, SUCCESS), (paths_ll, ""))):
                 sanitized = tempdir / f"float-sanitized-{index}.exe"
-                require_success(run([clang, *flags, "-O1", "-g", str(input_ll), str(RUNTIME), "-o", str(sanitized)]), "sanitizer link")
+                require_success(run([clang, *flags, "-O1", "-g", str(input_ll), str(runtime), "-o", str(sanitized)]), "sanitizer link")
                 checked = run([str(sanitized)], env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
                                                     "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"})
                 require_success(checked, "sanitized native execution")
                 assert checked.stdout.replace("\r", "") == expected, checked.stdout
-            print("[float/sanitizer/pass] emitted IR and runtime under ASan/UBSan/LSan")
-
+        print("[float/sanitizer/pass] emitted IR and IR runtime under ASan/UBSan/LSan")
 
 if __name__ == "__main__":
     try:

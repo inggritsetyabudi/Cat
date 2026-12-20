@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Durable v0.1-v0.3 check/LLVM/build/run composition gate.
 
-The driver emits an executable entry wrapper and links at -O2. Its generated
-LLVM is also independently compiled at -O0 and -O2, with and without target
-ASan/UBSan/LSan. Instrumented compiler coverage is a separate full-suite CI job.
+The default build (llvm-direct-lld, no flag) emits an executable entry
+wrapper; its program .ll beside the executable is also independently
+relinked at -O0 and -O2 against runtime-ir.ll (the IR runtime text from
+the claw-runtime-ir helper beside claw), with and without target
+ASan/UBSan/LSan. The cleanup oracle renames @free calls in a copy of
+runtime-ir.ll to @claw.observe.free (observe_cleanup.c) so the exact
+free timeline stays observable without the retired C runtime.
+Instrumented compiler coverage is a separate full-suite CI job.
 """
 from __future__ import annotations
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -20,8 +24,8 @@ fallback = ROOT / "build" / "claw"
 if not fallback.is_file():
     fallback = ROOT / "build-ucrt64-clang" / "claw.exe"
 CLAW = Path(os.environ.get("CLAW_EXE", str(fallback))).resolve()
-_version = subprocess.run([str(CLAW), "--version"], capture_output=True, text=True, check=False)
-PRODUCT = "no-LLVM legacy-only" not in (_version.stdout + _version.stderr)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from claw_runtime_ir import RelinkFailure, runtime_ir, sanitizer_clang
 CASES = [
     ("composition_core", FIX / "composition_core.cat", "9\n11\n15\n12\n15\n8\nA\n2\n"),
     ("composition_workspace", FIX / "composition_workspace", "9\n5\n"),
@@ -73,38 +77,35 @@ def main() -> int:
         print(f"missing compiler executable: {CLAW}", file=sys.stderr)
         return 2
     ART.mkdir(parents=True, exist_ok=True)
-    probe = ART / "sanitizer_probe.exe"
-    # The first `clang` on PATH may lack a working sanitizer runtime
-    # (e.g. a compiler-only install without compiler-rt) while a
-    # versioned clang beside it works; probe candidates in order and
-    # use the first whose ASan/UBSan/LSan probe links and runs.
-    candidates = []
-    override = os.environ.get("CLAW_SANITIZER_CLANG")
-    names = [override] if override else \
-        ["clang"] + [f"clang-{n}" for n in range(23, 13, -1)]
-    for name in names:
-        found = shutil.which(name) if name else None
-        if found and found not in candidates:
-            candidates.append(found)
-    if not candidates:
-        fail("clang is required to verify and relink generated LLVM")
-    clang = candidates[0]
-    sanitized = False
-    p = None
-    for candidate in candidates:
-        probe.unlink(missing_ok=True)
-        p = run([candidate, *SAN_FLAGS, "-x", "c", "-", "-o", str(probe)],
-                input="int main(void) { return 0; }\n")
-        if p.returncode == 0:
-            p = run([str(probe)], env=SAN_ENV)
-            if p.returncode == 0 and not p.stderr:
-                clang = candidate
-                sanitized = True
-                break
+    # Relink clang must parse LLVM 23 IR and link ASan/UBSan/LSan;
+    # probe candidates with current-dialect IR (claw_runtime_ir).
+    try:
+        clang = sanitizer_clang()
+        runtime = runtime_ir(CLAW, ART)
+    except RelinkFailure as exc:
+        fail(str(exc))
+    sanitized = clang is not None
     if not sanitized:
         if sys.platform.startswith("linux"):
-            fail("Linux ASan/UBSan/LSan target runtime is mandatory", p)
-        print(f"[composition/sanitizer/skip] target runtime unavailable on {sys.platform}: {p.stderr.strip()}")
+            fail("Linux ASan/UBSan/LSan target runtime is mandatory: "
+                 "no clang parses LLVM 23 IR with sanitizers "
+                 "(set CLAW_SANITIZER_CLANG to the LLVM SDK clang)")
+        print(f"[composition/sanitizer/skip] target runtime unavailable on {sys.platform}")
+        # Non-sanitizer O0/O2 relinks still need an LLVM 23 IR clang.
+        from claw_runtime_ir import ir_clang
+        try:
+            clang = ir_clang()
+        except RelinkFailure as exc:
+            fail(str(exc))
+    # Cleanup oracle runtime: rename @free in a runtime-ir copy so
+    # observe_cleanup.c sees every runtime free (and calls real free).
+    observe_runtime = ART / "runtime-ir-observe.ll"
+    runtime_text = runtime.read_text(encoding="utf-8")
+    if "@free(" not in runtime_text:
+        fail("runtime-ir.ll has no @free calls for the cleanup oracle")
+    observe_runtime.write_text(
+        runtime_text.replace("@free(", "@claw.observe.free("),
+        encoding="utf-8")
     runs = 0
     for name, source, expected in CASES:
         print(f"[composition/check] {name}", flush=True)
@@ -119,40 +120,20 @@ def main() -> int:
         if p.returncode or not p.stdout or "::main" not in p.stdout:
             fail(f"LLVM emission failed for {name}", p)
         (ART / f"{name}.module.ll").write_text(p.stdout, encoding="utf-8")
-        p = run([str(CLAW), "build", "--native-backend=clang", str(source), str(exe)])
+        p = run([str(CLAW), "build", str(source), str(exe)])
         if p.returncode or not exe.is_file() or not ll.is_file():
             fail(f"native build or generated LLVM missing for {name}", p)
         if "define i32 @main()" not in ll.read_text(encoding="utf-8"):
             fail(f"native LLVM entry wrapper missing for {name}")
         execute(exe, expected)
         runs += 1
-        # Product default (no flag): llvm-direct-lld must accept every
-        # composition fixture, including the local-module workspace, with
-        # the same exact stdout as the legacy path. The no-LLVM legacy-only
-        # variant rejects that default by design, so this assertion is
-        # product-only (also registered in product ctest); the skip is
-        # recorded, never silent.
-        if PRODUCT:
-            default_exe = ART / f"{name}.default.exe"
-            default_exe.unlink(missing_ok=True)
-            p = run([str(CLAW), "build", str(source), str(default_exe)])
-            if p.returncode or not default_exe.is_file():
-                fail(f"default build failed for {name}", p)
-            execute(default_exe, expected)
-            runs += 1
-            print(f"[composition/default/pass] {name}: exact stdout", flush=True)
-        else:
-            print(f"[composition/default/skip] {name}: no-LLVM legacy-only variant", flush=True)
         for optimization in ("O0", "O2"):
             for instrumented in ([False, True] if sanitized else [False]):
                 variant = ART / f"{name}.{optimization}{'.san' if instrumented else ''}.exe"
                 variant.unlink(missing_ok=True)
-                runtime_c = ROOT / "runtime" / "legacy" / "native_runtime.c"
-                if not runtime_c.is_file():
-                    runtime_c = ROOT / "runtime" / "native_runtime.c"
                 p = run([clang, "-Wno-override-module", f"-{optimization}",
                          *(SAN_FLAGS if instrumented else []), str(ll),
-                         str(runtime_c), "-o", str(variant)])
+                         str(runtime), "-o", str(variant)])
                 if p.returncode or not variant.is_file():
                     fail(f"LLVM verification/relink failed for {variant.name}", p)
                 execute(variant, expected, sanitized=instrumented)
@@ -165,7 +146,8 @@ def main() -> int:
                 observed = ART / f"{name}.{optimization}.cleanup.exe"
                 observed.unlink(missing_ok=True)
                 p = run([clang, "-Wno-override-module", f"-{optimization}", str(ll),
-                         str(HERE / "observe_cleanup_runtime.c"), "-o", str(observed)])
+                         str(observe_runtime),
+                         str(HERE / "observe_cleanup.c"), "-o", str(observed)])
                 if p.returncode or not observed.is_file():
                     fail(f"cleanup oracle relink failed for {observed.name}", p)
                 execute(observed, "cleanup\nfailure\ncleanup\nafter\n")

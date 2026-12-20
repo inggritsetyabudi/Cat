@@ -10,9 +10,8 @@ from __future__ import annotations
 import os
 import pathlib
 import re
-import shutil
 import subprocess
-import tempfile
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 HERE = pathlib.Path(__file__).resolve().parent
@@ -91,16 +90,19 @@ def emit(claw, stem, text=None, path=None):
 def build(claw, stem, text):
     path = source(stem, text)
     output = ARTIFACTS / (stem + ".exe")
-    result = run([claw, "build", "--native-backend=clang", path, output])
+    result = run([claw, "build", path, output])
     if result.returncode or not output.is_file() or not output.with_suffix(".ll").is_file():
         fail("native build rejected " + stem, result)
     return output
 
 
+RUNTIME_IR = None  # set in main(): runtime-ir.ll beside claw
+
+
 def link(clang, ir, harness, stem, flags):
     output = ARTIFACTS / (stem + ".exe")
     result = run([clang, "-Wno-override-module", *flags, ir, harness,
-                  ROOT / "runtime" / "legacy" / "native_runtime.c", "-o", output])
+                  RUNTIME_IR, "-o", output])
     if result.returncode:
         fail("clang link failed: " + stem, result)
     return output
@@ -217,15 +219,14 @@ def execute_cases(executable, cases, label):
 
 
 def sanitizer_flags(clang):
-    flags = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-O1"]
-    with tempfile.TemporaryDirectory(prefix="cat-integer-sanitizer-") as directory:
-        probe = pathlib.Path(directory) / "probe.exe"
-        result = run([clang, *flags, "-x", "c", "-", "-o", probe], input="int main(void) { return 0; }\n")
-        if result.returncode:
-            print("[sanitizer/skip] clang ASan/UBSan/LSan runtimes unavailable")
-            return None
-        success([probe], "sanitizer availability", "")
-    return flags
+    # clang was already probed for LLVM 23 IR + ASan/UBSan/LSan by
+    # claw_runtime_ir.sanitizer_clang; None means no such clang.
+    if clang is None:
+        print("[sanitizer/skip] no clang parses LLVM 23 IR with "
+              "ASan/UBSan/LSan runtimes")
+        return None
+    return ["-fsanitize=address,undefined,leak",
+            "-fno-omit-frame-pointer", "-O1"]
 
 
 def test_integer_matrix(claw, clang, sanflags):
@@ -393,11 +394,24 @@ def main():
     os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
     os.environ.setdefault("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
     claw = compiler()
-    clang = shutil.which("clang")
-    if not clang:
-        fail("clang is required by the native test suite")
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    sanflags = sanitizer_flags(clang)
+    # Relink clang must parse LLVM 23 IR; runtime is runtime-ir.ll
+    # from the claw-runtime-ir helper beside claw, never the retired
+    # C runtime. No IR-capable clang is a hard failure.
+    sys.path.insert(0, str(HERE.parent.parent))
+    from claw_runtime_ir import RelinkFailure, ir_clang, runtime_ir, sanitizer_clang
+    global RUNTIME_IR
+    try:
+        RUNTIME_IR = runtime_ir(claw, ARTIFACTS)
+        clang = sanitizer_clang()
+        sanflags = sanitizer_flags(clang)
+        if clang is None:
+            if sys.platform.startswith("linux"):
+                fail("Linux ASan/UBSan/LSan target runtime is mandatory: "
+                     "set CLAW_SANITIZER_CLANG to the LLVM SDK clang")
+            clang = ir_clang()
+    except RelinkFailure as exc:
+        fail(str(exc))
     functions = test_integer_matrix(claw, clang, sanflags)
     test_constants(claw)
     test_float(claw, clang, sanflags)

@@ -214,27 +214,13 @@ def main() -> int:
                               f"stdout={run.stdout!r} expected={expected!r}")
             runner.results["cases"][f"default/{name}"] = "exact"
 
-        # Usage names the product default and the deprecated legacy path.
+        # Usage names the product default and no longer offers the
+        # retired legacy clang backend.
         usage = runner.run([claw])
         if "llvm-direct-lld (default" not in usage.stdout + usage.stderr:
             raise Failure(f"usage does not name the default backend:\n{usage.stdout}{usage.stderr}")
-        if "clang (deprecated legacy path)" not in usage.stdout + usage.stderr:
-            raise Failure("usage does not name the deprecated legacy backend")
-
-        # The explicit legacy path still builds Arena exactly.
-        if shutil.which("clang") is None:
-            raise Failure("clang is required for the explicit legacy Arena check")
-        legacy = runner.artifacts / "legacy-arena.exe"
-        result = subprocess.run(
-            [str(claw), "build", "--native-backend=clang",
-             str(FIXTURES / "revise_arena.cat"), str(legacy)],
-            text=True, capture_output=True, timeout=120)
-        if result.returncode != 0:
-            raise Failure(f"explicit legacy Arena build failed:\n{result.stdout}{result.stderr}")
-        run = runner.run([legacy])
-        if run.returncode != 0 or run.stdout != "100\n200\n300\n" or run.stderr:
-            raise Failure(f"legacy Arena run mismatch: rc={run.returncode} stdout={run.stdout!r}")
-        runner.results["cases"]["legacy-explicit/arena"] = "exact"
+        if "deprecated legacy" in usage.stdout + usage.stderr:
+            raise Failure("usage still offers the retired legacy backend")
 
         # Link failure sentinel: a safe foreign contract naming a symbol no
         # library provides must fail in LLD, name the symbol, and leave the

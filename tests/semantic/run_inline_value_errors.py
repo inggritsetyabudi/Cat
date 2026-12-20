@@ -52,7 +52,7 @@ def main() -> int:
                 exe = root / f"{name}-{mode}.exe"
                 args = [compiler, mode, str(path)]
                 if mode == "build":
-                    args += ["--native-backend=clang", str(exe)]
+                    args += [str(exe)]
                 result = subprocess.run(args, capture_output=True, text=True,
                                         encoding="utf-8", env=env, timeout=30, check=False)
                 stderr = result.stderr.replace("\r", "")

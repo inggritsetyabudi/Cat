@@ -5,7 +5,10 @@ permissions:
   contents: read
 jobs:
   windows-pty-exact-head:
-    # Disabled by Setya (2026-12-19): Linux-first focus; re-enable by removing this line.
+    # Parked (Setya, 2026-12-19/20): Linux-first focus and no native
+    # backend on Windows until a product Windows backend exists; the
+    # frontend-only build cannot run the native suite. Re-enable only
+    # with that backend, by removing this line.
     if: false
     name: Windows full suite (PTY on exact PR head)
     runs-on: windows-latest

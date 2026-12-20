@@ -25,7 +25,7 @@ run_negative() {
     [[ "$(grep -Foc "$diag" "$log" || true)" == 1 && "$(grep -Ec '^error\[' "$log" || true)" == 1 ]] || { echo "non-exact diagnostic for $name/$mode" >&2; cat "$log" >&2; exit 1; }
   done
   local out="$ARTIFACT_DIR/$name.exe"; rm -f "$out" "${out%.exe}.ll"
-  if "$CLAW_EXE" build --native-backend=clang "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1; then echo "build unexpectedly accepted $name" >&2; exit 1; fi
+  if "$CLAW_EXE" build "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1; then echo "build unexpectedly accepted $name" >&2; exit 1; fi
   build_errors="$(grep -Ec '^error(\[|:)' "$RUN_DIR/$name.build.log" || true)"
   build_failure="$(grep -Foc "error: build failed for \`$name\`" "$RUN_DIR/$name.build.log" || true)"
   [[ "$(grep -Foc "$diag" "$RUN_DIR/$name.build.log" || true)" == 1 && "$build_errors" == 2 && "$build_failure" == 1 ]] || { echo "non-exact diagnostic for $name/build" >&2; cat "$RUN_DIR/$name.build.log" >&2; exit 1; }
@@ -62,7 +62,7 @@ for name in "${!EXPECTED[@]}"; do
   src="$FIXTURE_DIR/$name.cat"; out="$ARTIFACT_DIR/$name.exe"; ll="${out%.exe}.ll"
   [[ -f "$src" ]] || { echo "missing positive fixture: $src" >&2; exit 1; }
   for mode in check mir llvm; do "$CLAW_EXE" "$mode" "$src" >"$RUN_DIR/$name.$mode.log" 2>&1; done
-  rm -f "$out" "$ll"; "$CLAW_EXE" build --native-backend=clang "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1
+  rm -f "$out" "$ll"; "$CLAW_EXE" build "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1
   [[ -x "$out" && -s "$ll" ]] || { echo "positive build artifacts missing: $name" >&2; exit 1; }
   actual="$($out | normalize)"; [[ "$actual" == "${EXPECTED[$name]}" ]] || { echo "stdout mismatch: $name" >&2; printf '%s\n' "$actual" >&2; exit 1; }
   echo "[check/mir/llvm/build/run/pass] $name"
@@ -71,12 +71,31 @@ done
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) echo "[sanitizer/skip] Windows sanitizer runtime is explicitly skipped"; exit 0 ;;
 esac
-# First clang on PATH may lack compiler-rt; probe versioned candidates.
+# Sanitizer relink links program .ll against runtime-ir.ll (IR
+# runtime text from the claw-runtime-ir helper beside claw;
+# CLAW_RUNTIME_IR overrides with a pre-generated .ll or helper path),
+# never the retired C runtime. Missing helper is a hard failure.
+CLAW_EXE_DIR="$(cd -- "$(dirname -- "$CLAW_EXE")" && pwd)"
+if [[ -n "${CLAW_RUNTIME_IR:-}" && "$CLAW_RUNTIME_IR" == *.ll ]]; then
+  RUNTIME_IR="$CLAW_RUNTIME_IR"
+  [[ -f "$RUNTIME_IR" ]] || { echo "CLAW_RUNTIME_IR is not a file: $RUNTIME_IR" >&2; exit 1; }
+else
+  runtime_ir_helper="${CLAW_RUNTIME_IR:-$CLAW_EXE_DIR/claw-runtime-ir}"
+  [[ -x "$runtime_ir_helper" ]] || runtime_ir_helper="$CLAW_EXE_DIR/claw-runtime-ir.exe"
+  [[ -x "$runtime_ir_helper" ]] || { echo "claw-runtime-ir helper missing beside claw: $CLAW_EXE_DIR (set CLAW_RUNTIME_IR)" >&2; exit 1; }
+  RUNTIME_IR="$RUN_DIR/runtime-ir.ll"
+  "$runtime_ir_helper" "$RUNTIME_IR" || { echo "claw-runtime-ir failed to write $RUNTIME_IR" >&2; exit 1; }
+  [[ -s "$RUNTIME_IR" ]] || { echo "claw-runtime-ir wrote an empty $RUNTIME_IR" >&2; exit 1; }
+fi
+# Relink clang must parse LLVM 23 IR: probe candidates with
+# current-dialect IR (nuw GEP) plus the sanitizer flags, not a C
+# hello-world. First clang on PATH may lack compiler-rt.
 SANITIZER_CLANG="${CLAW_SANITIZER_CLANG:-}"
 if [[ -z "$SANITIZER_CLANG" ]]; then
-  for candidate in clang clang-23 clang-22 clang-21 clang-20 clang-19 clang-18 clang-17 clang-16 clang-15 clang-14; do
+  for candidate in clang-23 clang-22 clang-21 clang-20 clang-19 clang-18 clang-17 clang-16 clang-15 clang-14 clang; do
     if command -v "$candidate" >/dev/null 2>&1 && \
-       printf 'int main(void) { return 0; }\n' | "$candidate" -fsanitize=address,undefined,leak -x c - -o "$RUN_DIR/probe" >/dev/null 2>&1; then
+       printf 'define i32 @main() {\n  %%p = alloca i32\n  %%q = getelementptr inbounds nuw i32, ptr %%p, i32 0\n  store i32 0, ptr %%q\n  ret i32 0\n}\n' | "$candidate" -fsanitize=address,undefined,leak -x ir - -o "$RUN_DIR/probe" >/dev/null 2>&1 && \
+       "$RUN_DIR/probe" >/dev/null 2>&1; then
       SANITIZER_CLANG="$candidate"; break
     fi
   done
@@ -89,7 +108,7 @@ for name in "${!EXPECTED[@]}"; do
   ll="$ARTIFACT_DIR/$name.ll"
   for opt in 0 1; do
     san="$RUN_DIR/$name.sanO$opt"
-    "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O"$opt" -g "$ll" "$CLAW_DIR/runtime/legacy/native_runtime.c" -o "$san"
+    "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O"$opt" -g "$ll" "$RUNTIME_IR" -o "$san"
     actual="$(ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=exitcode=23 "$san" | normalize)"
     [[ "$actual" == "${EXPECTED[$name]}" ]] || { echo "sanitized stdout mismatch: $name O$opt" >&2; exit 1; }
   done

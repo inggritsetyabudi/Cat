@@ -54,33 +54,45 @@ void printBuildError(std::string_view message) {
               << message << '\n';
 }
 
-void printLegacyBackendDeprecationWarning() {
-    // The legacy --native-backend=clang path (textual IR + bundled C
-    // runtime + external clang) is deprecated: parity is frozen, new
-    // features are not required in the C runtime (security bugfixes
-    // still are), and the backend will be removed in a future
-    // release. Selecting it still builds and runs exactly as before,
-    // in debug and --release alike; this is a backend-selection
-    // notice, not a source warning, so it never rejects a build.
-    // The help line is variant-honest: on the no-LLVM build the
-    // legacy backend is the only native backend included, so it must
-    // not tell the user to drop the flag there.
+void printRetiredBackendError() {
+    // Fase 3 retirement: --native-backend=clang is recognized only to
+    // reject it. No build is attempted and no artifact is produced.
+    // The help line is variant-honest: on the frontend-only no-LLVM
+    // build the replacement default backend is not included, so it
+    // must not tell the user to simply drop the flag there.
     const bool color = diagnosticColorEnabled();
-    std::cerr << (color ? "\033[1;38;5;214mwarning[CAT0302]:\033[0m "
-                        : "warning[CAT0302]: ")
-              << "the legacy '--native-backend=clang' backend is deprecated "
-                 "and will be removed in a future release\n"
+    std::cerr << (color ? "\033[1;31merror[CAT0302]:\033[0m "
+                        : "error[CAT0302]: ")
+              << "the legacy '--native-backend=clang' backend has been retired\n"
               << (color ? "\033[36m = help:\033[0m " : " = help: ");
 #ifdef CLAW_ENABLE_LLVM_OBJECT
     std::cerr << "remove '--native-backend=clang' to use the default "
-                 "'llvm-direct-lld' backend (no external clang); "
-                 "this build still uses the legacy backend\n";
+                 "'llvm-direct-lld' backend (no external clang)\n";
 #else
-    std::cerr << "the replacement is the product compiler's default "
+    std::cerr << "the replacement is the product default "
                  "'llvm-direct-lld' backend (no external clang), which "
-                 "this no-LLVM build does not include; "
-                 "this build still uses the legacy backend\n";
+                 "this frontend-only build does not include; "
+                 "rebuild Claw with LLVM SDK 23.1.3\n";
 #endif
+}
+
+void printFrontendOnlyBuildRejection(std::string_view backendName) {
+    // Frontend-only (CLAW_WITHOUT_LLVM=ON) variant: no native backend
+    // is included, so build/run are rejected early and honestly,
+    // before progress or semantic analysis. Check, fmt, doc and the
+    // inspection commands keep working in this build.
+    const bool color = diagnosticColorEnabled();
+    std::cerr << (color ? "\033[1;31merror:\033[0m " : "error: ")
+              << "native backend '" << backendName
+              << "' is unavailable: this claw binary is a frontend-only "
+                 "build without LLVM and cannot build or run native "
+                 "executables\n"
+              << (color ? "\033[36m = help:\033[0m " : " = help: ")
+              << "rebuild Claw with LLVM SDK 23.1.3 (the CMake default, "
+                 "via CLAW_LLVM_CONFIG) to use the product default "
+                 "'llvm-direct-lld' backend (no external clang); "
+                 "check/fmt/doc and inspection commands still work in "
+                 "this frontend-only build\n";
 }
 
 void printBuildFailure(std::string_view name) {

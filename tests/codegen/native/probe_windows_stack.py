@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Windows baseline/fixed native status and unmodified PE-stack diagnostic."""
+"""Windows baseline/fixed native status and unmodified PE-stack diagnostic.
+
+Parked with Windows CI: no native backend exists on Windows until a
+product Windows backend lands. Relinks use runtime-ir.ll (IR runtime
+text), never the retired C runtime.
+"""
 from __future__ import annotations
 
 import argparse
@@ -63,7 +68,7 @@ def run_probe(probe: Path, exe: Path, out: Path, err: Path, status: Path, record
             "probe_stdout": result.stdout, "probe_stderr": result.stderr}
 
 
-def one_variant(name: str, compiler: Path, runtime: Path, source: Path, probe: Path,
+def one_variant(name: str, compiler: Path, runtime_ir: Path, source: Path, probe: Path,
                 root: Path, records: list[dict], failures: list[str]) -> None:
     work = root / name
     work.mkdir(parents=True, exist_ok=True)
@@ -79,14 +84,12 @@ def one_variant(name: str, compiler: Path, runtime: Path, source: Path, probe: P
         raise RuntimeError("clang is required")
     command([clang, "-O0", "-c", native_arg(direct_path), "-o", native_arg(direct_path.with_suffix(".o"))], records)
     built = work / f"{name}-built.exe"
-    version = subprocess.run([str(compiler), "--version"], text=True, capture_output=True, check=False)
-    backend = ["--native-backend=clang"] if "no-LLVM legacy-only" in version.stdout + version.stderr else []
-    command([str(compiler), "build", *backend, native_arg(source), native_arg(built)], records)
+    command([str(compiler), "build", native_arg(source), native_arg(built)], records)
     generated = built.with_suffix(".ll")
     assert_windows_llvm(generated.read_text(encoding="utf-8"), f"{name}/build")
     for opt in ("O0", "O2"):
         exe = work / f"{name}-{opt}.exe"
-        command([clang, "-" + opt, "-std=c11", native_arg(generated), native_arg(runtime), "-o", native_arg(exe)], records)
+        command([clang, "-" + opt, native_arg(generated), native_arg(runtime_ir), "-o", native_arg(exe)], records)
         out, err, status = work / f"{opt}.stdout", work / f"{opt}.stderr", work / f"{opt}.status"
         evidence = {"variant": name, "optimization": opt, "exe": str(exe), "pe": parse_pe(exe),
                     **run_probe(probe, exe, out, err, status, records)}
@@ -104,7 +107,7 @@ def one_variant(name: str, compiler: Path, runtime: Path, source: Path, probe: P
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("baseline", "fixed", "baseline-runtime", "fixed-runtime", "baseline-source", "fixed-source", "probe", "output"):
+    for arg in ("baseline", "fixed", "baseline-runtime-ir", "fixed-runtime-ir", "baseline-source", "fixed-source", "probe", "output"):
         parser.add_argument("--" + arg, required=True, type=Path)
     args = parser.parse_args()
     if not WINDOWS:
@@ -117,7 +120,7 @@ def main() -> int:
     report: dict = {"ok": False, "records": records, "failures": failures}
     try:
         for name in ("baseline", "fixed"):
-            one_variant(name, getattr(args, name), getattr(args, name + "_runtime"),
+            one_variant(name, getattr(args, name), getattr(args, name + "_runtime_ir"),
                         getattr(args, name + "_source"), args.probe, args.output, records, failures)
         if failures:
             raise AssertionError("; ".join(failures))

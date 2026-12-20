@@ -51,7 +51,7 @@ A useful pull request description should state:
 [Building Claw](./docs/getting_started/BUILDING.md) is the single canonical build guide — toolchain requirements, the exact LLVM 23.1.3 SDK, and per-platform commands live there and are not copied here. The short version:
 
 - **Product build (CMake default, GNU/Linux x86_64):** configure from the repository root with `-DCLAW_LLVM_CONFIG=/path/to/llvm-23.1.3/bin/llvm-config`; `claw build` then defaults to `llvm-direct-lld` with no external `clang`.
-- **Explicit no-LLVM legacy-only variant:** configure with `-DCLAW_WITHOUT_LLVM=ON`. This is the only variant on Windows (MSYS2 UCRT64) and is also built by CI on Linux. Configuring without either the SDK path or that flag fails on purpose — there is no silent fallback.
+- **Explicit no-LLVM frontend-only variant:** configure with `-DCLAW_WITHOUT_LLVM=ON`. Check/fmt/doc/mir-check and IR inspection work there; native build/run are rejected honestly (rebuild with the exact LLVM SDK 23.1.3). It is also built by CI on Linux. Windows has no native backend until a product Windows backend exists and Windows CI is parked disabled. The legacy `--native-backend=clang` path and the C runtime were retired on 2026-12-20 (Fase 3); that flag is rejected with `error[CAT0302]`. Configuring without either the SDK path or that flag fails on purpose — there is no silent fallback.
 - Set `CLAW_EXE` to the absolute path of the binary you just built before running tests, so a runner never picks an older binary from another build directory.
 
 CI sets `core.autocrlf=input` before checkout. Prefer a repository-local setting when needed (`git config --local core.autocrlf input`), inspect existing line endings, and avoid unrelated normalization or global configuration changes.
@@ -69,7 +69,7 @@ Backend tests intentionally retain LLVM output in `tests/codegen/backend/artifac
 - [ ] The change follows `AGENTS.md` and an approved design source.
 - [ ] Current syntax and staged boundaries are preserved.
 - [ ] Tests cover both the expected behavior and important rejection/diagnostic cases.
-- [ ] Linux and Windows UCRT64 commands are applicable, or the platform limitation is explained.
+- [ ] Linux commands are applicable, or the platform limitation is explained (Windows has no native backend yet; Windows CI is parked disabled).
 - [ ] `CLAW_EXE`, generated artifacts, and environment assumptions are documented where relevant.
 - [ ] Documentation links resolve relative to the repository.
 - [ ] The diff contains no unrelated source, design-status, or generated changes; each document has its own changelog entry.

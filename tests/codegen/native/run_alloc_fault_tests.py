@@ -15,9 +15,7 @@ code-reviewed claims:
   diagnostics.
 
 Linux/glibc only: LD_PRELOAD allocator interposition is the mechanism.
-The product compiler runs every case on the no-flag default and on
-the explicit legacy clang backend; the no-LLVM variant runs the
-legacy backend only and says so in its summary.
+Every case runs on the no-flag default backend (llvm-direct-lld).
 """
 from __future__ import annotations
 
@@ -113,16 +111,12 @@ def find_cc(explicit: Path | None) -> Path:
     raise Failure("no C compiler found to build the fault-injection interposer")
 
 
-def build(claw: Path, backend: str, source: Path, output: Path,
+def build(claw: Path, source: Path, output: Path,
           artifacts: Path) -> None:
-    argv: list[object] = [claw, "build"]
-    if backend == "legacy":
-        argv.append("--native-backend=clang")
-    argv.extend([source, output])
-    result = run(argv, cwd=artifacts)
+    result = run([claw, "build", source, output], cwd=artifacts)
     require(
         result.returncode == 0 and output.is_file(),
-        f"{backend} build failed for {source.name}: "
+        f"default build failed for {source.name}: "
         f"rc={result.returncode}\n{result.stdout}{result.stderr}",
     )
 
@@ -168,12 +162,6 @@ def main() -> int:
     artifacts.mkdir(parents=True, exist_ok=True)
     cc = find_cc(args.cc)
 
-    version = run([claw, "--version"], cwd=artifacts)
-    require(version.returncode == 0,
-            f"compiler --version failed: {version.stdout}{version.stderr}")
-    legacy_only = "no-LLVM legacy-only" in version.stdout + version.stderr
-    backends = ("legacy",) if legacy_only else ("default", "legacy")
-
     interposer = artifacts / "fail_alloc.so"
     compiled = run(
         [cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror",
@@ -187,60 +175,58 @@ def main() -> int:
     )
 
     executions = 0
-    for backend in backends:
-        vec_source, vec_control, vec_failed = VEC_TRY
-        vec_output = artifacts / f"{backend}-vec-try-push-oom.exe"
-        build(claw, backend, vec_source, vec_output, artifacts)
+    vec_source, vec_control, vec_failed = VEC_TRY
+    vec_output = artifacts / f"default-vec-try-push-oom.exe"
+    build(claw, vec_source, vec_output, artifacts)
+    expect_exact(
+        f"default vec control",
+        execute(vec_output, artifacts, interposer),
+        vec_control,
+    )
+    executions += 1
+    expect_exact(
+        f"default vec try_push OOM",
+        execute(vec_output, artifacts, interposer, "realloc:32"),
+        vec_failed,
+    )
+    executions += 1
+
+    arena_source, arena_control, arena_failed = ARENA_TRY
+    arena_output = artifacts / f"default-arena-try-alloc-oom.exe"
+    build(claw, arena_source, arena_output, artifacts)
+    expect_exact(
+        f"default arena control",
+        execute(arena_output, artifacts, interposer),
+        arena_control,
+    )
+    executions += 1
+    for label, spec in (("directory", "realloc:8"),
+                        ("block", "malloc:65552")):
         expect_exact(
-            f"{backend} vec control",
-            execute(vec_output, artifacts, interposer),
-            vec_control,
-        )
-        executions += 1
-        expect_exact(
-            f"{backend} vec try_push OOM",
-            execute(vec_output, artifacts, interposer, "realloc:32"),
-            vec_failed,
+            f"default arena try_alloc {label} OOM",
+            execute(arena_output, artifacts, interposer, spec,
+                    report_size=3),
+            arena_failed,
+            ARENA_REPORT,
         )
         executions += 1
 
-        arena_source, arena_control, arena_failed = ARENA_TRY
-        arena_output = artifacts / f"{backend}-arena-try-alloc-oom.exe"
-        build(claw, backend, arena_source, arena_output, artifacts)
-        expect_exact(
-            f"{backend} arena control",
-            execute(arena_output, artifacts, interposer),
-            arena_control,
+    for label, source, spec, fatal in ABORT_CASES:
+        output = artifacts / f"default-{label}-oom-abort.exe"
+        build(claw, source, output, artifacts)
+        result = execute(output, artifacts, interposer, spec)
+        require(
+            result.returncode == -signal.SIGABRT
+            and result.stdout == ""
+            and result.stderr == fatal,
+            f"default {label} abort mismatch: rc={result.returncode} "
+            f"stdout={result.stdout!r} stderr={result.stderr!r}; "
+            f"expected SIGABRT and stderr={fatal!r}",
         )
         executions += 1
-        for label, spec in (("directory", "realloc:8"),
-                            ("block", "malloc:65552")):
-            expect_exact(
-                f"{backend} arena try_alloc {label} OOM",
-                execute(arena_output, artifacts, interposer, spec,
-                        report_size=3),
-                arena_failed,
-                ARENA_REPORT,
-            )
-            executions += 1
 
-        for label, source, spec, fatal in ABORT_CASES:
-            output = artifacts / f"{backend}-{label}-oom-abort.exe"
-            build(claw, backend, source, output, artifacts)
-            result = execute(output, artifacts, interposer, spec)
-            require(
-                result.returncode == -signal.SIGABRT
-                and result.stdout == ""
-                and result.stderr == fatal,
-                f"{backend} {label} abort mismatch: rc={result.returncode} "
-                f"stdout={result.stdout!r} stderr={result.stderr!r}; "
-                f"expected SIGABRT and stderr={fatal!r}",
-            )
-            executions += 1
-
-    scope = "legacy only (no-LLVM variant)" if legacy_only else "default + legacy"
     print(
-        f"[alloc-fault/pass] {executions} exact executions ({scope}): "
+        f"[alloc-fault/pass] {executions} exact executions (default backend): "
         "try_push/try_alloc OOM executed, owned payload dropped once, "
         "push/alloc abort pinned"
     )

@@ -67,9 +67,7 @@ def main() -> int:
             for mode in MODES:
                 args = [compiler, mode, str(path)]
                 if mode in BUILDS:
-                    # Lexer diagnostics, not backend default: pin legacy so
-                    # the no-LLVM variant reaches the lexer too.
-                    args += ["--native-backend=clang", str(case / "output.exe")]
+                    args += [str(case / "output.exe")]
                 result = run(args, case)
                 stderr = result.stderr.decode("utf-8").replace("\r", "")
                 location = f"{diagnostic_path(path)}:{line}:{column}"
@@ -107,7 +105,7 @@ def main() -> int:
             args = [compiler, mode, str(source)]
             exe = valid / f"{mode}.exe"
             if mode in BUILDS:
-                args += ["--native-backend=clang", str(exe)]
+                args += [str(exe)]
             result = run(args, valid)
             if result.returncode != 0 or (mode not in BUILDS and result.stderr):
                 raise AssertionError(f"valid/{mode}: {result.returncode}\n{result.stdout!r}\n{result.stderr!r}")

@@ -356,26 +356,6 @@ void writeTextFileAtomic(const std::filesystem::path& path, const std::string& c
     staging.release();
 }
 
-std::filesystem::path locateRuntimeSource(const std::filesystem::path& compilerBinaryPath) {
-    const auto normalizedCompiler = std::filesystem::absolute(compilerBinaryPath);
-    const auto exeDir = normalizedCompiler.parent_path();
-    const std::vector<std::filesystem::path> candidates = {
-        exeDir / "runtime" / "native_runtime.c",
-        exeDir.parent_path() / "runtime" / "native_runtime.c",
-        exeDir.parent_path().parent_path() / "runtime" / "native_runtime.c",
-        std::filesystem::current_path() / "runtime" / "native_runtime.c",
-    };
-
-    for (const auto& candidate : candidates) {
-        if (std::filesystem::exists(candidate)) {
-            return std::filesystem::absolute(candidate);
-        }
-    }
-
-    throw std::runtime_error(
-        "Unable to locate bundled native runtime source 'runtime/legacy/native_runtime.c' relative to compiler executable.");
-}
-
 std::string llvmArtifactNote(const std::filesystem::path& llvmPath) {
     return " Generated LLVM IR was left at '" + llvmPath.string() + "'.";
 }
@@ -532,40 +512,31 @@ std::filesystem::path buildNativeExecutable(
     const claw::workspace::LoadedProject& project,
     std::string_view entryModule,
     const std::vector<claw::frontend::MirUnitView>& units,
-    const std::filesystem::path& compilerBinaryPath,
     const std::filesystem::path& outputPath,
     claw::driver::NativeBuildProfile profile,
     const std::function<void(claw::driver::NativeBuildStage)>& onStage,
     const std::function<void()>& beforeLinkOutput,
     NativeBuildBackend backend) {
 #if !defined(CLAW_ENABLE_LLVM_OBJECT)
-    // Explicit no-LLVM variant (CLAW_WITHOUT_LLVM=ON): the product
-    // default and every llvm-* backend are unavailable here. Reject
-    // with the boundary named; never fall back silently to clang.
+    // Frontend-only variant (CLAW_WITHOUT_LLVM=ON): no native backend
+    // is included. The driver rejects build/run early after parsing,
+    // so this is a defensive boundary for direct callers; never fall
+    // back silently to an external tool.
     const char* unavailableBackend =
         backend == NativeBuildBackend::LlvmObject ? "llvm-object" :
         backend == NativeBuildBackend::LlvmDirect ? "llvm-direct" :
-        backend == NativeBuildBackend::LlvmDirectLld ? "llvm-direct-lld" : nullptr;
-    if (unavailableBackend != nullptr) {
-        throw std::runtime_error(
-            std::string("native backend '") + unavailableBackend +
-            "' is unavailable: this claw binary was built without LLVM "
-            "(explicit CLAW_WITHOUT_LLVM=ON legacy-only variant). "
-            "Rebuild Claw with LLVM (the CMake default, "
-            "exact SDK 23.1.3 via CLAW_LLVM_CONFIG), or rerun explicitly "
-            "with the deprecated --native-backend=clang. "
-            "No fallback was attempted.");
-    }
+        "llvm-direct-lld";
+    throw std::runtime_error(
+        std::string("native backend '") + unavailableBackend +
+        "' is unavailable: this claw binary is a frontend-only build "
+        "without LLVM (explicit CLAW_WITHOUT_LLVM=ON) and cannot build "
+        "or run native executables. Rebuild Claw with LLVM SDK 23.1.3 "
+        "(the CMake default, via CLAW_LLVM_CONFIG) to use the product "
+        "default 'llvm-direct-lld' backend. No fallback was attempted.");
 #endif
-    // LLVM backends use the runtime object Claw emits from IR; they must
-    // not locate or compile the runtime C source at user build time. Only
-    // the explicit legacy clang backend still compiles native_runtime.c.
-    const bool usesRuntimeIr = backend == NativeBuildBackend::LlvmObject ||
-                               backend == NativeBuildBackend::LlvmDirect ||
-                               backend == NativeBuildBackend::LlvmDirectLld;
-    const auto runtimePath = usesRuntimeIr
-                                 ? std::filesystem::path{}
-                                 : locateRuntimeSource(compilerBinaryPath);
+    // Every remaining backend uses the runtime object Claw emits from
+    // IR; no runtime C source is located or compiled at user build
+    // time.
     const auto absoluteOutput = std::filesystem::absolute(outputPath);
     // Never publish the executable over one of the program's own
     // source files: `claw build main.cat main.cat` used to succeed
@@ -624,11 +595,7 @@ std::filesystem::path buildNativeExecutable(
                      ? " (the default)"
                      : "") +
                 " supports a defined subset of the language today; this program "
-                "uses something outside that subset. No fallback was attempted. The deprecated legacy "
-                "external-clang path (--native-backend=clang) is not a "
-                "fallback for this and may reject the same "
-                "program; it is only for programs already known to work on "
-                "that path.");
+                "uses something outside that subset. No fallback was attempted.");
         };
         try {
             claw::codegen::admitDirectNativeProgram(lir);
@@ -706,17 +673,18 @@ std::filesystem::path buildNativeExecutable(
     // truncate a prior executable.
     UniqueStagingFile stagingOutput = UniqueStagingFile::create(
         outputDir, absoluteOutput.filename().string() + ".claw-link-staging", "");
-    auto linkRuntimePath = runtimePath;
+    // Only llvm-object/llvm-direct reach this clang-linked tail (the
+    // default llvm-direct-lld returned above); both link the runtime
+    // object Claw emits from IR. runClangLink stays for them.
+    std::filesystem::path linkRuntimePath;
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
     std::optional<UniqueStagingFile> runtimeStaging;
-    if (usesRuntimeIr) {
-        runtimeStaging.emplace(UniqueStagingFile::create(
-            outputDir, absoluteOutput.filename().string() + ".claw-runtime-staging", ".o"));
-        claw::native::runtime::emitRuntimeObject(
-            runtimeStaging->path(), claw::codegen::nativeTargetTriple(),
-            profile == NativeBuildProfile::Release);
-        linkRuntimePath = runtimeStaging->path();
-    }
+    runtimeStaging.emplace(UniqueStagingFile::create(
+        outputDir, absoluteOutput.filename().string() + ".claw-runtime-staging", ".o"));
+    claw::native::runtime::emitRuntimeObject(
+        runtimeStaging->path(), claw::codegen::nativeTargetTriple(),
+        profile == NativeBuildProfile::Release);
+    linkRuntimePath = runtimeStaging->path();
 #endif
     const int result = runClangLink(llvmOutputPath, linkRuntimePath, stagingOutput.path(),
                                     profile, beforeLinkOutput, nativeInputPath);

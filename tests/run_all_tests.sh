@@ -4,16 +4,11 @@ trap 'echo "::error::run_all failed at line $LINENO: $BASH_COMMAND"' ERR
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-# Variant contract: product claw defaults to llvm-direct-lld; the no-LLVM
-# legacy-only variant rejects that default honestly. Suites that assert the
-# product default must only do so for the product variant; every other
-# native build in this suite pins --native-backend=clang explicitly.
-CLAW_VARIANT="product"
-if [[ -n "${CLAW_EXE:-}" ]] && "$CLAW_EXE" --version 2>/dev/null | grep -q "no-LLVM legacy-only"; then
-    CLAW_VARIANT="no-llvm"
-fi
-export CLAW_VARIANT
-echo "=== C@ test suite variant: $CLAW_VARIANT (CLAW_EXE=${CLAW_EXE:-unset}) ==="
+# Product contract: claw build defaults to llvm-direct-lld (no flag,
+# no external clang). The frontend-only no-LLVM build cannot run this
+# suite (build/run are rejected there); its contract is the ctest
+# native-no-llvm-rejection suite instead.
+echo "=== C@ test suite (CLAW_EXE=${CLAW_EXE:-unset}) ==="
 
 echo "=== Running C@ PRD Doc-Test Suite (tagged slice) ==="
 bash "$SCRIPT_DIR/docs/run_doc_tests.sh"
