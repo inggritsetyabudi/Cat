@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Sweep every top-level native fixture: llvm-direct vs llvm-object.
+"""Sweep every top-level native fixture: default vs llvm-object.
+
+The candidate is the product default backend (llvm-direct-lld), built
+with no --native-backend flag; the reference is llvm-object.
 
 MATCH    both build and runs agree exactly (stdout/stderr/exit)
-REJECTED reference builds, direct admission rejects (none allowed)
+REJECTED reference builds, default admission rejects (none allowed)
 REF-FAIL reference build fails (no main, frontend reject, text-path gap)
 MISMATCH both build but runs disagree -- must stay 0
 
@@ -44,20 +47,20 @@ def sweep_one(claw: Path, source: Path, artifacts: Path) -> tuple[str, str, str]
             tail = (result.stdout + result.stderr).strip().splitlines()
             return source.name, "REF-FAIL", tail[-1] if tail else ""
         reference_run = run([str(reference)], work, 15)
-        direct = work / "direct.exe"
-        result = run([str(claw), "build", "--native-backend=llvm-direct",
-                      str(source), str(direct)], work, 120)
+        candidate = work / "default.exe"
+        result = run([str(claw), "build",
+                      str(source), str(candidate)], work, 120)
         if result.returncode != 0:
             tail = (result.stdout + result.stderr).strip().splitlines()
             detail = next((line for line in reversed(tail) if "admission" in line),
                           tail[-1] if tail else "")
             return source.name, "REJECTED", detail
-        direct_run = run([str(direct)], work, 15)
+        candidate_run = run([str(candidate)], work, 15)
         ref = (reference_run.returncode, reference_run.stdout, reference_run.stderr)
-        got = (direct_run.returncode, direct_run.stdout, direct_run.stderr)
+        got = (candidate_run.returncode, candidate_run.stdout, candidate_run.stderr)
         if ref == got:
             return source.name, "MATCH", f"exit={ref[0]}"
-        return source.name, "MISMATCH", f"reference={ref!r} direct={got!r}"
+        return source.name, "MISMATCH", f"reference={ref!r} default={got!r}"
     except subprocess.TimeoutExpired:
         return source.name, "MISMATCH", "timeout"
 

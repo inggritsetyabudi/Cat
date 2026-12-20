@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Integration checks for the explicit direct LIR -> LLVM API native backend.
+"""Integration checks for the default native backend (llvm-direct-lld).
 
-Admitted fixtures must execute identically to the llvm-object (text IR)
-path in debug and release. A rejected fixture must fail with an admission
-diagnostic, leave prior artifacts byte-identical, and never fall back.
+Candidate builds pass no --native-backend flag, so they exercise the
+product default exactly as users get it. Admitted fixtures must execute
+identically to the llvm-object (text IR) reference path in debug and
+release. A rejected fixture must fail with an admission diagnostic,
+leave prior artifacts byte-identical, and never fall back.
 """
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ ADMITTED = {
     "implicit-return": (FIXTURES / "revise_implicit_return.cat", "42\n"),
     # Ownership slice: aggregate (shape/tuple) + choice + try + owned drop
     # as one admission unit. Expected stdout is the llvm-object reference
-    # output; the direct run must match the reference run exactly.
+    # output; the default run must match the reference run exactly.
     "tuples": (FIXTURES / "revise_tuples.cat",
                "42\n42\n42\n42\n42\n42\n42\nfloat-ok\n"),
     "tuple-destructuring": (FIXTURES / "revise_tuple_destructuring.cat",
@@ -299,7 +301,7 @@ ADMITTED = {
         "170141183460469231731687303715884105727\n"
         "1000\n199990000\narena-heap-ok\n"),
 }
-# Bounds defects trap (llvm.trap + unreachable, no message): the direct
+# Bounds defects trap (llvm.trap + unreachable, no message): the default
 # run must match the llvm-object run exactly, including the signal exit.
 DEFECTS = {
     "fixed-array-oob": FIXTURES / "revise_fixed_array_oob.cat",
@@ -444,7 +446,7 @@ class TestRun:
         return result
 
     def save(self) -> None:
-        (self.artifacts / "llvm-direct-test-results.json").write_text(
+        (self.artifacts / "default-backend-test-results.json").write_text(
             json.dumps(self.records, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
 
@@ -465,9 +467,13 @@ def remove_outputs(output: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def build(runner: TestRun, claw: Path, backend: str, source: Path, output: Path,
-          *, release: bool = False) -> subprocess.CompletedProcess[str]:
-    args: list[object] = [claw, "build", f"--native-backend={backend}"]
+def build(runner: TestRun, claw: Path, backend: str | None, source: Path,
+          output: Path, *, release: bool = False) -> subprocess.CompletedProcess[str]:
+    # backend=None builds with no flag: the product default (llvm-direct-lld).
+    # An explicit backend string is only for the llvm-object reference.
+    args: list[object] = [claw, "build"]
+    if backend is not None:
+        args.append(f"--native-backend={backend}")
     if release:
         args.append("--release")
     args.extend([source, output])
@@ -483,7 +489,7 @@ def execute(runner: TestRun, output: Path, label: str) -> tuple[int, str, str]:
 
 def main() -> int:
     if sys.platform != "linux" or os.uname().machine not in {"x86_64", "amd64"}:
-        print("SKIP: LLVM direct backend tests require Linux x86_64")
+        print("SKIP: default backend tests require Linux x86_64")
         return 0
     args = parser().parse_args()
     claw = compiler_path(args.compiler)
@@ -502,26 +508,26 @@ def main() -> int:
                 assert reference_run == (0, expected, ""), (
                     f"{mode}/{name} reference run mismatch: {reference_run!r}")
 
-                direct = artifacts / f"llvm-direct-{mode}-{name}.exe"
-                remove_outputs(direct)
-                result = build(runner, claw, "llvm-direct", source, direct, release=release)
+                candidate = artifacts / f"default-{mode}-{name}.exe"
+                remove_outputs(candidate)
+                result = build(runner, claw, None, source, candidate, release=release)
                 assert result.returncode == 0, (
-                    f"{mode}/{name} llvm-direct failed: {result.stdout}{result.stderr}")
-                assert direct.is_file(), f"{mode}/{name} missing direct executable"
-                ll = direct.with_suffix(".ll")
-                obj = object_path(direct)
-                assert ll.is_file(), f"{mode}/{name} missing direct LLVM IR artifact"
-                assert obj.is_file(), f"{mode}/{name} missing direct object artifact"
+                    f"{mode}/{name} default backend failed: {result.stdout}{result.stderr}")
+                assert candidate.is_file(), f"{mode}/{name} missing default executable"
+                ll = candidate.with_suffix(".ll")
+                obj = object_path(candidate)
+                assert ll.is_file(), f"{mode}/{name} missing default LLVM IR artifact"
+                assert obj.is_file(), f"{mode}/{name} missing default object artifact"
                 data = obj.read_bytes()
                 assert data[:6] == b"\x7fELF\x02\x01", f"{mode}/{name} object is not ELF64 LE"
                 assert int.from_bytes(data[16:18], "little") == 1, f"{mode}/{name} object not relocatable"
                 assert int.from_bytes(data[18:20], "little") == 62, f"{mode}/{name} object not x86_64"
                 text = ll.read_text(encoding="utf-8")
-                assert "target datalayout" in text, f"{mode}/{name} direct IR has no DataLayout"
-                assert "define i32 @main" in text, f"{mode}/{name} direct IR has no main wrapper"
-                direct_run = execute(runner, direct, f"{mode}/{name} direct")
-                assert direct_run == reference_run, (
-                    f"{mode}/{name} direct run {direct_run!r} != llvm-object run {reference_run!r}")
+                assert "target datalayout" in text, f"{mode}/{name} default IR has no DataLayout"
+                assert "define i32 @main" in text, f"{mode}/{name} default IR has no main wrapper"
+                candidate_run = execute(runner, candidate, f"{mode}/{name} default")
+                assert candidate_run == reference_run, (
+                    f"{mode}/{name} default run {candidate_run!r} != llvm-object run {reference_run!r}")
 
         # Bounds defects: both backends build, both runs trap identically.
         for name, source in DEFECTS.items():
@@ -534,19 +540,19 @@ def main() -> int:
             # llvm.trap lowers to ud2: SIGILL (or SIGTRAP), no output.
             assert reference_run[0] in (-4, -5) and reference_run[1:] == ("", ""), (
                 f"defect/{name} reference run did not trap cleanly: {reference_run!r}")
-            direct = artifacts / f"llvm-direct-defect-{name}.exe"
-            remove_outputs(direct)
-            result = build(runner, claw, "llvm-direct", source, direct)
+            candidate = artifacts / f"default-defect-{name}.exe"
+            remove_outputs(candidate)
+            result = build(runner, claw, None, source, candidate)
             assert result.returncode == 0, (
-                f"defect/{name} llvm-direct failed: {result.stdout}{result.stderr}")
-            direct_run = execute(runner, direct, f"defect/{name} direct")
-            assert direct_run == reference_run, (
-                f"defect/{name} direct run {direct_run!r} != llvm-object run {reference_run!r}")
+                f"defect/{name} default backend failed: {result.stdout}{result.stderr}")
+            candidate_run = execute(runner, candidate, f"defect/{name} default")
+            assert candidate_run == reference_run, (
+                f"defect/{name} default run {candidate_run!r} != llvm-object run {reference_run!r}")
 
         # Admission rejection: prior artifacts stay byte-identical (sentinels),
         # which also proves no fallback rewrote .ll/object/executable.
         for name, (source, needle) in REJECTED.items():
-            rejected = artifacts / f"llvm-direct-rejected-{name}.exe"
+            rejected = artifacts / f"default-rejected-{name}.exe"
             remove_outputs(rejected)
             sentinels = {
                 rejected: b"sentinel-executable\n",
@@ -555,10 +561,10 @@ def main() -> int:
             }
             for path, content in sentinels.items():
                 path.write_bytes(content)
-            result = build(runner, claw, "llvm-direct", source, rejected)
+            result = build(runner, claw, None, source, rejected)
             diagnostics = result.stdout + result.stderr
             assert result.returncode != 0, (
-                f"rejected fixture {name} unexpectedly succeeded via llvm-direct")
+                f"rejected fixture {name} unexpectedly succeeded via default backend")
             assert needle in diagnostics, (
                 f"rejection diagnostic for {name} does not pin {needle!r}: "
                 f"{diagnostics}")
@@ -569,7 +575,7 @@ def main() -> int:
         # Parse rejection (PRD foreign syntax, not yet implemented):
         # same sentinel guarantee, diagnostic is a parse error.
         for name, (source, needle) in REJECTED_PARSE.items():
-            rejected = artifacts / f"llvm-direct-rejected-{name}.exe"
+            rejected = artifacts / f"default-rejected-{name}.exe"
             remove_outputs(rejected)
             sentinels = {
                 rejected: b"sentinel-executable\n",
@@ -578,7 +584,7 @@ def main() -> int:
             }
             for path, content in sentinels.items():
                 path.write_bytes(content)
-            result = build(runner, claw, "llvm-direct", source, rejected)
+            result = build(runner, claw, None, source, rejected)
             assert result.returncode != 0, (
                 f"parse-rejected fixture {name} unexpectedly succeeded")
             assert needle in result.stdout + result.stderr, (
@@ -589,7 +595,7 @@ def main() -> int:
                     f"parse rejection of {name} overwrote prior artifact: {path}")
     finally:
         runner.save()
-    print(f"[llvm-direct/pass] results recorded in {artifacts / 'llvm-direct-test-results.json'}")
+    print(f"[default-backend/pass] results recorded in {artifacts / 'default-backend-test-results.json'}")
     return 0
 
 
@@ -597,5 +603,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (AssertionError, OSError, subprocess.SubprocessError) as exc:
-        print(f"[llvm-direct/fail] {exc}", file=sys.stderr)
+        print(f"[default-backend/fail] {exc}", file=sys.stderr)
         raise SystemExit(1)
