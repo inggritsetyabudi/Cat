@@ -1,0 +1,11 @@
+// A read-only `ref` plain-element Array cannot be mutated
+// through replace; the caller must pass `ref mut`.
+fn bump(values: ref Array[Int32, 3]) -> Int32 {
+    val old = values.replace(1, 99)
+    return old
+}
+
+fn main() {
+    var values: Array[Int32, 3] = [10, 20, 30]
+    println(bump(ref values))
+}

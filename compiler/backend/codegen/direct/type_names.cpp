@@ -29,7 +29,7 @@ bool is_direct_floating_type(std::string_view normalized_type) {
     return normalized_type == "Float32" || normalized_type == "Float64";
 }
 
-// Vec[T]/Span[T] element boundary, mirroring sema: plain scalars
+// Array[T, N]/Vec[T]/Span[T] element boundary, mirroring sema: plain scalars
 // (Bool, Char, integer widths, USize, Float32/Float64) plus the
 // plain arena handle Id[T].
 bool is_direct_plain_scalar_type(std::string_view normalized_type) {

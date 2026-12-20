@@ -12,7 +12,10 @@ implements ID with Validatable {
     }
 }
 
-// Skip T with Contract check for now since we haven't touched generics bounds parsing yet.
+// Concrete contract method call through a `ref` receiver. The
+// generic `with T: Validatable` bound form is frontend-tracked
+// (tests/semantic/fixtures/generic_contracts/); native generic
+// monomorphization is staged, so this native case stays concrete.
 fn check_validity(item: ref ID) {
     if item.is_valid() {
         println("Valid")

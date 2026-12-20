@@ -1,0 +1,40 @@
+// Array[T, N] with a plain scalar element lowers natively at
+// every scalar width (PRD section 22 point 5): index read, plain
+// indexed store, and scan over Float64, Int64, Bool, and Char
+// elements. Char prints as its scalar code, like Vec[Char].
+fn main() -> Int32 {
+    var floats: Array[Float64, 3] = [1.5, 2.25, 0.25]
+    println(floats[0] + floats[1])
+    floats[2] = 4.5
+    scan item over floats {
+        println(item)
+    }
+
+    var longs: Array[Int64, 2] = [10000000000, 20]
+    longs[1] = 27
+    println(longs[0] + longs[1])
+    scan item over longs {
+        println(item)
+    }
+
+    var flags: Array[Bool, 3] = [true, false, true]
+    flags[1] = true
+    println(flags[0])
+    println(flags[1])
+    var count: Int32 = 0
+    scan flag over flags {
+        if flag {
+            count += 1
+        }
+    }
+    println(count)
+
+    var letters: Array[Char, 3] = ['a', 'b', 'z']
+    letters[1] = 'y'
+    println(letters[0])
+    println(letters[1])
+    scan letter over letters {
+        println(letter)
+    }
+    return 0
+}

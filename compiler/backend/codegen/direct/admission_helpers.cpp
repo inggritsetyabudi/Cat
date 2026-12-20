@@ -93,16 +93,18 @@ DirectTypeInfo require_admitted_type(
         detail += " (only Vec over a plain scalar or Id[T] element is admitted; "
                   "general element drop glue and Set/Map storage lowering are staged)"
                   ". Hint: use vec[...] with plain scalar or Id[T] elements, or "
-                  "Array[Int32, N] / Array[UInt8, N] for a fixed-size sequence today";
+                  "Array[T, N] over a plain scalar or Id[T] element for a "
+                  "fixed-size sequence today";
     } else if (mentions("Span")) {
         detail += " (only Span over a plain scalar or Id[T] element is admitted; "
                   "general element lowering is staged)"
                   ". Hint: pass a Span with a plain scalar or Id[T] element, or the owning "
                   "Array/String itself, instead of this element type";
     } else if (mentions("Array")) {
-        detail += " (only Array[Int32, N], Array[UInt8, N] and Array[Id[T], N] are admitted; "
+        detail += " (only Array over a plain scalar or Id[T] element is admitted; "
                   "general Array[T, N] element drop glue is staged)"
-                  ". Hint: use one of those element types, or a shape with named fields";
+                  ". Hint: use a plain scalar or Id[T] element type, or a shape "
+                  "with named fields";
     } else if (mentionsAny({"Addr", "RawPtr", "RawMut", "Fn", "CStr", "OwnedCStr"})) {
         detail += " (raw/foreign handle types are not supported yet; the PRD foreign declaration "
                   "is not implemented yet). Hint: keep the value in owned Cat types "

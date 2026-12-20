@@ -4,6 +4,7 @@
 #include "frontend/ast/ast.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace claw::frontend {
 
@@ -517,18 +518,63 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             ? indexTypeIt->second
             : makeUnknownType();
 
-        // Scanning a Vec reads through its heap buffer for the whole
-        // body, so the owner is borrowed (ref) until the scan ends:
-        // reassigning or mutating it mid-scan would free or rewrite
-        // the buffer under the iterator.
+        // Scanning a Vec or Array hands out a ref to each element for
+        // the whole body, so the owner is borrowed (ref) until the
+        // scan ends: reassigning, moving, or mutating it mid-scan
+        // (push/pop/replace, an index store) would free or rewrite
+        // the elements under the item ref. A `ref mut` view is
+        // included because mutation through the view itself is a
+        // reborrow nested under the view's own borrow, so only this
+        // token stops it. A shared `ref` view needs no token:
+        // mutation through it is rejected by sema, and a local shared
+        // binding already holds a lexical borrow of its owner.
         const ResolvedType iterableType = typeOfExpr(scan->iterable.get());
         std::optional<BorrowToken> scanBorrow;
-        if (iterableType.name == "Vec" && !iterableType.isView()) {
+        const bool scanBorrowsOwner =
+            (iterableType.name == "Vec" || iterableType.name == "Array") &&
+            (!iterableType.isView() || iterableType.viewKind == "ref mut");
+        if (scanBorrowsOwner) {
             if (auto token = resolveBorrowPath(scan->iterable.get())) {
+                // On a `ref mut` binding resolveBorrowPath returns the
+                // binding's lexical token. The scan borrow is nested
+                // under it, so a read-only scan of the view does not
+                // conflict with the view itself, but it is a distinct
+                // borrow: keeping the lexical id would let a mutating
+                // receiver reborrow exempt itself from the scan token.
+                if (token->borrowId != 0 &&
+                    std::find(token->reborrowAncestorIds.begin(),
+                              token->reborrowAncestorIds.end(),
+                              token->borrowId) == token->reborrowAncestorIds.end()) {
+                    token->reborrowAncestorIds.push_back(token->borrowId);
+                }
                 token->viewKind = "ref";
+                token->borrowId = nextBorrowId++;
                 scanBorrow = token;
             }
         }
+        // Release by exact borrow id, not token equality: an outer
+        // scan of the same owner holds an equal token, and the
+        // stop/skip edge states merged by checkRepeatedBody can
+        // carry this token past the end of the scan.
+        const auto releaseScanBorrow = [&]() {
+            if (!scanBorrow.has_value()) {
+                return;
+            }
+            const auto it = varStates.find(scanBorrow->rootName);
+            if (it == varStates.end() ||
+                it->second.bindingIdentity != scanBorrow->rootBindingIdentity) {
+                return;
+            }
+            auto& borrows = it->second.activeBorrows;
+            const auto match = std::find_if(
+                borrows.rbegin(), borrows.rend(),
+                [&](const BorrowToken& active) {
+                    return active.borrowId == scanBorrow->borrowId;
+                });
+            if (match != borrows.rend()) {
+                borrows.erase(std::prev(match.base()));
+            }
+        };
 
         checkRepeatedBody([&]() {
             if (scanBorrow.has_value()) {
@@ -547,10 +593,11 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 checkStmt(stmtInBlock.get());
             }
             exitScope();
-            if (scanBorrow.has_value()) {
-                releaseBorrowToken(*scanBorrow);
-            }
+            releaseScanBorrow();
         });
+        // The merged stop/skip edges may still carry the scan token;
+        // the item ref is gone once the scan ends either way.
+        releaseScanBorrow();
         return;
     }
 

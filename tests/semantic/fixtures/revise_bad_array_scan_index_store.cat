@@ -1,0 +1,8 @@
+// Index store during a scan mutates the borrowed elements.
+fn main() {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    scan value over values {
+        values[0] = 9
+        println(value)
+    }
+}

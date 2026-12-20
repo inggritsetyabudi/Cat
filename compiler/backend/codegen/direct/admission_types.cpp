@@ -681,19 +681,25 @@ std::optional<DirectTypeInfo> resolve_type(
         return finish(info);
     }
     if (base == "Array" && parsed->args.size() == 2 &&
-        is_direct_collection_element_type(parsed->args.front())) {
+        is_direct_plain_scalar_type(parsed->args.front())) {
+        // Plain scalar or Id[T] elements at every native width, as
+        // in Vec/Span: no per-element drop glue, and the stride is
+        // the resolved element size (Range pattern), so Bool/Char/
+        // Int128/Float64/Id[T] all lay out from one definition.
+        const auto element = resolve_type(program, parsed->args.front(), active);
+        if (!element.has_value()) {
+            return finish(std::nullopt);
+        }
         const auto length = parse_array_length(parsed->args[1]);
-        const std::size_t element_size =
-            direct_collection_element_size(parsed->args.front());
         if (!length.has_value() ||
-            *length > kMaxTypeSizeBytes / element_size) {
+            *length > kMaxTypeSizeBytes / element->size_bytes) {
             return finish(std::nullopt);
         }
         info.kind = DirectTypeKind::Array;
         info.element_type = parsed->args.front();
         info.array_length = *length;
-        info.size_bytes = *length * element_size;
-        info.align_bytes = direct_collection_element_align(parsed->args.front());
+        info.size_bytes = *length * element->size_bytes;
+        info.align_bytes = element->align_bytes;
         return finish(info);
     }
     if (base == "Span" && parsed->args.size() == 1 &&

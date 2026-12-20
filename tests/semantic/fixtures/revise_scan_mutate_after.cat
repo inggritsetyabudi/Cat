@@ -1,0 +1,18 @@
+// Mutating after the scan ends (also after stop) is fine: the
+// scan borrow token must not leak past the loop.
+fn main() {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    scan value over values {
+        println(value)
+        stop
+    }
+    val old = values.replace(0, 9)
+    println(old)
+    var numbers = vec[1, 2, 3]
+    scan number over numbers {
+        println(number)
+        stop
+    }
+    numbers.push(4)
+    println(numbers.len())
+}

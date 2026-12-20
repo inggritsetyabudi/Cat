@@ -1,0 +1,10 @@
+// The scan item borrows an element; replace would drop that
+// element under the borrow, so ownership rejects it like Vec.
+fn main() {
+    var names: Array[String, 2] = [String.from("a"), String.from("b")]
+    scan name over names {
+        val old = names.replace(0, String.from("z"))
+        println(name)
+        println(old)
+    }
+}

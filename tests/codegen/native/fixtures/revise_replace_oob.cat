@@ -1,0 +1,9 @@
+// replace(i, v) bounds-checks like indexing: an out-of-range
+// index traps (llvm.trap) instead of writing past the Array.
+fn main() -> Int32 {
+    var values: Array[Int32, 3] = [10, 20, 30]
+    var index: USize = 3
+    val old = values.replace(index, 99)
+    println(old)
+    return 0
+}

@@ -144,9 +144,11 @@ EXTRA_REJECTED = {
     "builtin-default-staged": (
         GENERIC_CONTRACTS / "admission_builtin_default.cat",
         "builtin and derived Show/Default lowering is staged"),
+    # Plain-element replace lowers natively (replace-native in
+    # ADMITTED); owned-element replace stays staged by name.
     "replace-lowering-staged": (
         FIXTURES / "revise_replace_rejected.cat",
-        "replace lowering is staged"),
+        "general Array[T, N] element drop glue is staged"),
     "array-drop-element-lowering-staged": (
         FIXTURES / "revise_array_drop_element_rejected.cat",
         "general Array[T, N] element drop glue is staged"),
@@ -170,7 +172,8 @@ ROWS = [
      ["fixed-array", "fixed-array-uint8", "tuples",
       "fixed-array-index-assignment", "vec-literal",
       "vec-span-param", "span-float64-vec-len-param",
-      "vec-span-return", "vec-push-pop"]),
+      "vec-span-return", "vec-push-pop", "replace-native",
+      "array-plain-scalar"]),
     ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
     ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
                              "duplicate-module-identity"]),
@@ -201,7 +204,9 @@ ROWS = [
     ("S12 string escapes (v0.4 slice)",
      ["string-escapes", "static-string-escapes"]),
     # Section 14 is K v0.5; same no-credit rule as section 12.
-    ("S14 contract (v0.5 slice)", ["contract"]),
+    ("S14 contract (v0.5 slice)",
+     ["contract", "e2e-contract-bounds", "e2e-contract-self",
+      "e2e-shape-multiple-contracts"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
     ("S18 cast as slice", ["nan-cast-char-from", "cast-literal"]),
     ("S21 numeric literal slice",
