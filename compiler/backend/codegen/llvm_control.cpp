@@ -288,26 +288,6 @@ void LlvmEmitter::emitBoundsCheck(const LirBoundsCheckInst& value, FunctionState
     const std::string failLabel = blockLabel(value.failLabel);
     const std::string continueLabel = state.inlineLabel("bounds.ok");
 
-    if (value.kind == "byte_at") {
-        if (value.args.size() != 1) {
-            throw std::runtime_error("internal compiler error: native code generation expected one argument for byte_at bounds check.");
-        }
-        const std::string indexValue = ensureValue(value.args[0], state, lines);
-        const std::string checkValue = state.temp("bounds.byte_at");
-        lines.push_back("  " + checkValue + " = icmp ult i64 " + indexValue + ", " + lengthValue);
-        lines.push_back("  br i1 " + checkValue + ", label %" + continueLabel + ", label %" + failLabel);
-        lines.push_back(continueLabel + ":");
-        return;
-    }
-
-    if (value.kind == "first_byte" || value.kind == "last_byte") {
-        const std::string checkValue = state.temp("bounds.non_empty");
-        lines.push_back("  " + checkValue + " = icmp ne i64 " + lengthValue + ", 0");
-        lines.push_back("  br i1 " + checkValue + ", label %" + continueLabel + ", label %" + failLabel);
-        lines.push_back(continueLabel + ":");
-        return;
-    }
-
     if (value.kind == "slice") {
         if (value.args.size() != 2) {
             throw std::runtime_error("internal compiler error: native code generation expected two arguments for slice bounds check.");
@@ -1380,66 +1360,6 @@ void LlvmEmitter::emitBuiltinCall(const LirCallInst& value, FunctionState& state
         const std::string capReg = state.temp(baseType == "String" ? "string.cap" : "vec.cap");
         lines.push_back("  " + capReg + " = extractvalue %claw.buffer " + receiverValue + ", 2");
         lines.push_back("  " + resultReg + " = add i64 0, " + capReg);
-        storeResultType();
-        return;
-    }
-
-    if (builtinTag == "Str.byte_at" || (baseType == "Str" && methodName == "byte_at")) {
-        if (value.args.size() != 1) {
-            throw std::runtime_error("internal compiler error: native code generation expected one argument for text.byte_at.");
-        }
-        if (!value.result.has_value()) {
-            return;
-        }
-        const std::string indexValue = ensureValue(value.args[0], state, lines);
-        const std::string pointerValue = extractPointer(receiverValue, receiverType, state, lines);
-        const std::string elementPtr = state.temp("text.byte_at.ptr");
-        lines.push_back("  " + elementPtr + " = getelementptr inbounds i8, ptr " + pointerValue + ", i64 " + indexValue);
-        lines.push_back("  " + localName(*value.result) + " = load i8, ptr " + elementPtr);
-        storeResultType();
-        return;
-    }
-
-    if (builtinTag == "Str.first_byte" || (baseType == "Str" && methodName == "first_byte")) {
-        if (!value.result.has_value()) {
-            return;
-        }
-        const std::string pointerValue = extractPointer(receiverValue, receiverType, state, lines);
-        lines.push_back("  " + localName(*value.result) + " = load i8, ptr " + pointerValue);
-        storeResultType();
-        return;
-    }
-
-    if (builtinTag == "Str.last_byte" || (baseType == "Str" && methodName == "last_byte")) {
-        if (!value.result.has_value()) {
-            return;
-        }
-        const std::string lengthValue = extractLength(receiverValue, receiverType, state, lines);
-        const std::string indexValue = state.temp("text.last_byte.index");
-        lines.push_back("  " + indexValue + " = sub i64 " + lengthValue + ", 1");
-        const std::string pointerValue = extractPointer(receiverValue, receiverType, state, lines);
-        const std::string elementPtr = state.temp("text.last_byte.ptr");
-        lines.push_back("  " + elementPtr + " = getelementptr inbounds i8, ptr " + pointerValue + ", i64 " + indexValue);
-        lines.push_back("  " + localName(*value.result) + " = load i8, ptr " + elementPtr);
-        storeResultType();
-        return;
-    }
-
-    if (builtinTag == "Str.slice" || (baseType == "Str" && methodName == "slice")) {
-        if (value.args.size() != 2) {
-            throw std::runtime_error("internal compiler error: native code generation expected two arguments for text.slice.");
-        }
-        if (!value.result.has_value()) {
-            return;
-        }
-        const std::string startValue = ensureValue(value.args[0], state, lines);
-        const std::string countValue = ensureValue(value.args[1], state, lines);
-        const std::string pointerValue = extractPointer(receiverValue, receiverType, state, lines);
-        const std::string slicePtr = state.temp("text.slice.ptr");
-        lines.push_back("  " + slicePtr + " = getelementptr inbounds i8, ptr " + pointerValue + ", i64 " + startValue);
-        const std::string sliceBase = state.temp("text.slice.base");
-        lines.push_back("  " + sliceBase + " = insertvalue %claw.slice poison, ptr " + slicePtr + ", 0");
-        lines.push_back("  " + localName(*value.result) + " = insertvalue %claw.slice " + sliceBase + ", i64 " + countValue + ", 1");
         storeResultType();
         return;
     }

@@ -3,6 +3,8 @@ fn make_text() -> String {
 }
 
 fn main() -> Int32 {
-    make_text().as_str().byte_at(0)
+    scan byte over make_text().as_str() {
+        println(byte)
+    }
     0
 }

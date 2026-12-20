@@ -271,7 +271,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     arenaHead == "Pool"
                         ? "`Pool` needs a payload type and a compile-time capacity, "
                           "for example `Pool[Node, 4]`; write `Pool[Node, 4].new()` "
-                          "so `alloc` and `get` know the payload type and slot count."
+                          "so `alloc` and `get` know the payload type and capacity."
                         : "`Arena` needs a payload type, for example `Arena[Node]`; write "
                           "`Arena[Node].new()` so `alloc` and `get` know the payload type.");
             } else if (arenaHead != "Pool") {
@@ -608,7 +608,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     // explicitly.
                     const bool plainReceiverBorrow =
                         receiverType.isPlain() &&
-                        methodSignature->receiverType.viewKind == "look" &&
+                        methodSignature->receiverType.viewKind == "ref" &&
                         receiverType.name ==
                             methodSignature->receiverType.name &&
                         receiverType.params.size() ==
@@ -617,9 +617,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         !canPassArgumentType(member->object.get(), receiverType, methodSignature->receiverType)) {
                         if ((receiverType.name == "Arena" ||
                              receiverType.name == "Pool") &&
-                            methodSignature->receiverType.viewKind == "edit") {
+                            methodSignature->receiverType.viewKind == "ref mut") {
                             const bool readOnlyRef = receiverType.isView() &&
-                                receiverType.viewKind == "look";
+                                receiverType.viewKind == "ref";
                             const std::string owner =
                                 receiverType.name == "Pool" ? "pool" : "arena";
                             reportError(
@@ -635,7 +635,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                     "call site.");
                         } else if (!vecMethodName.empty()) {
                             const bool readOnlyRef = receiverType.isView() &&
-                                receiverType.viewKind == "look";
+                                receiverType.viewKind == "ref";
                             const bool temporary = !receiverType.isView() &&
                                 !isPlaceExpression(member->object.get());
                             reportError(

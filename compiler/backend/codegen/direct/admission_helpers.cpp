@@ -32,7 +32,7 @@ std::string trim_text(std::string_view text) {
 std::string type_base_name(std::string_view type_text) {
     // Normalize first so ref[s] / ref[borrow] fold to the plain ref form.
     std::string trimmed = normalize_direct_type(type_text);
-    for (const std::string_view prefix : {"ref mut ", "ref ", "look ", "edit "}) {
+    for (const std::string_view prefix : {"ref mut ", "ref "}) {
         if (trimmed.rfind(prefix, 0) == 0) {
             trimmed = trim_text(std::string_view(trimmed).substr(prefix.size()));
             break;

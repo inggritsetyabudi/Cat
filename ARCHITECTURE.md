@@ -6,7 +6,7 @@
 
 C@ is an in-progress systems language and compiler. The approved language direction is documented in [`design/prd/PRD.md`](./design/prd/PRD.md), with version sequencing and acceptance boundaries in [`design/prd/PRD-CHANGES-v0.1-to-v1.0.md`](./design/prd/PRD-CHANGES-v0.1-to-v1.0.md) and post-v1 staging in [`design/roadmap/ROADMAP-v1-plus.md`](./design/roadmap/ROADMAP-v1-plus.md). Those documents describe decisions and targets; implementation status is established here from compiler code, tests, and [`changelog/`](./changelog/).
 
-The currently verified implementation includes a revised syntax subset, workspace entry validation, semantic analysis, path-oriented ownership checks, AIR/OIR/LIR lowering, LLVM IR emission, and native executable generation for tested cases. It does **not** implement every ratified or proposed language feature. In particular, the full collection/builtin surface, broad lifetime inference, Arena beyond its experimental heap profile (plain payloads only), and broader raw/FFI lowering remain bounded or incomplete. See [`docs/compiler/STATUS.md`](./docs/compiler/STATUS.md).
+The currently verified implementation includes a revised syntax subset, workspace entry validation, semantic analysis, path-oriented ownership checks, HIR/MIR/LIR lowering, LLVM IR emission, and native executable generation for tested cases. It does **not** implement every ratified or proposed language feature. In particular, the full collection/builtin surface, broad lifetime inference, Arena beyond its experimental heap profile (plain payloads only), and broader raw/FFI lowering remain bounded or incomplete. See [`docs/compiler/STATUS.md`](./docs/compiler/STATUS.md).
 
 ## System shape
 
@@ -16,9 +16,9 @@ flowchart TD
     B["input resolution and package/module loading"]
     C["lexer -> parser -> AST"]
     D["semantic analysis (types, names, imports, visibility, constructs)"]
-    AIR["AIR (claw air)"]
+    HIR["HIR (claw hir)"]
     E["ownership / borrow checking (supported checked paths)"]
-    F["OIR (typed/lowered control flow, bindings, drops, choices, try)"]
+    F["MIR (typed/lowered control flow, bindings, drops, choices, try)"]
     G["LIR (backend-facing blocks, layouts, ABI and safety metadata)"]
     H["LLVM IR"]
     LLVM["claw llvm output"]
@@ -29,7 +29,7 @@ flowchart TD
     B --> C
     C --> D
     D --> E
-    D --> AIR
+    D --> HIR
     E --> F
     F --> G
     G --> H
@@ -71,15 +71,15 @@ Ownership analysis is implemented by [`compiler/ownership/`](./compiler/ownershi
 
 The user-facing model aims for explicit ownership with implicit lifetimes, no GC, and explicit unsafe boundaries. The implementation should be read as a bounded checker, not as proof that every ownership scenario is covered. Current validated paths include `ref`, `ref mut`, scoped references, local borrowed aggregates (`view shape[s]`), tested direct scoped types and nested forms such as `Box[Name[s]]`, `Anchor.new(value)`, and relevant negative tests. Generic shape literals in nested scoped forms require an expected concrete type; general lifetime inference is not implemented. Arena's experimental heap profile (plain payloads only, read-only `ref T` from `alloc`, lexical `reset`) is implemented and admitted by the default backend; the fixed-pool profile, self-referential payloads, and thread-safety remain staged design.
 
-The code and test layout intentionally distinguish semantic analysis from ownership analysis. For example, the current `air` path can emit after semantic analysis without running the ownership pass, while the checked frontend/OIR/native paths exercise ownership-sensitive behavior. Do not infer ownership coverage from an AIR dump alone.
+The code and test layout intentionally distinguish semantic analysis from ownership analysis. For example, the current `hir` path can emit after semantic analysis without running the ownership pass, while the checked frontend/MIR/native paths exercise ownership-sensitive behavior. Do not infer ownership coverage from a HIR dump alone.
 
 ## Intermediate representations and backend
 
 The IR layers are explicit and inspectable:
 
-- **AIR (Analyzed IR):** [`compiler/ir/hir/air.h`](./compiler/ir/hir/air.h) and `air.cpp` print a representation close to the analyzed AST. It is useful for frontend/semantic inspection.
-- **OIR (Ownership/operation-oriented IR):** [`compiler/ir/mir/oir.h`](./compiler/ir/mir/oir.h) and [`compiler/ir/mir/`](./compiler/ir/mir/) represent typed operations such as bindings, stores, returns, drops, branches, scans, picks, `try`, choice construction, and calls. OIR carries binding keys and ownership-relevant operations used by later stages.
-- **LIR (lowered/backend IR):** [`compiler/ir/lir/lir.h`](./compiler/ir/lir/lir.h) and the `compiler/ir/lir/` sources (`lir_helpers.cpp`, `lir_calls.cpp`, `lir_lower.cpp`, `lir_format.cpp`, `lir_program.cpp`; shared declarations in `lir_internal.h`) provide backend-facing basic blocks, calls, control flow, layouts, linkage, safety tags, and ABI metadata. The OIR formatter and golden tests make this lowering inspectable.
+- **HIR (high-level IR):** [`compiler/ir/hir/hir.h`](./compiler/ir/hir/hir.h) and `hir.cpp` print a representation close to the analyzed AST. It is useful for frontend/semantic inspection.
+- **MIR (mid-level IR):** [`compiler/ir/mir/mir.h`](./compiler/ir/mir/mir.h) and [`compiler/ir/mir/`](./compiler/ir/mir/) represent typed operations such as bindings, stores, returns, drops, branches, scans, picks, `try`, choice construction, and calls. MIR carries binding keys and ownership-relevant operations used by later stages.
+- **LIR (lowered/backend IR):** [`compiler/ir/lir/lir.h`](./compiler/ir/lir/lir.h) and the `compiler/ir/lir/` sources (`lir_helpers.cpp`, `lir_calls.cpp`, `lir_lower.cpp`, `lir_format.cpp`, `lir_program.cpp`; shared declarations in `lir_internal.h`) provide backend-facing basic blocks, calls, control flow, layouts, linkage, safety tags, and ABI metadata. The MIR formatter and golden tests make this lowering inspectable.
 
 [`compiler/backend/codegen/`](./compiler/backend/codegen/) lowers the backend representation to LLVM IR. The implementation is split between LLVM orchestration (`llvm_emit.cpp`), type/layout lowering (`llvm_types.cpp`), values (`llvm_values.cpp`), control flow (`llvm_control.cpp`), and emission (`llvm_emit_calls.cpp`, `llvm_emit_memory.cpp`, `llvm_emit_function.cpp`; shared declarations in `llvm_internal.h`). The text emitter remains for `claw llvm` inspection and the transitional `llvm-object` path (Fase 4 is separate); on the LLVM backends a sibling `.ll` (and `.cat.o`) is retained beside the requested output after success or link failure.
 
@@ -105,7 +105,7 @@ The active runners are intentionally layered:
 
 - [`tests/docs/`](./tests/docs/) checks tagged executable/documentation examples and the `doc` command;
 - [`tests/semantic/`](./tests/semantic/) covers parsing, semantic rules, module/workspace behavior, diagnostics, and negative cases;
-- [`tests/ir/`](./tests/ir/) checks OIR formatter/golden behavior;
+- [`tests/ir/`](./tests/ir/) checks MIR formatter/golden behavior;
 - [`tests/codegen/backend/`](./tests/codegen/backend/) checks LLVM IR markers and backend regressions;
 - [`tests/codegen/native/`](./tests/codegen/native/) builds and executes supported native fixtures, including tested workspace and scoped-type paths;
 - [`tests/cli/`](./tests/cli/) checks build-status CLI behavior;
@@ -137,7 +137,7 @@ The following boundaries are intentional and should remain visible in architectu
 
 - Pengecekan sederhana dan diagnostik awal ownership/borrow di semantic dan HIR (`compiler/semantic/`, `compiler/ir/hir/`).
 - Pemeriksaan utama yang butuh CFG, dataflow, dan analisis penggunaan variabel di MIR (`compiler/ir/mir/analysis/{move_analysis,borrow_check,lifetime_analysis,drop_analysis}`).
-- Keadaan jujur saat ini: AIR adalah tahap HIR, OIR adalah tahap MIR, LIR backend-facing. Ownership checker utama masih di `compiler/ownership/` atas AST/sema (path-oriented), belum analisis MIR penuh; folder `compiler/ir/mir/{builder,representation,transform}` dan `compiler/ir/hir/{lowering,representation}` adalah penanda staged rencana itu, bukan klaim sudah ada.
+- Keadaan jujur saat ini: HIR adalah tahap analyzed-AST, MIR tahap typed/lowered, LIR backend-facing. Ownership checker utama masih di `compiler/ownership/` atas AST/sema (path-oriented), belum analisis MIR penuh; folder `compiler/ir/mir/{builder,representation,transform}` dan `compiler/ir/hir/{lowering,representation}` adalah penanda staged rencana itu, bukan klaim sudah ada.
 - Slice MIR pertama nyata (18 Des 2026): CFG MIR (`compiler/ir/mir/analysis/mir_cfg.{h,cpp}`), validasi struktural (`compiler/ir/mir/validation/`), dan dataflow keadaan drop per binding (`compiler/ir/mir/analysis/drop_analysis/`) berjalan sebagai gate pipeline di batas MIR -> LIR dan mode internal `claw mir-check`. Temuan definite (double-drop, use-after-drop, target lompat hilang, dll.) menghentikan lowering sebagai internal error; temuan "maybe" hanya catatan. Move/borrow/lifetime utama saat itu belum pindah ke MIR karena operand MIR belum membawa penanda pass-kind/move.
 - Slice MIR kedua (19 Des 2026): operand MIR kini membawa penanda kategori tempat (`MirPlaceKind`: plain/owned/ref/ref mut/carrier) dan pemakaian eksplisit (`MirUseKind` untuk `ref`/`ref mut`), di-stamp saat lowering. Dataflow keadaan move (`analysis/move_analysis/`: use-after-move, drop-after-move) dan borrow check berbasis liveness (`analysis/borrow_check/`: mutasi/move/drop pemilik selagi borrow hidup, dua `ref mut`, borrow bersama selagi `ref mut` hidup; reborrow di bawah borrow hidup dikecualikan, baca pemilik bukan konflik) berjalan di gate yang sama. Ini bukan ownership MIR penuh: checker utama yang lexical dengan diagnostik tutor tetap di `compiler/ownership/`; argumen call ke callee builtin/foreign, konsumsi scrutinee pick/try/scan, provenance borrow dari call, dan presisi path field belum dilacak di MIR (dihitung untracked di laporan `claw mir-check`). Lifetime analysis tetap staged/internal.
 - Filosofi permukaan: lifetime dihilangkan dari permukaan pemakai, compiler yang menangani. Pesan error tidak membahas lifetime; error menunjuk masalahnya dengan tutor/cara yang benar. Nama internal `lifetime_analysis` boleh, bukan pesan ke pemakai.

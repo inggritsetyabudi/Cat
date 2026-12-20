@@ -49,8 +49,7 @@ bool isStrTypeText(std::string_view type) {
         const auto close = stripped.find(']');
         if (close == std::string::npos) return false;
         stripped.erase(0, close + 1);
-    } else if (!(removePrefix("ref mut ") || removePrefix("ref ") || removePrefix("look ") ||
-                 removePrefix("edit "))) {
+    } else if (!(removePrefix("ref mut ") || removePrefix("ref "))) {
         // Owned Str has no view prefix.
     }
     while (!stripped.empty() && std::isspace(static_cast<unsigned char>(stripped.front())) != 0) {

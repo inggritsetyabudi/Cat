@@ -106,7 +106,7 @@ MirPlaceKind mirPlaceKind(const ResolvedType* type) {
         return MirPlaceKind::Unknown;
     }
     if (type->isView()) {
-        return type->viewKind == "edit" ? MirPlaceKind::RefMut
+        return type->viewKind == "ref mut" ? MirPlaceKind::RefMut
                                         : MirPlaceKind::Ref;
     }
     // Borrow carriers mirror isBorrowCarrierType in the AST pass:
@@ -117,7 +117,7 @@ MirPlaceKind mirPlaceKind(const ResolvedType* type) {
         (type->name == "Maybe" && type->params.size() == 1 &&
          ((type->params.front().name == "Str" &&
            type->params.front().isView() &&
-           type->params.front().viewKind == "look" &&
+           type->params.front().viewKind == "ref" &&
            type->params.front().params.empty()) ||
           (type->params.front().name == "Span" &&
            !type->params.front().isView() &&

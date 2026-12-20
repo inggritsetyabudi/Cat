@@ -62,9 +62,9 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                                      : std::vector<BoundInfo>{};
 
     if (currentSignature) {
-        if (currentSignature->returnType.viewKind == "edit" ||
+        if (currentSignature->returnType.viewKind == "ref mut" ||
             (isBorrowedArenaResultType(currentSignature->returnType) &&
-             currentSignature->returnType.params.front().viewKind == "edit")) {
+             currentSignature->returnType.params.front().viewKind == "ref mut")) {
             reportError(fn, "Safe functions cannot return ref mut views. Return an owned value or a ref view derived from a parameter.");
         }
         std::vector<std::string> returnScopes;

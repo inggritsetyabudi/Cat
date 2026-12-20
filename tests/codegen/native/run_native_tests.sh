@@ -1437,17 +1437,15 @@ rm -f "$str_index_output" "${str_index_output%.exe}.ll"
 "$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_operator_str_index_read.cat" "$str_index_output" >/dev/null
 expect_generated_ll "$str_index_output"
 str_index_ll="${str_index_output%.exe}.ll"
+# Byte-position methods are not part of Cat (2026-12-20); the
+# fixture walks bytes with scan, which loads each UInt8.
 if ! grep -q 'load i8' "$str_index_ll"; then
-  echo "read-only Str indexing LLVM IR did not contain a byte load" >&2
-  exit 1
-fi
-if grep -q 'store i8' "$str_index_ll"; then
-  echo "read-only Str indexing LLVM IR unexpectedly contained a byte store" >&2
+  echo "Str scan LLVM IR did not contain a byte load" >&2
   exit 1
 fi
 str_index_stdout="$(normalize_stdout "$str_index_output")"
 if [[ "$str_index_stdout" != "66" ]]; then
-  echo "Str index-read native output was unexpected: $str_index_stdout" >&2
+  echo "Str scan native output was unexpected: $str_index_stdout" >&2
   exit 1
 fi
 

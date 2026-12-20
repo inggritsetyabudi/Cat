@@ -203,7 +203,7 @@ bool SemanticAnalyzer::validateScopedViewType(const ResolvedType& type, const As
         return true;
     }
 
-    if (type.viewKind != "look") {
+    if (type.viewKind != "ref") {
         reportError(node, "Scoped views are written `ref[s]`, not `" + type.describe() + "`.");
         return false;
     }

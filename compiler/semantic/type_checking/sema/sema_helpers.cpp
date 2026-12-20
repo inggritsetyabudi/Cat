@@ -29,7 +29,7 @@ ResolvedType makeOwnedType(const std::string& name) {
 ResolvedType makeStrViewType() {
     ResolvedType type;
     type.name = "Str";
-    type.viewKind = "look";
+    type.viewKind = "ref";
     type.category = TypeCategory::View;
     return type;
 }
@@ -57,7 +57,7 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
     }
     const ResolvedType& payload = type.params.front();
     if (payload.name == "Str") {
-        return payload.isView() && payload.viewKind == "look" &&
+        return payload.isView() && payload.viewKind == "ref" &&
             payload.params.empty();
     }
     return payload.name == "Span" && payload.params.size() == 1 &&
@@ -329,7 +329,7 @@ std::unique_ptr<TypeNode> decodeTypeExpr(const Expr* expr) {
         if (!type) {
             return nullptr;
         }
-        type->viewKind = borrow->isMutable ? "edit" : "look";
+        type->viewKind = borrow->isMutable ? "ref mut" : "ref";
         type->viewScope = borrow->scopeName;
         return type;
     }

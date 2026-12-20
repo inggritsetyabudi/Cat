@@ -62,7 +62,7 @@ std::unique_ptr<Expr> encodeTypeAsExpr(const TypeNode& type) {
     if (!type.viewKind.empty()) {
         auto borrow = std::make_unique<BorrowExpr>();
         borrow->span = type.span;
-        borrow->isMutable = type.viewKind == "edit";
+        borrow->isMutable = type.viewKind == "ref mut";
         borrow->scopeName = type.viewScope;
         borrow->target = std::move(encoded);
         encoded = std::move(borrow);

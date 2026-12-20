@@ -1,6 +1,7 @@
 fn main() -> Int32 {
     val text: Str = "hi"
-    // Discarded result still bounds-checks and traps.
+    // Byte-position methods are not part of Cat (Setya, 20 Dec 2026):
+// sema rejects this by name before any backend sees it.
     text.byte_at(99)
     println("survived")
     return 0

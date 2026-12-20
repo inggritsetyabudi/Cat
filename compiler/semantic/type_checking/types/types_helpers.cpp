@@ -39,8 +39,8 @@ std::string surfaceTypeName(std::string_view name) {
 }
 
 std::string surfaceViewPrefix(std::string_view viewKind) {
-    if (viewKind == "look") return "ref";
-    if (viewKind == "edit") return "ref mut";
+    if (viewKind == "ref") return "ref";
+    if (viewKind == "ref mut") return "ref mut";
     return std::string(viewKind);
 }
 

@@ -20,7 +20,7 @@ ResolvedType makeOwnedType(const std::string& name) {
 ResolvedType makeStrViewType() {
     ResolvedType type;
     type.name = "Str";
-    type.viewKind = "look";
+    type.viewKind = "ref";
     type.category = TypeCategory::View;
     return type;
 }
@@ -41,53 +41,60 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         // `staged` marks a registered method with no lowering in any
         // backend: sema rejects it by name instead of letting check
         // pass and a backend fail later (collections audit, jalur D).
-        auto addSizedLookMethods = [&](const std::string& receiverName, bool staged = false) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "len", "look", {}, makePlainType("USize"), std::nullopt, false, staged});
-            entries.push_back(BuiltinMethodSpec{receiverName, "is_empty", "look", {}, makePlainType("Bool"), std::nullopt, false, staged});
+        auto addSizedRefMethods = [&](const std::string& receiverName, bool staged = false) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "len", "ref", {}, makePlainType("USize"), std::nullopt, false, staged});
+            entries.push_back(BuiltinMethodSpec{receiverName, "is_empty", "ref", {}, makePlainType("Bool"), std::nullopt, false, staged});
         };
+        // Byte-position methods on text are not part of Cat (Setya,
+        // 20 Dec 2026): they force the caller to think in UTF-8
+        // bytes, against Simple and PRD section 22 point 12 (text
+        // is walked by explicit iteration, Char is a scalar).
+        // Registered only so sema rejects each by name with the
+        // scan hint; see unratifiedBuiltinMethodMessage.
         auto addByteIndexMethod = [&](const std::string& receiverName) {
             entries.push_back(BuiltinMethodSpec{
                 receiverName,
                 "byte_at",
-                "look",
+                "ref",
                 {makePlainType("USize")},
-                makePlainType("UInt8")});
+                makePlainType("UInt8"),
+                std::nullopt,
+                false,
+                true});
         };
         auto addByteEdgeMethods = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "first_byte", "look", {}, makePlainType("UInt8")});
-            entries.push_back(BuiltinMethodSpec{receiverName, "last_byte", "look", {}, makePlainType("UInt8")});
-            // find_byte/count_byte: semantics (not-found value) are not
-            // ratified; rejected in sema, see unratifiedBuiltinMethodMessage.
-            entries.push_back(BuiltinMethodSpec{receiverName, "find_byte", "look", {makePlainType("UInt8")}, makePlainType("Int64"), std::nullopt, false, true});
-            entries.push_back(BuiltinMethodSpec{receiverName, "count_byte", "look", {makePlainType("UInt8")}, makePlainType("USize"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "first_byte", "ref", {}, makePlainType("UInt8"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "last_byte", "ref", {}, makePlainType("UInt8"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "find_byte", "ref", {makePlainType("UInt8")}, makePlainType("Int64"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "count_byte", "ref", {makePlainType("UInt8")}, makePlainType("USize"), std::nullopt, false, true});
         };
         auto addTextSearchMethods = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "starts_with", "look", {asViewType(makeOwnedType(receiverName), "look")}, makePlainType("Bool")});
-            entries.push_back(BuiltinMethodSpec{receiverName, "ends_with", "look", {asViewType(makeOwnedType(receiverName), "look")}, makePlainType("Bool")});
+            entries.push_back(BuiltinMethodSpec{receiverName, "starts_with", "ref", {asViewType(makeOwnedType(receiverName), "ref")}, makePlainType("Bool")});
+            entries.push_back(BuiltinMethodSpec{receiverName, "ends_with", "ref", {asViewType(makeOwnedType(receiverName), "ref")}, makePlainType("Bool")});
         };
-        auto addCapacityLookMethod = [&](const std::string& receiverName, bool staged = false) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "capacity", "look", {}, makePlainType("USize"), std::nullopt, false, staged});
+        auto addCapacityRefMethod = [&](const std::string& receiverName, bool staged = false) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "capacity", "ref", {}, makePlainType("USize"), std::nullopt, false, staged});
             // has_capacity: capacity policy is not ratified; rejected in sema.
-            entries.push_back(BuiltinMethodSpec{receiverName, "has_capacity", "look", {makePlainType("USize")}, makePlainType("Bool"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "has_capacity", "ref", {makePlainType("USize")}, makePlainType("Bool"), std::nullopt, false, true});
         };
         // clear/reserve/shrink_to_fit have no lowering and no ratified
         // contract on any collection; staged on every receiver (Vec
         // included). Vec push/try_push/pop are ratified and live in
         // lookupMethodSignature with element-shaped signatures.
-        auto addClearEditMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "clear", "edit", {}, makePlainType("Unit"), std::nullopt, false, true});
+        auto addClearRefMutMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "clear", "ref mut", {}, makePlainType("Unit"), std::nullopt, false, true});
         };
-        auto addReserveEditMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "reserve", "edit", {makePlainType("USize")}, makePlainType("Unit"), std::nullopt, false, true});
+        auto addReserveRefMutMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "reserve", "ref mut", {makePlainType("USize")}, makePlainType("Unit"), std::nullopt, false, true});
         };
-        auto addShrinkToFitEditMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "shrink_to_fit", "edit", {}, makePlainType("Unit"), std::nullopt, false, true});
+        auto addShrinkToFitRefMutMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "shrink_to_fit", "ref mut", {}, makePlainType("Unit"), std::nullopt, false, true});
         };
         // Explicit integer arithmetic (PRD section 22 point 13):
         // checked_* returns Maybe[T] (None on overflow or division by
         // zero), wrapping_* wraps, saturating_* clamps. The receiver
         // is a plain copy value, not a borrow, so receiverViewKind is
-        // empty: "look" would demand an owned/view receiver in
+        // empty: "ref" would demand an owned/view receiver in
         // canBorrowAsView and reject every plain scalar. Only the
         // integer types register these; Float/Char/Bool receivers
         // keep the unknown-method diagnostic.
@@ -113,44 +120,44 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
             entries.push_back(BuiltinMethodSpec{
                 receiverName,
                 "slice",
-                "look",
+                "ref",
                 {makePlainType("USize"), makePlainType("USize")},
-                asViewType(makeOwnedType(receiverName), "look"),
+                asViewType(makeOwnedType(receiverName), "ref"),
                 std::nullopt,
                 true,
                 true});
         };
 
-        addSizedLookMethods("Str");
-        addSizedLookMethods("String");
-        addSizedLookMethods("Span");
+        addSizedRefMethods("Str");
+        addSizedRefMethods("String");
+        addSizedRefMethods("Span");
         // Vec.len/is_empty/capacity lower in both backends for the
         // plain scalar or Id[T] element slice. Map/Set types are
         // frontend-tracked with no storage lowering yet, and Queue
         // is staged entirely, so even len/is_empty are staged there.
-        addSizedLookMethods("Vec");
-        addSizedLookMethods("Map", true);
-        addSizedLookMethods("Set", true);
-        addSizedLookMethods("Queue", true);
+        addSizedRefMethods("Vec");
+        addSizedRefMethods("Map", true);
+        addSizedRefMethods("Set", true);
+        addSizedRefMethods("Queue", true);
 
         addByteIndexMethod("Str");
         addByteEdgeMethods("Str");
         addTextSearchMethods("Str");
 
-        addCapacityLookMethod("String");
-        entries.push_back(BuiltinMethodSpec{"String", "as_str", "look", {}, makeStrViewType(), std::nullopt, true});
-        entries.push_back(BuiltinMethodSpec{"String", "clone", "look", {}, makeOwnedType("String")});
+        addCapacityRefMethod("String");
+        entries.push_back(BuiltinMethodSpec{"String", "as_str", "ref", {}, makeStrViewType(), std::nullopt, true});
+        entries.push_back(BuiltinMethodSpec{"String", "clone", "ref", {}, makeOwnedType("String")});
 
-        entries.push_back(BuiltinMethodSpec{"Str", "contains", "look", {asViewType(makeOwnedType("Str"), "look")}, makePlainType("Bool")});
-        entries.push_back(BuiltinMethodSpec{"Str", "contains_byte", "look", {makePlainType("UInt8")}, makePlainType("Bool"), std::nullopt, false, true});
+        entries.push_back(BuiltinMethodSpec{"Str", "contains", "ref", {asViewType(makeOwnedType("Str"), "ref")}, makePlainType("Bool")});
+        entries.push_back(BuiltinMethodSpec{"Str", "contains_byte", "ref", {makePlainType("UInt8")}, makePlainType("Bool"), std::nullopt, false, true});
 
         ResolvedType int32Type = makePlainType("Int32");
         ResolvedType byteRange = makePlainType("Range");
         byteRange.params.push_back(int32Type);
         ResolvedType safeStrRange = makePlainType("Maybe");
-        safeStrRange.params.push_back(asViewType(makeOwnedType("Str"), "look"));
+        safeStrRange.params.push_back(asViewType(makeOwnedType("Str"), "ref"));
         entries.push_back(BuiltinMethodSpec{
-            "Str", "get", "look", {byteRange}, safeStrRange, std::nullopt, true});
+            "Str", "get", "ref", {byteRange}, safeStrRange, std::nullopt, true});
 
         addSliceViewMethod("Span");
 
@@ -160,25 +167,25 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
             addIntegerArithmeticMethods(integerType);
         }
 
-        addCapacityLookMethod("Vec");
-        addCapacityLookMethod("Map", true);
-        addCapacityLookMethod("Set", true);
-        addCapacityLookMethod("Queue", true);
+        addCapacityRefMethod("Vec");
+        addCapacityRefMethod("Map", true);
+        addCapacityRefMethod("Set", true);
+        addCapacityRefMethod("Queue", true);
 
-        addClearEditMethod("Vec");
-        addClearEditMethod("Map");
-        addClearEditMethod("Set");
-        addClearEditMethod("Queue");
+        addClearRefMutMethod("Vec");
+        addClearRefMutMethod("Map");
+        addClearRefMutMethod("Set");
+        addClearRefMutMethod("Queue");
 
-        addReserveEditMethod("Vec");
-        addReserveEditMethod("Map");
-        addReserveEditMethod("Set");
-        addReserveEditMethod("Queue");
+        addReserveRefMutMethod("Vec");
+        addReserveRefMutMethod("Map");
+        addReserveRefMutMethod("Set");
+        addReserveRefMutMethod("Queue");
 
-        addShrinkToFitEditMethod("Vec");
-        addShrinkToFitEditMethod("Map");
-        addShrinkToFitEditMethod("Set");
-        addShrinkToFitEditMethod("Queue");
+        addShrinkToFitRefMutMethod("Vec");
+        addShrinkToFitRefMutMethod("Map");
+        addShrinkToFitRefMutMethod("Set");
+        addShrinkToFitRefMutMethod("Queue");
         return entries;
     }();
     return specs;
@@ -210,9 +217,15 @@ std::string unratifiedBuiltinMethodMessage(
             "and Bool/Unit/text have no arithmetic; the ordinary operators "
             "panic on integer overflow in every mode.";
     }
-    if (methodName == "find_byte" || methodName == "count_byte" || methodName == "contains_byte") {
-        hint = "Hint: walk the bytes with `scan byte over text { ... }` and compare each `UInt8` yourself; "
-               "the not-found convention for a search builtin has not been decided yet.";
+    if (methodName == "byte_at" || methodName == "first_byte" ||
+        methodName == "last_byte" || methodName == "find_byte" ||
+        methodName == "count_byte" || methodName == "contains_byte") {
+        return call + " is not part of Cat: text is UTF-8, and a byte "
+               "position is not a character position. Hint: walk the "
+               "bytes explicitly with `scan byte over text { ... }` "
+               "(each item is a `UInt8`), take a byte-range view "
+               "`text[start..end]`, or compare whole text with "
+               "`starts_with`/`ends_with`/`contains`.";
     } else if (receiverName == "Vec" &&
                (methodName == "truncate" || methodName == "clear" ||
                 methodName == "reserve" || methodName == "shrink_to_fit")) {

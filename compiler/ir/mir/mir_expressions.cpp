@@ -14,7 +14,7 @@ namespace {
 // Lowers a `ref mut` projection place (`local.db.port`, `values[0]`)
 // to explicit place-address instructions. The ordinary field/index
 // lowering loads a copy, so a borrow of that copy would write through
-// to a spill instead of the owner. The object may also be an edit
+// to a spill instead of the owner. The object may also be a ref mut
 // view value itself (`arena.get_mut(id).items`), whose address
 // identity already names the owner slot. Returns nullopt for
 // non-places, which keep the existing lowering.
@@ -39,7 +39,7 @@ std::optional<MirValue> lowerRefMutPlace(
                 sema, objectExpr, objectViewType, context, blockIndex);
         }
         const ResolvedType* objectType = sema.lookupExprType(objectExpr);
-        if (objectType && objectType->isView() && objectType->viewKind == "edit") {
+        if (objectType && objectType->isView() && objectType->viewKind == "ref mut") {
             return lowerExpr(sema, objectExpr, context, blockIndex);
         }
         return std::nullopt;
@@ -669,7 +669,7 @@ MirValue lowerExpr(
                 // into the owner slot, so a projection receiver must
                 // lower to its place address, not a loaded copy whose
                 // growth would be lost (and whose old buffer would be
-                // freed twice). Ident and edit-view receivers already
+                // freed twice). Ident and ref-mut-view receivers already
                 // name the owner slot.
                 const bool vecGrowthReceiver = methodSignature->isBuiltin &&
                     methodSignature->receiverType.name == "Vec" &&

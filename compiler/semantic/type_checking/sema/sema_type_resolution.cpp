@@ -170,7 +170,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         signature.function.isExternal = true;
         signature.isBuiltin = true;
         if (methodName == "alloc" || methodName == "try_alloc") {
-            signature.receiverType = asViewType(receiverType, "edit");
+            signature.receiverType = asViewType(receiverType, "ref mut");
             signature.function.paramTypes.push_back(payload);
             if (methodName == "alloc") {
                 signature.function.returnType = idType;
@@ -184,10 +184,10 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         if (methodName == "get" || methodName == "get_mut" ||
             methodName == "try_get" || methodName == "try_get_mut") {
             const bool mutableBorrow = methodName == "get_mut" || methodName == "try_get_mut";
-            signature.receiverType = asViewType(receiverType, mutableBorrow ? "edit" : "look");
+            signature.receiverType = asViewType(receiverType, mutableBorrow ? "ref mut" : "ref");
             signature.function.paramTypes.push_back(idType);
             signature.viewReturnFromReceiver = true;
-            ResolvedType borrowType = asViewType(payload, mutableBorrow ? "edit" : "look");
+            ResolvedType borrowType = asViewType(payload, mutableBorrow ? "ref mut" : "ref");
             if (methodName == "get" || methodName == "get_mut") {
                 signature.function.returnType = std::move(borrowType);
             } else {
@@ -199,12 +199,12 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             return signature;
         }
         if (methodName == "reset") {
-            signature.receiverType = asViewType(receiverType, "edit");
+            signature.receiverType = asViewType(receiverType, "ref mut");
             signature.function.returnType = makePlainType("Unit");
             return signature;
         }
         if (methodName == "len") {
-            signature.receiverType = asViewType(receiverType, "look");
+            signature.receiverType = asViewType(receiverType, "ref");
             signature.function.returnType = makePlainType("USize");
             return signature;
         }
@@ -215,7 +215,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             // arena is not part of the design; both are registered
             // only so the call is rejected by name with a tutor
             // diagnostic.
-            signature.receiverType = asViewType(receiverType, "edit");
+            signature.receiverType = asViewType(receiverType, "ref mut");
             signature.function.returnType = makeUnknownType();
             signature.isUnratifiedBuiltin = true;
             return signature;
@@ -226,8 +226,8 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
     if (receiverType.name == "Anchor" && methodName == "get" && receiverType.params.size() == 1) {
         MethodSignature signature;
         signature.name = methodName;
-        signature.receiverType = asViewType(receiverType, "look");
-        signature.function.returnType = asViewType(receiverType.params.front(), "look");
+        signature.receiverType = asViewType(receiverType, "ref");
+        signature.function.returnType = asViewType(receiverType.params.front(), "ref");
         signature.function.isExternal = true;
         signature.viewReturnFromReceiver = true;
         signature.isBuiltin = true;
@@ -257,7 +257,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
          (receiverType.name == "Array" && receiverType.params.size() == 2))) {
         MethodSignature signature;
         signature.name = methodName;
-        signature.receiverType = asViewType(receiverType, "look");
+        signature.receiverType = asViewType(receiverType, "ref");
         if (methodName == "try_span" || (argCount.has_value() && *argCount == 2)) {
             signature.function.paramTypes.push_back(makePlainType("USize"));
             signature.function.paramTypes.push_back(makePlainType("USize"));
@@ -288,7 +288,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
          (receiverType.name == "Array" && receiverType.params.size() == 2))) {
         MethodSignature signature;
         signature.name = methodName;
-        signature.receiverType = asViewType(receiverType, "edit");
+        signature.receiverType = asViewType(receiverType, "ref mut");
         signature.function.paramTypes.push_back(makePlainType("USize"));
         signature.function.paramTypes.push_back(receiverType.params.front());
         signature.function.returnType = receiverType.params.front();
@@ -312,7 +312,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
          methodName == "pop" || methodName == "truncate")) {
         MethodSignature signature;
         signature.name = methodName;
-        signature.receiverType = asViewType(receiverType, "edit");
+        signature.receiverType = asViewType(receiverType, "ref mut");
         if (methodName == "push" || methodName == "try_push") {
             signature.function.paramTypes.push_back(receiverType.params.front());
         }

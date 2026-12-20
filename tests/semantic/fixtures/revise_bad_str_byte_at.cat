@@ -1,0 +1,4 @@
+fn main() {
+    val text: Str = "hello"
+    println(text.byte_at(0))
+}

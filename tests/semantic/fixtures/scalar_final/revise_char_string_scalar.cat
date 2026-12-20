@@ -1,18 +1,19 @@
 // Char is one Unicode scalar value and String/Str are UTF-8
 // (PRD section 22 point 12): text is walked by explicit iteration
-// (scan over Str yields UInt8 bytes) or explicit byte access
-// (byte_at yields UInt8); Char values are scalars, never bytes,
+// (scan over Str yields UInt8 bytes); Char values are scalars,
+// never bytes,
 // never by integer indexing.
 fn main() -> Int32 {
     val text = "héllo"
     var bytes: Int32 = 0
     var wide: Int32 = 0
+    var first: UInt8 = 0_UInt8
     scan byte over text {
+        if bytes == 0 { first = byte }
         bytes += 1
         if byte > 127_UInt8 { wide += 1 }
     }
     val owned = String.from(text)
-    val first: UInt8 = text.byte_at(0)
     val scalar: Char = 'é'
     val from_code: Maybe[Char] = Char.from(233_UInt32)
     pick from_code {

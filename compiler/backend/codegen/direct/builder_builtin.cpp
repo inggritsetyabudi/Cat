@@ -672,34 +672,6 @@ if (tag == "Arena.new") {
         }
         return;
     }
-    if (tag == "Str.byte_at" || tag == "byte_at" || tag == "Str.first_byte" ||
-        tag == "first_byte" || tag == "Str.last_byte" || tag == "last_byte") {
-        if (!call.result.has_value()) {
-            return;
-        }
-        llvm::Value* pointer = extract(receiver_value, 0, "str.ptr");
-        llvm::Value* element_pointer = pointer;
-        if (tag == "Str.byte_at" || tag == "byte_at") {
-            llvm::Value* index_value = materialize_for(call.args.front(), "USize");
-            element_pointer = builder.CreateInBoundsGEP(
-                llvm::Type::getInt8Ty(module_builder.context), pointer, {index_value},
-                temp_name("text.byte_at.ptr"));
-        } else if (tag == "Str.last_byte" || tag == "last_byte") {
-            llvm::Value* length = extract(receiver_value, 1, "str.len");
-            llvm::Value* index_value =
-                builder.CreateSub(length, builder.getInt64(1), temp_name("text.last_byte.index"));
-            element_pointer = builder.CreateInBoundsGEP(
-                llvm::Type::getInt8Ty(module_builder.context), pointer, {index_value},
-                temp_name("text.last_byte.ptr"));
-        }
-        llvm::LoadInst* byte = builder.CreateLoad(
-            llvm::Type::getInt8Ty(module_builder.context), element_pointer,
-            sanitize_local_name(*call.result));
-        byte->setAlignment(llvm::Align(1));
-        values_by_identity[*call.result] = byte;
-        addresses_by_identity.erase(*call.result);
-        return;
-    }
     const std::string method = tail_segment(tag);
     if (method == "len" || method == "is_empty" || method == "capacity") {
         // Str/Span are slices {ptr,len}; String is a buffer {ptr,len,cap}.
