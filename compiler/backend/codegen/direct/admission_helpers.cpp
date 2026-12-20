@@ -65,7 +65,7 @@ DirectTypeInfo require_admitted_type(
         "' is not supported by the native backend yet";
     // Name the staged boundary instead of a generic rejection
     // (maturity K2/K3/K5/K6/K7), including when it is nested inside
-    // another type such as Anchor[Float128] or Vec[String].
+    // another type such as Anchor[Float128] or Vec[Float128].
     const std::string type_text_str(type_text);
     const auto mentions = [&](std::string_view name) {
         return base == name || type_text_str.find(name) != std::string::npos;
@@ -82,13 +82,16 @@ DirectTypeInfo require_admitted_type(
         detail += " (closure lowering is staged; function types and closures "
                   "are tracked in the frontend only in this slice)"
                   ". Hint: use a named `fn` today";
-    } else if (mentions("Pool")) {
-        detail += " (Pool[T, N] inline storage lowering is staged; it is tracked "
-                  "in the frontend only in this slice)"
-                  ". Hint: use Arena[T] for a heap arena today";
     } else if (mentions("Float128")) {
         detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"
                   ". Hint: use Float64 for floating-point values today";
+    } else if (mentions("Pool")) {
+        detail += " (Pool[T, N] inline storage is admitted when its payload "
+                  "type resolves natively, owned drop payloads included; "
+                  "this payload does not, and borrowed/Unit payloads cannot "
+                  "be stored)"
+                  ". Hint: change the payload to a natively resolved owned "
+                  "type, or use Arena[T] for a heap arena today";
     } else if (base == "Array") {
         // The Array itself is the outermost type: name its element
         // boundary, not a nested Vec/Span mention (Array[Vec[String], 1]
@@ -99,19 +102,21 @@ DirectTypeInfo require_admitted_type(
                   "does not, and borrowed elements cannot be stored)"
                   ". Hint: change the element to a natively resolved owned "
                   "type (String, a shape, Maybe[T], Anchor[T], Arena[T], a "
-                  "plain-element Vec, or a nested Array); owned Vec/Span "
-                  "elements and Set/Map/Queue storage are still staged";
+                  "Vec, Pool[T, N], or a nested Array); Set/Map/Queue storage is still staged";
+    } else if (base == "Span" || mentions("Span")) {
+        detail += " (Span[T] is admitted when its element type resolves "
+                  "natively, owned drop elements included; this element type "
+                  "does not, and borrowed elements cannot be viewed as stored "
+                  "elements)"
+                  ". Hint: pass a Span over a natively resolved element type, "
+                  "or the owning Array/Vec itself, instead of this element type";
     } else if (mentionsAny({"Vec", "Map", "Set", "Queue"})) {
-        detail += " (only Vec over a plain scalar or Id[T] element is admitted; "
-                  "owned Vec element drop glue and Set/Map storage lowering are staged)"
-                  ". Hint: use vec[...] with plain scalar or Id[T] elements, or "
-                  "Array[T, N] (owned elements included) for a "
-                  "fixed-size sequence today";
-    } else if (mentions("Span")) {
-        detail += " (only Span over a plain scalar or Id[T] element is admitted; "
-                  "owned Span element lowering is staged)"
-                  ". Hint: pass a Span with a plain scalar or Id[T] element, or the owning "
-                  "Array/String itself, instead of this element type";
+        detail += " (Vec[T] is admitted when its element type resolves "
+                  "natively, owned drop elements included; Set/Map/Queue "
+                  "storage lowering is staged)"
+                  ". Hint: use vec[...] with a natively resolved element type "
+                  "(String, a shape, Maybe[T], Anchor[T], Arena[T], a nested "
+                  "Vec, Pool[T, N] or Array), or Array[T, N] for a fixed-size sequence today";
     } else if (mentions("Array")) {
         detail += " (Array[T, N] is admitted when its element type resolves "
                   "natively, owned drop elements included; a nested element "

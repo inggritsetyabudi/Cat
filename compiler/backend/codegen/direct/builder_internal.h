@@ -45,14 +45,17 @@ struct ModuleBuilder {
     std::unordered_map<std::string, llvm::Function*> runtime_functions_by_symbol;
     std::unordered_map<std::string, llvm::Type*> llvm_types_by_name;
     std::unordered_map<std::string, llvm::StructType*> named_structs_by_symbol;
-    // Outlined owned-drop glue, keyed by payload type text. Arena
-    // and Anchor are the two heap indirections a recursive owned
-    // type can cycle through (Node { children: Arena[Node] }), so
-    // their drop is a real function call, never inline expansion:
-    // recursion depth follows the data, not the type.
+    // Outlined owned-drop glue, keyed by payload/element type
+    // text. Arena, Anchor and Vec are the heap indirections a
+    // recursive owned type can cycle through (Node { children:
+    // Arena[Node] }, Node { kids: Vec[Node] }), so their drop is a
+    // real function call, never inline expansion: recursion depth
+    // follows the data, not the type.
+    enum class DropGlueKind { Arena, Anchor, Vec };
     std::unordered_map<std::string, llvm::Function*> arena_drop_functions;
     std::unordered_map<std::string, llvm::Function*> anchor_drop_functions;
-    std::vector<std::pair<bool, std::string>> drop_function_queue;
+    std::unordered_map<std::string, llvm::Function*> vec_drop_functions;
+    std::vector<std::pair<DropGlueKind, std::string>> drop_function_queue;
 
     ModuleBuilder(const DirectProgram& program_, llvm::LLVMContext& context_)
         : program(program_), context(context_) {}
@@ -96,10 +99,12 @@ struct ModuleBuilder {
     llvm::Function* integer_overflow_function();
     llvm::Function* str_eq_function();
     // Declare (once) the outlined drop function for an Arena[T] /
-    // Anchor[T] payload type and queue its body for generation
-    // after the user functions.
+    // Anchor[T] payload type or a Vec[T] element type and queue
+    // its body for generation after the user functions. The Vec
+    // glue takes the address of the buffer header.
     llvm::Function* arena_drop_function(std::string_view payload_type);
     llvm::Function* anchor_drop_function(std::string_view payload_type);
+    llvm::Function* vec_drop_function(std::string_view element_type);
     void build_drop_functions();
 };
 
@@ -264,10 +269,20 @@ struct FunctionBuilder {
     // Drop every live arena payload in reverse allocation order
     // (a call to the outlined glue for this payload type).
     void emit_arena_drop_payloads(llvm::Value* handle, std::string_view payload_type);
+    // Drop every live Pool[T, N] payload in reverse allocation
+    // order. Inline expansion is finite: a payload cycle through
+    // Pool has no finite layout, so nesting depth follows the type.
+    // The address points at the inline pool storage.
+    void emit_pool_drop_payloads(llvm::Value* address, std::string_view pool_type);
     // The reverse-order loop itself; only the outlined glue body
     // calls this, so a payload containing its own Arena[T] recurses
     // through the function boundary.
     void emit_arena_drop_payloads_loop(llvm::Value* handle, std::string_view payload_type);
+    // The Vec reverse-order element drop loop plus buffer free;
+    // only the outlined glue body calls this, so an element
+    // containing its own Vec[T] recurses through the function
+    // boundary. The address points at the buffer header.
+    void emit_vec_drop_loop(llvm::Value* address, std::string_view element_type);
     void build_drop(const LirDropInst& drop);
     void build_str_range_view(const LirStrRangeViewInst& view);
     IteratorState& ensure_iterator_state(

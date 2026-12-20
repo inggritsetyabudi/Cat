@@ -1,0 +1,11 @@
+// Allocation-failure evidence for Vec[String].push: the runner
+// fails the first 192-byte realloc (len == cap == 4 growing to
+// cap 8), so the infallible push aborts with its fatal
+// diagnostic instead of storing or dropping anything.
+fn main() -> Int32 {
+    var words: Vec[String] = vec[String.from("a"), String.from("bb"), String.from("ccc"), String.from("dddd")]
+    words.push(String.from("eeeee"))
+    println(words.len())
+    println(words[4].len())
+    return 0
+}

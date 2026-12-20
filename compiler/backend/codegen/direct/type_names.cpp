@@ -29,17 +29,6 @@ bool is_direct_floating_type(std::string_view normalized_type) {
     return normalized_type == "Float32" || normalized_type == "Float64";
 }
 
-// Vec[T]/Span[T] element boundary: plain scalars
-// (Bool, Char, integer widths, USize, Float32/Float64) plus the
-// plain arena handle Id[T].
-bool is_direct_plain_scalar_type(std::string_view normalized_type) {
-    return normalized_type == "Bool" || is_direct_integer_type(normalized_type) ||
-        is_direct_floating_type(normalized_type) ||
-        (normalized_type.size() > 4 &&
-         normalized_type.substr(0, 3) == "Id[" &&
-         normalized_type.back() == ']');
-}
-
 unsigned direct_integer_bit_width(std::string_view normalized_type) {
     if (normalized_type == "Bool") return 1;
     if (normalized_type == "Int8" || normalized_type == "UInt8") return 8;

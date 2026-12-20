@@ -491,11 +491,63 @@ std::optional<std::size_t> parse_array_length(std::string_view text) {
 
 std::optional<DirectTypeInfo> resolve_type(
     const DirectProgram& program, const std::string& normalized,
+    std::unordered_set<std::string>& active);
+
+// Collection element boundary (PRD section 22 point 5), shared by
+// Array[T, N], Vec[T] and Span[T]: the element type is unrestricted,
+// including drop types, and admits exactly when it resolves
+// natively. Borrowed elements (ref T, Str, Span, a view shape, a
+// ref payload) and Unit stay rejected: a collection owns (Vec,
+// Array) or views (Span) stored elements, never a borrow. A
+// recursive element currently being resolved (Node { kids:
+// Vec[Node] }) is validated by the outer frame; the heap
+// indirection's layout is known without resolving it again, and
+// its drop glue is outlined in the builder.
+std::optional<DirectTypeInfo> resolve_collection_element(
+    const DirectProgram& program, const std::string& element_type,
+    std::unordered_set<std::string>& active, bool allow_recursive) {
+    if (is_direct_ref_type(element_type) ||
+        element_type.find("ref ") != std::string::npos) {
+        return std::nullopt;
+    }
+    if (allow_recursive && active.contains(element_type)) {
+        DirectTypeInfo recursive;
+        recursive.normalized = element_type;
+        recursive.kind = DirectTypeKind::Shape;
+        recursive.size_bytes = 8;
+        recursive.align_bytes = 8;
+        recursive.owned_drop = true;
+        return recursive;
+    }
+    const auto element = resolve_type(program, element_type, active);
+    if (!element.has_value() || element->size_bytes == 0 ||
+        element->kind == DirectTypeKind::Unit ||
+        element->kind == DirectTypeKind::Str ||
+        element->kind == DirectTypeKind::Span ||
+        element->kind == DirectTypeKind::Ref ||
+        element->size_bytes % element->align_bytes != 0) {
+        return std::nullopt;
+    }
+    if (element->kind == DirectTypeKind::Shape) {
+        const auto element_parsed = parse_type(element_type);
+        const LirShape* element_shape = element_parsed.has_value()
+            ? find_direct_shape(program, element_parsed->base)
+            : nullptr;
+        if (element_shape != nullptr && element_shape->isViewShape) {
+            return std::nullopt;
+        }
+    }
+    return element;
+}
+
+std::optional<DirectTypeInfo> resolve_type(
+    const DirectProgram& program, const std::string& normalized,
     std::unordered_set<std::string>& active) {
     // A type that contains itself by value (even through choice
-    // payloads) has no finite layout; admission rejects it. The one
-    // cycle that resolves is through Arena[T], a heap indirection
-    // whose drop glue is outlined (see the re-entry case below).
+    // payloads) has no finite layout; admission rejects it. The
+    // cycles that resolve go through a heap indirection (Arena[T],
+    // Anchor[T], Vec[T]) whose drop glue is outlined (see the
+    // re-entry cases below).
     // Expansion budget: Pair[T]{a:T,b:T} nested to depth d otherwise
     // resolves in 2^d expansions per type_info call.
     thread_local int resolve_depth = 0;
@@ -524,28 +576,50 @@ std::optional<DirectTypeInfo> resolve_type(
             info.owned_drop = true;
             return info;
         }
-        // The same cycle through a fixed array of heap cells
-        // (Tree { kids: Array[Arena[Tree], 1] }): each element is
-        // one pointer slot, so the array layout is known without
-        // resolving the payload again; drop recurses through the
-        // outlined Arena/Anchor glue.
+        // The same cycle through Vec[T] (Node { kids: Vec[Node] },
+        // reached again through a nested Vec[Node] element): the
+        // buffer header layout is known without resolving the
+        // element again; drop recurses through the outlined Vec
+        // glue, reverse order, exactly once per element.
+        if (parsed.has_value() && !parsed->is_ref && parsed->base == "Vec" &&
+            parsed->args.size() == 1 && !is_direct_ref_type(parsed->args.front())) {
+            DirectTypeInfo info;
+            info.normalized = normalized;
+            info.kind = DirectTypeKind::Vec;
+            info.element_type = parsed->args.front();
+            info.size_bytes = 24;
+            info.align_bytes = 8;
+            info.owned_drop = true;
+            return info;
+        }
+        // The same cycle through a fixed array of heap indirections
+        // (Tree { kids: Array[Arena[Tree], 1] } or Array[Vec[Tree],
+        // 1]): each element is one pointer slot (Arena/Anchor) or
+        // one buffer header (Vec), so the array layout is known
+        // without resolving the payload again; drop recurses
+        // through the outlined Arena/Anchor/Vec glue.
         if (parsed.has_value() && !parsed->is_ref && parsed->base == "Array" &&
             parsed->args.size() == 2) {
             const auto element_parsed = parse_type(parsed->args.front());
             const auto length = parse_array_length(parsed->args[1]);
+            const std::size_t element_size =
+                element_parsed.has_value() && element_parsed->base == "Vec"
+                    ? 24
+                    : 8;
             if (element_parsed.has_value() && !element_parsed->is_ref &&
                 (element_parsed->base == "Arena" ||
-                 element_parsed->base == "Anchor") &&
+                 element_parsed->base == "Anchor" ||
+                 element_parsed->base == "Vec") &&
                 element_parsed->args.size() == 1 &&
                 !is_direct_ref_type(element_parsed->args.front()) &&
                 length.has_value() &&
-                *length <= kMaxTypeSizeBytes / 8) {
+                *length <= kMaxTypeSizeBytes / element_size) {
                 DirectTypeInfo info;
                 info.normalized = normalized;
                 info.kind = DirectTypeKind::Array;
                 info.element_type = parsed->args.front();
                 info.array_length = *length;
-                info.size_bytes = *length * 8;
+                info.size_bytes = *length * element_size;
                 info.align_bytes = 8;
                 info.owned_drop = true;
                 return info;
@@ -654,6 +728,56 @@ std::optional<DirectTypeInfo> resolve_type(
         info.owned_drop = true;
         return finish(info);
     }
+    if (base == "Pool" && parsed->args.size() == 2) {
+        // Inline fixed-capacity pool (Arena revision, PRD section
+        // 22 point 14): header {tag, generation, len} then N payload
+        // slots at payload stride, exactly the frontend layout
+        // model (types_layout computePool), so a shape field's
+        // declared layout matches. No heap: the slots live inside
+        // the owner value. A payload cycle through Pool has no
+        // finite layout and rejects here (sema names it first);
+        // there is no re-entry case like Arena/Vec. The payload
+        // boundary matches Arena[T]: owned and borrow-free, so
+        // ref/Str/Span/Unit payloads stay rejected by name.
+        const std::string& payload_type = parsed->args.front();
+        if (is_direct_ref_type(payload_type) || active.contains(payload_type)) {
+            return finish(std::nullopt);
+        }
+        const auto payload = resolve_type(program, payload_type, active);
+        if (!payload.has_value() ||
+            payload->kind == DirectTypeKind::Ref ||
+            payload->kind == DirectTypeKind::Str ||
+            payload->kind == DirectTypeKind::Span ||
+            payload->kind == DirectTypeKind::Unit ||
+            payload->size_bytes == 0 ||
+            !is_power_of_two(payload->align_bytes) ||
+            payload->align_bytes > 64 ||
+            payload->size_bytes % payload->align_bytes != 0) {
+            return finish(std::nullopt);
+        }
+        const auto capacity = parse_array_length(parsed->args[1]);
+        if (!capacity.has_value()) {
+            return finish(std::nullopt);
+        }
+        info.kind = DirectTypeKind::Pool;
+        info.element_type = payload_type;
+        info.array_length = *capacity;
+        info.align_bytes = std::max(std::size_t{8}, payload->align_bytes);
+        const std::size_t header_bytes = round_up_to(24, info.align_bytes);
+        if (*capacity > (kMaxTypeSizeBytes - header_bytes) / payload->size_bytes) {
+            return finish(std::nullopt);
+        }
+        info.size_bytes = round_up_to(
+            header_bytes + *capacity * payload->size_bytes, info.align_bytes);
+        if (info.size_bytes > kMaxTypeSizeBytes) {
+            return finish(std::nullopt);
+        }
+        // Owned drop even for a plain payload, like Arena[T]: the
+        // drop glue walks the live prefix in reverse order and is
+        // a no-op when the payload carries no drop of its own.
+        info.owned_drop = true;
+        return finish(info);
+    }
     if (base == "Id" && parsed->args.size() == 1) {
         // Plain handle {index, generation, tag}: freely copyable, no
         // drop, and the payload type is never resolved here so
@@ -667,11 +791,18 @@ std::optional<DirectTypeInfo> resolve_type(
         return finish(info);
     }
     if (base == "Anchor" && parsed->args.size() == 1) {
-        const auto payload = resolve_type(program, parsed->args.front(), active);
-        if (!payload.has_value() || payload->kind == DirectTypeKind::Ref ||
-            payload->size_bytes > kMaxTypeSizeBytes) {
-            // Also keeps builder getInt64(size) from truncating.
-            return finish(std::nullopt);
+        // A recursive payload currently being resolved (Node {
+        // next: Anchor[Node] }) is validated by the outer frame,
+        // exactly as for Arena[T]; the cell is one pointer slot
+        // and its drop glue is outlined.
+        if (!active.contains(parsed->args.front())) {
+            const auto payload =
+                resolve_type(program, parsed->args.front(), active);
+            if (!payload.has_value() || payload->kind == DirectTypeKind::Ref ||
+                payload->size_bytes > kMaxTypeSizeBytes) {
+                // Also keeps builder getInt64(size) from truncating.
+                return finish(std::nullopt);
+            }
         }
         info.kind = DirectTypeKind::Anchor;
         info.element_type = parsed->args.front();
@@ -710,38 +841,16 @@ std::optional<DirectTypeInfo> resolve_type(
     if (base == "Array" && parsed->args.size() == 2) {
         // PRD section 22 point 5: the element type is unrestricted,
         // including drop types (String, shape, choice/Maybe,
-        // Anchor, Arena, plain-element Vec, nested Array). The
-        // array admits exactly when its element resolves natively;
-        // owned_drop follows the element and the builder drops
-        // elements in reverse order. Borrowed elements (ref T,
-        // Str, Span, a view shape, a ref payload) and Unit stay
-        // rejected: an Array owns its elements, it cannot store a
-        // borrow. Vec/Span keep the plain scalar or Id[T] element
-        // boundary below, so Vec[String] still rejects by name.
-        // The stride is the resolved element size (Range pattern),
+        // Anchor, Arena, Vec, nested Array). The array admits
+        // exactly when its element resolves natively; owned_drop
+        // follows the element and the builder drops elements in
+        // reverse order. The stride is the resolved element size,
         // so every element width lays out from one definition.
         const std::string& element_type = parsed->args.front();
-        if (is_direct_ref_type(element_type) ||
-            element_type.find("ref ") != std::string::npos) {
+        const auto element =
+            resolve_collection_element(program, element_type, active, false);
+        if (!element.has_value()) {
             return finish(std::nullopt);
-        }
-        const auto element = resolve_type(program, element_type, active);
-        if (!element.has_value() || element->size_bytes == 0 ||
-            element->kind == DirectTypeKind::Unit ||
-            element->kind == DirectTypeKind::Str ||
-            element->kind == DirectTypeKind::Span ||
-            element->kind == DirectTypeKind::Ref ||
-            element->size_bytes % element->align_bytes != 0) {
-            return finish(std::nullopt);
-        }
-        if (element->kind == DirectTypeKind::Shape) {
-            const auto element_parsed = parse_type(element_type);
-            const LirShape* element_shape = element_parsed.has_value()
-                ? find_direct_shape(program, element_parsed->base)
-                : nullptr;
-            if (element_shape != nullptr && element_shape->isViewShape) {
-                return finish(std::nullopt);
-            }
         }
         const auto length = parse_array_length(parsed->args[1]);
         if (!length.has_value() ||
@@ -756,20 +865,35 @@ std::optional<DirectTypeInfo> resolve_type(
         info.owned_drop = element->owned_drop;
         return finish(info);
     }
-    if (base == "Span" && parsed->args.size() == 1 &&
-        is_direct_plain_scalar_type(parsed->args.front())) {
+    if (base == "Span" && parsed->args.size() == 1) {
+        // Borrowed view {ptr, len} over the owner's elements; the
+        // element boundary is the collection boundary above, owned
+        // drop elements included. A Span never drops its elements:
+        // the owner does, exactly once.
+        const std::string& element_type = parsed->args.front();
+        if (!resolve_collection_element(program, element_type, active, false)
+                 .has_value()) {
+            return finish(std::nullopt);
+        }
         info.kind = DirectTypeKind::Span;
-        info.element_type = parsed->args.front();
+        info.element_type = element_type;
         info.size_bytes = 16;
         info.align_bytes = 8;
         return finish(info);
     }
-    if (base == "Vec" && parsed->args.size() == 1 &&
-        is_direct_plain_scalar_type(parsed->args.front())) {
+    if (base == "Vec" && parsed->args.size() == 1) {
         // Owned heap buffer {ptr, len, cap}, the String layout;
-        // plain scalar or Id[T] elements need no per-element drop glue.
+        // the element boundary is the collection boundary above,
+        // owned drop elements included. The builder drops the
+        // remaining elements in reverse order through outlined
+        // glue, then frees the buffer exactly once.
+        const std::string& element_type = parsed->args.front();
+        if (!resolve_collection_element(program, element_type, active, true)
+                 .has_value()) {
+            return finish(std::nullopt);
+        }
         info.kind = DirectTypeKind::Vec;
-        info.element_type = parsed->args.front();
+        info.element_type = element_type;
         info.size_bytes = 24;
         info.align_bytes = 8;
         info.owned_drop = true;
@@ -913,8 +1037,11 @@ bool direct_param_is_address(
         : stripped.substr(0, bracket);
     // A borrowed Vec carries the owner's buffer-header address, not a
     // by-value copy: push/try_push/pop write ptr/len/cap back into
-    // the owner slot, and a copy would lose the growth.
-    return base == "Vec" ||
+    // the owner slot, and a copy would lose the growth. A borrowed
+    // Pool likewise carries the owner's inline-storage address:
+    // alloc/reset write len/generation and get returns a ref into
+    // the owner's slots, neither of which a copy can provide.
+    return base == "Vec" || base == "Pool" ||
         find_direct_shape(program, base) != nullptr ||
         find_direct_choice(program, base) != nullptr;
 }

@@ -714,8 +714,8 @@ run_check_fail "pool/immutable_alloc" "$arena_final_dir/revise_bad_pool_immutabl
 run_check_fail "pool/free" "$arena_final_dir/revise_bad_pool_free.cat" "does not provide method 'free'"
 run_check_fail "pool/layout_cycle" "$arena_final_dir/revise_bad_pool_layout_cycle.cat" "Owned type layout cycle requires indirection"
 # Pool[T, N] frontend tracking: HIR carries the type, MIR/LIR carry
-# distinct Pool.* builtin tags (native lowering is staged by name at
-# admission, pinned in the default-matrix gate).
+# distinct Pool.* builtin tags (native inline lowering executes on
+# the default backend, pinned in the direct/default-matrix gates).
 count_case
 pool_hir="$("$CLAW_EXE" hir "$arena_final_dir/revise_pool_basic.cat")"
 if [[ "$pool_hir" != *"var pool: Pool[Node, 4]"* ||
@@ -1292,7 +1292,7 @@ run_check_fail "owner cannot be shadowed while its Str view is live" \
 run_check_fail "Str literal does not implicitly allocate an owned String" \
   "$FIXTURE_DIR/revise_bad_string_implicit_copy.cat" \
   '= help: use `String.from(str)` when an owned copy is required.'
-run_check_pass "Vec[String] checks (unrestricted element T, lowering staged)" \
+run_check_pass "Vec[String] checks (unrestricted element T)" \
   "$FIXTURE_DIR/revise_bad_string_container_storage.cat"
 run_check_fail "Queue remains staged" \
   "$FIXTURE_DIR/revise_bad_string_queue_storage.cat" \
@@ -1674,10 +1674,11 @@ run_check_pass "span returned from a ref Vec parameter checks" \
 # PRD section 22 points 4-5), frontend tracking slice: span(a, b) /
 # try_span(a, b) / replace and Array[T, N]/Vec[T]/Span[T]/Set[T]/
 # Map[K, V] with drop elements check and track through HIR/MIR/LIR.
-# Native lowering: Array[T, N] owned elements (drop glue,
-# store/replace/scan) and Array.len/is_empty lower on the default
-# backend; owned Vec/Span elements stay staged by name at
-# admission (pinned in the default-matrix gate). Borrow
+# Native lowering: Array[T, N]/Vec[T]/Span[T] owned elements
+# (drop glue, store/replace/scan) and Array.len/is_empty lower
+# on the default backend, Vec[Pool[T, N]] elements included
+# (pinned in the default-matrix gate).
+# Borrow
 # specification is dataflow; the lexical checker is scaffolding
 # that rejects a superset.
 run_check_pass "span(a, b)/try_span/replace and drop-element collections check" \
@@ -1715,6 +1716,10 @@ run_check_pass "Array len/is_empty receivers check" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_array_len_is_empty.cat"
 run_check_pass "owned Array elements check" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_array_owned_elements.cat"
+run_check_pass "owned Vec elements check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_vec_owned_elements.cat"
+run_check_pass "owned Span elements check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_span_owned_elements.cat"
 run_check_fail "Array len arity is checked" \
   "$FIXTURE_DIR/revise_bad_array_len_arity.cat" \
   "Call to 'values.len' expects 0 arguments, got 1"

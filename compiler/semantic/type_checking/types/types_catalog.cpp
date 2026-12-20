@@ -276,8 +276,8 @@ ResolvedType TypeCatalog::resolveType(
             }
             if (type.name == "Pool") {
                 // Capacity is part of the type; nothing else to check
-                // here. Inline byte size is a lowering concern and
-                // Pool lowering is staged by name at admission.
+                // here. Inline byte size is a lowering concern;
+                // admission caps the inline size by name.
             } else if (length.has_value() && *length > 0) {
                 // Array[T, N] stores N element slots inline for
                 // every T (PRD section 22 point 5), so the byte

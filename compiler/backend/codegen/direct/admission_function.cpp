@@ -11,6 +11,22 @@ using namespace admission_detail;
 
 namespace admission_detail {
 
+namespace {
+
+// A payload/item binding holds an address when it is a borrow
+// (ref T) or an inline Pool[T, N]: Pool methods need the owner's
+// storage address, so the builder spills the binding to a stack
+// slot instead of carrying a detached SSA copy.
+bool binding_is_address(const DirectProgram& program, std::string_view type) {
+    if (is_direct_ref_type(normalize_direct_type(type))) {
+        return true;
+    }
+    const auto resolved = resolve_direct_type(program, type);
+    return resolved.has_value() && resolved->kind == DirectTypeKind::Pool;
+}
+
+} // namespace
+
 void validate_function(const DirectProgram& program, const LirFunction& function) {
     FunctionContext context{program, function};
     context.block_label = "<signature>";
@@ -335,7 +351,9 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                             call->builtinTag.value_or(tail_segment(call->callee));
                         result_is_address = builtin_tag == "Anchor.get" ||
                             builtin_tag == "Arena.get" ||
-                            builtin_tag == "Arena.get_mut";
+                            builtin_tag == "Arena.get_mut" ||
+                            builtin_tag == "Pool.get" ||
+                            builtin_tag == "Pool.get_mut";
                     }
                     register_definition(
                         context, *call->result,
@@ -445,7 +463,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                                 Definition{
                                     Definition::Kind::Binding, case_info->payload_types[k],
                                     target->second, 0,
-                                    is_direct_ref_type(case_info->payload_types[k])});
+                                    binding_is_address(program, case_info->payload_types[k])});
                         }
                     }
                 }
@@ -465,7 +483,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                                 binding_identity(try_inst->okBindingKey, try_inst->okName),
                                 Definition{
                                     Definition::Kind::Binding, ok->payload_types.front(), i, j,
-                                    is_direct_ref_type(ok->payload_types.front()), true});
+                                    binding_is_address(program, ok->payload_types.front()), true});
                         } else if (const auto target = block_indices.find(try_inst->successLabel);
                                    target != block_indices.end()) {
                             if (function.blocks[target->second].predecessors.size() != 1 ||
@@ -481,7 +499,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                                 Definition{
                                     Definition::Kind::Binding, ok->payload_types.front(),
                                     target->second, 0,
-                                    is_direct_ref_type(ok->payload_types.front())});
+                                    binding_is_address(program, ok->payload_types.front())});
                         }
                     }
                     if (fail != nullptr && fail->payload_types.size() == 1) {
@@ -499,7 +517,9 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                                 binding_identity(try_inst->failBindingKey, try_inst->failName),
                                 Definition{
                                     Definition::Kind::Binding, fail->payload_types.front(),
-                                    target->second, 0});
+                                    target->second, 0,
+                                    binding_is_address(
+                                        program, fail->payload_types.front())});
                         }
                     }
                 }

@@ -235,6 +235,19 @@ void FunctionBuilder::materialize_binding(const PendingBinding& binding) {
         }
         llvm::Value* loaded = load_from_align(
             field_ptr, field.type, field.align_bytes, temp_name("choice.payload.field"));
+        if (type_info(field.type).kind == DirectTypeKind::Pool) {
+            // Inline storage: the binding is a place, so spill it
+            // to a stack slot; Pool methods then reach this slot
+            // (alloc/reset write len/generation, get points into
+            // its slots) instead of a detached SSA copy.
+            llvm::Value* slot = create_entry_alloca(
+                abi_type(field.type), field.align_bytes,
+                temp_name("choice.payload.pool.addr"));
+            store_to_align(slot, field.type, field.align_bytes, loaded);
+            addresses_by_identity[identity] = slot;
+            values_by_identity.erase(identity);
+            continue;
+        }
         values_by_identity[identity] = loaded;
         addresses_by_identity.erase(identity);
     }
@@ -297,14 +310,30 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
     }
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
     auto* void_type = llvm::Type::getVoidTy(module_builder.context);
-    if (info.kind == DirectTypeKind::String || info.kind == DirectTypeKind::Vec) {
-        // Vec elements are plain scalars and Id[T], so freeing the buffer
-        // is the complete drop, exactly as for String bytes.
+    if (info.kind == DirectTypeKind::String) {
         llvm::Value* value = load_from(address, normalized, temp_name("load"));
         llvm::Value* data = builder.CreateExtractValue(
-            value, {0},
-            temp_name(info.kind == DirectTypeKind::String ? "string.drop.data"
-                                                           : "vec.drop.data"));
+            value, {0}, temp_name("string.drop.data"));
+        builder.CreateCall(
+            module_builder.runtime_function("claw.runtime.string.free", void_type, {pointer_type}),
+            {data});
+        return;
+    }
+    if (info.kind == DirectTypeKind::Vec) {
+        if (type_info(info.element_type).owned_drop) {
+            // Outlined glue: an element containing its own Vec[T]
+            // (Node { kids: Vec[Node] }) recurses through the call,
+            // dropping remaining elements exactly once in reverse
+            // order, innermost buffer last at every level.
+            builder.CreateCall(
+                module_builder.vec_drop_function(info.element_type), {address});
+            return;
+        }
+        // Plain scalar and Id[T] elements carry no drop glue, so
+        // freeing the buffer is the complete drop.
+        llvm::Value* value = load_from(address, normalized, temp_name("load"));
+        llvm::Value* data = builder.CreateExtractValue(
+            value, {0}, temp_name("vec.drop.data"));
         builder.CreateCall(
             module_builder.runtime_function("claw.runtime.string.free", void_type, {pointer_type}),
             {data});
@@ -320,6 +349,12 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
         builder.CreateCall(
             module_builder.runtime_function("claw.runtime.arena.free", void_type, {pointer_type}),
             {handle});
+        return;
+    }
+    if (info.kind == DirectTypeKind::Pool) {
+        // Inline storage: drop the live payloads in reverse
+        // allocation order; there is no heap storage to free.
+        emit_pool_drop_payloads(address, normalized);
         return;
     }
     if (info.kind == DirectTypeKind::Anchor) {
@@ -339,7 +374,7 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
     if (info.kind == DirectTypeKind::Array) {
         // Owned elements drop exactly once in reverse index order
         // (PRD section 22 point 5), recursing into nested Arrays,
-        // shapes, choices, Anchor/Arena and plain-element Vecs.
+        // shapes, choices, Anchor/Arena and Vecs.
         for (std::size_t i = info.array_length; i-- > 0;) {
             llvm::Value* element_address = builder.CreateInBoundsGEP(
                 abi_type(normalized), address,
@@ -421,6 +456,44 @@ void FunctionBuilder::emit_arena_drop_payloads(
     builder.CreateCall(module_builder.arena_drop_function(payload_type), {handle});
 }
 
+void FunctionBuilder::emit_pool_drop_payloads(
+    llvm::Value* address, std::string_view pool_type) {
+    const DirectTypeInfo pool = type_info(pool_type);
+    if (!type_info(pool.element_type).owned_drop) {
+        return;
+    }
+    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    llvm::Value* len_ptr = builder.CreateInBoundsGEP(
+        abi_type(pool_type), address, {builder.getInt32(0), builder.getInt32(2)},
+        temp_name("pool.drop.len.ptr"));
+    llvm::LoadInst* count = builder.CreateLoad(
+        i64_type, len_ptr, temp_name("pool.drop.len"));
+    count->setAlignment(llvm::Align(8));
+    llvm::Value* index_slot = create_entry_alloca(
+        i64_type, 8, temp_name("pool.drop.index.addr"));
+    builder.CreateStore(count, index_slot);
+    llvm::BasicBlock* cond_block = inline_block("pool.drop.cond");
+    llvm::BasicBlock* body_block = inline_block("pool.drop.body");
+    llvm::BasicBlock* done_block = inline_block("pool.drop.done");
+    builder.CreateBr(cond_block);
+    builder.SetInsertPoint(cond_block);
+    llvm::Value* index = builder.CreateLoad(i64_type, index_slot, temp_name("pool.drop.index"));
+    builder.CreateCondBr(
+        builder.CreateICmpSGT(index, builder.getInt64(0), temp_name("pool.drop.more")),
+        body_block, done_block);
+    builder.SetInsertPoint(body_block);
+    llvm::Value* slot_index =
+        builder.CreateSub(index, builder.getInt64(1), temp_name("pool.drop.slot.index"));
+    builder.CreateStore(slot_index, index_slot);
+    llvm::Value* slot = builder.CreateInBoundsGEP(
+        abi_type(pool_type), address,
+        {builder.getInt32(0), builder.getInt32(3), slot_index},
+        temp_name("pool.drop.slot"));
+    emit_owned_drop(pool.element_type, slot);
+    builder.CreateBr(cond_block);
+    builder.SetInsertPoint(done_block);
+}
+
 void FunctionBuilder::emit_arena_drop_payloads_loop(
     llvm::Value* handle, std::string_view payload_type) {
     if (!type_info(payload_type).owned_drop) {
@@ -454,6 +527,47 @@ void FunctionBuilder::emit_arena_drop_payloads_loop(
     emit_owned_drop(payload_type, slot);
     builder.CreateBr(cond_block);
     builder.SetInsertPoint(done_block);
+}
+
+void FunctionBuilder::emit_vec_drop_loop(
+    llvm::Value* address, std::string_view element_type) {
+    auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
+    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    auto* void_type = llvm::Type::getVoidTy(module_builder.context);
+    const std::string vec_type = "Vec[" + std::string(element_type) + "]";
+    llvm::Value* value = load_from(address, vec_type, temp_name("vec.drop.load"));
+    llvm::Value* data = builder.CreateExtractValue(
+        value, {0}, temp_name("vec.drop.data"));
+    llvm::Value* count = builder.CreateExtractValue(
+        value, {1}, temp_name("vec.drop.len"));
+    // Remaining elements drop exactly once in reverse order (PRD
+    // section 22 point 5); an element moved out by pop/replace is
+    // no longer counted in len, so it is never dropped here.
+    llvm::Value* index_slot = create_entry_alloca(
+        i64_type, 8, temp_name("vec.drop.index.addr"));
+    builder.CreateStore(count, index_slot);
+    llvm::BasicBlock* cond_block = inline_block("vec.drop.cond");
+    llvm::BasicBlock* body_block = inline_block("vec.drop.body");
+    llvm::BasicBlock* done_block = inline_block("vec.drop.done");
+    builder.CreateBr(cond_block);
+    builder.SetInsertPoint(cond_block);
+    llvm::Value* index = builder.CreateLoad(i64_type, index_slot, temp_name("vec.drop.index"));
+    builder.CreateCondBr(
+        builder.CreateICmpSGT(index, builder.getInt64(0), temp_name("vec.drop.more")),
+        body_block, done_block);
+    builder.SetInsertPoint(body_block);
+    llvm::Value* slot_index =
+        builder.CreateSub(index, builder.getInt64(1), temp_name("vec.drop.slot.index"));
+    builder.CreateStore(slot_index, index_slot);
+    llvm::Value* slot = builder.CreateInBoundsGEP(
+        abi_type(element_type), data, {slot_index},
+        temp_name("vec.drop.element.addr"));
+    emit_owned_drop(element_type, slot);
+    builder.CreateBr(cond_block);
+    builder.SetInsertPoint(done_block);
+    builder.CreateCall(
+        module_builder.runtime_function("claw.runtime.string.free", void_type, {pointer_type}),
+        {data});
 }
 
 void FunctionBuilder::build_drop(const LirDropInst& drop) {
@@ -588,8 +702,8 @@ namespace {
 llvm::Function* declare_drop_function(
     ModuleBuilder& owner,
     std::unordered_map<std::string, llvm::Function*>& cache,
-    std::vector<std::pair<bool, std::string>>& queue,
-    bool is_arena,
+    std::vector<std::pair<ModuleBuilder::DropGlueKind, std::string>>& queue,
+    ModuleBuilder::DropGlueKind kind,
     std::string_view payload_type) {
     const std::string key(payload_type);
     if (const auto found = cache.find(key); found != cache.end()) {
@@ -598,12 +712,16 @@ llvm::Function* declare_drop_function(
     auto* pointer_type = llvm::PointerType::getUnqual(owner.context);
     auto* function_type = llvm::FunctionType::get(
         llvm::Type::getVoidTy(owner.context), {pointer_type}, false);
-    const std::string symbol = std::string(is_arena ? "claw.drop.arena." : "claw.drop.anchor.") +
+    const char* prefix = kind == ModuleBuilder::DropGlueKind::Arena
+        ? "claw.drop.arena."
+        : kind == ModuleBuilder::DropGlueKind::Anchor ? "claw.drop.anchor."
+                                                      : "claw.drop.vec.";
+    const std::string symbol = std::string(prefix) +
         std::to_string(cache.size());
     auto* function = llvm::Function::Create(
         function_type, llvm::GlobalValue::InternalLinkage, symbol, owner.module.get());
     cache.emplace(key, function);
-    queue.emplace_back(is_arena, key);
+    queue.emplace_back(kind, key);
     return function;
 }
 
@@ -611,22 +729,32 @@ llvm::Function* declare_drop_function(
 
 llvm::Function* ModuleBuilder::arena_drop_function(std::string_view payload_type) {
     return declare_drop_function(
-        *this, arena_drop_functions, drop_function_queue, true, payload_type);
+        *this, arena_drop_functions, drop_function_queue, DropGlueKind::Arena,
+        payload_type);
 }
 
 llvm::Function* ModuleBuilder::anchor_drop_function(std::string_view payload_type) {
     return declare_drop_function(
-        *this, anchor_drop_functions, drop_function_queue, false, payload_type);
+        *this, anchor_drop_functions, drop_function_queue, DropGlueKind::Anchor,
+        payload_type);
+}
+
+llvm::Function* ModuleBuilder::vec_drop_function(std::string_view element_type) {
+    return declare_drop_function(
+        *this, vec_drop_functions, drop_function_queue, DropGlueKind::Vec,
+        element_type);
 }
 
 void ModuleBuilder::build_drop_functions() {
     // Drain until empty: a glue body can queue the glue for a
-    // nested Arena/Anchor payload type it drops.
+    // nested Arena/Anchor/Vec payload or element type it drops.
     for (std::size_t i = 0; i < drop_function_queue.size(); ++i) {
-        const auto [is_arena, payload_type] = drop_function_queue[i];
-        llvm::Function* function = is_arena
+        const auto [kind, payload_type] = drop_function_queue[i];
+        llvm::Function* function = kind == DropGlueKind::Arena
             ? arena_drop_functions.at(payload_type)
-            : anchor_drop_functions.at(payload_type);
+            : kind == DropGlueKind::Anchor
+                ? anchor_drop_functions.at(payload_type)
+                : vec_drop_functions.at(payload_type);
         LirFunction synthetic;
         synthetic.name = function->getName().str();
         FunctionBuilder builder(*this, synthetic);
@@ -634,8 +762,10 @@ void ModuleBuilder::build_drop_functions() {
         auto* entry = llvm::BasicBlock::Create(context, "entry", function);
         builder.builder.SetInsertPoint(entry);
         llvm::Value* handle = function->getArg(0);
-        if (is_arena) {
+        if (kind == DropGlueKind::Arena) {
             builder.emit_arena_drop_payloads_loop(handle, payload_type);
+        } else if (kind == DropGlueKind::Vec) {
+            builder.emit_vec_drop_loop(handle, payload_type);
         } else {
             builder.emit_owned_drop(payload_type, handle);
             auto* pointer_type = llvm::PointerType::getUnqual(context);

@@ -33,6 +33,8 @@ fn main() -> Int32 {
     var arena: Arena[Node] = Arena[Node].new()
     val first_id = alloc_node(ref mut arena, 100)
     println(arena.get(first_id).value)
+    arena.get_mut(first_id).value = 101
+    println(arena.get(first_id).value)
     arena.reset()
     val second_id = alloc_node(ref mut arena, 111)
     println(arena.get(second_id).value)

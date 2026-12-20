@@ -296,10 +296,30 @@ ADMITTED = {
         "3\n20\n30\n20\n30\n0\ntrue\n2\n30\n30\n10\n"),
     "arena-heap": (
         FIXTURES / "revise_arena_heap.cat",
-        "100\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"
+        "100\n101\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"
         "10\n20\n30\n123\ntrue\n65\n3.5\n1\n"
         "170141183460469231731687303715884105727\n"
         "1000\n199990000\narena-heap-ok\n"),
+    # Pool[T, N] native lowering (Arena revision): inline storage,
+    # identical API, pool-full as OOM, stale/foreign ArenaError
+    # discrimination, owned payload drop on reset/scope exit,
+    # shape field, ref/ref mut params, move return, Pool nested in
+    # Vec/Array/Maybe/Arena/Pool. The frontend fixtures now execute
+    # on the default too.
+    "pool-native": (
+        FIXTURES / "revise_pool_native.cat",
+        "0\n2\n101\n200\n300\n3\nfull\nforeign\nforeign-mut\n7\n0\n"
+        "stale\nstale-mut\n111\n112\nkid\nparent\nsibling\n"
+        "full-owned\n0\nfresh\n777\n7\n1\n2\n1\n0\n0\n0\n0\n0\n"
+        "170141183460469231731687303715884105727\ntrue\n2\n3\n"
+        "pool-native-ok\n"),
+    "pool-basic": (
+        FRONTEND / "arena_final" / "revise_pool_basic.cat",
+        "2\n101\n200\n300\n200\n201\n0\nstale\n"),
+    "pool-field-param": (
+        FRONTEND / "arena_final" / "revise_pool_field_param.cat", "7\n0\n"),
+    "vec-pool-element": (
+        FIXTURES / "revise_vec_pool_element.cat", "2\n0\n2\n"),
     # Orphaned e2e contract fixtures, registered in place under
     # e2e/ (outside the direct sweep's fixtures/*.cat glob, so the
     # sweep needs no entry for them): concrete contract method
@@ -313,10 +333,10 @@ ADMITTED = {
     # Collections slice: plain-element replace (Array var, Vec,
     # Array[Float64], Array[Id[T]]) returns the old element and
     # stores the new one. Array plain scalars index/store/scan
-    # at Float64/Int64/Bool/Char widths. Owned Array elements
-    # (drop glue, store/replace/scan, nested, shape field) and
-    # Array.len/is_empty lower natively; owned Vec/Span elements
-    # stay pinned rejections in the default-matrix gate.
+    # at Float64/Int64/Bool/Char widths. Owned Array/Vec/Span
+    # elements (drop glue, store/replace/scan, nested, shape
+    # field, recursive Vec[Node]) and Array.len/is_empty lower
+    # natively, Vec[Pool[T, N]] included (pool-native above).
     "replace-native": (
         FIXTURES / "revise_replace_native.cat",
         "20\n99\n7\n70\n2.5\n4.25\n20\n30\n"),
@@ -337,6 +357,22 @@ ADMITTED = {
         "1\n2\n0\n1\n1\n2\n3\n1\n1\n3\n2\n1\n2\n3\n4\n2\n10\n"
         "3\n20\n2\n6\n1\n3\n2\n1\n1\n2\n2\n2\n1\n0\n2\n3\n2\n"
         "3\n5\n2\n1\n1\n2\n2\n3\n"),
+    "vec-owned-elements": (
+        FIXTURES / "revise_vec_owned_elements.cat",
+        "2\nfalse\n1\n2\n3\n2\n4\n2\n2\nstored\n4\n5\n4\n4\n4\n3\n"
+        "true\nempty\n4\n10\ntrue\n60\n3\n1\n2\n4\n1\n3\n1\n2\n3\n"
+        "4\n2\n1\n3\n5\n3\n2\n1\n1\n2\n1\n1\n2\n1\n0\n1\n2\n2\n"
+        "3\n5\n1\n4\n2\n2\n3\n4\n2\n3\n"),
+    "span-owned-elements": (
+        FIXTURES / "revise_span_owned_elements.cat",
+        "4\n2\n4\n9\n5\n3\nfalse\n3\n5\n-1\n1\n3\n3\n4\n1\n-2\n"),
+    # Control run only; the OOM paths execute in
+    # run_alloc_fault_tests.py (native-alloc-fault).
+    "vec-owned-try-push-oom": (
+        FIXTURES / "revise_vec_owned_try_push_oom.cat",
+        "stored\n5\n10\nstored\n6\n5\n"),
+    "vec-owned-push-oom-abort": (
+        FIXTURES / "revise_vec_owned_push_oom_abort.cat", "5\n5\n"),
 }
 # Bounds defects trap (llvm.trap + unreachable, no message): the default
 # run must trap exactly, including the signal exit.
@@ -360,6 +396,28 @@ DEFECTS = {
     "replace-owned-oob": FIXTURES / "revise_replace_owned_oob.cat",
     "array-owned-store-oob":
         FIXTURES / "revise_array_owned_store_oob.cat",
+    "vec-owned-store-oob":
+        FIXTURES / "revise_vec_owned_store_oob.cat",
+    "vec-owned-replace-oob":
+        FIXTURES / "revise_vec_owned_replace_oob.cat",
+}
+# Pool fatal paths: alloc on a full pool aborts like Arena OOM;
+# debug get panics on stale/foreign ids, release get keeps only
+# the bounds check. Each run must abort (SIGABRT) with the pinned
+# stdout prefix and stderr diagnostic.
+PANICS = {
+    "pool-full-abort": (
+        FIXTURES / "revise_pool_full_abort.cat", False, "1\n",
+        "fatal: Pool is full"),
+    "pool-stale-get-panic": (
+        FIXTURES / "revise_pool_stale_get_panic.cat", False, "1\n",
+        "panic: pool id is stale"),
+    "pool-foreign-get-panic": (
+        FIXTURES / "revise_pool_foreign_get_panic.cat", False, "1\n",
+        "panic: pool id belongs to a different pool"),
+    "pool-oob-get-panic": (
+        FIXTURES / "revise_pool_oob_get_panic.cat", True, "1\n3\n",
+        "panic: pool id is out of bounds"),
 }
 # Still rejected before any artifact: byte-position text methods,
 # has_capacity and slice are
@@ -399,6 +457,14 @@ REJECTED = {
         "main:4:13: function 'main' block 'entry': "
         "external call 'measure' linkage 'measure' (abi 'claw') is "
         "not supported by the native backend yet"),
+    # Pool[T, N] admits any natively resolved payload, owned
+    # included; a Unit payload stays rejected by name at admission,
+    # the same boundary as Arena[Unit].
+    "pool-unit-payload-staged": (
+        FIXTURES / "revise_pool_unit_payload_rejected.cat",
+        "builtin result type 'Pool[Unit, 2]' is not supported by "
+        "the native backend yet (Pool[T, N] inline storage is "
+        "admitted when its payload type resolves natively"),
 }
 REJECTED_PARSE = {
     # Nonzero float overflow is a semantic rejection (PRD: overflow and
@@ -418,6 +484,11 @@ REJECTED_PARSE = {
     "span-construction": (
         FIXTURES / "revise_span_construction_rejected.cat",
         "Call argument type mismatch: expected Span[Int32], got Array[Int32, 4]"),
+    # static Pool stays rejected by the static-type rule (PRD
+    # section 22 fixed-address promise is Setya's open conflict).
+    "pool-static": (
+        FIXTURES / "revise_pool_static_rejected.cat",
+        "Static 'pool' type 'Pool[Int32, 2]' is not a supported static type"),
     # Arena final contract rejections (sema/ownership, before any artifact).
     "arena-reset-live": (
         FIXTURES / "arena_rejected" / "reset_live.cat",
@@ -573,6 +644,20 @@ def main() -> int:
             # llvm.trap lowers to ud2: SIGILL (or SIGTRAP), no output.
             assert candidate_run[0] in (-4, -5) and candidate_run[1:] == ("", ""), (
                 f"defect/{name} default run did not trap cleanly: {candidate_run!r}")
+
+        # Pool fatal paths: default builds, run aborts with the
+        # pinned diagnostic.
+        for name, (source, release, stdout, needle) in PANICS.items():
+            candidate = artifacts / f"default-panic-{name}.exe"
+            remove_outputs(candidate)
+            result = build(runner, claw, None, source, candidate,
+                           release=release)
+            assert result.returncode == 0, (
+                f"panic/{name} default backend failed: {result.stdout}{result.stderr}")
+            candidate_run = execute(runner, candidate, f"panic/{name} default")
+            assert candidate_run[0] == -6 and candidate_run[1] == stdout \
+                    and needle in candidate_run[2], (
+                f"panic/{name} default run mismatch: {candidate_run!r}")
 
         # Admission rejection: prior artifacts stay byte-identical (sentinels),
         # which also proves no fallback rewrote .ll/object/executable.

@@ -28,10 +28,11 @@ llvm::Value* fieldPtr(RuntimeIr& rt, llvm::Value* buffer, unsigned index) {
 // slot for the next element, commit publishes it (len += 1) after
 // codegen stores the element, and pop_slot moves len down and
 // returns the vacated slot (null when empty). Element size/alignment
-// come from codegen; the plain scalar or Id[T] element slice has
-// alignment at most 16, which malloc/realloc guarantee, so growth is
-// a plain realloc and a failed realloc leaves the old buffer
-// untouched for try_push.
+// come from codegen; admitted elements have alignment at most 16,
+// which malloc/realloc guarantee, so growth is a plain realloc
+// (owned elements move bitwise, drop glue runs only on the live
+// len range) and a failed realloc leaves the old buffer untouched
+// for try_push.
 void addVecDefinitions(RuntimeIr& rt) {
     const auto loadField = [&](llvm::Value* buffer, unsigned index) {
         return rt.builder.CreateLoad(rt.i64Ty, fieldPtr(rt, buffer, index));

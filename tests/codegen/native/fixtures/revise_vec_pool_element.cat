@@ -1,0 +1,13 @@
+// Vec[Pool[Int32, 2]] lowers natively: the Pool element is
+// inline storage inside the Vec buffer, dropped with the Vec.
+share fn count(pools: Vec[Pool[Int32, 2]]) -> USize {
+    return pools.len()
+}
+
+fn main() -> Int32 {
+    var pools: Vec[Pool[Int32, 2]] = vec[Pool[Int32, 2].new(), Pool[Int32, 2].new()]
+    println(pools.len())
+    println(pools[0].len())
+    println(count(pools))
+    return 0
+}

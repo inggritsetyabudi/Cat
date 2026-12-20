@@ -29,8 +29,6 @@ import sys
 # the top-level fixtures; update only with the admission change
 # that moves a fixture.
 EXPECTED_BUILD_FAIL = {
-    "revise_array_span_owned_rejected.cat",
-    "revise_array_vec_owned_element_rejected.cat",
     "revise_builtin_rejected_find_byte.cat",
     "revise_builtin_rejected_has_capacity.cat",
     "revise_builtin_rejected_span_slice.cat",
@@ -41,8 +39,9 @@ EXPECTED_BUILD_FAIL = {
     "revise_normal_borrowed_field_rejected.cat",
     "revise_operator_index_compound.cat",
     "revise_ref_mut_scope_rejected.cat",
-    "revise_vec_owned_element_rejected.cat",
     "revise_span_construction_rejected.cat",
+    "revise_pool_static_rejected.cat",
+    "revise_pool_unit_payload_rejected.cat",
     "revise_str_byte_at_discard_defect.cat",
 }
 

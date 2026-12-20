@@ -1,0 +1,9 @@
+// static Pool stays rejected by name: the static-type rule does
+// not admit Pool[T, N] yet, even though PRD section 22 promises a
+// fixed address through static. That conflict is Setya's open
+// decision; this fixture pins the current boundary.
+static pool: Pool[Int32, 2] = Pool[Int32, 2].new()
+
+fn main() -> Int32 {
+    return 0
+}

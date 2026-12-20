@@ -472,6 +472,41 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.SetInsertPoint(ok);
         rt.builder.CreateRet(i64(rt, 0));
     }
+
+    // Pool[T, N] (Arena revision): storage is inline in the owner
+    // value, so the runtime only mints identity tags and reports
+    // the fatal paths. Tags come from the same counter as Arena[T]
+    // so an Id[T] issued by either profile is foreign to the other.
+    { // pool.next_tag() -> i64: unique per pool for the process.
+        auto* fn = rt.defineRuntime("claw.runtime.pool.next_tag", rt.i64Ty, {});
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        auto* tag = rt.builder.CreateAtomicRMW(
+            llvm::AtomicRMWInst::Add, arenaNextTag, i64(rt, 1),
+            llvm::MaybeAlign(8), llvm::AtomicOrdering::SequentiallyConsistent);
+        rt.builder.CreateRet(tag);
+    }
+    const auto definePoolFatal = [&](const char* name, const char* message) {
+        auto* fn = rt.defineRuntime(name, rt.voidTy, {});
+        fn->addFnAttr(llvm::Attribute::NoReturn);
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.emitFatal(message);
+    };
+    // alloc on a full pool aborts like Arena OOM (pool-full is OOM);
+    // try_alloc reports None instead and never reaches this.
+    definePoolFatal(
+        "claw.runtime.pool.full",
+        "fatal: Pool is full; `alloc` cannot store another value. "
+        "Use `try_alloc` to handle a full pool, or `reset()` first.\n");
+    // get/get_mut debug panics, mirroring arena.check wording.
+    definePoolFatal(
+        "claw.runtime.pool.panic_foreign",
+        "panic: pool id belongs to a different pool\n");
+    definePoolFatal(
+        "claw.runtime.pool.panic_stale",
+        "panic: pool id is stale: it was issued before the last `reset()`\n");
+    definePoolFatal(
+        "claw.runtime.pool.panic_out_of_bounds",
+        "panic: pool id is out of bounds for this pool\n");
 }
 
 } // namespace claw::native::runtime::detail

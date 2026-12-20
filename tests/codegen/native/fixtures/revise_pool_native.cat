@@ -1,0 +1,171 @@
+// Pool[T, N] native lowering (Arena revision, Setya 19 Dec 2026):
+// inline fixed-capacity storage with the identical Arena[T] API.
+// alloc/get/get_mut/try_alloc/try_get/try_get_mut/reset/len over
+// plain and owned payloads, pool-full as OOM (try_alloc None with
+// the moved payload dropped exactly once), stale/foreign ids
+// discriminated through ArenaError in every mode, reset and scope
+// drop of owned payloads in reverse allocation order, a shape
+// field, ref/ref mut parameters, return by value (move), and
+// Pool nested in Vec/Array/Maybe/Arena and as a Pool payload.
+// The default-matrix gate relinks this fixture under
+// ASan/UBSan/LSan: a leak or double drop fails it.
+shape Node {
+    value: Int32
+    next: Maybe[Id[Node]]
+}
+
+shape Named {
+    text: String
+    kids: Arena[Named]
+}
+
+shape Holder {
+    pool: Pool[Node, 2]
+    tag: Int32
+}
+
+fn fill(pool: ref mut Pool[Node, 2], value: Int32) -> Id[Node] {
+    pool.alloc(Node { value: value, next: None })
+}
+
+fn peek(pool: ref Pool[Node, 2], id: Id[Node]) -> Int32 {
+    pool.get(id).value
+}
+
+fn make_pool() -> Pool[Int32, 2] {
+    var pool: Pool[Int32, 2] = Pool[Int32, 2].new()
+    val _ = pool.alloc(40)
+    return pool
+}
+
+fn named(text: Str) -> Named {
+    return Named { text: String.from(text), kids: Arena[Named].new() }
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Node, 3] = Pool[Node, 3].new()
+    println(pool.len())
+    val first = pool.alloc(Node { value: 100, next: None })
+    val second = pool.alloc(Node { value: 200, next: Some(first) })
+    pool.get_mut(first).value = 101
+    println(pool.len())
+    println(pool.get(first).value)
+    println(pool.get(second).value)
+    pick pool.try_alloc(Node { value: 300, next: None }) {
+        Some(id) { println(pool.get(id).value) }
+        None { println("full") }
+    }
+    println(pool.len())
+    // Full pool: try_alloc is None, never a crash.
+    pick pool.try_alloc(Node { value: 400, next: None }) {
+        Some(id) { println(pool.get(id).value) }
+        None { println("full") }
+    }
+    // Foreign id: issued by another pool, checked in every mode.
+    var other: Pool[Node, 2] = Pool[Node, 2].new()
+    val foreign_id = other.alloc(Node { value: 7, next: None })
+    pick pool.try_get(foreign_id) {
+        Ok(node) { println(node.value) }
+        Fail(error) {
+            pick error {
+                StaleId { println("stale") }
+                ForeignId { println("foreign") }
+                OutOfBounds { println("oob") }
+            }
+        }
+    }
+    pick pool.try_get_mut(foreign_id) {
+        Ok(node) { node.value = 8 }
+        Fail(error) { println("foreign-mut") }
+    }
+    println(other.get(foreign_id).value)
+    // Reset: len back to 0, old ids stale, slots reusable.
+    pool.reset()
+    println(pool.len())
+    pick pool.try_get(first) {
+        Ok(node) { println(node.value) }
+        Fail(error) {
+            pick error {
+                StaleId { println("stale") }
+                ForeignId { println("foreign") }
+                OutOfBounds { println("oob") }
+            }
+        }
+    }
+    pick pool.try_get_mut(second) {
+        Ok(node) { node.value = 201 }
+        Fail(error) { println("stale-mut") }
+    }
+    val fresh = pool.alloc(Node { value: 111, next: None })
+    println(pool.get(fresh).value)
+    pick pool.try_get_mut(fresh) {
+        Ok(node) { node.value = 112 }
+        Fail(error) { println("stale-mut") }
+    }
+    println(pool.get(fresh).value)
+
+    // Owned payloads: reset and scope drop walk the live prefix
+    // in reverse order exactly once (sanitizer-proven); a full
+    // try_alloc drops the moved payload exactly once.
+    var names: Pool[Named, 2] = Pool[Named, 2].new()
+    var parent = named("parent")
+    val kid = parent.kids.alloc(named("kid"))
+    println(parent.kids.get(kid).text.as_str())
+    val parent_id = names.alloc(parent)
+    val sibling_id = names.alloc(named("sibling"))
+    println(names.get(parent_id).text.as_str())
+    println(names.get(sibling_id).text.as_str())
+    pick names.try_alloc(named("overflow")) {
+        Some(id) { println(names.get(id).text.as_str()) }
+        None { println("full-owned") }
+    }
+    names.reset()
+    println(names.len())
+    val fresh_name = names.alloc(named("fresh"))
+    println(names.get(fresh_name).text.as_str())
+
+    // Shape field plus ref mut / ref parameters.
+    var holder = Holder { pool: Pool[Node, 2].new(), tag: 7 }
+    val holder_id = fill(ref mut holder.pool, 777)
+    println(peek(ref holder.pool, holder_id))
+    println(holder.tag)
+
+    // Return by value moves the inline storage; the moved pool
+    // keeps its tag, generation and live slots.
+    var returned: Pool[Int32, 2] = make_pool()
+    println(returned.len())
+    val returned_id = returned.alloc(2)
+    println(returned.get(returned_id))
+
+    // Pool as a collection element and choice payload.
+    var pools: Vec[Pool[Int32, 2]] = vec[Pool[Int32, 2].new()]
+    println(pools.len())
+    println(pools[0].len())
+    var array_pools: Array[Pool[Int32, 2], 1] = [Pool[Int32, 2].new()]
+    println(array_pools[0].len())
+    var maybe_pool: Maybe[Pool[Int32, 2]] = Some(Pool[Int32, 2].new())
+    pick maybe_pool {
+        Some(inner) { println(inner.len()) }
+        None { println("none") }
+    }
+    var nested: Arena[Pool[Node, 2]] = Arena[Pool[Node, 2]].new()
+    val nested_id = nested.alloc(Pool[Node, 2].new())
+    println(nested.get(nested_id).len())
+    var outer: Pool[Pool[Int32, 2], 1] = Pool[Pool[Int32, 2], 1].new()
+    val outer_id = outer.alloc(Pool[Int32, 2].new())
+    println(outer.get(outer_id).len())
+
+    // Wide-alignment and plain scalar payloads.
+    var wides: Pool[Int128, 2] = Pool[Int128, 2].new()
+    val wide_id = wides.alloc(170141183460469231731687303715884105727)
+    println(wides.get(wide_id))
+    var flags: Pool[Bool, 2] = Pool[Bool, 2].new()
+    val flag_id = flags.alloc(true)
+    println(flags.get(flag_id))
+    var texts: Pool[Array[String, 2], 1] = Pool[Array[String, 2], 1].new()
+    val text_id = texts.alloc([String.from("aa"), String.from("bbb")])
+    println(texts.get(text_id)[0].len())
+    println(texts.get(text_id)[1].len())
+    println("pool-native-ok")
+    return 0
+}

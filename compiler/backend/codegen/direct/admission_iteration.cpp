@@ -17,6 +17,7 @@ struct IterableInfo {
     std::string stripped_type;                  // normalized, ref stripped
     std::string element_type;                   // normalized item type
     std::size_t array_length = 0;
+    bool element_owned_drop = false;
 };
 
 IterableInfo require_iterable(
@@ -34,13 +35,17 @@ IterableInfo require_iterable(
         result.kind == DirectTypeKind::Span || result.kind == DirectTypeKind::Vec) {
         result.element_type = stripped->element_type;
         result.array_length = stripped->array_length;
+        result.element_owned_drop =
+            resolve_direct_type(context.program, result.element_type)
+                .value_or(DirectTypeInfo{})
+                .owned_drop;
     } else if (result.kind == DirectTypeKind::Str) {
         result.element_type = "UInt8";
     } else {
         reject_admission(context.where() + ": " + role + " type '" + iterable.type +
             "' is not an iterable type supported by the native backend yet (only Range, "
-            "Array[T, N] over a natively resolved element, Vec and Span over plain scalar "
-            "or Id[T] elements, and Str).");
+            "Array[T, N], Vec[T] and Span[T] over a natively resolved element, "
+            "and Str).");
     }
     // A borrowed fixed array scans through its address, exactly as
     // the builder materializes it (proven by the Arena.alloc fixture).
@@ -55,6 +60,13 @@ void require_scan_shape(
     // `ref T`, the element address inside the owner (PRD section
     // 22 point 5), never a moved-out copy.
     const std::string item = normalize_direct_type(item_type);
+    if (iterable.element_owned_drop && item == iterable.element_type) {
+        // A by-value owned item would be a shallow copy that drops
+        // twice; the frontend binds owned elements as `ref T`.
+        reject_admission(context.where() + ": " + role + " item type '" +
+            std::string(item_type) + "' binds an owned element by value; "
+            "scan binds owned elements as `ref " + iterable.element_type + "`.");
+    }
     if (item != iterable.element_type && item != "ref " + iterable.element_type) {
         reject_admission(context.where() + ": " + role + " item type '" +
             std::string(item_type) + "' does not match iterable element type '" +
@@ -180,10 +192,10 @@ void validate_index(FunctionContext& context, const LirIndexInst& index) {
         if (object.kind == DirectTypeKind::Array) {
             const std::string identity =
                 binding_identity(index.object.bindingKey, index.object.text);
-            const auto definition = context.definitions.find(identity);
-            if (definition == context.definitions.end() ||
-                (definition->second.kind != Definition::Kind::Object &&
-                 !definition->second.is_address)) {
+            const auto definition = lookup_definition(context, identity);
+            if (!definition.has_value() ||
+                (definition->kind != Definition::Kind::Object &&
+                 !definition->is_address)) {
                 reject_admission(context.where() + ": index address object '" +
                     index.object.text + "' does not resolve to a stack object or "
                     "address definition (a by-value copy would lose the store).");
@@ -219,12 +231,13 @@ void validate_store_index(FunctionContext& context, const LirStoreIndexInst& sto
     if (object.kind == DirectTypeKind::Array) {
         const std::string identity =
             binding_identity(store.object.bindingKey, store.object.text);
-        const auto definition = context.definitions.find(identity);
-        if (definition == context.definitions.end() ||
-            (definition->second.kind != Definition::Kind::Object &&
-             definition->second.kind != Definition::Kind::Param) ||
-            (definition->second.kind == Definition::Kind::Param &&
-             !definition->second.is_address &&
+        const auto definition = lookup_definition(context, identity);
+        if (!definition.has_value() ||
+            (definition->kind != Definition::Kind::Object &&
+             definition->kind != Definition::Kind::Param &&
+             !definition->is_address) ||
+            (definition->kind == Definition::Kind::Param &&
+             !definition->is_address &&
              object_type.rfind("ref mut ", 0) != 0)) {
             reject_admission(context.where() + ": index store object '" +
                 store.object.text + "' does not resolve to a stack object or "

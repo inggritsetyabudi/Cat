@@ -97,7 +97,7 @@ declarations, with non-fatal warnings carried on the module).
 | `Range[T]`, T integer width or `Char` | accepted+validated | construction, `in`, `scan`; mixed/float endpoints rejected |
 | `Result[T, E]`, `Maybe[T]` | accepted+validated | must-use; `Ok`/`Fail`/`Some`/`None` are the only capitalized built-in variants |
 | `Anchor[T]` | accepted+validated | stable owned cell, bounded payloads; nested owned payload restrictions rejected by name |
-| `Arena[T]` / `Id[T]` / `ArenaError` | accepted+validated | final Arena surface, PRD section 21; Pool[T, N] identical API frontend-tracked, inline lowering honestly rejected by name; no bump arena |
+| `Arena[T]` / `Id[T]` / `ArenaError` | accepted+validated | final Arena surface, PRD section 21; Pool[T, N] identical API, inline native lowering on the default backend (static Pool honestly rejected by name); no bump arena |
 | `Set[T]` / `Map[K, V]` types | accepted+validated | frontend-tracked; literals/methods/storage honestly rejected by name (hash/equality contract not yet ratified) |
 | `Queue[T]` type and methods | honestly rejected | staged; `check` rejects by name (outside the section 22 decision) |
 | user generic type `Name[T]` | accepted+validated | shape/choice instantiations within tested bounds |
