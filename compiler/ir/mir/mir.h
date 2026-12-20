@@ -285,7 +285,8 @@ struct MirStoreIndexInst {
 // point 13): ordinary integer operators panic on overflow in every
 // mode, including release. Panic marks the instructions a backend
 // must guard; None is everything else (floats follow IEEE 754,
-// bitwise/shift/comparison cannot overflow, and the explicit
+// bitwise/comparison/shift-right cannot overflow, shift-left can
+// (a discarded nonzero bit or a crossed sign boundary), and the explicit
 // checked_*/wrapping_*/saturating_* methods carry their policy in
 // the builtin tag instead). A backend may drop a guard it proves
 // unreachable, never the policy.

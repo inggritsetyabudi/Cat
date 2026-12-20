@@ -495,6 +495,32 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
         defect_call->setDoesNotReturn();
         builder.CreateUnreachable();
         builder.SetInsertPoint(ok_block);
+        if (binary.op == "shift_left") {
+            // Shift-left overflow is a defect in every mode (PRD
+            // section 22 point 13): the mathematical result must fit
+            // the type, so discarding a nonzero bit (unsigned) or
+            // crossing the sign boundary (signed) never wraps
+            // silently. Shifting back by the same count must recover
+            // the operand exactly; an exact boundary result such as
+            // -1 << 31 == MIN or 1 << 30 stays valid, and a zero
+            // count always recovers the operand. Compound `<<=`
+            // lowers through this same binary path.
+            llvm::Value* shifted = builder.CreateShl(
+                left, arithmetic_right, temp_name("shift.left.checked"));
+            llvm::Value* recovered =
+                is_signed_direct_integer_type(operand_type)
+                    ? builder.CreateAShr(
+                          shifted, arithmetic_right,
+                          temp_name("shift.left.recovered"))
+                    : builder.CreateLShr(
+                          shifted, arithmetic_right,
+                          temp_name("shift.left.recovered"));
+            llvm::Value* overflow = builder.CreateICmpNE(
+                recovered, left, temp_name("shift.left.overflow"));
+            emit_defect_branch(
+                overflow, module_builder.integer_overflow_function(),
+                "shift.left.overflow");
+        }
     }
 
     if (binary.op == "add") {

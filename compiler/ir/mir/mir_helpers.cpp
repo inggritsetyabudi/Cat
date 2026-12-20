@@ -58,7 +58,7 @@ bool isIntegerTypeSpelling(const std::string& type) {
 
 OverflowCheck overflowCheckForBinary(const std::string& op, const std::string& type) {
     const bool arithmetic = op == "add" || op == "sub" || op == "mul" ||
-        op == "div" || op == "rem";
+        op == "div" || op == "rem" || op == "shift_left";
     return arithmetic && isIntegerTypeSpelling(type)
         ? OverflowCheck::Panic
         : OverflowCheck::None;

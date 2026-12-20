@@ -1807,6 +1807,20 @@ run_check_fail "named choice payload construction is rejected" \
   "Named arguments are not part of Cat"
 run_check_pass "bitwise operators and precedence" \
   "$FIXTURE_DIR/revise_bitwise_operators.cat"
+run_check_pass "shift-left overflow is tracked" \
+  "$FIXTURE_DIR/revise_shift_left_overflow.cat"
+count_case
+shift_left_mir="$("$CLAW_EXE" mir "$FIXTURE_DIR/revise_shift_left_overflow.cat")"
+if [[ "$shift_left_mir" != *"shift_left"* || "$shift_left_mir" != *"[overflow-check]"* ]]; then
+  echo "shift-left MIR did not track shift_left / overflow-check" >&2
+  exit 1
+fi
+count_case
+shift_left_lir="$("$CLAW_EXE" lir "$FIXTURE_DIR/revise_shift_left_overflow.cat")"
+if [[ "$shift_left_lir" != *"shift_left"* || "$shift_left_lir" != *"[overflow-check]"* ]]; then
+  echo "shift-left LIR did not track shift_left / overflow-check" >&2
+  exit 1
+fi
 run_check_fail "bitwise on float is rejected" \
   "$FIXTURE_DIR/revise_bad_bitwise_float.cat" \
   "requires integer operands of the same type"
