@@ -165,7 +165,7 @@ ROWS = [
       "vec-span-return", "vec-push-pop", "replace-native",
       "array-plain-scalar", "array-drop-element", "replace-owned",
       "array-len-is-empty", "array-owned-elements",
-      "vec-owned-elements", "span-owned-elements",
+      "vec-owned-elements", "span-owned-elements", "ref-array-param",
       "vec-owned-try-push-oom", "vec-owned-push-oom-abort"]),
     ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
     ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
@@ -180,9 +180,11 @@ ROWS = [
                          "nested-scoped-generic",
                          "scoped-type-propagation",
                          "borrowed-nested-field"]),
-    # Safe dependency-contract slice only (claw.toml, abi = "c");
-    # PRD `foreign c` syntax stays staged and is a pinned rejection.
-    ("S10 foreign safe-contract slice", ["foreign-safe-contract"]),
+    # Safe dependency-contract slice (legacy claw.toml, abi = "c")
+    # plus the PRD `foreign c` scalar slice through the same external
+    # contract, called only inside `raw { }`.
+    ("S10 foreign scalar slice",
+     ["foreign-safe-contract", "foreign-c-scalar"]),
     # Arena final (Setya 2026-12-19): typed Arena[T]/Id[T], not the
     # retired plain-payload heap profile. Debug-panic stale/foreign Id
     # fixtures are not default runs (release is bounds-only by design).
@@ -235,6 +237,7 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "tuple-owned-destructuring", "composition-owned-result-loops",
                    "vec-push-pop", "array-owned-elements", "replace-owned",
                    "vec-owned-elements", "span-owned-elements",
+                   "ref-array-param",
                    "pool-native", "pool-static-take"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")

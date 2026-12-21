@@ -1,5 +1,532 @@
-# spec/semantics
+# spec/semantics — semantik normatif keputusan final
 
-Staged marker. Authoritative semantics today: [`SPEC.md`](../../SPEC.md)
-and [`design/prd/PRD.md`](../../design/prd/PRD.md); implementation
-boundaries in [`docs/compiler/STATUS.md`](../../docs/compiler/STATUS.md).
+Dokumen ini adalah kontrak semantik normatif untuk 13 keputusan final
+Setya (19 Desember 2026) dan revisi Arena/`Pool[T, N]` termasuk butir 14
+`static` + `take()` (21 Desember 2026), sebagaimana diputuskan di
+[`design/prd/PRD.md`](../../design/prd/PRD.md)
+[bagian 21](../../design/prd/PRD.md#21-arena-final-arenat-dan-idt) dan
+[bagian 22](../../design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena).
+Aturan di bawah ditulis dalam sintaks Cat yang sebenarnya (`val`/`var`,
+`ref`/`ref mut`, `pick`, `Maybe[T]`/`Result[T, E]`); contoh bergaya bahasa
+lain di dokumen keputusan sumber adalah ilustrasi dan tidak normatif.
+
+Otoritas: PRD menang untuk desain yang diputuskan. Keadaan implementasi
+hari ini dirujuk dari ledger G2
+[`design/FEATURE-STATUS.md`](../../design/FEATURE-STATUS.md) dan
+[`docs/compiler/STATUS.md`](../../docs/compiler/STATUS.md); permukaan yang
+terimplementasi dan teruji juga diringkas di
+[`SPEC.md`](../../SPEC.md). Dokumen ini tidak menaikkan label G2 mana pun:
+label per butir di bawah menyalin label atom ledger, dan bila hanya irisan
+yang diterima compiler, irisan itu disebut namanya dan sisa butir tetap
+**[diputuskan]** atau staged bernama. Diputuskan bukan berarti
+terimplementasi, dan diterima compiler untuk satu irisan bukan berarti
+butirnya selesai.
+
+Kontrak terkait: ownership di
+[`spec/ownership/`](../ownership/README.md), kontrak rinci
+`Arena[T]`/`Id[T]`/`Pool[T, N]` di
+[`spec/memory_model/arena.md`](../memory_model/arena.md). Sintaks dan ABI
+tetap penanda staged di `spec/syntax/` dan `spec/abi/`; dokumen ini tidak
+mengubah keduanya.
+
+## Ringkasan status per butir
+
+| Butir | Keputusan | Label atom ledger | Irisan diterima / sisa |
+| --- | --- | --- | --- |
+| 1 | Fungsi generik + `with` | `G2-PRD-22-GENERIC-FN` [diterima compiler] | Frontend; lowering native monomorphization staged bernama |
+| 2 | `implements` generik + orphan | `G2-PRD-22-GENERIC-IMPLEMENTS` [diterima compiler] | Frontend; lowering native metode generik staged bernama |
+| 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend; lowering native bawaan/derive staged bernama, threading sesudah v1 |
+| 4 | `Span[T]` | `G2-PRD-22-SPAN` [diterima compiler] | Frontend + native backend default elemen ter-resolve native; konflik `span()` terbuka |
+| 5 | Elemen koleksi bebas + borrow dataflow | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] | Frontend + native `Array`/`Vec`/`Span`; storage `Set`/`Map` dan checker dataflow penuh staged |
+| 6 | `foreign c` + `claw.toml` | `G2-PRD-22-FOREIGN` [diterima compiler] | Frontend + lowering native skalar ke libc default; kunci penautan/`raw CStr` staged bernama |
+| 7 | Annotation `@` | `G2-PRD-22-ANNOTATION` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; `@inline` konflik terbuka |
+| 8 | Payload `choice` posisional | (tanpa atom §22 sendiri) | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler] |
+| 9 | Bitwise + `is` | `G2-PRD-22-BITWISE-IS` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; varian shift eksplisit belum diputuskan |
+| 10 | Closure | `G2-PRD-22-CLOSURE` [diputuskan] | Irisan `G2-CLOSURE-FRONTEND` [diterima compiler]; lowering native staged bernama |
+| 11 | F-string tanpa format-spec | `G2-PRD-22-FSTRING` [diputuskan] | Irisan `G2-FSTRING-FRONTEND` [diterima compiler]; lowering native staged bernama |
+| 12 | `Char`/`String`/`Unit` | `G2-PRD-22-CHAR-STRING-UNIT` [diputuskan] | Irisan `G2-SCALAR-FINAL` [diterima compiler]; elemen koleksi `Unit` dan lowering `Unit` tersimpan staged bernama |
+| 13 | Overflow panic semua mode | `G2-PRD-22-OVERFLOW` [diterima compiler] | Backend default; `x.to[T]()` belum terimplementasi |
+| 14 | `Pool[T, N]` + `static` `take()` | `G2-PRD-22-POOL` [diputuskan] | Irisan `G2-ARENA-FINAL`, `G2-POOL-FRONTEND`, `G2-POOL-NATIVE`, `G2-STATIC-TAKE` [diterima compiler] |
+
+## 1. Fungsi generik dan klausa `with`
+
+- Parameter tipe ditulis kurung siku sesudah nama fungsi; kendala ditulis
+  klausa `with` sesudah daftar parameter (dan sesudah tipe kembalian bila
+  ada): `fn show_it[T](value: ref T) -> String with T: Show { ... }`.
+  Bentuk lama kendala di dalam kurung siku (`fn f[T with Show](...)`)
+  superseded dan ditolak.
+- Badan fungsi diperiksa terhadap kendalanya saat definisi, bukan saat
+  pemakaian: di dalam badan, `T` hanya boleh memakai operasi yang dijamin
+  kendala `with`-nya.
+- Instansiasi adalah monomorphization: satu salinan per tipe konkret,
+  tanpa dispatch dinamis dan tanpa specialization. Argumen tipe disimpulkan
+  dari pemanggilan dan boleh ditulis eksplisit, misalnya
+  `show_it[Int32](ref n)`.
+
+Status: `G2-PRD-22-GENERIC-FN` **[diterima compiler]** untuk irisan
+frontend terbatas (parser/sema/HIR/MIR/LIR melacak template, bound, dan
+instansiasi per panggilan; bound dicek saat definisi). Lowering native
+monomorphization staged dan ditolak bernama di admission backend default.
+Bukti: fixture
+[`tests/semantic/fixtures/generic_contracts/generic_fn_show.cat`](../../tests/semantic/fixtures/generic_contracts/generic_fn_show.cat)
+dan negatifnya di direktori yang sama, runner
+`tests/semantic/run_frontend_tests.sh`.
+
+## 2. `implements` generik dan aturan orphan
+
+- `implements` boleh generik dengan kendala: `Vec[T]` mengimplementasikan
+  `Show` bila `T: Show`. Ejaan yang terimplementasi adalah pin
+  implementasi 19 Des 2026: `with` pertama menamai kontrak, `with` kedua
+  adalah klausa bound — `implements Box[T] with Show with T: Show { ... }`;
+  blok inherent generik membawa bound saja,
+  `implements Box[T] with T: Show { ... }`. Pin ejaan ini menunggu
+  ratifikasi Setya (lihat konflik terbuka); semantiknya yang diputuskan.
+- Aturan orphan: sebuah `implements` sah hanya bila kontrak atau tipenya
+  didefinisikan di paket yang sama. Implementasi untuk tipe pihak ketiga
+  memakai shape pembungkus milik sendiri.
+- Dua `implements` yang bisa berlaku pada pasangan (tipe, kontrak) yang
+  sama ditolak saat definisi, termasuk tumpang tindih generik-vs-konkret
+  dan derive-vs-manual. Tidak ada specialization: selalu tepat satu
+  implementasi per pasangan.
+
+Status: `G2-PRD-22-GENERIC-IMPLEMENTS` **[diterima compiler]** untuk
+irisan frontend terbatas termasuk orphan rule dan penolakan overlap.
+Lowering native metode generik staged bernama; implementasi manual lintas
+modul belum diekspor (impor diperlakukan asing untuk orphan). Bukti:
+fixture
+[`tests/semantic/fixtures/generic_contracts/generic_implements.cat`](../../tests/semantic/fixtures/generic_contracts/generic_implements.cat)
+dan negatif orphan/overlap di direktori yang sama.
+
+## 3. `Show`, `Default`, `Send`, `Sync`
+
+- `Show` (konversi teks, `fn show(self: ref) -> String`) dan `Default`
+  (nilai awal, `fn default() -> Self`, dipanggil `Tipe.default()`) adalah
+  kontrak biasa di stdlib.
+- Keduanya dapat diturunkan dengan `@derive(Show, Default)` pada `shape`
+  dan `choice`; compiler memeriksa semua field/payload punya kontrak itu,
+  dan derive atas tipe generik bersifat kondisional mengikuti parameter
+  tipenya.
+- `Send` dan `Sync` diturunkan otomatis dari isi tipe dan tidak pernah
+  ditulis manual; menuliskannya adalah error. `Id[T]` adalah `Send` dan
+  `Sync` tanpa syarat. `Arena[T]` dan `Pool[T, N]` adalah `Send` bila
+  `T: Send` dan `Sync` bila `T: Sync`; akses bersama hanya membaca,
+  mengubah butuh pinjaman eksklusif (`ref mut`). Ini supersedes pernyataan
+  PRD bagian 21 butir 7 bahwa `Arena[T]`/`Id[T]` tidak `Send`/`Sync`.
+- Aturan `Send`/`Sync` ditetapkan sekarang; runtime threading mengikuti
+  roadmap sesudah v1, jadi aturan ini belum dieksekusi thread mana pun.
+
+Status: `G2-PRD-22-BUILTIN-CONTRACTS` **[diterima compiler]** untuk irisan
+frontend terbatas. Lowering native `Show`/`Default` bawaan/derive staged
+bernama di admission; metode kontrak tulisan tangan pada tipe konkret
+tetap lowering biasa. Daftar tipe bawaan yang `Show`/`Default` dan aturan
+`Send`/`Sync` untuk borrow/raw adalah pin implementasi, menunggu
+ratifikasi bila Setya ingin mengubahnya. Bukti: fixture
+[`derive_show_default.cat`](../../tests/semantic/fixtures/generic_contracts/derive_show_default.cat)
+dan
+[`send_sync_bounds.cat`](../../tests/semantic/fixtures/generic_contracts/send_sync_bounds.cat).
+
+## 4. `Span[T]`
+
+- `Span[T]` adalah pandangan pinjaman (alamat + panjang) ke elemen
+  berurutan dari `Array` atau `Vec`; ia tidak memiliki elemennya dan tidak
+  pernah men-drop elemennya — pemilik yang men-drop tepat sekali.
+- Dibuat dengan `x.span(a, b)` (rentang half-open; panic bila di luar
+  rentang) atau `x.try_span(a, b)` yang mengembalikan `Maybe[Span[T]]`
+  must-use dan tidak pernah panic. Indexing range atas koleksi untuk
+  menghasilkan `Span` superseded oleh dua bentuk ini; view range byte atas
+  `Str` adalah permukaan terpisah (butir 12).
+- Span tidak boleh hidup lebih lama dari sumbernya dan tidak boleh lolos
+  dari sumbernya. Dari pinjaman bersama span hanya-baca; dari pinjaman
+  eksklusif span boleh menulis. Selama span hidup, sumbernya tidak boleh
+  berubah ukuran (misalnya `push` ditolak); ini ditegakkan aturan borrow
+  yang sama seperti borrow biasa, dengan spesifikasi dataflow butir 5.
+- Cek batas aktif di semua mode dan dibuang hanya bila terbukti aman.
+  Sub-span dari span (`Span.span`) ditolak bernama; buat span baru dari
+  pemiliknya.
+
+Status: `G2-PRD-22-SPAN` **[diterima compiler]**: pelacakan frontend
+(sema/HIR/MIR/LIR) plus lowering native backend default untuk elemen yang
+ter-resolve native termasuk owned. Bentuk lama `span()` tanpa argumen atas
+seluruh koleksi tetap ada dan ter-lowering untuk elemen yang sama — itu
+permukaan lama yang dipertahankan, dicatat sebagai konflik terbuka, bukan
+bentuk kedua yang diputuskan di sini. Trap diam `span(a, b)` di luar
+rentang (seperti cek batas indeks) adalah pilihan koordinator yang belum
+diratifikasi terpisah. Bukti: fixture
+[`revise_span_range_frontend.cat`](../../tests/semantic/fixtures/revise_span_range_frontend.cat),
+native
+[`revise_span_range.cat`](../../tests/codegen/native/fixtures/revise_span_range.cat)
+dan
+[`revise_span_owned_elements.cat`](../../tests/codegen/native/fixtures/revise_span_owned_elements.cat).
+
+## 5. `Array[T, N]`, elemen koleksi, dan borrow dataflow
+
+- Pada `Array[T, N]`, `N` adalah konstanta compile-time bagian dari tipe
+  dan `T` bebas, termasuk tipe dengan drop. Elemen `Vec[T]`, `Set[T]`,
+  `Map[K, V]`, dan `Arena[T]` juga tidak dibatasi; drop berjalan per
+  elemen dalam urutan terbalik. Elemen borrowed, `Unit`, dan `Float128`
+  ditolak bernama di check pada posisi yang belum didukung.
+- Indeks berarti pinjam, bukan pindah: `names[0]` meminjam elemen, dan
+  mengambil elemen keluar memakai `replace`, misalnya
+  `val old = names.replace(0, "z")` dengan receiver `ref mut`. `scan` atas
+  elemen owned mengikat elemen sebagai `ref T`. Literal array dievaluasi
+  penuh sebelum array terbentuk; siklus layout lewat `Array` inline
+  ditolak bernama. Cek batas indeks aktif di semua mode.
+- Spesifikasi borrow checker adalah **dataflow**: pinjaman hidup sampai
+  pemakaian terakhirnya di alur kontrol (PRD bagian 9), dan pesan error
+  tidak pernah membahas lifetime (kontrak
+  [`spec/ownership/`](../ownership/README.md)). Pemeriksa leksikal hari ini
+  hanya perancah implementasi yang menolak lebih banyak, ditambah gerbang
+  MIR parsial; program yang lolos leksikal juga lolos dataflow, sehingga
+  penggantian checker tidak merusak kode lama.
+
+Status: `G2-PRD-22-COLLECTION-ELEMENTS` **[diterima compiler]** untuk
+pelacakan frontend plus lowering native `Array[T, N]`/`Vec[T]`/`Span[T]`
+atas elemen yang ter-resolve native termasuk owned (drop glue urutan
+terbalik, `replace`/store/`scan` `ref T`, `push`/`try_push`/`pop` elemen
+owned, rekursi lewat `Vec[Node]`). Storage, literal, dan method
+`Set`/`Map` tetap staged dan ditolak bernama; `Queue` di luar keputusan
+ini dan tetap staged bernama. Checker dataflow penuh belum menggantikan
+perancah leksikal. Bukti: fixture
+[`revise_span_range_frontend.cat`](../../tests/semantic/fixtures/revise_span_range_frontend.cat),
+native
+[`revise_array_owned_elements.cat`](../../tests/codegen/native/fixtures/revise_array_owned_elements.cat)
+dan
+[`revise_vec_owned_elements.cat`](../../tests/codegen/native/fixtures/revise_vec_owned_elements.cat).
+
+## 6. `foreign c` dan `claw.toml`
+
+- Signature fungsi asing ditulis hanya di kode, dalam blok
+  `foreign c { fn ... }`. `claw.toml` hanya berisi hal terkait penautan
+  (nama library, path pencarian) di samping konfigurasi proyek; entri
+  signature dependensi lama di `claw.toml` dihapus — satu sumber
+  kebenaran.
+- Panggilan foreign hanya sah di dalam `raw { }` dan dibungkus fungsi
+  safe. Bahasa selain `c`, body, `self`, `share`, annotation, dan blok
+  kosong pada blok `foreign c` ditolak bernama.
+- Tipe signature dibatasi skalar yang sudah terbukti di admission
+  (`Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`) plus
+  `raw CStr`; bentuk lain ditolak bernama.
+
+Status: `G2-PRD-22-FOREIGN` **[diterima compiler]** untuk irisan frontend
+plus irisan skalar native: signature terparse dan terlacak sema/HIR/MIR/LIR
+sebagai external contract raw-only, dan panggilan skalar (parameter
+`Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`, return
+skalar/`Unit`) ter-lower native dan tertaut libc default lewat admission dan
+builder external contract yang sama dengan kontrak aman legacy. Kunci
+penautan `claw.toml` belum dipin, jadi library non-libc belum bisa ditautkan
+dan simbol float libc (libm) belum dieksekusi; `raw CStr` ditolak bernama di
+admission dan produksi nilainya (`as_c_str`) belum ada; signature legacy di
+`claw.toml` dideprekasikan `warning[CAT0303]` dan masih bekerja, jadi
+penghapusannya tetap irisan tersendiri. Bukti: fixture
+[`tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat`](../../tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat)
+dan
+[`tests/codegen/native/fixtures/revise_foreign_c_scalar.cat`](../../tests/codegen/native/fixtures/revise_foreign_c_scalar.cat).
+
+## 7. Annotation
+
+- Annotation wajib berawalan `@`: `@constructor`, `@test`, `@deprecated`,
+  dan `@derive(Show, Default)` (butir 3). Menulis nama annotation tanpa
+  `@` ditolak bernama.
+- Daftarnya tertutup: annotation yang tidak dikenal compiler adalah error
+  berkode, bukan diabaikan, supaya salah ketik tidak lolos diam-diam.
+  Annotation pada jenis deklarasi yang salah ditolak dengan target yang
+  benar disebut; argumen liar dan duplikat ditolak.
+- `@constructor` pada `shape` non-generik membangkitkan
+  `Name.new(field, ...)` di modul yang sama (shape generik/view ditolak
+  bernama); `@test` pada `fn` tingkat atas adalah akar dead-code;
+  `@deprecated` pada `fn`/metode membuat tiap call site memperingatkan.
+
+Status: atom `G2-PRD-22-ANNOTATION` **[diputuskan]**; irisan
+`G2-PRD-6-KEPUTUSAN-FE1` **[diterima compiler]** untuk daftar tertutup di
+atas. `@inline`, yang disebut PRD bagian 22 butir 7, hari ini tidak dikenal
+dan ditolak sebagai annotation tak dikenal — konflik terbuka di bawah,
+bukan semantik yang berlaku. Bukti: fixture
+[`revise_annotation_builtins.cat`](../../tests/semantic/fixtures/revise_annotation_builtins.cat)
+dan negatif `revise_bad_annotation_*.cat`.
+
+## 8. Payload `choice` posisional
+
+- Payload varian `choice` hanya posisional, konsisten dengan argumen
+  fungsi yang posisional: `choice Shape { circle(Float64), rect(Float64, Float64), none }`.
+- Payload bernama pada deklarasi, pattern, dan konstruksi ditolak dengan
+  hint membungkusnya dalam `shape`, misalnya varian `circle(Circle)`
+  dengan `shape Circle { radius: Float64 }`.
+
+Status: terimplementasi pada irisan `G2-PRD-6-KEPUTUSAN-FE1`
+**[diterima compiler]** (butir 7–9); butir ini tidak punya atom §22
+sendiri di ledger dan dokumen ini tidak membuat label baru. Bukti: fixture
+[`revise_choice_positional_payload.cat`](../../tests/semantic/fixtures/revise_choice_positional_payload.cat)
+dan negatif `revise_bad_choice_named_payload_*.cat`.
+
+## 9. Bitwise dan `is`
+
+- Operator bitwise adalah `&`, `|`, `^`, `~`, `<<`, `>>` (dan bentuk
+  compound-nya), hanya untuk tipe integer dengan operan satu tipe.
+- Presedensi bitwise lebih tinggi dari perbandingan, jadi `a & b == c`
+  berarti `(a & b) == c`, tidak seperti C.
+- Geser dengan jumlah bit negatif, sama, atau melebihi lebar tipe adalah
+  panic/defect di semua mode. Geser kiri yang hasilnya di luar rentang
+  tipe juga defect overflow semua mode; hasil batas tepat seperti
+  `-1 << 31` = MIN tetap sah. `>>` pada bilangan bertanda adalah geser
+  aritmetik, pada tak bertanda geser logika.
+- `is` hanya menguji varian `choice` dan menghasilkan `Bool`, tanpa
+  binding dan tanpa mengonsumsi nilai; pengikatan nilai memakai `pick`.
+  Arti lama `is` sebagai perbandingan alamat `ref` superseded.
+
+Status: atom `G2-PRD-22-BITWISE-IS` **[diputuskan]**; irisan
+`G2-PRD-6-KEPUTUSAN-FE1` **[diterima compiler]** termasuk overshift defect
+semua mode di backend default. Varian shift eksplisit
+`checked_*`/`wrapping_*`/`saturating_*` untuk geser belum diputuskan dan
+ditolak bernama. Bukti: fixture
+[`revise_bitwise_is_annotation.cat`](../../tests/codegen/native/fixtures/revise_bitwise_is_annotation.cat),
+[`revise_is_operator.cat`](../../tests/semantic/fixtures/revise_is_operator.cat),
+dan suite `tests/codegen/native/run_shift_defect_tests.py`.
+
+## 10. Closure
+
+- Sintaks closure adalah `|x| x * 2` untuk bentuk ekspresi dan
+  `|x, y| -> { ... }` untuk bentuk blok. Tipe fungsi untuk parameter,
+  binding, dan field ditulis `fn(Int32, Int32) -> Int32`, dan panggilan
+  lewat tipe itu dicek aritas dan tipenya.
+- Closure menangkap lewat pinjaman secara bawaan; `move |x| ...` mengambil
+  kepemilikan nilai yang ditangkap. Closure yang dikembalikan atau
+  disimpan lebih lama dari variabel yang ditangkap wajib `move`; closure
+  pinjam yang lolos ditolak borrow checker, dan memutasi tangkapan pinjam
+  ditolak.
+- `return` di dalam closure keluar dari closure itu.
+
+Status: atom `G2-PRD-22-CLOSURE` **[diputuskan]**; irisan
+`G2-CLOSURE-FRONTEND` **[diterima compiler]** untuk pelacakan frontend
+(parser/sema/ownership/HIR/MIR/LIR). Lowering native staged dan ditolak
+bernama di admission, dan tipe `fn` belum membedakan tangkapan
+pinjam/milik, sehingga escape closure pinjam lewat parameter `fn` belum
+terlacak di callee. Bukti: fixture
+[`tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat`](../../tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat)
+dan negatif `revise_bad_closure_*.cat` di direktori yang sama.
+
+## 11. F-string
+
+- Bentuknya `f"titik = {pt}"`; `{{` dan `}}` menulis kurung literal, dan
+  interpolasi bersarang mengikuti lexer bermode.
+- Ekspresi di dalam `{}` harus punya kontrak `Show` (butir 3), diperiksa
+  saat compile; hasil f-string adalah `String`, diperluas saat compile
+  menjadi penambahan string tanpa parser format di runtime.
+- **Tidak ada mini-bahasa format**: `{x:spec}` ditolak bernama.
+  Pemformatan angka dan lebar memakai method biasa di stdlib. Ini revisi
+  eksplisit dari ringkasan sebelumnya yang menyebut `{expr:spec}` dan
+  supersedes penundaan f-string di PRD bagian 12.
+
+Status: atom `G2-PRD-22-FSTRING` **[diputuskan]**; irisan
+`G2-FSTRING-FRONTEND` **[diterima compiler]** untuk pelacakan frontend
+(lexer bermode nested, sema wajib `Show`, HIR/MIR/LIR). Lowering native
+(konversi `Show` + penambahan string) staged dan ditolak bernama di
+admission. Bukti: fixture
+[`tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat`](../../tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat)
+dan negatif `revise_bad_fstring_*.cat` di direktori yang sama.
+
+## 12. `Char`, `String`, dan `Unit`
+
+- `Char` adalah satu Unicode scalar value, bukan byte dan bukan grapheme
+  cluster; byte memakai `UInt8`. `Char` bukan target `as`:
+  `Char.from(n)` mengambil `UInt32` dan mengembalikan `Maybe[Char]`
+  (`None` untuk surrogate dan nilai di atas U+10FFFF).
+- `String` selalu UTF-8 valid dan tidak bisa diindeks dengan bilangan,
+  karena posisi byte dan posisi karakter berbeda; `text[0]` atas
+  `String`/`Str` adalah error berkode yang menyebut batas UTF-8. Byte
+  dijelajahi eksplisit dengan `scan byte over text` (menghasilkan
+  `UInt8`), dan view range byte `text[a..b]` atas `Str` adalah permukaan
+  byte yang dinyatakan terang-terangan, bukan indeks karakter
+  (`String` lewat `as_str()` dulu). Method posisi byte
+  `byte_at`/`first_byte`/`last_byte`/`find_byte`/`count_byte`/`contains_byte`
+  bukan bagian Cat (Setya, 20 Des 2026) dan ditolak bernama dengan hint
+  `scan byte`. Permukaan iterasi scalar yang menghasilkan `Char` belum
+  diputuskan dan belum ada.
+- `Unit` adalah tipe nilai kosong, ditulis `()`, dan boleh disimpan
+  sebagai nilai; fungsi tanpa tipe kembalian mengembalikan `Unit`.
+
+Status: atom `G2-PRD-22-CHAR-STRING-UNIT` **[diputuskan]**; irisan
+`G2-SCALAR-FINAL` **[diterima compiler]**: `Char` scalar, penolakan indeks
+bilangan atas teks, dan `Unit` tersimpan di frontend (binding, parameter,
+field shape, payload choice, elemen tuple, `Maybe[Unit]`/`Result[Unit, E]`,
+payload Arena/Pool, `ref Unit`, `static`, `==`/`!=`). Elemen koleksi
+`Vec[Unit]`/`Span[Unit]`/`Array[Unit, N]` dan lowering native `Unit`
+tersimpan staged bernama (kesetaraan `Unit` ter-lowering konstan di
+backend default). Aritmetika `Char` tidak diputuskan butir ini dan tetap
+terbuka. Bukti: fixture
+[`tests/semantic/fixtures/scalar_final/revise_unit_value.cat`](../../tests/semantic/fixtures/scalar_final/revise_unit_value.cat)
+dan fixture `scalar_final/` lainnya di runner frontend.
+
+## 13. Overflow dan aritmetika eksplisit
+
+- Overflow tidak pernah undefined behavior. Operator biasa (`+`, `-`, `*`,
+  `/`, `%`, negasi, compound assignment, geser kiri `<<`/`<<=` yang
+  hasilnya di luar rentang, dan konversi menyempit lewat `as`) diperiksa
+  di **semua mode**, termasuk release: di luar rentang berarti
+  panic/defect, dan pembagian atau sisa dengan nol selalu panic. Tidak
+  ada saklar per mode yang mengubah perilaku ini; kebijakan lama release
+  membungkus tanpa cek superseded, dan `MIN / -1` adalah overflow yang
+  panic. `MIN % -1` = 0 karena hasilnya dalam rentang.
+- Perilaku lain dipilih eksplisit lewat method untuk 11 tipe integer:
+  `checked_add`/`checked_sub`/`checked_mul`/`checked_div`/`checked_rem`/
+  `checked_neg` mengembalikan `Maybe[T]` must-use (`None` di luar rentang;
+  `checked_div`/`checked_rem` oleh nol adalah `None`, dan
+  `checked_rem(MIN, -1)` = `Some(0)`); `wrapping_*` melingkar tanpa cek;
+  `saturating_*` tertahan di batas. `wrapping_*`/`saturating_*` div/rem
+  oleh nol tetap defect pembagi-nol.
+- Cast `as` di luar rentang defect juga untuk perubahan tanda selebar sama
+  dan negatif signed ke unsigned lebih lebar; pelebaran dalam rentang
+  tidak dicek. Bilangan float mengikuti IEEE 754 dan tidak panic;
+  konversi float ke integer saturasi dengan NaN menjadi 0.
+- Compiler membuang cek yang terbukti tidak perlu; hari ini elisi itu
+  hanya lewat optimizer LLVM, belum ada representasi proven-safe di
+  MIR/LIR, dan biaya cek di release belum diukur.
+
+Status: `G2-PRD-22-OVERFLOW` **[diterima compiler]** di backend default
+termasuk `--release`. Konversi aman `x.to[T]()` yang mengembalikan `Maybe`
+belum terimplementasi dan ditolak bernama staged; receiver `ref T` untuk
+method eksplisit ditolak sema. Bukti: suite
+`tests/codegen/native/run_overflow_tests.py`, fixture
+[`revise_overflow_checked_methods.cat`](../../tests/semantic/fixtures/revise_overflow_checked_methods.cat)
+dan
+[`scalar_final/revise_overflow_methods.cat`](../../tests/semantic/fixtures/scalar_final/revise_overflow_methods.cat).
+
+## 14. Revisi Arena: `Pool[T, N]` dan `static` `take()`
+
+Kontrak normatif rinci `Arena[T]`/`Id[T]`/`Pool[T, N]` ada di
+[`spec/memory_model/arena.md`](../memory_model/arena.md); butir ini
+menetapkan semantik yang mengikatnya.
+
+- Dua tipe memakai API identik — `alloc`, `try_alloc`, `get`, `get_mut`,
+  `try_get`, `try_get_mut`, `reset` (ditambah `len`): `Arena[T]` adalah
+  heap homogen yang tumbuh, dan `Pool[T, N]` adalah penyimpanan inline
+  sebanyak `N` slot tanpa heap dengan `N` konstanta compile-time positif
+  bagian dari tipe. Tidak ada arena/pool campur tipe, tidak ada `free` per
+  slot, tidak ada indexing `arena[id]`, dan tidak ada iterasi `scan` atas
+  arena/pool.
+- `alloc` (receiver `ref mut`) memindahkan payload masuk dan
+  mengembalikan pegangan polos `Id[T]` (indeks + generasi + tag), bukan
+  `ref`; OOM — termasuk pool penuh — adalah abort. `try_alloc`
+  mengembalikan `Maybe[Id[T]]` must-use, `None` saat OOM/pool penuh, dan
+  payload owned yang sudah dipindahkan di-drop tepat sekali pada `None`.
+- `get`/`get_mut` meminjam arena/pool dan mengembalikan borrow langsung
+  `ref T`/`ref mut T`, bukan `Maybe`. Keduanya mensyaratkan `id` valid
+  dari arena/pool penerima sejak `reset` terakhir: `id` basi atau asing
+  adalah bug logika — debug memeriksa tag+generasi lalu panic, release
+  hanya bounds check, tidak pernah `None` dan tidak pernah memory-unsafe.
+  `try_get`/`try_get_mut` tidak pernah panic: keduanya mengembalikan
+  `Result[ref T, ArenaError]` / `Result[ref mut T, ArenaError]` dengan cek
+  generasi+tag di semua mode, dan sebab kegagalan (`StaleId`/`ForeignId`/
+  `OutOfBounds`) didiskriminasi `pick` exhaustive atas `choice` bawaan
+  tanpa payload `ArenaError`. `try_get_mut` ada ditegaskan Setya
+  19 Des 2026 19:13 WIB sebagai cermin `try_get`.
+- Keamanan `reset` dibuktikan aturan borrow yang ada: selama borrow hasil
+  `get`/`get_mut` hidup, `alloc`/`try_alloc`/`reset`/`get_mut` atas
+  arena/pool yang sama ditolak. Self-reference lewat `Id[T]`, bukan ref:
+  menyimpan `Id[T]` di dalam payload tidak membuat arena meminjam dirinya
+  sendiri, dan tidak ada ref yang disimpan di dalam arena atau pool.
+  Payload owned di-drop tepat sekali urutan terbalik alokasi saat `reset`
+  dan akhir scope, termasuk rekursif; payload borrowed/`Unit` ditolak
+  bernama, dan payload `Anchor` bersarang tetap ditolak bernama di sema.
+  Alamat stabil tidak dijanjikan untuk `Arena[T]`.
+- `static` Pool dan `take()` (Setya, 21 Des 2026):
+  `static pool: Pool[Node, 64] = Pool[Node, 64].new()` diterima hanya bila
+  payload `T` tidak butuh drop — kebutuhan drop `Pool[T, N]` mengikuti `T`
+  dan klasifikasinya mengikuti API, jadi `Pool[Node, 64]` dengan Node
+  polos lolos sedangkan `Pool[String, 64]` di `static` ditolak karena
+  `static` tidak pernah di-drop. Aturan lama tetap: `static` tidak boleh
+  punya efek drop.
+- Akses eksklusif ke `static` hanya lewat `var taken = pool.take()`:
+  `take()` adalah aturan umum untuk semua `static` yang tipenya punya
+  method pengubah, bukan pengecualian Pool. Ia mengambil akses eksklusif
+  sekali untuk seluruh program memakai satu flag atomik per static,
+  panggilan kedua panic di semua mode, dan sesudahnya pool biasa tanpa
+  biaya tambahan per panggilan. Penggunaan langsung static pool (method,
+  borrow, atau nilai) ditolak bernama dengan hint `take()`; static
+  skalar/teks dibaca langsung dan tidak punya `take()`. Tipe static yang
+  diterima tetap whitelist skalar/teks ditambah `Pool[T, N]` payload tanpa
+  drop; `static` `Vec`/`shape` tidak ikut diterima.
+
+Status: atom `G2-PRD-22-POOL` **[diputuskan]**; irisan
+`G2-ARENA-FINAL`, `G2-POOL-FRONTEND`, `G2-POOL-NATIVE`, dan
+`G2-STATIC-TAKE` **[diterima compiler]**, termasuk lowering native inline
+Pool dan `static` `take()` di backend default. Ini bukan bukti
+thread-safety di luar flag atomik `take()`. Bukti: fixture
+[`revise_arena_final_basic.cat`](../../tests/semantic/fixtures/arena_final/revise_arena_final_basic.cat),
+native
+[`revise_pool_native.cat`](../../tests/codegen/native/fixtures/revise_pool_native.cat)
+dan
+[`revise_pool_static_take.cat`](../../tests/codegen/native/fixtures/revise_pool_static_take.cat).
+
+## Konflik terbuka
+
+Butir di bawah tercatat sebagai konflik atau keputusan terbuka apa adanya.
+Dokumen ini tidak menyelesaikannya, tidak mengarang semantik pengganti, dan
+tidak membacanya sebagai ratifikasi; penyelesaiannya keputusan Setya.
+Inventaris permukaan yang melacaknya:
+[`docs/compiler/frontend-syntax-inventory.md`](../../docs/compiler/frontend-syntax-inventory.md).
+
+1. **[conflict] `span()` dua cara.** Butir 4 memutuskan
+   `x.span(a, b)`/`x.try_span(a, b)` sebagai satu cara membuat `Span`,
+   tetapi bentuk lama `span()` tanpa argumen atas seluruh koleksi tetap ada
+   dan ter-lowering. Dua cara untuk hal yang sama bertentangan dengan
+   Simple; penghapusan `span()` adalah irisan tersendiri bila Setya mau
+   satu cara mutlak. Terkait: trap diam `span(a, b)` di luar rentang adalah
+   pilihan koordinator yang belum diratifikasi terpisah.
+2. **[conflict] Ejaan `with` ganda pada `implements` generik.**
+   `implements Box[T] with Show with T: Show` adalah pin implementasi
+   19 Des 2026 yang menunggu ratifikasi Setya; semantik butir 2 yang
+   diputuskan, bukan ejaan contohnya. Bila ejaannya berubah, fixture dan
+   dokumen ini mengikuti.
+3. **[conflict] Assignment lewat hasil `get_mut`.** Tercatat sebagai
+   divergensi `a.get_mut(x).value = ...` default-menolak vs legacy-jalan.
+   Keadaan kini: bentuk Arena/Pool `pool.get_mut(id).value = ...` jalan di
+   backend default dan terpin fixture native, sedangkan store lewat ref
+   bersama tetap ditolak. Aturan umum assignment lewat hasil `get_mut` di
+   luar bentuk itu belum dinyatakan normatif di PRD bagian 22, jadi
+   dokumen ini tidak menggeneralisasikannya.
+4. **[conflict] `@inline` vs daftar annotation tertutup.** PRD bagian 22
+   butir 7 menyebut `@inline`, tetapi daftar tertutup yang terimplementasi
+   (`@constructor`/`@test`/`@deprecated`/`@derive(Show, Default)`)
+   menolaknya sebagai annotation tak dikenal. Sampai diratifikasi,
+   `@inline` bukan bagian permukaan bahasa dan tidak punya semantik di
+   dokumen ini.
+5. **[conflict] Aritmetika `Char`.** Butir 12 menetapkan `Char` sebagai
+   Unicode scalar dan menolak indeks bilangan atas teks, tetapi tidak
+   memutuskan aritmetika `Char` (tambah/kurang, selisih scalar, dan
+   sebagainya). Tetap terbuka; tidak ada operasi yang dikarang di sini.
+6. **[conflict] Kontrak hash/kesamaan `Set`/`Map`.** Butir 5 membebaskan
+   tipe elemen `Set[T]`/`Map[K, V]`, tetapi tidak menetapkan kontrak
+   hash/kesamaan kunci/elemen, urutan iterasi, atau kebijakan collision;
+   atom ledger `G2-PRD-2-HASH-EQUALITY` dan `G2-PRD-2-EQUALITY` tetap
+   [diputuskan] tanpa irisan diterima, dan storage/literal/method
+   `Set`/`Map` staged bernama.
+7. **[conflict] Bentuk permukaan `of`.** Generic `of` dikecualikan Setya
+   20 Des 2026: boleh dipakai dengan penyesuaian desain saat ini, tetapi
+   bentuk penyesuaiannya keputusan terbuka Setya. Ia tidak dipin ditolak
+   dan bentuknya tidak dikarang di sini; render MIR `Result of T, E`
+   adalah representasi internal, bukan permukaan.
+8. **[conflict] Permukaan byte dan iterasi `Char`.** Yang diputuskan:
+   `scan byte over text`, view range byte `Str`, dan penolakan method
+   posisi byte (butir 12). Yang belum diputuskan: permukaan iterasi scalar
+   yang menghasilkan `Char`, dan apakah view byte eksplisit tersendiri
+   masih diperlukan di samping range byte `Str`. `Span.slice`/
+   `Str.slice` tidak diratifikasi dan ditolak bernama dengan hint
+   `span`/`try_span`/range.
+9. **[conflict] Katalog tipe raw/foreign.** Nama katalog seperti `Addr`,
+   `RawPtr`, `RawMut`, dan `OwnedCStr` muncul di inventaris/PRD bagian 15
+   tanpa semantik normatif di PRD bagian 22; satu-satunya tipe raw yang
+   terbukti di signature `foreign c` hari ini adalah `raw CStr`, dan
+   produksi nilainya (`as_c_str`) belum ada. `Fn`/`Tuple`/`Self` sudah
+   disegel di balik bentuk tertulisnya (`fn(A) -> R`, `(A, B)`, konteks
+   contract/`implements`) pada 21 Des 2026 dan bukan nama tipe yang bisa
+   ditulis pemakai.
+10. **[conflict] Builtin hidup yang belum diratifikasi tertulis.**
+    `starts_with`/`ends_with`/`contains`/`is_empty` atas teks dan
+    `print`/`println` hidup dan teruji di irisan dispatch hari ini, tetapi
+    PRD tidak punya inventaris method yang meratifikasi nama dan
+    semantiknya; audit implementasinya ada di
+    [`docs/compiler/builtin-methods.md`](../../docs/compiler/builtin-methods.md),
+    yang secara eksplisit bukan bukti ratifikasi. Method terdaftar lain
+    tanpa kontrak ratifikasi (misalnya `Vec.truncate`/`clear`/`reserve`)
+    tetap staged dan ditolak bernama. Dokumen ini tidak menaikkan builtin
+    mana pun menjadi semantik normatif.

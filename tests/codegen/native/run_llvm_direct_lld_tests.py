@@ -41,6 +41,12 @@ CASES = {
     "foreign-safe-contract": (
         FIXTURES / "revise_foreign_safe_contract" / "main.cat",
         "42\n123456789\ntrue\nfalse\n65\n7\n"),
+    # PRD `foreign c` scalar signatures through the same external
+    # contract, called only inside `raw { }`; libc resolves through
+    # the in-process LLD link line, spy PATH stays empty.
+    "foreign-c-scalar": (
+        FIXTURES / "revise_foreign_c_scalar.cat",
+        "42\n123456789\ntrue\nfalse\n65\n16777216\ntrue\n71876166\n1\n3\n4\n"),
     "print-wide-integers": (
         FIXTURES / "revise_print_wide_integers.cat",
         "-12345678901234567890|170141183460469231731687303715884105727\n"
@@ -109,7 +115,8 @@ CASES = {
         "170141183460469231731687303715884105727\n"
         "1000\n199990000\narena-heap-ok\n"),
 }
-RELEASE_CASES = ("single-file", "string-owner", "foreign-safe-contract", "arena-heap")
+RELEASE_CASES = ("single-file", "string-owner", "foreign-safe-contract",
+                 "foreign-c-scalar", "arena-heap")
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 
@@ -246,8 +253,9 @@ def main() -> int:
             raise Failure(f"link diagnostic does not name the symbol:\n{result.stdout}{result.stderr}")
         runner.results["sentinels"]["link-failure"] = "prior executable byte-identical"
 
-        # Admission rejection sentinel: raw foreign stays rejected before
-        # any artifact is written, with no external tool involved.
+        # Admission rejection sentinel: a legacy raw-only claw.toml
+        # contract stays rejected by name before any artifact is
+        # written, with no external tool involved.
         rejected = runner.artifacts / "lld-rejected.exe"
         rejected_sentinels = {rejected: b"sentinel-executable-bytes",
                               rejected.with_suffix(".ll"): b"sentinel-ll-bytes",
@@ -259,7 +267,8 @@ def main() -> int:
         runner.check_spy("rejected build")
         if result.returncode == 0:
             raise Failure("raw foreign fixture unexpectedly succeeded via llvm-direct-lld")
-        if "carries a raw region, which the native backend does not support yet" not in \
+        if "raw-only or opaque external call 'abs' is not supported by " \
+                "the native backend yet" not in \
                 result.stdout + result.stderr:
             raise Failure("unsupported-program diagnostic not pinned:\n"
                           f"{result.stdout}{result.stderr}")

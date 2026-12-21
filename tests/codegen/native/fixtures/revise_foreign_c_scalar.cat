@@ -1,0 +1,48 @@
+foreign c {
+    fn abs(value: Int32) -> Int32
+    fn labs(value: Int64) -> Int64
+    fn isalpha(value: Int32) -> Int32
+    fn toupper(value: Int32) -> Int32
+    fn htonl(value: UInt32) -> UInt32
+    fn getauxval(kind: USize) -> USize
+    fn srand(seed: UInt32)
+    fn rand() -> Int32
+}
+
+fn magnitude(value: Int32) -> Int32 {
+    raw {
+        return abs(value)
+    }
+}
+
+fn seed_random(seed: UInt32) {
+    raw {
+        srand(seed)
+    }
+}
+
+fn main() {
+    println(magnitude(0 - 42))
+    raw {
+        println(labs(0 - 123456789))
+        println(isalpha(65) != 0)
+        println(isalpha(48) != 0)
+        println(toupper(97))
+        println(htonl(1))
+        println(getauxval(6) > 0)
+    }
+    seed_random(42)
+    raw {
+        println(rand())
+        if true {
+            println(abs(0 - 1))
+        } else {
+            println(abs(0 - 2))
+        }
+        var i = 0
+        loop i < 2 {
+            println(abs(0 - 3 - i))
+            i = i + 1
+        }
+    }
+}

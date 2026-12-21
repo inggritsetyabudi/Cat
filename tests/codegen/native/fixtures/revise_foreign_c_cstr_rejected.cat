@@ -1,0 +1,10 @@
+foreign c {
+    fn test_cstr_source() -> raw CStr
+    fn strlen(text: raw CStr) -> USize
+}
+
+fn main() {
+    raw {
+        println(strlen(test_cstr_source()))
+    }
+}

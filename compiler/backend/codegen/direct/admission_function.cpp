@@ -73,15 +73,12 @@ void validate_function(const DirectProgram& program, const LirFunction& function
             "' has an unknown return passing convention, so the native backend cannot compile it.");
     }
     for (const LirParam& param : function.params) {
-        const DirectTypeInfo param_info =
-            require_admitted_type(context, param.type, "parameter");
-        if (param_info.kind == DirectTypeKind::Ref &&
-            resolve_direct_type(program, param_info.element_type)->kind ==
-                DirectTypeKind::Array) {
-            reject_admission("function '" + function.name + "' parameter '" + param.name +
-                "' type '" + param.type +
-                "' is not supported by the native backend yet (ref Array is not supported yet).");
-        }
+        require_admitted_type(context, param.type, "parameter");
+        // A `ref Array[T, N]` / `ref mut Array[T, N]` parameter is
+        // admitted: direct_param_is_address passes the owner's
+        // address (inline storage, like Pool), so index/scan/span/
+        // store/replace reach the caller's elements. Returning a
+        // ref Array stays rejected above.
         if (normalize_direct_type(param.type) == "Unit") {
             reject_admission("function '" + function.name + "' parameter '" + param.name +
                 "' has Unit type.");
@@ -114,24 +111,13 @@ void validate_function(const DirectProgram& program, const LirFunction& function
             reject_admission(context.where() + ": placeholder block label '" +
                 block.label + "'.");
         }
-        if (block.rawRegion.has_value()) {
-            // A `foreign c` call inside the raw region is named first
-            // (PRD section 22.6): the staged boundary is foreign
-            // lowering/linking, not the raw region itself, which is
-            // where the call is required to live.
-            for (const LirInst& inst : block.insts) {
-                if (const auto* call = std::get_if<LirCallInst>(&inst);
-                    call && call->externalInfo.has_value() &&
-                    call->externalInfo->fromForeignBlock) {
-                    reject_admission(context.where() + ": `foreign c` call '" +
-                        call->callee + "' is not supported by the native "
-                        "backend yet (frontend tracking only; lowering and "
-                        "linking are not implemented).");
-                }
-            }
-            reject_admission(context.where() +
-                ": carries a raw region, which the native backend does not support yet.");
-        }
+        // A raw region is admitted as a block: `raw { }` is the
+        // auditable fence a `foreign c` call must live inside (PRD
+        // section 22.6), and every instruction in it still passes the
+        // ordinary admission validation below, so the region admits
+        // only what the safe surface admits plus the foreign scalar
+        // call it fences. Legacy raw-only contracts and raw handle
+        // types stay rejected by name in their own validators.
         if (!block_indices.emplace(block.label, i).second) {
             reject_admission(context.where() + ": duplicate block label '" +
                 block.label + "'.");
@@ -313,6 +299,47 @@ void validate_function(const DirectProgram& program, const LirFunction& function
             pending_bindings.emplace_back(identity, std::move(definition));
         };
 
+    // An Array field/index projection of a real place is itself a
+    // place: the array is inline storage inside the owner, so its
+    // identity carries the element address (like a ref-typed
+    // projection) and index stores/replace/span/scan through it
+    // reach the owner instead of a detached copy. A by-value
+    // parameter is not a place even when passed Indirect (that
+    // address is the caller's slot), and neither is a value copy.
+    const auto array_projection_is_place =
+        [&](const LirValue& object, std::string_view result_type) {
+            const auto result = resolve_direct_type(
+                program, strip_direct_ref(normalize_direct_type(result_type)));
+            if (!result.has_value() || result->kind != DirectTypeKind::Array) {
+                return false;
+            }
+            const std::string identity =
+                binding_identity(object.bindingKey, object.text);
+            std::optional<Definition> definition;
+            if (const auto found = context.definitions.find(identity);
+                found != context.definitions.end()) {
+                definition = found->second;
+            } else {
+                for (const auto& [name, candidate] : pending_bindings) {
+                    if (name == identity) {
+                        definition = candidate;
+                        break;
+                    }
+                }
+            }
+            if (!definition.has_value()) {
+                return false;
+            }
+            if (definition->kind == Definition::Kind::Object) {
+                return true;
+            }
+            if (definition->kind == Definition::Kind::Param) {
+                return definition->is_address &&
+                    is_direct_ref_type(definition->normalized_type);
+            }
+            return definition->is_address;
+        };
+
     // Definitions first so duplicate identities fail before value checks;
     // defined_so_far still enforces emitter order during the scan below.
     for (std::size_t i = 0; i < function.blocks.size(); ++i) {
@@ -368,13 +395,16 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                 // (value.inner through a ref Outer): its identity
                 // carries the field's real address inside the owner,
                 // so a further nested read (value.inner.left) has a
-                // supported address instead of a detached copy.
+                // supported address instead of a detached copy. An
+                // Array field of a real place is a place the same
+                // way (box.values[0] = ... reaches the owner).
                 register_definition(
                     context, field->result,
                     Definition{
                         Definition::Kind::Ssa, normalize_direct_type(field->type), i, j,
                         field->address ||
-                            is_direct_ref_type(normalize_direct_type(field->type))},
+                            is_direct_ref_type(normalize_direct_type(field->type)) ||
+                            array_projection_is_place(field->object, field->type)},
                     "field result '" + field->result + "'");
             } else if (const auto* make = std::get_if<LirChoiceMakeInst>(&inst)) {
                 register_definition(
@@ -390,11 +420,14 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         view->safeResult},
                     "Str range view result '" + view->result + "'");
             } else if (const auto* index = std::get_if<LirIndexInst>(&inst)) {
+                // A nested Array element of a real place is a place
+                // too (nested[0][1] = ... reaches the owner).
                 register_definition(
                     context, index->result,
                     Definition{
                         Definition::Kind::Ssa, normalize_direct_type(index->type), i, j,
-                        index->address},
+                        index->address ||
+                            array_projection_is_place(index->object, index->type)},
                     "index result '" + index->result + "'");
             } else if (const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
                 // Scan bindings materialize at the body block start, which
@@ -563,8 +596,9 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                     // drop for the borrow, so mutation through a local
                     // `ref mut` binding reaches the owner. A local ref
                     // Array object holds the array address the same way
-                    // (the Arena.alloc result proves it); ref Array
-                    // parameters/returns stay outside.
+                    // (the Arena.alloc result proves it), as does a
+                    // ref Array parameter; only a ref Array return
+                    // stays outside.
                     const auto inner = resolve_direct_type(program, object_info.element_type);
                     if (!inner.has_value() ||
                         inner->kind == DirectTypeKind::Unit ||
