@@ -1,0 +1,8 @@
+// take() is only for a static pool; a local pool is already
+// exclusively owned.
+fn main() -> Int32 {
+    var pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+    var taken = pool.take()
+    println(taken.len())
+    return 0
+}

@@ -1,0 +1,10 @@
+// A second take() on the same static panics in every mode.
+static pool: Pool[Int32, 2] = Pool[Int32, 2].new()
+
+fn main() -> Int32 {
+    var taken = pool.take()
+    println(taken.len())
+    var again = pool.take()
+    println(again.len())
+    return 0
+}

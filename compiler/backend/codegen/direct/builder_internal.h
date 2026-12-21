@@ -41,6 +41,9 @@ struct ModuleBuilder {
     llvm::StructType* buffer_type = nullptr;
     std::unordered_map<std::string, llvm::Function*> functions_by_symbol;
     std::unordered_map<std::string, llvm::GlobalVariable*> statics_by_symbol;
+    // One atomic taken-flag per static Pool, keyed by the static's
+    // symbol: take() exchanges it exactly once per program.
+    std::unordered_map<std::string, llvm::GlobalVariable*> static_taken_by_symbol;
     std::unordered_map<std::string, llvm::GlobalVariable*> string_globals_by_key;
     std::unordered_map<std::string, llvm::Function*> runtime_functions_by_symbol;
     std::unordered_map<std::string, llvm::Type*> llvm_types_by_name;

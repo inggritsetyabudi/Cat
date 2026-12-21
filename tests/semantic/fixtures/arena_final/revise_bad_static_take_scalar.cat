@@ -1,0 +1,9 @@
+// A scalar static has no mutating methods; it is read directly
+// and has no take().
+static counter: Int32 = 7
+
+fn main() -> Int32 {
+    var taken = counter.take()
+    println(taken)
+    return 0
+}

@@ -10,16 +10,30 @@ using namespace admission_detail;
 
 namespace admission_detail {
 
-void validate_static(const LirStatic& static_decl) {
+void validate_static(const DirectProgram& program, const LirStatic& static_decl) {
     const std::string normalized = normalize_direct_type(static_decl.type);
     static const std::unordered_set<std::string> admitted_static_types = {
         "Bool", "Char", "Str",
         "Int8", "Int16", "Int32", "Int64", "Int128",
         "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize",
         "Float32", "Float64"};
-    if (!admitted_static_types.contains(normalized)) {
+    const bool is_pool_static = starts_with(normalized, "Pool[");
+    if (!admitted_static_types.contains(normalized) && !is_pool_static) {
         reject_admission("static '" + static_decl.name + "' type '" + static_decl.type +
             "' is not supported by the native backend yet.");
+    }
+    if (is_pool_static) {
+        const auto resolved = resolve_direct_type(program, normalized);
+        if (!resolved.has_value() || resolved->kind != DirectTypeKind::Pool) {
+            reject_admission("static '" + static_decl.name + "' type '" +
+                static_decl.type +
+                "' is not an admitted Pool[T, N] type.");
+        }
+    }
+    if (is_pool_static && static_decl.value != "Pool.new") {
+        reject_admission("static '" + static_decl.name + "' value '" +
+            static_decl.value +
+            "' is not the empty Pool constructor constant.");
     }
     if (static_decl.link.linkage != LinkageKind::Internal &&
         static_decl.link.linkage != LinkageKind::Shared) {
@@ -242,7 +256,7 @@ DirectProgram admit_direct_program(const LirProgram& program, bool require_entry
         }
     }
     for (const LirStatic* static_decl : admitted.statics) {
-        validate_static(*static_decl);
+        validate_static(admitted, *static_decl);
     }
     for (const LirFunction* function : admitted.functions) {
         validate_function(admitted, *function);

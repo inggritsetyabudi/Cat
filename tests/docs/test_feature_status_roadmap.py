@@ -69,12 +69,13 @@ class TestRoadmapInventory(unittest.TestCase):
         # + 1 nested pick pattern payload (G2-PRD-4-PATTERN-PAYLOAD)
         # + 1 Vec growth (G2-PRD-2-VEC-GROWTH, ratified 2026-12-19).
         # Keputusan-final integration 2026-12-19/20 reconciles the
-        # ledger at 496 ID: 75 accepted, 297 decided, 124 proposed
-        # (Pool native G2-POOL-NATIVE accepted 2026-12-21)
+        # ledger at 497 ID: 76 accepted, 297 decided, 124 proposed
+        # (Pool native G2-POOL-NATIVE and static take
+        # G2-STATIC-TAKE accepted 2026-12-21)
         # (overflow point 13 parent atom accepted via PR #54;
         # other parent section 22 atoms stay decided where a child
         # slice carries acceptance).
-        self.assertEqual(counts['[diterima compiler]'], 75)
+        self.assertEqual(counts['[diterima compiler]'], 76)
         self.assertEqual(counts['[diputuskan]'], 297)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

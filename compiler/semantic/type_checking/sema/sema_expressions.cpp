@@ -582,6 +582,19 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         } else if (sym->kind == SymbolKind::Variable) {
             type = sym->type;
             ident->backendBindingKey = sym->backendBindingKey;
+            if (sym->isStatic && sym->type.name == "Pool" &&
+                sym->type.viewKind.empty() && staticTakeReceiver != ident) {
+                // Sole exclusive-access path (Setya static
+                // decision): the static pool itself is never a
+                // value to copy, borrow, or move out.
+                reportError(
+                    ident,
+                    "Static pool `" + ident->name +
+                        "` cannot be used directly: a static is shared, and "
+                        "the pool needs one exclusive owner. Hint: claim it "
+                        "once with `var pool = " + ident->name +
+                        ".take()`, then use `pool`; a second `take()` panics.");
+            }
         } else if (sym->kind == SymbolKind::Shape) {
             reportError(ident, "'" + ident->name + "' is a shape type, not a value. Hint: construct it with `" +
                 ident->name + " { ... }`.");

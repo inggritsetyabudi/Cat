@@ -63,6 +63,100 @@ void collectImplTypeParams(const TypeNode& node,
 
 } // namespace
 
+bool SemanticAnalyzer::typeNeedsDrop(
+    const ResolvedType& type, std::vector<std::string>& visiting) const {
+    if (type.isView() || type.name == "Str" || type.name == "Span") {
+        return false;
+    }
+    if (type.isUnknown() || type.isGeneric) {
+        return true;
+    }
+    // Pool[T, N] follows its payload (Setya static decision):
+    // classification follows the API, not the inline storage.
+    // Array/Maybe/Result/Tuple likewise follow their elements.
+    if (type.name == "Pool" || type.name == "Array" ||
+        type.name == "Maybe" || type.name == "Result" ||
+        type.name == "Tuple") {
+        const std::size_t count = type.name == "Pool" || type.name == "Array"
+            ? std::min<std::size_t>(type.params.size(), 1)
+            : type.params.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            if (typeNeedsDrop(type.params[i], visiting)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    static const std::unordered_set<std::string> plainTypes = {
+        "Bool", "Char", "Unit", "Int8", "Int16", "Int32", "Int64",
+        "Int128", "UInt8", "UInt16", "UInt32", "UInt64", "UInt128",
+        "USize", "Float32", "Float64", "Float128", "Id", "ArenaError",
+        "Range"};
+    if (plainTypes.contains(type.name)) {
+        return false;
+    }
+    // Heap-owning builtins always have a drop effect, whatever
+    // they store: String/Vec/Map/Set/Queue/Arena/Anchor buffers
+    // and fn captures must be released exactly once.
+    static const std::unordered_set<std::string> dropTypes = {
+        "String", "Vec", "Map", "Set", "Queue", "Arena", "Anchor",
+        "CStr", "OwnedCStr", "Fn", "Addr", "RawPtr", "RawMut"};
+    if (dropTypes.contains(type.name)) {
+        return true;
+    }
+    const std::string key = type.nominalIdentity.empty()
+        ? type.name
+        : type.nominalIdentity;
+    if (std::find(visiting.begin(), visiting.end(), key) != visiting.end()) {
+        // A cycle only closes through an indirection handled
+        // above (Arena/Anchor/Id); a direct cycle has no layout
+        // and is rejected by layout validation separately.
+        return false;
+    }
+    visiting.push_back(key);
+    bool needs = false;
+    std::unordered_map<std::string, ResolvedType> bindings;
+    if (const ShapeInfo* shape = lookupShapeForType(type)) {
+        for (std::size_t i = 0; i < shape->typeParams.size() &&
+                                i < type.params.size(); ++i) {
+            bindings[shape->typeParams[i]] = type.params[i];
+        }
+        for (const std::string& field : shape->fieldOrder) {
+            const auto it = shape->fields.find(field);
+            if (it != shape->fields.end() &&
+                typeNeedsDrop(substituteType(it->second, bindings), visiting)) {
+                needs = true;
+                break;
+            }
+        }
+    } else if (const ChoiceInfo* choice = lookupChoiceForType(type)) {
+        for (std::size_t i = 0; i < choice->typeParams.size() &&
+                                i < type.params.size(); ++i) {
+            bindings[choice->typeParams[i]] = type.params[i];
+        }
+        for (const std::string& variant : choice->variantOrder) {
+            const auto it = choice->variants.find(variant);
+            if (it == choice->variants.end()) {
+                continue;
+            }
+            for (const ResolvedType& payload : it->second.payloadTypes) {
+                if (typeNeedsDrop(substituteType(payload, bindings), visiting)) {
+                    needs = true;
+                    break;
+                }
+            }
+            if (needs) {
+                break;
+            }
+        }
+    } else {
+        // An unresolved nominal type cannot prove it is plain.
+        needs = true;
+    }
+    visiting.pop_back();
+    return needs;
+}
+
 void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
     for (const auto& decl : module->declarations) {
         if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
@@ -163,6 +257,10 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
 }
 
 void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
+    // Static Pool drop checks run after this loop, when every
+    // shape/choice declaration has been analyzed regardless of
+    // declaration order.
+    std::vector<std::pair<const StaticDecl*, ResolvedType>> pendingStaticPools;
     for (const auto& decl : module->declarations) {
         if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
             if (!isReservedBuiltinTypeDecl(typeCatalog, shape->name, nullptr)) {
@@ -178,6 +276,18 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 sym->type = resolveTypeNode(stat->type.get(), {});
                 if (sym->type.name == "Array") {
                     reportError(stat, "Global fixed Array values are out of scope; Array is supported only as a local or function value.");
+                } else if (sym->type.name == "Pool" && sym->type.viewKind.empty()) {
+                    // Static Pool (Setya decision, 2026-12-21): a
+                    // fixed address with no heap. The drop rule for
+                    // statics is unchanged -- a static may not have
+                    // a drop effect, because panic/abort and
+                    // never-ending embedded programs cannot honour
+                    // a drop-at-exit promise -- but Pool[T, N]'s
+                    // drop need follows T, so Pool[Node, N] with a
+                    // plain Node is admitted and Pool[String, N]
+                    // stays rejected. Exclusive access is only
+                    // through take(); see sema_calls.
+                    pendingStaticPools.emplace_back(stat, sym->type);
                 } else {
                     // Static whitelist (maturity K15): exactly the scalar
                     // types both native backends materialize. Anything
@@ -196,7 +306,8 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             stat,
                             "Static '" + stat->name + "' type '" + sym->type.describe() +
                                 "' is not a supported static type (supported: Bool, Char, Str, Unit, "
-                                "integer widths, USize, Float32 and Float64).");
+                                "integer widths, USize, Float32, Float64, and Pool[T, N] "
+                                "whose payload needs no drop).");
                     }
                 }
             }
@@ -205,6 +316,8 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 if (sym && !canAssignType(initType, sym->type)) {
                     reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeWithOrigin() + ", got " + initType.describeWithOrigin());
                 }
+                const bool isPoolStatic = sym && sym->type.name == "Pool" &&
+                    sym->type.viewKind.empty();
                 bool isLiteral = dynamic_cast<IntExpr*>(stat->init.get()) != nullptr ||
                                  dynamic_cast<FloatExpr*>(stat->init.get()) != nullptr ||
                                  dynamic_cast<StringExpr*>(stat->init.get()) != nullptr ||
@@ -222,7 +335,28 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         isLiteral = true;
                     }
                 }
-                if (!isLiteral) {
+                if (isPoolStatic) {
+                    // The one admitted Pool initializer is the
+                    // empty constructor spelled with the declared
+                    // type; storage starts zeroed and take()
+                    // mints the identity tag.
+                    const auto* call = dynamic_cast<CallExpr*>(stat->init.get());
+                    const auto* member = call
+                        ? dynamic_cast<MemberExpr*>(call->callee.get())
+                        : nullptr;
+                    const bool isPoolNew = member && member->member == "new" &&
+                        call->args.empty() &&
+                        canAssignType(initType, sym->type);
+                    if (!isPoolNew) {
+                        reportError(
+                            stat->init.get(),
+                            "Static Pool initializer must be `" +
+                                sym->type.describe() +
+                                ".new()`. Hint: a static pool starts empty; "
+                                "fill it through the exclusive handle from `" +
+                                stat->name + ".take()`.");
+                    }
+                } else if (!isLiteral) {
                     reportError(stat->init.get(), "Static variable initializer must be a compile-time literal expression.");
                 }
             } else {
@@ -273,6 +407,22 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 analysisResult.contractMethods[contract->name + "." + method->name] = sig;
             }
             analysisResult.contractsByName[contract->name] = info;
+        }
+    }
+
+    for (const auto& [stat, poolType] : pendingStaticPools) {
+        std::vector<std::string> visiting;
+        if (!poolType.params.empty() &&
+            typeNeedsDrop(poolType.params.front(), visiting)) {
+            reportError(
+                stat,
+                "Static '" + stat->name + "' type '" + poolType.describe() +
+                    "' needs drop: payload '" +
+                    poolType.params.front().describe() +
+                    "' must be dropped exactly once, and a static is never "
+                    "dropped. Hint: use a payload with no drop effect, for "
+                    "example `Pool[Node, N]` with plain fields, or keep the "
+                    "pool in a local `var` so its payloads drop at scope exit.");
         }
     }
 

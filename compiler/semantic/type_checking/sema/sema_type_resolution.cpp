@@ -209,6 +209,21 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             signature.function.returnType = makePlainType("USize");
             return signature;
         }
+        if (receiverType.name == "Pool" && methodName == "take") {
+            // Static take (Setya decision, 2026-12-21): the
+            // general rule for a static whose type has mutating
+            // methods. A static is shared by default, so nobody
+            // could call alloc; take() claims the one exclusive
+            // handle (ref mut) for the whole program, a second
+            // take() panics, and afterwards the pool is ordinary
+            // with no per-call overhead. Sema restricts the
+            // receiver to a static declaration; a local pool is
+            // already exclusively owned and has no take().
+            signature.receiverType = asViewType(receiverType, "ref");
+            signature.function.returnType = asViewType(receiverType, "ref mut");
+            signature.viewReturnFromReceiver = true;
+            return signature;
+        }
         if (receiverType.name == "Arena" &&
             (methodName == "pool" || methodName == "bump")) {
             // `Arena.pool(...)` is not a constructor (the fixed

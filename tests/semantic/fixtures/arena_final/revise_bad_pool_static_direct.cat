@@ -1,0 +1,9 @@
+// Direct use of a static pool is rejected: take() is the sole
+// exclusive-access path.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn main() -> Int32 {
+    val id = pool.alloc(1)
+    println(pool.get(id))
+    return 0
+}

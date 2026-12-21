@@ -3100,6 +3100,49 @@
       }
     ]
   },
+  "G2-STATIC-TAKE": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_pool_static_take.cat",
+      "tests/codegen/native/fixtures/revise_pool_static_take_twice.cat",
+      "tests/codegen/native/fixtures/revise_pool_static_rejected.cat",
+      "tests/semantic/fixtures/arena_final/revise_pool_static_take.cat",
+      "tests/semantic/fixtures/arena_final/revise_bad_pool_static_drop_payload.cat",
+      "tests/semantic/fixtures/arena_final/revise_bad_pool_static_direct.cat",
+      "tests/semantic/fixtures/arena_final/revise_bad_pool_take_local.cat",
+      "tests/semantic/fixtures/arena_final/revise_bad_static_take_scalar.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"pool-static-take\": ("
+      },
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"pool-static-take-twice\": ("
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"pool/static_take\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"pool/static_drop_payload\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"pool/static_direct\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"pool/take_local\""
+      },
+      {
+        "path": "tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"pool/take_scalar\""
+      }
+    ]
+  },
   "G2-CLOSURE-FRONTEND": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [

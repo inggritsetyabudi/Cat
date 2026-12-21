@@ -303,6 +303,13 @@ MirStatic MirEmitter::lowerStatic(const StaticDecl* stat, std::string_view modul
             lowered.value = quoted(strLit->value);
         } else if (auto* boolLit = dynamic_cast<BoolExpr*>(stat->init.get())) {
             lowered.value = boolLit->value ? "true" : "false";
+        } else if (auto* call = dynamic_cast<CallExpr*>(stat->init.get());
+                   call && dynamic_cast<MemberExpr*>(call->callee.get()) &&
+                   dynamic_cast<MemberExpr*>(call->callee.get())->member == "new" &&
+                   lowered.type.rfind("Pool[", 0) == 0) {
+            // Static Pool[T, N] (Setya decision): zeroed inline
+            // storage at a fixed address; take() mints the tag.
+            lowered.value = "Pool.new";
         } else if (auto* unary = dynamic_cast<UnaryExpr*>(stat->init.get());
                    unary != nullptr && unary->op == "-") {
             if (auto* intLit = dynamic_cast<IntExpr*>(unary->operand.get())) {

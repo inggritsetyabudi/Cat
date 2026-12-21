@@ -713,6 +713,14 @@ run_check_fail "pool/alloc_borrowed" "$arena_final_dir/revise_bad_pool_alloc_bor
 run_check_fail "pool/immutable_alloc" "$arena_final_dir/revise_bad_pool_immutable_alloc.cat" "\`alloc\` needs a mutable pool"
 run_check_fail "pool/free" "$arena_final_dir/revise_bad_pool_free.cat" "does not provide method 'free'"
 run_check_fail "pool/layout_cycle" "$arena_final_dir/revise_bad_pool_layout_cycle.cat" "Owned type layout cycle requires indirection"
+# Static Pool + take (Setya decision, 2026-12-21): plain payload
+# admitted (drop need follows T), drop payload rejected, direct
+# use rejected, take() only on a static with mutating methods.
+run_check_pass "pool/static_take" "$arena_final_dir/revise_pool_static_take.cat"
+run_check_fail "pool/static_drop_payload" "$arena_final_dir/revise_bad_pool_static_drop_payload.cat" "needs drop: payload 'String'"
+run_check_fail "pool/static_direct" "$arena_final_dir/revise_bad_pool_static_direct.cat" "cannot be used directly"
+run_check_fail "pool/take_local" "$arena_final_dir/revise_bad_pool_take_local.cat" "is only for a static pool"
+run_check_fail "pool/take_scalar" "$arena_final_dir/revise_bad_static_take_scalar.cat" "claims exclusive access"
 # Pool[T, N] frontend tracking: HIR carries the type, MIR/LIR carry
 # distinct Pool.* builtin tags (native inline lowering executes on
 # the default backend, pinned in the direct/default-matrix gates).
@@ -740,6 +748,13 @@ for pool_tag in Pool.new Pool.alloc Pool.try_alloc Pool.get Pool.get_mut Pool.tr
     exit 1
   fi
 done
+count_case
+static_take_lir="$("$CLAW_EXE" lir "$arena_final_dir/revise_pool_static_take.cat")"
+if [[ "$static_take_lir" != *"hook builtin.Pool.take"* ||
+      "$static_take_lir" != *"lir.static pool: Pool["* ]]; then
+  echo "static take LIR did not track Pool.take / lir.static pool" >&2
+  exit 1
+fi
 # Closure + f-string frontend tracking (PRD section 22 points 10-11):
 # borrow/move capture, fn type parameter, Show-checked interpolation
 # without a format mini-language. Native lowering is staged by name

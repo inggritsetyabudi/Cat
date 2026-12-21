@@ -320,6 +320,39 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         return;
     }
+    if (tag == "Pool.take") {
+        // Static take (Setya decision): receiver must be a static
+        // Pool declaration; result is the one exclusive ref mut
+        // handle. A second take panics in the builder's atomic
+        // flag claim, in every mode.
+        if (!call.builtinReceiver.has_value() || !call.args.empty()) {
+            reject_admission(context.where() +
+                ": builtin 'Pool.take' must take exactly zero arguments "
+                "on a static pool receiver.");
+        }
+        const LirValue& receiver = *call.builtinReceiver;
+        const DirectTypeInfo receiver_type =
+            require_admitted_type(context, receiver.type, "builtin receiver");
+        const auto pool = resolve_direct_type(
+            context.program, strip_direct_ref(receiver_type.normalized));
+        if (!pool.has_value() || pool->kind != DirectTypeKind::Pool) {
+            reject_admission(context.where() +
+                ": builtin 'Pool.take' receiver type '" + receiver.type +
+                "' is not Pool[T, N].");
+        }
+        const LirStatic* static_decl = find_direct_static(
+            context.program, context.function.moduleName, receiver.text);
+        if (static_decl == nullptr ||
+            normalize_direct_type(static_decl->type) !=
+                strip_direct_ref(receiver_type.normalized)) {
+            reject_admission(context.where() +
+                ": builtin 'Pool.take' receiver '" + receiver.text +
+                "' is not a static pool; take() is only for a static "
+                "whose type has mutating methods.");
+        }
+        require_result_type("ref mut " + strip_direct_ref(receiver_type.normalized));
+        return;
+    }
     // Arena[T] heap and Pool[T, N] inline share the identical
     // seven-method API plus len (Arena revision); admission checks
     // the same signatures for both families.
@@ -439,7 +472,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
             "Pool.new, Pool.alloc, Pool.try_alloc, Pool.get, Pool.get_mut, "
-            "Pool.try_get, Pool.try_get_mut, Pool.reset, Pool.len, "
+            "Pool.try_get, Pool.try_get_mut, Pool.reset, Pool.len, Pool.take, "
             "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
             "Str.ends_with, Str.contains, Span.len, Span.is_empty, "
             "Array.span and Array.try_span).");

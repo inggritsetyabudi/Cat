@@ -247,9 +247,9 @@ panic: arena id is out of bounds for this arena
   `try_get`, `try_get_mut`, `reset`), pool penuh adalah semantik OOM
   (`alloc` abort, `try_alloc` mengembalikan `Maybe[Id[T]]`), tanpa
   `free` per slot, dan alamat tetap lewat `static`. Lowering native
-  inline-nya **terimplementasi** sejak 21 Des 2026 (G2-POOL-NATIVE);
-  `static` Pool masih ditolak bernama, konflik yang menunggu
-  keputusan Setya. Bump
+  inline-nya **terimplementasi** sejak 21 Des 2026 (G2-POOL-NATIVE),
+  dan `static` Pool payload tanpa drop beserta `take()` sejak
+  keputusan Setya 21 Des 2026 (G2-STATIC-TAKE). Bump
   campur tipe dan ref yang disimpan di dalam arena/pool tetap ditolak
   sebagai keputusan desain, bukan penundaan. `try_get_mut` ada
   (ditegaskan Setya 19 Des 2026 19:13 WIB) sebagai cermin `try_get`:
@@ -273,8 +273,15 @@ panic: arena id is out of bounds for this arena
   `Pool[T, N]` (mis. `shape Node { children: Pool[Node, 2] }`) tidak
   punya ukuran berhingga dan ditolak semantik; `Arena[T]` heap adalah
   indireksi dan tetap sah untuk rekursi. Alamat tetap lewat `static`
-  adalah bagian kontrak revisi, tetapi `static` Pool belum diterima
-  compiler (aturan static saat ini hanya skalar/teks).
+  adalah bagian kontrak revisi dan diterima compiler dalam bentuk
+  `take()` (keputusan Setya 21 Des 2026): `static pool: Pool[Node, 64]
+  = Pool[Node, 64].new()` hanya bila payload `T` tidak butuh drop
+  (kebutuhan drop mengikuti `T`; `Pool[String, N]` ditolak karena
+  static tidak pernah di-drop), akses eksklusif hanya lewat
+  `var taken = pool.take()` — aturan umum static yang tipenya punya
+  method pengubah, satu flag atomik per static, `take()` kedua panic
+  semua mode, sesudahnya pool biasa tanpa biaya tambahan; penggunaan
+  langsung static pool ditolak bernama.
 - Status implementasi Pool: **native inline** di backend default
   sejak 21 Des 2026 (G2-POOL-NATIVE). Parser, sema (tipe, kapasitas,
   payload, borrow, must-use), HIR, MIR dan LIR (tag builtin `Pool.*`
@@ -287,8 +294,7 @@ panic: arena id is out of bounds for this arena
   dan bounds check release, `try_get`/`try_get_mut` tidak panic
   dengan cek generasi+tag semua mode, `reset`/drop meng-drop payload
   owned tepat sekali urutan terbalik, tag unik lintas Arena/Pool.
-  Pekerjaan tersisa: `static` Pool (konflik alamat tetap menunggu
-  keputusan Setya) dan payload `Unit` yang ditolak bernama di
+  Pekerjaan tersisa: payload `Unit` yang ditolak bernama di
   admission, batas yang sama dengan `Arena[Unit]`. Fixture:
   `tests/codegen/native/fixtures/revise_pool_native.cat` beserta
   fixture panic/penolakan pendamping.

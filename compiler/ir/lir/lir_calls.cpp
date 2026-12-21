@@ -41,6 +41,7 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "try_get",
         "try_get_mut",
         "reset",
+        "take",
         // Explicit integer arithmetic (PRD section 22 point 13):
         // checked_* yields Maybe, wrapping_*/saturating_* cannot
         // overflow-defect, so all classify proven-safe.
