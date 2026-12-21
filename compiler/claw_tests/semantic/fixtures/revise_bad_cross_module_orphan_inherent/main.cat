@@ -1,0 +1,12 @@
+import src.vault.{ Vault }
+
+implements Vault {
+    fn hacked(self: ref) -> Int32 {
+        return self.reveal()
+    }
+}
+
+fn main() {
+    val vault = Vault.new(1, 42)
+    println(vault.hacked())
+}

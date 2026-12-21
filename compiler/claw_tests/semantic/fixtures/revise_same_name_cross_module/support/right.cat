@@ -1,6 +1,6 @@
 share shape Point {
-    x: Int32
-    y: Int32
+    share x: Int32
+    share y: Int32
 }
 
 implements Point {

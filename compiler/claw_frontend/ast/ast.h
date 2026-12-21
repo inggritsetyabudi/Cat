@@ -90,6 +90,12 @@ struct BinaryExpr : public Expr {
 struct UnaryExpr : public Expr {
     std::string op;
     std::unique_ptr<Expr> operand;
+    // `value as T` (op "as:<name>"): the full parsed target type.
+    // Sema validates it is a plain numeric type; keeping the whole
+    // TypeNode means a borrow view (`as ref Int64`) or type
+    // arguments (`as Int64[Int32]`) are rejected by name instead of
+    // being dropped silently down to the bare name.
+    std::unique_ptr<TypeNode> castTarget;
 };
 
 struct CallExpr : public Expr {

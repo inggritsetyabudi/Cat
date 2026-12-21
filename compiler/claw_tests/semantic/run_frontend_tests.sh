@@ -380,6 +380,10 @@ run_check_pass "same shape/choice/static names in different modules" "$FIXTURE_D
 run_check_pass "shared shape methods export across modules" "$FIXTURE_DIR/revise_cross_module_methods"
 run_check_fail "shape literal stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_shape_literal" "cannot be constructed with a literal outside its defining module"
 run_check_fail "non-shared method stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_method" "does not provide method 'secret'"
+run_check_pass "shared fields read and write across modules" "$FIXTURE_DIR/revise_cross_module_fields"
+run_check_fail "non-shared field read stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_field_read" "Field 'secret' of Vault (from src.vault) is private to its defining module"
+run_check_fail "non-shared field write stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_field_write" "Field 'secret' of Vault (from src.vault) is private to its defining module"
+run_check_fail "inherent methods on an imported shape are orphan" "$FIXTURE_DIR/revise_bad_cross_module_orphan_inherent" "Orphan implementation: inherent methods for 'Vault' can only be declared in its defining module"
 run_check_fail "share fn in a contract implementation is rejected by name" "$FIXTURE_DIR/revise_bad_share_method_contract_impl" "share fn\` cannot be used inside a contract implementation"
 run_check_fail "share fn on an unshared shape is rejected by name" "$FIXTURE_DIR/revise_bad_share_method_unshared_shape" "is not a \`share shape\` declared in this module"
 run_check_fail "field access does not borrow a same-named shape from another module" "$FIXTURE_DIR/revise_bad_same_name_field_cross_module" "Point (from src.left) does not expose its fields here"
@@ -2187,5 +2191,20 @@ run_check_fail "discarded to[T]() Maybe is must-use" \
   "must be used; handle \`None\` for a value outside"
 run_check_pass "Unit collection elements check" \
   "$FIXTURE_DIR/revise_unit_collections.cat"
+# Cast-target seal (2026-12-22, inventory probe P10): the parser
+# kept only the bare target name, so `value as ref Int64` and
+# `value as Int64[Int32]` checked as plain casts.
+run_check_fail "cast to a ref view is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_cast_ref_target.cat" \
+  "casting target must be a numeric type, got ref Int64"
+run_check_fail "cast to a ref mut view is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_cast_ref_mut_target.cat" \
+  "casting target must be a numeric type, got ref mut Float64"
+run_check_fail "cast to a scoped ref view is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_cast_scoped_ref_target.cat" \
+  "casting target must be a numeric type, got ref[s] Int64"
+run_check_fail "cast target type arguments are rejected by name" \
+  "$FIXTURE_DIR/revise_bad_cast_generic_target.cat" \
+  "casting target must be a numeric type, got Int64[Int32]"
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

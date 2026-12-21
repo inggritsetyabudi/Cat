@@ -220,6 +220,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
             cast->span = left->span;
             auto target = parseType();
             cast->op = "as:" + target->name;
+            cast->castTarget = std::move(target);
             cast->operand = std::move(left);
             left = std::move(cast);
             continue;

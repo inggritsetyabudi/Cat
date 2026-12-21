@@ -1,0 +1,6 @@
+import src.vault.{ Vault }
+
+fn main() {
+    val vault = Vault.new(1, 42)
+    println(vault.secret)
+}
