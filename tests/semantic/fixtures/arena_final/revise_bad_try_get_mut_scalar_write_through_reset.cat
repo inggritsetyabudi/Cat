@@ -1,0 +1,17 @@
+// Arena final: the Ok carrier of `try_get_mut` keeps the arena
+// borrowed for the whole pick branch; writing through the scalar
+// carrier does not end that borrow, so `reset` inside the branch
+// must stay rejected.
+fn main() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(1)
+    pick arena.try_get_mut(id) {
+        Ok(cell) {
+            cell = 5
+            arena.reset()
+            println(cell)
+        }
+        Fail(error) { println("stale") }
+    }
+    return 0
+}

@@ -20,12 +20,16 @@ fn main() {
     var x = 1
     inc(ref mut x)
     println(x)
-    val a: ref mut Int32 = ref mut x
-    a += 1
-    println(x)
-    a = 5
-    println(a)
-    println(x)
+    // Writing through the carrier keeps its borrow live, so the
+    // carrier is scoped before the next exclusive borrow of `x`.
+    if true {
+        val a: ref mut Int32 = ref mut x
+        a += 1
+        println(x)
+        a = 5
+        println(a)
+        println(x)
+    }
     forward(ref mut x)
     println(x)
     var wide: Int64 = 40
@@ -37,9 +41,11 @@ fn main() {
     flag_alias = true
     println(flag)
     var local = Local { db: Db { port: 1 } }
-    val port: ref mut Int32 = ref mut local.db.port
-    port += 10
-    println(local.db.port)
+    if true {
+        val port: ref mut Int32 = ref mut local.db.port
+        port += 10
+        println(local.db.port)
+    }
     inc(ref mut local.db.port)
     println(local.db.port)
     var values: Array[Int32, 3] = [1, 2, 3]

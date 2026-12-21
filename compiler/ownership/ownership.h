@@ -213,6 +213,12 @@ private:
     bool acquireBorrowToken(const BorrowToken& token, const AstNode* node);
     void releaseBorrowToken(const BorrowToken& token);
     void releaseLexicalBorrow(TrackedVar& state);
+    // A write through a borrow carrier (`cell = 5`, `cell += 1`)
+    // keeps the carrier's lexical borrow live and conflicts with
+    // every other active borrow of its root except the carrier's
+    // own token and the ancestors it is nested under: while a
+    // reborrow of the carrier is live, the parent is suspended.
+    void checkWriteThroughCarrier(const AstNode* node, const TrackedVar& state);
     ResolvedType typeOfExpr(const Expr* expr) const;
     bool isTrackedOwned(const ResolvedType& type) const;
     bool shouldScheduleDrop(const TrackedVar& state) const;

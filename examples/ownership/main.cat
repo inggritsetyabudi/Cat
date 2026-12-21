@@ -1,0 +1,36 @@
+// Ownership: a String has exactly one owner. Passing or returning
+// it moves ownership; clone() makes an independent copy. A Str is a
+// borrowed view of text owned by someone else (here: a literal or a
+// String) and never frees anything itself.
+
+fn make_owned() -> String {
+    String.from("owned return")
+}
+
+// Takes ownership of `value`, prints it, and moves it back out.
+fn relay_owned(value: String) -> String {
+    println(value.as_str())
+    value
+}
+
+fn main() -> Int32 {
+    val view: Str = "static literal"
+    println(view)
+
+    val owner: String = String.from(view)
+    val cloned = owner.clone()
+    println(owner.as_str())
+    println(cloned.as_str())
+
+    // Ownership moves from `owner` to `moved`; `owner` is gone.
+    val moved = owner
+    println(moved.as_str())
+
+    val returned = relay_owned(make_owned())
+    println(returned.as_str())
+
+    // Text is UTF-8; a byte-range view can slice out one scalar.
+    val unicode = String.from("AéB")
+    println(unicode.as_str()[1..3])
+    return 0
+}

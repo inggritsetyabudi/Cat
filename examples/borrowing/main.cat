@@ -1,0 +1,46 @@
+// Borrowing: `ref T` lends a value for reading, `ref mut T` lends
+// it for writing, and writes through a `ref mut` reach the owner.
+// There is no lifetime syntax to write: the compiler checks that a
+// borrow never outlives its owner.
+
+shape Db {
+    port: Int32
+}
+
+fn show(value: ref Int32) {
+    println(value)
+}
+
+fn inc(value: ref mut Int32) {
+    value += 1
+}
+
+fn main() -> Int32 {
+    var x: Int32 = 41
+    if true {
+        val borrowed: ref Int32 = ref x
+        println(borrowed)
+        show(ref x)
+        show(borrowed)
+    }
+
+    inc(ref mut x)
+    println(x)
+
+    val alias: ref mut Int32 = ref mut x
+    alias += 1
+    println(x)
+    alias = 5
+    println(x)
+
+    // A field can be borrowed on its own.
+    var db = Db { port: 1 }
+    if true {
+        val port: ref mut Int32 = ref mut db.port
+        port += 10
+    }
+    println(db.port)
+    inc(ref mut db.port)
+    println(db.port)
+    return 0
+}

@@ -373,6 +373,23 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
         if (const auto source = resolveSpanReborrowSource(expr)) {
             token->reborrowAncestorIds = source->ancestorIds;
         }
+    } else if (viewType.isView() && sourceBorrowId != 0 &&
+               !(token->viewKind == "ref mut" && sourceViewKind != "ref mut")) {
+        // Reborrowing a local carrier (`write(ref mut m)`,
+        // `read(ref m)`, `ref mut node.value` from an arena
+        // `get_mut` carrier) is nested under the carrier's own
+        // borrow, the same pattern as a Span from `ref mut`: the
+        // carrier and its ancestors are suspended, not conflicting,
+        // while every other active borrow (a sibling reborrow, a
+        // direct borrow of the owner) still conflicts. A direct
+        // owner borrow has no source borrow id and gets no
+        // exemption, and a shared carrier can never be upgraded
+        // to `ref mut` through this path. Parameter carriers have
+        // no lexical token, so they never needed the exemption.
+        token->reborrowAncestorIds.push_back(sourceBorrowId);
+        token->reborrowAncestorIds.insert(
+            token->reborrowAncestorIds.end(),
+            sourceAncestorIds.begin(), sourceAncestorIds.end());
     }
 
     return token;
@@ -438,6 +455,41 @@ void OwnershipChecker::releaseLexicalBorrow(TrackedVar& state) {
     if (state.lexicalBorrow.has_value()) {
         releaseBorrowToken(*state.lexicalBorrow);
         state.lexicalBorrow.reset();
+    }
+}
+
+void OwnershipChecker::checkWriteThroughCarrier(const AstNode* node, const TrackedVar& state) {
+    if (!state.lexicalBorrow.has_value()) {
+        // A parameter carrier has no lexical token on a root; borrows
+        // of the parameter itself are tracked on its own state and
+        // already reported by the assignment check.
+        return;
+    }
+    const BorrowToken& own = *state.lexicalBorrow;
+    const auto rootIt = varStates.find(own.rootName);
+    if (rootIt == varStates.end() ||
+        rootIt->second.bindingIdentity != own.rootBindingIdentity) {
+        return;
+    }
+    BorrowToken mutationTarget = own;
+    mutationTarget.viewKind = "ref mut";
+    for (const auto& active : rootIt->second.activeBorrows) {
+        const bool authorized =
+            (own.borrowId != 0 &&
+             (active.borrowId == own.borrowId ||
+              std::find(own.reborrowAncestorIds.begin(),
+                        own.reborrowAncestorIds.end(),
+                        active.borrowId) != own.reborrowAncestorIds.end())) ||
+            (own.borrowId == 0 && active == own);
+        if (authorized) {
+            continue;
+        }
+        if (borrowTokensConflict(active, mutationTarget)) {
+            reportError(
+                node,
+                pathMutationConflictMessage(formatBorrowTarget(mutationTarget), active));
+            break;
+        }
     }
 }
 

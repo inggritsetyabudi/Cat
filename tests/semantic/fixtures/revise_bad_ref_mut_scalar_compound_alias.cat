@@ -1,0 +1,10 @@
+// Compound assignment through a `ref mut` scalar carrier (`a += 1`)
+// is a write through the borrow, not a rebind: the borrow stays live,
+// so a second `ref mut` of the same owner must stay rejected.
+fn main() {
+    var x = 1
+    val a: ref mut Int32 = ref mut x
+    a += 1
+    val b: ref mut Int32 = ref mut x
+    println(a + b)
+}
