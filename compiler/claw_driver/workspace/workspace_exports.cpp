@@ -121,6 +121,102 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         }
     }
 
+    // Export the `share fn` methods of a shared shape's inherent
+    // implements blocks with the shape (PRD section 1: from another
+    // module construction is `Point.new(...)`, and the methods a
+    // shape offers its users are part of its shared surface).
+    // Non-shared methods stay module-local, and contract
+    // implementations are not exported here: cross-module contract
+    // export is still an open decision, not silently half-done.
+    const std::string moduleName =
+        unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>");
+    for (const auto& decl : unit.ast->declarations) {
+        const auto* impl = dynamic_cast<const ImplementsDecl*>(decl.get());
+        if (!impl || impl->contractName.has_value()) {
+            continue;
+        }
+        const auto shapeIt = summary.sharedItems.find(impl->typeName);
+        if (shapeIt == summary.sharedItems.end() ||
+            shapeIt->second.kind != SymbolKind::Shape) {
+            continue;
+        }
+        std::vector<std::string> implTypeParams;
+        for (const auto& arg : impl->targetArgs) {
+            if (arg->params.empty() && arg->viewKind.empty() &&
+                !arg->isTuple && !arg->isIntegerConst &&
+                !catalog.isBuiltinTypeName(arg->name)) {
+                implTypeParams.push_back(arg->name);
+            }
+        }
+        const std::unordered_set<std::string> implParamSet(
+            implTypeParams.begin(), implTypeParams.end());
+        ResolvedType targetType;
+        targetType.name = impl->typeName;
+        targetType.category = TypeCategory::Owned;
+        targetType.nominalIdentity = shapeIt->second.nominalIdentity;
+        for (const auto& arg : impl->targetArgs) {
+            targetType.params.push_back(
+                catalog.resolveType(arg.get(), implParamSet, &diagnostics));
+        }
+        for (const auto& method : impl->methods) {
+            if (!method->isShared) {
+                continue;
+            }
+            FunctionSignature signature;
+            signature.isExternal = true;
+            signature.typeParams = implTypeParams;
+            for (const auto& bound : impl->bounds) {
+                BoundInfo info;
+                info.param = bound.param;
+                info.contract = bound.contract;
+                for (const auto& arg : bound.contractArgs) {
+                    info.contractArgs.push_back(
+                        catalog.resolveType(arg.get(), implParamSet, &diagnostics));
+                }
+                signature.bounds.push_back(std::move(info));
+            }
+            for (const auto& param : method->params) {
+                if (param.isSelf) {
+                    ResolvedType receiver = targetType;
+                    const std::string vk = param.type ? param.type->viewKind : "";
+                    if (!vk.empty()) {
+                        receiver.viewKind = vk;
+                        receiver.category = TypeCategory::View;
+                    }
+                    signature.receiverType = receiver;
+                } else {
+                    ResolvedType paramType =
+                        catalog.resolveType(param.type.get(), implParamSet, &diagnostics);
+                    if (paramType.name == "Self") {
+                        const std::string vk = paramType.viewKind;
+                        paramType = targetType;
+                        if (!vk.empty()) {
+                            paramType.viewKind = vk;
+                            paramType.category = TypeCategory::View;
+                        }
+                    }
+                    signature.paramTypes.push_back(std::move(paramType));
+                }
+            }
+            signature.returnType = method->returnType
+                ? catalog.resolveType(method->returnType.get(), implParamSet, &diagnostics)
+                : makePlainResolvedType("Unit");
+            if (signature.returnType.name == "Self") {
+                const std::string vk = signature.returnType.viewKind;
+                signature.returnType = targetType;
+                if (!vk.empty()) {
+                    signature.returnType.viewKind = vk;
+                    signature.returnType.category = TypeCategory::View;
+                }
+            }
+            populateFunctionScopeMetadata(signature);
+            signature.isDeprecated = method->hasAnnotation("deprecated");
+            signature.identity =
+                moduleName + "::" + impl->typeName + "." + method->name;
+            shapeIt->second.exportedMethods[method->name] = std::move(signature);
+        }
+    }
+
     attachDiagnosticPath(&diagnostics, unit.path);
     if (!diagnostics.empty()) {
         throwDiagnostics(std::move(diagnostics));

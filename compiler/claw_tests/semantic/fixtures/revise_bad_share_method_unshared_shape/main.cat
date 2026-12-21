@@ -1,0 +1,14 @@
+shape Hidden {
+    x: Int32
+}
+
+implements Hidden {
+    share fn get(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+fn main() {
+    val hidden = Hidden { x: 3 }
+    println(hidden.get())
+}

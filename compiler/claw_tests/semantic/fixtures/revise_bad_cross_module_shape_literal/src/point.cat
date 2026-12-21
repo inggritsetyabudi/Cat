@@ -1,0 +1,29 @@
+share shape Point {
+    share x: Int32
+    share y: Int32
+}
+
+implements Point {
+    share fn new(x: Int32, y: Int32) -> Point {
+        return Point { x: x, y: y }
+    }
+
+    share fn sum(self: ref) -> Int32 {
+        return self.x + self.y
+    }
+
+    share fn scale(self: ref mut, factor: Int32) {
+        self.x = self.x * factor
+        self.y = self.y * factor
+    }
+
+    fn secret(self: ref) -> Int32 {
+        return 99
+    }
+}
+
+@constructor
+share shape Size {
+    share width: Int32
+    share height: Int32
+}

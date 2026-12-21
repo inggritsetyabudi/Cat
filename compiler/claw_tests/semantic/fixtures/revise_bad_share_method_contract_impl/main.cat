@@ -1,0 +1,18 @@
+contract Doubled {
+    fn doubled(self: ref) -> Int32
+}
+
+share shape Point {
+    share x: Int32
+}
+
+implements Point with Doubled {
+    share fn doubled(self: ref) -> Int32 {
+        return self.x * 2
+    }
+}
+
+fn main() {
+    val point = Point { x: 3 }
+    println(point.doubled())
+}

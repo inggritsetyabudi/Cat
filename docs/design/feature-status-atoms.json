@@ -31,8 +31,30 @@
   },
   "G2-PRD-1-NEW": {
     "source_anchor": "docs/design/prd/PRD.md#1-konstruksi-shape-dan-named-arguments",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/semantic/fixtures/revise_cross_module_methods/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_cross_module_shape_literal/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_cross_module_private_method/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_same_name_cross_module/main.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"shared shape methods export across modules\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"shape literal stays in its defining module\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"non-shared method stays in its defining module\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_native_tests.sh",
+        "text": "echo \"[build/pass] test_frontend/revise_cross_module_methods\""
+      }
+    ]
   },
   "G2-PRD-1-POS": {
     "source_anchor": "docs/design/prd/PRD.md#1-konstruksi-shape-dan-named-arguments",

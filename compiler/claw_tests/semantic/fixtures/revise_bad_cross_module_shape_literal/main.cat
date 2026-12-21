@@ -1,0 +1,6 @@
+import src.point.{ Point }
+
+fn main() {
+    val point = Point { x: 3, y: 4 }
+    println(point.x)
+}

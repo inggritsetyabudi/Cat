@@ -504,6 +504,10 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
             auto ctor = std::make_unique<FnDecl>();
             ctor->span = shape->annotations.front().span;
             ctor->name = "new";
+            // A shared shape exports its generated constructor:
+            // `Point.new(...)` is the one construction path from
+            // another module (PRD section 1).
+            ctor->isShared = shape->isShared;
             auto init = std::make_unique<ShapeInitExpr>();
             init->span = ctor->span;
             init->name = shape->name;
@@ -805,11 +809,17 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
     consume(TokenKind::LBrace, "Expected '{' to start implements body");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
         std::vector<Annotation> annotations = parseAnnotations();
+        // `share fn` inside an implements block exports that one
+        // method with its shape (PRD section 1: from another module
+        // construction is `Point.new(...)`, so `new` itself must be
+        // shareable). The block as a whole stays unshareable.
+        const bool methodShared = match(TokenKind::KwShare);
         if (!match(TokenKind::KwFn)) {
             failAtCurrent("Expected 'fn' inside 'implements' block");
         }
         validateAnnotations(annotations, "method");
         auto fn = parseFnDeclaration(false);
+        fn->isShared = methodShared;
         fn->annotations = std::move(annotations);
         impl->methods.push_back(std::move(fn));
     }

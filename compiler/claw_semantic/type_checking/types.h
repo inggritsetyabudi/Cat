@@ -303,6 +303,12 @@ struct ImportedBinding {
     SymbolKind kind = SymbolKind::Module;
     std::optional<FunctionSignature> functionSignature;
     std::optional<ShapeInfo> shapeInfo;
+    // Methods exported with a shared shape: the `share fn` methods
+    // of its inherent implements blocks in the defining module
+    // (including a generated `@constructor` `new`). Non-shared
+    // methods and contract implementations are not exported here;
+    // cross-module contract export is still an open decision.
+    std::unordered_map<std::string, FunctionSignature> exportedMethods;
     std::optional<ChoiceInfo> choiceInfo;
     std::shared_ptr<ModuleInfo> moduleInfo;
     std::string nominalIdentity;
@@ -348,6 +354,11 @@ struct AnalysisResult {
     // the type is local; builtin and imported names are foreign.
     std::unordered_set<std::string> localTypeNames;
     std::unordered_set<std::string> localContractNames;
+    // Shapes declared `share shape` in this module: only their
+    // inherent `share fn` methods export (PRD section 1). A
+    // `share fn` anywhere else would silently export nothing, so
+    // sema rejects it by name instead.
+    std::unordered_set<std::string> localSharedShapeNames;
     // Resolved method signature per call callee expression, recorded
     // while the generic context that produced it is still active, so
     // MIR lowering and ownership see the same resolution afterwards.
