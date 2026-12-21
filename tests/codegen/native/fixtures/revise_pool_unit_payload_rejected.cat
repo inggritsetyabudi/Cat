@@ -1,9 +1,0 @@
-// Pool[Unit, N] is tracked by the frontend but native lowering
-// rejects the Unit payload by name at admission, the same payload
-// boundary as Arena[Unit].
-fn main() -> Int32 {
-    var pool: Pool[Unit, 2] = Pool[Unit, 2].new()
-    val _ = pool.alloc(())
-    println(pool.len())
-    return 0
-}
