@@ -658,6 +658,21 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             "' for the wrapper, or define the contract "
                             "in this package.");
                 }
+            } else if (knownTarget && !localType && !builtinTarget) {
+                // Inherent methods belong to the defining module:
+                // adding them to an imported shape from another
+                // module is an orphan implementation, the inherent
+                // counterpart of the contract orphan rule above.
+                // Without this, the block silently gained access to
+                // the shape's private surface through `self`.
+                reportError(impl,
+                            "Orphan implementation: inherent methods for '" +
+                                impl->typeName +
+                                "' can only be declared in its defining "
+                                "module. Hint: move this block there, call "
+                                "a `share fn` method the shape already "
+                                "offers, or wrap the value in your own "
+                                "shape and implement methods on that.");
             } else if (builtinTarget) {
                 // Inherent methods on a builtin type would be
                 // silently shadowed by the builtin method.

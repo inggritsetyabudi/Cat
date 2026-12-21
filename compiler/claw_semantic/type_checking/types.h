@@ -103,6 +103,14 @@ struct ShapeInfo {
     std::vector<std::string> typeParams;
     std::unordered_map<std::string, ResolvedType> fields;
     std::vector<std::string> fieldOrder;
+    // Fields declared `share` (PRD section 17: `share` is the only
+    // visibility rule). A non-shared field is visible only in the
+    // defining module, exactly like a non-shared method.
+    std::unordered_set<std::string> sharedFields;
+    // True when this copy arrived through an import, i.e. the shape
+    // is defined in another module; field visibility is enforced
+    // against `sharedFields` only then.
+    bool isForeign = false;
     // Contracts derived with `@derive(Show, Default)` (PRD section
     // 22 point 3), in annotation order.
     std::vector<std::string> derivedContracts;

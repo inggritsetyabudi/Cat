@@ -14,6 +14,63 @@ namespace claw::frontend {
 using namespace numeric_literals;
 using namespace sema_detail;
 
+namespace {
+
+// Full spelling of a parsed `as` cast target for diagnostics, so a
+// rejected `value as ref Int64` names what was written instead of
+// the bare type name the parser used to keep.
+std::string castTargetSpelling(const TypeNode& target) {
+    std::string text;
+    if (!target.viewKind.empty()) {
+        text += target.viewKind;
+        if (!target.viewScope.empty()) {
+            text += "[" + target.viewScope + "]";
+        }
+        text += " ";
+    }
+    if (target.isRawForeign) {
+        text += "raw ";
+    }
+    if (target.isTuple) {
+        text += "(";
+        for (size_t i = 0; i < target.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += castTargetSpelling(*target.params[i]);
+        }
+        return text + ")";
+    }
+    if (target.isFnType) {
+        text += "fn(";
+        for (size_t i = 0; i < target.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += castTargetSpelling(*target.params[i]);
+        }
+        text += ")";
+        if (target.fnReturnType) {
+            text += " -> " + castTargetSpelling(*target.fnReturnType);
+        }
+        return text;
+    }
+    text += target.name;
+    if (!target.params.empty()) {
+        text += "[";
+        for (size_t i = 0; i < target.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += castTargetSpelling(*target.params[i]);
+        }
+        text += "]";
+    }
+    return text;
+}
+
+} // namespace
+
 ResolvedType SemanticAnalyzer::analyzeExpr(
     Expr* expr,
     const ResolvedType* expectedType,
@@ -831,11 +888,36 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
         } else if (unary->op.rfind("as:", 0) == 0) {
             const std::string targetName = unary->op.substr(3);
-            const bool targetNumeric = isNumericTypeName(targetName) && targetName != "Char";
+            // The target must be a plain numeric type name: a borrow
+            // view (`as ref Int64`), type arguments
+            // (`as Int64[Int32]`), tuple/fn/raw spellings are not
+            // casts, and none of them may be dropped silently down
+            // to the bare name.
+            const TypeNode* target = unary->castTarget.get();
+            const bool plainTarget = target == nullptr ||
+                (target->viewKind.empty() && target->params.empty() &&
+                 !target->isTuple && !target->isFnType &&
+                 !target->isRawForeign && !target->isIntegerConst);
+            const bool targetNumeric = plainTarget &&
+                isNumericTypeName(targetName) && targetName != "Char";
             const bool sourceNumeric = operandType.isUnknown() || isNumericTypeName(operandType.name) ||
                 isNumericLiteralType(operandType) || operandType.name=="Char";
             if (!targetNumeric) {
-                reportError(unary, "`as` casting target must be a numeric type, got " + targetName + ". Hint: cast between integer/float types, e.g. `value as Int64`; use `Char.from(n)` for Char.");
+                const std::string spelling =
+                    target != nullptr ? castTargetSpelling(*target) : targetName;
+                std::string hint =
+                    "cast between integer/float types, e.g. `value as Int64`; "
+                    "use `Char.from(n)` for Char.";
+                if (target != nullptr && !target->viewKind.empty()) {
+                    hint = "`as` never creates a borrow; write `ref value` / "
+                           "`ref mut value` to borrow, or cast to the plain "
+                           "numeric type, e.g. `value as Int64`.";
+                } else if (target != nullptr && !target->params.empty() &&
+                           isNumericTypeName(targetName)) {
+                    hint = "numeric types take no type arguments; write the "
+                           "plain target, e.g. `value as " + targetName + "`.";
+                }
+                reportError(unary, "`as` casting target must be a numeric type, got " + spelling + ". Hint: " + hint);
                 type = makeUnknownType();
             } else if (!sourceNumeric) {
                 reportError(unary, "`as` casting requires a numeric operand, got " + operandType.describe() + ". Hint: only integer, float, and Char values can be cast with `as`.");
@@ -1261,6 +1343,26 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             } else if (const ShapeInfo* fieldShape = lookupShapeForType(objectType);
                        fieldShape != nullptr &&
                        fieldShape->fields.find(member->member) != fieldShape->fields.end()) {
+                // Field visibility (PRD section 17): `share` is the
+                // only visibility rule, so a field without `share`
+                // is private to its defining module, exactly like a
+                // non-shared method. View shapes stay exempt for now,
+                // matching the shape-literal rule, until Setya
+                // decides their cross-module surface. The field type
+                // is still returned below so one private access does
+                // not cascade into follow-on type errors.
+                if (fieldShape->isForeign && !fieldShape->isViewShape &&
+                    !fieldShape->sharedFields.contains(member->member)) {
+                    reportError(
+                        member,
+                        "Field '" + member->member + "' of " +
+                            objectType.describeWithOrigin() +
+                            " is private to its defining module: only "
+                            "`share` fields are visible here. Hint: use a "
+                            "`share fn` method from its module, or declare "
+                            "the field `share " +
+                            member->member + ": ...` there.");
+                }
                 // A field and a method may share a name: a plain member
                 // access reads the field, while `value.name(...)` still
                 // resolves the method through the call path. Preferring

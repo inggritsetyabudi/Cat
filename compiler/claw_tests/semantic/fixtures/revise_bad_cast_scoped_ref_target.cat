@@ -1,0 +1,7 @@
+// A scoped view `ref[s] T` is not a cast target either.
+fn main() -> Int32 {
+    val value: Int32 = 5
+    val widened: Int64 = value as ref[s] Int64
+    println(widened)
+    return 0
+}

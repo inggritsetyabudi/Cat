@@ -1,0 +1,7 @@
+import src.vault.{ Vault }
+
+fn main() {
+    var vault = Vault.new(1, 42)
+    vault.secret = 7
+    println(vault.reveal())
+}

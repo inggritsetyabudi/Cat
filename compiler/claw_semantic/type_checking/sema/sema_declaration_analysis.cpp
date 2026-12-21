@@ -289,6 +289,9 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
         if (!shapeFieldUsesDeclaredScope && !validateScopedViewType(type, field.type.get(), "shape fields")) {
             info.fields[field.name] = type;
             info.fieldOrder.push_back(field.name);
+            if (field.isShared) {
+                info.sharedFields.insert(field.name);
+            }
             continue;
         }
         if (shape->isViewShape) {
@@ -315,6 +318,9 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
         }
         info.fields[field.name] = type;
         info.fieldOrder.push_back(field.name);
+        if (field.isShared) {
+            info.sharedFields.insert(field.name);
+        }
     }
 
     analysisResult.shapesByName[shape->name] = info;

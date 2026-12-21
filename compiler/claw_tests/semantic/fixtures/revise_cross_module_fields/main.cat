@@ -1,0 +1,11 @@
+import src.vault.{ Vault }
+
+fn main() {
+    var vault = Vault.new(1, 42)
+    println(vault.open)
+    vault.open = 2
+    println(vault.open)
+    println(vault.reveal())
+    vault.rotate(7)
+    println(vault.reveal())
+}

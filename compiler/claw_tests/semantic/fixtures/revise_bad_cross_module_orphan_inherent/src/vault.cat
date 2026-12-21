@@ -1,0 +1,18 @@
+share shape Vault {
+    share open: Int32
+    secret: Int32
+}
+
+implements Vault {
+    share fn new(open: Int32, secret: Int32) -> Vault {
+        return Vault { open: open, secret: secret }
+    }
+
+    share fn reveal(self: ref) -> Int32 {
+        return self.secret
+    }
+
+    share fn rotate(self: ref mut, secret: Int32) {
+        self.secret = secret
+    }
+}

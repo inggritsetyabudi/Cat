@@ -476,10 +476,12 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
                         : std::nullopt);
             }
             if (binding.shapeInfo.has_value()) {
-                analysisResult.shapesByName[binding.name] = *binding.shapeInfo;
+                ShapeInfo imported = *binding.shapeInfo;
+                imported.isForeign = true;
+                analysisResult.shapesByName[binding.name] = imported;
                 if (!binding.nominalIdentity.empty()) {
                     analysisResult.shapesByIdentity[binding.nominalIdentity] =
-                        *binding.shapeInfo;
+                        imported;
                 }
             }
         }

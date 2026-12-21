@@ -86,6 +86,9 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             for (const auto& field : shape->fields) {
                 info.fields[field.name] = catalog.resolveType(field.type.get(), localTypeParams, &diagnostics);
                 info.fieldOrder.push_back(field.name);
+                if (field.isShared) {
+                    info.sharedFields.insert(field.name);
+                }
             }
             binding.shapeInfo = std::move(info);
             summary.sharedItems[shape->name] = std::move(binding);

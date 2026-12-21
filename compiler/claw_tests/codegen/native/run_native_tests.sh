@@ -152,6 +152,7 @@ choice_resolution_output="$ARTIFACT_DIR/revise_choice_resolution.exe"
 workspace_output="$ARTIFACT_DIR/revise_workspace.exe"
 same_name_cross_module_output="$ARTIFACT_DIR/revise_same_name_cross_module.exe"
 cross_module_methods_output="$ARTIFACT_DIR/revise_cross_module_methods.exe"
+cross_module_fields_output="$ARTIFACT_DIR/revise_cross_module_fields.exe"
 maybe_output="$ARTIFACT_DIR/revise_maybe.exe"
 exit_code_output="$ARTIFACT_DIR/revise_exit_code.exe"
 scope_output="$ARTIFACT_DIR/revise_scope_refs.exe"
@@ -801,6 +802,15 @@ expect_generated_ll "$cross_module_methods_output"
 cross_module_methods_stdout="$(normalize_stdout "$cross_module_methods_output")"
 if [[ "$cross_module_methods_stdout" != $'7\n14\n11' ]]; then
   echo "cross-module methods native build produced unexpected output: $cross_module_methods_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_cross_module_fields"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_cross_module_fields" "$cross_module_fields_output" >/dev/null
+expect_generated_ll "$cross_module_fields_output"
+cross_module_fields_stdout="$(normalize_stdout "$cross_module_fields_output")"
+if [[ "$cross_module_fields_stdout" != $'1\n2\n42\n7' ]]; then
+  echo "cross-module fields native build produced unexpected output: $cross_module_fields_stdout" >&2
   exit 1
 fi
 
