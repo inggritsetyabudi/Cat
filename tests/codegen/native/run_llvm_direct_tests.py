@@ -318,6 +318,13 @@ ADMITTED = {
         "2\n101\n200\n300\n200\n201\n0\nstale\n"),
     "pool-field-param": (
         FRONTEND / "arena_final" / "revise_pool_field_param.cat", "7\n0\n"),
+    # Static Pool + take (Setya decision, 2026-12-21): fixed
+    # address inline storage, one atomic exclusive claim, then
+    # ordinary pool use; second static independent.
+    "pool-static-take": (
+        FIXTURES / "revise_pool_static_take.cat",
+        "0\n2\n101\n200\nforeign\n0\nstale\n111\n42\nfull\n"
+        "static-take-ok\n"),
     "vec-pool-element": (
         FIXTURES / "revise_vec_pool_element.cat", "2\n0\n2\n"),
     # Orphaned e2e contract fixtures, registered in place under
@@ -418,6 +425,13 @@ PANICS = {
     "pool-oob-get-panic": (
         FIXTURES / "revise_pool_oob_get_panic.cat", True, "1\n3\n",
         "panic: pool id is out of bounds"),
+    # Second take() on one static panics in every mode.
+    "pool-static-take-twice": (
+        FIXTURES / "revise_pool_static_take_twice.cat", False, "0\n",
+        "panic: static value was already taken"),
+    "pool-static-take-twice-release": (
+        FIXTURES / "revise_pool_static_take_twice.cat", True, "0\n",
+        "panic: static value was already taken"),
 }
 # Still rejected before any artifact: byte-position text methods,
 # has_capacity and slice are
@@ -484,11 +498,12 @@ REJECTED_PARSE = {
     "span-construction": (
         FIXTURES / "revise_span_construction_rejected.cat",
         "Call argument type mismatch: expected Span[Int32], got Array[Int32, 4]"),
-    # static Pool stays rejected by the static-type rule (PRD
-    # section 22 fixed-address promise is Setya's open conflict).
-    "pool-static": (
+    # Static Pool with a drop payload stays rejected: Pool's
+    # drop need follows T and a static is never dropped (Setya
+    # decision, 2026-12-21); a plain payload executes above.
+    "pool-static-drop": (
         FIXTURES / "revise_pool_static_rejected.cat",
-        "Static 'pool' type 'Pool[Int32, 2]' is not a supported static type"),
+        "Static 'pool' type 'Pool[String, 2]' needs drop"),
     # Arena final contract rejections (sema/ownership, before any artifact).
     "arena-reset-live": (
         FIXTURES / "arena_rejected" / "reset_live.cat",

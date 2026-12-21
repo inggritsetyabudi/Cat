@@ -1,0 +1,7 @@
+// Pool[String, N] needs drop following its payload; a static is
+// never dropped, so this stays rejected.
+static pool: Pool[String, 4] = Pool[String, 4].new()
+
+fn main() -> Int32 {
+    return 0
+}

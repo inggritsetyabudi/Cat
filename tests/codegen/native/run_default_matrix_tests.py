@@ -192,7 +192,7 @@ ROWS = [
       "arena-final-reset-stale", "arena-final-wrong-arena",
       "arena-final-owned-payload", "arena-final-try-get",
       "arena-final-try-get-foreign", "pool-basic", "pool-field-param",
-      "pool-native", "vec-pool-element"]),
+      "pool-native", "vec-pool-element", "pool-static-take"]),
     # Section 12 is a K v0.4 slice executed here for completeness;
     # it is not credited to v0.1-v0.3.
     ("S12 string escapes (v0.4 slice)",
@@ -235,7 +235,7 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "tuple-owned-destructuring", "composition-owned-result-loops",
                    "vec-push-pop", "array-owned-elements", "replace-owned",
                    "vec-owned-elements", "span-owned-elements",
-                   "pool-native"]
+                   "pool-native", "pool-static-take"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]

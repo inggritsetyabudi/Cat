@@ -1047,9 +1047,31 @@ std::unique_ptr<llvm::Module> build_direct_module(
                 {bytes, llvm::ConstantInt::get(
                             llvm::Type::getInt64Ty(context), decoded.size())});
         }
+        const bool is_pool_static = normalized_type.starts_with("Pool[");
+        if (is_pool_static) {
+            // Static Pool[T, N]: mutable zeroed inline storage at
+            // a fixed address, no heap. take() mints the identity
+            // tag and sets generation/len on its one claim; the
+            // payload needs no drop (sema), so nothing is ever
+            // dropped at program exit.
+            initializer = llvm::ConstantAggregateZero::get(
+                module_builder.llvm_type(normalized_type));
+        }
         auto* global = new llvm::GlobalVariable(
-            *module_builder.module, module_builder.llvm_type(normalized_type), true,
+            *module_builder.module, module_builder.llvm_type(normalized_type),
+            !is_pool_static,
             linkage_of(static_decl->link.linkage), initializer, static_decl->link.symbol);
+        if (is_pool_static) {
+            global->setAlignment(llvm::Align(
+                module_builder.type_info(normalized_type).align_bytes));
+            auto* taken = new llvm::GlobalVariable(
+                *module_builder.module, llvm::Type::getInt8Ty(context), false,
+                llvm::GlobalValue::InternalLinkage,
+                llvm::ConstantInt::get(context, llvm::APInt(8, 0)),
+                static_decl->link.symbol + ".taken");
+            taken->setAlignment(llvm::Align(1));
+            module_builder.static_taken_by_symbol[static_decl->link.symbol] = taken;
+        }
         module_builder.statics_by_symbol[static_decl->link.symbol] = global;
     }
 

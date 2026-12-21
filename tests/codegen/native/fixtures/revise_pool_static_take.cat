@@ -1,0 +1,64 @@
+// Static Pool + take (Setya decision, 2026-12-21): inline
+// storage at a fixed address, no heap, plain payload (no drop
+// effect, so the static drop rule holds). take() claims the
+// one exclusive ref mut handle through an atomic flag; after
+// that the pool is ordinary (alloc/get/get_mut/reset/len, ids
+// foreign to a local pool, reset staleness discriminated).
+shape Node {
+    value: Int32
+    next: Maybe[Id[Node]]
+}
+
+static pool: Pool[Node, 64] = Pool[Node, 64].new()
+static small_pool: Pool[Int32, 2] = Pool[Int32, 2].new()
+
+fn fill(pool: ref mut Pool[Node, 64], value: Int32) -> Id[Node] {
+    pool.alloc(Node { value: value, next: None })
+}
+
+fn main() -> Int32 {
+    var taken = pool.take()
+    println(taken.len())
+    val first = fill(ref mut taken, 100)
+    val second = taken.alloc(Node { value: 200, next: Some(first) })
+    taken.get_mut(first).value = 101
+    println(taken.len())
+    println(taken.get(first).value)
+    println(taken.get(second).value)
+    var local: Pool[Node, 2] = Pool[Node, 2].new()
+    val foreign_id = local.alloc(Node { value: 7, next: None })
+    pick taken.try_get(foreign_id) {
+        Ok(node) { println(node.value) }
+        Fail(error) {
+            pick error {
+                StaleId { println("stale") }
+                ForeignId { println("foreign") }
+                OutOfBounds { println("oob") }
+            }
+        }
+    }
+    taken.reset()
+    println(taken.len())
+    pick taken.try_get(first) {
+        Ok(node) { println(node.value) }
+        Fail(error) {
+            pick error {
+                StaleId { println("stale") }
+                ForeignId { println("foreign") }
+                OutOfBounds { println("oob") }
+            }
+        }
+    }
+    val fresh = taken.alloc(Node { value: 111, next: None })
+    println(taken.get(fresh).value)
+    var small = small_pool.take()
+    val a = small.alloc(40)
+    val b = small.alloc(2)
+    println(small.get(a) + small.get(b))
+    pick small.try_alloc(3) {
+        Some(id) { println(small.get(id)) }
+        None { println("full") }
+    }
+    println("static-take-ok")
+    return 0
+}

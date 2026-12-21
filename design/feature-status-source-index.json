@@ -3351,6 +3351,13 @@
       "source_excerpt": "`Pool[T, N]` adalah penyimpanan inline sebanyak `N` slot tanpa heap"
     },
     {
+      "id": "G2-STATIC-TAKE",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Static Pool payload tanpa drop diterima lewat take() akses eksklusif sekali; payload drop ditolak.",
+      "source_excerpt": "`take()` mengambil akses eksklusif sekali untuk seluruh program memakai satu flag atomik per static"
+    },
+    {
       "id": "G2-CLOSURE-FRONTEND",
       "source": "PRD:22",
       "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

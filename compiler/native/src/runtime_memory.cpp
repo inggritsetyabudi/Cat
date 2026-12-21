@@ -504,6 +504,13 @@ void addMemoryDefinitions(RuntimeIr& rt) {
     definePoolFatal(
         "claw.runtime.pool.panic_stale",
         "panic: pool id is stale: it was issued before the last `reset()`\n");
+    // Static take (Setya decision): exclusive access is claimed
+    // exactly once per program; a second take() panics in every
+    // mode, like a stale id in debug.
+    definePoolFatal(
+        "claw.runtime.static.take_twice",
+        "panic: static value was already taken; `take()` may be "
+        "called only once\n");
     definePoolFatal(
         "claw.runtime.pool.panic_out_of_bounds",
         "panic: pool id is out of bounds for this pool\n");

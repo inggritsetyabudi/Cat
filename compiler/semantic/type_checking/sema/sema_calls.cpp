@@ -524,7 +524,78 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 }
             }
 
+            // Static take (Setya decision, 2026-12-21): a static
+            // whose type has mutating methods is shared by
+            // default, so the only access path is take(), which
+            // claims the one exclusive handle. Direct method
+            // calls on the static, take() on a non-static, and
+            // take() on a static with no mutating methods are
+            // all rejected by name with the tutor hint.
+            bool staticReceiver = false;
+            bool staticPoolReceiver = false;
+            std::string staticReceiverName;
+            if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
+                const auto objectSymbol = lookupSymbol(objectIdent->name);
+                if (objectSymbol && objectSymbol->isStatic) {
+                    staticReceiver = true;
+                    staticReceiverName = objectIdent->name;
+                    staticPoolReceiver = objectSymbol->type.name == "Pool" &&
+                        objectSymbol->type.viewKind.empty();
+                }
+            }
+            if (staticReceiver && member->member == "take" && !staticPoolReceiver) {
+                for (auto& arg : call->args) {
+                    analyzeExpr(arg.get());
+                }
+                reportError(
+                    call,
+                    "`" + staticReceiverName +
+                        ".take()` is not available: `take()` claims exclusive "
+                        "access to a static whose type has mutating methods "
+                        "(today `Pool[T, N]`), and this static has none. Hint: "
+                        "read the static directly; it is shared and immutable.");
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
+            if (staticPoolReceiver && member->member != "take") {
+                for (auto& arg : call->args) {
+                    analyzeExpr(arg.get());
+                }
+                reportError(
+                    call,
+                    "Static pool `" + staticReceiverName +
+                        "` cannot be used directly: a static is shared, and "
+                        "`" + member->member +
+                        "` needs the exclusive handle. Hint: claim it once "
+                        "with `var pool = " + staticReceiverName +
+                        ".take()`, then call `pool." + member->member +
+                        "(...)`; a second `take()` panics.");
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
+            const Expr* previousStaticTakeReceiver = staticTakeReceiver;
+            if (staticPoolReceiver && member->member == "take") {
+                staticTakeReceiver = member->object.get();
+            }
             const ResolvedType receiverType = analyzeExpr(member->object.get());
+            staticTakeReceiver = previousStaticTakeReceiver;
+            if (member->member == "take" && !staticReceiver &&
+                receiverType.name == "Pool") {
+                for (auto& arg : call->args) {
+                    analyzeExpr(arg.get());
+                }
+                reportError(
+                    call,
+                    "`take()` is only for a static pool: a local pool is "
+                    "already exclusively owned. Hint: call the pool methods "
+                    "directly on the `var` binding, or pass `ref mut pool` "
+                    "so the mutation is visible at the call site.");
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
             if (receiverType.isOpaqueExternal()) {
                 reportError(member->object.get(), opaqueExternalValueUseMessage(receiverType, "method receiver"));
                 skipCalleeAnalysis = true;

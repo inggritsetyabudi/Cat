@@ -62,7 +62,7 @@ declarations, with non-fatal warnings carried on the module).
 | `contract Name { fn ... }` (`ContractDecl`) | accepted+validated | `revise_contract.cat`; duplicate/unknown contract methods rejected |
 | `implements Name { fn ... }` (`ImplementsDecl`) | accepted+validated | methods incl. `self: ref` / `ref mut`; `revise_implements.cat` |
 | `implements Name with Contract { ... }` | accepted+validated | `revise_contract.cat`, `revise_implements_advanced.cat` |
-| `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/integer widths/USize/Float32/Float64 literal only; other types and non-literal initializers honestly rejected |
+| `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/integer widths/USize/Float32/Float64 literal only, plus `Pool[T, N]` with a no-drop payload initialized `Pool[T, N].new()` and accessed only through `take()`; other types and non-literal initializers honestly rejected |
 | `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice imports; cycles/privacy/duplicates rejected |
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
 | `foreign` declarations / PRD `foreign c` | honestly rejected | full foreign surface staged; raw/opaque handles rejected by name in sema/admission; safe-contract workspace fixture is the bounded exception |
@@ -97,7 +97,7 @@ declarations, with non-fatal warnings carried on the module).
 | `Range[T]`, T integer width or `Char` | accepted+validated | construction, `in`, `scan`; mixed/float endpoints rejected |
 | `Result[T, E]`, `Maybe[T]` | accepted+validated | must-use; `Ok`/`Fail`/`Some`/`None` are the only capitalized built-in variants |
 | `Anchor[T]` | accepted+validated | stable owned cell, bounded payloads; nested owned payload restrictions rejected by name |
-| `Arena[T]` / `Id[T]` / `ArenaError` | accepted+validated | final Arena surface, PRD section 21; Pool[T, N] identical API, inline native lowering on the default backend (static Pool honestly rejected by name); no bump arena |
+| `Arena[T]` / `Id[T]` / `ArenaError` | accepted+validated | final Arena surface, PRD section 21; Pool[T, N] identical API, inline native lowering on the default backend (static Pool with a no-drop payload admitted through `take()`; drop payloads rejected by name); no bump arena |
 | `Set[T]` / `Map[K, V]` types | accepted+validated | frontend-tracked; literals/methods/storage honestly rejected by name (hash/equality contract not yet ratified) |
 | `Queue[T]` type and methods | honestly rejected | staged; `check` rejects by name (outside the section 22 decision) |
 | user generic type `Name[T]` | accepted+validated | shape/choice instantiations within tested bounds |

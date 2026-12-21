@@ -353,7 +353,8 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                             builtin_tag == "Arena.get" ||
                             builtin_tag == "Arena.get_mut" ||
                             builtin_tag == "Pool.get" ||
-                            builtin_tag == "Pool.get_mut";
+                            builtin_tag == "Pool.get_mut" ||
+                            builtin_tag == "Pool.take";
                     }
                     register_definition(
                         context, *call->result,

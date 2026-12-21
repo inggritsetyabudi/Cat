@@ -99,6 +99,10 @@ private:
     // nested calls never inherit statement context. Arena.reset is a
     // statement, not a value.
     bool statementCallPending = false;
+    // The static ident currently analyzed as a `take()` receiver;
+    // every other direct use of a static with mutating methods is
+    // rejected so `take()` stays the sole exclusive-access path.
+    const Expr* staticTakeReceiver = nullptr;
     // Generic context of the function or method body under analysis
     // (PRD section 22 points 1-2): its type parameters and contract
     // bounds. Method calls and operators on a parameter resolve
@@ -125,6 +129,12 @@ private:
     bool validateScopedViewType(const ResolvedType& type, const AstNode* node, std::string_view context);
     bool validateAnchorPayloadType(const ResolvedType& type, const AstNode* node, std::string_view context);
     bool validateArenaPayloadType(const ResolvedType& type, const AstNode* node);
+    // True when dropping a value of `type` has an observable
+    // effect. Pool[T, N] follows its payload T (Setya static
+    // decision): Pool[Node, N] with a plain Node needs no drop,
+    // Pool[String, N] does. Classification follows the API, not
+    // the inline-storage implementation.
+    bool typeNeedsDrop(const ResolvedType& type, std::vector<std::string>& visiting) const;
     bool validateArenaTypesInType(const ResolvedType& type, const AstNode* node);
     // Every spelled Array[T, N] re-checked against the full
     // analysis so shape/choice/Maybe/Result element strides (which

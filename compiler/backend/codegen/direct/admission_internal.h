@@ -163,7 +163,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
 // use-after-drop, uninitialized use, moved-then-dropped).
 void validate_ownership_flow(FunctionContext& context);
 
-void validate_static(const LirStatic& static_decl);
+void validate_static(const DirectProgram& program, const LirStatic& static_decl);
 
 } // namespace admission_detail
 

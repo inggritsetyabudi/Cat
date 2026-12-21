@@ -361,6 +361,72 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         return;
     }
 
+    if (tag == "Pool.take") {
+        // Static take (Setya decision): one atomic flag per
+        // static. The winner initializes the zeroed inline
+        // storage (unique tag, generation 1, len 0) and receives
+        // the exclusive ref mut handle -- the global's address,
+        // so later pool methods have no per-call overhead. A
+        // second take, in any mode, panics.
+        if (!call.result.has_value() || !call.builtinReceiver.has_value()) {
+            return;
+        }
+        const LirValue& receiver = *call.builtinReceiver;
+        llvm::GlobalVariable* global = module_builder.static_global(
+            function.moduleName, receiver.text);
+        const LirStatic* decl = find_direct_static(
+            module_builder.program, function.moduleName, receiver.text);
+        if (global == nullptr || decl == nullptr) {
+            throw std::runtime_error(
+                "LLVM direct builder could not resolve static pool '" +
+                receiver.text + "'.");
+        }
+        llvm::GlobalVariable* taken =
+            module_builder.static_taken_by_symbol.at(decl->link.symbol);
+        auto* i8_type = llvm::Type::getInt8Ty(module_builder.context);
+        llvm::Value* previous = builder.CreateAtomicRMW(
+            llvm::AtomicRMWInst::Xchg, taken,
+            llvm::ConstantInt::get(i8_type, 1), llvm::MaybeAlign(1),
+            llvm::AtomicOrdering::AcquireRelease);
+        llvm::Function* current = builder.GetInsertBlock()->getParent();
+        auto* claimed_block = llvm::BasicBlock::Create(
+            module_builder.context, temp_name("static.take.claimed"), current);
+        auto* twice_block = llvm::BasicBlock::Create(
+            module_builder.context, temp_name("static.take.twice"), current);
+        builder.CreateCondBr(
+            builder.CreateICmpEQ(
+                previous, llvm::ConstantInt::get(i8_type, 0),
+                temp_name("static.take.first")),
+            claimed_block, twice_block);
+        builder.SetInsertPoint(twice_block);
+        llvm::Function* panic = module_builder.runtime_function(
+            "claw.runtime.static.take_twice", void_type, {});
+        panic->addFnAttr(llvm::Attribute::NoReturn);
+        builder.CreateCall(panic, {});
+        builder.CreateUnreachable();
+        builder.SetInsertPoint(claimed_block);
+        const std::string pool_type =
+            strip_direct_ref(normalize_direct_type(receiver.type));
+        llvm::Value* pool_tag = builder.CreateCall(
+            module_builder.runtime_function(
+                "claw.runtime.pool.next_tag", i64_type, {}),
+            {}, temp_name("static.take.tag"));
+        const auto store_header = [&](unsigned index, llvm::Value* value,
+                                      const char* name) {
+            llvm::Value* field_ptr = builder.CreateInBoundsGEP(
+                abi_type(pool_type), global,
+                {builder.getInt32(0), builder.getInt32(index)},
+                temp_name(std::string(name) + ".ptr"));
+            llvm::StoreInst* store = builder.CreateStore(value, field_ptr);
+            store->setAlignment(llvm::Align(8));
+        };
+        store_header(0, pool_tag, "static.take.tag.store");
+        store_header(1, builder.getInt64(1), "static.take.generation");
+        store_header(2, builder.getInt64(0), "static.take.len");
+        values_by_identity[*call.result] = global;
+        addresses_by_identity[*call.result] = global;
+        return;
+    }
     if (tag == "Arena.new" || tag == "Pool.new") {
         if (!call.result.has_value()) {
             return;
