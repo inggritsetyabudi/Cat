@@ -1,0 +1,11 @@
+// Writing through a `ref mut` scalar carrier (`a = 5`) writes to the
+// borrowed storage; it does not end the borrow. A second `ref mut`
+// of the same owner while the first carrier is still live aliases
+// two exclusive views and must stay rejected (CAT0202).
+fn main() {
+    var x = 1
+    val a: ref mut Int32 = ref mut x
+    a = 5
+    val b: ref mut Int32 = ref mut x
+    println(a + b)
+}

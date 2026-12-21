@@ -675,6 +675,9 @@ run_check_fail "arena_final/alloc_borrowed" "$arena_final_dir/revise_bad_arena_f
 run_check_fail "arena_final/get_mut_borrowed" "$arena_final_dir/revise_bad_arena_final_get_mut_borrowed.cat" "still borrowed"
 run_check_fail "arena_final/try_get_borrowed" "$arena_final_dir/revise_bad_arena_final_try_get_borrowed.cat" "still borrowed"
 run_check_fail "arena_final/try_get_mut_borrowed" "$arena_final_dir/revise_bad_arena_final_try_get_mut_borrowed.cat" "still borrowed"
+run_check_fail "arena_final/scalar_write_through_reset" "$arena_final_dir/revise_bad_arena_scalar_write_through_reset.cat" "error[CAT0202]: Cannot create ref mut view of \`arena\` while \`arena\` is still borrowed."
+run_check_fail "arena_final/pool_scalar_write_through_reset" "$arena_final_dir/revise_bad_pool_scalar_write_through_reset.cat" "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "arena_final/try_get_mut_scalar_write_through_reset" "$arena_final_dir/revise_bad_try_get_mut_scalar_write_through_reset.cat" "error[CAT0202]: Cannot create ref mut view of \`arena\` while \`arena\` is still borrowed."
 run_check_fail "arena_final/discard_try_alloc" "$arena_final_dir/revise_bad_arena_final_discard_try_alloc.cat" "the \`Maybe\` from \`try_alloc\` must be used"
 run_check_fail "arena_final/discard_try_get" "$arena_final_dir/revise_bad_arena_final_discard_try_get.cat" "the \`Result\` from \`try_get\` must be used"
 run_check_fail "arena_final/immutable_alloc" "$arena_final_dir/revise_bad_arena_final_immutable_alloc.cat" "\`alloc\` needs a mutable arena"
@@ -1834,6 +1837,30 @@ run_check_pass "empty block headers and shape literal in call argument" \
   "$FIXTURE_DIR/revise_empty_block_headers.cat"
 run_check_pass "ref mut scalar local borrow and write-through" \
   "$FIXTURE_DIR/revise_ref_mut_scalar_local.cat"
+# Write-through carrier borrow (21 Des 2026): `a = 5` / `a += 1`
+# through a `ref mut` scalar carrier writes to the borrowed storage
+# and keeps the borrow live; it must not release the lexical token
+# the way rebinding a read-only `ref` carrier does. Reborrowing a
+# local carrier for one call is nested under its own borrow.
+run_check_fail "second ref mut after scalar write-through stays rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_mut_scalar_write_through_alias.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`x\` while \`x\` is still borrowed."
+run_check_fail "second ref mut after scalar compound write-through stays rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_mut_scalar_compound_alias.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`x\` while \`x\` is still borrowed."
+run_check_fail "second ref mut of a field after carrier write-through stays rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_mut_scalar_field_alias.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`holder.count\` while \`holder.count\` is still borrowed."
+run_check_pass "reborrowing a local ref mut carrier for one call" \
+  "$FIXTURE_DIR/revise_ref_mut_carrier_reborrow.cat"
+run_check_pass "rebinding a read-only ref carrier releases the old owner" \
+  "$FIXTURE_DIR/revise_ref_rebind_release.cat"
+run_check_fail "two sibling reborrows of one ref mut carrier stay rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_mut_sibling_reborrow.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`x\` while \`x\` is still borrowed."
+run_check_fail "writing through a parent carrier while its reborrow is live stays rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_mut_parent_write_while_reborrow.cat" \
+  "error[CAT0202]: Cannot mutate \`x\` while \`x\` is still borrowed."
 run_check_fail "ref mut of an immutable scalar names the reason" \
   "$FIXTURE_DIR/revise_bad_ref_mut_immutable.cat" \
   "Cannot create \`ref mut\` borrow of 'x' because 'x' is immutable"

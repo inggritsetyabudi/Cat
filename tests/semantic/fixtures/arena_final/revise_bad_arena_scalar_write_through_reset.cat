@@ -1,0 +1,12 @@
+// Arena final: writing through the scalar carrier from `get_mut`
+// does not end its borrow, so `reset` while the carrier is live
+// must stay rejected.
+fn main() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(1)
+    val cell = arena.get_mut(id)
+    cell = 5
+    arena.reset()
+    println(cell)
+    return 0
+}

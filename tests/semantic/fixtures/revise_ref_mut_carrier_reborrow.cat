@@ -1,0 +1,34 @@
+// Reborrowing a local `ref mut` carrier for one call is nested under
+// the carrier's own borrow, exactly as for a `ref mut` parameter:
+// `write(ref mut m)` and `read(ref m)` must be accepted for a local
+// carrier, a field carrier, and an arena `get_mut` carrier alike.
+// The carrier stays usable after each transient reborrow ends.
+shape Node {
+    value: Int32
+}
+
+fn write(cell: ref mut Int32) {
+    cell += 1
+}
+
+fn read(cell: ref Int32) {
+    println(cell)
+}
+
+fn main() -> Int32 {
+    var x = 1
+    val local: ref mut Int32 = ref mut x
+    write(ref mut local)
+    read(ref local)
+    local += 10
+    println(local)
+
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 100 })
+    val node = arena.get_mut(id)
+    write(ref mut node.value)
+    read(ref node.value)
+    node.value += 1
+    println(node.value)
+    return 0
+}

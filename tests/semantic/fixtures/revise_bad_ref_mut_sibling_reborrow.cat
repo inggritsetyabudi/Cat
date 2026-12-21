@@ -1,0 +1,10 @@
+// Two sibling reborrows of one local `ref mut` carrier are two live
+// exclusive views of the same storage: exempting the carrier's own
+// borrow must not exempt the first sibling from the second.
+fn main() {
+    var x = 1
+    val carrier: ref mut Int32 = ref mut x
+    val first: ref mut Int32 = ref mut carrier
+    val second: ref mut Int32 = ref mut carrier
+    println(first + second)
+}

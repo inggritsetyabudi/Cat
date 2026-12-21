@@ -250,7 +250,26 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     }
                 }
 
-                if (isBorrowCarrierType(state.type)) {
+                // Assigning through a `ref mut` scalar carrier writes
+                // to the borrowed storage (the sema
+                // writeThroughRefMutScalar predicate), and compound
+                // assignment never rebinds either. Both keep the
+                // carrier's lexical borrow live: releasing it here
+                // let a second `ref mut`, an arena/pool `reset`, or
+                // any other exclusive use alias the still-live
+                // carrier. Only a plain `=` rebind of a carrier (a
+                // read-only `ref`, a Span, a Result carrier) releases
+                // the old borrow and acquires the new one.
+                const bool writeThroughRefMutScalar =
+                    state.type.viewKind == "ref mut" &&
+                    (isNumericTypeName(state.type.name) ||
+                     state.type.name == "Bool" || state.type.name == "Char");
+                const bool writeThroughCarrier =
+                    isBorrowCarrierType(state.type) &&
+                    (assign->op != "=" || writeThroughRefMutScalar);
+                if (writeThroughCarrier) {
+                    checkWriteThroughCarrier(assign, state);
+                } else if (isBorrowCarrierType(state.type)) {
                     releaseLexicalBorrow(state);
                     state.lexicalBorrow.reset();
                     if (assign->value) {
@@ -273,7 +292,9 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     state.activeBorrows.clear();
                 }
                 state.storageState = StorageState::Initialized;
-                state.isStaticBorrow = isStaticBorrowExpr(assign->value.get());
+                if (!writeThroughCarrier) {
+                    state.isStaticBorrow = isStaticBorrowExpr(assign->value.get());
+                }
             }
             return;
         }

@@ -1,0 +1,14 @@
+// A `ref mut` scalar carrier of a shape field keeps its borrow after
+// a write through it, so borrowing the same field mutably again
+// while the carrier is live must stay rejected.
+shape Holder {
+    count: Int32
+}
+
+fn main() {
+    var holder = Holder { count: 1 }
+    val a: ref mut Int32 = ref mut holder.count
+    a = 5
+    val b: ref mut Int32 = ref mut holder.count
+    println(a + b)
+}

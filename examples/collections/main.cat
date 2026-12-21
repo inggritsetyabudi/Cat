@@ -1,0 +1,82 @@
+// Collections: Vec grows with push/pop, Array is fixed-size,
+// Span is a borrowed window over either, and Pool[T, N] is
+// fixed-capacity inline storage addressed by Id[T] handles.
+
+shape Node {
+    value: Int32
+    next: Maybe[Id[Node]]
+}
+
+fn main() -> Int32 {
+    // Vec: push appends (growing as needed), pop removes the last
+    // element as a Maybe, try_push hands the element back on OOM.
+    var values: Vec[Int32] = vec[]
+    println(values.len())
+    println(values.is_empty())
+    var next: Int32 = 1
+    loop next <= 5 {
+        values.push(next)
+        next += 1
+    }
+    println(values.len())
+    var sum: Int32 = 0
+    scan item over values {
+        sum += item
+    }
+    println(sum)
+    pick values.pop() {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+    pick values.try_push(99) {
+        Some(item) { println(item) }
+        None { println("stored") }
+    }
+    println(values[4])
+
+    // Span: a half-open borrowed window; try_span never traps.
+    var numbers: Array[Int32, 5] = [10, 20, 30, 40, 50]
+    val borrowed: ref Array[Int32, 5] = ref numbers
+    val part = borrowed.span(1, 4)
+    println(part.len())
+    println(part[0] + part[2])
+    pick borrowed.try_span(3, 9) {
+        Some(view) { println(view.len()) }
+        None { println("out of range") }
+    }
+
+    // replace swaps an owned element out without dropping either.
+    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    val old = names.replace(0, String.from("z"))
+    println(old.as_str())
+    println(names[0].as_str())
+    println(names[1].as_str())
+
+    // Pool: alloc returns an Id handle, get/get_mut resolve it.
+    // A full pool makes try_alloc return None; after reset, old
+    // ids are stale and try_get reports that instead of crashing.
+    var pool: Pool[Node, 2] = Pool[Node, 2].new()
+    val first = pool.alloc(Node { value: 100, next: None })
+    val second = pool.alloc(Node { value: 200, next: Some(first) })
+    pool.get_mut(first).value = 101
+    println(pool.len())
+    println(pool.get(first).value)
+    println(pool.get(second).value)
+    pick pool.try_alloc(Node { value: 300, next: None }) {
+        Some(id) { println(pool.get(id).value) }
+        None { println("full") }
+    }
+    pool.reset()
+    println(pool.len())
+    pick pool.try_get(first) {
+        Ok(node) { println(node.value) }
+        Fail(error) {
+            pick error {
+                StaleId { println("stale") }
+                ForeignId { println("foreign") }
+                OutOfBounds { println("oob") }
+            }
+        }
+    }
+    return 0
+}

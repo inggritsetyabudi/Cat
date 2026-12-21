@@ -1,0 +1,16 @@
+// Rebinding a read-only `ref` carrier is a real rebind, not a write
+// through: it releases the borrow of the old owner and acquires the
+// borrow of the new one, so the old owner may be borrowed mutably
+// afterwards while the new owner stays shared-borrowed.
+fn main() {
+    var x = 1
+    var y = 2
+    var view: ref Int32 = ref x
+    println(view)
+    view = ref y
+    println(view)
+    val exclusive: ref mut Int32 = ref mut x
+    exclusive += 10
+    println(exclusive)
+    println(view)
+}

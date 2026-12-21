@@ -1,0 +1,10 @@
+// While a reborrow of a `ref mut` scalar carrier is live, the parent
+// carrier is suspended: writing through the parent must stay
+// rejected, like using a parent `ref mut` while its Span is live.
+fn main() {
+    var x = 1
+    val carrier: ref mut Int32 = ref mut x
+    val child: ref mut Int32 = ref mut carrier
+    carrier = 5
+    println(child)
+}

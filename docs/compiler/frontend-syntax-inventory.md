@@ -68,7 +68,7 @@ baris-baris terkait kini menyebutnya. Hitungan mekanis diverifikasi ulang
 | TokenKind | 78 (37 keyword) | `compiler/frontend/lexer/lexer.h`, keyword di `lexer.cpp` |
 | MirInst / LirInst | 21 / 25 varian; MirDecl/LirDecl 4/4 | `compiler/ir/mir/mir.h`, `compiler/ir/lir/lir.h` |
 | Kode CAT di compiler | 12: CAT0000 CAT0001 CAT0002 CAT0003 CAT0004 CAT0006 CAT0007 CAT0008 CAT0200 CAT0201 CAT0202 CAT0301 (CAT0005 tidak ada) | grep `compiler/**/*.cpp` |
-| Fixture semantik | 521 `.cat` di `tests/semantic/fixtures/` (405 `revise_bad_*`) | find |
+| Fixture semantik | 699 `.cat` di `tests/semantic/fixtures/` (507 `revise_bad_*`), diperbarui 21 Des 2026 basis `eb4f6e8` | `find tests/semantic/fixtures -name '*.cat'` (rekursif, sama dengan audit) |
 | Baris bentuk inventaris | 110 (`F-LEX` 12, `F-TYPE` 20, `F-DECL` 22, `F-STMT` 16, `F-EXPR` 22, `F-PAT` 9, `F-BUILTIN` 9) | dokumen ini, dihitung skrip |
 
 Fakta dispatch yang menentukan banyak status di bawah (dari skrip +
@@ -662,7 +662,7 @@ slice tersendiri sesudah keputusan/urutan Setya.
 **Belum siap** untuk menyatakan "setiap bentuk sintaks diproses/
 dilacak sempurna di sema/HIR/MIR/LIR", dan karena itu lowering baru
 di atasnya akan mewarisi lubang diam. Bukti penentunya bukan jumlah
-fixture (521 fixture semantik, frontend suite ratusan kasus) melainkan
+fixture (699 fixture semantik, frontend suite ratusan kasus) melainkan
 celah struktural yang terenumerasi di atas:
 
 1. Tiga bentuk deklarasi hilang diam-diam di HIR (Implements, Contract,
