@@ -28,7 +28,7 @@ SPELLINGS = {
     "Stop": "stop", "Skip": "skip", "Shape": "shape",
     "Choice": "choice", "View": "view", "Scope": "scope",
     "Import": "import", "Share": "share", "Super": "super",
-    "As": "as", "Over": "over", "Fail": "fail", "Pick": "pick",
+    "As": "as", "Over": "over", "Pick": "pick",
     "Raw": "raw", "And": "and", "Or": "or", "Not": "not",
     "In": "in", "Ref": "ref", "Mut": "mut", "Try": "try",
     "Foreign": "foreign", "Static": "static",

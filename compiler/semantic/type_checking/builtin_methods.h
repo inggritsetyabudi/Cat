@@ -31,4 +31,12 @@ std::string unratifiedBuiltinMethodMessage(
     const std::string& receiverName,
     const std::string& methodName);
 
+// Near-miss hint for an unknown method that exists one step away
+// (a `Str` search method called on a `String`, `slice` on an
+// owning collection): appended to the generic unknown-method
+// diagnostic. Empty when the method is not a known near miss.
+std::string nearMissMethodHint(
+    const std::string& receiverName,
+    const std::string& methodName);
+
 } // namespace claw::frontend::builtin_methods

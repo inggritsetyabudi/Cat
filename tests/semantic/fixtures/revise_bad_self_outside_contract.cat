@@ -1,0 +1,9 @@
+// Self only names the implementing type inside a contract or
+// an implements block.
+fn describe(value: Self) -> Int32 {
+    return 1
+}
+
+fn main() {
+    println(0)
+}

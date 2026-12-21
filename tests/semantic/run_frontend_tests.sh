@@ -2049,4 +2049,45 @@ if [[ "$unit_hir" != *"Unit"* ]]; then
   exit 1
 fi
 
+# Legacy seal (2026-12-21): scan over a Str borrows the owner,
+# Self/Fn/Tuple internal names are sealed, the dead `fail`
+# keyword is an ordinary identifier, and near-miss methods
+# point at the supported form.
+run_check_fail "reassigning a String while scanning its as_str view is rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_str_reassign_owner.cat" \
+  "still borrowed"
+run_check_fail "moving a String while scanning its as_str view is rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_str_move_owner.cat" \
+  "still borrowed"
+run_check_pass "scan Str: read owner, replace after stop, literal/temporary owners" \
+  "$FIXTURE_DIR/revise_scan_str_owner_after.cat"
+run_check_fail "Self outside contract/implements is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_self_outside_contract.cat" \
+  "only available inside a contract or an implements block"
+run_check_fail "bare Fn type is rejected with the fn(A) -> R hint" \
+  "$FIXTURE_DIR/revise_bad_bare_fn_type.cat" \
+  "is not a type you can write"
+run_check_fail "bare Tuple type is rejected with the (A, B) hint" \
+  "$FIXTURE_DIR/revise_bad_bare_tuple_type.cat" \
+  "is not a type you can write"
+run_check_pass "fail is an ordinary identifier" \
+  "$FIXTURE_DIR/revise_fail_identifier.cat"
+run_check_fail "String.starts_with points at as_str() first" \
+  "$FIXTURE_DIR/revise_bad_string_starts_with.cat" \
+  "text.as_str().starts_with"
+run_check_fail "String.contains points at as_str() first" \
+  "$FIXTURE_DIR/revise_bad_string_contains.cat" \
+  "text.as_str().contains"
+run_check_fail "String.get points at as_str() first" \
+  "$FIXTURE_DIR/revise_bad_string_get.cat" \
+  "text.as_str().get"
+run_check_pass "Str search through as_str() checks" \
+  "$FIXTURE_DIR/revise_string_as_str_search.cat"
+run_check_fail "Vec.slice points at span/try_span" \
+  "$FIXTURE_DIR/revise_bad_vec_slice.cat" \
+  "values.try_span(start, end)"
+run_check_fail "x.to[T]() is rejected as staged by name" \
+  "$FIXTURE_DIR/revise_bad_to_conversion_staged.cat" \
+  "is staged and not implemented yet"
+
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

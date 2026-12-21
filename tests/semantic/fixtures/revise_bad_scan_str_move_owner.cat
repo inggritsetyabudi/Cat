@@ -1,0 +1,10 @@
+// Moving the String owner mid-scan is the same hazard as
+// replacing it: the scan view points into the moved buffer.
+fn main() {
+    val text = String.from("abc")
+    scan byte over text.as_str() {
+        val taken = text
+        println(taken.as_str())
+        println(byte)
+    }
+}

@@ -10,7 +10,7 @@ enum class TokenKind {
     KwFn, KwVal, KwVar, KwReturn, KwIf, KwElse,
     KwLoop, KwScan, KwStop, KwSkip, KwShape, KwChoice, KwView, KwScope,
     KwImport, KwShare, KwSuper,
-    KwAs, KwOver, KwFail, KwPick, KwRaw, KwAnd, KwOr, KwNot, KwIn,
+    KwAs, KwOver, KwPick, KwRaw, KwAnd, KwOr, KwNot, KwIn,
     KwRef, KwMut, KwTry, KwForeign, KwStatic,
     KwContract, KwImplements, KwWith, KwSelf, KwTrue, KwFalse, KwIs,
 

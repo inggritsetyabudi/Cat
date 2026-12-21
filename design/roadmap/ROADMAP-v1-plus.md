@@ -1,6 +1,6 @@
 # Roadmap C@ setelah v1
 
-Semua isi dokumen ini berstatus **usulan desain**. Belum ada yang diputuskan kecuali: `rewrite` (macro) ada di v1.x, dan self-hosting dimulai setelah v1 terpenuhi. Dokumen ini terpisah dari *Perubahan PRD v0.1 sampai v1.0* supaya v1 tetap kecil dan bisa diuji.
+**Banner superseded (19–21 Des 2026):** baris Arena/Pool di dokumen ini (v1.6 "Arena resmi pertama kali di sini" dan tabel keputusan tertunda) sudah digantikan keputusan final Setya: `Arena[T]`/`Id[T]` kontrak final PRD §21 dan `Pool[T, N]` inline sejajar PRD §22 butir 14, keduanya diterima dan terimplementasi di backend default (termasuk `static` Pool payload tanpa drop lewat `take()`); teks roadmap di bawah dipertahankan apa adanya sebagai arsip usulan, acuan berlaku [PRD §21–22](../prd/PRD.md#21-arena-final-arenat-dan-idt). Semua isi dokumen ini berstatus **usulan desain**. Belum ada yang diputuskan kecuali: `rewrite` (macro) ada di v1.x, dan self-hosting dimulai setelah v1 terpenuhi. Dokumen ini terpisah dari *Perubahan PRD v0.1 sampai v1.0* supaya v1 tetap kecil dan bisa diuji.
 
 ---
 

@@ -1,0 +1,10 @@
+// Scanning text.as_str() borrows the String owner for the whole
+// scan: replacing it mid-scan would free the byte buffer the
+// scan is walking.
+fn main() {
+    var text = String.from("abc")
+    scan byte over text.as_str() {
+        text = String.from("xyz")
+        println(byte)
+    }
+}

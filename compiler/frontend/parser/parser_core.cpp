@@ -95,7 +95,6 @@ bool Parser::isAtEnd() const {
 bool Parser::isNameToken(TokenKind kind) const {
     switch (kind) {
     case TokenKind::Identifier:
-    case TokenKind::KwFail:
     case TokenKind::KwView:
 
     case TokenKind::KwRef:

@@ -370,6 +370,11 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             ContractInfo info;
             info.name = contract->name;
             info.typeParams = contract->typeParams;
+            // `Self` names the implementing type in contract
+            // method signatures; resolveTypeNode rejects it
+            // everywhere outside contract/implements context.
+            const bool previousSelfTypeAllowed = selfTypeAllowed;
+            selfTypeAllowed = true;
             for (const auto& method : contract->methods) {
                 FunctionSignature sig;
                 std::unordered_set<std::string> typeParams;
@@ -406,6 +411,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 // Also register contract method signature for type-checking
                 analysisResult.contractMethods[contract->name + "." + method->name] = sig;
             }
+            selfTypeAllowed = previousSelfTypeAllowed;
             analysisResult.contractsByName[contract->name] = info;
         }
     }
@@ -662,6 +668,12 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                 " with YourContract { ... }`.");
             }
             std::unordered_map<std::string, FunctionSignature> implMethodSignatures;
+            // `Self` in an implements method signature names the
+            // target type (substituted below); the target and
+            // contract arguments above/below stay outside this
+            // context, so `Self` there is rejected by name.
+            const bool previousSelfTypeAllowed = selfTypeAllowed;
+            selfTypeAllowed = true;
             for (const auto& method : impl->methods) {
                 FunctionSignature signature;
                 signature.typeParams = implTypeParams;
@@ -721,6 +733,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 analysisResult.functionsByName[fullMethodName] = signature;
                 implMethodSignatures[method->name] = signature;
             }
+            selfTypeAllowed = previousSelfTypeAllowed;
 
             if (impl->contractName.has_value() &&
                 *impl->contractName != "Send" &&

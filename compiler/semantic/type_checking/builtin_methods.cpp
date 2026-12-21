@@ -254,4 +254,39 @@ std::string unratifiedBuiltinMethodMessage(
     return call + " is not available in Cat yet, so it cannot be used. " + hint;
 }
 
+std::string nearMissMethodHint(
+    const std::string& receiverName,
+    const std::string& methodName) {
+    // Text search lives on the borrowed view, not the owner:
+    // `String` has no starts_with/ends_with/contains/get of its
+    // own, the `Str` from as_str() does.
+    if (receiverName == "String" &&
+        (methodName == "starts_with" || methodName == "ends_with" ||
+         methodName == "contains" || methodName == "get")) {
+        return " Hint: `" + methodName +
+               "` is a `Str` method; borrow the text first with "
+               "`text.as_str()." +
+               methodName + "(...)`.";
+    }
+    // Sub-views are spans, not slices (PRD section 22 point 4);
+    // Span.slice itself is registered staged above, so this
+    // covers the owning collections.
+    if (methodName == "slice" &&
+        (receiverName == "Vec" || receiverName == "Array")) {
+        return " Hint: Cat has no `slice`; take a sub-span from "
+               "the owner with `values.span(start, end)` (traps "
+               "out of range) or `values.try_span(start, end)` "
+               "(returns `Maybe[Span[T]]`).";
+    }
+    if (methodName == "slice" &&
+        (receiverName == "Str" || receiverName == "String")) {
+        return " Hint: Cat has no `slice` on text; take a "
+               "byte-range view with `text[start..end]`" +
+               std::string(receiverName == "String"
+                               ? " after borrowing it with `text.as_str()`."
+                               : ".");
+    }
+    return "";
+}
+
 } // namespace claw::frontend::builtin_methods

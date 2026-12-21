@@ -31,6 +31,6 @@ Runtime sanitizer target wajib tersedia di Linux. Di platform lain, runner menco
 
 ## Batas penerimaan
 
-Hanya syntax yang didukung masuk fixture positif. `String` memakai `as_str()` untuk slicing/get; owned choice hasil sementara diikat ke lokal sebelum `pick`; view dari owner berbeda tidak digabungkan; borrowed `Str` dalam tuple dan arbitrary owned aggregate bukan janji dukungan. Lihat [matriks penerimaan](../../../docs/compiler/v0.1-v0.3-acceptance-matrix.md) untuk pemisahan implementasi, proposal, dan batas implementasi yang tersisa setelah integrasi main.
+Hanya syntax yang didukung masuk fixture positif. `String` memakai `as_str()` untuk slicing/get; owned choice hasil sementara diikat ke lokal sebelum `pick`; view dari owner berbeda tidak digabungkan; borrowed `Str` dalam tuple dan arbitrary owned aggregate bukan janji dukungan. Lihat [matriks penerimaan](../../docs/compiler/v0.1-v0.3-acceptance-matrix.md) untuk pemisahan implementasi, proposal, dan batas implementasi yang tersisa setelah integrasi main.
 
 Lulusnya gerbang ini berarti kasus yang disebutkan tidak menunjukkan regresi atau laporan sanitizer pada run tersebut. Ini **bukan** pernyataan seluruh PRD selesai atau compiler bebas semua bug kode/memori.
