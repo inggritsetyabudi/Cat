@@ -1,0 +1,23 @@
+// Reading the owner during a scan and replacing it after the
+// scan (including after stop) stays legal: the scan borrow
+// ends with the loop. A literal and a temporary owner need no
+// borrow token at all.
+fn main() {
+    var text = String.from("abc")
+    scan byte over text.as_str() {
+        println(byte)
+        println(text.len())
+        stop
+    }
+    text = String.from("xyz")
+    scan byte over text.as_str() {
+        println(byte)
+    }
+    scan byte over "hi" {
+        println(byte)
+    }
+    scan byte over String.from("ok").as_str() {
+        println(byte)
+    }
+    println(text.as_str())
+}

@@ -2,9 +2,9 @@
 
 This suite covers revised-language native executable generation for the currently supported subset.
 
-Recommended runner (from ``):
-- `bash tests/native/run_native_tests.sh`
-- Override the compiler path if needed with `CLAW_EXE=/path/to/claw.exe bash tests/native/run_native_tests.sh`
+Recommended runner (from the repository root):
+- `bash tests/codegen/native/run_native_tests.sh`
+- Override the compiler path if needed with `CLAW_EXE=/path/to/claw bash tests/codegen/native/run_native_tests.sh`
 
 Artifacts:
 - Built executables and generated LLVM IR are left in `artifacts/` so both `.exe` and `.ll` outputs can be inspected after the runner finishes.
@@ -21,16 +21,16 @@ Current fixtures:
   Confirms the current revised `Maybe[T]` subset still builds and runs natively.
 - `revise_exit_code.cat`
   Verifies `fn main() -> Int32` returns the expected OS exit code.
-- `../frontend/fixtures/revise_nested_scoped_generic.cat`
+- `../../semantic/fixtures/revise_nested_scoped_generic.cat`
   Builds and executes `Box[Name[s]]` through generic construction, indirect parameter/return ABI, calls, and field access.
-- `../frontend/fixtures/revise_nested_scoped_workspace/`
+- `../../semantic/fixtures/revise_nested_scoped_workspace/`
   Builds and executes shared generic shapes and nested scoped signatures imported across modules.
 
 The suite now includes the supported imported-workspace path and keeps its generated LLVM and executables in `artifacts/`.
 
 ## Native path regression
 
-Run `python3 tests/native/run_native_path_tests.py` from `` (or invoke it by
+Run `python3 tests/codegen/native/run_native_path_tests.py` from the repository root (or invoke it by
 absolute path). The runner uses `CLAW_EXE` when set, otherwise the standard
 `build/` and `build-ucrt64-clang/` candidates. It intentionally invokes the
 compiler with `subprocess` argument vectors and an unrelated working directory,
@@ -46,7 +46,7 @@ generated `.ll` beside the executable. Permanent results remain under
 `artifacts/native path regression/`; stale `.exe` and `.ll` files for each
 target are removed before rebuilding.
 
-`python3 tests/native/run_windows_argv_tests.py` compiles an argument probe into
+`python3 tests/codegen/native/run_windows_argv_tests.py` compiles an argument probe into
 `artifacts/argv probe with spaces/`. It checks 12 exact CRT serialization cases
 on every platform. On Windows it also invokes `_wspawnvp` and checks that the
 child receives every argument unchanged, including empty strings, tabs, quotes,

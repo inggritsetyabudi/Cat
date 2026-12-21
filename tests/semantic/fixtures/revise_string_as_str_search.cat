@@ -1,0 +1,11 @@
+// The supported form: search through the borrowed Str view.
+fn main() {
+    val text = String.from("abc")
+    println(text.as_str().starts_with("a"))
+    println(text.as_str().ends_with("c"))
+    println(text.as_str().contains("b"))
+    pick text.as_str().get(0..2) {
+        Some(part) { println(part) }
+        None { println("none") }
+    }
+}

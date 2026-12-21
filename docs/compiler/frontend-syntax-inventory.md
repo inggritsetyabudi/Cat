@@ -53,10 +53,12 @@ dan di `tests/run_all_tests.sh` — bentuk sintaks baru tidak bisa lagi
 mendarat tanpa terlacak diam-diam. Pada pemulihan itu audit menemukan
 21 nama belum disebut dokumen ini (node/token closure, f-string,
 bitwise, annotation `@`, TypeBound dari irisan keputusan final);
-baris-baris terkait kini menyebutnya. Hitungan mekanis 20 Des 2026:
+baris-baris terkait kini menyebutnya. Hitungan mekanis diverifikasi ulang
+21 Des 2026 pada basis `60a9844` dengan
+`python3 tests/semantic/audit_frontend_inventory.py`:
 58 AST struct, 95 TokenKind (38 keyword), MirInst/LirInst 21/25,
-14 kode CAT (CAT0302/CAT0303 ikut), 645 fixture semantik
-(465 `revise_bad_*`), 110 baris bentuk.
+14 kode CAT (CAT0302/CAT0303 ikut), 686 fixture semantik
+(497 `revise_bad_*`), 110 baris bentuk.
 
 ## Angka mekanis (basis 4f413f4)
 
@@ -100,7 +102,8 @@ baca kode):
   sema/ownership/HIR/MIR/dead_code adalah kode mati terhadap sumber
   hari ini (dilacak, tetapi tak terjangkau).
 - **Token yatim:** KwForeign dan Bang dilex tetapi parser tidak pernah
-  mengonsumsinya (0 kemunculan di parser); KwFail hanya token nama.
+  mengonsumsinya (0 kemunculan di parser). KwFail dihapus 21 Des 2026:
+  `fail` identifier biasa (`revise_fail_identifier.cat`).
 
 ## [conflict] — daftar menonjol dan resolusinya 19 Des 2026
 
@@ -279,9 +282,10 @@ tiap butir adalah keadaan sesudah §22.
 
 ## A. Leksikal
 
-TokenKind lengkap (78): KwFn KwVal KwVar KwReturn KwIf KwElse KwLoop
+TokenKind terdaftar di sini (77; enumerator baru sesudah audit
+dasar dicakup audit mekanis): KwFn KwVal KwVar KwReturn KwIf KwElse KwLoop
 KwScan KwStop KwSkip KwShape KwChoice KwView KwScope KwImport KwShare
-KwSuper KwAs KwOver KwFail KwPick KwRaw KwAnd KwOr KwNot KwIn KwRef
+KwSuper KwAs KwOver KwPick KwRaw KwAnd KwOr KwNot KwIn KwRef
 KwMut KwTry KwForeign KwStatic KwContract KwImplements KwWith KwSelf
 KwTrue KwFalse LBracket RBracket LBrace RBrace LParen RParen Colon
 Equal PlusEqual MinusEqual StarEqual SlashEqual PercentEqual Arrow
@@ -292,8 +296,8 @@ DocComment CommentError Eof Error.
 
 Keyword lexer (37): fn val var return if else loop scan stop skip shape
 choice view scope import share super pick raw as over and or not in
-fail ref mut try foreign static contract implements with self true
-false. Kata cadangan literal `vec`/`set`/`map` bukan keyword lexer —
+ref mut try foreign static contract implements with self true
+false is. `fail` bukan keyword lagi (dihapus 21 Des 2026). Kata cadangan literal `vec`/`set`/`map` bukan keyword lexer —
 Identifier yang diperlakukan khusus parser/sema (binding bernama itu
 ditolak sema: `revise_bad_reserved_vec_param.cat`,
 `revise_bad_reserved_set_function.cat`, `revise_bad_reserved_map_binding.cat`;
@@ -342,7 +346,7 @@ bound generik.
 | F-TYPE-17 | `Never` (cabang return/defect, PRD §3) | ○ | ● | ◐ | ● | — | — | tidak bisa ditulis pengguna — probe P2: `-> Never` ditolak `error[CAT0006]: Unknown type: Never`; internal sema/MIR |
 | F-TYPE-18 | tipe fungsi `fn(A) -> R` / closure | ● | ● | ● | ● | ○ | CAT0006 | §22 butir 10 irisan frontend: tangkapan pinjam/move, escape wajib move, panggilan nilai fn-type; lowering native ditolak bernama; fixture `closure_fstring/` |
 | F-TYPE-19 | tipe raw/foreign `raw CStr`, Addr/RawPtr/Fn (PRD §15) | ○ | ◐ | ○ | ◐ | — | CAT0006 | [conflict] butir 1; handle raw/foreign ditolak bernama di admission, tipe hampir tidak bisa lahir (cat.md 12 Des) |
-| F-TYPE-20 | `Self` receiver | ● | ○ | ◐ | ● | — | — | probe P3: `fn f(x: Self) -> Int32` di luar implements/contract **lolos check** tanpa diagnostik — posisi Self tidak ditegakkan sema |
+| F-TYPE-20 | `Self` receiver | ● | ● | ◐ | ● | — | CAT0006 | ditutup 21 Des 2026: `Self` di luar contract/implements ditolak bernama+tutor (`revise_bad_self_outside_contract.cat`); di dalam signature/body implements + signature contract tetap sah; nama internal telanjang `Fn`/`Tuple` juga ditolak bernama (`revise_bad_bare_fn_type.cat`, `revise_bad_bare_tuple_type.cat`), bentuk sah `fn(A) -> R` / `(A, B)` |
 
 ## C. Deklarasi (Decl: FnDecl ShapeDecl ChoiceDecl ImplementsDecl ContractDecl StaticDecl; ImportDecl; ModuleDecl)
 
@@ -453,7 +457,7 @@ keluarga bentuknya; registrasi sema ≠ lowering terbukti.
 |---|---|---|---|---|---|---|---|---|
 | F-BUILTIN-01 | `print(x)` / `println(x)` satu argumen domain terbatas | ● | ● | ● | ● | ● | CAT0006 | agregat/Unit/Float128 ditolak di lokasi argumen; `tests/semantic/run_inline_value_errors.py` |
 | F-BUILTIN-02 | `String.from`, `as_str`, `clone`, `len/is_empty/capacity` | ● | ● | ● | ● | ● | CAT0006 | `revise_bad_string_*.cat`, `revise_bad_string_has_capacity.cat` |
-| F-BUILTIN-03 | `Char.from(UInt32) -> Maybe[Char]`, `x.to[T]()` | ◐ | ◐ | ◐ | ◐ | ● | CAT0006 | Char.from ada `revise_bad_char_from_arg.cat`; `to[T]` PRD §20.2 tidak ditemukan: [conflict] butir 10 |
+| F-BUILTIN-03 | `Char.from(UInt32) -> Maybe[Char]`, `x.to[T]()` | ◐ | ◐ | ◐ | ◐ | ● | CAT0006 | Char.from ada `revise_bad_char_from_arg.cat`; `to[T]` PRD §20.2/§22.13 staged: sejak 21 Des 2026 ditolak bernama+tutor di sema (`revise_bad_to_conversion_staged.cat`), belum terimplementasi |
 | F-BUILTIN-04 | Str `len/is_empty/starts_with/ends_with/contains/get(range)` | ● | ● | ● | ● | ● | CAT0006 | `revise_str_search_methods.cat`, `revise_bad_str_legacy_slice.cat`; byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte ditolak bernama bukan bagian Cat (Setya 2026-12-20) + Span.slice ditolak bernama belum diratifikasi |
 | F-BUILTIN-05 | Vec `len/is_empty/capacity/span/span(a,b)/try_span/push/try_push/pop/replace` | ● | ● | ● | ● | ◐ | CAT0006 | span terbatas native backend default elemen plain-scalar/Id[T], replace frontend lowering staged bernama; truncate/clear/reserve/shrink_to_fit/has_capacity ditolak bernama staged |
 | F-BUILTIN-06 | Arena+Pool `new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len`, static `take()`, Id `==`/`!=` | ● | ● | ◐ | ● | ◐ | CAT0006 | F-TYPE-16; Pool API identik, lowering inline native backend default; tanpa `free` per slot; static Pool payload tanpa drop diterima lewat `take()` (flag atomik, kedua panic); payload drop ditolak bernama |
@@ -638,7 +642,7 @@ dua modul):
 |---|---|---|
 | P1 | `val hold: Int32 = 1` | lolos check — nama legacy adalah identifier biasa (F-LEX-11) |
 | P2 | `fn f() -> Never` | `error[CAT0006]: Unknown type: Never` (F-TYPE-17) |
-| P3 | `fn f(x: Self) -> Int32` di luar implements/contract | **lolos check** — Self tak ditegakkan posisinya (F-TYPE-20) |
+| P3 | `fn f(x: Self) -> Int32` di luar implements/contract | lolos check pada audit dasar; **ditolak bernama sejak 21 Des 2026** (F-TYPE-20, `revise_bad_self_outside_contract.cat`) |
 | P4 | `add(a: 1, b: 2)`; `add(1, 2,)` | CAT0002 generik keduanya (F-DECL-01, F-EXPR-15) |
 | P5 | `fn ghost(x: Int32)` tanpa body + dipanggil | **lolos check**; MIR `mir.fn ghost` badan kosong; return non-Unit tanpa body ditolak CAT0006 (F-DECL-02) |
 | P6 | body metode contract: tipe salah + nama tak dikenal | **lolos check** — body tidak dianalisis (F-DECL-08) |

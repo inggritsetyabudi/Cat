@@ -1,0 +1,5 @@
+// contains is a Str method; a String borrows first.
+fn main() {
+    val text = String.from("abc")
+    println(text.contains("b"))
+}

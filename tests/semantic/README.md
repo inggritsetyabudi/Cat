@@ -3,9 +3,9 @@
 This folder now contains only revised-language frontend fixtures.
 Fixtures live in `fixtures/`.
 
-Recommended runner (from ``):
-- `bash tests/frontend/run_frontend_tests.sh`
-- Override the compiler path if needed with `CLAW_EXE=/path/to/claw.exe bash tests/frontend/run_frontend_tests.sh`
+Recommended runner (from the repository root):
+- `bash tests/semantic/run_frontend_tests.sh`
+- Override the compiler path if needed with `CLAW_EXE=/path/to/claw bash tests/semantic/run_frontend_tests.sh`
 
 Current fixtures:
 - `revise_surface.cat`
@@ -36,9 +36,9 @@ Current fixtures:
   Lock in rejection of `return try`, shorthand error-type mismatch, and a nonterminal `else err` block.
 - `revise_bad_try_owned_reuse.cat`
   Expected to fail because `try` consumes an owned `Result`; its source binding cannot be used again.
-- `../native/fixtures/revise_try_contract.cat`
+- `../codegen/native/fixtures/revise_try_contract.cat`
   Locks in HIR typing for exactly one Result layer, alongside native success/failure coverage.
-- `../native/fixtures/revise_try_owned_result.cat`
+- `../codegen/native/fixtures/revise_try_owned_result.cat`
   Locks in MIR drop behavior and native owned-`Result` propagation/temporary paths, including AddressSanitizer and LeakSanitizer checks when available.
 
 Ownership-specific invalid reuse is asserted by `check` and MIR; the current HIR command emits after semantic analysis and does not run the ownership pass.
@@ -55,5 +55,5 @@ Coverage focus:
 - revised diagnostics for entry and `try` misuse
 
 Backend and native integration suites live separately:
-- `bash tests/backend/run_backend_tests.sh`
-- `bash tests/native/run_native_tests.sh`
+- `bash tests/codegen/backend/run_backend_tests.sh`
+- `bash tests/codegen/native/run_native_tests.sh`

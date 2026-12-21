@@ -135,7 +135,7 @@ Token Lexer::readIdentifierOrKeyword() {
         {"as", TokenKind::KwAs}, {"over", TokenKind::KwOver},
         {"and", TokenKind::KwAnd}, {"or", TokenKind::KwOr}, {"not", TokenKind::KwNot},
         {"in", TokenKind::KwIn},
-        {"fail", TokenKind::KwFail}, {"ref", TokenKind::KwRef}, {"mut", TokenKind::KwMut}, {"try", TokenKind::KwTry},
+        {"ref", TokenKind::KwRef}, {"mut", TokenKind::KwMut}, {"try", TokenKind::KwTry},
         {"foreign", TokenKind::KwForeign}, {"static", TokenKind::KwStatic},
         {"contract", TokenKind::KwContract}, {"implements", TokenKind::KwImplements},
         {"with", TokenKind::KwWith}, {"self", TokenKind::KwSelf},

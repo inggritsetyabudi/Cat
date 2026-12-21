@@ -195,9 +195,11 @@ declarations, with non-fatal warnings carried on the module).
 Every keyword token is accounted for above or here: `fn` `val`
 `var` `return` `if` `else` `loop` `scan` `stop` `skip` `shape`
 `choice` `view` `scope` `import` `share` `super` `as` `over`
-`fail` `pick` `raw` `and` `or` `not` `in` `ref` `mut` `try`
+`pick` `raw` `and` `or` `not` `in` `ref` `mut` `try`
 `foreign` `static` `contract` `implements` `with` `self` `true`
-`false`. Legacy words (`realm`, `hold`, `slot`, `give`, `look`,
+`false`. `fail` is an ordinary identifier: the dead keyword was
+removed 2026-12-21 (`revise_fail_identifier.cat`). Legacy words
+(`realm`, `hold`, `slot`, `give`, `look`,
 `edit`, `when`, `otherwise`, `Rune`, `air`, `oir`, `Bits`, `lift`)
 are honestly rejected: they are not keywords and using them as the
 old syntax is a diagnostic, not a fallback. Generic `of` is excepted

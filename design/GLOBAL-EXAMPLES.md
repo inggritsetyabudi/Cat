@@ -4,6 +4,8 @@ Dokumen pendamping [PRD](prd/PRD.md) ini memperlihatkan penggantian sintaks, buk
 
 ## Config — shape/choice dan identitas
 
+> **Superseded sebagian (19 Des 2026):** contoh `r1 is r2` di bawah memakai arti identitas `ref` lama. PRD §22 butir 9 menetapkan `is` hanya menguji varian `choice`; contoh ini dipertahankan sebagai arsip migrasi dan tidak ditulis ulang — acuan berlaku [PRD §21–22](prd/PRD.md#21-arena-final-arenat-dan-idt).
+
 [PRD §1](prd/PRD.md#1-konstruksi-shape-dan-named-arguments) sudah menampilkan `Config.new` yang mengembalikan `Result` serta literal `Config { ... }` dalam modul pendefinisi. Pengganti contoh identitas historis §22 berikut memakai constructor yang sama, bukan menganggap hasil `Result` langsung sebagai `Config`. Kontrak `Equal` dan matriks error identitas tetap bukan bagian pembuktian sintaks ini.
 
 ```cat proposal
@@ -60,6 +62,8 @@ val v3 = v1 + v2
 ```
 
 ## Node dan Cache — migrasi sintaks, bukan acceptance Arena
+
+> **Superseded (19–21 Des 2026):** pernyataan "Arena tetap eksperimental" dan bentuk `arena.alloc(...)` yang mengembalikan ref di bawah sudah digantikan kontrak final `Arena[T]`/`Id[T]` (PRD §21) dan revisi `Pool[T, N]` (PRD §22 butir 14), keduanya diterima dan terimplementasi di backend default. Contoh dipertahankan apa adanya sebagai arsip migrasi, bukan permukaan berlaku — acuan [PRD §21–22](prd/PRD.md#21-arena-final-arenat-dan-idt).
 
 Pengganti panggilan historis §11 berikut hanya mendemonstrasikan argumen posisional. `Node.new` dan `Cache.new` diasumsikan disediakan modul pendefinisi. `Maybe[ref Node]` memakai `Some`/`None`; borrowed storage, lifetime, dan rekursi bukan klaim dukungan compiler. Arena tetap eksperimental, di luar gerbang v1; migrasi doubly linked/graph ke `vec` + indeks dan audit safety tetap residual terpisah. `Cache` memakai owned `String` sesuai PRD §12, bukan klaim historis bahwa `Str` adalah owned.
 

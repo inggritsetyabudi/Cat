@@ -77,6 +77,42 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         return true;
     }
 
+    // `x.to[T]()` is the decided safe conversion returning
+    // `Maybe[T]` (PRD section 22 point 13), staged and not yet
+    // implemented. The parser reads the bracket group as an
+    // index over the member, so recognize that shape here and
+    // reject it by name instead of cascading field/index errors.
+    // An uppercase index name is a type spelling (variables are
+    // lowercase), so indexing a real `to` field is untouched.
+    if (const auto* index = dynamic_cast<IndexExpr*>(call->callee.get())) {
+        const auto* member = dynamic_cast<MemberExpr*>(index->object.get());
+        const auto* target = dynamic_cast<IdentExpr*>(index->index.get());
+        if (member && member->member == "to" && target &&
+            !target->name.empty() && target->name.front() >= 'A' &&
+            target->name.front() <= 'Z') {
+            analyzeExpr(member->object.get());
+            for (auto& arg : call->args) {
+                analyzeExpr(arg.get());
+            }
+            reportError(
+                call,
+                "`to[" + target->name +
+                    "]()` is staged and not implemented yet (PRD "
+                    "section 22 point 13): the safe conversion "
+                    "returning `Maybe[" +
+                    target->name +
+                    "]` is decided, but the compiler does not "
+                    "accept it yet. Hint: range-check the value "
+                    "first, then convert with `as " +
+                    target->name +
+                    "` (an out-of-range `as` cast panics in every "
+                    "mode).");
+            type = makeUnknownType();
+            analysisResult.exprTypes[call] = type;
+            return true;
+        }
+    }
+
     {
         // Calling a function-typed value (PRD section 22 point 10):
         // a closure binding, a `fn(...) -> ...` parameter, a shape
@@ -771,7 +807,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             "{ ... } }`.");
                     skipCalleeAnalysis = true;
                 } else if (!receiverType.isUnknown() && !lookupShapeForType(receiverType)) {
-                    reportError(call, "Type '" + receiverType.name + "' does not provide method '" + member->member + "'.");
+                    reportError(
+                        call,
+                        "Type '" + receiverType.name +
+                            "' does not provide method '" + member->member +
+                            "'." +
+                            builtin_methods::nearMissMethodHint(
+                                receiverType.name, member->member));
                     skipCalleeAnalysis = true;
                 }
             }

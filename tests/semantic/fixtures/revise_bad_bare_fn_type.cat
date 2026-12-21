@@ -1,0 +1,9 @@
+// Fn is the internal name of the fn(A) -> R form, not a type
+// a program can spell.
+fn apply(callback: Fn) -> Int32 {
+    return 1
+}
+
+fn main() {
+    println(0)
+}

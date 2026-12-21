@@ -3,7 +3,7 @@
 C@ diciptakan menjawab lifetime Rust: **lifetime dihilangkan dari permukaan
 pemakai, compiler yang menangani** (keputusan Setya, 18 Des 2026). Pemakai
 menulis ownership dan borrow yang eksplisit — `val`/`var`, `ref`,
-`ref mut`, move, `scope`, `Anchor`, `Arena` — dan tidak pernah menulis,
+`ref mut`, move, `scope`, `Anchor`, `Arena[T]`, `Pool[T, N]` — dan tidak pernah menulis,
 menamai, atau mengutak-atik parameter lifetime. Tidak ada sintaks lifetime
 untuk dipelajari, dan tidak ada anotasi yang harus ditambahkan supaya
 program yang benar diterima.
@@ -47,8 +47,9 @@ yang auditable. Yang ditangani compiler: membuktikan borrow tidak hidup
 lebih lama dari pemiliknya, urutan drop, dan penolakan escape — tanpa
 meminta pemakai membuktikannya lewat anotasi.
 
-Batas implementasi saat ini (checker path-based/lexical, belum dataflow
-CFG penuh, `ref mut[s]` staged) ada di
+Batas implementasi saat ini (checker utama path-based/lexical plus gerbang
+MIR move-state/liveness parsial, belum checker dataflow CFG penuh sebagai
+spesifikasi PRD §22 butir 5, `ref mut[s]` staged ditolak bernama) ada di
 [status implementasi](../compiler/STATUS.md). Kontrak normatifnya:
 [`spec/ownership/`](../../spec/ownership/README.md); aturan bahasa yang
 berlaku hari ini: [`SPEC.md`](../../SPEC.md); desain yang diratifikasi:

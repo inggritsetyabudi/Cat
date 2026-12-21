@@ -519,23 +519,27 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             : makeUnknownType();
 
         // Scanning a Vec, Array, or Span hands out a ref to each
-        // element for the whole body, so the owner behind the
-        // iterable is borrowed (ref) until the scan ends:
-        // reassigning, moving, or mutating it mid-scan
-        // (push/pop/replace, an index store) would free or rewrite
-        // the elements under the item ref. The view kind does not
-        // matter: an inline `ref names`, `ref holder.values`, or
-        // `numbers.span()` creates no lexical borrow binding, so
-        // without this token nothing stops mutation of the owner
-        // itself (sema only rejects mutation *through* a shared
-        // view). A `ref mut` view is included because mutation
-        // through the view itself is a reborrow nested under the
-        // view's own borrow, so only this token stops it.
+        // element for the whole body, and scanning a Str walks the
+        // owner's byte buffer, so the owner behind the iterable is
+        // borrowed (ref) until the scan ends: reassigning, moving,
+        // or mutating it mid-scan (push/pop/replace, an index
+        // store, replacing a String) would free or rewrite the
+        // storage under the scan. The view kind does not matter:
+        // an inline `ref names`, `ref holder.values`,
+        // `numbers.span()`, or `text.as_str()` creates no lexical
+        // borrow binding, so without this token nothing stops
+        // mutation of the owner itself (sema only rejects mutation
+        // *through* a shared view). A `ref mut` view is included
+        // because mutation through the view itself is a reborrow
+        // nested under the view's own borrow, so only this token
+        // stops it. A Str over a literal or a temporary owner
+        // resolves to no borrow path and needs no token: the
+        // temporary lives for the whole scan.
         const ResolvedType iterableType = typeOfExpr(scan->iterable.get());
         std::optional<BorrowToken> scanBorrow;
         const bool scanBorrowsOwner =
             iterableType.name == "Vec" || iterableType.name == "Array" ||
-            iterableType.name == "Span";
+            iterableType.name == "Span" || iterableType.name == "Str";
         if (scanBorrowsOwner) {
             if (auto token = resolveBorrowPath(scan->iterable.get())) {
                 // On a view binding resolveBorrowPath returns the

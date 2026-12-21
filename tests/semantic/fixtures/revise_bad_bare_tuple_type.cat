@@ -1,0 +1,9 @@
+// Tuple is the internal name of the (A, B) form, not a type
+// a program can spell.
+fn pair(value: Tuple) -> Int32 {
+    return 1
+}
+
+fn main() {
+    println(0)
+}

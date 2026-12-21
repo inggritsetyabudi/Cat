@@ -94,6 +94,12 @@ private:
     // True only while resolving a `foreign c` signature, where the
     // `raw CStr` spelling is legal; everywhere else it is rejected.
     bool inForeignSignature = false;
+    // True only while resolving contract or implements method
+    // signatures, where `Self` names the implementing type;
+    // everywhere else (including method bodies, where the
+    // concrete type is known) the spelling is rejected by name
+    // in resolveTypeNode.
+    bool selfTypeAllowed = false;
     // Set only while analyzing a call that is itself an expression
     // statement (or a Unit function tail); consumed by that call so
     // nested calls never inherit statement context. Arena.reset is a

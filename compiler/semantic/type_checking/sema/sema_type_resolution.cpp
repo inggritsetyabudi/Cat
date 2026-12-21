@@ -14,6 +14,16 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
     const TypeNode* node,
     const std::unordered_set<std::string>& localTypeParams) {
     if (node && node->name == "Self") {
+        if (!selfTypeAllowed) {
+            reportError(
+                node->span,
+                "`Self` is only available inside a contract or an "
+                "implements block, where it names the implementing "
+                "type. Hint: write the concrete type here, or move "
+                "this signature into a contract method such as "
+                "`fn clone(self: ref) -> Self`.");
+            return makeUnknownType("Self");
+        }
         // `Self` is the implementing type parameter of a contract or
         // implements block; marking it generic lets substitution
         // replace it with the concrete target type.

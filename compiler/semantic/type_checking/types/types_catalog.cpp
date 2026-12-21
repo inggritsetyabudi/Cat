@@ -156,6 +156,40 @@ ResolvedType TypeCatalog::resolveType(
         return fn;
     }
 
+    // `Fn` and `Tuple` are internal names for the `fn(A) -> R`
+    // and `(A, B)` type forms above, not types a program can
+    // spell: a bare `Fn`/`Tuple` (any casing, with or without
+    // bracket arguments) is rejected by name instead of
+    // resolving as an arity-0 builtin. A generic parameter that
+    // happens to carry the name still shadows it.
+    if (!contains(localTypeParams, node->name)) {
+        std::string folded = node->name;
+        for (char& character : folded) {
+            if (character >= 'A' && character <= 'Z') {
+                character = static_cast<char>(character - 'A' + 'a');
+            }
+        }
+        const std::string canonical =
+            folded == "fn" ? "Fn" : folded == "tuple" ? "Tuple" : "";
+        if (!canonical.empty()) {
+            if (diagnostics) {
+                diagnostics->push_back(Diagnostic{
+                    "semantic",
+                    canonical == "Fn"
+                        ? "`Fn` is not a type you can write: a function "
+                          "value type spells its signature, for example "
+                          "`fn(Int32) -> Int32`. Hint: replace `Fn` with "
+                          "the `fn(...) -> ...` form."
+                        : "`Tuple` is not a type you can write: a tuple "
+                          "type spells its elements, for example "
+                          "`(Int32, Str)`. Hint: replace `Tuple` with "
+                          "the `(A, B)` form.",
+                    node->span});
+            }
+            return makeUnknownType(canonical);
+        }
+    }
+
     ResolvedType type;
     type.name = contains(localTypeParams, node->name) ? node->name : canonicalTypeName(node->name);
     if (!contains(localTypeParams, node->name)) {

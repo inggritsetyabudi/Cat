@@ -1,0 +1,10 @@
+// fail is an ordinary identifier: the dead keyword was removed.
+fn fail(value: Int32) -> Int32 {
+    return value + 1
+}
+
+fn main() {
+    val fail_count = fail(41)
+    val fail = fail_count
+    println(fail)
+}
