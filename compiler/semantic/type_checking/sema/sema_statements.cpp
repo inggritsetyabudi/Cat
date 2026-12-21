@@ -722,6 +722,21 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             if (!isImplicitTailExpr(exprStmt) && typeIsMustUse(exprType)) {
                 std::string arenaMustUse;
                 if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr.get())) {
+                    if (const auto* index = dynamic_cast<const IndexExpr*>(call->callee.get())) {
+                        const auto* toMember =
+                            dynamic_cast<const MemberExpr*>(index->object.get());
+                        const auto* target =
+                            dynamic_cast<const IdentExpr*>(index->index.get());
+                        if (toMember && toMember->member == "to" && target) {
+                            arenaMustUse =
+                                "the `Maybe` from `to[" + target->name +
+                                "]()` must be used; handle `None` for a "
+                                "value outside the `" +
+                                target->name +
+                                "` range with `pick`, or bind it to `_` "
+                                "explicitly if you intend to ignore it.";
+                        }
+                    }
                     if (const auto* member = dynamic_cast<const MemberExpr*>(call->callee.get())) {
                         const ResolvedType* receiverType = lookupExprType(member->object.get());
                         if (receiverType && (receiverType->name == "Arena" ||

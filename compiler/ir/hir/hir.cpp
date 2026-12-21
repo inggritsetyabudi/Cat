@@ -741,7 +741,7 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
             if (i > 0) {
                 out << ", ";
             }
-            out << closure->captures[i];
+            out << closure->captures[i].name;
         }
         out << ") ";
         if (closure->bodyBlock) {

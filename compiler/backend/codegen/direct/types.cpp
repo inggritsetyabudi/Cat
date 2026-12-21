@@ -13,7 +13,12 @@ namespace claw::codegen::direct {
 llvm::Type* direct_llvm_type(
     llvm::LLVMContext& context, std::string_view normalized_type,
     llvm::StructType* slice_type, llvm::StructType* buffer_type) {
-    if (normalized_type == "Unit") return llvm::Type::getVoidTy(context);
+    // Stored Unit is a zero-size value, [0 x i8] (the same form a
+    // Unit shape/tuple field already takes); a Unit function
+    // return stays void at the signature, never this type.
+    if (normalized_type == "Unit") {
+        return llvm::ArrayType::get(llvm::Type::getInt8Ty(context), 0);
+    }
     if (normalized_type == "Bool") return llvm::Type::getInt1Ty(context);
     if (normalized_type == "Float32") return llvm::Type::getFloatTy(context);
     if (normalized_type == "Float64") return llvm::Type::getDoubleTy(context);
@@ -27,7 +32,9 @@ llvm::Type* direct_llvm_type(
         "internal compiler error: unsupported type reached native code generation: '" + std::string(normalized_type) + "'.");
 }
 
-std::string runtime_print_symbol(std::string_view callee, std::string_view effective_type) {
+namespace {
+
+std::string runtime_format_suffix(std::string_view effective_type) {
     std::string suffix;
     if (effective_type == "UInt8") {
         suffix = "u8";
@@ -54,7 +61,24 @@ std::string runtime_print_symbol(std::string_view callee, std::string_view effec
     } else {
         suffix = "i" + std::to_string(direct_integer_bit_width(effective_type));
     }
-    return "claw.runtime." + std::string(callee) + "." + suffix;
+    return suffix;
+}
+
+} // namespace
+
+std::string runtime_print_symbol(std::string_view callee, std::string_view effective_type) {
+    return "claw.runtime." + std::string(callee) + "." +
+        runtime_format_suffix(effective_type);
+}
+
+std::string runtime_show_symbol(std::string_view effective_type) {
+    // Char is the one divergence: print renders its codepoint as
+    // an integer (i32 suffix above), Show renders the scalar
+    // itself, UTF-8 encoded.
+    if (effective_type == "Char") {
+        return "claw.runtime.show.char";
+    }
+    return "claw.runtime.show." + runtime_format_suffix(effective_type);
 }
 
 bool runtime_print_uses_pointer(std::string_view effective_type) {

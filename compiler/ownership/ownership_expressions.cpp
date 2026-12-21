@@ -296,7 +296,8 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         // creating a borrow-capture closure is rejected even after
         // the closure's last call).
         std::vector<std::pair<std::string, TrackedVar>> captureStates;
-        for (const std::string& name : closure->captures) {
+        for (const ClosureCapture& capture : closure->captures) {
+            const std::string& name = capture.name;
             const auto it = varStates.find(name);
             if (it == varStates.end()) {
                 continue;
@@ -337,6 +338,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 ? closureType.params[i]
                 : makeUnknownType();
             paramState.storageState = StorageState::Initialized;
+            paramState.backendBindingKey = closure->params[i].backendBindingKey;
             defineTrackedVar(closure->params[i].name, paramState);
         }
         for (const auto& [name, state] : captureStates) {

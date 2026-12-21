@@ -42,10 +42,10 @@ mengubah keduanya.
 | 7 | Annotation `@` | `G2-PRD-22-ANNOTATION` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; `@inline` konflik terbuka |
 | 8 | Payload `choice` posisional | (tanpa atom §22 sendiri) | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler] |
 | 9 | Bitwise + `is` | `G2-PRD-22-BITWISE-IS` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; varian shift eksplisit belum diputuskan |
-| 10 | Closure | `G2-PRD-22-CLOSURE` [diputuskan] | Irisan `G2-CLOSURE-FRONTEND` [diterima compiler]; lowering native staged bernama |
-| 11 | F-string tanpa format-spec | `G2-PRD-22-FSTRING` [diputuskan] | Irisan `G2-FSTRING-FRONTEND` [diterima compiler]; lowering native staged bernama |
-| 12 | `Char`/`String`/`Unit` | `G2-PRD-22-CHAR-STRING-UNIT` [diputuskan] | Irisan `G2-SCALAR-FINAL` [diterima compiler]; elemen koleksi `Unit` dan lowering `Unit` tersimpan staged bernama |
-| 13 | Overflow panic semua mode | `G2-PRD-22-OVERFLOW` [diterima compiler] | Backend default; `x.to[T]()` belum terimplementasi |
+| 10 | Closure | `G2-PRD-22-CLOSURE` [diputuskan] | Irisan `G2-CLOSURE-FRONTEND` dan `G2-CLOSURE-NATIVE` [diterima compiler]; di luar irisan skalar staged bernama |
+| 11 | F-string tanpa format-spec | `G2-PRD-22-FSTRING` [diputuskan] | Irisan `G2-FSTRING-FRONTEND` + `G2-FSTRING-NATIVE` [diterima compiler]; interpolasi Show user/derive staged bernama |
+| 12 | `Char`/`String`/`Unit` | `G2-PRD-22-CHAR-STRING-UNIT` [diputuskan] | Irisan `G2-SCALAR-FINAL` [diterima compiler]; elemen koleksi `Unit` + lowering `Unit` tersimpan native (21 Des 2026); aritmetika Char terbuka |
+| 13 | Overflow panic semua mode | `G2-PRD-22-OVERFLOW` [diterima compiler] | Backend default; `x.to[T]()` integer→integer `Maybe[T]` terimplementasi (21 Des 2026) |
 | 14 | `Pool[T, N]` + `static` `take()` | `G2-PRD-22-POOL` [diputuskan] | Irisan `G2-ARENA-FINAL`, `G2-POOL-FRONTEND`, `G2-POOL-NATIVE`, `G2-STATIC-TAKE` [diterima compiler] |
 
 ## 1. Fungsi generik dan klausa `with`
@@ -297,11 +297,18 @@ dan suite `tests/codegen/native/run_shift_defect_tests.py`.
 
 Status: atom `G2-PRD-22-CLOSURE` **[diputuskan]**; irisan
 `G2-CLOSURE-FRONTEND` **[diterima compiler]** untuk pelacakan frontend
-(parser/sema/ownership/HIR/MIR/LIR). Lowering native staged dan ditolak
-bernama di admission, dan tipe `fn` belum membedakan tangkapan
-pinjam/milik, sehingga escape closure pinjam lewat parameter `fn` belum
-terlacak di callee. Bukti: fixture
-[`tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat`](../../tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat)
+(parser/sema/ownership/HIR/MIR/LIR) dan irisan `G2-CLOSURE-NATIVE`
+**[diterima compiler]** untuk lowering native tangkapan skalar
+(pinjam/move termasuk mutasi, parameter skalar/Str, return
+skalar/Str/Unit) exact debug+release di backend default. Di luar
+irisan itu (tangkapan owned/agregat, signature owned/agregat/
+pinjaman/fn bersarang, simpan closure di field/payload/koleksi,
+return binding closure) lowering staged dan ditolak bernama di
+admission, dan tipe `fn` belum membedakan tangkapan pinjam/milik,
+sehingga escape closure pinjam lewat parameter `fn` belum terlacak
+penuh di callee. Bukti: fixture
+[`tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat`](../../tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat),
+[`tests/codegen/native/fixtures/revise_closure_native.cat`](../../tests/codegen/native/fixtures/revise_closure_native.cat),
 dan negatif `revise_bad_closure_*.cat` di direktori yang sama.
 
 ## 11. F-string
@@ -318,11 +325,21 @@ dan negatif `revise_bad_closure_*.cat` di direktori yang sama.
 
 Status: atom `G2-PRD-22-FSTRING` **[diputuskan]**; irisan
 `G2-FSTRING-FRONTEND` **[diterima compiler]** untuk pelacakan frontend
-(lexer bermode nested, sema wajib `Show`, HIR/MIR/LIR). Lowering native
-(konversi `Show` + penambahan string) staged dan ditolak bernama di
-admission. Bukti: fixture
-[`tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat`](../../tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat)
-dan negatif `revise_bad_fstring_*.cat` di direktori yang sama.
+(lexer bermode nested, sema wajib `Show`, HIR/MIR/LIR) dan irisan
+`G2-FSTRING-NATIVE` **[diterima compiler]** untuk lowering native
+interpolasi `Show` bawaan di backend default: semua lebar integer,
+`Bool`, `Char` (dirender sebagai dirinya, UTF-8), `Float32`/`Float64`
+(dirender persis seperti `print`: `%.9g`/`%.17g`), serta `Str`/`String`
+yang dipinjam; hasil `String` milik pemanggil di-drop tepat sekali dan
+temporary owned yang diinterpolasi di-drop tepat sekali sesudah
+ekspansi. Interpolasi tipe `Show` tulisan tangan atau `@derive` masih
+staged dan ditolak bernama di admission (panggil `show()` lalu
+interpolasi `String` hasilnya). Bukti: fixture
+[`tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat`](../../tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat),
+negatif `revise_bad_fstring_*.cat` di direktori yang sama, dan
+[`tests/codegen/native/fixtures/revise_fstring_native.cat`](../../tests/codegen/native/fixtures/revise_fstring_native.cat)
+exact debug+release plus penolakan terpin
+`revise_fstring_rejected.cat`/`revise_fstring_derived_rejected.cat`.
 
 ## 12. `Char`, `String`, dan `Unit`
 
@@ -349,12 +366,17 @@ Status: atom `G2-PRD-22-CHAR-STRING-UNIT` **[diputuskan]**; irisan
 bilangan atas teks, dan `Unit` tersimpan di frontend (binding, parameter,
 field shape, payload choice, elemen tuple, `Maybe[Unit]`/`Result[Unit, E]`,
 payload Arena/Pool, `ref Unit`, `static`, `==`/`!=`). Elemen koleksi
-`Vec[Unit]`/`Span[Unit]`/`Array[Unit, N]` dan lowering native `Unit`
-tersimpan staged bernama (kesetaraan `Unit` ter-lowering konstan di
-backend default). Aritmetika `Char` tidak diputuskan butir ini dan tetap
+`Vec[Unit]`/`Span[Unit]`/`Array[Unit, N]`, payload `Arena[Unit]`/
+`Pool[Unit, N]`, dan lowering native `Unit` tersimpan terimplementasi
+21 Des 2026 (slot dummy satu byte mengikuti stride layout
+`max(size, 1)`; nilai tersimpan `[0 x i8]`; exact debug+release).
+Elemen `Unit` di `Set`/`Map`/`Queue` tetap staged bernama bersama
+storage-nya, dan elemen zero-size non-`Unit` ditolak bernama di
+admission. Aritmetika `Char` tidak diputuskan butir ini dan tetap
 terbuka. Bukti: fixture
-[`tests/semantic/fixtures/scalar_final/revise_unit_value.cat`](../../tests/semantic/fixtures/scalar_final/revise_unit_value.cat)
-dan fixture `scalar_final/` lainnya di runner frontend.
+[`tests/semantic/fixtures/scalar_final/revise_unit_value.cat`](../../tests/semantic/fixtures/scalar_final/revise_unit_value.cat),
+`tests/codegen/native/fixtures/revise_unit_collections.cat`, dan
+fixture `scalar_final/` lainnya di runner frontend.
 
 ## 13. Overflow dan aritmetika eksplisit
 
@@ -382,9 +404,12 @@ dan fixture `scalar_final/` lainnya di runner frontend.
   MIR/LIR, dan biaya cek di release belum diukur.
 
 Status: `G2-PRD-22-OVERFLOW` **[diterima compiler]** di backend default
-termasuk `--release`. Konversi aman `x.to[T]()` yang mengembalikan `Maybe`
-belum terimplementasi dan ditolak bernama staged; receiver `ref T` untuk
-method eksplisit ditolak sema. Bukti: suite
+termasuk `--release`. Konversi aman `x.to[T]()` terimplementasi
+21 Des 2026: integer ke integer (11 tipe) mengembalikan `Maybe[T]`
+must-use, `None` di luar rentang di semua mode; `to[Char]()` ditolak
+bernama menunjuk `Char.from`, receiver/target float ditolak bernama
+karena konversi float mempertahankan perilaku `as` yang diputuskan.
+Receiver `ref T` untuk method eksplisit ditolak sema. Bukti: suite
 `tests/codegen/native/run_overflow_tests.py`, fixture
 [`revise_overflow_checked_methods.cat`](../../tests/semantic/fixtures/revise_overflow_checked_methods.cat)
 dan

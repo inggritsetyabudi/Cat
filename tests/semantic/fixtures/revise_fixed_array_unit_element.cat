@@ -1,0 +1,3 @@
+fn main() {
+    val values: Array[Unit, 2] = [println(1), println(2)]
+}

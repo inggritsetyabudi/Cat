@@ -147,7 +147,8 @@ void FunctionBuilder::materialize_iter_binding(const PendingIterBinding& binding
         llvm::Value* pointer =
             builder.CreateExtractValue(iterable, {0}, temp_name("str.ptr"));
         element_pointer = builder.CreateInBoundsGEP(
-            abi_type(binding.item_type), pointer, {index}, temp_name("iter.item.ptr"));
+            slot_abi_type(binding.item_type), pointer, {index},
+            temp_name("iter.item.ptr"));
     }
     // An owned element binds as `ref T` (PRD section 22 point 5):
     // the item identity holds the element address inside the
@@ -293,7 +294,8 @@ llvm::Value* FunctionBuilder::index_address(
     trap_branch(in_bounds);
     llvm::Value* pointer = builder.CreateExtractValue(object_value, {0}, temp_name("str.ptr"));
     return builder.CreateInBoundsGEP(
-        abi_type(element_type), pointer, {index_value}, temp_name("index.element_ptr"));
+        slot_abi_type(element_type), pointer, {index_value},
+        temp_name("index.element_ptr"));
 }
 
 void FunctionBuilder::build_index(const LirIndexInst& index) {
@@ -413,7 +415,7 @@ DirectFieldInfo FunctionBuilder::field_info_for(
         const DirectTypeInfo element = type_info(aggregate.element_type);
         return DirectFieldInfo{
             std::string(field), aggregate.element_type,
-            index * element.size_bytes, element.size_bytes,
+            index * direct_slot_stride(element), element.size_bytes,
             element.align_bytes};
     }
     for (const DirectFieldInfo& item : aggregate.fields) {

@@ -1,0 +1,15 @@
+// x.to[T]() safe integer conversion (PRD section 22 point 13):
+// Maybe[T], None when the value does not fit.
+fn main() {
+    val value: Int32 = 300
+    val small: Maybe[Int8] = value.to[Int8]()
+    pick small {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    val wide: Maybe[Int64] = value.to[Int64]()
+    pick wide {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+}

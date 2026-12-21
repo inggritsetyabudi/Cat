@@ -376,7 +376,21 @@ private:
             return pointerLayout(type.describe(), target, true, TypeLayoutKind::Pointer, AbiPassKind::Direct);
         }
         if (type.name == "Fn") {
-            return pointerLayout(type.describe(), target, true, TypeLayoutKind::Pointer, AbiPassKind::Direct, "claw-function");
+            // A closure value is a fat pointer: the code pointer of
+            // the outlined body thunk plus the capture environment
+            // pointer (null when nothing is captured).
+            TypeLayoutInfo layout;
+            layout.typeName = type.describe();
+            layout.repr = "claw-function";
+            layout.abi = "claw";
+            layout.kind = TypeLayoutKind::Aggregate;
+            layout.ffiStable = false;
+            layout.alignBytes = pointerSizeBytes(target);
+            layout.sizeBytes = pointerSizeBytes(target) * 2;
+            layout.fields.push_back(LayoutFieldInfo{"code", makeUnknownType("RawPtr"), 0, pointerSizeBytes(target), pointerSizeBytes(target)});
+            layout.fields.push_back(LayoutFieldInfo{"env", makeUnknownType("RawPtr"), pointerSizeBytes(target), pointerSizeBytes(target), pointerSizeBytes(target)});
+            layout.passKind = classifyAggregatePass(layout);
+            return layout;
         }
         if (type.name == "CStr") {
             return pointerLayout(type.describe(), target, true, TypeLayoutKind::Pointer, AbiPassKind::Direct, "claw-cstr");

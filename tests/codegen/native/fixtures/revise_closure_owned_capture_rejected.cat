@@ -1,0 +1,8 @@
+// Owned capture is staged: admission rejects by name, sentinel
+// artifacts stay byte-identical.
+fn main() -> Int32 {
+    val text = String.from("cat")
+    val show = move || text.len()
+    println(show())
+    return 0
+}

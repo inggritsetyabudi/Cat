@@ -134,6 +134,11 @@ LirSafetyTag classifyCallSafety(const MirCallInst& call) {
     }
 
     const std::string builtinName = call.builtinTag.has_value() ? tailSegment(*call.builtinTag) : tailSegment(call.callee);
+    // Safe conversion `<Source>.to[<Target>]` yields Maybe and
+    // cannot defect, like checked_*; proven-safe.
+    if (builtinName.starts_with("to[") && call.builtinTag.has_value()) {
+        return LirSafetyTag::ProvenSafe;
+    }
     if (!isKnownBuiltinMethod(builtinName) && !call.builtinTag.has_value()) {
         return LirSafetyTag::None;
     }

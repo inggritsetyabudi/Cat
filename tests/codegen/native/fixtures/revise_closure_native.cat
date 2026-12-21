@@ -1,0 +1,102 @@
+// Closure native lowering (PRD section 22 point 10): non-capturing
+// and scalar-capture closures called directly, through bindings,
+// and through fn(A) -> R parameters, exact on the default backend.
+fn apply_once(f: fn(Int32) -> Int32, value: Int32) -> Int32 {
+    return f(value)
+}
+
+fn apply_twice(f: fn(Int32) -> Int32, value: Int32) -> Int32 {
+    return f(f(value))
+}
+
+fn make_adder(base: Int32) -> fn(Int32) -> Int32 {
+    return move |x| x + base
+}
+
+fn main() -> Int32 {
+    // Borrow capture of a scalar through a binding, called twice.
+    val factor = 3
+    val scale = |x: Int32| x * factor
+    println(scale(4))
+    println(scale(5))
+    // Borrow closure through a parameter; still usable afterwards.
+    println(apply_once(scale, 7))
+    println(scale(2))
+    // Non-capturing closure as an argument.
+    println(apply_twice(|x| x + 1, 10))
+    // Block closure with two parameters through a typed binding.
+    val add: fn(Int32, Int32) -> Int32 = |x, y| -> {
+        val sum = x + y
+        return sum * 2
+    }
+    println(add(2, 3))
+    // Move closure returned from a function, called twice, and a
+    // returned closure called directly.
+    val adder = make_adder(100)
+    println(adder(1))
+    println(adder(2))
+    println(make_adder(7)(5))
+    // Mutated move capture accumulates across calls, then moves
+    // into a parameter whose drop frees the environment.
+    var total = 0
+    val bump = move |x: Int32| -> {
+        total = total + x
+        return total
+    }
+    println(bump(5))
+    println(bump(7))
+    println(apply_once(bump, 3))
+    // Assignment replaces the closure value; the old environment
+    // drops exactly once on each replacement.
+    var f: fn(Int32) -> Int32 = |x| x + 1
+    println(f(1))
+    val base = 40
+    f = move |x| x + base
+    println(f(2))
+    f = |x| x * 2
+    println(f(21))
+    // Closure creation in a loop: borrow and move environments.
+    var i = 0
+    var sum = 0
+    loop i < 3 {
+        val offset = i * 10
+        val add_offset = move |x: Int32| x + offset
+        val mul_i = |x: Int32| x + offset
+        sum = sum + add_offset(1) + mul_i(0)
+        i = i + 1
+    }
+    println(sum)
+    // Nested closure capturing an outer parameter and capture.
+    val outer_base = 5
+    val nested = move |x: Int32| -> {
+        val inner = |y: Int32| y + x + outer_base
+        return inner(10)
+    }
+    println(nested(1))
+    // Str, Bool, Char, Float64, and Unit signatures.
+    val greet = |name: Str| name
+    println(greet("cat"))
+    val negate = |flag: Bool| not flag
+    println(negate(true))
+    val echo_char = |c: Char| c
+    println(echo_char('a'))
+    val twice_float = |value: Float64| value * 2.0
+    println(twice_float(1.25))
+    val show = |x: Int32| -> {
+        println(x)
+    }
+    show(9)
+    // Wide scalar capture.
+    val big: Int64 = 10000000000
+    val add_big = |x: Int64| x + big
+    println(add_big(5))
+    // Closure value chosen by an if expression.
+    val pick_first = big > 0
+    val chosen: fn(Int32) -> Int32 = if pick_first {
+        move |x| x + 1
+    } else {
+        move |x| x + 2
+    }
+    println(chosen(41))
+    return 0
+}

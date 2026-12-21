@@ -24,6 +24,21 @@ FRONTEND = HERE.parent.parent / "semantic" / "fixtures"
 
 ADMITTED = {
     "single-file": (FIXTURES / "revise_single_file.cat", "3\n"),
+    # Safe integer conversion x.to[T]() -> Maybe[T] (PRD section
+    # 22 point 13), exact in debug and release.
+    "to-conversion": (
+        FIXTURES / "revise_to_conversion.cat",
+        "100\nnone\n-5\n127\nnone\nnone\n100\nnone\n100\n100\n"
+        "none\n100\n-2147483648\nnone\n9223372036854775807\nnone\n"
+        "170141183460469231731687303715884105727\nnone\n100\nnone\n42\n"),
+    # Unit collection elements + stored Unit (points 5 and 12).
+    "unit-collections": (
+        FIXTURES / "revise_unit_collections.cat",
+        "3\n4\n2\n2\n0\n2\n0\n72\n"),
+    "pool-unit-payload": (
+        FIXTURES / "revise_pool_unit_payload.cat", "1\n"),
+    "unit-value": (
+        FRONTEND / "scalar_final" / "revise_unit_value.cat", "1\n10\n"),
     "implicit-return": (FIXTURES / "revise_implicit_return.cat", "42\n"),
     # Ownership slice: aggregate (shape/tuple) + choice + try + owned drop
     # as one admission unit. Expected stdout is pinned;
@@ -196,6 +211,24 @@ ADMITTED = {
     "foreign-c-scalar": (
         FIXTURES / "revise_foreign_c_scalar.cat",
         "42\n123456789\ntrue\nfalse\n65\n16777216\ntrue\n71876166\n1\n3\n4\n"),
+    # F-string native lowering (PRD section 22 point 11): builtin
+    # Show interpolation (every integer width incl. MIN/MAX, Bool,
+    # Char UTF-8, Float32 %.9g / Float64 %.17g as print renders,
+    # Str/String borrowed, owned temporaries dropped once, nested
+    # f-string, literal braces) expands to an owned String.
+    "fstring-native": (
+        FIXTURES / "revise_fstring_native.cat",
+        "-128 255 -32768 65535\n"
+        "-2147483648 4294967295\n"
+        "-9223372036854775808 18446744073709551615 18446744073709551615\n"
+        "-170141183460469231731687303715884105728\n"
+        "340282366920938463463374607431768211455\n"
+        "true false zé😀\n"
+        "0.100000001 0.10000000000000001 2 1.5\n"
+        "name=cat owned=owned x=7 temp=tmp nested=in 7 show=(7, pt)\n"
+        "owned\npt\nn=7 s=owned\nmut=5\nstatic 5\nchar=é\n"
+        "braces={{}} empty=[] lit=42 ch=q b=false str=hi\n"
+        "0\nplain\ncatcatowned\n1144\ndone 7\n"),
     # Cheap-REJECTED slice: same-name bindings in disjoint branches,
     # zero/exponent float literals, and borrowed scalar objects. These
     # were the last sweep rejections outside Arena/view/ref[s].
@@ -397,6 +430,17 @@ ADMITTED = {
         "stored\n5\n10\nstored\n6\n5\n"),
     "vec-owned-push-oom-abort": (
         FIXTURES / "revise_vec_owned_push_oom_abort.cat", "5\n5\n"),
+    # Closure scalar slice (PRD section 22 point 10): non-capturing
+    # and scalar borrow/move captures, direct/binding/parameter
+    # calls, mutated move capture, nested closure, Str/Bool/Char/
+    # Float64/Unit signatures, loop creation, if-chosen closure.
+    "closure-basic": (
+        FRONTEND / "closure_fstring" / "revise_closure_basic.cat",
+        "12\n12\n10\n101\n5\n"),
+    "closure-native": (
+        FIXTURES / "revise_closure_native.cat",
+        "12\n15\n21\n6\n12\n10\n101\n102\n12\n5\n12\n15\n2\n42\n42\n63\n"
+        "16\ncat\nfalse\n97\n2.5\n9\n10000000005\n42\n"),
 }
 # Bounds defects trap (llvm.trap + unreachable, no message): the default
 # run must trap exactly, including the signal exit.
@@ -486,14 +530,41 @@ REJECTED = {
         "main:4:13: function 'main' block 'entry': "
         "external call 'measure' linkage 'measure' (abi 'claw') is "
         "not supported by the native backend yet"),
-    # Pool[T, N] admits any natively resolved payload, owned
-    # included; a Unit payload stays rejected by name at admission,
-    # the same boundary as Arena[Unit].
-    "pool-unit-payload-staged": (
-        FIXTURES / "revise_pool_unit_payload_rejected.cat",
-        "builtin result type 'Pool[Unit, 2]' is not supported by "
-        "the native backend yet (Pool[T, N] inline storage is "
-        "admitted when its payload type resolves natively"),
+    # F-string interpolation of a user or `@derive`d Show type stays
+    # rejected by name at admission (builtin Show lowers natively);
+    # sentinels must stay byte-identical.
+    "fstring-user-show-staged": (
+        FIXTURES / "revise_fstring_rejected.cat",
+        "builtin 'FString.format' interpolation of type "
+        "'revise_fstring_rejected::Point' is not supported by the "
+        "native backend yet: only builtin scalar/text Show lowers "
+        "natively today; user, derived, and container Show lowering "
+        "is staged"),
+    "fstring-derived-show-staged": (
+        FIXTURES / "revise_fstring_derived_rejected.cat",
+        "builtin 'FString.format' interpolation of type "
+        "'revise_fstring_derived_rejected::Point' is not supported "
+        "by the native backend yet: only builtin scalar/text Show "
+        "lowers natively today; user, derived, and container Show "
+        "lowering is staged"),
+    # Closure staged subsets (PRD section 22 point 10): owned
+    # captures, field storage, returning a closure binding, and
+    # owned signatures reject by name with sentinels intact.
+    "closure-owned-capture-staged": (
+        FIXTURES / "revise_closure_owned_capture_rejected.cat",
+        "closure lowering admits scalar captures"),
+    "closure-borrow-owned-capture-staged": (
+        FIXTURES / "revise_closure_borrow_owned_capture_rejected.cat",
+        "closure lowering admits scalar captures"),
+    "closure-field-staged": (
+        FIXTURES / "revise_closure_field_rejected.cat",
+        "stores a closure, which is staged"),
+    "closure-return-binding-staged": (
+        FIXTURES / "revise_closure_return_binding_rejected.cat",
+        "only a `move` closure literal"),
+    "closure-owned-signature-staged": (
+        FIXTURES / "revise_closure_owned_signature_rejected.cat",
+        "closure lowering admits a `fn(A) -> R` value with scalar captures"),
 }
 REJECTED_PARSE = {
     # Nonzero float overflow is a semantic rejection (PRD: overflow and

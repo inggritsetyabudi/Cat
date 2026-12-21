@@ -30,6 +30,17 @@ llvm::Type* ModuleBuilder::abi_type(std::string_view normalized_type) {
     return llvm_type(strip_direct_ref(normalize_direct_type(normalized_type)));
 }
 
+llvm::Type* ModuleBuilder::slot_abi_type(std::string_view normalized_type) {
+    const std::string stripped =
+        strip_direct_ref(normalize_direct_type(normalized_type));
+    if (stripped == "Unit") {
+        // One-byte dummy slot: distinct address per element, the
+        // frontend layout stride for a zero-size element.
+        return llvm::Type::getInt8Ty(context);
+    }
+    return abi_type(stripped);
+}
+
 llvm::Type* ModuleBuilder::llvm_type(std::string_view normalized_type) {
     const std::string normalized = normalize_direct_type(normalized_type);
     if (const auto found = llvm_types_by_name.find(normalized);
@@ -108,7 +119,8 @@ llvm::Type* ModuleBuilder::llvm_type(std::string_view normalized_type) {
         break;
     }
     case DirectTypeKind::Array:
-        result = llvm::ArrayType::get(abi_type(info.element_type), info.array_length);
+        result = llvm::ArrayType::get(
+            slot_abi_type(info.element_type), info.array_length);
         break;
     case DirectTypeKind::Pool:
         // Inline storage: header {tag, generation, len} then the
@@ -118,7 +130,14 @@ llvm::Type* ModuleBuilder::llvm_type(std::string_view normalized_type) {
             context,
             {llvm::Type::getInt64Ty(context), llvm::Type::getInt64Ty(context),
              llvm::Type::getInt64Ty(context),
-             llvm::ArrayType::get(abi_type(info.element_type), info.array_length)});
+             llvm::ArrayType::get(
+                 slot_abi_type(info.element_type), info.array_length)});
+        break;
+    case DirectTypeKind::Fn:
+        // Closure fat pointer {code, env}.
+        result = llvm::StructType::get(
+            context, {llvm::PointerType::getUnqual(context),
+                      llvm::PointerType::getUnqual(context)});
         break;
     case DirectTypeKind::Span:
         result = slice_type;

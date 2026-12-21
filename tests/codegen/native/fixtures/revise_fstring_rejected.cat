@@ -1,7 +1,20 @@
-// F-string interpolation is deferred: it must be rejected, never
-// silently treated as an ordinary string.
+// Interpolating a user Show type is staged: admission rejects it
+// by name (builtin Show interpolation lowers natively; dispatching
+// to a hand-written or derived `show` does not yet). The program
+// must never build with a silent fallback.
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+implements Point with Show {
+    fn show(self: ref) -> String {
+        return f"({self.x}, {self.y})"
+    }
+}
+
 fn main() -> Int32 {
-    val value: Int32 = 42
-    println(f"value={value}")
+    val pt = Point { x: 1, y: 2 }
+    println(f"point={pt}")
     return 0
 }

@@ -27,7 +27,11 @@ void OwnershipChecker::exitScope() {
     for (auto it = frame.bindings.rbegin(); it != frame.bindings.rend(); ++it) {
         auto current = varStates.find(it->name);
         if (current != varStates.end()) {
-            if (shouldScheduleDrop(current->second)) {
+            // A closure capture lives in the closure environment and
+            // drops with the closure value, never at the end of one
+            // call of the body.
+            if (!current->second.isClosureCapture &&
+                shouldScheduleDrop(current->second)) {
                 drops.push_back(DropAction{it->name, current->second.type, current->second.backendBindingKey});
             }
             releaseLexicalBorrow(current->second);
@@ -108,7 +112,10 @@ std::vector<DropAction> OwnershipChecker::collectUnwindDrops(std::optional<Scope
         for (auto bindingIt = frameIt->bindings.rbegin(); bindingIt != frameIt->bindings.rend(); ++bindingIt) {
             auto current = stateMap.find(bindingIt->name);
             if (current != stateMap.end()) {
-                if (shouldScheduleDrop(current->second)) {
+                // Captures drop with the closure value, not on a
+                // return/try unwind out of one call (see exitScope).
+                if (!current->second.isClosureCapture &&
+                    shouldScheduleDrop(current->second)) {
                     drops.push_back(DropAction{
                         bindingIt->name, current->second.type, current->second.backendBindingKey});
                 }
@@ -124,7 +131,11 @@ std::vector<DropAction> OwnershipChecker::collectUnwindDrops(std::optional<Scope
             }
         }
 
-        if (stopAfterKind.has_value() && frameIt->kind == *stopAfterKind) {
+        // A return/try unwind never crosses a function boundary:
+        // inside a closure body it drops the body's locals and
+        // parameters, never the enclosing function's bindings.
+        if (frameIt->kind == ScopeKind::FunctionBoundary ||
+            (stopAfterKind.has_value() && frameIt->kind == *stopAfterKind)) {
             break;
         }
     }

@@ -36,14 +36,19 @@ EXPECTED_BUILD_FAIL = {
     "revise_foreign_c_cstr_rejected.cat",
     "revise_float_overflow_rejected.cat",
     "revise_fstring_rejected.cat",
+    "revise_fstring_derived_rejected.cat",
     "revise_integer_division_paths.cat",
     "revise_normal_borrowed_field_rejected.cat",
     "revise_operator_index_compound.cat",
     "revise_ref_mut_scope_rejected.cat",
     "revise_span_construction_rejected.cat",
     "revise_pool_static_rejected.cat",
-    "revise_pool_unit_payload_rejected.cat",
     "revise_str_byte_at_discard_defect.cat",
+    "revise_closure_borrow_owned_capture_rejected.cat",
+    "revise_closure_field_rejected.cat",
+    "revise_closure_owned_capture_rejected.cat",
+    "revise_closure_owned_signature_rejected.cat",
+    "revise_closure_return_binding_rejected.cat",
 }
 
 

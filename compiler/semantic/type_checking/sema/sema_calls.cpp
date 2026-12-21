@@ -77,37 +77,88 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         return true;
     }
 
-    // `x.to[T]()` is the decided safe conversion returning
-    // `Maybe[T]` (PRD section 22 point 13), staged and not yet
-    // implemented. The parser reads the bracket group as an
-    // index over the member, so recognize that shape here and
-    // reject it by name instead of cascading field/index errors.
-    // An uppercase index name is a type spelling (variables are
-    // lowercase), so indexing a real `to` field is untouched.
+    // `x.to[T]()` is the safe conversion returning `Maybe[T]`
+    // (PRD section 20 point 2, reaffirmed section 22 point 13):
+    // `Some(value)` when the integer fits the target type, `None`
+    // when it does not, in every mode. The decided surface is
+    // integer to integer (the 11 integer types); Char is reached
+    // only through `Char.from(n)`, and float conversion keeps its
+    // decided `as` behaviour (saturation / IEEE), so those forms
+    // are rejected by name instead of inventing semantics. The
+    // parser reads the bracket group as an index over the member,
+    // so recognize that shape here. An uppercase index name is a
+    // type spelling (variables are lowercase), so indexing a real
+    // `to` field is untouched.
     if (const auto* index = dynamic_cast<IndexExpr*>(call->callee.get())) {
         const auto* member = dynamic_cast<MemberExpr*>(index->object.get());
         const auto* target = dynamic_cast<IdentExpr*>(index->index.get());
         if (member && member->member == "to" && target &&
             !target->name.empty() && target->name.front() >= 'A' &&
             target->name.front() <= 'Z') {
-            analyzeExpr(member->object.get());
+            const ResolvedType receiverType = analyzeExpr(member->object.get());
             for (auto& arg : call->args) {
                 analyzeExpr(arg.get());
             }
-            reportError(
-                call,
-                "`to[" + target->name +
-                    "]()` is staged and not implemented yet (PRD "
-                    "section 22 point 13): the safe conversion "
-                    "returning `Maybe[" +
-                    target->name +
-                    "]` is decided, but the compiler does not "
-                    "accept it yet. Hint: range-check the value "
-                    "first, then convert with `as " +
-                    target->name +
-                    "` (an out-of-range `as` cast panics in every "
-                    "mode).");
-            type = makeUnknownType();
+            const auto isIntegerName = [](const std::string& name) {
+                return isIntegerLikeTypeName(name) && name != "Char";
+            };
+            const bool integerReceiver =
+                (isIntegerName(receiverType.name) &&
+                 receiverType.params.empty()) ||
+                isIntegerLiteralType(receiverType);
+            bool ok = true;
+            if (!call->args.empty()) {
+                reportError(
+                    call,
+                    "`to[" + target->name +
+                        "]()` takes no arguments; the receiver is the "
+                        "value being converted. Hint: write `value.to[" +
+                        target->name + "]()` and handle the `Maybe[" +
+                        target->name + "]` result with `pick`.");
+                ok = false;
+            }
+            if (target->name == "Char") {
+                reportError(
+                    call,
+                    "`to[Char]()` is not part of Cat: a `Char` is a "
+                    "Unicode scalar value and is reached only through "
+                    "`Char.from(n)`, which takes a `UInt32` and returns "
+                    "`Maybe[Char]`. Hint: convert to `UInt32` first if "
+                    "needed, then call `Char.from(value)`.");
+                ok = false;
+            } else if (!isIntegerName(target->name)) {
+                reportError(
+                    call,
+                    "`to[" + target->name +
+                        "]()` is not a decided conversion: `to[T]()` "
+                        "converts between integer types and returns "
+                        "`Maybe[T]`. Hint: use an integer target such as "
+                        "`to[Int8]()`; float conversion keeps the `as` "
+                        "cast (saturating to integer, IEEE between "
+                        "floats), and text/Bool/Unit have no numeric "
+                        "conversion.");
+                ok = false;
+            }
+            if (!integerReceiver && !receiverType.isUnknown()) {
+                reportError(
+                    call,
+                    "`to[" + target->name + "]()` needs an integer "
+                    "receiver, got '" +
+                        receiverType.describe() +
+                        "'. Hint: `to[T]()` is the safe integer "
+                        "conversion returning `Maybe[T]` (`None` when "
+                        "the value does not fit); Char converts with "
+                        "`value as UInt32` first, and float conversion "
+                        "keeps the `as` cast.");
+                ok = false;
+            }
+            if (!ok || receiverType.isUnknown()) {
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
+            type = makeOwnedType("Maybe");
+            type.params.push_back(makePlainType(target->name));
             analysisResult.exprTypes[call] = type;
             return true;
         }
@@ -141,6 +192,27 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         }
                     }
                 }
+            }
+        } else if (dynamic_cast<CallExpr*>(call->callee.get()) ||
+                   dynamic_cast<IfExpr*>(call->callee.get()) ||
+                   dynamic_cast<PickExpr*>(call->callee.get()) ||
+                   dynamic_cast<IndexExpr*>(call->callee.get())) {
+            // A returned/chosen/indexed closure value: `make()(1)`.
+            const ResolvedType calleeType = analyzeExpr(call->callee.get());
+            if (calleeType.name == "Fn" && !calleeType.params.empty()) {
+                fnType = calleeType;
+            } else if (!calleeType.isUnknown()) {
+                for (auto& arg : call->args) {
+                    analyzeExpr(arg.get());
+                }
+                reportError(
+                    call,
+                    "Value of type `" + calleeType.describe() +
+                        "` is not callable. Hint: only a `fn(A) -> R` "
+                        "closure value or a named `fn` can be called.");
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
             }
         }
         if (fnType.has_value() && fnType->name == "Fn" && !fnType->params.empty()) {

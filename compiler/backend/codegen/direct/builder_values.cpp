@@ -160,7 +160,12 @@ llvm::Value* FunctionBuilder::materialize_value(
     const LirValue& value, std::string_view effective_type) {
     const std::string effective = normalize_direct_type(effective_type);
     if (effective == "Unit" || value.isUnit) {
-        return nullptr;
+        // Stored Unit is the one zero-size value; every Unit
+        // materializes as the same [0 x i8] zeroinitializer, so
+        // loads/stores/comparisons need no special case. A Unit
+        // function return never reaches here as a value (the call
+        // binds no result).
+        return llvm::Constant::getNullValue(abi_type("Unit"));
     }
     if (is_string_literal_text(value.text)) {
         return materialize_string_slice(value);

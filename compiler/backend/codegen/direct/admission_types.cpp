@@ -56,11 +56,13 @@ struct ParsedType {
     std::vector<std::string> args; // normalized
 };
 
-// Splits generic arguments at top-level commas. Brackets nest; a ref
-// prefix inside an argument contains no comma or bracket of its own.
+// Splits generic arguments at top-level commas. Brackets and the
+// parentheses of a nested `fn(A, B) -> R` nest; a ref prefix inside
+// an argument contains no comma or bracket of its own.
 std::optional<std::vector<std::string>> split_type_args(std::string_view text) {
     std::vector<std::string> args;
     int depth = 0;
+    int paren_depth = 0;
     std::size_t start = 0;
     for (std::size_t i = 0; i < text.size(); ++i) {
         const char c = text[i];
@@ -70,12 +72,18 @@ std::optional<std::vector<std::string>> split_type_args(std::string_view text) {
             if (--depth < 0) {
                 return std::nullopt;
             }
-        } else if (c == ',' && depth == 0) {
+        } else if (c == '(') {
+            ++paren_depth;
+        } else if (c == ')') {
+            if (--paren_depth < 0) {
+                return std::nullopt;
+            }
+        } else if (c == ',' && depth == 0 && paren_depth == 0) {
             args.push_back(trim_text(text.substr(start, i - start)));
             start = i + 1;
         }
     }
-    if (depth != 0) {
+    if (depth != 0 || paren_depth != 0) {
         return std::nullopt;
     }
     args.push_back(trim_text(text.substr(start)));
@@ -156,6 +164,52 @@ std::string join_args(const std::vector<std::string>& args) {
     return joined;
 }
 
+} // namespace
+
+std::optional<DirectFnType> parse_direct_fn_type(std::string_view type_text) {
+    const std::string trimmed = trim_text(type_text);
+    if (!starts_with(trimmed, "fn(")) {
+        return std::nullopt;
+    }
+    int depth = 0;
+    std::size_t close = std::string::npos;
+    for (std::size_t i = 2; i < trimmed.size(); ++i) {
+        if (trimmed[i] == '(') {
+            ++depth;
+        } else if (trimmed[i] == ')' && --depth == 0) {
+            close = i;
+            break;
+        }
+    }
+    if (close == std::string::npos) {
+        return std::nullopt;
+    }
+    const std::string rest = trim_text(std::string_view(trimmed).substr(close + 1));
+    if (!starts_with(rest, "->")) {
+        return std::nullopt;
+    }
+    const std::string return_text = trim_text(std::string_view(rest).substr(2));
+    if (return_text.empty()) {
+        return std::nullopt;
+    }
+    DirectFnType parsed;
+    const std::string params_text = trim_text(
+        std::string_view(trimmed).substr(3, close - 3));
+    if (!params_text.empty()) {
+        const auto raw_params = split_type_args(params_text);
+        if (!raw_params.has_value()) {
+            return std::nullopt;
+        }
+        for (const std::string& param : *raw_params) {
+            parsed.param_types.push_back(normalize_direct_type(param));
+        }
+    }
+    parsed.return_type = normalize_direct_type(return_text);
+    return parsed;
+}
+
+namespace {
+
 // Substitutes type parameters in a declaration field/payload type,
 // preserving a ref prefix exactly like the emitter's substituteTypeText.
 std::string substitute_type(
@@ -203,7 +257,10 @@ std::optional<DirectTypeInfo> resolve_aggregate_fields(
     std::size_t align = 1;
     for (const auto& [name, type] : field_types) {
         const auto field = resolve_type(program, type, active);
-        if (!field.has_value() || !is_power_of_two(field->align_bytes) ||
+        // A closure value stored in a shape/tuple field is staged:
+        // field storage has no proven capture-drop/escape story yet.
+        if (!field.has_value() || field->kind == DirectTypeKind::Fn ||
+            !is_power_of_two(field->align_bytes) ||
             field->align_bytes > 64 || field->size_bytes > kMaxTypeSizeBytes) {
             return std::nullopt;
         }
@@ -259,9 +316,9 @@ std::optional<DirectTypeInfo> resolve_shape(
         if (is_direct_ref_type(field_type) && !shape.isViewShape) {
             return std::nullopt;
         }
-        if (field_type == "Unit") {
-            return std::nullopt; // Unit field breaks first-init tracking
-        }
+        // A Unit field is a zero-size [0 x i8] slot at the current
+        // offset, matching the frontend layout; storing/loading it
+        // is a no-op value transfer.
         field_types.emplace_back(field.name, std::move(field_type));
     }
     DirectTypeInfo info;
@@ -372,7 +429,7 @@ std::optional<DirectTypeInfo> resolve_choice(
                     const auto inner_info = resolve_type(program, inner, active);
                     if (!inner_info.has_value() ||
                         inner_info->kind == DirectTypeKind::Ref ||
-                        inner_info->kind == DirectTypeKind::Unit) {
+                        inner_info->kind == DirectTypeKind::Fn) {
                         return std::nullopt;
                     }
                 }
@@ -388,7 +445,9 @@ std::optional<DirectTypeInfo> resolve_choice(
                 continue;
             }
             const auto payload = resolve_type(program, payload_type, active);
-            if (!payload.has_value()) {
+            // A closure payload (Maybe[fn(...)], Result[fn(...), E])
+            // is staged like field storage.
+            if (!payload.has_value() || payload->kind == DirectTypeKind::Fn) {
                 return std::nullopt;
             }
             if (!is_power_of_two(payload->align_bytes) ||
@@ -495,10 +554,13 @@ std::optional<DirectTypeInfo> resolve_type(
 
 // Collection element boundary (PRD section 22 point 5), shared by
 // Array[T, N], Vec[T] and Span[T]: the element type is unrestricted,
-// including drop types, and admits exactly when it resolves
+// including drop types and Unit (one-byte dummy slot stride, the
+// frontend layout model), and admits exactly when it resolves
 // natively. Borrowed elements (ref T, Str, Span, a view shape, a
-// ref payload) and Unit stay rejected: a collection owns (Vec,
-// Array) or views (Span) stored elements, never a borrow. A
+// ref payload) stay rejected: a collection owns (Vec, Array) or
+// views (Span) stored elements, never a borrow. A non-Unit
+// zero-size element (a shape of only Unit fields) stays rejected:
+// only Unit itself has the proven dummy-slot lowering. A
 // recursive element currently being resolved (Node { kids:
 // Vec[Node] }) is validated by the outer frame; the heap
 // indirection's layout is known without resolving it again, and
@@ -520,11 +582,13 @@ std::optional<DirectTypeInfo> resolve_collection_element(
         return recursive;
     }
     const auto element = resolve_type(program, element_type, active);
-    if (!element.has_value() || element->size_bytes == 0 ||
-        element->kind == DirectTypeKind::Unit ||
+    if (!element.has_value() ||
+        (element->size_bytes == 0 &&
+         element->kind != DirectTypeKind::Unit) ||
         element->kind == DirectTypeKind::Str ||
         element->kind == DirectTypeKind::Span ||
         element->kind == DirectTypeKind::Ref ||
+        element->kind == DirectTypeKind::Fn ||
         element->size_bytes % element->align_bytes != 0) {
         return std::nullopt;
     }
@@ -642,8 +706,9 @@ std::optional<DirectTypeInfo> resolve_type(
         const std::string inner = normalize_direct_type(
             normalized.substr(parsed->is_ref_mut ? 8 : 4));
         const auto inner_info = resolve_type(program, inner, active);
-        if (!inner_info.has_value() || inner_info->kind == DirectTypeKind::Unit ||
-            inner_info->kind == DirectTypeKind::Ref) {
+        if (!inner_info.has_value() ||
+            inner_info->kind == DirectTypeKind::Ref ||
+            inner_info->kind == DirectTypeKind::Fn) {
             return finish(std::nullopt);
         }
         info.kind = DirectTypeKind::Ref;
@@ -717,7 +782,7 @@ std::optional<DirectTypeInfo> resolve_type(
                 payload->kind == DirectTypeKind::Ref ||
                 payload->kind == DirectTypeKind::Str ||
                 payload->kind == DirectTypeKind::Span ||
-                payload->kind == DirectTypeKind::Unit) {
+                payload->kind == DirectTypeKind::Fn) {
                 return finish(std::nullopt);
             }
         }
@@ -738,7 +803,8 @@ std::optional<DirectTypeInfo> resolve_type(
         // finite layout and rejects here (sema names it first);
         // there is no re-entry case like Arena/Vec. The payload
         // boundary matches Arena[T]: owned and borrow-free, so
-        // ref/Str/Span/Unit payloads stay rejected by name.
+        // ref/Str/Span payloads stay rejected by name. A Unit
+        // payload takes the one-byte dummy slot stride.
         const std::string& payload_type = parsed->args.front();
         if (is_direct_ref_type(payload_type) || active.contains(payload_type)) {
             return finish(std::nullopt);
@@ -748,8 +814,9 @@ std::optional<DirectTypeInfo> resolve_type(
             payload->kind == DirectTypeKind::Ref ||
             payload->kind == DirectTypeKind::Str ||
             payload->kind == DirectTypeKind::Span ||
-            payload->kind == DirectTypeKind::Unit ||
-            payload->size_bytes == 0 ||
+            payload->kind == DirectTypeKind::Fn ||
+            (payload->size_bytes == 0 &&
+             payload->kind != DirectTypeKind::Unit) ||
             !is_power_of_two(payload->align_bytes) ||
             payload->align_bytes > 64 ||
             payload->size_bytes % payload->align_bytes != 0) {
@@ -764,11 +831,13 @@ std::optional<DirectTypeInfo> resolve_type(
         info.array_length = *capacity;
         info.align_bytes = std::max(std::size_t{8}, payload->align_bytes);
         const std::size_t header_bytes = round_up_to(24, info.align_bytes);
-        if (*capacity > (kMaxTypeSizeBytes - header_bytes) / payload->size_bytes) {
+        if (*capacity >
+            (kMaxTypeSizeBytes - header_bytes) / direct_slot_stride(*payload)) {
             return finish(std::nullopt);
         }
         info.size_bytes = round_up_to(
-            header_bytes + *capacity * payload->size_bytes, info.align_bytes);
+            header_bytes + *capacity * direct_slot_stride(*payload),
+            info.align_bytes);
         if (info.size_bytes > kMaxTypeSizeBytes) {
             return finish(std::nullopt);
         }
@@ -782,7 +851,10 @@ std::optional<DirectTypeInfo> resolve_type(
         // Plain handle {index, generation, tag}: freely copyable, no
         // drop, and the payload type is never resolved here so
         // self-referential payloads (Node { next: Maybe[Id[Node]] })
-        // resolve without recursion.
+        // resolve without recursion. A closure payload is staged.
+        if (starts_with(parsed->args.front(), "fn(")) {
+            return finish(std::nullopt);
+        }
         info.kind = DirectTypeKind::Id;
         info.element_type = parsed->args.front();
         info.size_bytes = 24;
@@ -799,6 +871,7 @@ std::optional<DirectTypeInfo> resolve_type(
             const auto payload =
                 resolve_type(program, parsed->args.front(), active);
             if (!payload.has_value() || payload->kind == DirectTypeKind::Ref ||
+                payload->kind == DirectTypeKind::Fn ||
                 payload->size_bytes > kMaxTypeSizeBytes) {
                 // Also keeps builder getInt64(size) from truncating.
                 return finish(std::nullopt);
@@ -854,13 +927,13 @@ std::optional<DirectTypeInfo> resolve_type(
         }
         const auto length = parse_array_length(parsed->args[1]);
         if (!length.has_value() ||
-            *length > kMaxTypeSizeBytes / element->size_bytes) {
+            *length > kMaxTypeSizeBytes / direct_slot_stride(*element)) {
             return finish(std::nullopt);
         }
         info.kind = DirectTypeKind::Array;
         info.element_type = element_type;
         info.array_length = *length;
-        info.size_bytes = *length * element->size_bytes;
+        info.size_bytes = *length * direct_slot_stride(*element);
         info.align_bytes = element->align_bytes;
         info.owned_drop = element->owned_drop;
         return finish(info);
@@ -897,6 +970,47 @@ std::optional<DirectTypeInfo> resolve_type(
         info.size_bytes = 24;
         info.align_bytes = 8;
         info.owned_drop = true;
+        return finish(info);
+    }
+    if (starts_with(normalized, "fn(")) {
+        // Closure value (PRD section 22 point 10): fat pointer
+        // {code, env}, owned drop releases a heap environment
+        // exactly once (a borrow/non-capturing environment drops as
+        // a no-op through its null drop header). The admitted
+        // signature subset is scalar/Str parameters and a
+        // scalar/Str/Unit return; owned, aggregate, borrowed, and
+        // nested fn parameters/returns stay staged by name.
+        const auto fn = parse_direct_fn_type(normalized);
+        if (!fn.has_value()) {
+            return finish(std::nullopt);
+        }
+        const auto admitted_signature_type =
+            [&](const std::string& type, bool allow_unit) {
+                if (is_direct_ref_type(type)) {
+                    return false;
+                }
+                const auto resolved = resolve_type(program, type, active);
+                return resolved.has_value() &&
+                    (resolved->kind == DirectTypeKind::Bool ||
+                     resolved->kind == DirectTypeKind::Integer ||
+                     resolved->kind == DirectTypeKind::Float ||
+                     resolved->kind == DirectTypeKind::Str ||
+                     (allow_unit && resolved->kind == DirectTypeKind::Unit));
+            };
+        for (const std::string& param : fn->param_types) {
+            if (!admitted_signature_type(param, false)) {
+                return finish(std::nullopt);
+            }
+        }
+        if (!admitted_signature_type(fn->return_type, true)) {
+            return finish(std::nullopt);
+        }
+        info.kind = DirectTypeKind::Fn;
+        info.size_bytes = 16;
+        info.align_bytes = 8;
+        info.owned_drop = true;
+        info.fn_param_types = fn->param_types;
+        info.fn_return_type = fn->return_type;
         return finish(info);
     }
     if (find_direct_shape(program, base) != nullptr) {
@@ -952,6 +1066,33 @@ std::string normalize_direct_type(std::string_view type_text) {
     }
     if (trimmed == "ref Str") {
         return "Str";
+    }
+    {
+        // Canonical closure spelling `fn(A, B) -> R`, with an
+        // optional ref prefix kept explicit so admission rejects
+        // `ref fn(...)` by name instead of folding it away.
+        std::string prefix;
+        std::string_view body = trimmed;
+        if (starts_with(body, "ref mut ")) {
+            prefix = "ref mut ";
+            body = body.substr(8);
+        } else if (starts_with(body, "ref ")) {
+            prefix = "ref ";
+            body = body.substr(4);
+        }
+        if (starts_with(body, "fn(")) {
+            if (const auto fn = parse_direct_fn_type(body); fn.has_value()) {
+                std::string joined;
+                for (std::size_t i = 0; i < fn->param_types.size(); ++i) {
+                    if (i > 0) {
+                        joined += ", ";
+                    }
+                    joined += fn->param_types[i];
+                }
+                return prefix + "fn(" + joined + ") -> " + fn->return_type;
+            }
+            return trimmed;
+        }
     }
     const auto parsed = parse_type(trimmed);
     if (!parsed.has_value()) {

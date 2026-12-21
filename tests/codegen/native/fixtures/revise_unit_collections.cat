@@ -1,0 +1,166 @@
+// Unit collection elements and stored Unit native lowering
+// (PRD section 22 points 5 and 12): Array[Unit, N], Vec[Unit]
+// and Span[Unit] with a one-byte dummy slot stride, Arena[Unit]
+// and Pool[Unit, N] payloads, plus stored Unit as a binding,
+// parameter, shape field, choice payload, tuple element,
+// Maybe[Unit]/Result[Unit, E] payload, ref Unit and static.
+// Index, store, replace, push/try_push/pop, span/try_span, scan,
+// get/get_mut/try_get/try_get_mut, reset and len all execute in
+// debug and --release; counts are accumulated so a wrong length
+// or a lost element changes the total.
+shape Holder {
+    marker: Unit
+    value: Int32
+}
+
+choice Signal {
+    ping(Unit)
+    pong(Int32)
+}
+
+static marker: Unit = ()
+
+fn take(value: Unit) -> Int32 {
+    if value == () { 1 } else { 0 }
+}
+
+fn borrow_marker(value: ref Unit) -> Int32 {
+    if value == () { 2 } else { 0 }
+}
+
+fn span_len(view: Span[Unit]) -> Int32 {
+    var total: Int32 = 0
+    scan item over view {
+        if item == () { total += 1 }
+    }
+    return total
+}
+
+fn main() -> Int32 {
+    var total: Int32 = 0
+    // Stored Unit outside collections.
+    val unit_value: Unit = ()
+    total += take(unit_value)
+    total += take(marker)
+    total += borrow_marker(ref unit_value)
+    val holder = Holder { marker: (), value: 3 }
+    total += take(holder.marker)
+    total += holder.value
+    val pair: (Unit, Int32) = ((), 4)
+    total += take(pair.0)
+    total += pair.1
+    val maybe: Maybe[Unit] = Some(())
+    pick maybe {
+        Some(item) { total += take(item) }
+        None { total += 100 }
+    }
+    val result: Result[Unit, Int32] = Ok(())
+    pick result {
+        Ok(item) { total += take(item) }
+        Fail(code) { total += code }
+    }
+    val signal: Signal = ping(())
+    pick signal {
+        ping(item) { total += take(item) }
+        pong(value) { total += value }
+    }
+    // Array[Unit, N]: literal, index, store, replace, scan, span.
+    var fixed: Array[Unit, 3] = [(), (), ()]
+    println(fixed.len())
+    if fixed[0] == () { total += 1 }
+    fixed[1] = ()
+    val old_fixed: Unit = fixed.replace(2, ())
+    total += take(old_fixed)
+    scan item over fixed {
+        if item == () { total += 1 }
+    }
+    total += span_len(fixed.span())
+    pick fixed.try_span(1, 3) {
+        Some(view) { total += span_len(view) }
+        None { total += 100 }
+    }
+    pick fixed.try_span(2, 9) {
+        Some(view) { total += span_len(view) }
+        None { total += 5 }
+    }
+    // Vec[Unit]: literal, push, try_push, index, store, replace,
+    // span, scan, pop to empty.
+    var values: Vec[Unit] = vec[(), ()]
+    values.push(())
+    pick values.try_push(()) {
+        Some(item) { total += 100 }
+        None { total += 1 }
+    }
+    println(values.len())
+    if values[3] == () { total += 1 }
+    values[0] = ()
+    val old_vec: Unit = values.replace(1, ())
+    total += take(old_vec)
+    total += span_len(values.span())
+    pick values.span(1, 3).len().to[Int32]() {
+        Some(item) { total += item }
+        None { total += 100 }
+    }
+    scan item over values {
+        if item == () { total += 1 }
+    }
+    var popped: Int32 = 0
+    pick values.pop() {
+        Some(item) { popped += take(item) }
+        None { popped += 100 }
+    }
+    pick values.pop() {
+        Some(item) { popped += take(item) }
+        None { popped += 100 }
+    }
+    println(values.len())
+    total += popped
+    var empty: Vec[Unit] = vec[]
+    pick empty.pop() {
+        Some(item) { total += 100 }
+        None { total += 7 }
+    }
+    // Arena[Unit]: alloc/get/get_mut/try_get/try_get_mut/reset.
+    var arena: Arena[Unit] = Arena[Unit].new()
+    val first = arena.alloc(())
+    val second = arena.alloc(())
+    println(arena.len())
+    if arena.get(first) == () { total += 1 }
+    pick arena.try_get(second) {
+        Ok(item) { if item == () { total += 1 } }
+        Fail(error) { total += 100 }
+    }
+    pick arena.try_alloc(()) {
+        Some(id) { if arena.get(id) == () { total += 1 } }
+        None { total += 100 }
+    }
+    arena.reset()
+    println(arena.len())
+    pick arena.try_get(first) {
+        Ok(item) { total += 100 }
+        Fail(error) { total += 3 }
+    }
+    // Pool[Unit, N]: inline slots, full is OOM for try_alloc.
+    var pool: Pool[Unit, 2] = Pool[Unit, 2].new()
+    val pool_first = pool.alloc(())
+    val pool_second = pool.alloc(())
+    println(pool.len())
+    if pool.get(pool_first) == () { total += 1 }
+    if pool.get_mut(pool_second) == () { total += 1 }
+    pick pool.try_alloc(()) {
+        Some(id) { total += 100 }
+        None { total += 4 }
+    }
+    pick pool.try_get_mut(pool_first) {
+        Ok(item) { if item == () { total += 1 } }
+        Fail(error) { total += 100 }
+    }
+    pool.reset()
+    println(pool.len())
+    pick pool.try_get(pool_first) {
+        Ok(item) { total += 100 }
+        Fail(error) { total += 6 }
+    }
+    println(total)
+    return 0
+}

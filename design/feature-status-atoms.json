@@ -1888,8 +1888,15 @@
   },
   "G2-PRD-20-NARROW-MAYBE": {
     "source_anchor": "design/prd/PRD.md#20-keputusan-penutup-diputuskan-agar-tidak-ada-yang-menggantung",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_to_conversion.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"to-conversion\": ("
+      }
+    ]
   },
   "G2-PRD-20-SEND": {
     "source_anchor": "design/prd/PRD.md#20-keputusan-penutup-diputuskan-agar-tidak-ada-yang-menggantung",
@@ -3087,7 +3094,7 @@
       "tests/codegen/native/fixtures/revise_pool_foreign_get_panic.cat",
       "tests/codegen/native/fixtures/revise_pool_oob_get_panic.cat",
       "tests/codegen/native/fixtures/revise_pool_static_rejected.cat",
-      "tests/codegen/native/fixtures/revise_pool_unit_payload_rejected.cat"
+      "tests/codegen/native/fixtures/revise_pool_unit_payload.cat"
     ],
     "assertions": [
       {
@@ -3155,6 +3162,18 @@
       }
     ]
   },
+  "G2-CLOSURE-NATIVE": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_closure_native.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"closure-native\": ("
+      }
+    ]
+  },
   "G2-FSTRING-FRONTEND": {
     "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [
@@ -3164,6 +3183,28 @@
       {
         "path": "tests/semantic/run_frontend_tests.sh",
         "text": "run_check_pass \"fstring/basic\" \"$closure_fstring_dir/revise_fstring_basic.cat\""
+      }
+    ]
+  },
+  "G2-FSTRING-NATIVE": {
+    "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "tests/codegen/native/fixtures/revise_fstring_native.cat",
+      "tests/codegen/native/fixtures/revise_fstring_rejected.cat",
+      "tests/codegen/native/fixtures/revise_fstring_derived_rejected.cat"
+    ],
+    "assertions": [
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"fstring-native\": ("
+      },
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"fstring-user-show-staged\": ("
+      },
+      {
+        "path": "tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"fstring-derived-show-staged\": ("
       }
     ]
   },

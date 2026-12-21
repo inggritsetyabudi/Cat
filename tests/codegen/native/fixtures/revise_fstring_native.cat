@@ -1,0 +1,94 @@
+// F-string native lowering (PRD section 22 point 11): builtin Show
+// interpolation expands to an owned String on the default backend.
+// Numbers render exactly as print renders them (decimal integers,
+// %.9g Float32, %.17g Float64), Bool as true/false, Char as itself.
+shape Point {
+    x: Int32
+    name: String
+}
+
+implements Point with Show {
+    fn show(self: ref) -> String {
+        return f"({self.x}, {self.name})"
+    }
+}
+
+fn describe(n: ref Int32, s: ref String) -> String {
+    return f"n={n} s={s}"
+}
+
+fn describe_mut(n: ref mut Int32) -> String {
+    return f"mut={n}"
+}
+
+static greeting: Str = "static"
+
+fn main() -> Int32 {
+    val i8: Int8 = -128
+    val u8: UInt8 = 255
+    val i16: Int16 = -32768
+    val u16: UInt16 = 65535
+    val i32: Int32 = -2147483648
+    val u32: UInt32 = 4294967295
+    val i64: Int64 = -9223372036854775808
+    val u64: UInt64 = 18446744073709551615
+    val usize: USize = 18446744073709551615
+    val i128: Int128 = -170141183460469231731687303715884105728
+    val u128: UInt128 = 340282366920938463463374607431768211455
+    println(f"{i8} {u8} {i16} {u16}")
+    println(f"{i32} {u32}")
+    println(f"{i64} {u64} {usize}")
+    println(f"{i128}")
+    println(f"{u128}")
+
+    val flag = true
+    val off = false
+    val letter = 'z'
+    val accent = 'é'
+    val emoji = '😀'
+    println(f"{flag} {off} {letter}{accent}{emoji}")
+
+    val ratio32: Float32 = 0.1
+    val ratio64: Float64 = 0.1
+    val whole: Float64 = 2.0
+    println(f"{ratio32} {ratio64} {whole} {1.5}")
+
+    val name = "cat"
+    val owned = String.from("owned")
+    val pt = Point { x: 7, name: String.from("pt") }
+    // Borrowed owners stay usable after interpolation; owned
+    // temporaries (String.from, nested f-string, show()) drop once.
+    val text = f"name={name} owned={owned} x={pt.x} temp={String.from("tmp")} nested={f"in {pt.x}"} show={pt.show()}"
+    println(text)
+    println(owned)
+    println(pt.name)
+    println(describe(ref pt.x, ref owned))
+    var counter: Int32 = 5
+    println(describe_mut(ref mut counter))
+    println(f"{greeting} {counter}")
+    pick Char.from(233) {
+        Some(c) {
+            println(f"char={c}")
+        }
+        None {
+            println("none")
+        }
+    }
+
+    println(f"braces={{{{}}}} empty=[] lit={42} ch={'q'} b={false} str={"hi"}")
+    val empty = f""
+    val only_literal = f"plain"
+    println(empty.len())
+    println(only_literal)
+    println(f"{name}{name}{owned}")
+
+    // Repeated build/drop of the result String.
+    var total: USize = 0
+    scan i over 0..100 {
+        val line = f"i={i} sq={i * i}"
+        total = total + line.len()
+    }
+    println(total)
+    println(f"done {pt.x}")
+    return 0
+}

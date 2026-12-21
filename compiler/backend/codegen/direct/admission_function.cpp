@@ -79,23 +79,25 @@ void validate_function(const DirectProgram& program, const LirFunction& function
         // address (inline storage, like Pool), so index/scan/span/
         // store/replace reach the caller's elements. Returning a
         // ref Array stays rejected above.
-        if (normalize_direct_type(param.type) == "Unit") {
-            reject_admission("function '" + function.name + "' parameter '" + param.name +
-                "' has Unit type.");
-        }
+        // A Unit parameter is a stored zero-size value ([0 x i8]
+        // by value); its layout pass kind is Void.
         if (param.passKind != AbiPassKind::Scalar && param.passKind != AbiPassKind::Direct &&
-            param.passKind != AbiPassKind::Indirect && param.passKind != AbiPassKind::Borrow) {
+            param.passKind != AbiPassKind::Indirect && param.passKind != AbiPassKind::Borrow &&
+            !(normalize_direct_type(param.type) == "Unit" &&
+              param.passKind == AbiPassKind::Void)) {
             reject_admission("function '" + function.name + "' parameter '" + param.name +
                 "' has an unknown passing convention, so the native backend cannot compile it.");
         }
         const bool param_is_address = direct_param_is_address(program, param);
+        const std::string param_identity =
+            binding_identity(param.bindingKey, param.name);
         register_definition(
-            context, param.name,
+            context, param_identity,
             Definition{
                 Definition::Kind::Param, normalize_direct_type(param.type), 0, 0,
                 param_is_address},
             "parameter '" + param.name + "'");
-        context.defined_so_far.insert(param.name);
+        context.defined_so_far.insert(param_identity);
     }
     if (function.blocks.empty()) {
         reject_admission("function '" + function.name + "' has no blocks.");
@@ -586,10 +588,6 @@ void validate_function(const DirectProgram& program, const LirFunction& function
             if (const auto* object = std::get_if<LirObjectInst>(&inst)) {
                 const DirectTypeInfo object_info =
                     require_admitted_type(context, object->type, "object");
-                if (object_info.kind == DirectTypeKind::Unit) {
-                    reject_admission(context.where() + ": object '" + object->name +
-                        "' has Unit type.");
-                }
                 if (object_info.kind == DirectTypeKind::Ref) {
                     // Borrowed objects store the owner's address in a
                     // ptr slot in both backends (maturity K14), with no
@@ -601,7 +599,6 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                     // stays outside.
                     const auto inner = resolve_direct_type(program, object_info.element_type);
                     if (!inner.has_value() ||
-                        inner->kind == DirectTypeKind::Unit ||
                         inner->kind == DirectTypeKind::Ref) {
                         reject_admission(context.where() + ": object '" + object->name +
                             "' borrowed type '" + object->type +
@@ -678,6 +675,9 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                 }
             } else if (const auto* return_inst = std::get_if<LirReturnInst>(&inst)) {
                 validate_value(context, return_inst->value, return_type, "return");
+                if (return_info.kind == DirectTypeKind::Fn) {
+                    validate_closure_return(context, *return_inst);
+                }
             } else if (const auto* discard = std::get_if<LirDiscardInst>(&inst)) {
                 validate_value(context, discard->value, "", "discard");
             } else if (const auto* drop = std::get_if<LirDropInst>(&inst)) {
@@ -746,7 +746,16 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         unary->operand.type == "integer literal" ? "Int32"
                         : unary->operand.type == "float literal" ? "Float64"
                         : unary->operand.type;
-                    require_admitted_type(context, operand_type, "cast operand");
+                    const DirectTypeInfo operand_info =
+                        require_admitted_type(context, operand_type, "cast operand");
+                    if (operand_info.kind == DirectTypeKind::Fn ||
+                        require_admitted_type(context, unary->type, "cast result")
+                                .kind == DirectTypeKind::Fn) {
+                        reject_admission(context.where() +
+                            ": casting a closure value is not supported by "
+                            "the native backend yet. Hint: keep the "
+                            "`fn(A) -> R` type, or use a named `fn` today.");
+                    }
                     // Literal operands wrap into their default type before
                     // the cast, exactly as on the legacy path, so the
                     // range check in validate_value does not apply.

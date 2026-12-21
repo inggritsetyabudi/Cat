@@ -237,7 +237,10 @@ bool isBuiltinShowType(const ResolvedType& type) {
         "Bool", "Char", "Str", "String",
         "Int8", "Int16", "Int32", "Int64", "Int128",
         "UInt8", "UInt16", "UInt32", "UInt64", "UInt128",
-        "Float32", "Float64", "USize"};
+        "Float32", "Float64", "USize",
+        // Unsuffixed literals interpolate as their default types
+        // (Int32/Float64), exactly as print renders them.
+        "IntLiteral", "FloatLiteral"};
     return showTypes.contains(canonicalTypeName(type.name));
 }
 
@@ -247,15 +250,18 @@ bool SemanticAnalyzer::typeHasShow(const ResolvedType& type) const {
     ResolvedType peeled = type;
     peeled.viewKind.clear();
     peeled.viewScope.clear();
-    if (peeled.isUnknown() || peeled.isGeneric) {
+    if (peeled.isUnknown() || peeled.name == "Unit") {
         return false;
     }
     if (isBuiltinShowType(peeled)) {
         return true;
     }
-    const auto it = analysisResult.shapeContracts.find(peeled.name);
-    return it != analysisResult.shapeContracts.end() &&
-        std::find(it->second.begin(), it->second.end(), "Show") != it->second.end();
+    // The same satisfaction `.show()` uses: hand-written and
+    // `@derive`d impls, containers of Show values, and a generic
+    // parameter whose bound promises Show. Native lowering admits
+    // only the builtin scalar/text subset today and rejects the
+    // rest by name at admission.
+    return typeImplementsContract(peeled, "Show", {});
 }
 
 ResolvedType SemanticAnalyzer::analyzeClosureExpr(
@@ -302,14 +308,20 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
     collector.expr(closure->bodyExpr.get(), bound);
     collector.block(closure->bodyBlock.get(), bound);
     closure->captures.clear();
-    bool capturesOwned = false;
     for (const std::string& name : collector.uses) {
         const auto symbol = lookupSymbol(name);
         if (!symbol || symbol->kind != SymbolKind::Variable) {
             continue;
         }
-        closure->captures.push_back(name);
-        capturesOwned = capturesOwned || symbol->type.isOwned();
+        ClosureCapture capture;
+        capture.name = name;
+        capture.type = symbol->type.describeQualified();
+        capture.bindingKey = symbol->backendBindingKey;
+        capture.isMutable = symbol->isMutable;
+        capture.isMutated =
+            std::find(collector.mutations.begin(), collector.mutations.end(), name) !=
+            collector.mutations.end();
+        closure->captures.push_back(std::move(capture));
         if (closure->isMove && symbol->type.isView()) {
             reportError(
                 closure,
@@ -416,10 +428,13 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
     type.name = "Fn";
     // Borrow capture is borrowed storage: the value may be bound and
     // called locally, but returning or storing it is rejected until
-    // it is written with `move`. Move capture owns its captures.
-    type.category = closure->isMove
-        ? (capturesOwned ? TypeCategory::Owned : TypeCategory::Plain)
-        : (closure->captures.empty() ? TypeCategory::Plain : TypeCategory::View);
+    // it is written with `move`. A move closure owns its capture
+    // environment, so the closure value itself is owned (moved, not
+    // copied, and dropped exactly once) even when every capture is
+    // a plain scalar. A non-capturing closure owns nothing.
+    type.category = closure->captures.empty()
+        ? TypeCategory::Plain
+        : (closure->isMove ? TypeCategory::Owned : TypeCategory::View);
     type.params = paramTypes;
     type.params.push_back(expectedFn ? expectedReturn
                                     : normalizeInferredLiteralType(returnType));

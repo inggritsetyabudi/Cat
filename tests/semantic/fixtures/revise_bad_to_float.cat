@@ -1,0 +1,7 @@
+// Float conversion keeps the decided `as` behaviour; to[T]()
+// is integer to integer only.
+fn main() {
+    val value: Float64 = 1.5
+    val small = value.to[Int32]()
+    println(0)
+}

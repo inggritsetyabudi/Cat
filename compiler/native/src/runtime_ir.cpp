@@ -46,6 +46,7 @@ RuntimeIr::RuntimeIr(llvm::Module& moduleRef)
     fputcFn = declareLibc("fputc", i32Ty, {i32Ty, ptrTy});
     fputsFn = declareLibc("fputs", i32Ty, {ptrTy, ptrTy});
     fprintfFn = declareLibc("fprintf", i32Ty, {ptrTy, ptrTy}, true);
+    snprintfFn = declareLibc("snprintf", i32Ty, {ptrTy, i64Ty, ptrTy}, true);
     fflushFn = declareLibc("fflush", i32Ty, {ptrTy});
     abortFn = declareLibc("abort", voidTy, {});
     abortFn->addFnAttr(llvm::Attribute::NoReturn);

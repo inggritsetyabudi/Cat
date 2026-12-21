@@ -16,6 +16,8 @@ MirModule MirEmitter::lowerModule(const ModuleDecl* module) const {
         return lowered;
     }
 
+    outlinedClosures.clear();
+    nextClosureId = 0;
     for (const auto& decl : module->declarations) {
         if (auto loweredDecl = lowerDecl(decl.get(), lowered.name)) {
             lowered.decls.push_back(std::move(*loweredDecl));
@@ -27,6 +29,10 @@ MirModule MirEmitter::lowerModule(const ModuleDecl* module) const {
             }
         }
     }
+    for (MirFunction& outlined : outlinedClosures) {
+        lowered.decls.push_back(MirDecl{std::move(outlined)});
+    }
+    outlinedClosures.clear();
     return lowered;
 }
 

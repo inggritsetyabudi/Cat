@@ -1,0 +1,17 @@
+// Returning a closure binding is staged: only a move literal, a
+// non-capturing literal, or a direct call result may be returned,
+// so a borrow-capture closure cannot escape its creator.
+fn make() -> fn(Int32) -> Int32 {
+    var f: fn(Int32) -> Int32 = |x| x
+    if true {
+        val base = 10
+        f = |x| x + base
+    }
+    return f
+}
+
+fn main() -> Int32 {
+    val g = make()
+    println(g(1))
+    return 0
+}

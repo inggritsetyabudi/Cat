@@ -1,7 +1,7 @@
 // Closure (Setya, 19 Dec 2026, PRD section 22 point 10): expression
 // and block forms, borrow capture by default, move capture takes
-// ownership, fn(...) -> ... parameter type. Frontend tracking only;
-// native lowering is rejected by name at admission.
+// ownership, fn(...) -> ... parameter type. Scalar-capture native
+// lowering executes this fixture exact on the default backend.
 fn apply_twice(f: fn(Int32) -> Int32, value: Int32) -> Int32 {
     return f(f(value))
 }

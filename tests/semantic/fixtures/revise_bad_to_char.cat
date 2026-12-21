@@ -1,0 +1,6 @@
+// Char is reached only through Char.from(n), never to[Char]().
+fn main() {
+    val value: UInt32 = 97
+    val letter = value.to[Char]()
+    println(0)
+}

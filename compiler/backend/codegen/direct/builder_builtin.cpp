@@ -26,6 +26,14 @@ std::string tail_segment(std::string_view text) {
 
 void FunctionBuilder::build_builtin(const LirCallInst& call) {
     const std::string tag = call.builtinTag.value_or(tail_segment(call.callee));
+    if (tag == "FString.format") {
+        build_fstring(call);
+        return;
+    }
+    if (tag.rfind("Closure.", 0) == 0) {
+        build_closure_builtin(call, tag);
+        return;
+    }
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
     auto* void_type = llvm::Type::getVoidTy(module_builder.context);
     auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
@@ -130,6 +138,81 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             }
         }
     }
+    {
+        // Safe integer conversion `x.to[T]()` (PRD section 22
+        // point 13): tag `<Source>.to[<Target>]`. The range test
+        // is the checked form of the `as` cast guard: a value
+        // outside the target range is `None`, never a defect and
+        // never truncated, in every mode.
+        const std::size_t dot = tag.rfind(".to[");
+        if (dot != std::string::npos && tag.ends_with("]")) {
+            const std::string source_type = tag.substr(0, dot);
+            const std::string target_type =
+                tag.substr(dot + 4, tag.size() - dot - 5);
+            if (!call.result.has_value() || !call.builtinReceiver.has_value()) {
+                throw std::runtime_error(
+                    "internal compiler error: builtin '" + tag +
+                    "' reached native code generation with the wrong "
+                    "receiver/result shape.");
+            }
+            const bool src_signed = is_signed_direct_integer_type(source_type);
+            const bool dst_signed = is_signed_direct_integer_type(target_type);
+            const unsigned src_width = direct_integer_bit_width(source_type);
+            const unsigned dst_width = direct_integer_bit_width(target_type);
+            llvm::Value* operand =
+                materialize_for(*call.builtinReceiver, source_type);
+            llvm::Type* target = llvm_type(target_type);
+            const std::string result_name = sanitize_local_name(*call.result);
+            llvm::Value* converted = builder.CreateIntCast(
+                operand, target, src_signed, temp_name("to.value"));
+            const bool provably_fits =
+                (src_signed && dst_signed && dst_width >= src_width) ||
+                (!src_signed && !dst_signed && dst_width >= src_width) ||
+                (!src_signed && dst_signed && dst_width > src_width);
+            llvm::Value* in_range = nullptr;
+            if (provably_fits) {
+                in_range = builder.getTrue();
+            } else if (dst_width < src_width) {
+                // Narrowing (any sign mix) fits exactly when
+                // extending the truncated value back reproduces
+                // the operand, mirroring the `as` cast guard.
+                llvm::Value* roundtrip = builder.CreateIntCast(
+                    converted, operand->getType(), dst_signed,
+                    temp_name("to.roundtrip"));
+                in_range = builder.CreateICmpEQ(
+                    roundtrip, operand, temp_name("to.in_range"));
+            } else {
+                // Equal/wider with a sign change: only the sign
+                // bit can fall outside the target range.
+                in_range = builder.CreateICmpSGE(
+                    operand,
+                    llvm::ConstantInt::get(operand->getType(), 0),
+                    temp_name("to.in_range"));
+            }
+            llvm::Value* slot = create_entry_alloca(
+                abi_type(call.type), type_info(call.type).align_bytes,
+                temp_name(result_name + ".to.addr"));
+            llvm::BasicBlock* some_block = inline_block("to.some");
+            llvm::BasicBlock* none_block = inline_block("to.none");
+            llvm::BasicBlock* join_block = inline_block("to.join");
+            builder.CreateCondBr(in_range, some_block, none_block);
+            builder.SetInsertPoint(some_block);
+            const std::string payload_name = temp_name("to.payload");
+            values_by_identity[payload_name] = converted;
+            construct_choice(
+                slot, call.type, "Some",
+                {LirValue{payload_name, target_type, false}});
+            values_by_identity.erase(payload_name);
+            builder.CreateBr(join_block);
+            builder.SetInsertPoint(none_block);
+            construct_choice(slot, call.type, "None", {});
+            builder.CreateBr(join_block);
+            builder.SetInsertPoint(join_block);
+            addresses_by_identity[*call.result] = slot;
+            values_by_identity.erase(*call.result);
+            return;
+        }
+    }
     if (tag == "Char.from") {
         if (!call.result.has_value()) {
             return;
@@ -176,15 +259,15 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         // One heap allocation for exactly the literal elements:
         // len == cap == count; empty still allocates one byte so
         // the pointer is freeable and span() is never null.
-        const std::size_t bytes =
-            std::max<std::size_t>(call.args.size() * element.size_bytes, 1);
+        const std::size_t bytes = std::max<std::size_t>(
+            call.args.size() * direct_slot_stride(element), 1);
         llvm::Value* data = builder.CreateCall(
             module_builder.runtime_function("claw.runtime.string.alloc", pointer_type, {i64_type}),
             {builder.getInt64(bytes)}, temp_name("vec.literal.data"));
         for (std::size_t i = 0; i < call.args.size(); ++i) {
             llvm::Value* operand = materialize_for(call.args[i], vec.element_type);
             llvm::Value* element_pointer = builder.CreateInBoundsGEP(
-                abi_type(vec.element_type), data, {builder.getInt64(i)},
+                slot_abi_type(vec.element_type), data, {builder.getInt64(i)},
                 temp_name("vec.literal.element.ptr"));
             store_to_align(element_pointer, vec.element_type, element.align_bytes, operand);
         }
@@ -214,7 +297,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             llvm::Value* slot = runtime_call(
                 "claw.runtime.vec.reserve", pointer_type,
                 {pointer_type, i64_type, i64_type},
-                {buffer, builder.getInt64(element.size_bytes),
+                {buffer, builder.getInt64(direct_slot_stride(element)),
                  builder.getInt64(element.align_bytes)},
                 "vec.push.slot");
             llvm::Value* operand =
@@ -245,10 +328,10 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
                 : std::vector<llvm::Type*>{pointer_type, i64_type},
             fallible_push
                 ? std::vector<llvm::Value*>{buffer,
-                                            builder.getInt64(element.size_bytes),
+                                            builder.getInt64(direct_slot_stride(element)),
                                             builder.getInt64(element.align_bytes)}
                 : std::vector<llvm::Value*>{buffer,
-                                            builder.getInt64(element.size_bytes)},
+                                            builder.getInt64(direct_slot_stride(element))},
             fallible_push ? "vec.try_push.slot" : "vec.pop.slot");
         llvm::Value* has_slot = builder.CreateICmpNE(
             slot, llvm::ConstantPointerNull::get(
@@ -899,8 +982,8 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         }
         const auto make_span = [&](llvm::Value* span_start, llvm::Value* span_length) {
             llvm::Value* element_pointer = builder.CreateInBoundsGEP(
-                abi_type(owner_info.element_type), owner_pointer, {span_start},
-                temp_name("span.range.ptr"));
+                slot_abi_type(owner_info.element_type), owner_pointer,
+                {span_start}, temp_name("span.range.ptr"));
             llvm::Value* base = builder.CreateInsertValue(
                 llvm::PoisonValue::get(module_builder.slice_type), element_pointer, {0},
                 temp_name("span.range.base"));

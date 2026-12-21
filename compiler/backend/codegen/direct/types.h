@@ -21,6 +21,10 @@ llvm::Type* direct_llvm_type(
 // Runtime print/println symbol suffix and parameter attributes, mirroring
 // the text emitter's runtimeSymbol contract.
 std::string runtime_print_symbol(std::string_view callee, std::string_view effective_type);
+// Show text conversion for f-string interpolation, sharing the
+// print suffix table (Char diverges: Show renders the scalar
+// itself, suffix "char"; print renders its codepoint).
+std::string runtime_show_symbol(std::string_view effective_type);
 bool runtime_print_uses_pointer(std::string_view effective_type);
 bool runtime_print_is_signext(std::string_view effective_type);
 bool runtime_print_is_zeroext(std::string_view effective_type);

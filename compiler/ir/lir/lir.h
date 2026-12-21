@@ -36,6 +36,8 @@ struct LirParam {
     std::string name;
     std::string type;
     AbiPassKind passKind = AbiPassKind::Unknown;
+    // Outlined closure parameter/capture identity; see MirParam.
+    std::string bindingKey;
 };
 
 struct LirPhiInput {

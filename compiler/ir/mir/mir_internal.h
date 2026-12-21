@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace claw::frontend {
@@ -39,6 +40,12 @@ struct FunctionLoweringContext {
     // its owner.
     std::vector<std::vector<MirTemporaryDrop>> scanTemporaryDrops;
     std::vector<std::string> rawRegionStack;
+    // Outlined closure body: identities (binding key, or name when
+    // keyless) of captures the body assigns to. Their outlined
+    // parameter is `ref mut T` into the environment slot, so an
+    // assignment to one lowers as a store through that borrow.
+    std::unordered_set<std::string> mutatedCaptureIdentities;
+    bool isOutlinedClosure = false;
 
     std::string tempName() {
         return "%t" + std::to_string(nextTemp++);
@@ -220,6 +227,15 @@ bool lowerValueBlock(
 MirValue lowerExpr(
     const SemanticAnalyzer& sema,
     const Expr* expr,
+    FunctionLoweringContext& context,
+    size_t& blockIndex);
+
+// Closure creation: outline the body (mir_closure.cpp) and emit the
+// Closure.create / Closure.create_move builtin call carrying the
+// capture values; the callee symbol names the outlined body.
+MirValue lowerClosureExpr(
+    const SemanticAnalyzer& sema,
+    const ClosureExpr* closure,
     FunctionLoweringContext& context,
     size_t& blockIndex);
 

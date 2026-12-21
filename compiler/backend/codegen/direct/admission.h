@@ -105,6 +105,8 @@ enum class DirectTypeKind {
     Span,
     Vec,
     Ref,
+    // Closure value `fn(A) -> R`: fat pointer {code, env}.
+    Fn,
 };
 
 struct DirectFieldInfo {
@@ -142,7 +144,18 @@ struct DirectTypeInfo {
     // Non-generic shape/choice LLVM named-struct symbol; empty otherwise.
     std::string named_struct;
     bool owned_drop = false;
+    // Fn only: parameter types and return type, normalized.
+    std::vector<std::string> fn_param_types;
+    std::string fn_return_type;
 };
+
+// Parsed `fn(A, B) -> R` spelling; std::nullopt when the text is
+// not a function type. Parameter/return texts are normalized.
+struct DirectFnType {
+    std::vector<std::string> param_types;
+    std::string return_type;
+};
+std::optional<DirectFnType> parse_direct_fn_type(std::string_view type_text);
 
 // std::nullopt means the type is outside the direct admission.
 std::optional<DirectTypeInfo> resolve_direct_type(
@@ -159,6 +172,15 @@ bool is_direct_ref_mut_scalar_type(
 // pass by value. Admission and builder share this one definition.
 bool direct_param_is_address(
     const DirectProgram& program, const frontend::LirParam& param);
+
+// Slot stride of a stored element/payload: the frontend layout
+// model's max(size, 1) rounded to alignment. Unit (size 0, align
+// 1) occupies a one-byte dummy slot in Array/Vec/Span/Arena/Pool
+// storage so every element has a distinct address; every other
+// admitted type has size % align == 0, so stride == size.
+inline std::size_t direct_slot_stride(const DirectTypeInfo& info) {
+    return info.size_bytes == 0 ? std::size_t{1} : info.size_bytes;
+}
 
 bool is_signed_direct_integer_type(std::string_view normalized_type);
 bool is_unsigned_direct_integer_type(std::string_view normalized_type);

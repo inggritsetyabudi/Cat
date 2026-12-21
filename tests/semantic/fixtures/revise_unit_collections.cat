@@ -1,0 +1,20 @@
+// Unit collection elements (PRD section 22 points 5 and 12).
+fn span_len(view: Span[Unit]) -> Int32 {
+    var total: Int32 = 0
+    scan item over view {
+        if item == () { total += 1 }
+    }
+    return total
+}
+
+fn main() {
+    val fixed: Array[Unit, 2] = [(), ()]
+    var values: Vec[Unit] = vec[(), ()]
+    values.push(())
+    val inferred = [(), (), ()]
+    val inferred_vec = vec[(), ()]
+    println(span_len(fixed.span()))
+    println(values.len())
+    println(inferred.len())
+    println(inferred_vec.len())
+}
