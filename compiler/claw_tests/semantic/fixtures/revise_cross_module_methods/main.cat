@@ -1,0 +1,10 @@
+import src.point.{ Point, Size }
+
+fn main() {
+    var point = Point.new(3, 4)
+    println(point.sum())
+    point.scale(2)
+    println(point.sum())
+    val size = Size.new(5, 6)
+    println(size.width + size.height)
+}

@@ -485,6 +485,21 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
         }
         typeCatalog.registerNominalIdentity(binding.name, binding.nominalIdentity);
 
+        // Methods exported with the shape register under the
+        // imported (possibly aliased) name, so `Point.new(...)`
+        // and `point.sum()` resolve exactly like a local method;
+        // the signature identity keeps the defining module, so
+        // linkage still targets the defining declaration.
+        for (const auto& [methodName, methodSignature] : binding.exportedMethods) {
+            FunctionSignature signature = methodSignature;
+            signature.isExternal = true;
+            if (signature.receiverType.has_value()) {
+                signature.receiverType->name = binding.name;
+            }
+            analysisResult.functionsByName[binding.name + "." + methodName] =
+                std::move(signature);
+        }
+
         auto sym = std::make_shared<Symbol>();
         sym->name = binding.name;
         sym->kind = binding.kind;

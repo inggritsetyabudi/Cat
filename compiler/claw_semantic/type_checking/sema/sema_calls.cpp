@@ -878,7 +878,15 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             " with Show { fn show(self: ref) -> String "
                             "{ ... } }`.");
                     skipCalleeAnalysis = true;
-                } else if (!receiverType.isUnknown() && !lookupShapeForType(receiverType)) {
+                } else if (!receiverType.isUnknown() &&
+                           (!lookupShapeForType(receiverType) ||
+                            !lookupShapeForType(receiverType)->fields.contains(member->member))) {
+                    // A shape receiver with no such method (including
+                    // a non-shared method of an imported shape, which
+                    // is not exported) names the missing method; a
+                    // field of that name may still be a callable
+                    // closure value, so it falls through to callee
+                    // analysis instead.
                     reportError(
                         call,
                         "Type '" + receiverType.name +

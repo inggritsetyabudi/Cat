@@ -3,6 +3,12 @@ share shape Point {
     y: Int32
 }
 
+implements Point {
+    share fn new(x: Int32, y: Int32) -> Point {
+        return Point { x: x, y: y }
+    }
+}
+
 share choice Tag {
     right(Int32)
     none

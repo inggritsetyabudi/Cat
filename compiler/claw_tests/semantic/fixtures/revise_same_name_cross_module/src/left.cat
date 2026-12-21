@@ -2,6 +2,12 @@ share shape Point {
     x: Int32
 }
 
+implements Point {
+    share fn new(x: Int32) -> Point {
+        return Point { x: x }
+    }
+}
+
 share choice Tag {
     left(Int32)
     none

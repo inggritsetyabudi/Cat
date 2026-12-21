@@ -8,10 +8,10 @@ fn main() {
     val rp = right.make_point()
     println(left.point_value(lp))
     println(right.point_value(rp))
-    val built = LeftPoint { x: 5 }
+    val built = LeftPoint.new(5)
     println(built.x)
     println(left.point_value(built))
-    val built_right = RightPoint { x: 3, y: 4 }
+    val built_right = RightPoint.new(3, 4)
     println(built_right.y)
     println(right.point_value(built_right))
     val lt: LeftTag = left.make_tag()

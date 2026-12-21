@@ -84,6 +84,16 @@ const FunctionSignature* SemanticAnalyzer::lookupCallableSignature(const Expr* c
                         return &*exported->second.functionSignature;
                     }
                 }
+                // Same post-analysis gap for a static method call
+                // on an imported shape (`LeftPoint.new(...)`): the
+                // exported method registered in functionsByName
+                // under the imported name persists, identity and
+                // all, after the module scope is gone.
+                const std::string qualifiedName =
+                    objectIdent->name + "." + member->member;
+                if (const auto* signature = lookupFunctionSignature(qualifiedName)) {
+                    return signature;
+                }
             }
         }
     }

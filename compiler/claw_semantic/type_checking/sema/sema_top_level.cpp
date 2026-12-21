@@ -172,6 +172,9 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             if (!shape->isViewShape) {
                 analysisResult.localTypeNames.insert(shape->name);
             }
+            if (shape->isShared) {
+                analysisResult.localSharedShapeNames.insert(shape->name);
+            }
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, choice)) {
                 continue;
@@ -675,6 +678,34 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             const bool previousSelfTypeAllowed = selfTypeAllowed;
             selfTypeAllowed = true;
             for (const auto& method : impl->methods) {
+                // `share fn` exports a method with its shape
+                // (PRD section 1), so it only has an effect on an
+                // inherent block of a `share shape` declared in
+                // this module. Anywhere else it would silently
+                // export nothing; reject it by name, the same way
+                // `share contract` and `share implements` are.
+                if (method->isShared && impl->contractName.has_value()) {
+                    reportError(
+                        method.get(),
+                        "`share fn` cannot be used inside a contract "
+                        "implementation: contracts are module-local "
+                        "today, so `share` would have no effect. "
+                        "Hint: remove `share`; cross-module contract "
+                        "export is not supported yet.");
+                } else if (method->isShared &&
+                           !analysisResult.localSharedShapeNames.contains(
+                               impl->typeName)) {
+                    reportError(
+                        method.get(),
+                        "`share fn` exports a method with its shape, "
+                        "but '" + impl->typeName +
+                            "' is not a `share shape` declared in this "
+                            "module, so `share` would have no effect. "
+                            "Hint: declare `share shape " +
+                            impl->typeName +
+                            "` in its defining module, or remove "
+                            "`share` from the method.");
+                }
                 FunctionSignature signature;
                 signature.typeParams = implTypeParams;
                 signature.bounds = implBounds;

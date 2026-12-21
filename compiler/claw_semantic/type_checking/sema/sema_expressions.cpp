@@ -353,6 +353,23 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             analysisResult.exprTypes[expr] = type;
             return type;
         }
+        // Shape-literal locality (PRD section 1): a literal is only
+        // valid in the module that defines the shape; from another
+        // module the one construction path is `Point.new(...)`.
+        // View shapes are exempt for now, not by design: whether
+        // they follow the same rule is still Setya's open decision
+        // (their scoped fixtures construct them cross-module, and
+        // `@constructor` does not support view shapes yet).
+        if (!shapeInfo->isViewShape &&
+            !analysisResult.localTypeNames.contains(shapeInit->name)) {
+            reportError(
+                shapeInit,
+                "Shape '" + shapeInit->name +
+                    "' cannot be constructed with a literal outside its "
+                    "defining module. Hint: use `" +
+                    shapeInit->name +
+                    ".new(...)`, or a shared factory function from its module.");
+        }
 
         ResolvedType concreteShapeType = makeOwnedType(shapeInit->name);
         // The literal's type is the declaration the name resolved to,
