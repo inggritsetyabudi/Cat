@@ -1987,7 +1987,8 @@ run_check_fail "is binding form is rejected" \
 # specialization, builtin Show/Default with `@derive`, and
 # auto-derived Send/Sync. Frontend tracking is complete through
 # HIR/MIR/LIR; native monomorphization/derived lowering is staged
-# and rejected by name at admission (default-matrix gate).
+# and rejected by name at admission (default-matrix gate), while
+# builtin scalar/text Show/Default executes on the default backend.
 generic_dir="$FIXTURE_DIR/generic_contracts"
 run_check_pass "generic fn bounds inference explicit expected" "$generic_dir/generic_fn_show.cat"
 run_check_pass "generic implements contract and inherent" "$generic_dir/generic_implements.cat"

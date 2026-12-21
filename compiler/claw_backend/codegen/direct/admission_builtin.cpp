@@ -50,17 +50,80 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "only); call a concrete function or method today.");
     }
     if (tag == "Show.show" || tag == "Default.default") {
-        // Builtin and `@derive`d Show/Default are tracked through
-        // the frontend (PRD section 22 point 3); their native
-        // lowering is staged. A hand-written contract method still
-        // lowers as an ordinary method call.
-        reject_admission(context.where() + ": builtin '" + tag +
-            "' is not supported by the native backend yet: builtin "
-            "and derived Show/Default lowering is staged (frontend "
-            "tracking only); write the method by hand in an "
-            "`implements ... with " +
-            (tag == "Show.show" ? std::string("Show") : std::string("Default")) +
-            "` block today.");
+        // PRD section 22 point 3: the builtin scalar/text surface
+        // lowers natively. Show renders exactly as f-string
+        // interpolation renders the same value into an owned
+        // String; Default is the zero initial value (0, 0.0,
+        // false, '\0', empty text, Unit). `@derive`d, container,
+        // generic-parameter, and ArenaError Show/Default stay
+        // staged by name: no derived format is invented here. A
+        // hand-written contract method still lowers as an ordinary
+        // method call and never reaches this tag.
+        const bool show = tag == "Show.show";
+        if (!call.args.empty()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' takes no arguments, got " +
+                std::to_string(call.args.size()) + ".");
+        }
+        const auto is_builtin_surface = [](const std::string& stripped) {
+            return stripped == "Bool" || stripped == "Char" ||
+                stripped == "Float32" || stripped == "Float64" ||
+                stripped == "Str" || stripped == "String" ||
+                is_direct_integer_type(stripped);
+        };
+        if (show) {
+            if (!call.builtinReceiver.has_value()) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' has no explicit receiver value.");
+            }
+            const LirValue& receiver = *call.builtinReceiver;
+            const std::string stripped =
+                strip_direct_ref(normalize_direct_type(receiver.type));
+            if (!is_builtin_surface(stripped)) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' on type '" + receiver.type +
+                    "' is not supported by the native backend yet: "
+                    "only builtin scalar/text Show lowers natively "
+                    "today; derived, container, and generic Show "
+                    "lowering is staged (frontend tracking only); "
+                    "interpolate a field with builtin Show, or write "
+                    "the method by hand in an `implements ... with "
+                    "Show` block today.");
+            }
+            if (stripped == "Char" &&
+                parse_integer_literal_value(receiver.text).has_value()) {
+                // A Char literal carries its codepoint as decimal
+                // text, as in f-string admission; check the scalar
+                // range instead of reading it as an integer literal.
+                const auto literal = parse_integer_literal_value(receiver.text);
+                const unsigned long codepoint =
+                    literal->negative ? 0x110000UL : std::stoul(literal->magnitude);
+                if (codepoint > 0x10FFFF ||
+                    (codepoint >= 0xD800 && codepoint <= 0xDFFF)) {
+                    reject_admission(context.where() + ": builtin '" + tag +
+                        "' Char literal '" + receiver.text +
+                        "' is not a Unicode scalar value.");
+                }
+            } else {
+                validate_value(context, receiver, "", "Show.show receiver");
+            }
+            require_result_type("String");
+            return;
+        }
+        const std::string target = strip_direct_ref(normalize_direct_type(call.type));
+        if (!is_builtin_surface(target) && target != "Unit") {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' on type '" + call.type +
+                "' is not supported by the native backend yet: only "
+                "builtin scalar/text/Unit Default lowers natively "
+                "today; derived, container, and generic Default "
+                "lowering is staged (frontend tracking only); "
+                "construct the value explicitly, or write the method "
+                "by hand in an `implements ... with Default` block "
+                "today.");
+        }
+        require_result_type(target);
+        return;
     }
     if (tag == "Array.replace" || tag == "Vec.replace") {
         // PRD section 22 point 5: replace(index, value) swaps the
