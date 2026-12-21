@@ -1,0 +1,8 @@
+// Container Show/Default is staged by name at admission: only the
+// builtin scalar/text surface lowers natively today. No silent
+// fallback, no invented container format.
+fn main() -> Int32 {
+    val values = Vec[Int32].default()
+    println(values.len())
+    return 0
+}

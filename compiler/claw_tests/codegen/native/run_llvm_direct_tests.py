@@ -229,6 +229,17 @@ ADMITTED = {
         "owned\npt\nn=7 s=owned\nmut=5\nstatic 5\nchar=é\n"
         "braces={{}} empty=[] lit=42 ch=q b=false str=hi\n"
         "0\nplain\ncatcatowned\n1144\ndone 7\n"),
+    # Builtin Show/Default native lowering (PRD section 22 point
+    # 3): scalar/text Show renders as f-string interpolation into
+    # an owned String; Default is the zero initial value for every
+    # integer width, USize, floats, Bool, Char, Str/String, Unit.
+    "builtin-show-default": (
+        FIXTURES / "revise_builtin_show_default.cat",
+        "0\n" * 13 + "false\ntrue\ntrue\n0\ntrue\n0\n0\n0\n"
+        "-42\n-42\n-9223372036854775808\n"
+        "340282366920938463463374607431768211455\n"
+        "0.100000001\n0.10000000000000001\ntrue\n\u00e9\ncat\nowned\nowned\n"
+        "interp=-42 show=-42\n190\n"),
     # Cheap-REJECTED slice: same-name bindings in disjoint branches,
     # zero/exponent float literals, and borrowed scalar objects. These
     # were the last sweep rejections outside Arena/view/ref[s].
@@ -552,6 +563,14 @@ REJECTED = {
         "native backend yet: only builtin scalar/text Show lowers "
         "natively today; user, derived, and container Show lowering "
         "is staged"),
+    # Container Default stays staged by name (builtin scalar/text
+    # Default executes above); sentinel must stay byte-identical.
+    "builtin-container-default-staged": (
+        FIXTURES / "revise_builtin_show_default_rejected.cat",
+        "builtin 'Default.default' on type 'Vec[Int32]' is not "
+        "supported by the native backend yet: only builtin "
+        "scalar/text/Unit Default lowers natively today; derived, "
+        "container, and generic Default lowering is staged"),
     "fstring-derived-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
         "builtin 'FString.format' interpolation of type "

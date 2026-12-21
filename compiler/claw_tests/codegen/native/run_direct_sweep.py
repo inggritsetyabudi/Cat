@@ -37,6 +37,7 @@ EXPECTED_BUILD_FAIL = {
     "revise_float_overflow_rejected.cat",
     "revise_fstring_rejected.cat",
     "revise_fstring_derived_rejected.cat",
+    "revise_builtin_show_default_rejected.cat",
     "revise_integer_division_paths.cat",
     "revise_normal_borrowed_field_rejected.cat",
     "revise_operator_index_compound.cat",

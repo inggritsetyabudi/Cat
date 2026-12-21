@@ -132,18 +132,18 @@ EXTRA_REJECTED = {
         ARENA_FINAL / "revise_bad_arena_final_pool.cat",
         "is not a constructor"),
     # PRD section 22 points 1-3: generic functions/implements and
-    # builtin/derived Show/Default are frontend-complete; native
+    # derived Show/Default are frontend-complete; native
     # monomorphization and derived lowering are staged and must be
-    # rejected by name, never silently shared or dispatched.
+    # rejected by name, never silently shared or dispatched. The
+    # builtin scalar/text Show/Default surface executes (S22 row).
     "generic-monomorphization-staged": (
         GENERIC_CONTRACTS / "admission_generic_call.cat",
         "generic monomorphization lowering is staged"),
     "derive-show-default-staged": (
         GENERIC_CONTRACTS / "admission_derive_show.cat",
-        "builtin and derived Show/Default lowering is staged"),
-    "builtin-default-staged": (
-        GENERIC_CONTRACTS / "admission_builtin_default.cat",
-        "builtin and derived Show/Default lowering is staged"),
+        "only builtin scalar/text/Unit Default lowers natively "
+        "today; derived, container, and generic Default lowering "
+        "is staged"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
@@ -210,6 +210,10 @@ ROWS = [
     # same no-credit rule. Owned captures stay a pinned rejection.
     ("S22 closure scalar slice (v0.5 slice)",
      ["closure-basic", "closure-native"]),
+    # PRD section 22 point 3 builtin Show/Default scalar/text
+    # slice; derived/container stays a pinned rejection above.
+    ("S22 builtin Show/Default slice (v0.5 slice)",
+     ["builtin-show-default"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
     ("S18 cast as slice", ["nan-cast-char-from", "cast-literal"]),
     ("S21 numeric literal slice",
@@ -244,7 +248,7 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "tuple-owned-destructuring", "composition-owned-result-loops",
                    "vec-push-pop", "array-owned-elements", "replace-owned",
                    "vec-owned-elements", "span-owned-elements",
-                   "ref-array-param", "fstring-native",
+                   "ref-array-param", "fstring-native", "builtin-show-default",
                    "pool-native", "pool-static-take", "closure-native"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")

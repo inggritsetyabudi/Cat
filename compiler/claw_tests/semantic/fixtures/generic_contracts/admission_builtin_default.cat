@@ -1,5 +1,6 @@
-// Frontend-complete, native-staged: builtin Default lowering is
-// rejected by name at admission.
+// Builtin scalar Default lowers natively on the default backend
+// (PRD section 22 point 3); executed by the builtin-show-default
+// direct-suite case. Derived/container Default stays staged.
 fn main() -> Int32 {
     val n = Int32.default()
     return n

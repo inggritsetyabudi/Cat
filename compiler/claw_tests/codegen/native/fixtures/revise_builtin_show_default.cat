@@ -1,0 +1,77 @@
+// Builtin Show/Default lowering (PRD section 22 point 3): the
+// builtin scalar/text surface lowers natively on the default
+// backend. Show renders exactly as f-string interpolation renders
+// the same value (decimal integers, Bool true/false, Char as
+// itself, Float32 %.9g / Float64 %.17g, Str/String bytes) into an
+// owned String; Default is the zero initial value (0, 0.0, false,
+// '\0', empty text, Unit). Derived and container Show/Default
+// stay staged by name (revise_builtin_show_default_rejected.cat,
+// admission_derive_show.cat).
+fn show_ref(value: ref Int32) -> String {
+    return value.show()
+}
+
+fn show_mut(value: ref mut Int64) -> String {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    // Default: every integer width, USize, floats, Bool, Char.
+    println(Int8.default().show())
+    println(UInt8.default().show())
+    println(Int16.default().show())
+    println(UInt16.default().show())
+    println(Int32.default().show())
+    println(UInt32.default().show())
+    println(Int64.default().show())
+    println(UInt64.default().show())
+    println(USize.default().show())
+    println(Int128.default().show())
+    println(UInt128.default().show())
+    println(Float32.default().show())
+    println(Float64.default().show())
+    println(Bool.default().show())
+    println(Char.default() == '\0')
+    val unit = Unit.default()
+    println(unit == ())
+
+    // Default text is empty and owned/borrowed as declared.
+    val owned = String.default()
+    println(owned.len())
+    println(owned.is_empty())
+    println(owned.show().len())
+    val view: Str = Str.default()
+    println(view.len())
+    println(view.show().len())
+
+    // Show over values, temporaries, and borrowed receivers.
+    val negative: Int32 = -42
+    println(negative.show())
+    println(show_ref(ref negative))
+    var big: Int64 = -9223372036854775808
+    println(show_mut(ref mut big))
+    val max_u128: UInt128 = 340282366920938463463374607431768211455
+    println(max_u128.show())
+    val ratio32: Float32 = 0.1
+    val ratio64: Float64 = 0.1
+    println(ratio32.show())
+    println(ratio64.show())
+    println(true.show())
+    val letter = 'é'
+    println(letter.show())
+    val text: Str = "cat"
+    println(text.show())
+    val owned_text = String.from("owned")
+    println(owned_text.show())
+    println(owned_text)
+    println(f"interp={negative} show={negative.show()}")
+
+    // Repeated build/drop of the owned result.
+    var total: USize = 0
+    scan i over 0..100 {
+        val line = i.show()
+        total = total + line.len()
+    }
+    println(total)
+    return Int32.default()
+}

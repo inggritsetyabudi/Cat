@@ -30,6 +30,59 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         build_fstring(call);
         return;
     }
+    if (tag == "Show.show") {
+        // Builtin scalar/text Show (PRD section 22 point 3) is the
+        // f-string expansion over the single receiver: same runtime
+        // show helpers, same owned-String result the caller drops
+        // exactly once. Admission proved the receiver surface.
+        LirCallInst expanded = call;
+        expanded.args = {*call.builtinReceiver};
+        build_fstring(expanded);
+        return;
+    }
+    if (tag == "Default.default") {
+        // Builtin scalar/text/Unit Default is the zero initial
+        // value. Unit binds no result (the call result is elided
+        // in MIR); String allocates its one freeable byte like
+        // String.from(""), Str is the empty slice. Admission proved
+        // the target surface; derived/container Default never
+        // reaches here.
+        if (!call.result.has_value()) {
+            return;
+        }
+        const std::string target =
+            strip_direct_ref(normalize_direct_type(call.type));
+        llvm::Value* value = nullptr;
+        if (target == "String") {
+            auto* pointer_type =
+                llvm::PointerType::getUnqual(module_builder.context);
+            auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+            llvm::Value* data = builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.string.alloc", pointer_type, {i64_type}),
+                {builder.getInt64(1)}, temp_name("default.string.data"));
+            llvm::Value* first = builder.CreateInsertValue(
+                llvm::PoisonValue::get(module_builder.buffer_type), data, {0},
+                temp_name("default.string.first"));
+            llvm::Value* second = builder.CreateInsertValue(
+                first, builder.getInt64(0), {1},
+                temp_name("default.string.second"));
+            value = builder.CreateInsertValue(
+                second, builder.getInt64(1), {2},
+                sanitize_local_name(*call.result));
+        } else if (target == "Str") {
+            value = materialize_string_slice(LirValue{"\"\"", "Str"});
+        } else if (target == "Float32" || target == "Float64") {
+            value = llvm::ConstantFP::get(llvm_type(target), 0.0);
+        } else if (target == "Unit") {
+            value = llvm::Constant::getNullValue(abi_type("Unit"));
+        } else {
+            value = llvm::ConstantInt::get(llvm_type(target), 0);
+        }
+        values_by_identity[*call.result] = value;
+        addresses_by_identity.erase(*call.result);
+        return;
+    }
     if (tag.rfind("Closure.", 0) == 0) {
         build_closure_builtin(call, tag);
         return;
