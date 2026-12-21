@@ -270,6 +270,14 @@ TRAPS = {
     "shift_left_compound": trap_source(
         "    var a: UInt32 = 2147483648\n    a <<= 1\n    println(a)\n"
     ),
+    "array_compound_add": trap_source(
+        "    var a: Array[UInt8, 1] = [255_UInt8]\n"
+        "    a[0] += 1_UInt8\n    println(a[0])\n"
+    ),
+    "vec_compound_shift_left": trap_source(
+        "    var v = vec[1073741824]\n    v[0] <<= 1\n"
+        "    println(v[0])\n"
+    ),
 }
 
 

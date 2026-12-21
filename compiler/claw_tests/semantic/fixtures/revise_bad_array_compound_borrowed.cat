@@ -1,0 +1,6 @@
+fn main() {
+    var values: Array[Int32, 2] = [1, 2]
+    val view = values.span()
+    values[0] += 1
+    println(view[0])
+}

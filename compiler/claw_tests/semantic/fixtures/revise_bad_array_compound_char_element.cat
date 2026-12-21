@@ -1,0 +1,4 @@
+fn main() {
+    var values: Array[Char, 1] = ['a']
+    values[0] += 1
+}

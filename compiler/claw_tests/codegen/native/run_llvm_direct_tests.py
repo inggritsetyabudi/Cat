@@ -441,6 +441,16 @@ ADMITTED = {
         FIXTURES / "revise_closure_native.cat",
         "12\n15\n21\n6\n12\n10\n101\n102\n12\n5\n12\n15\n2\n42\n42\n63\n"
         "16\ncat\nfalse\n97\n2.5\n9\n10000000005\n42\n"),
+    # Compound indexed assignment on plain Array/Vec elements:
+    # every compound operator, UInt8/Float64 elements, ref mut
+    # Array/Vec parameters, Array/Vec fields (local owner and
+    # ref mut shape parameter), nested Array element, ref mut
+    # view binding, index evaluated once, Vec grown by the
+    # right-hand side. Exact stdout, debug and --release.
+    "array-vec-compound-assign": (
+        FIXTURES / "revise_array_vec_compound_assign.cat",
+        "index\n22\n12\n1\n150\n12\n3.25\n0.5\n11\n40\n122\n24\n33\n"
+        "11\n25\n12\n60\n42\n12\n1\n4\n42\n15\n3\n99\n100\n"),
 }
 # Bounds defects trap (llvm.trap + unreachable, no message): the default
 # run must trap exactly, including the signal exit.
@@ -453,6 +463,8 @@ DEFECTS = {
     "fixed-array-uint8-oob": FIXTURES / "revise_fixed_array_uint8_oob.cat",
     "fixed-array-index-assignment-oob":
         FIXTURES / "revise_fixed_array_index_assignment_oob.cat",
+    "array-compound-assign-oob":
+        FIXTURES / "revise_array_compound_assign_oob.cat",
     "str-range-negative": FIXTURES / "revise_str_range_negative_defect.cat",
     "str-range-reversed": FIXTURES / "revise_str_range_reversed_defect.cat",
     "str-range-oob": FIXTURES / "revise_str_range_oob_defect.cat",

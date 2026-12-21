@@ -1,0 +1,4 @@
+fn main() {
+    var values: Array[String, 1] = [String.from("x")]
+    values[0] += 1
+}

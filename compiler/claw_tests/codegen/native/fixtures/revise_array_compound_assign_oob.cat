@@ -1,0 +1,10 @@
+// Compound indexed assignment with index == length: the
+// bounds-checked load traps (llvm.trap, no output) before the
+// right-hand side or the store can run, in every mode.
+fn main() -> Int32 {
+    var values: Array[Int32, 2] = [1, 2]
+    val index: USize = 2
+    values[index] += 1
+    println(values[0])
+    return 0
+}

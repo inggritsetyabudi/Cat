@@ -1,0 +1,8 @@
+fn bump(values: ref Array[Int32, 2]) {
+    values[0] += 1
+}
+
+fn main() {
+    var values: Array[Int32, 2] = [1, 2]
+    bump(ref values)
+}
