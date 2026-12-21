@@ -184,12 +184,18 @@ ADMITTED = {
         "-12345678901234567890|170141183460469231731687303715884105727\n"
         "0|340282366920938463463374607431768211455\n-1\n"
         "170141183460469231731687303715884105728\n"),
-    # Foreign slice: only the safe dependency-contract scalar boundary
-    # proven on the text path (claw.toml contract, abi = "c", libc
-    # symbols). This is not the PRD `foreign c` syntax (K v0.6).
+    # Foreign slice: the safe dependency-contract scalar boundary
+    # (legacy claw.toml contract, abi = "c", libc symbols) plus the
+    # PRD `foreign c` scalar boundary through the same external
+    # contract, called only inside `raw { }` behind safe wrappers.
     "foreign-safe-contract": (
         FIXTURES / "revise_foreign_safe_contract" / "main.cat",
         "42\n123456789\ntrue\nfalse\n65\n7\n"),
+    "foreign-c-abs": (
+        FIXTURES / "revise_foreign_c_abs" / "main.cat", "42\n"),
+    "foreign-c-scalar": (
+        FIXTURES / "revise_foreign_c_scalar.cat",
+        "42\n123456789\ntrue\nfalse\n65\n16777216\ntrue\n71876166\n1\n3\n4\n"),
     # Cheap-REJECTED slice: same-name bindings in disjoint branches,
     # zero/exponent float literals, and borrowed scalar objects. These
     # were the last sweep rejections outside Arena/view/ref[s].
@@ -373,6 +379,17 @@ ADMITTED = {
     "span-owned-elements": (
         FIXTURES / "revise_span_owned_elements.cat",
         "4\n2\n4\n9\n5\n3\nfalse\n3\n5\n-1\n1\n3\n3\n4\n1\n-2\n"),
+    # ref/ref mut Array[T, N] parameters carry the owner's address
+    # (inline storage): index/len/is_empty/scan/span/store/replace
+    # over plain, Id[T] and owned elements, Array field through a
+    # ref mut shape parameter and a local owner, nested Array
+    # element store, and an Arena get_mut Array payload passed on.
+    "ref-array-param": (
+        FIXTURES / "revise_ref_array_param.cat",
+        "3\nfalse\n1\n0\n1\n2\n3\n3\n5\n3\n6\n3\n3\nfalse\n109\n0\n1\n2\n"
+        "3\n7\n12\n114\n121\n109\n5\n7\n7\n3\n40\n7\n40\n7\n60\n140\n7\n"
+        "60\n3\nfalse\n140\n0\n1\n2\n3\n60\n67\n147\n207\n20\n3\n2\n"
+        "false\n1\n2\n3\n2\n2\nfalse\n4\n3\n7\n4\n3\n20\n20\n30\n9\n2\n"),
     # Control run only; the OOM paths execute in
     # run_alloc_fault_tests.py (native-alloc-fault).
     "vec-owned-try-push-oom": (
@@ -448,24 +465,22 @@ REJECTED = {
         "`String.has_capacity(...)` is not available in Cat yet"),
     "builtin-span-slice": (FIXTURES / "revise_builtin_rejected_span_slice.cat",
                            "`Span.slice(...)` is not available in Cat yet"),
-    # Raw-only external contracts have no text-path lowering either;
-    # non-"c" ABI contracts are outside the proven foreign boundary.
-    # Block span: raw opens at 4:5, fn at line 3.
+    # Legacy raw-only claw.toml contracts stay rejected by name even
+    # inside `raw { }`: only `foreign c` scalar signatures (and the
+    # legacy safe contract) cross the proven boundary. Per-instruction
+    # admission span: the abs(...) call is at 5:17.
     "foreign-raw-contract": (
         FIXTURES / "revise_foreign_raw_rejected" / "main.cat",
-        "main:4:5: function 'main' block 'raw_0': "
-        "carries a raw region, which the native backend does not support yet"),
-    # Per-instruction admission span: fn is at line 3, the rejected
-    # measure(...) call is at 4:13; where() must name the call site
-    # as module:line:col, not the function declaration.
-    # `foreign c` signatures are parsed and tracked by the frontend
-    # (PRD section 22.6) but native lowering/linking is staged, so a
-    # call is rejected by name at admission, never silently linked.
-    "foreign-c-call": (
-        FIXTURES / "revise_foreign_syntax_rejected" / "main.cat",
-        "`foreign c` call 'abs' is not supported by the native "
-        "backend yet (frontend tracking only; lowering and linking "
-        "are not implemented)"),
+        "main:5:17: function 'main' block 'raw_0': "
+        "raw-only or opaque external call 'abs' is not supported by "
+        "the native backend yet"),
+    # `raw CStr` crosses no proven boundary yet: a `foreign c` call
+    # returning or taking it is rejected by name at admission, never
+    # silently linked. Per-instruction span: the inner call is at 8:24.
+    "foreign-c-cstr": (
+        FIXTURES / "revise_foreign_c_cstr_rejected.cat",
+        "`foreign c` call 'test_cstr_source' return type 'raw CStr' "
+        "is not supported by the native backend yet"),
     "foreign-aggregate-contract": (
         FIXTURES / "revise_foreign_aggregate_rejected" / "main.cat",
         "main:4:13: function 'main' block 'entry': "

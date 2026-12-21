@@ -1615,6 +1615,16 @@ run_check_pass "scan ref: read owner, mutate other field, mutate after stop" \
   "$FIXTURE_DIR/revise_scan_ref_other_field.cat"
 run_check_pass "Array index store via ref mut param, field, val view" \
   "$FIXTURE_DIR/revise_array_index_store_ref_mut.cat"
+# Return ref mut aliasing probe (21 Des 2026): a function cannot
+# return a ref mut view of its parameter (two live exclusive views
+# of one owner), and the sanctioned mutable Span return keeps the
+# owner exclusively borrowed against a second Span.
+run_check_fail "returning a ref mut view of a parameter is rejected" \
+  "$FIXTURE_DIR/revise_bad_return_ref_mut_alias.cat" \
+  'error[CAT0006]: Safe functions cannot return ref mut views.'
+run_check_fail "a second returned mutable Span aliasing the first is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_return_alias.cat" \
+  'Cannot create ref mut view of `values` while `values` is still borrowed.'
 run_check_fail "Array index store through a ref param is rejected" \
   "$FIXTURE_DIR/revise_bad_array_index_store_ref_param.cat" \
   "Array element assignment requires mutable storage or a ref mut view"

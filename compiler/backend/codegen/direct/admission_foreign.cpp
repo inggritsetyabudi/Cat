@@ -11,12 +11,12 @@ using namespace admission_detail;
 namespace admission_detail {
 namespace {
 
-// The only external boundary proven on the text path today: a safe
-// dependency contract (claw.toml) whose parameters and return are
-// FFI-stable scalars. Raw-only/opaque contracts have no text lowering,
-// aggregates have no proven C ABI here. `foreign c` signatures are
-// parsed and tracked by the frontend (PRD section 22.6) but rejected
-// by name above until lowering/linking land.
+// The one external boundary proven today, shared by both spellings
+// (PRD section 22.6: no two logic paths): a safe dependency contract
+// (legacy claw.toml) and a `foreign c` signature called inside
+// `raw { }`, whose parameters and return are FFI-stable scalars.
+// Legacy raw-only/opaque contracts and aggregates have no proven
+// C ABI here and stay rejected by name; `raw CStr` likewise.
 bool is_safe_external_scalar(std::string_view normalized_type) {
     // Only widths whose C ABI needs no extension attributes and whose
     // Cat representation matches C exactly. Bool (i1 vs _Bool i8),
@@ -53,26 +53,38 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
             "' carries external metadata but is not an external call.");
     }
     if (info.fromForeignBlock) {
-        // Frontend-first (PRD section 22.6): the signature is tracked
-        // and type-checked, calls are confined to `raw { }`, but
-        // native lowering and library linking for `foreign c` are
-        // not implemented yet, so admission rejects by name instead
-        // of guessing a link line. The legacy claw.toml safe
-        // contract below stays the proven executable boundary.
-        reject_admission(context.where() + ": `foreign c` call '" +
-            call.callee + "' is not supported by the native backend "
-            "yet (frontend tracking only; lowering and linking are "
-            "not implemented).");
-    }
-    if (info.rawOnly || info.opaqueResult ||
-        call.safety == LirSafetyTag::UnsafeBoundary) {
-        reject_admission(context.where() + ": raw-only or opaque external call '" +
-            call.callee + "' is not supported by the native backend yet "
-            "(no backend supports it yet).");
-    }
-    if (call.safety != LirSafetyTag::ProvenSafe) {
-        reject_admission(context.where() + ": external call '" + call.callee +
-            "' is not proven safe, so the native backend cannot compile it yet.");
+        // `foreign c` (PRD section 22.6): sema confines the call to
+        // `raw { }` behind a safe wrapper; admission re-checks the
+        // fence, then the scalar boundary below is the same one the
+        // legacy safe contract crosses. The claw.toml linking keys
+        // are not pinned yet, so the symbol resolves against the
+        // default libc on the existing link line, exactly like the
+        // legacy contract; no link syntax is invented here.
+        const bool in_raw_region =
+            context.block_index < context.function.blocks.size() &&
+            context.function.blocks[context.block_index].rawRegion.has_value();
+        if (!info.rawOnly || !in_raw_region) {
+            reject_admission(context.where() + ": `foreign c` call '" +
+                call.callee + "' is outside a `raw { }` block, so the "
+                "native backend cannot compile it. Hint: call it inside "
+                "`raw { ... }` behind a safe wrapper function.");
+        }
+        if (info.opaqueResult) {
+            reject_admission(context.where() + ": `foreign c` call '" +
+                call.callee + "' has an opaque result, which is not "
+                "supported by the native backend yet.");
+        }
+    } else {
+        if (info.rawOnly || info.opaqueResult ||
+            call.safety == LirSafetyTag::UnsafeBoundary) {
+            reject_admission(context.where() + ": raw-only or opaque external call '" +
+                call.callee + "' is not supported by the native backend yet "
+                "(no backend supports it yet).");
+        }
+        if (call.safety != LirSafetyTag::ProvenSafe) {
+            reject_admission(context.where() + ": external call '" + call.callee +
+                "' is not proven safe, so the native backend cannot compile it yet.");
+        }
     }
     if (info.abi != "c" || !is_linkage_name(info.linkageName) ||
         info.linkageName == "main" ||
@@ -96,6 +108,13 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
     }
 
     const std::string return_type = normalize_direct_type(call.type);
+    if (return_type == "CStr") {
+        reject_admission(context.where() + ": `foreign c` call '" + call.callee +
+            "' return type 'raw CStr' is not supported by the native "
+            "backend yet (only scalar parameters and a scalar or Unit "
+            "return cross the proven boundary; C string passing is not "
+            "implemented).");
+    }
     if (return_type != "Unit" && !is_safe_external_scalar(return_type)) {
         reject_admission(context.where() + ": external call '" + call.callee +
             "' return type '" + call.type +
@@ -109,6 +128,13 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
     std::string signature = return_type + "(";
     for (std::size_t i = 0; i < call.args.size(); ++i) {
         const std::string arg_type = normalize_direct_type(call.args[i].type);
+        if (arg_type == "CStr") {
+            reject_admission(context.where() + ": `foreign c` call '" + call.callee +
+                "' argument type 'raw CStr' is not supported by the native "
+                "backend yet (only scalar parameters and a scalar or Unit "
+                "return cross the proven boundary; C string passing is not "
+                "implemented).");
+        }
         if (!is_safe_external_scalar(arg_type)) {
             reject_admission(context.where() + ": external call '" + call.callee +
                 "' argument type '" + call.args[i].type +

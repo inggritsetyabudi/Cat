@@ -1,0 +1,15 @@
+// A function cannot hand back a `ref mut` view of its parameter:
+// the caller could mint two live exclusive views of one owner.
+// Safe functions return an owned value or a shared `ref` view.
+fn alias(value: ref mut Int32) -> ref mut Int32 {
+    return value
+}
+
+fn main() {
+    var x: Int32 = 1
+    val first = alias(ref mut x)
+    val second = alias(ref mut x)
+    println(first)
+    println(second)
+    println(x)
+}

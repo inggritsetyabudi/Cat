@@ -1038,10 +1038,11 @@ bool direct_param_is_address(
     // A borrowed Vec carries the owner's buffer-header address, not a
     // by-value copy: push/try_push/pop write ptr/len/cap back into
     // the owner slot, and a copy would lose the growth. A borrowed
-    // Pool likewise carries the owner's inline-storage address:
-    // alloc/reset write len/generation and get returns a ref into
-    // the owner's slots, neither of which a copy can provide.
-    return base == "Vec" || base == "Pool" ||
+    // Pool/Array likewise carries the owner's inline-storage
+    // address: alloc/reset/index stores/replace/span must reach
+    // the caller's storage, and an owned-element Array copy would
+    // drop the same elements twice.
+    return base == "Vec" || base == "Pool" || base == "Array" ||
         find_direct_shape(program, base) != nullptr ||
         find_direct_choice(program, base) != nullptr;
 }

@@ -1,0 +1,150 @@
+// Parameter `ref Array[T, N]` / `ref mut Array[T, N]` admission on
+// the default backend: the parameter carries the owner's address
+// (like ref Vec/Pool/shape), so index reads, len/is_empty, scan,
+// span/try_span, indexed stores (plain, Id[T] and owned elements,
+// the old owned element dropped exactly once), replace, and
+// passing the view onward all reach the caller's array. An Array
+// field reached through a `ref mut` shape parameter behaves the
+// same. The default-matrix gate relinks this fixture under
+// ASan/UBSan/LSan: a leak or double drop fails it.
+shape Box {
+    values: Array[Int32, 3]
+}
+
+shape Node {
+    value: Int32
+}
+
+fn read_all(values: ref Array[Int32, 3]) -> Int32 {
+    println(values.len())
+    println(values.is_empty())
+    println(values[0])
+    var total: Int32 = 0
+    scan item, i over values {
+        println(i)
+        total += item
+    }
+    val view = values.span()
+    println(view.len())
+    println(view[2])
+    val part = values.span(1, 3)
+    println(part[0] + part[1])
+    pick values.try_span(0, 2) {
+        Some(head) { println(head[0] + head[1]) }
+        None { println(0 - 1) }
+    }
+    return total
+}
+
+fn bump_first(values: ref mut Array[Int32, 3]) {
+    values[0] = values[0] + 100
+}
+
+fn fill(values: ref mut Array[Int32, 3]) {
+    values[0] = 9
+    values[1] = values[1] + 1
+    val old = values.replace(2, 7)
+    println(old)
+    if true {
+        var view = values.span()
+        view[1] = 5
+    }
+    bump_first(ref mut values)
+    println(read_all(ref values))
+}
+
+fn fill_box(box: ref mut Box) {
+    box.values[0] = 40
+    box.values[1] = box.values[1] + 2
+    println(box.values.len())
+    println(box.values[0])
+    val old = box.values.replace(2, 60)
+    println(old)
+    scan item over box.values {
+        println(item)
+    }
+    bump_first(ref mut box.values)
+}
+
+fn read_names(names: ref Array[String, 2]) -> USize {
+    println(names.len())
+    println(names.is_empty())
+    println(names[0].len())
+    var total: USize = 0
+    scan item over names {
+        total += item.len()
+    }
+    val view = names.span()
+    println(view[1].len())
+    return total
+}
+
+fn fill_names(names: ref mut Array[String, 2]) {
+    names[0] = String.from("zzzz")
+    val old = names.replace(1, String.from("q"))
+    println(old.len())
+    if true {
+        var view = names.span()
+        view[1] = String.from("rrr")
+    }
+    println(read_names(ref names))
+}
+
+fn fill_pair(values: ref mut Array[Int32, 2]) {
+    values[0] = 9
+}
+
+fn swap_id(ids: ref mut Array[Id[Node], 2], next: Id[Node]) -> Id[Node] {
+    val old = ids.replace(1, next)
+    ids[0] = old
+    return old
+}
+
+fn main() -> Int32 {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    println(read_all(ref values))
+    fill(ref mut values)
+    println(values[0])
+    println(values[1])
+    println(values[2])
+
+    var box = Box { values: [4, 5, 6] }
+    box.values[2] = 7
+    println(box.values[2])
+    fill_box(ref mut box)
+    println(box.values[0])
+    println(box.values[1])
+    println(box.values[2])
+    println(read_all(ref box.values))
+
+    var nested: Array[Array[Int32, 2], 2] = [[1, 2], [3, 4]]
+    nested[0][1] = 20
+    println(nested[0][1])
+    println(nested[1][0])
+
+    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    println(read_names(ref names))
+    fill_names(ref mut names)
+    println(names[0].len())
+    println(names[1].len())
+
+    var arena: Arena[Node] = Arena[Node].new()
+    val a = arena.alloc(Node { value: 10 })
+    val b = arena.alloc(Node { value: 20 })
+    val c = arena.alloc(Node { value: 30 })
+    var ids: Array[Id[Node], 2] = [a, b]
+    val old_id = swap_id(ref mut ids, c)
+    println(arena.get(old_id).value)
+    println(arena.get(ids[0]).value)
+    println(arena.get(ids[1]).value)
+
+    var rows: Arena[Array[Int32, 2]] = Arena[Array[Int32, 2]].new()
+    val row_id = rows.alloc([1, 2])
+    if true {
+        val row = rows.get_mut(row_id)
+        fill_pair(row)
+    }
+    println(rows.get(row_id)[0])
+    println(rows.get(row_id)[1])
+    return 0
+}

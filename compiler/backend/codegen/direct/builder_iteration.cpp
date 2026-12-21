@@ -299,7 +299,14 @@ llvm::Value* FunctionBuilder::index_address(
 void FunctionBuilder::build_index(const LirIndexInst& index) {
     const std::string element = iterable_element(*this, index.object);
     llvm::Value* pointer = index_address(index.object, index.index, element);
-    if (index.address) {
+    if (index.address ||
+        type_info(strip_direct_ref(normalize_direct_type(element))).kind ==
+            DirectTypeKind::Array) {
+        // Place address, or a nested Array element: the identity
+        // holds the element address inside the owner, so a further
+        // index store (nested[0][1] = ...) reaches the owner and
+        // materializing the value loads the row. Admission only
+        // lets stores through when the object is a real place.
         addresses_by_identity[index.result] = pointer;
         values_by_identity.erase(index.result);
         return;

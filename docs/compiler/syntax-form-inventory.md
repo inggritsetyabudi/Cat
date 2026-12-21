@@ -65,7 +65,7 @@ declarations, with non-fatal warnings carried on the module).
 | `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/integer widths/USize/Float32/Float64 literal only, plus `Pool[T, N]` with a no-drop payload initialized `Pool[T, N].new()` and accessed only through `take()`; other types and non-literal initializers honestly rejected |
 | `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice imports; cycles/privacy/duplicates rejected |
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
-| `foreign` declarations / PRD `foreign c` | honestly rejected | full foreign surface staged; raw/opaque handles rejected by name in sema/admission; safe-contract workspace fixture is the bounded exception |
+| `foreign` declarations / PRD `foreign c` | scalar slice accepted | `foreign c` scalar signatures called inside `raw { }` lower natively against the default libc through the shared external contract; `raw CStr`, variadic, and non-libc linking (claw.toml linking keys unpinned) rejected by name or unimplemented; legacy safe-contract workspace fixture keeps working |
 | generic functions `fn name[T](args) with T: Contract` | accepted+validated | PRD section 22 point 1: bounds checked at the definition, explicit/inferred type arguments, instantiation tracked in HIR/MIR/LIR; native monomorphization staged, rejected by name at admission (`generic_contracts/generic_fn_show.cat`) |
 | generic `implements Box[T] with Contract with T: Bound` | accepted+validated | PRD section 22 point 2: orphan rule, overlap (incl. generic-vs-concrete) rejected, no specialization; native generic-method lowering staged by name (`generic_contracts/generic_implements.cat`) |
 | `@derive(Show, Default)` / `Type.default()` / `value.show()` | accepted+validated | PRD section 22 point 3: checked per field/payload, conditional on generic parameters; `Send`/`Sync` auto-derived, manual implementation rejected; builtin/derived lowering staged by name (`generic_contracts/derive_show_default.cat`) |
@@ -219,11 +219,14 @@ resolve them, invent a third design, or simplify them away.
   PRD section 15: "`foreign c`: jadi bentuk resmi deklarasi fungsi
   C" and "`claw.toml` hanya menyimpan opsi link (pustaka, path),
   bukan signature. Signature ganda di toml dan source = error."
-  The live compiler path is the opposite: safe-contract signatures
-  in `claw.toml` are what executes today, and `foreign c` syntax
-  is not accepted. Recorded in cat.md (12 Des 2026) as an open
-  conflict awaiting Setya's decision on the legacy TOML contract.
-  Inventory row above therefore says only what is true today.
+  The live compiler path was the opposite when this was recorded.
+  Update 2026-12-21: Setya decided the point (PRD section 22 item
+  6); `foreign c` parses, tracks through the frontend, and its
+  scalar slice lowers natively against the default libc, while
+  legacy `claw.toml` signatures are deprecated (CAT0303), still
+  working, and await their own removal slice. The `claw.toml`
+  linking keys remain unpinned. Inventory row above says only
+  what is true today.
 - **[conflict] generic `Array[T, N]` vs the implemented element
   boundary.** PRD section 2 defines `Array[T, N]` generically
   ("`Array[T, N]` (panjang tetap, N bagian dari tipe)") and the

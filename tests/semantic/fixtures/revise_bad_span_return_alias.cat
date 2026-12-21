@@ -1,0 +1,16 @@
+// The sanctioned mutable return is a Span reborrowed from
+// `ref mut`, and it keeps the owner exclusively borrowed: a
+// second Span from the same owner while the first is live is
+// rejected, so two mutable views never alias.
+fn span_of(values: ref mut Array[Int32, 3]) -> Span[Int32] {
+    return values.span()
+}
+
+fn main() {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    var first = span_of(ref mut values)
+    var second = span_of(ref mut values)
+    first[0] = 10
+    second[0] = 20
+    println(values[0])
+}

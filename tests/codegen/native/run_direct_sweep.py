@@ -33,6 +33,7 @@ EXPECTED_BUILD_FAIL = {
     "revise_builtin_rejected_has_capacity.cat",
     "revise_builtin_rejected_span_slice.cat",
     "revise_float128_rejected.cat",
+    "revise_foreign_c_cstr_rejected.cat",
     "revise_float_overflow_rejected.cat",
     "revise_fstring_rejected.cat",
     "revise_integer_division_paths.cat",
