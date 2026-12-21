@@ -66,7 +66,7 @@ export CLAW_EXE="$PWD/build-ci/claw"
 `CLAW_EXE` is a test-runner setting, not a compiler configuration flag. Setting it explicitly prevents a runner from picking an older binary in another build directory.
 
 ```bash
-bash tests/run_all_tests.sh
+bash compiler/claw_tests/run_all_tests.sh
 ```
 
 For a compiler development build, use a separate directory such as `build-dev` with `-DCMAKE_BUILD_TYPE=Debug`. Do not reuse a CMake cache after changing toolchains. Native Cat builds independently default to the unoptimized profile on the default `llvm-direct-lld` backend; use `claw build --release` for the optimized profile. This optimization selection does not complete PRD debug/release language semantics.
@@ -91,7 +91,7 @@ cmake -S . -B build-ci -G Ninja \
   -DCLAW_WITHOUT_LLVM=ON
 cmake --build build-ci --target claw --parallel 4
 export CLAW_EXE="$PWD/build-ci/claw.exe"
-bash tests/run_all_tests.sh
+bash compiler/claw_tests/run_all_tests.sh
 ```
 
 Check `which clang clang++ cmake ninja` if paths resolve outside `/ucrt64/bin`. Avoid mixing UCRT64 tools with a different MinGW runtime. Do not read a successful frontend build here as Windows native support: only GNU/Linux x86_64 is proven.
@@ -128,7 +128,7 @@ edition = "2025"
 [dependencies]
 ```
 
-The manifest's project version is not the compiler's release version. See the [language reference](../../SPEC.md#modules-and-workspaces) and [CLI reference](CLI.md) for entry rules and input behavior.
+The manifest's project version is not the compiler's release version. See the [language reference](../../spec/SPEC.md#modules-and-workspaces) and [CLI reference](CLI.md) for entry rules and input behavior.
 
 ## Runtime
 

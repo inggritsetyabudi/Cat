@@ -1,0 +1,873 @@
+#include "claw_ownership/ownership_internal.h"
+
+#include "claw_semantic/type_checking/sema.h"
+#include "claw_frontend/ast/ast.h"
+
+#include <algorithm>
+#include <iterator>
+
+namespace claw::frontend {
+
+using namespace ownership_detail;
+
+void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIteration) {
+    const auto baseline = varStates;
+    const bool baselineReachable = pathReachable;
+    const size_t diagnosticsBefore = diagnostics.size();
+
+    loopEdgeStack.emplace_back();
+    runIteration();
+    LoopEdgeCollector edges = std::move(loopEdgeStack.back());
+    loopEdgeStack.pop_back();
+
+    const auto bodyState = retainExistingStates(baseline, varStates);
+    const bool bodyReachable = pathReachable;
+
+    // State at the top of a later iteration: first entry merged with every
+    // back edge (fallthrough and `skip`).
+    auto entryState = baseline;
+    const auto mergeEdge = [&](std::unordered_map<std::string, TrackedVar>& target,
+                               const std::unordered_map<std::string, TrackedVar>& edge) {
+        const auto retained = retainExistingStates(baseline, edge);
+        for (auto& [name, state] : target) {
+            mergeTrackedState(state, retained.at(name));
+        }
+    };
+    if (bodyReachable) {
+        mergeEdge(entryState, bodyState);
+    }
+    for (const auto& skipState : edges.skipStates) {
+        mergeEdge(entryState, skipState);
+    }
+
+    // State after the loop: zero iterations, fallthrough/`skip` followed by
+    // a false condition or exhausted scan, and every `stop` exit.
+    auto afterState = entryState;
+    for (const auto& stopState : edges.stopStates) {
+        mergeEdge(afterState, stopState);
+    }
+
+    bool entryDiffers = false;
+    for (const auto& [name, state] : entryState) {
+        const auto& before = baseline.at(name);
+        if (state.storageState != before.storageState ||
+            state.activeBorrows != before.activeBorrows ||
+            state.lexicalBorrow != before.lexicalBorrow ||
+            state.isStaticBorrow != before.isStaticBorrow) {
+            entryDiffers = true;
+            break;
+        }
+    }
+
+    // Re-validate one iteration from the back-edge entry state. This pass is
+    // diagnostic-only: drop scheduling and borrow provenance from the first
+    // pass stay authoritative, and only new diagnostics are kept. Skipping
+    // it when the first pass already reported an error keeps nested loops
+    // from multiplying work; the program is rejected either way.
+    if (entryDiffers && baselineReachable && diagnostics.size() == diagnosticsBefore) {
+        const auto savedDiagnostics = diagnostics;
+        const auto savedResult = ownershipResult;
+        const auto savedProvenance = borrowProvenance;
+        const auto savedScopeStack = scopeStack;
+        const size_t savedNextBindingIdentity = nextBindingIdentity;
+
+        varStates = entryState;
+        pathReachable = baselineReachable;
+        loopEdgeStack.emplace_back();
+        runIteration();
+        loopEdgeStack.pop_back();
+
+        std::vector<Diagnostic> fresh;
+        for (size_t i = savedDiagnostics.size(); i < diagnostics.size(); ++i) {
+            const auto& candidate = diagnostics[i];
+            const auto duplicate = [&](const Diagnostic& other) {
+                return other.message == candidate.message &&
+                    other.span.line == candidate.span.line &&
+                    other.span.column == candidate.span.column &&
+                    other.span.length == candidate.span.length;
+            };
+            if (std::none_of(savedDiagnostics.begin(), savedDiagnostics.end(), duplicate) &&
+                std::none_of(fresh.begin(), fresh.end(), duplicate)) {
+                fresh.push_back(candidate);
+            }
+        }
+        diagnostics = savedDiagnostics;
+        diagnostics.insert(diagnostics.end(), fresh.begin(), fresh.end());
+        ownershipResult = savedResult;
+        borrowProvenance = savedProvenance;
+        scopeStack = savedScopeStack;
+        nextBindingIdentity = savedNextBindingIdentity;
+    }
+
+    varStates = std::move(afterState);
+    pathReachable = baselineReachable;
+}
+
+void OwnershipChecker::checkStmt(Stmt* stmt) {
+    if (!pathReachable) {
+        return;
+    }
+
+    if (auto* bind = dynamic_cast<BindingStmt*>(stmt)) {
+        if (bind->tuplePattern) {
+            const ResolvedType tupleType = bind->value ? typeOfExpr(bind->value.get()) : makeUnknownType();
+            const auto* identifierSource = bind->value ? dynamic_cast<IdentExpr*>(bind->value.get()) : nullptr;
+            const bool projectedSource = bind->value &&
+                (dynamic_cast<MemberExpr*>(bind->value.get()) || dynamic_cast<IndexExpr*>(bind->value.get()));
+            if (tupleType.name == "Tuple" && tupleType.isOwned() && projectedSource) {
+                reportError(
+                    bind->value.get(),
+                    "Cannot destructure an owned tuple projection; move the whole tuple into a local first.");
+            }
+            if (bind->value) {
+                checkExpr(bind->value.get(), tupleType.name == "Tuple" && tupleType.isOwned() &&
+                    !identifierSource && !projectedSource);
+                if (!pathReachable) {
+                    return;
+                }
+            }
+
+            if (tupleType.name == "Tuple") {
+                if (identifierSource) {
+                    auto* source = identifierSource;
+                    const auto sourceIt = varStates.find(source->name);
+                    if (sourceIt != varStates.end() && isDefinitelyInitialized(sourceIt->second.storageState)) {
+                        auto& sourceState = sourceIt->second;
+                        std::unordered_set<std::string> ownedVisiting;
+                        if (sourceState.isClosureCapture &&
+                            pickTypeContainsOwned(sourceState.type, ownedVisiting) &&
+                            rejectCaptureMove(source, source->name, sourceState)) {
+                            sourceState.storageState = StorageState::Moved;
+                            sourceState.activeBorrows.clear();
+                        } else if (hasActiveBorrow(sourceState)) {
+                            if (const auto* borrow = firstActiveBorrow(sourceState)) {
+                                const auto origin = borrowOrigin(*borrow);
+                                if (origin.has_value() && origin->isValid()) {
+                                    reportError(source->span, ownerMutationConflictMessage(source->name, *borrow, "move"),
+                                        "move occurs here", {DiagnosticLabel{*origin, "borrow starts here", {}}});
+                                } else {
+                                    reportError(source, ownerMutationConflictMessage(source->name, *borrow, "move"));
+                                }
+                            } else {
+                                reportError(source, "Cannot move `" + source->name + "` while a view of it is still in use. Hint: finish using the view first, move a `clone()` instead, or restructure so the move happens after the view's scope ends.");
+                            }
+
+                        } else {
+                            sourceState.storageState = StorageState::Moved;
+                            sourceState.activeBorrows.clear();
+                        }
+                    }
+                }
+            }
+
+            registerTuplePatternBindings(bind->tuplePattern.get(), tupleType);
+            return;
+        }
+
+const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
+        const ResolvedType bindingType = bindingTypeIt != semantic->result().bindingTypes.end()
+            ? bindingTypeIt->second
+            : makeUnknownType();
+
+        if (bind->value) {
+            const bool consumeInitializer = !bindingType.isView() && typeOfExpr(bind->value.get()).isOwned();
+            checkExpr(bind->value.get(), consumeInitializer);
+            if (!pathReachable) {
+                return;
+            }
+        }
+
+        TrackedVar state;
+        state.type = bindingType;
+        state.isMutableStorage = bind->isMutable;
+        state.storageState = bind->value ? StorageState::Initialized : StorageState::Uninitialized;
+        state.backendBindingKey = bind->backendBindingKey;
+        state.isStaticBorrow = bind->value && isStaticBorrowExpr(bind->value.get());
+        if (isBorrowCarrierType(bindingType) && bind->value) {
+            // The initializer moves a source Span binding, so a proven
+            // mutable Span keeps its proof on the copy.
+            if (auto token = resolveBorrowToken(bind->value.get(), bindingType, false, true)) {
+                token->borrowId = nextBorrowId++;
+                std::optional<std::pair<size_t, size_t>> targetPosition;
+                if (!scopeStack.empty()) {
+                    targetPosition = std::make_pair(scopeStack.size() - 1, scopeStack.back().bindings.size());
+                }
+                if (!targetPosition.has_value() || !borrowFitsBindingScope(*token, *targetPosition)) {
+                    reportError(
+                        bind,
+                        "Borrowed view `" + bindingType.describe() + "` would still be in use after the value it refers to is gone. Hint: keep the view inside the block where its owner lives, or return a view only from a ref parameter.");
+                } else if (acquireBorrowToken(*token, bind->value.get())) {
+                    state.lexicalBorrow = token;
+                }
+            }
+        }
+
+        const auto priorBinding = varStates.find(bind->name);
+        if (priorBinding != varStates.end() && hasActiveBorrow(priorBinding->second)) {
+            if (const auto* borrow = firstActiveBorrow(priorBinding->second)) {
+                reportError(
+                    bind,
+                    "Cannot shadow `" + bind->name + "` while a view of `" + formatBorrowTarget(*borrow) +
+                        "` is still live. Hint: use a different variable name or end the view's scope first.");
+            }
+        }
+
+        defineTrackedVar(bind->name, state);
+        return;
+    }
+
+    if (auto* assign = dynamic_cast<AssignStmt*>(stmt)) {
+        if (assign->op != "=") {
+            checkExpr(assign->target.get(), false);
+        } else if (auto* index = dynamic_cast<IndexExpr*>(assign->target.get())) {
+            checkExpr(index->object.get(), false);
+            checkExpr(index->index.get(), false);
+        }
+        if (auto* ident = dynamic_cast<IdentExpr*>(assign->target.get())) {
+            const ResolvedType assignedValueType = assign->value ? typeOfExpr(assign->value.get()) : makeUnknownType();
+            const auto it = varStates.find(ident->name);
+            if (it != varStates.end() && assign->value) {
+                if (it->second.type.isUnknown() && !assignedValueType.isUnknown() && !assignedValueType.isOpaqueExternal()) {
+                    it->second.type = assignedValueType;
+                }
+                const bool consumeValue = !isBorrowCarrierType(it->second.type) && assignedValueType.isOwned();
+                checkExpr(assign->value.get(), consumeValue);
+            } else if (assign->value) {
+                checkExpr(assign->value.get(), assignedValueType.isOwned());
+            }
+
+            if (!pathReachable) {
+                return;
+            }
+
+            if (it != varStates.end()) {
+                auto& state = it->second;
+                if (hasActiveBorrow(state)) {
+                    if (const auto* borrow = firstActiveBorrow(state)) {
+                        reportError(assign, ownerMutationConflictMessage(ident->name, *borrow, "assign to"));
+                    } else {
+                        reportError(assign, "Cannot assign to `" + ident->name + "` while a view of it is still in use. Hint: end the view's scope before assigning, or assign through `ref mut` instead.");
+                    }
+                }
+
+                // Assigning through a `ref mut` scalar carrier writes
+                // to the borrowed storage (the sema
+                // writeThroughRefMutScalar predicate), and compound
+                // assignment never rebinds either. Both keep the
+                // carrier's lexical borrow live: releasing it here
+                // let a second `ref mut`, an arena/pool `reset`, or
+                // any other exclusive use alias the still-live
+                // carrier. Only a plain `=` rebind of a carrier (a
+                // read-only `ref`, a Span, a Result carrier) releases
+                // the old borrow and acquires the new one.
+                const bool writeThroughRefMutScalar =
+                    state.type.viewKind == "ref mut" &&
+                    (isNumericTypeName(state.type.name) ||
+                     state.type.name == "Bool" || state.type.name == "Char");
+                const bool writeThroughCarrier =
+                    isBorrowCarrierType(state.type) &&
+                    (assign->op != "=" || writeThroughRefMutScalar);
+                if (writeThroughCarrier) {
+                    checkWriteThroughCarrier(assign, state);
+                } else if (isBorrowCarrierType(state.type)) {
+                    releaseLexicalBorrow(state);
+                    state.lexicalBorrow.reset();
+                    if (assign->value) {
+                        if (auto token = resolveBorrowToken(assign->value.get(), state.type)) {
+                            token->borrowId = nextBorrowId++;
+                            const auto targetPosition = findBindingPosition(state.bindingIdentity);
+                            if (!targetPosition.has_value() || !borrowFitsBindingScope(*token, *targetPosition)) {
+                                reportError(
+                                    assign,
+                                    "Borrowed view `" + state.type.describe() + "` would still be in use after the value it refers to is gone. Hint: keep the view inside the block where its owner lives, or return a view only from a ref parameter.");
+                            } else if (acquireBorrowToken(*token, assign->value.get())) {
+                                state.lexicalBorrow = token;
+                            }
+                        }
+                    }
+                } else {
+                    if (shouldScheduleDrop(state)) {
+                        recordDropBeforeStmt(assign, ident->name, state.type, ident->backendBindingKey);
+                    }
+                    state.activeBorrows.clear();
+                }
+                state.storageState = StorageState::Initialized;
+                if (!writeThroughCarrier) {
+                    state.isStaticBorrow = isStaticBorrowExpr(assign->value.get());
+                }
+            }
+            return;
+        }
+
+        if (assign->value) {
+            checkExpr(assign->value.get(), typeOfExpr(assign->value.get()).isOwned());
+        }
+        if (!pathReachable) {
+            return;
+        }
+
+        // Path mutation conflicts with every active borrow of the target
+        // except the exact carrier authorizing it: a `ref mut` view, or a
+        // Span derived from one (its token kind is "ref mut" and its ancestor
+        // borrows are suspended while it is the unique mutable view). A
+        // Span from a shared `ref` authorizes nothing, so mutating through
+        // it still conflicts with its own shared borrow.
+        //
+        // A store through a Span additionally needs proven mutable
+        // provenance, not merely the absence of a conflicting borrow:
+        // a plain `Span[T]` parameter may come from a shared borrow,
+        // and copying it into a `var` moves the parameter binding, so
+        // no active borrow remains to conflict with. Only a Span from
+        // `ref mut`, a `ref mut Span`, or a copy of either may store.
+        const auto checkPathMutation = [&](Expr* objectExpr, Expr* targetExpr) {
+            const ResolvedType objectType = typeOfExpr(objectExpr);
+            const auto objectPath = resolveBorrowPath(objectExpr);
+            const auto targetPath = resolveBorrowPath(targetExpr);
+
+            // The Span this store crosses, if any: the object itself
+            // for `span[i] = ...`, or an inner object for a field
+            // store through an element.
+            Expr* spanExpr = nullptr;
+            for (Expr* node = objectExpr; node;) {
+                if (typeOfExpr(node).name == "Span") {
+                    spanExpr = node;
+                    break;
+                }
+                if (auto* indexNode = dynamic_cast<IndexExpr*>(node)) {
+                    node = indexNode->object.get();
+                } else if (auto* memberNode = dynamic_cast<MemberExpr*>(node)) {
+                    node = memberNode->object.get();
+                } else if (auto* borrowNode = dynamic_cast<BorrowExpr*>(node)) {
+                    node = borrowNode->target.get();
+                } else {
+                    break;
+                }
+            }
+            std::optional<BorrowToken> spanPath;
+            bool spanProvenMutable = false;
+            if (spanExpr) {
+                const ResolvedType spanType = typeOfExpr(spanExpr);
+                spanPath = resolveBorrowPath(spanExpr);
+                spanProvenMutable =
+                    (spanType.isView() && spanType.viewKind == "ref mut") ||
+                    (spanPath.has_value() && spanPath->viewKind == "ref mut");
+                if (!spanProvenMutable &&
+                    (dynamic_cast<CallExpr*>(spanExpr) ||
+                     dynamic_cast<IdentExpr*>(spanExpr) ||
+                     dynamic_cast<BorrowExpr*>(spanExpr))) {
+                    if (const auto source = resolveSpanReborrowSource(spanExpr)) {
+                        spanProvenMutable = source->viewKind == "ref mut";
+                    }
+                }
+            }
+            const auto reportUnprovenSpanStore = [&]() {
+                if (spanExpr && !spanProvenMutable) {
+                    reportError(
+                        assign,
+                        "Cannot mutate through this `Span` borrow because it is not proven to be the unique mutable view. Hint: create the Span from a `ref mut` owner, or take the parameter as `ref mut Span[T]`; a plain `Span[T]` parameter may come from a shared borrow.");
+                }
+            };
+
+            if (!targetPath.has_value()) {
+                reportUnprovenSpanStore();
+                return;
+            }
+            const auto it = varStates.find(targetPath->rootName);
+            if (it == varStates.end() || !isBorrowRootType(it->second.type)) {
+                reportUnprovenSpanStore();
+                return;
+            }
+            BorrowToken mutationTarget = *targetPath;
+            mutationTarget.viewKind = "ref mut";
+
+            const bool authorizedCarrier = spanProvenMutable ||
+                (objectPath.has_value() && objectType.isView() &&
+                 objectType.viewKind == "ref mut");
+            std::vector<size_t> exemptBorrowIds;
+            std::optional<BorrowToken> authorizingBorrow;
+            if (authorizedCarrier) {
+                const auto addExempt = [&](const std::optional<BorrowToken>& path) {
+                    if (!path.has_value()) {
+                        return;
+                    }
+                    if (path->borrowId != 0) {
+                        exemptBorrowIds.push_back(path->borrowId);
+                    }
+                    exemptBorrowIds.insert(
+                        exemptBorrowIds.end(),
+                        path->reborrowAncestorIds.begin(),
+                        path->reborrowAncestorIds.end());
+                };
+                addExempt(objectPath);
+                addExempt(spanPath);
+                for (const auto& active : it->second.activeBorrows) {
+                    if (active.viewKind != "ref mut") {
+                        continue;
+                    }
+                    if ((objectPath.has_value() && borrowPathIsPrefix(active, *objectPath)) ||
+                        (spanPath.has_value() && borrowPathIsPrefix(active, *spanPath))) {
+                        authorizingBorrow = active;
+                        break;
+                    }
+                }
+            }
+
+            bool reported = false;
+            bool authorizingSkipped = false;
+            for (const auto& active : it->second.activeBorrows) {
+                if (active.borrowId != 0 &&
+                    std::find(exemptBorrowIds.begin(), exemptBorrowIds.end(), active.borrowId) !=
+                        exemptBorrowIds.end()) {
+                    continue;
+                }
+                if (authorizingBorrow.has_value() && !authorizingSkipped &&
+                    active == *authorizingBorrow) {
+                    authorizingSkipped = true;
+                    continue;
+                }
+                if (borrowTokensConflict(active, mutationTarget)) {
+                    reportError(assign, pathMutationConflictMessage(formatBorrowTarget(mutationTarget), active));
+                    reported = true;
+                    break;
+                }
+            }
+            if (!reported) {
+                reportUnprovenSpanStore();
+            }
+        };
+
+        if (auto* member = dynamic_cast<MemberExpr*>(assign->target.get())) {
+            if (assign->op == "=") {
+                checkExpr(member->object.get(), false);
+            }
+            checkPathMutation(member->object.get(), assign->target.get());
+        } else if (auto* index = dynamic_cast<IndexExpr*>(assign->target.get())) {
+            checkPathMutation(index->object.get(), index);
+        }
+        return;
+    }
+    if (auto* returnStmt = dynamic_cast<ReturnStmt*>(stmt)) {
+        if (returnStmt->value) {
+            checkExpr(returnStmt->value.get(), typeOfExpr(returnStmt->value.get()).isOwned());
+            if (!pathReachable) {
+                return;
+            }
+        }
+        for (const auto& drop : collectUnwindDrops(std::nullopt)) {
+            recordDropBeforeStmt(returnStmt, drop.name, drop.type, drop.bindingKey);
+        }
+        pathReachable = false;
+        return;
+    }
+
+    if (auto* exprStmt = dynamic_cast<ExprStmt*>(stmt)) {
+        if (exprStmt->expr) {
+            checkExpr(exprStmt->expr.get(), false);
+        }
+        return;
+    }
+
+    if (auto* ifStmt = dynamic_cast<IfStmt*>(stmt)) {
+        checkExpr(ifStmt->condition.get(), false);
+
+        const auto baseline = varStates;
+        const bool baselineReachable = pathReachable;
+        pathReachable = baselineReachable;
+        enterScope(ifStmt->thenBlock.get(), ScopeKind::Normal);
+        for (auto& stmtInBlock : ifStmt->thenBlock->statements) {
+            checkStmt(stmtInBlock.get());
+        }
+        exitScope();
+        const auto thenState = retainExistingStates(baseline, varStates);
+        const bool thenReachable = pathReachable;
+
+        std::unordered_map<std::string, TrackedVar> elseState = baseline;
+        bool elseReachable = baselineReachable;
+        if (ifStmt->elseBlock) {
+            varStates = baseline;
+            pathReachable = baselineReachable;
+            enterScope(ifStmt->elseBlock.get(), ScopeKind::Normal);
+            for (auto& stmtInBlock : ifStmt->elseBlock->statements) {
+                checkStmt(stmtInBlock.get());
+            }
+            exitScope();
+            elseState = retainExistingStates(baseline, varStates);
+            elseReachable = pathReachable;
+        }
+
+        if (thenReachable && elseReachable) {
+            auto merged = baseline;
+            for (auto& [name, state] : merged) {
+                state = thenState.at(name);
+                mergeTrackedState(state, elseState.at(name));
+            }
+            varStates = std::move(merged);
+        } else if (thenReachable) {
+            varStates = thenState;
+        } else if (elseReachable) {
+            varStates = elseState;
+        } else {
+            varStates = baseline;
+        }
+        pathReachable = thenReachable || elseReachable;
+        return;
+    }
+
+    if (auto* loop = dynamic_cast<LoopStmt*>(stmt)) {
+        checkRepeatedBody([&]() {
+            if (loop->condition) {
+                checkExpr(loop->condition.get(), false);
+            }
+            enterScope(loop->body.get(), ScopeKind::LoopBoundary);
+            for (auto& stmtInBlock : loop->body->statements) {
+                checkStmt(stmtInBlock.get());
+            }
+            exitScope();
+        });
+        return;
+    }
+
+    if (auto* scan = dynamic_cast<ScanStmt*>(stmt)) {
+        checkExpr(scan->iterable.get(), false);
+
+        const auto itemTypeIt = semantic->result().scanItemTypes.find(scan);
+        const ResolvedType itemType = itemTypeIt != semantic->result().scanItemTypes.end()
+            ? itemTypeIt->second
+            : makeUnknownType();
+        const auto indexTypeIt = semantic->result().scanIndexTypes.find(scan);
+        const ResolvedType indexType = indexTypeIt != semantic->result().scanIndexTypes.end()
+            ? indexTypeIt->second
+            : makeUnknownType();
+
+        // Scanning a Vec, Array, or Span hands out a ref to each
+        // element for the whole body, and scanning a Str walks the
+        // owner's byte buffer, so the owner behind the iterable is
+        // borrowed (ref) until the scan ends: reassigning, moving,
+        // or mutating it mid-scan (push/pop/replace, an index
+        // store, replacing a String) would free or rewrite the
+        // storage under the scan. The view kind does not matter:
+        // an inline `ref names`, `ref holder.values`,
+        // `numbers.span()`, or `text.as_str()` creates no lexical
+        // borrow binding, so without this token nothing stops
+        // mutation of the owner itself (sema only rejects mutation
+        // *through* a shared view). A `ref mut` view is included
+        // because mutation through the view itself is a reborrow
+        // nested under the view's own borrow, so only this token
+        // stops it. A Str over a literal or a temporary owner
+        // resolves to no borrow path and needs no token: the
+        // temporary lives for the whole scan.
+        const ResolvedType iterableType = typeOfExpr(scan->iterable.get());
+        std::optional<BorrowToken> scanBorrow;
+        const bool scanBorrowsOwner =
+            iterableType.name == "Vec" || iterableType.name == "Array" ||
+            iterableType.name == "Span" || iterableType.name == "Str";
+        if (scanBorrowsOwner) {
+            if (auto token = resolveBorrowPath(scan->iterable.get())) {
+                // On a view binding resolveBorrowPath returns the
+                // binding's lexical token. The scan borrow is nested
+                // under it, so a read-only scan of the view does not
+                // conflict with the view itself, but it is a distinct
+                // borrow: keeping the lexical id would let a mutating
+                // receiver reborrow exempt itself from the scan token.
+                if (token->borrowId != 0 &&
+                    std::find(token->reborrowAncestorIds.begin(),
+                              token->reborrowAncestorIds.end(),
+                              token->borrowId) == token->reborrowAncestorIds.end()) {
+                    token->reborrowAncestorIds.push_back(token->borrowId);
+                }
+                token->viewKind = "ref";
+                token->borrowId = nextBorrowId++;
+                scanBorrow = token;
+            }
+        }
+        // Release by exact borrow id, not token equality: an outer
+        // scan of the same owner holds an equal token, and the
+        // stop/skip edge states merged by checkRepeatedBody can
+        // carry this token past the end of the scan.
+        const auto releaseScanBorrow = [&]() {
+            if (!scanBorrow.has_value()) {
+                return;
+            }
+            const auto it = varStates.find(scanBorrow->rootName);
+            if (it == varStates.end() ||
+                it->second.bindingIdentity != scanBorrow->rootBindingIdentity) {
+                return;
+            }
+            auto& borrows = it->second.activeBorrows;
+            const auto match = std::find_if(
+                borrows.rbegin(), borrows.rend(),
+                [&](const BorrowToken& active) {
+                    return active.borrowId == scanBorrow->borrowId;
+                });
+            if (match != borrows.rend()) {
+                borrows.erase(std::prev(match.base()));
+            }
+        };
+
+        checkRepeatedBody([&]() {
+            if (scanBorrow.has_value()) {
+                acquireBorrowToken(*scanBorrow, scan->iterable.get());
+            }
+            enterScope(scan->body.get(), ScopeKind::LoopBoundary);
+            TrackedVar itemState{itemType, false, StorageState::Initialized, {}, std::nullopt};
+            itemState.backendBindingKey = scan->itemBindingKey;
+            defineTrackedVar(scan->itemName, itemState);
+            if (!scan->indexName.empty()) {
+                TrackedVar indexState{indexType, false, StorageState::Initialized, {}, std::nullopt};
+                indexState.backendBindingKey = scan->indexBindingKey;
+                defineTrackedVar(scan->indexName, indexState);
+            }
+            for (auto& stmtInBlock : scan->body->statements) {
+                checkStmt(stmtInBlock.get());
+            }
+            exitScope();
+            releaseScanBorrow();
+        });
+        // The merged stop/skip edges may still carry the scan token;
+        // the item ref is gone once the scan ends either way.
+        releaseScanBorrow();
+        return;
+    }
+
+    if (auto* scoped = dynamic_cast<ScopeStmt*>(stmt)) {
+        enterScope(scoped->body.get(), ScopeKind::Normal);
+        for (auto& stmtInBlock : scoped->body->statements) {
+            checkStmt(stmtInBlock.get());
+        }
+        exitScope();
+        return;
+    }
+
+    if (auto* pick = dynamic_cast<PickStmt*>(stmt)) {
+        checkExpr(pick->value.get(), false);
+
+        const ResolvedType pickedType = typeOfExpr(pick->value.get());
+        if (pickedType.name == "Tuple" && std::any_of(pick->branches.begin(), pick->branches.end(), [](const PickBranch& branch) {
+                return static_cast<bool>(branch.tuplePattern);
+            })) {
+            consumePatternSource(pick->value.get());
+        }
+        const ChoiceInfo* choiceInfo = pickedType.isUnknown() ? nullptr : semantic->lookupChoiceForType(pickedType);
+        if (choiceInfo) {
+            std::unordered_set<std::string> visiting;
+            const bool hasOwnedPayload = pickTypeContainsOwned(pickedType, visiting);
+            if (hasOwnedPayload) {
+                if (pickedType.isView()) {
+                    reportError(
+                        pick->value.get(),
+                        "Cannot pick an owned payload out of a borrowed `" + pickedType.describe() +
+                            "` value because the branch binding would move data the owner still holds and both would be destroyed. Hint: pick the owning value directly instead of a `ref` view, or handle the value where its owner lives.");
+                } else if (!dynamic_cast<IdentExpr*>(pick->value.get())) {
+                    reportError(
+                        pick->value.get(),
+                        "Cannot pick an owned choice payload from a temporary or projected value. Hint: move the choice into a local variable first.");
+                } else {
+                    consumePatternSource(pick->value.get());
+                }
+            }
+        }
+        // A picked borrow carrier (try_get's Result[ref T, ArenaError])
+        // keeps the arena borrowed for the whole pick: the branch
+        // binding is that borrow. A named carrier binding already
+        // holds its lexical borrow; a direct call acquires one here.
+        std::optional<BorrowToken> pickBorrow;
+        std::optional<BorrowToken> carrierBorrow;
+        if (isBorrowCarrierType(pickedType)) {
+            if (auto* ident = dynamic_cast<IdentExpr*>(pick->value.get())) {
+                const auto it = varStates.find(ident->name);
+                if (it != varStates.end()) {
+                    carrierBorrow = it->second.lexicalBorrow;
+                }
+            } else if (auto token = resolveBorrowToken(pick->value.get(), pickedType)) {
+                token->borrowId = nextBorrowId++;
+                if (acquireBorrowToken(*token, pick->value.get())) {
+                    pickBorrow = token;
+                    carrierBorrow = token;
+                }
+            }
+        }
+        const auto baseline = varStates;
+        const bool baselineReachable = pathReachable;
+
+        const std::function<bool(const PickPattern*, bool)> hasNestedPattern =
+            [&](const PickPattern* pattern, bool topLevel) -> bool {
+            if (!pattern) {
+                return false;
+            }
+            if (!topLevel && pattern->kind == PickPatternKind::Variant) {
+                return true;
+            }
+            for (const auto& element : pattern->elements) {
+                if (pattern->kind == PickPatternKind::Variant &&
+                    element->kind == PickPatternKind::Tuple) {
+                    return true;
+                }
+                if (hasNestedPattern(element.get(), false)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::unordered_set<std::string> ownedVisiting;
+        const bool pickUsesDecisionTree = std::any_of(
+            pick->branches.begin(), pick->branches.end(), [&](const PickBranch& branch) {
+                return hasNestedPattern(branch.pattern.get(), true) ||
+                    (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     pickTypeContainsOwned(pickedType, ownedVisiting));
+            });
+        std::optional<std::unordered_map<std::string, TrackedVar>> mergedState;
+        for (const auto& branch : pick->branches) {
+            varStates = baseline;
+            pathReachable = baselineReachable;
+            enterScope(branch.body.get(), ScopeKind::Normal);
+
+
+            if (branch.pattern &&
+                !(branch.pattern->kind == PickPatternKind::Binding && branch.tag == "_")) {
+                // A rewritten binding branch defines its name through
+                // the inserted `val` in the body instead. Nested
+                // patterns lower through the decision tree, which
+                // drops discarded payload temporaries itself.
+                registerPickPatternBindings(
+                    branch.pattern.get(), pickedType, 0,
+                    !pickUsesDecisionTree,
+                    carrierBorrow.has_value() ? &*carrierBorrow : nullptr);
+            }
+
+            for (auto& stmtInBlock : branch.body->statements) {
+                checkStmt(stmtInBlock.get());
+            }
+            exitScope();
+
+            const auto branchState = retainExistingStates(baseline, varStates);
+            const bool branchReachable = pathReachable;
+            if (!branchReachable) {
+                continue;
+            }
+            if (!mergedState.has_value()) {
+                mergedState = branchState;
+            } else {
+                for (auto& [name, state] : *mergedState) {
+                    mergeTrackedState(state, branchState.at(name));
+                }
+            }
+        }
+
+        pathReachable = mergedState.has_value() || (pick->branches.empty() && baselineReachable);
+        varStates = mergedState.has_value() ? std::move(*mergedState) : baseline;
+        if (pickBorrow.has_value()) {
+            releaseBorrowToken(*pickBorrow);
+        }
+        return;
+    }
+
+    if (auto* tryStmt = dynamic_cast<TryStmt*>(stmt)) {
+        {
+            const ResolvedType borrowedOutcome = typeOfExpr(tryStmt->expr.get());
+            if (borrowedOutcome.isView() && borrowedOutcome.name == "Result" &&
+                borrowedOutcome.params.size() == 2 &&
+                (borrowedOutcome.params[0].isOwned() || borrowedOutcome.params[1].isOwned())) {
+                reportError(
+                    tryStmt->expr.get(),
+                    "Cannot `try` an owned payload out of a borrowed `" + borrowedOutcome.describe() +
+                        "` value because unwrapping would move data the owner still holds and both would be destroyed. Hint: `try` the owning value directly instead of a `ref` view, or handle the value where its owner lives.");
+            }
+        }
+        checkExpr(tryStmt->expr.get(), true);
+        if (!pathReachable) {
+            return;
+        }
+
+        const ResolvedType outcomeType = typeOfExpr(tryStmt->expr.get());
+        ResolvedType okType = makeUnknownType();
+        ResolvedType failType = makeUnknownType();
+        if (outcomeType.name == "Result" && outcomeType.params.size() == 2) {
+            okType = outcomeType.params[0];
+            failType = outcomeType.params[1];
+        }
+
+        if (semantic != nullptr) {
+            const auto typeIt = semantic->result().tryBindingTypes.find(tryStmt);
+            if (typeIt != semantic->result().tryBindingTypes.end()) {
+                okType = typeIt->second;
+            }
+        }
+
+        if (tryStmt->failBlock) {
+            const auto baseline = varStates;
+            const bool baselineReachable = pathReachable;
+            pathReachable = baselineReachable;
+            enterScope(tryStmt->failBlock.get(), ScopeKind::Normal);
+            defineTrackedVar(
+                tryStmt->failName,
+                TrackedVar{failType, false, StorageState::Initialized, {}, std::nullopt, tryStmt->failBindingKey});
+            for (auto& stmtInBlock : tryStmt->failBlock->statements) {
+                checkStmt(stmtInBlock.get());
+            }
+            exitScope();
+            varStates = baseline;
+            pathReachable = baselineReachable;
+        }
+
+        if (tryStmt->autoPropagate) {
+            // The implicit Fail return exits the entire function. Collect after
+            // consuming the Result, but before introducing its Ok-only binding.
+            // These actions belong to the failure edge, not the success path.
+            for (const auto& drop : collectUnwindDrops(std::nullopt)) {
+                recordDropBeforeStmt(tryStmt, drop.name, drop.type, drop.bindingKey);
+            }
+        }
+
+        TrackedVar tryState{okType, false, StorageState::Initialized, {}, std::nullopt, tryStmt->backendBindingKey};
+        if (isBorrowCarrierType(okType)) {
+            // `val node = try arena.try_get(id)`: the Ok payload is a
+            // borrow of the arena and stays live with this binding.
+            if (auto* ident = dynamic_cast<IdentExpr*>(tryStmt->expr.get())) {
+                const auto it = varStates.find(ident->name);
+                if (it != varStates.end() && it->second.lexicalBorrow.has_value()) {
+                    tryState.lexicalBorrow = it->second.lexicalBorrow;
+                }
+            } else if (auto token = resolveBorrowToken(tryStmt->expr.get(), outcomeType)) {
+                token->borrowId = nextBorrowId++;
+                if (acquireBorrowToken(*token, tryStmt->expr.get())) {
+                    tryState.lexicalBorrow = token;
+                }
+            }
+        }
+        defineTrackedVar(tryStmt->name, tryState);
+        return;
+    }
+
+    if (auto* raw = dynamic_cast<RawStmt*>(stmt)) {
+        enterScope(raw->body.get(), ScopeKind::Normal);
+        for (auto& stmtInBlock : raw->body->statements) {
+            checkStmt(stmtInBlock.get());
+        }
+        exitScope();
+        return;
+    }
+
+    if (auto* stop = dynamic_cast<StopStmt*>(stmt)) {
+        if (!loopEdgeStack.empty()) {
+            loopEdgeStack.back().stopStates.push_back(varStates);
+        }
+        for (const auto& drop : collectUnwindDrops(ScopeKind::LoopBoundary)) {
+            recordDropBeforeStmt(stop, drop.name, drop.type, drop.bindingKey);
+        }
+        pathReachable = false;
+        return;
+    }
+
+    if (auto* skip = dynamic_cast<SkipStmt*>(stmt)) {
+        if (!loopEdgeStack.empty()) {
+            loopEdgeStack.back().skipStates.push_back(varStates);
+        }
+        for (const auto& drop : collectUnwindDrops(ScopeKind::LoopBoundary)) {
+            recordDropBeforeStmt(skip, drop.name, drop.type, drop.bindingKey);
+        }
+        pathReachable = false;
+        return;
+    }
+}
+
+} // namespace claw::frontend

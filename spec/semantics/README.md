@@ -3,19 +3,19 @@
 Dokumen ini adalah kontrak semantik normatif untuk 13 keputusan final
 Setya (19 Desember 2026) dan revisi Arena/`Pool[T, N]` termasuk butir 14
 `static` + `take()` (21 Desember 2026), sebagaimana diputuskan di
-[`design/prd/PRD.md`](../../design/prd/PRD.md)
-[bagian 21](../../design/prd/PRD.md#21-arena-final-arenat-dan-idt) dan
-[bagian 22](../../design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena).
+[`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md)
+[bagian 21](../../docs/design/prd/PRD.md#21-arena-final-arenat-dan-idt) dan
+[bagian 22](../../docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena).
 Aturan di bawah ditulis dalam sintaks Cat yang sebenarnya (`val`/`var`,
 `ref`/`ref mut`, `pick`, `Maybe[T]`/`Result[T, E]`); contoh bergaya bahasa
 lain di dokumen keputusan sumber adalah ilustrasi dan tidak normatif.
 
 Otoritas: PRD menang untuk desain yang diputuskan. Keadaan implementasi
 hari ini dirujuk dari ledger G2
-[`design/FEATURE-STATUS.md`](../../design/FEATURE-STATUS.md) dan
+[`docs/design/FEATURE-STATUS.md`](../../docs/design/FEATURE-STATUS.md) dan
 [`docs/compiler/STATUS.md`](../../docs/compiler/STATUS.md); permukaan yang
 terimplementasi dan teruji juga diringkas di
-[`SPEC.md`](../../SPEC.md). Dokumen ini tidak menaikkan label G2 mana pun:
+[`SPEC.md`](../../spec/SPEC.md). Dokumen ini tidak menaikkan label G2 mana pun:
 label per butir di bawah menyalin label atom ledger, dan bila hanya irisan
 yang diterima compiler, irisan itu disebut namanya dan sisa butir tetap
 **[diputuskan]** atau staged bernama. Diputuskan bukan berarti
@@ -68,9 +68,9 @@ frontend terbatas (parser/sema/HIR/MIR/LIR melacak template, bound, dan
 instansiasi per panggilan; bound dicek saat definisi). Lowering native
 monomorphization staged dan ditolak bernama di admission backend default.
 Bukti: fixture
-[`tests/semantic/fixtures/generic_contracts/generic_fn_show.cat`](../../tests/semantic/fixtures/generic_contracts/generic_fn_show.cat)
+[`compiler/claw_tests/semantic/fixtures/generic_contracts/generic_fn_show.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/generic_fn_show.cat)
 dan negatifnya di direktori yang sama, runner
-`tests/semantic/run_frontend_tests.sh`.
+`compiler/claw_tests/semantic/run_frontend_tests.sh`.
 
 ## 2. `implements` generik dan aturan orphan
 
@@ -94,7 +94,7 @@ irisan frontend terbatas termasuk orphan rule dan penolakan overlap.
 Lowering native metode generik staged bernama; implementasi manual lintas
 modul belum diekspor (impor diperlakukan asing untuk orphan). Bukti:
 fixture
-[`tests/semantic/fixtures/generic_contracts/generic_implements.cat`](../../tests/semantic/fixtures/generic_contracts/generic_implements.cat)
+[`compiler/claw_tests/semantic/fixtures/generic_contracts/generic_implements.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/generic_implements.cat)
 dan negatif orphan/overlap di direktori yang sama.
 
 ## 3. `Show`, `Default`, `Send`, `Sync`
@@ -121,9 +121,9 @@ bernama di admission; metode kontrak tulisan tangan pada tipe konkret
 tetap lowering biasa. Daftar tipe bawaan yang `Show`/`Default` dan aturan
 `Send`/`Sync` untuk borrow/raw adalah pin implementasi, menunggu
 ratifikasi bila Setya ingin mengubahnya. Bukti: fixture
-[`derive_show_default.cat`](../../tests/semantic/fixtures/generic_contracts/derive_show_default.cat)
+[`derive_show_default.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/derive_show_default.cat)
 dan
-[`send_sync_bounds.cat`](../../tests/semantic/fixtures/generic_contracts/send_sync_bounds.cat).
+[`send_sync_bounds.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/send_sync_bounds.cat).
 
 ## 4. `Span[T]`
 
@@ -152,11 +152,11 @@ permukaan lama yang dipertahankan, dicatat sebagai konflik terbuka, bukan
 bentuk kedua yang diputuskan di sini. Trap diam `span(a, b)` di luar
 rentang (seperti cek batas indeks) adalah pilihan koordinator yang belum
 diratifikasi terpisah. Bukti: fixture
-[`revise_span_range_frontend.cat`](../../tests/semantic/fixtures/revise_span_range_frontend.cat),
+[`revise_span_range_frontend.cat`](../../compiler/claw_tests/semantic/fixtures/revise_span_range_frontend.cat),
 native
-[`revise_span_range.cat`](../../tests/codegen/native/fixtures/revise_span_range.cat)
+[`revise_span_range.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_span_range.cat)
 dan
-[`revise_span_owned_elements.cat`](../../tests/codegen/native/fixtures/revise_span_owned_elements.cat).
+[`revise_span_owned_elements.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_span_owned_elements.cat).
 
 ## 5. `Array[T, N]`, elemen koleksi, dan borrow dataflow
 
@@ -187,11 +187,11 @@ owned, rekursi lewat `Vec[Node]`). Storage, literal, dan method
 `Set`/`Map` tetap staged dan ditolak bernama; `Queue` di luar keputusan
 ini dan tetap staged bernama. Checker dataflow penuh belum menggantikan
 perancah leksikal. Bukti: fixture
-[`revise_span_range_frontend.cat`](../../tests/semantic/fixtures/revise_span_range_frontend.cat),
+[`revise_span_range_frontend.cat`](../../compiler/claw_tests/semantic/fixtures/revise_span_range_frontend.cat),
 native
-[`revise_array_owned_elements.cat`](../../tests/codegen/native/fixtures/revise_array_owned_elements.cat)
+[`revise_array_owned_elements.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_array_owned_elements.cat)
 dan
-[`revise_vec_owned_elements.cat`](../../tests/codegen/native/fixtures/revise_vec_owned_elements.cat).
+[`revise_vec_owned_elements.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_vec_owned_elements.cat).
 
 ## 6. `foreign c` dan `claw.toml`
 
@@ -218,9 +218,9 @@ dan simbol float libc (libm) belum dieksekusi; `raw CStr` ditolak bernama di
 admission dan produksi nilainya (`as_c_str`) belum ada; signature legacy di
 `claw.toml` dideprekasikan `warning[CAT0303]` dan masih bekerja, jadi
 penghapusannya tetap irisan tersendiri. Bukti: fixture
-[`tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat`](../../tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat)
+[`compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat`](../../compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat)
 dan
-[`tests/codegen/native/fixtures/revise_foreign_c_scalar.cat`](../../tests/codegen/native/fixtures/revise_foreign_c_scalar.cat).
+[`compiler/claw_tests/codegen/native/fixtures/revise_foreign_c_scalar.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_foreign_c_scalar.cat).
 
 ## 7. Annotation
 
@@ -241,7 +241,7 @@ Status: atom `G2-PRD-22-ANNOTATION` **[diputuskan]**; irisan
 atas. `@inline`, yang disebut PRD bagian 22 butir 7, hari ini tidak dikenal
 dan ditolak sebagai annotation tak dikenal — konflik terbuka di bawah,
 bukan semantik yang berlaku. Bukti: fixture
-[`revise_annotation_builtins.cat`](../../tests/semantic/fixtures/revise_annotation_builtins.cat)
+[`revise_annotation_builtins.cat`](../../compiler/claw_tests/semantic/fixtures/revise_annotation_builtins.cat)
 dan negatif `revise_bad_annotation_*.cat`.
 
 ## 8. Payload `choice` posisional
@@ -255,7 +255,7 @@ dan negatif `revise_bad_annotation_*.cat`.
 Status: terimplementasi pada irisan `G2-PRD-6-KEPUTUSAN-FE1`
 **[diterima compiler]** (butir 7–9); butir ini tidak punya atom §22
 sendiri di ledger dan dokumen ini tidak membuat label baru. Bukti: fixture
-[`revise_choice_positional_payload.cat`](../../tests/semantic/fixtures/revise_choice_positional_payload.cat)
+[`revise_choice_positional_payload.cat`](../../compiler/claw_tests/semantic/fixtures/revise_choice_positional_payload.cat)
 dan negatif `revise_bad_choice_named_payload_*.cat`.
 
 ## 9. Bitwise dan `is`
@@ -278,9 +278,9 @@ Status: atom `G2-PRD-22-BITWISE-IS` **[diputuskan]**; irisan
 semua mode di backend default. Varian shift eksplisit
 `checked_*`/`wrapping_*`/`saturating_*` untuk geser belum diputuskan dan
 ditolak bernama. Bukti: fixture
-[`revise_bitwise_is_annotation.cat`](../../tests/codegen/native/fixtures/revise_bitwise_is_annotation.cat),
-[`revise_is_operator.cat`](../../tests/semantic/fixtures/revise_is_operator.cat),
-dan suite `tests/codegen/native/run_shift_defect_tests.py`.
+[`revise_bitwise_is_annotation.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_bitwise_is_annotation.cat),
+[`revise_is_operator.cat`](../../compiler/claw_tests/semantic/fixtures/revise_is_operator.cat),
+dan suite `compiler/claw_tests/codegen/native/run_shift_defect_tests.py`.
 
 ## 10. Closure
 
@@ -307,8 +307,8 @@ return binding closure) lowering staged dan ditolak bernama di
 admission, dan tipe `fn` belum membedakan tangkapan pinjam/milik,
 sehingga escape closure pinjam lewat parameter `fn` belum terlacak
 penuh di callee. Bukti: fixture
-[`tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat`](../../tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat),
-[`tests/codegen/native/fixtures/revise_closure_native.cat`](../../tests/codegen/native/fixtures/revise_closure_native.cat),
+[`compiler/claw_tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat`](../../compiler/claw_tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat),
+[`compiler/claw_tests/codegen/native/fixtures/revise_closure_native.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_closure_native.cat),
 dan negatif `revise_bad_closure_*.cat` di direktori yang sama.
 
 ## 11. F-string
@@ -335,9 +335,9 @@ temporary owned yang diinterpolasi di-drop tepat sekali sesudah
 ekspansi. Interpolasi tipe `Show` tulisan tangan atau `@derive` masih
 staged dan ditolak bernama di admission (panggil `show()` lalu
 interpolasi `String` hasilnya). Bukti: fixture
-[`tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat`](../../tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat),
+[`compiler/claw_tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat`](../../compiler/claw_tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat),
 negatif `revise_bad_fstring_*.cat` di direktori yang sama, dan
-[`tests/codegen/native/fixtures/revise_fstring_native.cat`](../../tests/codegen/native/fixtures/revise_fstring_native.cat)
+[`compiler/claw_tests/codegen/native/fixtures/revise_fstring_native.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_fstring_native.cat)
 exact debug+release plus penolakan terpin
 `revise_fstring_rejected.cat`/`revise_fstring_derived_rejected.cat`.
 
@@ -374,8 +374,8 @@ Elemen `Unit` di `Set`/`Map`/`Queue` tetap staged bernama bersama
 storage-nya, dan elemen zero-size non-`Unit` ditolak bernama di
 admission. Aritmetika `Char` tidak diputuskan butir ini dan tetap
 terbuka. Bukti: fixture
-[`tests/semantic/fixtures/scalar_final/revise_unit_value.cat`](../../tests/semantic/fixtures/scalar_final/revise_unit_value.cat),
-`tests/codegen/native/fixtures/revise_unit_collections.cat`, dan
+[`compiler/claw_tests/semantic/fixtures/scalar_final/revise_unit_value.cat`](../../compiler/claw_tests/semantic/fixtures/scalar_final/revise_unit_value.cat),
+`compiler/claw_tests/codegen/native/fixtures/revise_unit_collections.cat`, dan
 fixture `scalar_final/` lainnya di runner frontend.
 
 ## 13. Overflow dan aritmetika eksplisit
@@ -410,10 +410,10 @@ must-use, `None` di luar rentang di semua mode; `to[Char]()` ditolak
 bernama menunjuk `Char.from`, receiver/target float ditolak bernama
 karena konversi float mempertahankan perilaku `as` yang diputuskan.
 Receiver `ref T` untuk method eksplisit ditolak sema. Bukti: suite
-`tests/codegen/native/run_overflow_tests.py`, fixture
-[`revise_overflow_checked_methods.cat`](../../tests/semantic/fixtures/revise_overflow_checked_methods.cat)
+`compiler/claw_tests/codegen/native/run_overflow_tests.py`, fixture
+[`revise_overflow_checked_methods.cat`](../../compiler/claw_tests/semantic/fixtures/revise_overflow_checked_methods.cat)
 dan
-[`scalar_final/revise_overflow_methods.cat`](../../tests/semantic/fixtures/scalar_final/revise_overflow_methods.cat).
+[`scalar_final/revise_overflow_methods.cat`](../../compiler/claw_tests/semantic/fixtures/scalar_final/revise_overflow_methods.cat).
 
 ## 14. Revisi Arena: `Pool[T, N]` dan `static` `take()`
 
@@ -476,11 +476,11 @@ Status: atom `G2-PRD-22-POOL` **[diputuskan]**; irisan
 `G2-STATIC-TAKE` **[diterima compiler]**, termasuk lowering native inline
 Pool dan `static` `take()` di backend default. Ini bukan bukti
 thread-safety di luar flag atomik `take()`. Bukti: fixture
-[`revise_arena_final_basic.cat`](../../tests/semantic/fixtures/arena_final/revise_arena_final_basic.cat),
+[`revise_arena_final_basic.cat`](../../compiler/claw_tests/semantic/fixtures/arena_final/revise_arena_final_basic.cat),
 native
-[`revise_pool_native.cat`](../../tests/codegen/native/fixtures/revise_pool_native.cat)
+[`revise_pool_native.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_pool_native.cat)
 dan
-[`revise_pool_static_take.cat`](../../tests/codegen/native/fixtures/revise_pool_static_take.cat).
+[`revise_pool_static_take.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_pool_static_take.cat).
 
 ## Konflik terbuka
 

@@ -54,4 +54,4 @@ jobs:
       - name: Run complete fail-fast suite without skips or assertion changes
         run: |
           export CLAW_EXE="$PWD/build-pty-integration/claw.exe"
-          bash tests/run_all_tests.sh
+          bash compiler/claw_tests/run_all_tests.sh

@@ -1,6 +1,6 @@
 # Claw command-line reference
 
-Claw exposes a small command interface. The commands below reflect the [current driver](../../compiler/driver/main.cpp), not the complete tooling planned in the roadmap. Use the compiler path produced by [Building Claw](BUILDING.md), or add its directory to `PATH` before using `claw` as shown here.
+Claw exposes a small command interface. The commands below reflect the [current driver](../../compiler/claw_driver/main.cpp), not the complete tooling planned in the roadmap. Use the compiler path produced by [Building Claw](BUILDING.md), or add its directory to `PATH` before using `claw` as shown here.
 
 ## Invocation
 

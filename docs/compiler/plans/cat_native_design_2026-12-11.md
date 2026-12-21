@@ -4,7 +4,7 @@
 
 
 Status: BEKU untuk irisan pertama. Acuan: ide + PRD Setya
-(`design/prd/PRD.md`, `PRD-CHANGES-v0.1-to-v1.0.md`, `ROADMAP-v1-plus.md`),
+(`docs/design/prd/PRD.md`, `PRD-CHANGES-v0.1-to-v1.0.md`, `ROADMAP-v1-plus.md`),
 lalu `SPEC.md`, `docs/compiler/native-llvm-migration.md`, matriks v0.1–v0.3.
 Baseline Fase A (HEAD 830f4b3) tercatat di `~/workspace/cat-e2e-20261211/`:
 build default/object/baseline exit 0; `run_all_tests.sh` 16 suite exit 0
@@ -17,7 +17,7 @@ mereplikasi perilaku saat ini persis.
 
 ## 1. Direct LIR -> LLVM Module API
 
-LIR (`compiler/ir/lir/lir.h`, 334 baris) tidak tahu LLVM; batas itu dipertahankan.
+LIR (`compiler/claw_ir/lir/lir.h`, 334 baris) tidak tahu LLVM; batas itu dipertahankan.
 LIR masih stringly-typed: `LirValue{text,type,isUnit,bindingKey}`, op dan tipe
 adalah string, terminator tidak eksplisit, phi hanya penanda Control sintetis,
 cleanup direkonstruksi emitter dari string tipe, bindingKey opsional dengan
@@ -26,24 +26,24 @@ adalah inti desain, bukan tambahan.
 
 Struktur baru (folder nyata per tanggung jawab, standar libwk Setya):
 
-- `compiler/backend/codegen/llvm_direct.h` — API publik tanpa tipe LLVM:
+- `compiler/claw_backend/codegen/llvm_direct.h` — API publik tanpa tipe LLVM:
   `emitDirectNativeObject(const LirProgram&, output, optimize) -> std::string`
   (IR hasil printer yang terverifikasi; kontrak artefak .ll jalur direct
   memang hasil printer, berbeda dari jalur teks yang mempertahankan ejaan
   asli — dinyatakan eksplisit di sini, bukan efek samping).
-- `compiler/backend/codegen/direct/admission.h/.cpp` — validator murni atas
+- `compiler/claw_backend/codegen/direct/admission.h/.cpp` — validator murni atas
   LirProgram, tanpa header LLVM; menolak di luar admission dengan diagnostik
   yang menyebut fungsi/blok/konstruksi, sebelum artefak ditulis.
-- `compiler/backend/codegen/direct/types.h/.cpp` — string tipe admitted -> llvm::Type*.
-- `compiler/backend/codegen/direct/builder.h/.cpp` — konstruksi Module/Function/
+- `compiler/claw_backend/codegen/direct/types.h/.cpp` — string tipe admitted -> llvm::Type*.
+- `compiler/claw_backend/codegen/direct/builder.h/.cpp` — konstruksi Module/Function/
   BasicBlock/instruksi; state binding per fungsi dikunci bindingKey.
-- `compiler/backend/codegen/native_object_internal.h` — titik bersama
+- `compiler/claw_backend/codegen/native_object_internal.h` — titik bersama
   `finishNativeModule(llvm::Module&&, output, optimize)`: triple/DataLayout/
   verify pra+pasca pipeline O2 (bila optimize)/emit object/publikasi staging.
   Jalur parse-teks dan jalur direct sama-sama lewat sini; tidak ada duplikasi
   kontrak target.
 - CMake: sumber direct masuk library `claw_native_object` lewat
-  `compiler/cmake/NativeObject.cmake`, bukan daftar `claw_frontend`.
+  `compiler/claw_cmake/NativeObject.cmake`, bukan daftar `claw_frontend`.
   Satu sumber kebenaran daftar source dipertahankan.
 
 ### Admission irisan pertama (lengkap di dalam, tolak keras di luar)
@@ -101,7 +101,7 @@ Label G2 tidak naik karena backend baru.
 
 ## 2. Runtime tanpa clang eksternal
 
-Fakta: `runtime/legacy/native_runtime.c` 460 baris, 46 simbol
+Fakta: `compiler/claw_runtime/legacy/native_runtime.c` 460 baris, 46 simbol
 `claw.runtime.*`, hanya libc (tanpa pthread/libm/dl), float via
 `fprintf("%.9g"/"%.17g")` (locale-dependent), fflush tiap print,
 helper i128 implisit, GNU asm-label + __int128 (tidak portabel MSVC).
@@ -120,7 +120,7 @@ Keputusan urutan (bukan opsi termudah):
 - (b) Kompilasi in-process via library clang DITOLAK sebagai keadaan
   akhir: memuat frontend clang (libclang arsip 228 MB di SDK),
   mengorbankan identitas Cat, tetap butuh sysroot/header.
-Struktur: `compiler/native/src/` untuk manifest/embed/paritas ABI.
+Struktur: `compiler/claw_native/src/` untuk manifest/embed/paritas ABI.
 Catatan kualitas runtime yang tidak ditutup diam-diam: arena_alloc
 overflow check, str_contains O(n*m), cek SIZE_MAX vakum di 64-bit.
 
@@ -133,7 +133,7 @@ Arsip: liblldELF 6,3 MB, Common 405 KB, COFF/MachO masing-masing 2,4 MB.
 llvm-config tidak mengenal komponen lld: arsip LLD ditambah manual dengan
 validasi eksplisit ala NativeObject.cmake, plus komponen LLVM tambahan
 yang harus dibuktikan lewat percobaan link, bukan diklaim dari daftar.
-Struktur: `compiler/backend/linker/` (per OS: elf dulu; coff/macho dirancang,
+Struktur: `compiler/claw_backend/linker/` (per OS: elf dulu; coff/macho dirancang,
 tidak diklaim teruji).
 LLD bukan driver: Cat harus mereplikasi penemuan CRT/sysroot yang selama
 ini dilakukan clang driver (crt1/crti/crtn, crtbegin/crtend, dynamic
@@ -333,16 +333,16 @@ in-process via `lld::lldMain` (flavor Gnu, arsip liblldELF/liblldCommon
 SDK 23.1.3 divalidasi eksplisit di NativeObject.cmake). Tidak ada proses
 clang/gcc/ld eksternal; gate-nya PATH berisi spy wrapper saja.
 
-Runtime: `runtime/legacy/native_runtime.c` dikompilasi saat build Claw
+Runtime: `compiler/claw_runtime/legacy/native_runtime.c` dikompilasi saat build Claw
 (-O2 -fPIC -std=c11) menjadi object x86_64-unknown-linux-gnu, di-embed
 byte array + manifest (target, ABI gnu, versi native-runtime-1, SHA-256
-object dan source, ukuran) oleh `compiler/cmake/EmbedRuntimeObject.cmake`;
-`compiler/native/src/embedded_runtime.*` memvalidasi manifest dan
+object dan source, ukuran) oleh `compiler/claw_cmake/EmbedRuntimeObject.cmake`;
+`compiler/claw_native/src/embedded_runtime.*` memvalidasi manifest dan
 header ELF (ELF64 LE, ET_REL, EM_X86_64) sebelum menulis staging, mismatch
 ditolak keras. Runtime masih C ter-embed = transisi jujur; port Cat/IR
 adalah tahap (c) berikutnya, bukan klaim di sini.
 
-Link: `compiler/backend/linker/crt_discovery.*` menemukan sendiri
+Link: `compiler/claw_backend/linker/crt_discovery.*` menemukan sendiri
 Scrt1/crti/crtn (glibc dirs), crtbeginS/crtendS/libgcc (GCC version dir
 tertinggi), dynamic linker; `elf_linker.*` mereplikasi link line clang
 teraudit (-z relro, --hash-style=gnu, --build-id, --eh-frame-hdr,
@@ -362,14 +362,14 @@ tidak guna lagi, identitas Cat, urut tidak terburu-buru):
 
 Fase 1: komponen all-targets dibuang dari NativeObject.cmake; 92 simbol
 LLVMInitialize* non-X86 yang dituntut driver LLD SDK 23.1.3 dipenuhi
-stub kosong compiler/backend/linker/target_stubs.cpp yang masuk link final
+stub kosong compiler/claw_backend/linker/target_stubs.cpp yang masuk link final
 unconditionally, plus --gc-sections untuk claw. Non-X86 tetap tidak
 terdaftar; object arsitektur lain ditolak LLD bersih (tes API AArch64).
 
 Fase 2: tahap (c) Bagian 2 dilaksanakan untuk jalur LLVM. Ke-48 simbol
 claw.runtime.* (print/println 34, string 3, anchor 2, arena 4, str
 search/eq 4, defect division_by_zero 1) didefinisikan sebagai LLVM IR
-oleh compiler/native/src/runtime_*.cpp dan memanggil libc saja
+oleh compiler/claw_native/src/runtime_*.cpp dan memanggil libc saja
 (malloc/free/memcpy/memcmp/fwrite/fputc/fputs/fprintf/fflush/abort,
 stdout/stderr). Libc adalah pustaka platform, bukan C runtime Cat.
 Manifest versi native-runtime-ir-1, target mismatch ditolak keras.

@@ -1,0 +1,93 @@
+#pragma once
+
+// Structural MIR validation plus the shared finding type for every
+// MIR check (validation and the ownership dataflow analyses).
+//
+// Severity contract:
+//   - Definite: the defect holds on every path / by construction.
+//     These are compiler bugs, never user errors; the pipeline gate
+//     at the MIR -> LIR boundary refuses to lower past them.
+//   - Note: possible defect, dead code, or a shape lowering tolerates
+//     today. Reported by `claw mir-check`, never enforced, so the
+//     honest boundary of what is proven stays visible.
+//
+// Messages are internal diagnostics. They name the binding and the
+// problem; they never use lifetime vocabulary, per the language
+// contract that lifetimes stay inside the compiler.
+
+#include "claw_ir/mir/analysis/mir_cfg.h"
+#include "claw_ir/mir/mir.h"
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace claw::frontend::mir_analysis {
+
+enum class MirFindingSeverity {
+    Note,
+    Definite,
+};
+
+struct MirFinding {
+    MirFindingSeverity severity = MirFindingSeverity::Note;
+    // Stable machine-readable code, e.g. "double-drop".
+    std::string code;
+    std::string moduleName;
+    std::string functionName;
+    std::string blockLabel;
+    IrSpan span;
+    // Binding identity ($local.binding.N) when the finding is about
+    // one tracked binding; empty for structural findings.
+    std::string bindingKey;
+    std::string message;
+};
+
+struct MirCheckStats {
+    size_t functions = 0;
+    size_t blocks = 0;
+    size_t edges = 0;
+    size_t trackedBindings = 0;
+    size_t trackedDrops = 0;
+    // Drop instructions with no binding identity (temporaries):
+    // counted so the untracked share is never silently claimed.
+    size_t untrackedDrops = 0;
+    // Move/borrow analysis coverage, same honesty contract.
+    size_t movesInferred = 0;
+    size_t untrackedCallArgs = 0;
+    size_t trackedBorrows = 0;
+    size_t untrackedBorrowBindings = 0;
+};
+
+struct MirCheckResult {
+    std::vector<MirFinding> findings;
+    MirCheckStats stats;
+
+    size_t definiteCount() const;
+    size_t noteCount() const;
+};
+
+// Structural checks for one function against its CFG: duplicate or
+// missing labels, unresolved targets, instructions after a
+// terminator, empty pick, unreachable blocks, duplicate temporary
+// definitions.
+std::vector<MirFinding> validateMirFunction(
+    const std::string& moduleName,
+    const MirFunction& fn,
+    const MirCfg& cfg);
+
+// Full check of a program: validation + drop/move dataflow and
+// borrow-conflict check per function.
+MirCheckResult checkMirProgram(const MirProgram& program);
+
+// One line per finding plus a summary line; the `claw mir-check`
+// report format, also used by tests.
+std::string formatMirCheckReport(const MirCheckResult& result);
+
+// Pipeline gate: throws DiagnosticError (internal compiler error)
+// when any definite finding exists. Called at the MIR -> LIR
+// boundary so build/lir/llvm all pass through it; `claw mir` stays
+// a pure inspection dump and `claw mir-check` reports instead.
+void enforceMirCheck(const MirProgram& program);
+
+} // namespace claw::frontend::mir_analysis

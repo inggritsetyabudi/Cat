@@ -35,18 +35,18 @@ if(DEFINED CLAW_ENABLE_LLVM_OBJECT)
     message(STATUS "CLAW_ENABLE_LLVM_OBJECT is a legacy alias; prefer the product default or -DCLAW_WITHOUT_LLVM=ON")
 endif()
 
-include(compiler/cmake/FrontendSources.cmake)
+include(compiler/claw_cmake/FrontendSources.cmake)
 add_library(claw_frontend ${CLAW_FRONTEND_SOURCES})
 target_include_directories(claw_frontend PUBLIC compiler)
 
-include(compiler/cmake/DriverSources.cmake)
+include(compiler/claw_cmake/DriverSources.cmake)
 add_executable(claw ${CLAW_DRIVER_SOURCES})
 
 # MIR CFG/validation/drop-dataflow unit tests over hand-built MIR.
 # Frontend-only, so both build variants register it.
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(claw-mir-analysis-tests tests/ir/mir_analysis_tests.cpp)
+    add_executable(claw-mir-analysis-tests compiler/claw_tests/ir/mir_analysis_tests.cpp)
     target_link_libraries(claw-mir-analysis-tests PRIVATE claw_frontend)
     add_test(NAME mir-analysis COMMAND claw-mir-analysis-tests)
     # Syntax-inventory guards: frontend-only checks over the tree, so
@@ -54,10 +54,10 @@ if(BUILD_TESTING)
     # keyword cannot land without an inventory classification.
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_test(NAME syntax-form-inventory COMMAND "${Python3_EXECUTABLE}"
-        "${PROJECT_SOURCE_DIR}/tests/semantic/run_syntax_inventory_guard.py"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/semantic/run_syntax_inventory_guard.py"
         --root "${PROJECT_SOURCE_DIR}")
     add_test(NAME frontend-inventory-audit COMMAND "${Python3_EXECUTABLE}"
-        "${PROJECT_SOURCE_DIR}/tests/semantic/audit_frontend_inventory.py"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/semantic/audit_frontend_inventory.py"
         --root "${PROJECT_SOURCE_DIR}" --quiet)
     # CI builds the claw target before ctest; keep the registered test
     # executable present for that workflow.
@@ -67,14 +67,14 @@ target_compile_definitions(claw PRIVATE CLAW_VERSION="${PROJECT_VERSION}")
 target_link_libraries(claw PRIVATE claw_frontend Threads::Threads)
 
 if(CLAW_WITH_LLVM)
-    include(compiler/cmake/NativeObject.cmake)
+    include(compiler/claw_cmake/NativeObject.cmake)
 else()
     message(STATUS "Cat no-LLVM frontend-only variant: no native backend included; build/run unavailable, check/fmt/doc/inspection commands only; rebuild with LLVM SDK 23.1.3 for the product default backend")
     include(CTest)
     if(BUILD_TESTING)
         find_package(Python3 COMPONENTS Interpreter REQUIRED)
         add_test(NAME native-no-llvm-rejection COMMAND "${Python3_EXECUTABLE}"
-            "${PROJECT_SOURCE_DIR}/tests/codegen/native/run_no_llvm_rejection_tests.py"
+            "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_no_llvm_rejection_tests.py"
             --compiler "$<TARGET_FILE:claw>"
             --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-no-llvm-rejection-artifacts")
         set_tests_properties(native-no-llvm-rejection PROPERTIES TIMEOUT 240)

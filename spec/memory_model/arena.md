@@ -1,11 +1,11 @@
 # Arena final — kontrak normatif `Arena[T]` / `Id[T]`
 
-Status: semantik **[diputuskan]** di [`design/prd/PRD.md`](../../design/prd/PRD.md)
+Status: semantik **[diputuskan]** di [`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md)
 bagian 21; penerimaan compiler per irisan S1–S2 di sana. Dokumen ini adalah
 kontrak normatifnya, dan permukaan final di bawah adalah yang terimplementasi
 hari ini (profil heap eksperimental lama — `Arena` tanpa tipe, `alloc`
 mengembalikan `ref T` — sudah dihapus).
-Fixture: [`tests/semantic/fixtures/arena_final/`](../../tests/semantic/fixtures/arena_final/README.md).
+Fixture: [`compiler/claw_tests/semantic/fixtures/arena_final/`](../../compiler/claw_tests/semantic/fixtures/arena_final/README.md).
 
 ## 1. Tipe
 
@@ -296,7 +296,7 @@ panic: arena id is out of bounds for this arena
   owned tepat sekali urutan terbalik, tag unik lintas Arena/Pool.
   Pekerjaan tersisa: payload `Unit` yang ditolak bernama di
   admission, batas yang sama dengan `Arena[Unit]`. Fixture:
-  `tests/codegen/native/fixtures/revise_pool_native.cat` beserta
+  `compiler/claw_tests/codegen/native/fixtures/revise_pool_native.cat` beserta
   fixture panic/penolakan pendamping.
 - Bukan tujuan: arena heterogen tanpa `choice`, penghapusan per elemen,
   generational `Id` yang bisa ditempa pengguna, akses `raw` ke slot,

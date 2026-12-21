@@ -6,14 +6,14 @@ Thank you for contributing to C@ and the Claw compiler. This repository is an ac
 
 Read the repository rules in [`AGENTS.md`](./AGENTS.md) first. The design authority is, in order of practical use:
 
-1. [`design/prd/PRD.md`](./design/prd/PRD.md) — approved language-design decisions.
-2. [`design/prd/PRD-CHANGES-v0.1-to-v1.0.md`](./design/prd/PRD-CHANGES-v0.1-to-v1.0.md) — staged changes and acceptance evidence.
-3. [`design/roadmap/ROADMAP-v1-plus.md`](./design/roadmap/ROADMAP-v1-plus.md) — explicitly staged post-v1 work.
-4. Compiler code, tests, and [`changelog/`](./changelog/) — evidence of what is actually implemented.
+1. [`docs/design/prd/PRD.md`](docs/design/prd/PRD.md) — approved language-design decisions.
+2. [`docs/design/prd/PRD-CHANGES-v0.1-to-v1.0.md`](docs/design/prd/PRD-CHANGES-v0.1-to-v1.0.md) — staged changes and acceptance evidence.
+3. [`docs/design/roadmap/ROADMAP-v1-plus.md`](docs/design/roadmap/ROADMAP-v1-plus.md) — explicitly staged post-v1 work.
+4. Compiler code, tests, and [`docs/changelog/`](./docs/changelog/) — evidence of what is actually implemented.
 
 The PRD describes intended design; it is not, by itself, proof that a feature is implemented. Do not promote a roadmap item, legacy syntax, or an idea into the current language without an approved decision. If approved documents conflict, follow the latest explicit decision; if the conflict is unresolved, document it as a conflict rather than inventing a third design.
 
-For the public project overview, see [`README.md`](./README.md). The documentation also provides the [language reference](./SPEC.md), [build guide](./docs/getting_started/BUILDING.md), [CLI reference](./docs/getting_started/CLI.md), and [implementation status](./docs/compiler/STATUS.md).
+For the public project overview, see [`README.md`](./README.md). The documentation also provides the [language reference](./spec/SPEC.md), [build guide](./docs/getting_started/BUILDING.md), [CLI reference](./docs/getting_started/CLI.md), and [implementation status](./docs/compiler/STATUS.md).
 
 ## What makes a good change
 
@@ -22,7 +22,7 @@ For the public project overview, see [`README.md`](./README.md). The documentati
 - Keep staged or unsupported behavior explicit. Do not describe a feature as complete unless code and tests support the claim.
 - Prefer focused changes. Avoid unrelated formatting churn and do not modify generated or intentional test artifacts merely to make a diff quiet.
 - Add or update regression tests at the narrowest relevant layer, then run the complete suite when practical.
-- Every individual repository change needs its own new Markdown file in `changelog/`. For documentation work, use a separate entry for each changed document. Follow the existing dated format: describe the change, its boundary, and the validation actually run. Do not recursively create changelogs for changelog entries themselves.
+- Every individual repository change needs its own new Markdown file in `docs/changelog/`. For documentation work, use a separate entry for each changed document. Follow the existing dated format: describe the change, its boundary, and the validation actually run. Do not recursively create changelogs for changelog entries themselves.
 
 ## Branches and pull requests
 
@@ -58,11 +58,11 @@ CI sets `core.autocrlf=input` before checkout. Prefer a repository-local setting
 
 ## Tests and evidence
 
-The complete test entry point is [`tests/run_all_tests.sh`](./tests/run_all_tests.sh). It runs documentation tests, documentation-command tests, frontend tests, OIR golden tests, backend LLVM tests, native executable tests, and CLI build-status tests. Layer-specific commands and artifact handling are documented in [`docs/compiler/TESTING.md`](./docs/compiler/TESTING.md).
+The complete test entry point is [`compiler/claw_tests/run_all_tests.sh`](compiler/claw_tests/run_all_tests.sh). It runs documentation tests, documentation-command tests, frontend tests, OIR golden tests, backend LLVM tests, native executable tests, and CLI build-status tests. Layer-specific commands and artifact handling are documented in [`docs/compiler/TESTING.md`](./docs/compiler/TESTING.md).
 
 Before submitting, run at least the suite relevant to the change and preferably the complete suite. Set `CLAW_EXE` when the compiler is not in the script's default build location. The scripts fail fast and return a non-zero status for missing executables, unexpected diagnostics, output mismatches, or failed assertions.
 
-Backend tests intentionally retain LLVM output in `tests/codegen/backend/artifacts/`. Native tests intentionally retain LLVM and executable output in `tests/codegen/native/artifacts/`. These directories are generated locally, not published documentation links. Inspect these files when diagnosing a failure; do not treat their presence as accidental clutter.
+Backend tests intentionally retain LLVM output in `compiler/claw_tests/codegen/backend/artifacts/`. Native tests intentionally retain LLVM and executable output in `compiler/claw_tests/codegen/native/artifacts/`. These directories are generated locally, not published documentation links. Inspect these files when diagnosing a failure; do not treat their presence as accidental clutter.
 
 ## Review checklist
 

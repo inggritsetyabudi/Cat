@@ -1,0 +1,449 @@
+#pragma once
+
+#include <memory>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <optional>
+
+#include "claw_frontend/diagnostics/diagnostics.h"
+#include "claw_frontend/lexer/lexer.h"
+
+namespace claw::frontend {
+
+struct AstNode {
+    SourceSpan span;
+    virtual ~AstNode() = default;
+};
+
+struct TypeNode : public AstNode {
+    std::string name;
+    bool isIntegerConst = false;
+    std::string integerConstValue;
+    bool isTuple = false;
+    // `raw CStr` in a `foreign c` signature (PRD section 15/22.6):
+    // the raw prefix is part of the foreign boundary spelling, not
+    // a borrow view. Sema rejects it outside foreign signatures.
+    bool isRawForeign = false;
+    // Function type `fn(A, B) -> R` (PRD section 22 point 10):
+    // name is "Fn", params are the parameter types, and
+    // fnReturnType is the return type (Unit when omitted).
+    bool isFnType = false;
+    std::unique_ptr<TypeNode> fnReturnType;
+    std::string viewKind;
+    std::string scopeName;
+    std::string viewScope;
+    std::vector<std::unique_ptr<TypeNode>> params;
+};
+
+struct ImportItem {
+    std::string name;
+    std::string alias;
+};
+
+struct BlockStmt;
+
+struct Expr : public AstNode {};
+
+struct BoolExpr : public Expr {
+    bool value = false;
+};
+
+struct IntExpr : public Expr {
+    std::string value;
+};
+
+struct FloatExpr : public Expr {
+    std::string value;
+};
+
+struct StringExpr : public Expr {
+    std::string value;
+};
+
+struct CharExpr : public Expr {
+    uint32_t value = 0;
+};
+
+struct TupleExpr : public Expr {
+    std::vector<std::unique_ptr<Expr>> elements;
+};
+
+struct ArrayExpr : public Expr {
+    std::vector<std::unique_ptr<Expr>> elements;
+    // `vec[...]` (PRD section 2) shares the element list with the
+    // fixed Array literal; sema gives it the owned Vec[T] type.
+    bool isVec = false;
+};
+
+struct IdentExpr : public Expr {
+    std::string name;
+    std::string backendBindingKey;
+};
+
+struct BinaryExpr : public Expr {
+    std::string op;
+    std::unique_ptr<Expr> left;
+    std::unique_ptr<Expr> right;
+};
+
+struct UnaryExpr : public Expr {
+    std::string op;
+    std::unique_ptr<Expr> operand;
+};
+
+struct CallExpr : public Expr {
+    std::unique_ptr<Expr> callee;
+    std::vector<std::unique_ptr<Expr>> args;
+    // Explicit type arguments of a generic function call,
+    // `print_all[Int32](xs)` (PRD section 22 point 1). Empty when
+    // the type arguments are inferred from the call arguments.
+    std::vector<std::unique_ptr<TypeNode>> typeArgs;
+};
+
+struct MemberExpr : public Expr {
+    std::unique_ptr<Expr> object;
+    std::string member;
+    // Type arguments of an associated call on a parameterized type,
+    // `Box[Int32].default()` (PRD section 22 point 3). Empty for an
+    // ordinary member access.
+    std::vector<std::unique_ptr<TypeNode>> typeArgs;
+};
+
+struct IndexExpr : public Expr {
+    std::unique_ptr<Expr> object;
+    std::unique_ptr<Expr> index;
+};
+
+struct BorrowExpr : public Expr {
+    bool isMutable = false;
+    std::string scopeName;
+    std::unique_ptr<Expr> target;
+};
+
+struct ShapeInitField {
+    SourceSpan span;
+    std::string name;
+    std::unique_ptr<Expr> value;
+};
+
+// Closure (PRD section 22 point 10): `|x| x * 2` expression form and
+// `|x, y| -> { ... }` block form. Captures borrow by default;
+// `move |x| ...` takes ownership of captured values. Parameter
+// types may be annotated or inferred from an expected fn type.
+struct ClosureParam {
+    SourceSpan span;
+    std::string name;
+    std::unique_ptr<TypeNode> type;
+    std::string backendBindingKey;
+};
+
+// One captured outer variable, resolved by semantic analysis in
+// first-use order. `type` is the IR spelling of the captured
+// binding's type; `isMutated` records an assignment to the capture
+// inside the body (only legal for a `move` capture of a `var`).
+struct ClosureCapture {
+    std::string name;
+    std::string type;
+    std::string bindingKey;
+    bool isMutable = false;
+    bool isMutated = false;
+};
+
+struct ClosureExpr : public Expr {
+    bool isMove = false;
+    std::vector<ClosureParam> params;
+    std::unique_ptr<Expr> bodyExpr;
+    std::unique_ptr<BlockStmt> bodyBlock;
+    // Captured outer variables in first-use order, filled by
+    // semantic analysis for ownership/IR tracking and native
+    // environment layout.
+    std::vector<ClosureCapture> captures;
+};
+
+// F-string (PRD section 22 point 11): `f"...{expr}..."` with
+// `{{`/`}}` literal braces and no format mini-language. Parts
+// alternate literal text and interpolated expressions; a part with
+// a null expr is literal text (raw, escapes as in StringExpr).
+struct FStringPart {
+    std::string text;
+    std::unique_ptr<Expr> expr;
+};
+
+struct FStringExpr : public Expr {
+    std::vector<FStringPart> parts;
+};
+
+struct ShapeInitExpr : public Expr {
+    std::string name;
+    std::string scopeName;
+    std::vector<ShapeInitField> fields;
+};
+
+struct Stmt : public AstNode {};
+
+struct BlockStmt : public Stmt {
+    std::vector<std::unique_ptr<Stmt>> statements;
+};
+
+struct ExprStmt : public Stmt {
+    std::unique_ptr<Expr> expr;
+};
+
+struct ReturnStmt : public Stmt {
+    std::unique_ptr<Expr> value;
+};
+
+struct AssignStmt : public Stmt {
+    std::string op = "=";
+    std::unique_ptr<Expr> target;
+    std::unique_ptr<Expr> value;
+};
+
+enum class PickPatternKind {
+    Wildcard,
+    Binding,
+    Tuple,
+    // A choice variant tag; `name` is the tag and `elements` are the
+    // payload patterns (PRD section 4: tag(Pattern, ...)). A bare name
+    // is parsed as Binding and semantic analysis rewrites it to Variant
+    // when the expected type is a choice that declares that variant, so
+    // `Ok(None)` and a whole-payload binding `Ok(inner)` both parse.
+    Variant,
+};
+
+struct PickPattern {
+    SourceSpan span;
+    PickPatternKind kind = PickPatternKind::Wildcard;
+    std::string name;
+    std::vector<std::unique_ptr<PickPattern>> elements;
+    std::string backendBindingKey;
+};
+
+struct BindingStmt : public Stmt {
+    bool isMutable = false;
+    std::string name;
+    std::unique_ptr<PickPattern> tuplePattern;
+    std::unique_ptr<TypeNode> type;
+    std::unique_ptr<Expr> value;
+    std::string backendBindingKey;
+};
+
+struct TryStmt : public Stmt {
+    bool isMutable = false;
+    std::string name;
+    std::unique_ptr<TypeNode> type;
+    std::unique_ptr<Expr> expr;
+    bool autoPropagate = false;
+    std::string failName;
+    std::unique_ptr<BlockStmt> failBlock;
+    std::string backendBindingKey;
+    std::string failBindingKey;
+};
+
+struct IfStmt : public Stmt {
+    std::unique_ptr<Expr> condition;
+    std::unique_ptr<BlockStmt> thenBlock;
+    std::unique_ptr<BlockStmt> elseBlock;
+};
+
+struct IfExpr : public Expr {
+    std::unique_ptr<Expr> condition;
+    std::unique_ptr<BlockStmt> thenBlock;
+    std::unique_ptr<BlockStmt> elseBlock;
+};
+
+struct LoopStmt : public Stmt {
+    std::unique_ptr<Expr> condition;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct ScanStmt : public Stmt {
+    std::string itemName;
+    std::string indexName;
+    std::string itemBindingKey;
+    std::string indexBindingKey;
+    std::unique_ptr<Expr> iterable;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct ScopeStmt : public Stmt {
+    std::string name;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct StopStmt : public Stmt {};
+struct SkipStmt : public Stmt {};
+
+struct PickBranch {
+    SourceSpan span;
+    // Legacy flat view of `pattern`: the variant tag, "_" for the
+    // catch-all, or the binding name for a binding branch. Empty for a
+    // tuple pattern branch. Kept in sync by the parser and semantic
+    // analysis for consumers that only need the flat shape.
+    std::string tag;
+    // Every binding name in `pattern`, in source order; semantic
+    // analysis rebuilds this after resolving bare variant names.
+    std::vector<std::string> bindings;
+    std::unique_ptr<BlockStmt> body;
+    // The full branch pattern tree. Always set by the parser.
+    std::unique_ptr<PickPattern> pattern;
+    // Borrowed view of `pattern` when it is a tuple pattern (owned by
+    // `pattern`); kept for tuple-pattern consumers.
+    const PickPattern* tuplePattern = nullptr;
+    std::vector<std::string> bindingKeys;
+};
+
+struct PickStmt : public Stmt {
+    std::unique_ptr<Expr> value;
+    std::vector<PickBranch> branches;
+};
+
+struct PickExpr : public Expr {
+    std::unique_ptr<Expr> value;
+    std::vector<PickBranch> branches;
+};
+
+
+struct RawStmt : public Stmt {
+    std::unique_ptr<BlockStmt> body;
+};
+
+// A compiler-builtin annotation (`@constructor`, `@test`,
+// `@deprecated`, `@derive(Show, Default)`; PRD sections 15 and 22).
+// The parser rejects any other name, so an annotation is never
+// silently ignored. Only `@derive` takes arguments: the contract
+// names to derive.
+struct Annotation {
+    SourceSpan span;
+    std::string name;
+    std::vector<std::string> args;
+};
+
+// One contract bound of a generic declaration, written in the `with`
+// clause after the parameter list: `fn print_all[T](items: Span[T])
+// with T: Show` (PRD section 22 point 1). The contract may itself
+// take type arguments, `T: Convert[Int32]`.
+struct TypeBound {
+    SourceSpan span;
+    std::string param;
+    std::string contract;
+    std::vector<std::unique_ptr<TypeNode>> contractArgs;
+};
+
+struct Decl : public AstNode {
+    bool isShared = false;
+    std::vector<Annotation> annotations;
+    bool hasAnnotation(const std::string& name) const {
+        for (const auto& annotation : annotations) {
+            if (annotation.name == name) {
+                return true;
+            }
+        }
+        return false;
+    }
+    std::optional<std::string> documentation;
+    SourceSpan documentationSpan;
+};
+
+struct FnParam {
+    SourceSpan span;
+    std::string name;
+    std::unique_ptr<TypeNode> type;
+    bool isSelf = false;
+};
+
+struct FnDecl : public Decl {
+    std::string name;
+    // Generic function type parameters, `fn f[T](...)` (PRD section
+    // 22 point 1); empty for an ordinary function. Methods never
+    // carry their own: a generic `implements` block supplies them.
+    std::vector<std::string> typeParams;
+    std::vector<TypeBound> bounds;
+    // Declared inside `foreign c { ... }`: a body-less C signature
+    // tracked by the frontend as a raw-only external contract.
+    bool isForeignC = false;
+    std::vector<FnParam> params;
+    std::unique_ptr<TypeNode> returnType;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct ShapeField {
+    SourceSpan span;
+    bool isShared = false;
+    std::string name;
+    std::unique_ptr<TypeNode> type;
+};
+
+struct ShapeDecl : public Decl {
+    std::string name;
+    bool isViewShape = false;
+    std::string scopeParamName;
+    std::vector<std::string> typeParams;
+    std::vector<ShapeField> fields;
+};
+
+struct ChoiceVariant {
+    SourceSpan span;
+    std::string tag;
+    std::vector<FnParam> payloads;
+};
+
+struct ChoiceDecl : public Decl {
+    std::string name;
+    std::vector<std::string> typeParams;
+    std::vector<ChoiceVariant> variants;
+};
+
+// Note: do not redeclare `span` here (or in ContractDecl/StaticDecl):
+// a shadowing member would hide AstNode::span, so diagnostics reported
+// through the base pointer would lose their source location.
+struct ImplementsDecl : public Decl {
+    std::string typeName;
+    // Bare names written inside the target brackets, in source
+    // order (`implements Box[T] ...` gives {"T"}). Semantic analysis
+    // decides which of them are type parameters of this block and
+    // which name a concrete type (`implements Box[Int32] ...`).
+    std::vector<std::string> typeParams;
+    // Full target type arguments as written, `Box[T]`, `Box[Int32]`,
+    // `Pool[Node, 4]`; empty for a plain `implements Point`.
+    std::vector<std::unique_ptr<TypeNode>> targetArgs;
+    std::optional<std::string> contractName;
+    std::vector<std::unique_ptr<TypeNode>> contractArgs;
+    // Contract bounds of a generic block, written after the contract
+    // name: `implements Box[T] with Show with T: Show` (PRD section
+    // 22 point 2; the first `with` names the contract, the second is
+    // the bound clause of point 1). An inherent block may carry the
+    // bound clause alone: `implements Box[T] with T: Show`.
+    std::vector<TypeBound> bounds;
+    std::vector<std::unique_ptr<FnDecl>> methods;
+};
+
+struct ContractDecl : public Decl {
+    std::string name;
+    std::vector<std::string> typeParams;
+    std::vector<std::unique_ptr<FnDecl>> methods;
+};
+
+struct StaticDecl : public Decl {
+    std::string name;
+    std::unique_ptr<TypeNode> type;
+    std::unique_ptr<Expr> init;
+};
+
+struct ImportDecl {
+    SourceSpan span;
+    std::string modulePath;
+    std::string alias;
+    std::vector<ImportItem> items;
+    bool isSuper = false;
+};
+
+struct ModuleDecl : public AstNode {
+    std::string name;
+    std::vector<ImportDecl> imports;
+    std::vector<std::unique_ptr<Decl>> declarations;
+    std::vector<Diagnostic> warnings;
+};
+
+} // namespace claw::frontend

@@ -1,0 +1,996 @@
+#include "claw_ir/mir/mir_internal.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace claw::frontend {
+
+using namespace mir_detail;
+
+namespace mir_detail {
+
+namespace {
+
+// Lowers a `ref mut` projection place (`local.db.port`, `values[0]`)
+// to explicit place-address instructions. The ordinary field/index
+// lowering loads a copy, so a borrow of that copy would write through
+// to a spill instead of the owner. The object may also be a ref mut
+// view value itself (`arena.get_mut(id).items`), whose address
+// identity already names the owner slot. Returns nullopt for
+// non-places, which keep the existing lowering.
+std::optional<MirValue> lowerRefMutPlace(
+    const SemanticAnalyzer& sema,
+    const Expr* expr,
+    const std::string& viewType,
+    FunctionLoweringContext& context,
+    size_t& blockIndex) {
+    const auto lowerObject = [&](const Expr* objectExpr) -> std::optional<MirValue> {
+        if (dynamic_cast<const IdentExpr*>(objectExpr)) {
+            return lowerExpr(sema, objectExpr, context, blockIndex);
+        }
+        if (dynamic_cast<const MemberExpr*>(objectExpr) ||
+            dynamic_cast<const IndexExpr*>(objectExpr)) {
+            const std::string objectType = exprType(sema, objectExpr);
+            const std::string objectViewType =
+                objectType.rfind("ref mut ", 0) == 0
+                    ? objectType
+                    : "ref mut " + objectType;
+            return lowerRefMutPlace(
+                sema, objectExpr, objectViewType, context, blockIndex);
+        }
+        const ResolvedType* objectType = sema.lookupExprType(objectExpr);
+        if (objectType && objectType->isView() && objectType->viewKind == "ref mut") {
+            return lowerExpr(sema, objectExpr, context, blockIndex);
+        }
+        return std::nullopt;
+    };
+    if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+        std::optional<MirValue> object = lowerObject(member->object.get());
+        if (!object.has_value() || object->terminates) {
+            return object;
+        }
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirFieldInst{
+            result, *object, member->member, viewType, true});
+        MirValue placeValue{result, viewType, false};
+        placeValue.placeKind = MirPlaceKind::RefMut;
+        placeValue.useKind = MirUseKind::BorrowMut;
+        return placeValue;
+    }
+    if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+        std::optional<MirValue> object = lowerObject(index->object.get());
+        if (!object.has_value() || object->terminates) {
+            return object;
+        }
+        const MirValue indexValue = lowerExpr(sema, index->index.get(), context, blockIndex);
+        if (indexValue.terminates) {
+            return indexValue;
+        }
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirIndexInst{
+            result, *object, indexValue, viewType, true});
+        MirValue placeValue{result, viewType, false};
+        placeValue.placeKind = MirPlaceKind::RefMut;
+        placeValue.useKind = MirUseKind::BorrowMut;
+        return placeValue;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+MirValue lowerExpr(
+    const SemanticAnalyzer& sema,
+    const Expr* expr,
+    FunctionLoweringContext& context,
+    size_t& blockIndex) {
+    const SpanGuard spanGuard(context, expr ? expr->span : SourceSpan{});
+    if (!expr) {
+        return MirValue{"unit", "Unit", true};
+    }
+
+    if (auto* value = dynamic_cast<const IntExpr*>(expr)) {
+        return MirValue{value->value, exprType(sema, expr), false};
+    }
+    if (auto* value = dynamic_cast<const CharExpr*>(expr)) {
+        return MirValue{std::to_string(value->value), exprType(sema, expr), false};
+    }
+    if (auto* value = dynamic_cast<const FloatExpr*>(expr)) {
+        return MirValue{value->value, exprType(sema, expr), false};
+    }
+    if (auto* value = dynamic_cast<const StringExpr*>(expr)) {
+        return MirValue{quoted(value->value), exprType(sema, expr), false};
+    }
+    if (auto* value = dynamic_cast<const BoolExpr*>(expr)) {
+        return MirValue{value->value ? "true" : "false", exprType(sema, expr), false};
+    }
+    if (auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
+        if (tuple->elements.empty()) {
+            return MirValue{"unit", "Unit", true};
+        }
+        const std::string type = exprType(sema, expr);
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirBindingInst{false, result, type, std::nullopt});
+        const MirValue object{result, type, false};
+        for (size_t i = 0; i < tuple->elements.size(); ++i) {
+            const MirValue element = lowerExpr(sema, tuple->elements[i].get(), context, blockIndex);
+            if (element.terminates) {
+                return element;
+            }
+            if (element.isUnit || element.type == "Unit") {
+                continue;
+            }
+            appendInst(context, blockIndex, MirStoreFieldInst{object, std::to_string(i), element});
+        }
+        return object;
+    }
+    if (auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
+        const std::string type = exprType(sema, expr);
+        if (array->isVec) {
+            // Owned heap buffer {ptr, len, cap}: elements are plain
+            // Int32/UInt8 copies evaluated left to right before the
+            // single allocation in each backend.
+            std::vector<MirValue> elements;
+            elements.reserve(array->elements.size());
+            for (const auto& elementExpr : array->elements) {
+                MirValue element = lowerExpr(sema, elementExpr.get(), context, blockIndex);
+                if (element.terminates) {
+                    return element;
+                }
+                elements.push_back(std::move(element));
+            }
+            const std::string result = context.tempName();
+            appendInst(context, blockIndex, MirCallInst{
+                result,
+                "Vec.literal",
+                std::move(elements),
+                type,
+                std::optional<std::string>{"Vec.literal"},
+                std::nullopt,
+                std::nullopt,
+                std::string{}});
+            return MirValue{result, type, false};
+        }
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirBindingInst{false, result, type, std::nullopt});
+        const MirValue object{result, type, false};
+        for (size_t i = 0; i < array->elements.size(); ++i) {
+            const MirValue element = lowerExpr(sema, array->elements[i].get(), context, blockIndex);
+            if (element.terminates) {
+                return element;
+            }
+            appendInst(context, blockIndex, MirStoreFieldInst{object, std::to_string(i), element});
+        }
+        return object;
+    }
+    if (auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+        const MirValue condition = lowerExpr(sema, ifExpr->condition.get(), context, blockIndex);
+        if (condition.terminates) {
+            return condition;
+        }
+        const std::string type = exprType(sema, expr);
+        const bool hasResult = type != "Unit" && type != "Never" && type != "<unknown>";
+        const std::string result = hasResult ? context.tempName() : std::string{};
+        if (hasResult) {
+            appendInst(context, blockIndex, MirBindingInst{true, result, type, std::nullopt});
+        }
+
+        const std::string thenLabel = context.blockName("if_then");
+        const std::string elseLabel = ifExpr->elseBlock ? context.blockName("if_else") : std::string{};
+        const bool thenTerminates = context.emitter->blockDefinitelyTerminates(ifExpr->thenBlock.get());
+        const bool elseTerminates = ifExpr->elseBlock && context.emitter->blockDefinitelyTerminates(ifExpr->elseBlock.get());
+        const bool needsJoin = !ifExpr->elseBlock || !thenTerminates || !elseTerminates;
+        const std::string joinLabel = needsJoin ? context.blockName("if_join") : std::string{};
+        appendInst(context, blockIndex, MirBranchInst{
+            condition,
+            thenLabel,
+            ifExpr->elseBlock ? elseLabel : joinLabel});
+
+        const bool thenContinues = lowerValueBlock(
+            sema, context.ownership, ifExpr->thenBlock.get(), thenLabel, needsJoin ? joinLabel : std::string{},
+            result, hasResult, context, *context.emitter);
+        bool elseContinues = !ifExpr->elseBlock;
+        if (ifExpr->elseBlock) {
+            elseContinues = lowerValueBlock(
+                sema, context.ownership, ifExpr->elseBlock.get(), elseLabel, needsJoin ? joinLabel : std::string{},
+                result, hasResult, context, *context.emitter);
+        }
+
+        if (!thenContinues && !elseContinues) {
+            return MirValue{"unit", type, true, true};
+        }
+        blockIndex = context.addBlock(joinLabel);
+        return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
+    }
+    if (auto* pickExpr = dynamic_cast<const PickExpr*>(expr)) {
+        const MirValue value = lowerExpr(sema, pickExpr->value.get(), context, blockIndex);
+        if (value.terminates) {
+            return value;
+        }
+        const std::string type = exprType(sema, expr);
+        const bool hasResult = type != "Unit" && type != "Never" && type != "<unknown>";
+        const std::string result = hasResult ? context.tempName() : std::string{};
+        if (hasResult) {
+            appendInst(context, blockIndex, MirBindingInst{true, result, type, std::nullopt});
+        }
+
+        const auto* pickedType = sema.lookupExprType(pickExpr->value.get());
+        // Single irrefutable branch: plain block, never a switch over
+        // a non-choice (mirrors the statement form).
+        if (pickExpr->branches.size() == 1 &&
+            pickExpr->branches.front().tag == "_" &&
+            !pickExpr->branches.front().tuplePattern) {
+            const auto& branch = pickExpr->branches.front();
+            const bool needsJoin =
+                !context.emitter->blockDefinitelyTerminates(branch.body.get());
+            const std::string branchLabel = context.blockName("pick_irrefutable");
+            const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            if (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                pickedType && sema.lookupChoiceForType(*pickedType) != nullptr &&
+                pickTypeContainsOwned(sema, *pickedType)) {
+                // The catch-all discards an owned scrutinee; ownership
+                // consumed it, so drop it here exactly once.
+                appendDropForValue(context, blockIndex, value.text, *pickedType, value.bindingKey);
+            }
+            appendInst(context, blockIndex, MirGotoInst{branchLabel});
+            const bool branchContinues = lowerValueBlock(
+                sema,
+                context.ownership,
+                branch.body.get(),
+                branchLabel,
+                needsJoin ? joinLabel : std::string{},
+                result,
+                hasResult,
+                context,
+                *context.emitter);
+            if (!branchContinues) {
+                return MirValue{"unit", type, true, true};
+            }
+            blockIndex = context.addBlock(joinLabel);
+            return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
+        }
+        const bool needsDecisionTree = pickedType && std::any_of(
+            pickExpr->branches.begin(), pickExpr->branches.end(),
+            [&](const PickBranch& branch) {
+                return pickPatternHasNested(branch.pattern.get()) ||
+                    (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     pickTypeContainsOwned(sema, *pickedType));
+            });
+        if (needsDecisionTree) {
+            const bool needsJoin = std::any_of(
+                pickExpr->branches.begin(), pickExpr->branches.end(),
+                [&](const PickBranch& branch) {
+                    return !context.emitter->blockDefinitelyTerminates(branch.body.get());
+                });
+            const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            const bool anyBranchContinues = lowerPickDecisionTree(
+                sema, context, blockIndex, value, *pickedType, pickExpr->branches,
+                [&](const BlockStmt* body, const std::string& label) {
+                    return lowerValueBlock(
+                        sema, context.ownership, body, label,
+                        needsJoin ? joinLabel : std::string{}, result, hasResult, context,
+                        *context.emitter);
+                });
+            if (!anyBranchContinues) {
+                return MirValue{"unit", type, true, true};
+            }
+            blockIndex = context.addBlock(joinLabel);
+            return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
+        }
+        if (pickedType && pickedType->name == "Tuple") {
+            if (pickExpr->branches.empty()) {
+                return MirValue{"unit", type, true, true};
+            }
+            const auto& branch = pickExpr->branches.front();
+            if (branch.tuplePattern) {
+                lowerTuplePickPattern(branch.tuplePattern, value, *pickedType, context, blockIndex);
+            }
+
+            const bool needsJoin = !context.emitter->blockDefinitelyTerminates(branch.body.get());
+            const std::string branchLabel = context.blockName("pick_tuple");
+            const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            appendInst(context, blockIndex, MirGotoInst{branchLabel});
+            const bool branchContinues = lowerValueBlock(
+                sema,
+                context.ownership,
+                branch.body.get(),
+                branchLabel,
+                needsJoin ? joinLabel : std::string{},
+                result,
+                hasResult,
+                context,
+                *context.emitter);
+            if (!branchContinues) {
+                return MirValue{"unit", type, true, true};
+            }
+            blockIndex = context.addBlock(joinLabel);
+            return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
+        }
+
+        const bool needsJoin = std::any_of(pickExpr->branches.begin(), pickExpr->branches.end(), [&](const PickBranch& branch) {
+            return !context.emitter->blockDefinitelyTerminates(branch.body.get());
+        });
+        const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+        std::vector<MirPickCase> cases;
+        cases.reserve(pickExpr->branches.size());
+        for (const auto& branch : pickExpr->branches) {
+            auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
+            cases.push_back(MirPickCase{
+                branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
+                std::move(bindingKeys)});
+        }
+        appendInst(context, blockIndex, MirPickInst{value, cases});
+        bool anyBranchContinues = false;
+        for (size_t i = 0; i < pickExpr->branches.size(); ++i) {
+            anyBranchContinues = lowerValueBlock(
+                sema, context.ownership, pickExpr->branches[i].body.get(), cases[i].targetLabel,
+                needsJoin ? joinLabel : std::string{}, result, hasResult, context, *context.emitter) || anyBranchContinues;
+        }
+
+        if (!anyBranchContinues) {
+            return MirValue{"unit", type, true, true};
+        }
+        blockIndex = context.addBlock(joinLabel);
+        return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
+    }
+    if (auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
+        if (const auto ctorIt = sema.result().choiceConstructors.find(ident);
+            ctorIt != sema.result().choiceConstructors.end()) {
+            const std::string result = context.tempName();
+            appendInst(context, blockIndex, MirChoiceMakeInst{
+                result,
+                ctorIt->second.resultType.describeQualified(),
+                ctorIt->second.variantName,
+                {}});
+            return MirValue{result, exprType(sema, expr), false};
+        }
+        MirValue identValue{ident->name, exprType(sema, expr), false, false,
+                            ident->backendBindingKey};
+        identValue.placeKind = mirPlaceKind(sema.lookupExprType(expr));
+        return identValue;
+    }
+    if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+        const MirValue object = lowerExpr(sema, member->object.get(), context, blockIndex);
+        if (object.terminates) {
+            return object;
+        }
+        const std::string type = exprType(sema, expr);
+        const ResolvedType* resultResolvedType = sema.lookupExprType(expr);
+        const ResolvedType* objectResolvedType = sema.lookupExprType(member->object.get());
+        std::vector<MirTemporaryDrop> borrowedOwners = object.borrowedOwners;
+        if (objectResolvedType && objectResolvedType->name != "Arena" && objectResolvedType->name != "Pool" &&
+            hasOwnedTupleField(*objectResolvedType) && !object.projectionBorrow &&
+            !sema.isPlaceExpression(member->object.get())) {
+            appendUniqueTemporaryDrop(
+                borrowedOwners,
+                MirTemporaryDrop{object.text, objectResolvedType->describeQualified(), object.bindingKey});
+        }
+        if (type == "Unit") {
+            appendTemporaryDrops(context, blockIndex, borrowedOwners);
+            return MirValue{"unit", "Unit", true};
+        }
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirFieldInst{result, object, member->member, type});
+        if (resultResolvedType &&
+            (hasBorrowedStorage(*resultResolvedType) ||
+             hasOwnedTupleField(*resultResolvedType))) {
+            // An owned field projection borrows the owner's
+            // storage: defer temporary-owner drops to the
+            // projection's last use instead of dropping the owner
+            // here and the shallow field copy again later.
+            MirValue resultValue{result, type, false};
+            resultValue.borrowedOwners = std::move(borrowedOwners);
+            resultValue.projectionBorrow =
+                hasOwnedTupleField(*resultResolvedType);
+            return resultValue;
+        }
+        appendTemporaryDrops(context, blockIndex, borrowedOwners);
+        return MirValue{result, type, false};
+    }
+    if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+        const MirValue object = lowerExpr(sema, index->object.get(), context, blockIndex);
+        if (object.terminates) {
+            return object;
+        }
+        const MirValue indexValue = lowerExpr(sema, index->index.get(), context, blockIndex);
+        if (indexValue.terminates) {
+            return indexValue;
+        }
+        const std::string result = context.tempName();
+        const std::string type = exprType(sema, expr);
+        const ResolvedType* objectResolvedType = sema.lookupExprType(index->object.get());
+        const ResolvedType* resultResolvedType = sema.lookupExprType(expr);
+        std::vector<MirTemporaryDrop> borrowedOwners = object.borrowedOwners;
+        for (const auto& owner : indexValue.borrowedOwners) {
+            appendUniqueTemporaryDrop(borrowedOwners, owner);
+        }
+        if (objectResolvedType && objectResolvedType->name != "Arena" && objectResolvedType->name != "Pool" && hasOwnedTupleField(*objectResolvedType) &&
+            !object.projectionBorrow &&
+            !sema.isPlaceExpression(index->object.get())) {
+            appendUniqueTemporaryDrop(borrowedOwners, MirTemporaryDrop{object.text, objectResolvedType->describeQualified(), object.bindingKey});
+        }
+        appendInst(context, blockIndex, MirIndexInst{result, object, indexValue, type});
+        if (resultResolvedType &&
+            (hasBorrowedStorage(*resultResolvedType) ||
+             hasOwnedTupleField(*resultResolvedType))) {
+            // An owned element projection borrows the owner's
+            // storage (indexing does not move out): defer
+            // temporary-owner drops to the projection's last use
+            // instead of dropping the owner here and the shallow
+            // element copy again later.
+            MirValue resultValue{result, type, false};
+            resultValue.borrowedOwners = std::move(borrowedOwners);
+            resultValue.projectionBorrow =
+                hasOwnedTupleField(*resultResolvedType);
+            return resultValue;
+        }
+        appendTemporaryDrops(context, blockIndex, borrowedOwners);
+        return MirValue{result, type, false};
+    }
+    if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
+        if (borrow->isMutable) {
+            if (auto place = lowerRefMutPlace(
+                    sema, borrow->target.get(), exprType(sema, expr), context, blockIndex);
+                place.has_value()) {
+                return *place;
+            }
+        }
+        MirValue lowered = lowerExpr(sema, borrow->target.get(), context, blockIndex);
+        lowered.type = exprType(sema, expr);
+        // Explicit borrow of the target place: the value still names
+        // the owner binding, and useKind records that this operand
+        // borrows it instead of moving it.
+        lowered.useKind = borrow->isMutable ? MirUseKind::BorrowMut
+                                            : MirUseKind::Borrow;
+        const ResolvedType* targetType = sema.lookupExprType(borrow->target.get());
+        if (targetType && targetType->name != "Arena" && targetType->name != "Pool" && hasOwnedTupleField(*targetType) &&
+            !lowered.projectionBorrow &&
+            !sema.isPlaceExpression(borrow->target.get())) {
+            appendUniqueTemporaryDrop(
+                lowered.borrowedOwners,
+                MirTemporaryDrop{lowered.text, targetType->describeQualified(), lowered.bindingKey});
+        }
+        return lowered;
+    }
+    if (auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
+        const MirValue operand = lowerExpr(sema, unary->operand.get(), context, blockIndex);
+        if (operand.terminates) {
+            return operand;
+        }
+        const std::string result = context.tempName();
+        const std::string type = exprType(sema, expr);
+        appendInst(context, blockIndex, MirUnaryInst{
+            result, unary->op, operand, type,
+            overflowCheckForUnary(unary->op, operand.type, type)});
+        appendTemporaryDrops(context, blockIndex, operand.borrowedOwners);
+        return MirValue{result, type, false};
+    }
+    if (auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
+        auto getOpMethod = [](const std::string& op) -> std::string {
+            if (op == "+") return "add";
+            if (op == "-") return "sub";
+            if (op == "*") return "mul";
+            if (op == "/") return "div";
+            if (op == "==" || op == "!=") return "equal";
+            if (op == "<" || op == ">" || op == "<=" || op == ">=") return "compare";
+            return "";
+        };
+
+        std::string opMethod = getOpMethod(binary->op);
+        // Method registry keys are bare "Type.method"; the qualified
+        // IR type spelling must not leak into the lookup, and the
+        // signature's receiver identity must match the operand's
+        // nominal identity so a same-named shape from another module
+        // never inherits this module's operator.
+        const ResolvedType* leftResolvedType = sema.lookupExprType(binary->left.get());
+        std::string leftTypeName = leftResolvedType ? leftResolvedType->name : std::string{};
+        std::string fullMethodName = leftTypeName + "." + opMethod;
+        const FunctionSignature* opSignature =
+            opMethod.empty() ? nullptr : sema.lookupFunctionSignature(fullMethodName);
+        if (opSignature && leftResolvedType &&
+            !leftResolvedType->nominalIdentity.empty() &&
+            opSignature->receiverType.has_value() &&
+            !opSignature->receiverType->nominalIdentity.empty() &&
+            leftResolvedType->nominalIdentity !=
+                opSignature->receiverType->nominalIdentity) {
+            opSignature = nullptr;
+        }
+
+        if (binary->op == "is") {
+            // `value is variant` lowers to the same pick/switch the
+            // frontend already validates: the named variant stores
+            // true, the catch-all stores false. No payload is bound
+            // and the choice value is not consumed.
+            const MirValue left = lowerExpr(sema, binary->left.get(), context, blockIndex);
+            if (left.terminates) {
+                return left;
+            }
+            const auto* variantIdent =
+                dynamic_cast<const IdentExpr*>(binary->right.get());
+            const std::string variantName =
+                variantIdent ? variantIdent->name : std::string{};
+            const std::string result = context.tempName();
+            appendInst(context, blockIndex, MirBindingInst{true, result, "Bool", std::nullopt});
+            const std::string trueLabel = context.blockName("is_" + variantName);
+            const std::string falseLabel = context.blockName("is_other");
+            const std::string mergeLabel = context.blockName("is_merge");
+            std::vector<MirPickCase> cases;
+            cases.push_back(MirPickCase{variantName, {}, trueLabel, {}});
+            cases.push_back(MirPickCase{"_", {}, falseLabel, {}});
+            appendInst(context, blockIndex, MirPickInst{left, cases});
+            const size_t trueIndex = context.addBlock(trueLabel);
+            const size_t falseIndex = context.addBlock(falseLabel);
+            const size_t mergeIndex = context.addBlock(mergeLabel);
+            appendInst(context, trueIndex,
+                       MirStoreInst{result, MirValue{"true", "Bool", false}});
+            appendInst(context, trueIndex, MirGotoInst{mergeLabel});
+            appendInst(context, falseIndex,
+                       MirStoreInst{result, MirValue{"false", "Bool", false}});
+            appendInst(context, falseIndex, MirGotoInst{mergeLabel});
+            blockIndex = mergeIndex;
+            return MirValue{result, "Bool", false};
+        }
+
+        if (binary->op == "and" || binary->op == "or") {
+            const MirValue left = lowerExpr(sema, binary->left.get(), context, blockIndex);
+            if (left.terminates) {
+                return left;
+            }
+            const std::string result = context.tempName();
+            appendInst(context, blockIndex, MirBindingInst{true, result, "Bool", std::nullopt});
+
+            const std::string rightLabel = context.blockName("logic_rhs");
+            const std::string shortLabel = context.blockName("logic_short");
+            const std::string mergeLabel = context.blockName("logic_merge");
+            const std::string trueLabel = binary->op == "and" ? rightLabel : shortLabel;
+            const std::string falseLabel = binary->op == "and" ? shortLabel : rightLabel;
+            appendInst(context, blockIndex, MirBranchInst{left, trueLabel, falseLabel});
+
+            const size_t rightIndex = context.addBlock(rightLabel);
+            const size_t shortIndex = context.addBlock(shortLabel);
+            const size_t mergeIndex = context.addBlock(mergeLabel);
+            appendInst(context, shortIndex, MirStoreInst{result, MirValue{binary->op == "or" ? "true" : "false", "Bool", false}});
+            appendInst(context, shortIndex, MirGotoInst{mergeLabel});
+
+            size_t rightBlockIndex = rightIndex;
+            const MirValue right = lowerExpr(sema, binary->right.get(), context, rightBlockIndex);
+            if (!right.terminates) {
+                appendInst(context, rightBlockIndex, MirStoreInst{result, right});
+                appendInst(context, rightBlockIndex, MirGotoInst{mergeLabel});
+            }
+            blockIndex = mergeIndex;
+            return MirValue{result, "Bool", false};
+        }
+
+        if (!opMethod.empty() && opSignature) {
+            const MirValue left = lowerExpr(sema, binary->left.get(), context, blockIndex);
+            if (left.terminates) {
+                return left;
+            }
+            const MirValue right = lowerExpr(sema, binary->right.get(), context, blockIndex);
+            if (right.terminates) {
+                return right;
+            }
+            std::string result = context.tempName();
+            const std::string type = exprType(sema, expr);
+            std::vector<MirValue> args{left, right};
+            const bool negate = binary->op == "!=";
+            const bool ordering = opMethod == "compare";
+            const std::string callType = ordering ? "Int32" : type;
+            appendInst(context, blockIndex, MirCallInst{
+                result, fullMethodName, std::move(args), callType,
+                std::nullopt, std::nullopt, std::nullopt,
+                opSignature ? opSignature->identity : std::string{}});
+            if (negate) {
+                const std::string negated = context.tempName();
+                appendInst(context, blockIndex,
+                    MirUnaryInst{negated, "not", MirValue{result, "Bool", false}, "Bool"});
+                result = negated;
+            } else if (ordering) {
+                const std::string compared = context.tempName();
+                appendInst(context, blockIndex,
+                    MirBinaryInst{compared, binaryOpName(binary->op),
+                        MirValue{result, "Int32", false}, MirValue{"0", "Int32", false}, "Bool"});
+                result = compared;
+            }
+            std::vector<MirTemporaryDrop> borrowedOwners = left.borrowedOwners;
+            for (const auto& owner : right.borrowedOwners) {
+                appendUniqueTemporaryDrop(borrowedOwners, owner);
+            }
+            const ResolvedType* resultResolvedType = sema.lookupExprType(expr);
+            if (resultResolvedType && hasBorrowedStorage(*resultResolvedType)) {
+                MirValue resultValue{result, type, false};
+                resultValue.borrowedOwners = std::move(borrowedOwners);
+                return resultValue;
+            }
+            appendTemporaryDrops(context, blockIndex, borrowedOwners);
+            return MirValue{result, type, false};
+        }
+
+        const MirValue left = lowerExpr(sema, binary->left.get(), context, blockIndex);
+        if (left.terminates) {
+            return left;
+        }
+        const MirValue right = lowerExpr(sema, binary->right.get(), context, blockIndex);
+        if (right.terminates) {
+            return right;
+        }
+        const std::string result = context.tempName();
+        const std::string type = exprType(sema, expr);
+        appendInst(context, blockIndex, MirBinaryInst{
+            result, binaryOpName(binary->op), left, right, type,
+            overflowCheckForBinary(binaryOpName(binary->op), type)});
+        std::vector<MirTemporaryDrop> borrowedOwners = left.borrowedOwners;
+        for (const auto& owner : right.borrowedOwners) {
+            appendUniqueTemporaryDrop(borrowedOwners, owner);
+        }
+        const ResolvedType* resultResolvedType = sema.lookupExprType(expr);
+        if (resultResolvedType && hasBorrowedStorage(*resultResolvedType)) {
+            MirValue resultValue{result, type, false};
+            resultValue.borrowedOwners = std::move(borrowedOwners);
+            return resultValue;
+        }
+        appendTemporaryDrops(context, blockIndex, borrowedOwners);
+        return MirValue{result, type, false};
+    }
+    if (auto* shapeInit = dynamic_cast<const ShapeInitExpr*>(expr)) {
+        const std::string type = exprType(sema, expr);
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirBindingInst{false, result, type, std::nullopt});
+        const MirValue object{result, type, false};
+        for (const auto& field : shapeInit->fields) {
+            const MirValue fieldValue = lowerExpr(sema, field.value.get(), context, blockIndex);
+            if (fieldValue.terminates) {
+                return fieldValue;
+            }
+            appendInst(context, blockIndex, MirStoreFieldInst{object, field.name, fieldValue});
+        }
+        return object;
+    }
+    if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        if (const auto ctorIt = sema.result().choiceConstructors.find(call);
+            ctorIt != sema.result().choiceConstructors.end()) {
+            std::vector<MirValue> payloads;
+            payloads.reserve(call->args.size());
+            for (const auto& arg : call->args) {
+                MirValue payload = lowerExpr(sema, arg.get(), context, blockIndex);
+                if (payload.terminates) {
+                    return payload;
+                }
+                payloads.push_back(std::move(payload));
+            }
+
+            const std::string result = context.tempName();
+            appendInst(context, blockIndex, MirChoiceMakeInst{
+                result,
+                ctorIt->second.resultType.describeQualified(),
+                ctorIt->second.variantName,
+                std::move(payloads)});
+            return MirValue{result, exprType(sema, expr), false};
+        }
+
+        auto callBuiltinTag = builtinCallTag(sema, call);
+        std::string callee;
+        std::vector<MirValue> args;
+        std::optional<MirValue> builtinReceiver;
+        std::optional<MirValue> methodReceiver;
+        const Expr* methodReceiverExpr = nullptr;
+        const ResolvedType* methodReceiverType = nullptr;
+        std::optional<MethodSignature> methodSignature;
+        // Receiver lowered to a borrowed place address (Vec growth):
+        // it names the owner's slot, so it is never a temporary to drop.
+        bool receiverIsBorrowedPlace = false;
+        // Safe conversion `x.to[T]()`: the receiver is the member
+        // object under the index callee; it lowers as the builtin
+        // receiver (a plain integer copy, never mutated), exactly
+        // like the checked_* family.
+        const bool isToConversion = callBuiltinTag.has_value() &&
+            callBuiltinTag->find(".to[") != std::string::npos;
+        const ResolvedType* calleeType = sema.lookupExprType(call->callee.get());
+        const bool closureCall = !callBuiltinTag.has_value() && calleeType &&
+            calleeType->name == "Fn" && !calleeType->params.empty() &&
+            !sema.lookupCallableSignature(call->callee.get()) &&
+            !sema.lookupMethodSignature(call->callee.get(), call->args.size())
+                 .has_value();
+        std::optional<MirTemporaryDrop> closureReceiverDrop;
+        if (isToConversion) {
+            const auto* indexCallee =
+                dynamic_cast<const IndexExpr*>(call->callee.get());
+            const auto* toMember = indexCallee
+                ? dynamic_cast<const MemberExpr*>(indexCallee->object.get())
+                : nullptr;
+            if (toMember) {
+                const MirValue receiver =
+                    lowerExpr(sema, toMember->object.get(), context, blockIndex);
+                if (receiver.terminates) {
+                    return receiver;
+                }
+                methodReceiver = receiver;
+                methodReceiverExpr = toMember->object.get();
+                methodReceiverType = sema.lookupExprType(methodReceiverExpr);
+                builtinReceiver = receiver;
+                callee = receiver.text + ".to";
+            }
+        } else if (closureCall) {
+            MirValue receiver = lowerExpr(sema, call->callee.get(), context, blockIndex);
+            if (receiver.terminates) {
+                return receiver;
+            }
+            callee = receiver.text;
+            callBuiltinTag = std::string("Closure.call");
+            if (!sema.isPlaceExpression(call->callee.get()) &&
+                !calleeType->isPlain()) {
+                // An owned closure temporary (move literal, returned
+                // closure, if/pick result) drops after the call so
+                // its environment is freed exactly once.
+                closureReceiverDrop = MirTemporaryDrop{
+                    receiver.text, calleeType->describeQualified(),
+                    receiver.bindingKey};
+            }
+            builtinReceiver = std::move(receiver);
+        } else if (auto* memberCallee = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+            methodSignature = sema.lookupMethodSignature(call->callee.get(), call->args.size());
+            if (methodSignature.has_value()) {
+                methodReceiverExpr = memberCallee->object.get();
+                methodReceiverType = sema.lookupExprType(methodReceiverExpr);
+                // Vec push/try_push/pop write the buffer header back
+                // into the owner slot, so a projection receiver must
+                // lower to its place address, not a loaded copy whose
+                // growth would be lost (and whose old buffer would be
+                // freed twice). Ident and ref-mut-view receivers already
+                // name the owner slot.
+                const bool vecGrowthReceiver = methodSignature->isBuiltin &&
+                    methodSignature->receiverType.name == "Vec" &&
+                    (methodSignature->name == "push" ||
+                     methodSignature->name == "try_push" ||
+                     methodSignature->name == "pop");
+                std::optional<MirValue> placeReceiver;
+                if (vecGrowthReceiver &&
+                    (dynamic_cast<const MemberExpr*>(methodReceiverExpr) ||
+                     dynamic_cast<const IndexExpr*>(methodReceiverExpr))) {
+                    const std::string receiverType = exprType(sema, methodReceiverExpr);
+                    const std::string viewType =
+                        receiverType.rfind("ref mut ", 0) == 0
+                            ? receiverType
+                            : "ref mut " + receiverType;
+                    placeReceiver = lowerRefMutPlace(
+                        sema, methodReceiverExpr, viewType, context, blockIndex);
+                }
+                receiverIsBorrowedPlace = placeReceiver.has_value();
+                const MirValue receiver = placeReceiver.has_value()
+                    ? *placeReceiver
+                    : lowerExpr(sema, memberCallee->object.get(), context, blockIndex);
+                if (receiver.terminates) {
+                    return receiver;
+                }
+                methodReceiver = receiver;
+                if (callBuiltinTag.has_value()) {
+                    callee = receiver.text + "." + memberCallee->member;
+                    builtinReceiver = receiver;
+                } else {
+                    callee = methodSignature->receiverType.name + "." + memberCallee->member;
+                    args.push_back(receiver);
+                }
+            } else {
+                callee = calleeText(call->callee.get());
+            }
+        } else {
+            callee = calleeText(call->callee.get());
+        }
+
+        const FunctionSignature* callableSignature = methodSignature.has_value()
+            ? &methodSignature->function
+            : sema.lookupCallableSignature(call->callee.get());
+        const ResolvedType* callResultResolvedType = sema.lookupExprType(expr);
+        const bool callResultCarriesBorrowedStorage =
+            callResultResolvedType && hasBorrowedStorage(*callResultResolvedType);
+        std::vector<MirTemporaryDrop> postCallDrops;
+        std::vector<MirTemporaryDrop> receiverPostCallDrops;
+        std::vector<MirTemporaryDrop> returnedBorrowOwners;
+        const bool returnsBorrowFromReceiver = methodSignature.has_value() && callResultCarriesBorrowedStorage &&
+            methodReturnsBorrowFromReceiver(*methodSignature);
+        if (methodReceiver.has_value() && methodReceiverExpr && methodReceiverType) {
+            if (returnsBorrowFromReceiver) {
+                for (const auto& owner : methodReceiver->borrowedOwners) {
+                    appendUniqueTemporaryDrop(returnedBorrowOwners, owner);
+                }
+                if (methodReceiverType->name != "Arena" && methodReceiverType->name != "Pool" && hasOwnedTupleField(*methodReceiverType) &&
+                    !methodReceiver->projectionBorrow &&
+                    !sema.isPlaceExpression(methodReceiverExpr)) {
+                    appendUniqueTemporaryDrop(
+                        returnedBorrowOwners,
+                        MirTemporaryDrop{methodReceiver->text, methodReceiverType->describeQualified(), methodReceiver->bindingKey});
+                }
+            } else {
+                for (const auto& owner : methodReceiver->borrowedOwners) {
+                    appendUniqueTemporaryDrop(receiverPostCallDrops, owner);
+                }
+                if (methodSignature.has_value() && methodSignature->receiverType.isView() &&
+                    methodReceiverType->name != "Arena" && methodReceiverType->name != "Pool" && hasOwnedTupleField(*methodReceiverType) &&
+                    !receiverIsBorrowedPlace && !methodReceiver->projectionBorrow &&
+                    !sema.isPlaceExpression(methodReceiverExpr)) {
+                    appendUniqueTemporaryDrop(
+                        receiverPostCallDrops,
+                        MirTemporaryDrop{methodReceiver->text, methodReceiverType->describeQualified(), methodReceiver->bindingKey});
+                }
+            }
+        }
+
+        args.reserve(args.size() + call->args.size());
+        for (size_t i = 0; i < call->args.size(); ++i) {
+            const Expr* argumentExpr = call->args[i].get();
+            MirValue loweredArg = lowerExpr(sema, argumentExpr, context, blockIndex);
+            if (loweredArg.terminates) {
+                return loweredArg;
+            }
+            const ResolvedType* argumentType = sema.lookupExprType(argumentExpr);
+            const ResolvedType* parameterType = callableSignature && i < callableSignature->paramTypes.size()
+                ? &callableSignature->paramTypes[i]
+                : nullptr;
+            const bool borrowedRuntimePrint = callee == "print" || callee == "println";
+            const bool borrowedParameter = parameterType && parameterType->isView();
+            const bool transfersArgument = parameterType && parameterType->isOwned();
+            const bool returnsBorrowFromArg = callReturnsBorrowFromArgument(
+                    callableSignature,
+                    methodSignature.has_value() ? &*methodSignature : nullptr,
+                    i) ||
+                // A closure returning borrowed storage (Str) may
+                // return one of its arguments; keep argument owners
+                // alive with the result instead of dropping them
+                // after the call.
+                (closureCall && callResultCarriesBorrowedStorage);
+            if (returnsBorrowFromArg && callResultCarriesBorrowedStorage) {
+                for (const auto& owner : loweredArg.borrowedOwners) {
+                    appendUniqueTemporaryDrop(returnedBorrowOwners, owner);
+                }
+                if (argumentType && argumentType->name != "Arena" && argumentType->name != "Pool" && hasOwnedTupleField(*argumentType) &&
+                    !loweredArg.projectionBorrow &&
+                    !sema.isPlaceExpression(argumentExpr)) {
+                    appendUniqueTemporaryDrop(
+                        returnedBorrowOwners,
+                        MirTemporaryDrop{loweredArg.text, argumentType->describeQualified(), loweredArg.bindingKey});
+                }
+            } else {
+                for (const auto& owner : loweredArg.borrowedOwners) {
+                    appendUniqueTemporaryDrop(postCallDrops, owner);
+                }
+                if (argumentType && argumentType->name != "Arena" && argumentType->name != "Pool" && hasOwnedTupleField(*argumentType) &&
+                    !loweredArg.projectionBorrow &&
+                    !sema.isPlaceExpression(argumentExpr) && !transfersArgument &&
+                    (borrowedRuntimePrint || borrowedParameter)) {
+                    appendUniqueTemporaryDrop(
+                        postCallDrops,
+                        MirTemporaryDrop{loweredArg.text, argumentType->describeQualified(), loweredArg.bindingKey});
+                }
+            }
+            args.push_back(std::move(loweredArg));
+        }
+        if (closureReceiverDrop.has_value()) {
+            receiverPostCallDrops.push_back(*closureReceiverDrop);
+        }
+        postCallDrops.insert(postCallDrops.begin(), receiverPostCallDrops.begin(), receiverPostCallDrops.end());
+        const auto appendPostCallDrops = [&]() {
+            for (auto it = postCallDrops.rbegin(); it != postCallDrops.rend(); ++it) {
+                appendInst(context, blockIndex, MirDropInst{it->name, it->type, it->bindingKey});
+            }
+        };
+
+        const std::string type = exprType(sema, expr);
+        const auto callExternalInfo = externalCallInfo(sema, call, callee, type);
+        std::optional<size_t> borrowSourceArg;
+        for (size_t i = 0; i < call->args.size(); ++i) {
+            if (callReturnsBorrowFromArgument(
+                    callableSignature,
+                    methodSignature.has_value() ? &*methodSignature : nullptr,
+                    i)) {
+                const size_t receiverOffset =
+                    methodReceiver.has_value() && !callBuiltinTag.has_value()
+                        ? 1
+                        : 0;
+                borrowSourceArg = receiverOffset + i;
+                break;
+            }
+        }
+        const bool borrowFromReceiver = returnsBorrowFromReceiver;
+        // Identity only for a resolved local/imported declaration:
+        // builtin, runtime print, and foreign calls keep their own
+        // resolution metadata and must not claim a module symbol.
+        const std::string calleeSymbol =
+            callableSignature && !callBuiltinTag.has_value() &&
+                    !callExternalInfo.has_value() && callee != "print" &&
+                    callee != "println"
+                ? callableSignature->identity
+                : std::string{};
+        // Monomorphization and contract provenance (PRD section 22
+        // points 1-3) ride on the call instruction.
+        std::vector<std::string> callTypeArgs;
+        if (const auto instantiationIt =
+                sema.result().callInstantiations.find(call);
+            instantiationIt != sema.result().callInstantiations.end()) {
+            for (const auto& typeArg : instantiationIt->second.typeArgs) {
+                callTypeArgs.push_back(typeArg.describeQualified());
+            }
+        }
+        const std::string callContract =
+            methodSignature.has_value() ? methodSignature->contractName
+                                        : std::string{};
+        if (type == "Unit") {
+            MirCallInst inst{
+                std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
+            inst.typeArgs = callTypeArgs;
+            inst.contractName = callContract;
+            appendInst(context, blockIndex, std::move(inst));
+            appendPostCallDrops();
+            return MirValue{"unit", "Unit", true};
+        }
+
+        const std::string result = context.tempName();
+        MirCallInst inst{
+            result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
+        inst.typeArgs = callTypeArgs;
+        inst.contractName = callContract;
+        appendInst(context, blockIndex, std::move(inst));
+        appendPostCallDrops();
+        MirValue resultValue{result, type, false};
+        resultValue.borrowedOwners = std::move(returnedBorrowOwners);
+        return resultValue;
+    }
+
+    if (auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
+        return lowerClosureExpr(sema, closure, context, blockIndex);
+    }
+
+    if (auto* fstring = dynamic_cast<const FStringExpr*>(expr)) {
+        // Literal segments and interpolated values in source order
+        // under one builtin tag; the backend expands the builtin
+        // Show subset and rejects user/derived Show by name.
+        // Interpolation borrows each value (Show takes `ref self`),
+        // so a place keeps its owner, while an owned temporary
+        // (a nested f-string, `String.from(...)`, a `show()` call)
+        // is dropped exactly once after the expansion, mirroring a
+        // borrowed call argument.
+        std::vector<MirValue> args;
+        std::vector<MirTemporaryDrop> postFormatDrops;
+        for (const auto& part : fstring->parts) {
+            if (part.expr) {
+                const MirValue value = lowerExpr(sema, part.expr.get(), context, blockIndex);
+                if (value.terminates) {
+                    return value;
+                }
+                for (const auto& owner : value.borrowedOwners) {
+                    appendUniqueTemporaryDrop(postFormatDrops, owner);
+                }
+                const ResolvedType* partType = sema.lookupExprType(part.expr.get());
+                if (partType && partType->name != "Arena" && partType->name != "Pool" &&
+                    hasOwnedTupleField(*partType) && !value.projectionBorrow &&
+                    !sema.isPlaceExpression(part.expr.get())) {
+                    appendUniqueTemporaryDrop(
+                        postFormatDrops,
+                        MirTemporaryDrop{value.text, partType->describeQualified(),
+                                         value.bindingKey});
+                }
+                args.push_back(value);
+            } else if (!part.text.empty()) {
+                args.push_back(MirValue{quoted(part.text), "Str", false});
+            }
+        }
+        const std::string type = exprType(sema, expr);
+        const std::string result = context.tempName();
+        appendInst(context, blockIndex, MirCallInst{
+            result, "fstring.format", std::move(args), type,
+            std::optional<std::string>{"FString.format"},
+            std::nullopt, std::nullopt, std::string{}, std::nullopt, false});
+        for (auto it = postFormatDrops.rbegin(); it != postFormatDrops.rend(); ++it) {
+            appendInst(context, blockIndex, MirDropInst{it->name, it->type, it->bindingKey});
+        }
+        MirValue value{result, type, false};
+        value.placeKind = MirPlaceKind::Owned;
+        return value;
+    }
+
+    return MirValue{"<expr>", exprType(sema, expr), false};
+}
+
+} // namespace mir_detail
+
+} // namespace claw::frontend

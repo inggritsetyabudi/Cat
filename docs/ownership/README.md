@@ -52,5 +52,5 @@ MIR move-state/liveness parsial, belum checker dataflow CFG penuh sebagai
 spesifikasi PRD §22 butir 5, `ref mut[s]` staged ditolak bernama) ada di
 [status implementasi](../compiler/STATUS.md). Kontrak normatifnya:
 [`spec/ownership/`](../../spec/ownership/README.md); aturan bahasa yang
-berlaku hari ini: [`SPEC.md`](../../SPEC.md); desain yang diratifikasi:
-[`design/prd/PRD.md`](../../design/prd/PRD.md).
+berlaku hari ini: [`SPEC.md`](../../spec/SPEC.md); desain yang diratifikasi:
+[`docs/design/prd/PRD.md`](../design/prd/PRD.md).

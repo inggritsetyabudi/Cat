@@ -43,15 +43,15 @@ Major remaining gaps:
 Linux-first (GNU/Linux x86_64 is the only proven target; the historical MSYS2 UCRT64 flow is no longer the verification path). Build per [Building](../getting_started/BUILDING.md), then from the repository root:
 
 ```bash
-bash tests/semantic/run_frontend_tests.sh
-bash tests/codegen/backend/run_backend_tests.sh
-bash tests/codegen/native/run_native_tests.sh
+bash compiler/claw_tests/semantic/run_frontend_tests.sh
+bash compiler/claw_tests/codegen/backend/run_backend_tests.sh
+bash compiler/claw_tests/codegen/native/run_native_tests.sh
 ```
 
 Or run every suite in order:
 
 ```bash
-bash tests/run_all_tests.sh
+bash compiler/claw_tests/run_all_tests.sh
 ```
 
 ## Current Notes

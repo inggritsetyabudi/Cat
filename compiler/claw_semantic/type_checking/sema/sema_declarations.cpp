@@ -1,0 +1,544 @@
+#include "claw_semantic/type_checking/sema/sema_internal.h"
+#include "claw_semantic/type_checking/numeric_literals.h"
+
+#include "claw_frontend/ast/ast.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+
+namespace claw::frontend {
+
+using namespace numeric_literals;
+using namespace sema_detail;
+
+void SemanticAnalyzer::registerPrelude() {
+    auto registerBuiltin = [&](const std::string& name) {
+        FunctionSignature signature;
+        signature.paramTypes.push_back(makeUnknownType());
+        signature.returnType = makePlainType("Unit");
+        signature.isExternal = true;
+        signature.isBuiltin = true;
+
+        analysisResult.functionsByName[name] = signature;
+
+        auto sym = std::make_shared<Symbol>();
+        sym->name = name;
+        sym->kind = SymbolKind::Function;
+        sym->isExternal = true;
+        sym->isBuiltin = true;
+        sym->type = makeUnknownType(name);
+        if (!scopes.define(name, sym)) {
+            reportError("Duplicate prelude name: " + name);
+        }
+    };
+
+    registerBuiltin("print");
+    registerBuiltin("println");
+}
+
+void SemanticAnalyzer::analyze(ModuleDecl* module) {
+    currentModuleName = module && !module->name.empty() ? module->name : "<unknown>";
+    analysisResult = AnalysisResult{};
+    diagnostics.clear();
+    currentFunction = nullptr;
+    currentSignature = nullptr;
+    implicitTailExpr = nullptr;
+    currentViewReturnSourceParam.reset();
+    currentViewReturnSeen = false;
+    loopDepth = 0;
+    rawDepth = 0;
+    activeNamedScopes.clear();
+    lexicalScopeDepth = 0;
+    namedBorrowScopes.clear();
+
+    // Inject built-in choices if not already declared by the user
+    bool hasMaybe = false;
+    bool hasResult = false;
+    bool hasArenaError = false;
+    for (const auto& decl : module->declarations) {
+        if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
+            if (choice->name == "Maybe") hasMaybe = true;
+            if (choice->name == "Result") hasResult = true;
+            if (choice->name == "ArenaError") hasArenaError = true;
+        }
+    }
+
+    if (!hasMaybe) {
+        auto maybeChoice = std::make_unique<ChoiceDecl>();
+        maybeChoice->name = "Maybe";
+        maybeChoice->typeParams = {"T"};
+        ChoiceVariant noneVar;
+        noneVar.tag = "None";
+        ChoiceVariant someVar;
+        someVar.tag = "Some";
+        FnParam somePayload;
+        somePayload.name = "value";
+        somePayload.type = std::make_unique<TypeNode>();
+        somePayload.type->name = "T";
+        someVar.payloads.push_back(std::move(somePayload));
+        maybeChoice->variants.push_back(std::move(noneVar));
+        maybeChoice->variants.push_back(std::move(someVar));
+        module->declarations.insert(module->declarations.begin(), std::move(maybeChoice));
+    }
+
+    if (!hasResult) {
+        auto resultChoice = std::make_unique<ChoiceDecl>();
+        resultChoice->name = "Result";
+        resultChoice->typeParams = {"T", "E"};
+        ChoiceVariant okVar;
+        okVar.tag = "Ok";
+        FnParam okPayload;
+        okPayload.name = "value";
+        okPayload.type = std::make_unique<TypeNode>();
+        okPayload.type->name = "T";
+        okVar.payloads.push_back(std::move(okPayload));
+        ChoiceVariant failVar;
+        failVar.tag = "Fail";
+        FnParam failPayload;
+        failPayload.name = "cause";
+        failPayload.type = std::make_unique<TypeNode>();
+        failPayload.type->name = "E";
+        failVar.payloads.push_back(std::move(failPayload));
+        resultChoice->variants.push_back(std::move(okVar));
+        resultChoice->variants.push_back(std::move(failVar));
+        module->declarations.insert(module->declarations.begin(), std::move(resultChoice));
+    }
+
+    if (!hasArenaError) {
+        // ArenaError is an ordinary payload-less choice on the
+        // surface: `pick error { StaleId { ... } ForeignId { ... }
+        // OutOfBounds { ... } }` is the one way to discriminate why
+        // try_get/try_get_mut failed (spec/memory_model/arena.md).
+        auto arenaErrorChoice = std::make_unique<ChoiceDecl>();
+        arenaErrorChoice->name = "ArenaError";
+        for (const char* tag : {"StaleId", "ForeignId", "OutOfBounds"}) {
+            ChoiceVariant variant;
+            variant.tag = tag;
+            arenaErrorChoice->variants.push_back(std::move(variant));
+        }
+        module->declarations.insert(
+            module->declarations.begin(), std::move(arenaErrorChoice));
+    }
+
+    validateNameCasing(module);
+
+    enterSemanticScope();
+    registerPrelude();
+    registerBuiltinContracts();
+    registerImports(module);
+    declareTopLevel(module);
+    resolveTopLevelTypes(module);
+    validateNamedLayouts(module);
+
+    for (auto& decl : module->declarations) {
+        analyzeDecl(decl.get());
+    }
+
+    exitSemanticScope();
+
+    // Preserve symbolic literal types while contexts are inferred. Only after all
+    // declarations have been analyzed may uncontextualized floats default to
+    // Float64. Finalize every analyzed float leaf, including unary operands,
+    // discarded values and inferred aggregate/carrier payloads, before lowering.
+    if (diagnostics.empty()) {
+        std::vector<const FloatExpr*> floatLiterals;
+        for (auto& [expr, type] : analysisResult.exprTypes) {
+            if (isFloatLiteralType(type)) {
+                type = defaultFloatLiteralType();
+            }
+            if (const auto* literal = dynamic_cast<const FloatExpr*>(expr)) {
+                floatLiterals.push_back(literal);
+            }
+        }
+        std::sort(floatLiterals.begin(), floatLiterals.end(), [](const FloatExpr* a, const FloatExpr* b) {
+            if (a->span.line != b->span.line) return a->span.line < b->span.line;
+            return a->span.column < b->span.column;
+        });
+        for (const auto* expr : floatLiterals) {
+            const auto& type = analysisResult.exprTypes.at(expr);
+            const auto literal = splitNumericLiteralText(expr->value);
+            if (isFloatTypeName(type.name) && !floatLiteralFitsTarget(literal.magnitude, type.name)) {
+                reportError(expr, "Float literal '" + literal.magnitude + "' does not fit target type " + type.name + ".");
+            }
+        }
+    }
+
+    if (!diagnostics.empty()) {
+        throw DiagnosticError(
+            "Semantic analysis failed with " + std::to_string(diagnostics.size()) + " errors.",
+            diagnostics);
+    }
+}
+
+void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
+    const auto requireCase = [this](
+                                const std::string& name,
+                                const SourceSpan& span,
+                                bool requireUppercase,
+                                std::string_view category,
+                                bool allowDiscard = false) {
+        if (name == "true" || name == "false") {
+            // `true`/`false` are Bool literals, not names: a binding
+            // with that name could never be referred to, because every
+            // use parses as the literal.
+            reportError(
+                span,
+                "'" + name + "' is a Bool literal and cannot be used as a name. "
+                "Choose a different name, for example 'is_" + name + "'.");
+            return;
+        }
+        if (allowDiscard && name == "_") {
+            return;
+        }
+        if ((name == "vec" || name == "set" || name == "map") &&
+            (category == "Variable name" || category == "Parameter name" ||
+             category == "Function name")) {
+            // PRD section 2: vec/set/map are reserved collection
+            // literal words, so `vec[`, `set(`, and `map{` always read
+            // as literals. A binding, parameter, or function with one
+            // of those names could be declared but never used in
+            // those positions; reject the declaration by name instead
+            // of misdiagnosing the use site. Field names stay allowed:
+            // `owner.map` is unambiguous.
+            reportError(
+                span,
+                "'" + name + "' is a reserved collection literal word and cannot be used as a " +
+                    std::string(category == "Function name" ? "function" :
+                                category == "Parameter name" ? "parameter" : "variable") +
+                    " name. Choose a different name, for example '" + name + "_values'.");
+            return;
+        }
+
+        const bool valid = requireUppercase ? startsWithUppercase(name) : startsWithLowercase(name);
+        if (!valid) {
+            reportError(
+                span,
+                std::string(category) + " '" + name + "' must start with " +
+                    (requireUppercase ? "an uppercase" : "a lowercase") + " letter.");
+        }
+    };
+
+    const auto requireTypeParameters = [&](const std::vector<std::string>& names, const SourceSpan& span) {
+        std::unordered_set<std::string> seen;
+        for (const auto& name : names) {
+            if (!seen.insert(name).second) {
+                reportError(span, "Duplicate type parameter '" + name + "'. Hint: each type parameter needs its own name, for example [T, U].");
+                continue;
+            }
+            if (typeCatalog.isBuiltinTypeName(name)) {
+                reportError(
+                    span,
+                    "'" + name + "' is a built-in type name and cannot be used as a type "
+                    "parameter. Choose a different parameter name, for example 'T'.");
+                continue;
+            }
+            requireCase(name, span, true, "Type parameter");
+        }
+    };
+
+    std::function<void(const Expr*)> requireExpr;
+    std::function<void(const PickPattern*)> requireTuplePattern;
+    std::function<void(const BlockStmt*)> requireBlock;
+    requireTuplePattern = [&](const PickPattern* pattern) {
+        if (!pattern) {
+            return;
+        }
+        if (pattern->kind == PickPatternKind::Binding) {
+            // A capitalized bare name is a variant tag, not a binding;
+            // semantic pattern validation reports it when it is not a
+            // variant of the expected choice type.
+            if (!pattern->name.empty() && pattern->name.front() >= 'A' &&
+                pattern->name.front() <= 'Z') {
+                return;
+            }
+            requireCase(pattern->name, pattern->span, false, "Variable name", true);
+            return;
+        }
+        for (const auto& element : pattern->elements) {
+            requireTuplePattern(element.get());
+        }
+    };
+    requireBlock = [&](const BlockStmt* block) {
+        if (!block) {
+            return;
+        }
+
+        for (const auto& stmt : block->statements) {
+            if (const auto* binding = dynamic_cast<const BindingStmt*>(stmt.get())) {
+                if (!binding->tuplePattern) {
+                    requireCase(binding->name, binding->span, false, "Variable name", true);
+                } else {
+                    requireTuplePattern(binding->tuplePattern.get());
+                }
+                requireExpr(binding->value.get());
+            } else if (const auto* tryStmt = dynamic_cast<const TryStmt*>(stmt.get())) {
+                requireCase(tryStmt->name, tryStmt->span, false, "Variable name", true);
+                if (!tryStmt->failName.empty()) {
+                    requireCase(tryStmt->failName, tryStmt->span, false, "Variable name", true);
+                }
+                requireExpr(tryStmt->expr.get());
+                requireBlock(tryStmt->failBlock.get());
+            } else if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt.get())) {
+                requireExpr(ifStmt->condition.get());
+                requireBlock(ifStmt->thenBlock.get());
+                requireBlock(ifStmt->elseBlock.get());
+            } else if (const auto* loop = dynamic_cast<const LoopStmt*>(stmt.get())) {
+                requireExpr(loop->condition.get());
+                requireBlock(loop->body.get());
+            } else if (const auto* scan = dynamic_cast<const ScanStmt*>(stmt.get())) {
+                requireCase(scan->itemName, scan->span, false, "Variable name", true);
+                if (!scan->indexName.empty()) {
+                    requireCase(scan->indexName, scan->span, false, "Variable name", true);
+                }
+                requireExpr(scan->iterable.get());
+                requireBlock(scan->body.get());
+            } else if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt.get())) {
+                requireCase(scope->name, scope->span, false, "Scope name");
+                requireBlock(scope->body.get());
+            } else if (const auto* pick = dynamic_cast<const PickStmt*>(stmt.get())) {
+                requireExpr(pick->value.get());
+                for (const auto& branch : pick->branches) {
+                    requireTuplePattern(branch.pattern.get());
+                    requireBlock(branch.body.get());
+                }
+            } else if (const auto* raw = dynamic_cast<const RawStmt*>(stmt.get())) {
+                requireBlock(raw->body.get());
+            } else if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt.get())) {
+                requireExpr(exprStmt->expr.get());
+            } else if (const auto* ret = dynamic_cast<const ReturnStmt*>(stmt.get())) {
+                requireExpr(ret->value.get());
+            } else if (const auto* assign = dynamic_cast<const AssignStmt*>(stmt.get())) {
+                requireExpr(assign->target.get());
+                requireExpr(assign->value.get());
+            }
+        }
+    };
+    requireExpr = [&](const Expr* expr) {
+        if (!expr) {
+            return;
+        }
+        if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
+            requireExpr(binary->left.get());
+            requireExpr(binary->right.get());
+        } else if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
+            requireExpr(unary->operand.get());
+        } else if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+            requireExpr(call->callee.get());
+            for (const auto& arg : call->args) requireExpr(arg.get());
+        } else if (const auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+            requireExpr(member->object.get());
+        } else if (const auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+            requireExpr(index->object.get());
+            requireExpr(index->index.get());
+        } else if (const auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
+            requireExpr(borrow->target.get());
+        } else if (const auto* shape = dynamic_cast<const ShapeInitExpr*>(expr)) {
+            for (const auto& field : shape->fields) requireExpr(field.value.get());
+        } else if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+            requireExpr(ifExpr->condition.get());
+            requireBlock(ifExpr->thenBlock.get());
+            requireBlock(ifExpr->elseBlock.get());
+        } else if (const auto* pickExpr = dynamic_cast<const PickExpr*>(expr)) {
+            requireExpr(pickExpr->value.get());
+            for (const auto& branch : pickExpr->branches) {
+                requireTuplePattern(branch.pattern.get());
+                requireBlock(branch.body.get());
+            }
+        }
+    };
+
+    const auto requireFunction = [&](const FnDecl* fn) {
+        if (!fn) {
+            return;
+        }
+        requireCase(fn->name, fn->span, false, "Function name");
+        for (const auto& param : fn->params) {
+            requireCase(param.name, param.span, false, "Parameter name", true);
+        }
+        requireBlock(fn->body.get());
+    };
+
+    for (const auto& decl : module->declarations) {
+        if (const auto* shape = dynamic_cast<const ShapeDecl*>(decl.get())) {
+            requireCase(shape->name, shape->span, true, "Type name");
+            requireTypeParameters(shape->typeParams, shape->span);
+            if (shape->isViewShape) {
+                requireCase(shape->scopeParamName, shape->span, false, "Scope name");
+            }
+            for (const auto& field : shape->fields) {
+                requireCase(field.name, field.span, false, "Field name");
+            }
+        } else if (const auto* choice = dynamic_cast<const ChoiceDecl*>(decl.get())) {
+            requireCase(choice->name, choice->span, true, "Type name");
+            requireTypeParameters(choice->typeParams, choice->span);
+            for (const auto& variant : choice->variants) {
+                if (variant.tag == "true" || variant.tag == "false") {
+                    reportError(
+                        variant.span,
+                        "'" + variant.tag + "' is a Bool literal and cannot be used as a name. "
+                        "Choose a different variant name, for example 'is_" + variant.tag + "'.");
+                }
+            }
+        } else if (const auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
+            requireCase(contract->name, contract->span, true, "Type name");
+            requireTypeParameters(contract->typeParams, contract->span);
+            for (const auto& method : contract->methods) {
+                requireFunction(method.get());
+            }
+        } else if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
+            requireTypeParameters(fn->typeParams, fn->span);
+            for (const auto& bound : fn->bounds) {
+                requireCase(bound.contract, bound.span, true, "Type name");
+            }
+            requireFunction(fn);
+        } else if (const auto* stat = dynamic_cast<const StaticDecl*>(decl.get())) {
+            requireCase(stat->name, stat->span, false, "Variable name");
+        } else if (const auto* impl = dynamic_cast<const ImplementsDecl*>(decl.get())) {
+            requireCase(impl->typeName, impl->span, true, "Type name");
+            if (impl->contractName.has_value()) {
+                requireCase(*impl->contractName, impl->span, true, "Type name");
+            }
+            // Target brackets may name concrete types
+            // (`implements Box[Int32] ...`); only the names that are
+            // not builtin types are type-parameter candidates here.
+            {
+                std::vector<std::string> candidates;
+                for (const auto& name : impl->typeParams) {
+                    if (!typeCatalog.isBuiltinTypeName(name)) {
+                        candidates.push_back(name);
+                    }
+                }
+                requireTypeParameters(candidates, impl->span);
+            }
+            for (const auto& bound : impl->bounds) {
+                requireCase(bound.contract, bound.span, true, "Type name");
+            }
+            for (const auto& method : impl->methods) {
+                requireFunction(method.get());
+            }
+        }
+    }
+}
+
+void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
+    auto defineModule = [&](const std::string& name, std::shared_ptr<ModuleInfo> moduleInfo = {}) {
+        auto sym = std::make_shared<Symbol>();
+        sym->name = name;
+        sym->kind = SymbolKind::Module;
+        sym->isExternal = true;
+        sym->type = makeUnknownType(name);
+        sym->moduleInfo = std::move(moduleInfo);
+        if (!scopes.define(name, sym)) {
+            reportError("Duplicate imported name: " + name);
+        }
+    };
+
+    auto defineFunction = [&](const ImportedBinding& binding) {
+        if (binding.functionSignature.has_value()) {
+            FunctionSignature signature = *binding.functionSignature;
+            signature.isExternal = true;
+            analysisResult.functionsByName[binding.name] = signature;
+        }
+
+        auto sym = std::make_shared<Symbol>();
+        sym->name = binding.name;
+        sym->kind = SymbolKind::Function;
+        sym->isExternal = true;
+        sym->type = makeUnknownType(binding.name);
+        if (!scopes.define(binding.name, sym)) {
+            reportError("Duplicate imported name: " + binding.name);
+        }
+    };
+
+    auto defineType = [&](const ImportedBinding& binding) {
+        if (binding.kind == SymbolKind::Choice) {
+            typeCatalog.registerChoiceName(
+                binding.name,
+                binding.choiceInfo.has_value()
+                    ? std::optional<size_t>(binding.choiceInfo->typeParams.size())
+                    : std::nullopt);
+            if (binding.choiceInfo.has_value()) {
+                analysisResult.choicesByName[binding.name] = *binding.choiceInfo;
+                if (!binding.nominalIdentity.empty()) {
+                    analysisResult.choicesByIdentity[binding.nominalIdentity] =
+                        *binding.choiceInfo;
+                }
+            }
+        } else {
+            if (binding.shapeInfo.has_value() && binding.shapeInfo->isViewShape) {
+                typeCatalog.registerViewShapeName(binding.name, binding.shapeInfo->scopeParamName);
+            } else {
+                typeCatalog.registerShapeName(
+                    binding.name,
+                    binding.shapeInfo.has_value()
+                        ? std::optional<size_t>(binding.shapeInfo->typeParams.size())
+                        : std::nullopt);
+            }
+            if (binding.shapeInfo.has_value()) {
+                analysisResult.shapesByName[binding.name] = *binding.shapeInfo;
+                if (!binding.nominalIdentity.empty()) {
+                    analysisResult.shapesByIdentity[binding.nominalIdentity] =
+                        *binding.shapeInfo;
+                }
+            }
+        }
+        typeCatalog.registerNominalIdentity(binding.name, binding.nominalIdentity);
+
+        auto sym = std::make_shared<Symbol>();
+        sym->name = binding.name;
+        sym->kind = binding.kind;
+        sym->isExternal = true;
+        sym->type = makeOwnedType(binding.name);
+        if (!scopes.define(binding.name, sym)) {
+            reportError("Duplicate imported name: " + binding.name);
+        }
+    };
+
+    if (!importedBindings.empty()) {
+        for (const auto& binding : importedBindings) {
+            switch (binding.kind) {
+                case SymbolKind::Module:
+                    defineModule(binding.name, binding.moduleInfo);
+                    break;
+                case SymbolKind::Function:
+                    defineFunction(binding);
+                    break;
+                case SymbolKind::Choice:
+                case SymbolKind::Shape:
+                    defineType(binding);
+                    break;
+                default:
+                    defineModule(binding.name, binding.moduleInfo);
+                    break;
+            }
+        }
+        return;
+    }
+
+    auto registerImportedName = [&](const std::string& name) {
+        if (startsWithUppercase(name)) {
+            typeCatalog.registerShapeName(name);
+        } else {
+            defineModule(name);
+        }
+    };
+
+    for (const auto& imp : module->imports) {
+        if (!imp.items.empty()) {
+            for (const auto& item : imp.items) {
+                registerImportedName(item.alias.empty() ? item.name : item.alias);
+            }
+            continue;
+        }
+
+        std::string importedName = imp.modulePath;
+        const auto dotPos = importedName.rfind('.');
+        if (dotPos != std::string::npos) {
+            importedName = importedName.substr(dotPos + 1);
+        }
+        registerImportedName(importedName);
+    }
+}
+
+} // namespace claw::frontend

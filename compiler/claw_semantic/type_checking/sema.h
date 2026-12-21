@@ -1,0 +1,305 @@
+#pragma once
+
+#include "claw_semantic/name_resolution/scope.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace claw::frontend {
+
+struct AstNode;
+struct Decl;
+struct ImplementsDecl;
+struct ModuleDecl;
+struct FnDecl;
+struct ShapeDecl;
+struct ChoiceDecl;
+struct Stmt;
+struct BlockStmt;
+struct Expr;
+struct ExprStmt;
+struct TypeNode;
+struct ScopeStmt;
+struct ShapeInitExpr;
+struct PickPattern;
+struct CallExpr;
+struct TypeBound;
+struct IfExpr;
+struct PickExpr;
+struct PickBranch;
+struct ClosureExpr;
+struct FStringExpr;
+
+struct NamedBorrowScope {
+    std::string name;
+    SourceSpan span;
+    int lexicalDepth = 0;
+    bool isFormalParameter = false;
+};
+
+class SemanticAnalyzer {
+public:
+    explicit SemanticAnalyzer(std::vector<ImportedBinding> importedBindings = {}, TargetSpec target = defaultTargetSpec());
+
+    void analyze(ModuleDecl* module);
+    const std::vector<Diagnostic>& warnings() const;
+
+    const AnalysisResult& result() const;
+    const FunctionSignature* lookupFunctionSignature(const FnDecl* fn) const;
+    const FunctionSignature* lookupFunctionSignature(const std::string& name) const;
+    const FunctionSignature* lookupCallableSignature(const Expr* callee) const;
+    std::optional<MethodSignature> lookupMethodSignature(const Expr* callee,
+        std::optional<size_t> argCount = std::nullopt) const;
+    const ResolvedType* lookupExprType(const Expr* expr) const;
+    bool isPlaceExpression(const Expr* expr) const;
+    const ShapeInfo* lookupShape(const std::string& name) const;
+    const ChoiceInfo* lookupChoice(const std::string& name) const;
+    // Identity-aware lookup for a resolved type: an identity-carrying
+    // type resolves only to its own declaration (nullptr when that
+    // declaration was not imported, so its fields/variants stay
+    // private); a bare type keeps the name lookup.
+    const ShapeInfo* lookupShapeForType(const ResolvedType& type) const;
+    const ChoiceInfo* lookupChoiceForType(const ResolvedType& type) const;
+    const TargetSpec& targetSpec() const;
+    // True when `type` implements `contract` (PRD section 22 points
+    // 2-3): a manual or `@derive`d implementation, a builtin
+    // `Show`/`Default` implementation, or the auto-derived
+    // `Send`/`Sync` facts. Used by HIR/MIR/LIR tracking.
+    bool typeImplementsContract(const ResolvedType& type, const std::string& contract,
+                                const std::vector<BoundInfo>& bounds = {}) const;
+
+private:
+    ScopeTree scopes;
+    TypeCatalog typeCatalog;
+    AnalysisResult analysisResult;
+    std::vector<Diagnostic> diagnostics;
+    std::vector<Diagnostic> semanticWarnings;
+    std::vector<ImportedBinding> importedBindings;
+    TargetSpec target;
+    // Name of the module under analysis ("<unknown>" when unnamed,
+    // matching MIR linkage symbols); qualifies local function identity.
+    std::string currentModuleName = "<unknown>";
+    const FnDecl* currentFunction = nullptr;
+    const FunctionSignature* currentSignature = nullptr;
+    const ExprStmt* implicitTailExpr = nullptr;
+    std::optional<size_t> currentViewReturnSourceParam;
+    bool currentViewReturnSeen = false;
+    int loopDepth = 0;
+    int rawDepth = 0;
+    // True only while resolving a `foreign c` signature, where the
+    // `raw CStr` spelling is legal; everywhere else it is rejected.
+    bool inForeignSignature = false;
+    // True only while resolving contract or implements method
+    // signatures, where `Self` names the implementing type;
+    // everywhere else (including method bodies, where the
+    // concrete type is known) the spelling is rejected by name
+    // in resolveTypeNode.
+    bool selfTypeAllowed = false;
+    // Set only while analyzing a call that is itself an expression
+    // statement (or a Unit function tail); consumed by that call so
+    // nested calls never inherit statement context. Arena.reset is a
+    // statement, not a value.
+    bool statementCallPending = false;
+    // The static ident currently analyzed as a `take()` receiver;
+    // every other direct use of a static with mutating methods is
+    // rejected so `take()` stays the sole exclusive-access path.
+    const Expr* staticTakeReceiver = nullptr;
+    // Generic context of the function or method body under analysis
+    // (PRD section 22 points 1-2): its type parameters and contract
+    // bounds. Method calls and operators on a parameter resolve
+    // through these bounds at the definition, never at the call
+    // site. Empty outside a generic declaration.
+    std::vector<std::string> currentTypeParams;
+    std::vector<BoundInfo> currentBounds;
+    int nextScanBindingIdentity = 0;
+    int nextLocalBindingIdentity = 0;
+    std::vector<std::string> activeNamedScopes;
+    int lexicalScopeDepth = 0;
+    std::vector<NamedBorrowScope> namedBorrowScopes;
+
+    void reportError(const std::string& msg);
+    void reportError(const SourceSpan& span, const std::string& msg);
+    void reportError(const AstNode* node, const std::string& msg);
+    void reportWarning(const AstNode* node, const std::string& msg);
+    void warnNonTailValueExpression(const Stmt* stmt, bool isDiscardedTail = false);
+    void enterSemanticScope();
+    void exitSemanticScope();
+    bool enterNamedBorrowScope(const std::string& name, const SourceSpan& span, bool isFormalParameter = false);
+    void exitNamedBorrowScope();
+    const NamedBorrowScope* lookupNamedBorrowScope(const std::string& name) const;
+    bool validateScopedViewType(const ResolvedType& type, const AstNode* node, std::string_view context);
+    bool validateAnchorPayloadType(const ResolvedType& type, const AstNode* node, std::string_view context);
+    bool validateArenaPayloadType(const ResolvedType& type, const AstNode* node);
+    // True when dropping a value of `type` has an observable
+    // effect. Pool[T, N] follows its payload T (Setya static
+    // decision): Pool[Node, N] with a plain Node needs no drop,
+    // Pool[String, N] does. Classification follows the API, not
+    // the inline-storage implementation.
+    bool typeNeedsDrop(const ResolvedType& type, std::vector<std::string>& visiting) const;
+    bool validateArenaTypesInType(const ResolvedType& type, const AstNode* node);
+    // Every spelled Array[T, N] re-checked against the full
+    // analysis so shape/choice/Maybe/Result element strides (which
+    // the type catalog cannot resolve) still overflow-check.
+    // Reports each distinct overflowing Array type once.
+    bool validateArrayLayoutSizesInType(const ResolvedType& type, const SourceSpan& span);
+    std::unordered_set<std::string> reportedArrayLayoutOverflows;
+    const Symbol* resolveBorrowSourceSymbol(const Expr* expr) const;
+    bool validateScopedBorrowSource(const Expr* expr, const ResolvedType& targetType, const AstNode* node, std::string_view context);
+    void registerPrelude();
+    void registerImports(const ModuleDecl* module);
+    void declareTopLevel(const ModuleDecl* module);
+    void resolveTopLevelTypes(const ModuleDecl* module);
+    void validateContractImplementation(const ImplementsDecl& impl, const std::unordered_map<std::string, FunctionSignature>& implMethods, const ResolvedType& targetType);
+    // Contract machinery (PRD section 22 points 1-3), in
+    // sema_contracts.cpp: builtin Show/Default/Send/Sync, bound
+    // validation, satisfaction (manual/derived/builtin/auto),
+    // orphan + overlap, and `@derive` registration/field checks.
+    void registerBuiltinContracts();
+    std::vector<BoundInfo> resolveBounds(
+        const std::vector<TypeBound>& bounds,
+        const std::vector<std::string>& typeParams,
+        const SourceSpan& span,
+        const std::string& context);
+    bool satisfiesContract(
+        const ResolvedType& type,
+        const std::string& contract,
+        const std::vector<ResolvedType>& contractArgs,
+        const std::vector<BoundInfo>& activeBounds,
+        int depth = 0) const;
+    bool satisfiesSendSync(const ResolvedType& type, const std::string& contract,
+                           const std::vector<BoundInfo>& activeBounds,
+                           std::vector<std::string>& visiting) const;
+    void checkBoundChecks(const std::vector<BoundCheck>& checks, const AstNode* node,
+                          const std::string& context);
+    void registerContractImpl(ContractImplInfo impl, const AstNode* node);
+    void registerDerives(const ModuleDecl* module);
+    void validateDeriveFields(const ModuleDecl* module);
+    std::optional<MethodSignature> contractMethodSignature(
+        const ResolvedType& receiverType, const std::string& methodName) const;
+    // Generic function calls (inference, explicit type arguments,
+    // bound proofs, instantiation recording) and associated
+    // `Type.default()` calls; in sema_generic_calls.cpp. Each
+    // returns true when it fully handled the call.
+    bool analyzeGenericCall(CallExpr* call, const FunctionSignature& signature,
+                            const ResolvedType* expectedType, ResolvedType& type);
+    bool analyzeDefaultCall(CallExpr* call, ResolvedType& type);
+    void validateNamedLayouts(const ModuleDecl* module);
+    void validateNameCasing(const ModuleDecl* module);
+    bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<std::string>& stack);
+
+    void analyzeDecl(Decl* decl);
+    void analyzeFnDecl(FnDecl* fn, const std::string& receiverTypeName = "");
+    void analyzeShapeDecl(ShapeDecl* shape);
+    void analyzeChoiceDecl(ChoiceDecl* choice);
+
+    // Statement-context blocks discard their tail value; only a
+    // function body treats the tail as the implicit return value.
+    void analyzeBlock(BlockStmt* block, bool tailIsDiscarded = true);
+    ResolvedType analyzeBlockValue(BlockStmt* block, const ResolvedType* expectedType);
+    void validateInferredIntegerLiteral(const Expr* expr, const std::string& targetName);
+    // Validates one pick pattern tree against the type at its
+    // position (PRD section 4), resolving bare names to variant tags
+    // where the type is a choice declaring them, and collects the
+    // binding nodes with their payload types in source order.
+    bool validatePickPattern(
+        PickPattern* pattern,
+        const ResolvedType& type,
+        const std::string& path,
+        bool topLevel,
+        std::vector<std::pair<PickPattern*, ResolvedType>>& bindings);
+    // Shared branch analysis for pick expressions and statements:
+    // pattern validation, exhaustiveness/unreachable checks over the
+    // pattern matrix, binding definition, and branch bodies. Returns
+    // branch value types when `valueRequired`.
+    std::vector<ResolvedType> analyzePickBranches(
+        std::vector<PickBranch>& branches,
+        Expr* scrutinee,
+        const SourceSpan& ownerSpan,
+        const ResolvedType& pickedType,
+        const ResolvedType* expectedType,
+        bool valueRequired);
+    // Binding pattern in a non-choice pick position (`pick x { y { ... } }`):
+    // rewrites the branch to the catch-all with `val y = x` at the top of
+    // its body, so ownership and lowering see an ordinary binding. Returns
+    // true when the branch was a binding-style branch (rewritten, or
+    // rejected with a tutor diagnostic); false for variant/tuple/wildcard
+    // branches and for choice or unknown scrutinees.
+    bool preparePickBindingBranch(PickBranch& branch, Expr* scrutinee, const ResolvedType& pickedType);
+    ResolvedType unifyBranchTypes(
+        const AstNode* owner,
+        const std::vector<ResolvedType>& branchTypes,
+        const ResolvedType* expectedType,
+        std::string_view construct);
+    void applyBlockTailType(BlockStmt* block, const ResolvedType& type);
+    void analyzeStmt(Stmt* stmt);
+    ResolvedType analyzeExpr(
+        Expr* expr,
+        const ResolvedType* expectedType = nullptr,
+        bool allowNegativeIntegerMagnitude = false,
+        bool valueRequired = true);
+    ResolvedType analyzeIfExpr(IfExpr* ifExpr, const ResolvedType* expectedType, bool valueRequired);
+    // Closure / f-string (PRD section 22 points 10-11), implemented
+    // in sema_closure_fstring.cpp.
+    ResolvedType analyzeClosureExpr(ClosureExpr* closure, const ResolvedType* expectedType);
+    ResolvedType analyzeFStringExpr(FStringExpr* fstring);
+    bool typeHasShow(const ResolvedType& type) const;
+    ResolvedType analyzePickExpr(PickExpr* pickExpr, const ResolvedType* expectedType, bool valueRequired);
+    // Mengembalikan true bila cabang call mengambil early-return analyzeExpr
+    // (tanpa mencatat exprTypes), persis perilaku sebelum split.
+    bool analyzeCallExpr(CallExpr* call, const ResolvedType* expectedType, ResolvedType& type);
+    ResolvedType resolveTypeNode(const TypeNode* node, const std::unordered_set<std::string>& localTypeParams);
+    std::unordered_map<std::string, ResolvedType> buildTypeBindingsChecked(
+        const std::vector<std::string>& paramNames,
+        const std::vector<ResolvedType>& argTypes,
+        const std::string& context);
+    ResolvedType instantiateGenericType(
+        const ResolvedType& type,
+        const std::vector<std::string>& paramNames,
+        const std::vector<ResolvedType>& argTypes,
+        const std::string& context);
+    std::optional<MethodSignature> lookupMethodSignature(const ResolvedType& receiverType, const std::string& methodName,
+        std::optional<size_t> argCount = std::nullopt) const;
+    std::optional<size_t> resolveViewSourceParam(const Expr* expr) const;
+    bool canBorrowAsView(const ResolvedType& from, const ResolvedType& to) const;
+    bool canPassArgumentType(Expr* expr, const ResolvedType& from, const ResolvedType& to) const;
+    bool canBorrowExprAsRefMut(const Expr* expr) const;
+    bool isRawAddressType(const ResolvedType& type) const;
+    bool typeContainsBorrowedStorage(const ResolvedType& type) const;
+    bool typeUsesOnlyNamedScope(const ResolvedType& type, std::string_view scopeName) const;
+    bool typeContainsScopeName(const ResolvedType& type) const;
+    bool typeIsMustUse(const ResolvedType& type) const;
+    bool isImplicitTailExpr(const ExprStmt* stmt) const;
+    bool isNamedScopeActive(std::string_view scopeName) const;
+    bool symbolCanStoreNamedScope(const Symbol& symbol, std::string_view scopeName) const;
+    ResolvedType bindFormalScopeName(const ResolvedType& type, std::string_view formalScope, std::string_view actualScope) const;
+    bool bindSignatureScopes(
+        const ResolvedType& expected,
+        const ResolvedType& actual,
+        const FunctionSignature& signature,
+        std::unordered_map<std::string, std::string>& bindings,
+        const AstNode* node);
+    ResolvedType instantiateSignatureType(
+        const ResolvedType& type,
+        const std::unordered_map<std::string, std::string>& bindings) const;
+
+    std::shared_ptr<Symbol> lookupSymbol(const std::string& name) const;
+    void defineVariable(
+        const std::string& name,
+        const ResolvedType& type,
+        bool isMutable,
+        const std::string& duplicateMessage,
+        const SourceSpan& duplicateSpan = {},
+        std::optional<size_t> viewSourceParamIndex = std::nullopt,
+        BindingStmt* bindingDecl = nullptr,
+        std::string* backendBindingKeyOut = nullptr);
+    bool isConditionLike(const ResolvedType& type) const;
+    bool blockDefinitelyTerminates(const BlockStmt* block) const;
+    bool stmtDefinitelyTerminates(const Stmt* stmt) const;
+};
+
+} // namespace claw::frontend

@@ -8,9 +8,9 @@ build-ucrt64
 !/docs/archive/ideas/README.md
 build-ucrt64-clang
 *.o
-tests/codegen/native/build
+compiler/claw_tests/codegen/native/build
 build-native-tests
-tests/integration/artifacts/
+compiler/claw_tests/integration/artifacts/
 __pycache__/
-tests/codegen/native/artifacts/
-tests/codegen/backend/artifacts/
+compiler/claw_tests/codegen/native/artifacts/
+compiler/claw_tests/codegen/backend/artifacts/

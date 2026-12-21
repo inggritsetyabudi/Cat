@@ -9,39 +9,39 @@ to provide.
 
 If you are new to Cat, read the [project overview](../README.md),
 [build Claw](getting_started/BUILDING.md), and try the complete first
-program. Then use the [language reference](../SPEC.md) for current rules and
+program. Then use the [language reference](../spec/SPEC.md) for current rules and
 the [CLI reference](getting_started/CLI.md) to check, inspect, and compile
 your code.
 
 | Goal | Guide |
 | --- | --- |
 | Understand the project and run a first program | [README](../README.md) |
-| Read current syntax, semantics, and restrictions | [SPEC](../SPEC.md) |
+| Read current syntax, semantics, and restrictions | [SPEC](../spec/SPEC.md) |
 | Install a toolchain and compile the compiler | [Building](getting_started/BUILDING.md) |
 | Use commands, output files, and `claw doc` | [CLI reference](getting_started/CLI.md) |
 | See what is implemented and what remains partial | [Implementation status](compiler/STATUS.md) |
 | Understand ownership without lifetime jargon | [Ownership](ownership/README.md) |
-| Understand compiler layers, ABI, and runtime | [Architecture](../ARCHITECTURE.md) |
+| Understand compiler layers, ABI, and runtime | [Architecture](ARCHITECTURE.md) |
 | Reproduce tests and inspect artifacts | [Testing](compiler/TESTING.md) |
 | Contribute a focused, evidence-backed change | [Contributing](../CONTRIBUTING.md) |
 
 ## Design versus implementation
 
-The approved design lives in [design/](../design/README.md):
+The approved design lives in [docs/design/](design/README.md):
 
-1. [PRD.md](../design/prd/PRD.md) defines language decisions.
-2. [PRD-CHANGES-v0.1-to-v1.0.md](../design/prd/PRD-CHANGES-v0.1-to-v1.0.md) defines pre-v1 staging and acceptance evidence.
-3. [ROADMAP-v1-plus.md](../design/roadmap/ROADMAP-v1-plus.md) defines post-v1 sequencing and deliberately deferred work.
+1. [PRD.md](design/prd/PRD.md) defines language decisions.
+2. [PRD-CHANGES-v0.1-to-v1.0.md](design/prd/PRD-CHANGES-v0.1-to-v1.0.md) defines pre-v1 staging and acceptance evidence.
+3. [ROADMAP-v1-plus.md](design/roadmap/ROADMAP-v1-plus.md) defines post-v1 sequencing and deliberately deferred work.
 
 Those sources retain their authority and acceptance markers. This guide does
 not amend them. Compiler code, tests, and dated
-[changelogs](../changelog/README.md) determine implementation status; the
+[changelogs](changelog/README.md) determine implementation status; the
 [status page](compiler/STATUS.md) is the one human summary. A ratified
 design, a milestone label, or a semantically registered method is not proof
 of end-to-end native support.
 
 The former `revise/` summaries are preserved in
-[design/archive/](../design/archive/). The
+[docs/design/archive/](design/archive). The
 [ideas archive](archive/ideas/README.md) and legacy summaries provide
 historical context; conflicting old syntax or completion labels must not
 override the current approved design or compiler evidence.

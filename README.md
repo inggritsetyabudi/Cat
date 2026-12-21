@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/cat-logo-dark.png">
-    <img src="assets/cat-logo.png" alt="C@ logo" width="180">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cat-logo-dark.png">
+    <img src="docs/assets/cat-logo.png" alt="C@ logo" width="180">
   </picture>
 </p>
 
@@ -27,8 +27,8 @@ Cat is **not a completed v1.0 language and not a production-readiness claim**. T
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/claw-logo-dark.png">
-    <img src="assets/claw-logo.png" alt="Claw logo" width="96">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/claw-logo-dark.png">
+    <img src="docs/assets/claw-logo.png" alt="Claw logo" width="96">
   </picture>
   <br>
   <em>Claw, the Cat compiler.</em>
@@ -92,7 +92,7 @@ The `.exe` suffix is Claw's default naming convention even on Linux; the actual 
 | Collections | `Vec[T]` with `push`/`try_push`/`pop`, `Span[T]` views, `Arena[T]`/`Id[T]` |
 | Documentation | Top-level `///` comments and single-file Markdown output with `claw doc` |
 
-The [language reference](SPEC.md) explains syntax, restrictions, and implementation evidence. The [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) tracks every syntax form and its honest status: accepted and validated, honestly rejected, or a recorded gap.
+The [language reference](spec/SPEC.md) explains syntax, restrictions, and implementation evidence. The [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) tracks every syntax form and its honest status: accepted and validated, honestly rejected, or a recorded gap.
 
 ## Workspaces
 
@@ -109,7 +109,7 @@ my-app/
 
 Each file is one module; directories form namespaces. `share` makes declarations importable. Imports are explicit, for example `import src.math as math_ops`. A workspace must have exactly one `fn main` in root `main.cat`. That file is entry-only: it cannot be imported, and `main` cannot be called like an ordinary function.
 
-See [workspace and module rules](SPEC.md#modules-and-workspaces) and the [CLI reference](docs/getting_started/CLI.md).
+See [workspace and module rules](spec/SPEC.md#modules-and-workspaces) and the [CLI reference](docs/getting_started/CLI.md).
 
 ## Compiler tools
 
@@ -137,17 +137,15 @@ Still incomplete, stated plainly: native lowering for generic functions with `wi
 ## Repository layout
 
 ```text
-compiler/    Claw compiler (C++20): frontend, semantic, ownership, IR, backend, driver
-runtime/     Staged runtime areas (the product runtime is emitted as LLVM IR; the C runtime was retired 2026-12-20)
+compiler/    Claw compiler (C++20), one claw_* folder per area:
+             claw_frontend, claw_semantic, claw_ownership, claw_ir,
+             claw_backend, claw_driver, claw_native, claw_runtime,
+             claw_tests, claw_tools, claw_scripts, claw_cmake, claw_bootstrap
 stdlib/      Standard library (core, alloc, std, prelude)
-tools/       Developer tools
-tests/       Frontend, ownership, MIR, backend, and CLI test suites
-examples/    Example Cat programs
-docs/        Guides, CLI reference, compiler status
-spec/        Language specification details
-design/      PRD and approved design decisions
-scripts/     Build and maintenance scripts
-assets/      Project logos
+src/         Example Cat programs (src/examples/)
+docs/        Guides, CLI reference, compiler status, architecture,
+             design decisions (docs/design/), changelog (docs/changelog/)
+spec/        Language specification (spec/SPEC.md) and spec details
 ```
 
 Future folders are staged honestly; the standard library will eventually be written in Cat itself near a major version.
@@ -157,29 +155,29 @@ Future folders are staged honestly; the standard library will eventually be writ
 | Document | Start here when you want to… |
 | --- | --- |
 | [Documentation index](docs/README.md) | Find the right guide and understand source authority |
-| [Language reference](SPEC.md) | Understand the current supported surface and its limits |
+| [Language reference](spec/SPEC.md) | Understand the current supported surface and its limits |
 | [Frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) | See every syntax form and its tracked status |
-| [Architecture](ARCHITECTURE.md) | Follow the compiler pipeline, runtime, and ABI boundaries |
+| [Architecture](docs/ARCHITECTURE.md) | Follow the compiler pipeline, runtime, and ABI boundaries |
 | [Building](docs/getting_started/BUILDING.md) | Configure a local toolchain and compile Claw |
 | [CLI reference](docs/getting_started/CLI.md) | Use commands and inspect compiler output |
 | [Testing](docs/compiler/TESTING.md) | Run suites, reproduce failures, and inspect artifacts |
 | [Implementation status](docs/compiler/STATUS.md) | Separate available features from remaining work |
-| [Approved design](design/README.md) | Read the PRD and staged acceptance criteria |
+| [Approved design](docs/design/README.md) | Read the PRD and staged acceptance criteria |
 | [Contributing](CONTRIBUTING.md) | Propose and validate a focused change |
-| [Changelog](changelog/README.md) | Trace individual implementation and documentation changes |
+| [Changelog](docs/changelog/README.md) | Trace individual implementation and documentation changes |
 
 ## Development
 
 ```bash
 # From the repository root, after the build above.
 export CLAW_EXE="$PWD/build-product/claw"
-bash tests/run_all_tests.sh
+bash compiler/claw_tests/run_all_tests.sh
 ```
 
-Contributions should follow the approved design, add positive and negative evidence for their supported slice, and include a separate Markdown file in `changelog/` for every individual repository change. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+Contributions should follow the approved design, add positive and negative evidence for their supported slice, and include a separate Markdown file in `docs/changelog/` for every individual repository change. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ## Design authority and license
 
-[PRD.md](design/prd/PRD.md) and the design documents define approved direction and staging; recorded decisions by the project author refine them. Approval is not proof that a feature is implemented — implementation status comes from code, tests, and the inventory above.
+[PRD.md](docs/design/prd/PRD.md) and the design documents define approved direction and staging; recorded decisions by the project author refine them. Approval is not proof that a feature is implemented — implementation status comes from code, tests, and the inventory above.
 
 Cat is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE).

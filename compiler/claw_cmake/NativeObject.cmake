@@ -1,0 +1,232 @@
+# Product SDK boundary: the default build links LLVM exactly 23.1.3.
+# The explicit no-LLVM variant (-DCLAW_WITHOUT_LLVM=ON) never includes this file.
+if(CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
+   NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR
+   NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    message(FATAL_ERROR "The Cat product build (LLVM) currently requires native Linux x86_64 GNU; other platforms are not validated. For the explicit no-LLVM frontend-only variant, configure with -DCLAW_WITHOUT_LLVM=ON")
+endif()
+set(CLAW_LLVM_CONFIG "" CACHE FILEPATH "Explicit path to LLVM 23.1.3 llvm-config")
+if(NOT CLAW_LLVM_CONFIG OR NOT IS_ABSOLUTE "${CLAW_LLVM_CONFIG}" OR NOT EXISTS "${CLAW_LLVM_CONFIG}")
+    message(FATAL_ERROR "The Cat product build requires an explicit absolute CLAW_LLVM_CONFIG path to the exact LLVM 23.1.3 SDK (e.g. -DCLAW_LLVM_CONFIG=/path/to/llvm-23.1.3/bin/llvm-config). For the explicit no-LLVM frontend-only variant, configure with -DCLAW_WITHOUT_LLVM=ON")
+endif()
+function(cat_object_sdk_query result)
+    execute_process(COMMAND "${CLAW_LLVM_CONFIG}" ${ARGN}
+        RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT status EQUAL 0)
+        message(FATAL_ERROR "LLVM SDK query ${ARGN} failed (${status}): ${error}")
+    endif()
+    set(${result} "${output}" PARENT_SCOPE)
+endfunction()
+cat_object_sdk_query(version --version)
+if(NOT version STREQUAL "23.1.3")
+    message(FATAL_ERROR "The Cat product build requires exactly LLVM 23.1.3; got '${version}'")
+endif()
+cat_object_sdk_query(headers --includedir)
+cat_object_sdk_query(bindir --bindir)
+cat_object_sdk_query(libdir --libdir)
+cat_object_sdk_query(host --host-target)
+cat_object_sdk_query(rtti --has-rtti)
+cat_object_sdk_query(flags --cppflags)
+# lto/dtlto/option are required by liblldELF (LTO/opt APIs). all-targets
+# is deliberately NOT requested: Cat only emits x86_64, and the LLD
+# driver's InitializeAllTargets references to non-X86 initializers are
+# satisfied by compiler/claw_backend/linker/target_stubs.cpp instead of linking all
+# 97 non-X86 backend archives (+87 MB measured, 13 Dec 2026 probe).
+cat_object_sdk_query(archives --link-static --libfiles core asmparser passes codegen mc target x86codegen x86desc x86info x86asmparser lto dtlto option)
+cat_object_sdk_query(system_libs --link-static --system-libs)
+if(NOT host MATCHES "^x86_64.*linux.*gnu" OR NOT EXISTS "${headers}/llvm/Config/llvm-config.h")
+    message(FATAL_ERROR "The LLVM SDK must provide native GNU/Linux x86_64 headers and archives")
+endif()
+file(READ "${headers}/llvm/Config/llvm-config.h" header_contract)
+if(NOT header_contract MATCHES "#define LLVM_VERSION_STRING \"23\\.1\\.3\"")
+    message(FATAL_ERROR "The LLVM SDK headers do not match LLVM 23.1.3")
+endif()
+separate_arguments(archive_list NATIVE_COMMAND "${archives}")
+if(NOT archive_list)
+    message(FATAL_ERROR "The LLVM SDK returned no LLVM component archives")
+endif()
+foreach(archive IN LISTS archive_list)
+    if(NOT IS_ABSOLUTE "${archive}" OR NOT EXISTS "${archive}" OR
+       NOT archive MATCHES "(libLLVM[^/]+|libPolly[^/]*)\\.a$" OR archive MATCHES "\\.dll\\.a$")
+        message(FATAL_ERROR "The LLVM SDK is missing a required static component archive: ${archive}")
+    endif()
+endforeach()
+# llvm-config has no lld component; validate the LLD archives and the one
+# public LLD header explicitly, same contract as the LLVM archives.
+set(lld_archive_list "${libdir}/liblldELF.a" "${libdir}/liblldCommon.a")
+foreach(archive IN LISTS lld_archive_list)
+    if(NOT EXISTS "${archive}")
+        message(FATAL_ERROR "Linking with LLD requires the SDK LLD archive: ${archive}")
+    endif()
+endforeach()
+if(NOT EXISTS "${headers}/lld/Common/Driver.h")
+    message(FATAL_ERROR "Linking with LLD requires the SDK header lld/Common/Driver.h under ${headers}")
+endif()
+# Runtime: defined as LLVM IR by Claw itself (compiler/claw_native/src/runtime_*.cpp,
+# libc calls only). No C runtime source is compiled at Claw build time and
+# no precompiled runtime object is embedded on the LLVM paths.
+add_library(claw_native_object STATIC
+    compiler/claw_backend/codegen/native_object.cpp
+    compiler/claw_backend/codegen/llvm_direct.cpp
+    compiler/claw_backend/codegen/direct/admission_helpers.cpp
+    compiler/claw_backend/codegen/direct/admission_types.cpp
+    compiler/claw_backend/codegen/direct/admission_values.cpp
+    compiler/claw_backend/codegen/direct/admission_instructions.cpp
+    compiler/claw_backend/codegen/direct/admission_builtin.cpp
+    compiler/claw_backend/codegen/direct/admission_closure.cpp
+    compiler/claw_backend/codegen/direct/admission_foreign.cpp
+    compiler/claw_backend/codegen/direct/admission_iteration.cpp
+    compiler/claw_backend/codegen/direct/admission_function.cpp
+    compiler/claw_backend/codegen/direct/admission_ownership.cpp
+    compiler/claw_backend/codegen/direct/admission_program.cpp
+    compiler/claw_backend/codegen/direct/type_names.cpp
+    compiler/claw_backend/codegen/direct/types.cpp
+    compiler/claw_backend/codegen/direct/builder.cpp
+    compiler/claw_backend/codegen/direct/builder_types.cpp
+    compiler/claw_backend/codegen/direct/builder_values.cpp
+    compiler/claw_backend/codegen/direct/builder_ownership.cpp
+    compiler/claw_backend/codegen/direct/builder_builtin.cpp
+    compiler/claw_backend/codegen/direct/builder_fstring.cpp
+    compiler/claw_backend/codegen/direct/builder_closure.cpp
+    compiler/claw_backend/codegen/direct/builder_foreign.cpp
+    compiler/claw_backend/codegen/direct/builder_iteration.cpp
+    compiler/claw_native/src/runtime_object.cpp
+    compiler/claw_native/src/runtime_ir.cpp
+    compiler/claw_native/src/runtime_print.cpp
+    compiler/claw_native/src/runtime_memory.cpp
+    compiler/claw_native/src/runtime_vec.cpp
+    compiler/claw_native/src/runtime_string.cpp
+    compiler/claw_backend/linker/crt_discovery.cpp
+    compiler/claw_backend/linker/elf_linker.cpp)
+target_include_directories(claw_native_object PRIVATE src)
+target_include_directories(claw_native_object SYSTEM PRIVATE "${headers}")
+if(rtti STREQUAL "NO")
+    target_compile_options(claw_native_object PRIVATE -fno-rtti)
+elseif(NOT rtti STREQUAL "YES")
+    message(FATAL_ERROR "The LLVM SDK returned an unknown RTTI setting '${rtti}'")
+endif()
+separate_arguments(flag_list NATIVE_COMMAND "${flags}")
+foreach(flag IN LISTS flag_list)
+    if(flag STREQUAL "-fno-exceptions")
+        message(FATAL_ERROR "The Cat product build requires C++ exceptions to be enabled")
+    elseif(flag MATCHES "^-D(.+)$")
+        target_compile_definitions(claw_native_object PRIVATE "${CMAKE_MATCH_1}")
+    elseif(NOT flag MATCHES "^-I")
+        target_compile_options(claw_native_object PRIVATE "${flag}")
+    endif()
+endforeach()
+separate_arguments(system_list NATIVE_COMMAND "${system_libs}")
+target_link_libraries(claw_native_object PRIVATE claw_frontend
+    "-Wl,--start-group" ${lld_archive_list} ${archive_list} "-Wl,--end-group" ${system_list})
+target_link_libraries(claw PRIVATE claw_native_object)
+# Stub object must reach the final link unconditionally: inside the
+# static archive it would not be pulled before LLD's undefined
+# LLVMInitialize* references appear.
+target_sources(claw PRIVATE compiler/claw_backend/linker/target_stubs.cpp)
+target_link_options(claw PRIVATE -Wl,--gc-sections)
+target_compile_definitions(claw PRIVATE CLAW_ENABLE_LLVM_OBJECT=1)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/native-object-sdk.txt"
+    "llvm-config=${CLAW_LLVM_CONFIG}\nversion=${version}\nheaders=${headers}\nhost=${host}\nrtti=${rtti}\narchives=${archives}\nlld-archives=${lld_archive_list}\nsystem-libraries=${system_libs}\n")
+message(STATUS "Cat product build: LLVM ${version}; ${host}; default backend llvm-direct-lld")
+
+# Test-only artifact generator (product build only): writes the
+# runtime IR text (emitRuntimeIrText) to argv[1] for test relink
+# plumbing (e.g. sanitizer relink of program IR with the IR runtime).
+# Not installed and not user surface; it builds beside claw so test
+# runners can find it next to the compiler binary.
+add_executable(claw-runtime-ir
+    compiler/claw_native/src/claw_runtime_ir_main.cpp
+    compiler/claw_backend/linker/target_stubs.cpp)
+target_include_directories(claw-runtime-ir PRIVATE compiler)
+target_link_options(claw-runtime-ir PRIVATE -Wl,--gc-sections)
+target_link_libraries(claw-runtime-ir PRIVATE claw_native_object claw_frontend)
+add_dependencies(claw claw-runtime-ir)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_executable(claw-native-object-tests compiler/claw_tests/codegen/native/native_object_tests.cpp
+        compiler/claw_backend/linker/target_stubs.cpp)
+    target_link_options(claw-native-object-tests PRIVATE -Wl,--gc-sections)
+    target_include_directories(claw-native-object-tests PRIVATE src)
+    target_link_libraries(claw-native-object-tests PRIVATE claw_native_object claw_frontend)
+    add_test(NAME native-object-api COMMAND claw-native-object-tests
+        "${CMAKE_CURRENT_BINARY_DIR}/native-object-api-artifacts")
+    add_test(NAME native-direct-integration COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_llvm_direct_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-direct-integration-artifacts")
+    add_test(NAME native-direct-lld-integration COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_llvm_direct_lld_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-direct-lld-integration-artifacts")
+    add_test(NAME public-examples-default COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/docs/run_example_tests.py"
+        --compiler "$<TARGET_FILE:claw>")
+    add_test(NAME composition-default COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/integration/run_composition_tests.py")
+    # Relink tests parse LLVM 23 runtime IR; pin the SDK clang so a
+    # bare ctest run does not probe an older system clang (CI apt
+    # clang cannot parse the IR). Full-suite jobs already export
+    # CLAW_SANITIZER_CLANG; ctest jobs rely on this property.
+    set(claw_ctest_env "CLAW_EXE=$<TARGET_FILE:claw>")
+    if(EXISTS "${bindir}/clang")
+        list(APPEND claw_ctest_env "CLAW_SANITIZER_CLANG=${bindir}/clang")
+    endif()
+    set_tests_properties(composition-default PROPERTIES
+        ENVIRONMENT "${claw_ctest_env}" TIMEOUT 600)
+    # v0.1-v0.3 matrix rows on the no-flag default + target sanitizer
+    # relink of default program IR with the IR runtime text that the
+    # native-object API test emits (fixture dependency, not ordering luck).
+    # The sanitizer relink parses LLVM 23 IR, so it needs a clang from
+    # the same SDK generation with a working compiler-rt; the first
+    # clang on PATH may be older (cannot parse the IR) or lack ASan.
+    set(claw_sanitizer_clang_args "")
+    if(EXISTS "${bindir}/clang")
+        set(claw_sanitizer_clang_args --sanitizer-clang "${bindir}/clang")
+    endif()
+    add_test(NAME native-default-matrix COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_default_matrix_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-default-matrix-artifacts"
+        --runtime-ir "${CMAKE_CURRENT_BINARY_DIR}/native-object-api-artifacts/runtime-ir.ll"
+        ${claw_sanitizer_clang_args})
+    set_tests_properties(native-object-api PROPERTIES
+        FIXTURES_SETUP claw-runtime-ir)
+    set_tests_properties(native-default-matrix PROPERTIES
+        FIXTURES_REQUIRED claw-runtime-ir TIMEOUT 600)
+    add_test(NAME native-direct-sweep COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_direct_sweep.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-direct-sweep-artifacts")
+    # Allocation-failure contracts executed by LD_PRELOAD fault
+    # injection into generated programs (default backend).
+    set(claw_alloc_fault_cc_args "")
+    if(EXISTS "${bindir}/clang")
+        set(claw_alloc_fault_cc_args --cc "${bindir}/clang")
+    endif()
+    add_test(NAME native-alloc-fault COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_alloc_fault_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-alloc-fault-artifacts"
+        ${claw_alloc_fault_cc_args})
+    # PRD section 22 points 12-13: overflow panic in debug+release on
+    # native backends, checked_/wrapping_/saturating_ exact results.
+    add_test(NAME native-overflow COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_overflow_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-overflow-artifacts")
+    set_tests_properties(native-overflow PROPERTIES TIMEOUT 600)
+    set_tests_properties(native-alloc-fault PROPERTIES TIMEOUT 240)
+    set_tests_properties(native-object-api native-direct-integration native-direct-lld-integration PROPERTIES TIMEOUT 240)
+    set_tests_properties(native-direct-sweep PROPERTIES TIMEOUT 1200)
+    if(EXISTS "${bindir}/clang")
+        set_tests_properties(native-object-api
+            native-direct-integration native-direct-lld-integration
+            public-examples-default native-default-matrix
+            native-direct-sweep
+            native-alloc-fault native-overflow PROPERTIES
+            ENVIRONMENT "CLAW_SANITIZER_CLANG=${bindir}/clang")
+    endif()
+endif()

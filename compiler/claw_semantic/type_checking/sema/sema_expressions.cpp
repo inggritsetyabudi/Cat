@@ -1,0 +1,1334 @@
+#include "claw_semantic/type_checking/sema/sema_internal.h"
+#include "claw_semantic/type_checking/builtin_methods.h"
+#include "claw_semantic/type_checking/choice_utils.h"
+#include "claw_semantic/type_checking/numeric_literals.h"
+
+#include "claw_frontend/ast/ast.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <unordered_set>
+
+namespace claw::frontend {
+
+using namespace numeric_literals;
+using namespace sema_detail;
+
+ResolvedType SemanticAnalyzer::analyzeExpr(
+    Expr* expr,
+    const ResolvedType* expectedType,
+    bool allowNegativeIntegerMagnitude,
+    bool valueRequired) {
+    // An unknown parameter (notably the intentionally dynamic `print`/`println`
+    // prelude parameter) is not a contextual type. Passing it into branch
+    // analysis makes an otherwise inferable inline if/pick collapse to Unknown,
+    // which later lowers as a void runtime argument. Preserve normal inference
+    // whenever the caller has no concrete expected type.
+    if (expectedType && expectedType->isUnknown()) {
+        expectedType = nullptr;
+    }
+    ResolvedType type = makeUnknownType();
+
+    if (dynamic_cast<BoolExpr*>(expr)) {
+        type = makePlainType("Bool");
+    } else if (dynamic_cast<CharExpr*>(expr)) {
+        type = makePlainType("Char");
+    } else if (auto* intExpr = dynamic_cast<IntExpr*>(expr)) {
+        const auto literal = parseIntegerLiteralText(intExpr->value);
+        if (!literal.valid) {
+            reportError(intExpr, "Malformed integer literal '" + intExpr->value + "'.");
+        } else {
+            const auto fitsTarget = [&](const std::string& targetName) {
+                return allowNegativeIntegerMagnitude
+                    ? integerLiteralFitsNegatedTarget(literal.magnitude, targetName, target)
+                    : integerLiteralFitsTarget(literal.magnitude, targetName, target);
+            };
+            if (!literal.suffix.empty()) {
+                const auto suffixType = resolveNumericLiteralSuffixType(literal.suffix);
+                if (!suffixType.has_value()) {
+                    reportError(intExpr, "Unknown numeric literal suffix: " + literal.suffix);
+                } else {
+                    type = *suffixType;
+                    if (!fitsTarget(type.name)) {
+                        reportError(intExpr, "Integer literal '" + literal.magnitude + "' does not fit target type " + type.name + ".");
+                    }
+                }
+            } else if (shouldUseExpectedIntegerType(expectedType) || shouldUseExpectedFloatType(expectedType)) {
+                type = *expectedType;
+                if (!fitsTarget(type.name)) {
+                    const std::string detail = shouldUseExpectedFloatType(expectedType)
+                        ? "does not fit exactly in target type "
+                        : "does not fit target type ";
+                    reportError(intExpr, "Integer literal '" + literal.magnitude + "' " + detail + type.name + ".");
+                }
+            } else {
+                type = makeIntegerLiteralType();
+            }
+        }
+    } else if (auto* floatExpr = dynamic_cast<FloatExpr*>(expr)) {
+        const auto literal = splitNumericLiteralText(floatExpr->value);
+        if (!isValidFloatLiteralText(floatExpr->value)) {
+            reportError(floatExpr, "Malformed float literal '" + floatExpr->value + "'.");
+        } else if (!literal.suffix.empty()) {
+            const auto suffixType = resolveNumericLiteralSuffixType(literal.suffix);
+            if (!suffixType.has_value()) {
+                reportError(floatExpr, "Unknown numeric literal suffix: " + literal.suffix);
+            } else if (!isFloatTypeName(suffixType->name)) {
+                reportError(floatExpr, "Float literal suffix must be Float32 or Float64, got " + literal.suffix + ".");
+                type = *suffixType;
+            } else {
+                type = *suffixType;
+                if (!floatLiteralFitsTarget(literal.magnitude, type.name)) {
+                    reportError(floatExpr, "Float literal '" + literal.magnitude + "' does not fit target type " + type.name + ".");
+                }
+            }
+        } else if (shouldUseExpectedFloatType(expectedType)) {
+            type = *expectedType;
+            if (!floatLiteralFitsTarget(literal.magnitude, type.name)) {
+                reportError(floatExpr, "Float literal '" + literal.magnitude + "' does not fit target type " + type.name + ".");
+            }
+        } else {
+            type = makeFloatLiteralType();
+        }
+    } else if (dynamic_cast<StringExpr*>(expr)) {
+        type = makeStrViewType();
+    } else if (auto* closureExpr = dynamic_cast<ClosureExpr*>(expr)) {
+        type = analyzeClosureExpr(closureExpr, expectedType);
+    } else if (auto* fstringExpr = dynamic_cast<FStringExpr*>(expr)) {
+        type = analyzeFStringExpr(fstringExpr);
+    } else if (auto* tupleExpr = dynamic_cast<TupleExpr*>(expr)) {
+        if (tupleExpr->elements.empty()) {
+            type = makePlainType("Unit");
+        } else {
+            ResolvedType tupleType;
+            tupleType.name = "Tuple";
+            tupleType.category = TypeCategory::Plain;
+            const bool expectedTuple = expectedType && expectedType->name == "Tuple" && expectedType->viewKind.empty();
+            const bool expectedArityMatches = expectedTuple && expectedType->params.size() == tupleExpr->elements.size();
+            if (expectedTuple && !expectedArityMatches) {
+                reportError(
+                    tupleExpr,
+                    "Tuple literal has " + std::to_string(tupleExpr->elements.size()) +
+                        (tupleExpr->elements.size() == 1 ? " element, but the expected tuple type has " : " elements, but the expected tuple type has ") +
+                        std::to_string(expectedType->params.size()) + ".");
+            }
+
+            bool hasUnsupportedElement = false;
+            bool hasOwnedElement = false;
+            for (size_t i = 0; i < tupleExpr->elements.size(); ++i) {
+                const ResolvedType* expectedElement = expectedArityMatches ? &expectedType->params[i] : nullptr;
+                ResolvedType elementType = analyzeExpr(tupleExpr->elements[i].get(), expectedElement);
+                if (isNumericLiteralType(elementType)) {
+                    if (isIntegerLiteralType(elementType)) {
+                        validateInferredIntegerLiteral(tupleExpr->elements[i].get(), "Int32");
+                    }
+                    elementType = normalizeInferredLiteralType(elementType);
+                    analysisResult.exprTypes[tupleExpr->elements[i].get()] = elementType;
+                }
+                if (!isSupportedTupleDestructuringField(elementType)) {
+                    reportError(
+                        tupleExpr->elements[i].get(),
+                        "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T; views, Span, generic fields, and other owned types are not supported.");
+                    hasUnsupportedElement = true;
+                }
+                hasOwnedElement = elementType.isOwned() || hasOwnedElement;
+                tupleType.params.push_back(std::move(elementType));
+            }
+            if (hasUnsupportedElement || hasOwnedElement) {
+                tupleType.category = TypeCategory::Owned;
+            }
+            type = std::move(tupleType);
+        }
+    } else if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
+        if (arrayExpr->isVec) {
+            // `vec[...]` with unrestricted element T (PRD section
+            // 22 point 5), including drop types. Borrowed elements
+            // and Float128 stay rejected by name below; general
+            // element drop glue is staged at admission.
+            const bool expectedVec = expectedType && expectedType->name == "Vec" &&
+                expectedType->params.size() == 1 && expectedType->viewKind.empty();
+            if (arrayExpr->elements.empty() && !expectedVec) {
+                reportError(
+                    arrayExpr,
+                    "Empty `vec[]` needs a type from context. Hint: annotate it, for "
+                    "example `val values: Vec[Int32] = vec[]`, or pass it where a "
+                    "Vec parameter or return type is expected.");
+            }
+            std::vector<ResolvedType> elementTypes;
+            elementTypes.reserve(arrayExpr->elements.size());
+            for (const auto& element : arrayExpr->elements) {
+                elementTypes.push_back(analyzeExpr(
+                    element.get(), expectedVec ? &expectedType->params.front() : nullptr));
+            }
+            ResolvedType elementType = expectedVec ? expectedType->params.front()
+                                                   : makeUnknownType();
+            std::vector<bool> elementReported(elementTypes.size(), false);
+            if (!expectedVec) {
+                for (size_t i = 0; i < elementTypes.size(); ++i) {
+                    const ResolvedType& candidate = elementTypes[i];
+                    if (isIntegerLiteralType(candidate) || candidate.isUnknown()) {
+                        continue;
+                    }
+                    if (candidate.name == "Float128") {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Vec element type 'Float128' is staged: Float128 is "
+                            "planned for v0.4. Hint: use Float64 elements today.");
+                        elementReported[i] = true;
+                        continue;
+                    }
+                    if (candidate.name != "FloatLiteral" &&
+                        (candidate.isView() || candidate.name == "Span")) {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Vec elements are owned values; borrowed element type '" +
+                                candidate.describe() +
+                                "' cannot be stored. Hint: store owned values "
+                                "instead, for example `String.from(view)` for text.");
+                        elementReported[i] = true;
+                        continue;
+                    }
+                    const ResolvedType normalizedCandidate =
+                        candidate.name == "FloatLiteral" ? makePlainType("Float64") : candidate;
+                    if (elementType.isUnknown()) {
+                        elementType = normalizedCandidate;
+                    } else if (normalizedCandidate.describe() != elementType.describe()) {
+                        reportError(
+                            arrayExpr,
+                            "Vec literal elements must have one matching element type; expected " +
+                                elementType.describe() + ", got " + normalizedCandidate.describe() + ".");
+                        elementReported[i] = true;
+                    }
+                }
+                if (elementType.isUnknown()) {
+                    elementType = makePlainType("Int32");
+                }
+            }
+            for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                auto& element = arrayExpr->elements[i];
+                ResolvedType& actualType = elementTypes[i];
+                if (isIntegerLiteralType(actualType)) {
+                    validateInferredIntegerLiteral(element.get(), elementType.name);
+                    actualType = elementType;
+                    analysisResult.exprTypes[element.get()] = actualType;
+                }
+                if (actualType.name == "FloatLiteral" &&
+                    (elementType.name == "Float32" || elementType.name == "Float64")) {
+                    actualType = elementType;
+                    analysisResult.exprTypes[element.get()] = actualType;
+                }
+                if (!elementReported[i] && !actualType.isUnknown() &&
+                    !canAssignType(actualType, elementType)) {
+                    reportError(
+                        element.get(),
+                        "Vec literal elements must have type " + elementType.describe() +
+                            "; got " + actualType.describe() + ".");
+                }
+            }
+            type = makeOwnedType("Vec");
+            type.params.push_back(elementType);
+        } else {
+            if (arrayExpr->elements.empty()) {
+                reportError(arrayExpr, "Array literal must contain at least one element; zero-length arrays are not supported.");
+            }
+
+            const bool expectedArray = expectedType && expectedType->name == "Array" &&
+                expectedType->params.size() == 2 && expectedType->viewKind.empty();
+            std::vector<ResolvedType> elementTypes;
+            elementTypes.reserve(arrayExpr->elements.size());
+            for (const auto& element : arrayExpr->elements) {
+                elementTypes.push_back(analyzeExpr(element.get(), expectedArray ? &expectedType->params.front() : nullptr));
+            }
+
+            ResolvedType elementType = expectedArray ? expectedType->params.front() : makeUnknownType();
+            if (!expectedArray) {
+                for (size_t i = 0; i < elementTypes.size(); ++i) {
+                    const ResolvedType& candidate = elementTypes[i];
+                    if (candidate.isView() || candidate.name == "Span") {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Array elements are owned values; borrowed element type '" +
+                                candidate.describe() +
+                                "' cannot be stored. Hint: store owned values "
+                                "instead, for example `String.from(view)` for text.");
+                    } else if (candidate.name == "Float128") {
+                        reportError(
+                            arrayExpr->elements[i].get(),
+                            "Array element type 'Float128' is staged: Float128 is "
+                            "planned for v0.4. Hint: use Float64 elements today.");
+                    }
+                }
+                for (const auto& candidate : elementTypes) {
+                    if (isIntegerLiteralType(candidate) || candidate.isUnknown() ||
+                        candidate.isView() || candidate.name == "Span" ||
+                        candidate.name == "Float128") {
+                        // Already reported above; do not let a
+                        // rejected element type become the inferred
+                        // element type for the remaining elements.
+                        continue;
+                    }
+                    if (elementType.isUnknown()) {
+                        elementType = candidate;
+                    } else if (candidate.describe() != elementType.describe()) {
+                        reportError(
+                            arrayExpr,
+                            "Fixed Array literal elements must have one matching element type; expected " +
+                                elementType.describe() + ", got " + candidate.describe() + ".");
+                    }
+                }
+                if (elementType.isUnknown()) {
+                    elementType = makePlainType("Int32");
+                }
+            }
+
+            for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                auto& element = arrayExpr->elements[i];
+                ResolvedType& actualType = elementTypes[i];
+                if (isIntegerLiteralType(actualType)) {
+                    validateInferredIntegerLiteral(element.get(), elementType.name);
+                    actualType = elementType;
+                    analysisResult.exprTypes[element.get()] = actualType;
+                }
+                const bool alreadyReported = !expectedArray &&
+                    (actualType.isView() || actualType.name == "Span" ||
+                     actualType.name == "Float128");
+                if (!alreadyReported && !actualType.isUnknown() &&
+                    !canAssignType(actualType, elementType)) {
+                    reportError(
+                        element.get(),
+                        "Fixed Array literal elements must have type " + elementType.describe() +
+                            "; got " + actualType.describe() + ".");
+                }
+            }
+
+            if (expectedArray) {
+                const std::string expectedLength = expectedType->params[1].name;
+                if (expectedLength != std::to_string(arrayExpr->elements.size())) {
+                    reportError(
+                        arrayExpr,
+                        "Array literal has " + std::to_string(arrayExpr->elements.size()) +
+                            (arrayExpr->elements.size() == 1 ? " element, but the expected type is " : " elements, but the expected type is ") + expectedType->describe() + ".");
+                }
+                type = *expectedType;
+            } else {
+                type.name = "Array";
+                // Owned when elements drop, plain otherwise; the
+                // literal is evaluated fully before the array forms.
+                type.category = elementType.isOwned() ? TypeCategory::Owned
+                                                      : TypeCategory::Plain;
+                type.params.push_back(elementType);
+                ResolvedType length;
+                length.name = std::to_string(std::max<size_t>(1, arrayExpr->elements.size()));
+                length.category = TypeCategory::Plain;
+                type.params.push_back(std::move(length));
+            }
+        }
+    } else if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        type = analyzeIfExpr(ifExpr, expectedType, valueRequired);
+    } else if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
+        type = analyzePickExpr(pickExpr, expectedType, valueRequired);
+    } else if (auto* shapeInit = dynamic_cast<ShapeInitExpr*>(expr)) {
+        if (shapeInit->name == "Arena" || shapeInit->name == "Pool" ||
+            shapeInit->name == "Id" || shapeInit->name == "ArenaError") {
+            reportError(
+                shapeInit,
+                shapeInit->name == "Arena"
+                    ? "`Arena[T]` cannot be constructed with a shape literal; use "
+                      "`Arena[T].new()`."
+                    : shapeInit->name == "Pool"
+                          ? "`Pool[T, N]` cannot be constructed with a shape "
+                            "literal; use `Pool[T, N].new()`."
+                    : shapeInit->name == "ArenaError"
+                          ? "`ArenaError` is a choice, not a shape; its cases are "
+                            "`StaleId`, `ForeignId` and `OutOfBounds`, handled with `pick`."
+                          : "`" + shapeInit->name +
+                                "` cannot be constructed directly; handles only come from "
+                                "`arena.alloc(...)` or `arena.try_alloc(...)`.");
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+        const ShapeInfo* shapeInfo = lookupShape(shapeInit->name);
+        if (!shapeInfo) {
+            reportError(shapeInit, "Unknown shape constructor: " + shapeInit->name);
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+
+        ResolvedType concreteShapeType = makeOwnedType(shapeInit->name);
+        // The literal's type is the declaration the name resolved to,
+        // alias included: LeftPoint { ... } is src.left::Point, so it
+        // matches a Point parameter from that module and no other.
+        concreteShapeType.nominalIdentity = typeCatalog.nominalIdentityFor(shapeInit->name);
+        std::unordered_map<std::string, ResolvedType> genericBindings;
+        if (!shapeInfo->typeParams.empty()) {
+            bool unresolvedExpectedType = false;
+            if (expectedType) {
+                std::vector<const ResolvedType*> pendingTypes{expectedType};
+                while (!pendingTypes.empty()) {
+                    const ResolvedType* current = pendingTypes.back();
+                    pendingTypes.pop_back();
+                    if (current->isGeneric || current->isUnknown() || current->isOpaqueExternal()) {
+                        unresolvedExpectedType = true;
+                        break;
+                    }
+                    for (const auto& param : current->params) {
+                        pendingTypes.push_back(&param);
+                    }
+                }
+            }
+            const bool expectedIsThisShape = expectedType &&
+                ((!expectedType->nominalIdentity.empty() &&
+                  !concreteShapeType.nominalIdentity.empty())
+                     ? expectedType->nominalIdentity == concreteShapeType.nominalIdentity
+                     : expectedType->name == shapeInit->name);
+            if (!expectedType || !expectedIsThisShape ||
+                expectedType->params.size() != shapeInfo->typeParams.size() || unresolvedExpectedType) {
+                reportError(
+                    shapeInit,
+                    "Generic shape literal '" + shapeInit->name +
+                        "' requires a concrete matching expected type, for example `" +
+                        shapeInit->name + "[SomeType]`.");
+                analysisResult.exprTypes[expr] = type;
+                return type;
+            }
+            concreteShapeType = *expectedType;
+            genericBindings = buildTypeBindingsChecked(
+                shapeInfo->typeParams,
+                concreteShapeType.params,
+                "shape literal '" + shapeInit->name + "'");
+        }
+
+        if (!shapeInfo->isViewShape && !shapeInit->scopeName.empty()) {
+            reportError(shapeInit, "Shape '" + shapeInit->name + "' is not a view shape and cannot take a named scope.");
+        }
+        if (!shapeInit->scopeName.empty() && !isNamedScopeActive(shapeInit->scopeName)) {
+            reportError(shapeInit, "Scope `" + shapeInit->scopeName + "` is not active here.");
+        }
+
+        std::unordered_set<std::string> seenFields;
+        std::vector<std::pair<const ShapeInitField*, ResolvedType>> fieldValueTypes;
+        fieldValueTypes.reserve(shapeInit->fields.size());
+        std::string actualScopeName = shapeInit->scopeName;
+
+        for (const auto& field : shapeInit->fields) {
+            if (!seenFields.insert(field.name).second) {
+                reportError(field.span, "Duplicate field in shape literal '" + shapeInit->name + "': " + field.name);
+                continue;
+            }
+
+            const auto fieldIt = shapeInfo->fields.find(field.name);
+            if (fieldIt == shapeInfo->fields.end()) {
+                reportError(field.span, "Unknown field '" + field.name + "' in shape literal '" + shapeInit->name + "'.");
+                continue;
+            }
+
+            ResolvedType expectedFieldType = substituteType(fieldIt->second, genericBindings);
+            const ResolvedType valueType = analyzeExpr(field.value.get(), &expectedFieldType);
+            fieldValueTypes.push_back({&field, valueType});
+
+            if (shapeInfo->isViewShape && typeContainsBorrowedStorage(expectedFieldType)) {
+                if (valueType.viewScope.empty()) {
+                    reportError(
+                        field.value.get(),
+                        "Field '" + field.name + "' of view shape '" + shapeInit->name +
+                            "' must be initialized from a scoped view like ref[s] ...");
+                } else if (actualScopeName.empty()) {
+                    actualScopeName = valueType.viewScope;
+                } else if (actualScopeName != valueType.viewScope) {
+                    reportError(
+                        field.value.get(),
+                        "All borrowed fields of view shape '" + shapeInit->name +
+                            "' must come from the same named scope. Saw `" + actualScopeName +
+                            "` and `" + valueType.viewScope + "`.");
+                }
+            }
+        }
+
+        for (const auto& fieldName : shapeInfo->fieldOrder) {
+            if (!seenFields.contains(fieldName)) {
+                reportError(shapeInit, "Missing field '" + fieldName + "' in shape literal '" + shapeInit->name + "'.");
+            }
+        }
+
+        if (shapeInfo->isViewShape && actualScopeName.empty()) {
+            reportError(
+                shapeInit,
+                "View shape '" + shapeInit->name + "' requires borrowed fields tied to an active scope. Use `scope s { ... }` and initialize with `ref[s] ...`.");
+        }
+
+        for (const auto& [field, valueType] : fieldValueTypes) {
+            const auto fieldIt = shapeInfo->fields.find(field->name);
+            if (fieldIt == shapeInfo->fields.end()) {
+                continue;
+            }
+            ResolvedType expectedFieldType = substituteType(fieldIt->second, genericBindings);
+            if (shapeInfo->isViewShape) {
+                expectedFieldType = bindFormalScopeName(expectedFieldType, shapeInfo->scopeParamName, actualScopeName);
+            }
+            const bool matches = expectedFieldType.isView()
+                ? canPassArgumentType(field->value.get(), valueType, expectedFieldType)
+                : canAssignType(valueType, expectedFieldType);
+            if (!valueType.isOpaqueExternal() && !matches) {
+                reportError(
+                    field->value.get(),
+                    "Shape literal field type mismatch for '" + field->name + "': expected " +
+                        expectedFieldType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+            }
+            if (valueType.name == "Fn" && valueType.isView()) {
+                reportError(
+                    field->value.get(),
+                    "This closure captures by borrow, so it cannot be stored "
+                    "in field '" + field->name + "' where it may outlive the "
+                    "captured variables. Hint: write `move |...| ...` to "
+                    "take ownership of the captures.");
+            }
+        }
+
+        type = concreteShapeType;
+        if (shapeInfo->isViewShape) {
+            type.scopeName = actualScopeName;
+        }
+    } else if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        const ChoiceInfo* expectedChoiceInfo = nullptr;
+        if (expectedType && !expectedType->isUnknown() && !expectedType->isOpaqueExternal()) {
+            if (const auto* choiceInfo = lookupChoiceForType(*expectedType)) {
+                expectedChoiceInfo = choiceInfo;
+                if (const auto variantInfo = choice_utils::resolveChoiceVariantInfo(*choiceInfo, *expectedType, ident->name)) {
+                    if (!variantInfo->payloadTypes.empty()) {
+                        reportError(
+                            ident,
+                            "Constructor '" + ident->name + "' requires " +
+                                std::to_string(variantInfo->payloadTypes.size()) +
+                                (variantInfo->payloadTypes.size() == 1 ? " argument. Use call syntax." : " arguments. Use call syntax."));
+                    } else {
+                        ChoiceConstructorInfo constructorInfo;
+                        constructorInfo.resultType = *expectedType;
+                        constructorInfo.variantName = choice_utils::findChoiceVariantName(*choiceInfo, ident->name).value_or(ident->name);
+                        analysisResult.choiceConstructors[ident] = std::move(constructorInfo);
+                        type = *expectedType;
+                        analysisResult.exprTypes[expr] = type;
+                        return type;
+                    }
+                }
+            }
+        }
+
+        ident->backendBindingKey.clear();
+        if (ident->name == "_") {
+            // `_` is a discard pattern, never a binding (PRD): it cannot
+            // be read back. Name the rule instead of "undefined variable".
+            reportError(
+                ident,
+                "'_' does not bind a value and cannot be read. Hint: bind the value to a name "
+                "if you need it later, for example `val value = ...`; keep `_` only for values "
+                "you intend to discard.");
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+        const auto sym = lookupSymbol(ident->name);
+        if (ident->name == "ArenaError" &&
+            (!sym || sym->kind == SymbolKind::Choice)) {
+            // The injected builtin choice declaration makes the name
+            // resolve; as a value it is still a type, not a case.
+            reportError(
+                ident,
+                "`ArenaError` is a type, not a value; it only appears as the "
+                "failure payload of `try_get` / `try_get_mut`, and its cases "
+                "(`StaleId`, `ForeignId`, `OutOfBounds`) are handled with `pick`.");
+            type = makeUnknownType(ident->name);
+        } else if (!sym && (ident->name == "Arena" || ident->name == "Pool" ||
+                            ident->name == "Id")) {
+            reportError(
+                ident,
+                ident->name == "Pool"
+                    ? "`Pool` needs a payload type and a compile-time capacity, "
+                      "for example `Pool[Node, 4]`; construct one with "
+                      "`Pool[Node, 4].new()`."
+                    : "`" + ident->name +
+                          "` needs a payload type, for example `" + ident->name +
+                          "[Node]`" +
+                          (ident->name == "Arena"
+                               ? "; construct one with `Arena[Node].new()`."
+                               : "; handles only come from `arena.alloc(...)` or "
+                                 "`arena.try_alloc(...)`."));
+            type = makeUnknownType(ident->name);
+        } else if (!sym) {
+            if (expectedChoiceInfo) {
+                reportError(
+                    ident,
+                    "Unknown choice variant '" + ident->name + "' for type '" + expectedType->name + "'.");
+            } else {
+                reportError(ident, "Undefined variable: " + ident->name);
+            }
+        } else if (sym->kind == SymbolKind::Variable) {
+            type = sym->type;
+            ident->backendBindingKey = sym->backendBindingKey;
+            if (sym->isStatic && sym->type.name == "Pool" &&
+                sym->type.viewKind.empty() && staticTakeReceiver != ident) {
+                // Sole exclusive-access path (Setya static
+                // decision): the static pool itself is never a
+                // value to copy, borrow, or move out.
+                reportError(
+                    ident,
+                    "Static pool `" + ident->name +
+                        "` cannot be used directly: a static is shared, and "
+                        "the pool needs one exclusive owner. Hint: claim it "
+                        "once with `var pool = " + ident->name +
+                        ".take()`, then use `pool`; a second `take()` panics.");
+            }
+        } else if (sym->kind == SymbolKind::Shape) {
+            reportError(ident, "'" + ident->name + "' is a shape type, not a value. Hint: construct it with `" +
+                ident->name + " { ... }`.");
+            type = makeUnknownType();
+        } else {
+            type = makeUnknownType(ident->name);
+        }
+    } else if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        // `Arena[T]` / `Pool[T, N]` / `Id[T]` spelled as a value (not
+        // a constructor call) reaches here through the parser type
+        // encoding.
+        if (const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
+            headIdent && (headIdent->name == "Arena" || headIdent->name == "Pool" ||
+                          headIdent->name == "Id") &&
+            !lookupSymbol(headIdent->name)) {
+            std::string spelled = headIdent->name + "[T]";
+            if (headIdent->name == "Pool") {
+                spelled = "Pool[T, N]";
+                if (const auto* tuple =
+                        dynamic_cast<const TupleExpr*>(index->index.get());
+                    tuple && tuple->elements.size() == 2) {
+                    auto poolNode = std::make_unique<TypeNode>();
+                    poolNode->span = index->span;
+                    poolNode->name = "Pool";
+                    bool decoded = true;
+                    for (const auto& element : tuple->elements) {
+                        auto param = decodeTypeExpr(element.get());
+                        if (!param) {
+                            decoded = false;
+                            break;
+                        }
+                        poolNode->params.push_back(std::move(param));
+                    }
+                    if (decoded) {
+                        spelled = resolveTypeNode(poolNode.get(), {}).describe();
+                    }
+                }
+            } else if (auto payloadNode = decodeTypeExpr(index->index.get())) {
+                spelled = headIdent->name + "[" +
+                    resolveTypeNode(payloadNode.get(), {}).describe() + "]";
+            }
+            reportError(
+                index,
+                headIdent->name != "Id"
+                    ? "`" + spelled + "` is a type, not a value; construct one with `" +
+                          spelled + ".new()`."
+                    : "`" + spelled +
+                          "` cannot be constructed directly; handles only come from "
+                          "`arena.alloc(...)` or `arena.try_alloc(...)`.");
+            type = makeUnknownType(headIdent->name);
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+        const ResolvedType objectType = analyzeExpr(index->object.get());
+        if (objectType.name == "Arena" || objectType.name == "Pool" ||
+            objectType.name == "Id") {
+            analyzeExpr(index->index.get());
+            reportError(
+                index,
+                objectType.name != "Id"
+                    ? "indexing `" +
+                          (objectType.name == "Pool" ? std::string("pool")
+                                                     : std::string("arena")) +
+                          "[id]` is not supported; read the payload with `" +
+                          (objectType.name == "Pool" ? std::string("pool")
+                                                     : std::string("arena")) +
+                          ".get(id)` or `" +
+                          (objectType.name == "Pool" ? std::string("pool")
+                                                     : std::string("arena")) +
+                          ".try_get(id)`."
+                    : "`" + objectType.describe() +
+                          "` is an opaque handle and cannot be indexed; pass it to "
+                          "`arena.get(id)` or `arena.try_get(id)`.");
+            type = makeUnknownType();
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+        const ResolvedType expectedIndexType = makePlainType("USize");
+        const ResolvedType indexType = analyzeExpr(index->index.get(), &expectedIndexType);
+        const bool strRangeIndex = objectType.name == "Str" && isInt32RangeType(indexType);
+        if (objectType.name == "Array") {
+            const auto* unaryIndex = dynamic_cast<const UnaryExpr*>(index->index.get());
+            if (unaryIndex && unaryIndex->op == "-" && dynamic_cast<const IntExpr*>(unaryIndex->operand.get())) {
+                reportError(index->index.get(), "Fixed Array index cannot be a negative integer literal.");
+            }
+        }
+
+        if (objectType.isOpaqueExternal()) {
+            reportError(index->object.get(), opaqueExternalValueUseMessage(objectType, "index receiver"));
+        }
+        if (indexType.isOpaqueExternal()) {
+            reportError(index->index.get(), opaqueExternalValueUseMessage(indexType, "index value"));
+        }
+        if (!indexType.isUnknown() && !strRangeIndex && !canAssignType(indexType, expectedIndexType)) {
+            if (indexType.name == "Range" &&
+                (objectType.name == "Array" || objectType.name == "Vec" ||
+                 objectType.name == "Span")) {
+                // One way to make a Span (PRD section 22 point 4);
+                // range indexing a collection is not that way. The
+                // Str byte-range view is a separate surface.
+                reportError(
+                    index,
+                    "Indexing a collection with a range does not make a Span. "
+                    "Hint: use `values.span(start, end)` (panics out of range) or "
+                    "`values.try_span(start, end)` (returns `Maybe[Span[T]]`).");
+            } else {
+                reportError(index->index.get(), "Index expression must have type USize, got " + indexType.describe());
+            }
+        }
+
+        if (!objectType.isUnknown() && !objectType.isOpaqueExternal()) {
+            if (objectType.name == "Str" || objectType.name == "String") {
+                if (strRangeIndex) {
+                    type = asViewType(makeOwnedType("Str"), "ref");
+                    type.viewScope = objectType.viewScope;
+                } else {
+                    // Text is UTF-8 and cannot be indexed by an
+                    // integer (PRD section 22 point 12): a byte
+                    // position is not a character position. The
+                    // explicit byte surfaces stay: scan over Str
+                    // yields UInt8 bytes, and a Range[Int32] index
+                    // on Str is a byte-range view.
+                    reportError(
+                        index,
+                        "`" + objectType.name +
+                            "` cannot be indexed by an integer: text is UTF-8, so a byte "
+                            "position is not a character position. Hint: walk the "
+                            "bytes with `scan byte over text`, or take a byte-range "
+                            "view with `text[a..b]`" +
+                            (objectType.name == "String"
+                                 ? " through `text.as_str()` first."
+                                 : "."));
+                    type = makeUnknownType();
+                }
+            } else if ((objectType.name == "Span" || objectType.name == "Vec") && !objectType.params.empty()) {
+                type = objectType.params.front();
+            } else if (isSupportedFixedArrayType(objectType)) {
+                type = objectType.params.front();
+            } else {
+                reportError(index, "Type '" + objectType.describe() + "' does not support index access.");
+            }
+        }
+    } else if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        const ResolvedType targetType = analyzeExpr(borrow->target.get());
+        const bool addressable =
+            dynamic_cast<IdentExpr*>(borrow->target.get()) ||
+            dynamic_cast<MemberExpr*>(borrow->target.get()) ||
+            dynamic_cast<IndexExpr*>(borrow->target.get());
+
+        if (!addressable) {
+            reportError(
+                borrow,
+                "Borrow target must be a named variable, field, or element, not a temporary or "
+                "computed value. Hint: bind the value to a local variable first, then borrow "
+                "that variable.");
+        }
+        if (targetType.isOpaqueExternal()) {
+            reportError(borrow->target.get(), opaqueExternalValueUseMessage(targetType, "borrow target"));
+        }
+        if (auto* index = dynamic_cast<IndexExpr*>(borrow->target.get())) {
+            if (const auto* objectType = lookupExprType(index->object.get())) {
+                if (objectType->name == "Vec") {
+                    reportError(borrow, "Direct element borrows from Vec are forbidden. Borrow through `.span()` first.");
+                }
+            }
+        }
+        if (borrow->isMutable && !canBorrowExprAsRefMut(borrow->target.get())) {
+            // Name the actual reason: an immutable `val`, a read-only
+            // `ref` view that cannot be upgraded, or non-mutable storage.
+            std::string message;
+            const auto* targetIdent = dynamic_cast<const IdentExpr*>(borrow->target.get());
+            const auto targetSym = targetIdent ? lookupSymbol(targetIdent->name) : nullptr;
+            if (targetSym && targetSym->type.isView() && targetSym->type.viewKind == "ref") {
+                message = "Cannot create `ref mut` borrow of '" + targetIdent->name +
+                    "' because '" + targetIdent->name +
+                    "' is a read-only `ref` view. Hint: declare the parameter or binding as "
+                    "`ref mut` at the source if mutation through it is intended.";
+            } else if (targetSym && targetSym->kind == SymbolKind::Variable && !targetSym->isMutable) {
+                message = "Cannot create `ref mut` borrow of '" + targetIdent->name +
+                    "' because '" + targetIdent->name +
+                    "' is immutable (`val`). Hint: declare it with `var` if it must be mutated "
+                    "through a borrow, or use `ref` for read-only access.";
+            } else if (targetType.name == "Tuple" || targetType.name == "Array" ||
+                       targetType.name == "Range") {
+                message = "Cannot create `ref mut` borrow of a " + targetType.describe() +
+                    " value yet. Hint: borrow a field or element instead, wrap the value in "
+                    "a shape and borrow `ref mut` of the shape, or return the updated value.";
+            } else {
+                message = "Cannot create `ref mut` borrow here because the target is not mutable "
+                    "storage. Hint: borrow a `var` variable, a field of a `var` shape, or pass "
+                    "an existing `ref mut` view along.";
+            }
+            reportError(borrow, message);
+        }
+        if (!borrow->scopeName.empty() && !isNamedScopeActive(borrow->scopeName)) {
+            reportError(borrow, "Scope `" + borrow->scopeName + "` is not active here.");
+        }
+        if (!borrow->scopeName.empty()) {
+            ResolvedType scopedType = targetType;
+            scopedType.viewKind = "ref";
+            scopedType.viewScope = borrow->scopeName;
+            scopedType.category = TypeCategory::View;
+            validateScopedViewType(scopedType, borrow, "borrow expressions");
+            validateScopedBorrowSource(borrow->target.get(), scopedType, borrow, "borrow expression");
+        }
+
+        type = targetType;
+        type.viewKind = borrow->isMutable ? "ref mut" : "ref";
+        type.viewScope = borrow->scopeName;
+        type.category = TypeCategory::View;
+    } else if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {
+        const auto* negatedIntegerLiteral = dynamic_cast<IntExpr*>(unary->operand.get());
+        const bool allowNegativeMagnitude = unary->op == "-" && negatedIntegerLiteral;
+        const ResolvedType operandType = analyzeExpr(unary->operand.get(), expectedType, allowNegativeMagnitude);
+        if (unary->op == "-") {
+            if (operandType.name == "Char" && negatedIntegerLiteral == nullptr) {
+                reportError(unary, "Unary operator '-' on Char is not supported: Char is a Unicode scalar value, not an integer.");
+                type = makeUnknownType();
+            } else if (operandType.isUnknown() || isNumericTypeName(operandType.name) || isNumericLiteralType(operandType)) {
+                type = isNumericLiteralType(operandType) ? normalizeInferredLiteralType(operandType) : operandType;
+                if (allowNegativeMagnitude && isIntegerLiteralType(operandType)) {
+                    const auto literal = parseIntegerLiteralText(negatedIntegerLiteral->value);
+                    if (literal.suffix.empty() && !shouldUseExpectedIntegerType(expectedType) && !shouldUseExpectedFloatType(expectedType)) {
+                        if (!integerLiteralFitsNegatedTarget(literal.magnitude, "Int32", target)) {
+                            reportError(
+                                negatedIntegerLiteral,
+                                "Integer literal '" + literal.magnitude + "' does not fit target type Int32.");
+                        }
+                        type = defaultIntegerLiteralType();
+                        analysisResult.exprTypes[unary->operand.get()] = type;
+                    }
+                }
+            } else {
+                reportError(unary, "Unary operator '-' requires a numeric operand, got " + operandType.describe() + ".");
+                type = makeUnknownType();
+            }
+        } else if (unary->op.rfind("as:", 0) == 0) {
+            const std::string targetName = unary->op.substr(3);
+            const bool targetNumeric = isNumericTypeName(targetName) && targetName != "Char";
+            const bool sourceNumeric = operandType.isUnknown() || isNumericTypeName(operandType.name) ||
+                isNumericLiteralType(operandType) || operandType.name=="Char";
+            if (!targetNumeric) {
+                reportError(unary, "`as` casting target must be a numeric type, got " + targetName + ". Hint: cast between integer/float types, e.g. `value as Int64`; use `Char.from(n)` for Char.");
+                type = makeUnknownType();
+            } else if (!sourceNumeric) {
+                reportError(unary, "`as` casting requires a numeric operand, got " + operandType.describe() + ". Hint: only integer, float, and Char values can be cast with `as`.");
+                type = makeUnknownType();
+            } else {
+                type = makePlainType(targetName);
+            }
+        } else if (unary->op == "~") {
+            if (!operandType.isUnknown() &&
+                !((isIntegerLikeTypeName(operandType.name) &&
+                   operandType.name != "Char") ||
+                  isIntegerLiteralType(operandType))) {
+                reportError(
+                    unary,
+                    "Bitwise operator '~' requires an integer operand, got " +
+                        operandType.describe() +
+                        ". Hint: '~' flips every bit of an integer; use `not` "
+                        "for Bool negation.");
+                type = makeUnknownType();
+            } else {
+                type = isNumericLiteralType(operandType)
+                    ? normalizeInferredLiteralType(operandType)
+                    : operandType;
+            }
+        } else if (unary->op == "not") {
+            if (!operandType.isUnknown() && operandType.name != "Bool") {
+                reportError(unary, "Unary operator 'not' requires Bool, got " + operandType.describe() + ".");
+                type = makeUnknownType();
+            } else {
+                type = makePlainType("Bool");
+            }
+        }
+    } else if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+        if (binary->op == ".." || binary->op == "..=") {
+            const ResolvedType int32Type = makePlainType("Int32");
+            const ResolvedType charType = makePlainType("Char");
+            const ResolvedType* endpointExpected = nullptr;
+            if (expectedType && expectedType->name == "Range" && expectedType->params.size() == 1 &&
+                isSupportedRangeElementType(expectedType->params.front())) {
+                endpointExpected = &expectedType->params.front();
+            }
+            ResolvedType leftType = analyzeExpr(binary->left.get(), endpointExpected);
+            ResolvedType rightType;
+            bool rightAnalyzed = false;
+            if (!endpointExpected) {
+                if (isIntegerLiteralType(leftType)) {
+                    rightType = analyzeExpr(binary->right.get());
+                    rightAnalyzed = true;
+                    if (isSupportedRangeElementType(rightType)) {
+                        endpointExpected = &rightType;
+                    } else if (isIntegerLiteralType(rightType)) {
+                        endpointExpected = &int32Type;
+                    }
+                    leftType = analyzeExpr(binary->left.get(), endpointExpected);
+                    if (isIntegerLiteralType(rightType) && endpointExpected) {
+                        rightType = analyzeExpr(binary->right.get(), endpointExpected);
+                    }
+                } else if (isSupportedRangeElementType(leftType)) {
+                    endpointExpected = &leftType;
+                }
+            }
+            if (!rightAnalyzed) {
+                rightType = analyzeExpr(binary->right.get(), endpointExpected);
+            }
+            if (isSupportedRangeElementType(leftType) && isSupportedRangeElementType(rightType) &&
+                sameType(leftType, rightType)) {
+                type = makePlainType("Range");
+                type.params.push_back(leftType);
+            } else {
+                if (!leftType.isUnknown() && !rightType.isUnknown()) {
+                    reportError(
+                        binary,
+                        "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types, got " +
+                            leftType.describe() + " and " + rightType.describe() + ".");
+                }
+                type = makeUnknownType();
+            }
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+
+        if (binary->op == "in") {
+            const ResolvedType rightType = analyzeExpr(binary->right.get());
+            const ResolvedType leftType = isSupportedRangeType(rightType)
+                ? analyzeExpr(binary->left.get(), &rightType.params.front())
+                : analyzeExpr(binary->left.get());
+            if (isSupportedRangeType(rightType) && isSupportedRangeElementType(leftType) &&
+                sameType(leftType, rightType.params.front())) {
+                type = makePlainType("Bool");
+            } else {
+                if (!leftType.isUnknown() && !rightType.isUnknown()) {
+                    reportError(
+                        binary,
+                        "Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair, got " +
+                            leftType.describe() + " and " + rightType.describe() + ".");
+                }
+                type = makeUnknownType();
+            }
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+
+        if (binary->op == "is") {
+            // `value is variant` (Setya, 2026-12-19): tests which
+            // variant a choice value holds and yields Bool. It
+            // binds nothing and does not consume the value; payload
+            // binding stays with `pick`. The right side is a bare
+            // variant tag, never an expression.
+            const ResolvedType leftType = analyzeExpr(binary->left.get());
+            const auto* variantIdent =
+                dynamic_cast<const IdentExpr*>(binary->right.get());
+            const std::string variantName =
+                variantIdent ? variantIdent->name : std::string{};
+            if (!leftType.isUnknown()) {
+                const ChoiceInfo* choice = lookupChoiceForType(leftType);
+                if (choice == nullptr) {
+                    reportError(
+                        binary,
+                        "Operator `is` only tests a choice variant, but the "
+                        "left side has type " + leftType.describe() +
+                            ". Hint: write `value is variant` where `value` is "
+                            "a choice (or Result/Maybe), for example "
+                            "`shape is circle`; use `==` to compare plain values.");
+                } else if (choice->variants.find(variantName) ==
+                           choice->variants.end()) {
+                    std::string known;
+                    for (const auto& tag : choice->variantOrder) {
+                        if (!known.empty()) {
+                            known += ", ";
+                        }
+                        known += "`" + tag + "`";
+                    }
+                    reportError(
+                        binary->right.get(),
+                        "Unknown choice variant '" + variantName + "' for type '" +
+                            leftType.name + "'. Hint: `" + leftType.name +
+                            "` declares " + known + ".");
+                }
+            }
+            type = makePlainType("Bool");
+            analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+
+        const bool isLogical = binary->op == "and" || binary->op == "or";
+        const bool isComparison = binary->op == "==" || binary->op == "!=" || binary->op == "<" || binary->op == "<=" ||
+            binary->op == ">" || binary->op == ">=";
+        const ResolvedType* operandExpected = (expectedType && isConcreteNumericType(*expectedType)) ? expectedType : nullptr;
+        ResolvedType leftType = analyzeExpr(binary->left.get(), operandExpected);
+        ResolvedType rightType = analyzeExpr(binary->right.get(), operandExpected);
+
+        const auto preferredType = numericLiteralContextType(operandExpected, leftType, rightType);
+        if (preferredType.has_value()) {
+            if (isNumericLiteralType(leftType)) {
+                leftType = analyzeExpr(binary->left.get(), &*preferredType);
+            }
+            if (isNumericLiteralType(rightType)) {
+                rightType = analyzeExpr(binary->right.get(), &*preferredType);
+            }
+        }
+
+        if (leftType.isOpaqueExternal()) {
+            reportError(binary->left.get(), opaqueExternalValueUseMessage(leftType, isComparison ? "comparison operand" : "arithmetic operand"));
+        }
+        if (rightType.isOpaqueExternal()) {
+            reportError(binary->right.get(), opaqueExternalValueUseMessage(rightType, isComparison ? "comparison operand" : "arithmetic operand"));
+        }
+
+        auto getOpMethod = [](const std::string& op) -> std::string {
+            if (op == "+") return "add";
+            if (op == "-") return "sub";
+            if (op == "*") return "mul";
+            if (op == "/") return "div";
+            if (op == "==" || op == "!=") return "equal";
+            if (op == "<" || op == ">" || op == "<=" || op == ">=") return "compare";
+            return "";
+        };
+
+        std::string opMethod = getOpMethod(binary->op);
+        const FunctionSignature* opMethodSig = nullptr;
+        std::optional<MethodSignature> boundOpMethod;
+        if (!opMethod.empty() && !leftType.isUnknown()) {
+            if (leftType.isGeneric) {
+                // An operator on a type parameter is available only
+                // when a bound contract provides the operator method
+                // (`add`/`equal`/`compare`); the definition is
+                // checked against the bound, not a concrete type.
+                boundOpMethod = contractMethodSignature(leftType, opMethod);
+                if (boundOpMethod.has_value()) {
+                    opMethodSig = &boundOpMethod->function;
+                }
+            } else {
+                opMethodSig = lookupFunctionSignature(leftType.name + "." + opMethod);
+                if (opMethodSig && !leftType.nominalIdentity.empty() &&
+                    opMethodSig->receiverType.has_value() &&
+                    !opMethodSig->receiverType->nominalIdentity.empty() &&
+                    leftType.nominalIdentity !=
+                        opMethodSig->receiverType->nominalIdentity) {
+                    opMethodSig = nullptr;
+                }
+            }
+        }
+
+        if (isLogical) {
+            if (!leftType.isUnknown() && leftType.name != "Bool") {
+                reportError(binary->left.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + leftType.describe() + ".");
+            }
+            if (!rightType.isUnknown() && rightType.name != "Bool") {
+                reportError(binary->right.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + rightType.describe() + ".");
+            }
+            type = makePlainType("Bool");
+        } else if (leftType.isOpaqueExternal() || rightType.isOpaqueExternal()) {
+            type = makeUnknownType();
+        } else if (opMethodSig != nullptr) {
+            // Right operand must match the method's other parameter
+            // (paramTypes excludes the receiver).
+            if (!opMethodSig->paramTypes.empty() && !rightType.isUnknown()) {
+                const ResolvedType& other = opMethodSig->paramTypes.back();
+                ResolvedType otherReferent = other;
+                otherReferent.viewKind.clear();
+                otherReferent.viewScope.clear();
+                if (!canAssignType(rightType, other) && !sameType(rightType, other) &&
+                    !sameType(rightType, otherReferent)) {
+                    reportError(binary->right.get(),
+                        "Operator '" + binary->op + "' on '" + leftType.describe() +
+                            "' expects '" + other.describe() + "', got '" +
+                            rightType.describe() + "'.");
+                }
+            }
+            if (isComparison) {
+                // equal -> Bool (!= negates); compare -> Int32 (ordering
+                // compares the result against zero).
+                const std::string want = opMethod == "compare" ? "Int32" : "Bool";
+                if (opMethodSig->returnType.name != want) {
+                    reportError(
+                        binary,
+                        "Operator method '" + leftType.name + "." + opMethod +
+                            "' must return " + want + " for comparison '" + binary->op +
+                            "', got " + opMethodSig->returnType.describe() + ".");
+                    type = makeUnknownType();
+                } else {
+                    type = makePlainType("Bool");
+                }
+            } else {
+                type = opMethodSig->returnType;
+            }
+        } else if (isComparison && (leftType.name == "Range" || rightType.name == "Range")) {
+            reportError(binary, "Range values support `in` membership only; range comparisons are not supported.");
+            type = makeUnknownType();
+        } else if (isComparison) {
+            // Comparison whitelist (maturity K11/K12): numeric scalars
+            // (including Char) support every comparison; Bool and Str
+            // support equality only, as does Unit (one value, so ==
+            // is always true). Aggregates, String, Span and
+            // collections have no ratified comparison semantics and no
+            // backend lowering, so they are rejected here with a span
+            // instead of passing check and failing (or, for Span in the
+            // text backend, silently comparing bytes) later. A custom
+            // equal/compare operator method remains the extension path.
+            const bool equality = binary->op == "==" || binary->op == "!=";
+            const auto comparableScalar = [](const ResolvedType& t) {
+                return isNumericTypeName(t.name) || isNumericLiteralType(t);
+            };
+            const bool supportedComparison =
+                (comparableScalar(leftType) && comparableScalar(rightType) &&
+                 canCompareTypes(leftType, rightType)) ||
+                (equality && leftType.name == "Unit" && rightType.name == "Unit") ||
+                (equality && leftType.name == "Bool" && rightType.name == "Bool") ||
+                (equality && leftType.name == "Str" && rightType.name == "Str") ||
+                (equality && leftType.name == "Id" && sameType(leftType, rightType));
+            if (!leftType.isUnknown() && !rightType.isUnknown() && !supportedComparison) {
+                if (!canAssignType(rightType, leftType) && !canAssignType(leftType, rightType) &&
+                    !canCompareTypes(leftType, rightType)) {
+                    reportError(binary, "Incompatible comparison operands: " + leftType.describe() + " and " + rightType.describe());
+                } else if (leftType.name == "Id" || rightType.name == "Id") {
+                    reportError(
+                        binary,
+                        "`" + (leftType.name == "Id" ? leftType : rightType).describe() +
+                            "` handles support `==` and `!=` only; ordering, arithmetic "
+                            "and conversion to an integer are not supported. Hint: keep "
+                            "the `Id` and read the payload through `arena.get(id)`.");
+                } else {
+                    reportError(
+                        binary,
+                        "Comparison '" + binary->op + "' on type '" + leftType.describe() +
+                            "' is not supported (numeric scalars and Char support all comparisons; "
+                            "Bool, Str and Unit support == and != only).");
+                }
+            }
+            type = makePlainType("Bool");
+        } else if (!leftType.isUnknown() && !rightType.isUnknown() &&
+                   (binary->op == "&" || binary->op == "|" ||
+                    binary->op == "^" || binary->op == "<<" ||
+                    binary->op == ">>")) {
+            // Bitwise operators (PRD section 6; Setya, 2026-12-19):
+            // integer operands of one type, result that type. A
+            // shift count at or beyond the type width (or negative)
+            // is a runtime defect in every mode, checked in both
+            // backends; `>>` is arithmetic on signed types and
+            // logical on unsigned types.
+            const auto integerOperand = [](const ResolvedType& t) {
+                return (isIntegerLikeTypeName(t.name) && t.name != "Char") ||
+                    isIntegerLiteralType(t);
+            };
+            if (integerOperand(leftType) && integerOperand(rightType) &&
+                (sameType(leftType, rightType) ||
+                 isIntegerLiteralType(leftType) ||
+                 isIntegerLiteralType(rightType))) {
+                type = isNumericLiteralType(leftType)
+                    ? normalizeInferredLiteralType(leftType)
+                    : leftType;
+                if (isNumericLiteralType(leftType) &&
+                    !isNumericLiteralType(rightType)) {
+                    type = rightType;
+                }
+            } else {
+                reportError(
+                    binary,
+                    "Bitwise operator '" + binary->op +
+                        "' requires integer operands of the same type, got " +
+                        leftType.describe() + " and " + rightType.describe() +
+                        ". Hint: bitwise operators work on one integer type; "
+                        "cast with `as` first if the widths differ, and use "
+                        "`and`/`or` for Bool logic.");
+                type = makeUnknownType();
+            }
+        } else if (!leftType.isUnknown() && !rightType.isUnknown() &&
+                   (leftType.name == "Char" || rightType.name == "Char")) {
+            // Char arithmetic could produce a non-scalar value (negative,
+            // surrogate, above U+10FFFF), violating the Char invariant;
+            // no ratified semantics exist, so reject honestly (K13,
+            // escalated to Setya) instead of wrapping silently.
+            reportError(
+                binary,
+                "Arithmetic operator '" + binary->op +
+                    "' on Char is not supported: Char is a Unicode scalar value, "
+                    "not an integer (comparison and Char ranges remain supported).");
+            type = makeUnknownType();
+        } else if (!leftType.isUnknown() && !rightType.isUnknown() && binary->op == "%") {
+            const bool integerOperands = sameType(leftType, rightType) &&
+                (isIntegerLikeTypeName(leftType.name) || isIntegerLiteralType(leftType)) &&
+                (isIntegerLikeTypeName(rightType.name) || isIntegerLiteralType(rightType));
+            if (integerOperands) {
+                type = leftType;
+            } else {
+                reportError(
+                    binary,
+                    "Modulo operator '%' requires integer operands of the same type, got " +
+                        leftType.describe() + " and " + rightType.describe() + ".");
+                type = makeUnknownType();
+            }
+        } else if (!leftType.isUnknown() && !rightType.isUnknown()) {
+            if (sameType(leftType, rightType) && isNumericTypeName(leftType.name)) {
+                type = leftType;
+            } else {
+                reportError(binary, "Incompatible arithmetic operands: " + leftType.describe() + " and " + rightType.describe());
+                type = makeUnknownType();
+            }
+        }
+    } else if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (analyzeCallExpr(call, expectedType, type)) {
+            return type;
+        }
+    } else if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+        const ResolvedType objectType = analyzeExpr(member->object.get());
+
+        if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
+            const auto sym = lookupSymbol(objectIdent->name);
+            if (sym && sym->kind == SymbolKind::Module) {
+                // A module alias exposes shared functions to call and
+                // shared types to import by name; it is not a value
+                // namespace. In particular a `static` stays private to
+                // its module (there is no `share static`), so reading
+                // `left.secret` must fail here with a tutor diagnostic
+                // instead of typing as an unknown value that only the
+                // backend rejects.
+                const auto exported = sym->moduleInfo
+                    ? sym->moduleInfo->exportedItems.find(member->member)
+                    : std::unordered_map<std::string, ImportedBinding>::const_iterator{};
+                const bool isExported = sym->moduleInfo &&
+                    exported != sym->moduleInfo->exportedItems.end();
+                if (isExported && exported->second.kind == SymbolKind::Function) {
+                    reportError(
+                        member,
+                        "Module member '" + objectIdent->name + "." + member->member +
+                            "' is a function, not a value. Call it, for example `" +
+                            objectIdent->name + "." + member->member + "(...)`.");
+                } else if (isExported &&
+                           (exported->second.kind == SymbolKind::Shape ||
+                            exported->second.kind == SymbolKind::Choice)) {
+                    reportError(
+                        member,
+                        "Module member '" + objectIdent->name + "." + member->member +
+                            "' is a type, not a value. Import it by name, for example "
+                            "`import ...{ " + member->member + " }`, then use it as a type.");
+                } else {
+                    reportError(
+                        member,
+                        "Module '" + objectIdent->name + "' does not expose a value member '" +
+                            member->member + "'. A `static` stays private to its module; "
+                            "expose it through a shared function if other modules need it, "
+                            "for example `share fn get_" + member->member + "() ...`.");
+                }
+                type = makeUnknownType(member->member);
+                analysisResult.exprTypes[expr] = type;
+                return type;
+            }
+        }
+
+        if (!objectType.isUnknown()) {
+            if (objectType.name == "Id" || objectType.name == "ArenaError") {
+                reportError(
+                    member,
+                    "`" + objectType.describe() +
+                        "` is opaque and has no fields or methods; " +
+                        (objectType.name == "Id"
+                             ? "pass the handle to `arena.get(id)`, `arena.get_mut(id)`, "
+                               "`arena.try_get(id)` or `arena.try_get_mut(id)`."
+                             : "discriminate it with `pick` (`StaleId`, `ForeignId`, `OutOfBounds`)."));
+                type = makeUnknownType(member->member);
+            } else if (objectType.isOpaqueExternal()) {
+                reportError(member->object.get(), opaqueExternalValueUseMessage(objectType, "member access"));
+            } else if (const ShapeInfo* fieldShape = lookupShapeForType(objectType);
+                       fieldShape != nullptr &&
+                       fieldShape->fields.find(member->member) != fieldShape->fields.end()) {
+                // A field and a method may share a name: a plain member
+                // access reads the field, while `value.name(...)` still
+                // resolves the method through the call path. Preferring
+                // the method here typed the field access as an unknown
+                // method placeholder and failed only in the backend.
+                ResolvedType fieldType = instantiateGenericType(
+                    fieldShape->fields.at(member->member),
+                    fieldShape->typeParams,
+                    objectType.params,
+                    "shape '" + objectType.name + "'");
+                if (fieldShape->isViewShape) {
+                    fieldType = bindFormalScopeName(fieldType, fieldShape->scopeParamName, objectType.scopeName);
+                }
+                type = adaptMemberType(objectType, fieldType);
+            } else if (const auto methodSignature = lookupMethodSignature(objectType, member->member);
+                       methodSignature.has_value()) {
+                if (methodSignature->isUnratifiedBuiltin) {
+                    reportError(
+                        member,
+                        builtin_methods::unratifiedBuiltinMethodMessage(
+                            objectType.name, member->member));
+                }
+                type = makeUnknownType(member->member);
+            } else if (objectType.name == "Tuple") {
+                const auto index = parseTupleProjectionIndex(member->member);
+                if (!index.has_value()) {
+                    reportError(member, "Tuple projection requires a numeric index such as `.0`.");
+                } else if (*index >= objectType.params.size()) {
+                    reportError(
+                        member,
+                        "Tuple projection index " + std::to_string(*index) + " is out of range for a tuple with " +
+                            std::to_string(objectType.params.size()) +
+                            (objectType.params.size() == 1 ? " element." : " elements."));
+                } else {
+                    member->member = std::to_string(*index);
+                    type = adaptMemberType(objectType, objectType.params[*index]);
+                }
+            } else {
+                const ShapeInfo* shape = lookupShapeForType(objectType);
+                if (!shape) {
+                    if (objectType.isGeneric) {
+                        reportError(
+                            member,
+                            "Type parameter '" + objectType.name +
+                                "' has no field '" + member->member +
+                                "': a generic parameter only offers what "
+                                "its bounds promise. Hint: add a bound "
+                                "contract with a method for this access, "
+                                "for example `with " + objectType.name +
+                                ": Show` and `" + objectType.name +
+                                "` value `.show()`.");
+                    } else if (!objectType.nominalIdentity.empty() &&
+                        lookupChoiceForType(objectType) == nullptr) {
+                        reportError(
+                            member,
+                            "Type " + objectType.describeWithOrigin() +
+                                " does not expose its fields here because its declaration "
+                                "is not imported in this module. Hint: import the type by "
+                                "name, for example `import ...{ " + objectType.name +
+                                " }`, or use a shared function from its module.");
+                    } else {
+                        reportError(member, "Type '" + objectType.name + "' does not expose fields.");
+                    }
+                } else {
+                    const auto fieldIt = shape->fields.find(member->member);
+                    if (fieldIt == shape->fields.end()) {
+                        reportError(member, "Unknown field '" + member->member + "' on type " + objectType.describeWithOrigin() + ".");
+                    } else {
+                        ResolvedType fieldType = instantiateGenericType(
+                            fieldIt->second,
+                            shape->typeParams,
+                            objectType.params,
+                            "shape '" + objectType.name + "'");
+                        if (shape->isViewShape) {
+                            fieldType = bindFormalScopeName(fieldType, shape->scopeParamName, objectType.scopeName);
+                        }
+                        type = adaptMemberType(objectType, fieldType);
+                    }
+                }
+            }
+        }
+    }
+
+    analysisResult.exprTypes[expr] = type;
+    return type;
+}
+
+} // namespace claw::frontend

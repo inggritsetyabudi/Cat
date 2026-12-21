@@ -11,7 +11,7 @@ benar; runtime C/legacy harus benar-benar pensiun (bottleneck masa
 depan); tanpa penurunan standar/penyederhanaan; kejujuran absolut —
 tidak mengklaim yang belum terbukti.
 
-**Otoritas:** PRD (`design/prd/PRD.md`) + dokumen desain Setya adalah
+**Otoritas:** PRD (`docs/design/prd/PRD.md`) + dokumen desain Setya adalah
 otoritas inventaris; keputusan chat Setya yang tercatat
 (`~/memory/topics/cat.md`, `MEMORY.md`) juga otoritatif dan keputusan
 eksplisit yang lebih baru menang atas teks PRD basi. Setiap konflik
@@ -19,10 +19,10 @@ PRD vs kode/SPEC/desain/keputusan ditandai **[conflict]** dengan sumber
 persisnya, **tidak** diselesaikan/dikarang/disederhanakan di dokumen
 ini. `SPEC.md` adalah referensi subset terimplementasi, bukan otoritas
 desain; `docs/compiler/STATUS.md` keadaan implementasi; ledger G2
-`design/FEATURE-STATUS.md` (490 ID: 62 `[diterima compiler]`, 304
+`docs/design/FEATURE-STATUS.md` (490 ID: 62 `[diterima compiler]`, 304
 `[diputuskan]`, 124 `[diusulkan]` sesudah 14 atom PRD §22 pada
 rekonsiliasi keputusan 19 Des 2026) tetap ledger
-`design/FEATURE-STATUS.md` (477 ID: 63 `[diterima compiler]`, 290
+`docs/design/FEATURE-STATUS.md` (477 ID: 63 `[diterima compiler]`, 290
 `[diputuskan]`, 124 `[diusulkan]` pada audit dasarnya) tetap ledger
 label per irisan — dokumen ini inventaris per **bentuk sintaks**, bukan
 ledger label kedua, dan tidak menaikkan label G2 apa pun.
@@ -37,25 +37,25 @@ pada lapisan itu (termasuk dibuang diam-diam); `—` tidak berlaku;
 `?` belum terbukti pada audit ini. Kolom MIR→LIR menilai representasi
 MIR + lowering LIR saja, **bukan** klaim eksekusi native/backend
 (sesuai arahan frontend-first). Kolom Diag adalah kode yang benar-benar
-dihasilkan `compiler/frontend/diagnostics/diagnostics.cpp` hari ini
+dihasilkan `compiler/claw_frontend/diagnostics/diagnostics.cpp` hari ini
 (pemetaan per-stage, lihat §Diagnostik), bukan kode ideal per bentuk.
 
-Verifikasi mekanis: `python3 tests/semantic/audit_frontend_inventory.py`
+Verifikasi mekanis: `python3 compiler/claw_tests/semantic/audit_frontend_inventory.py`
 mengekstrak AST struct, TokenKind, keyword, varian MirInst/LirInst,
 kode CAT, dispatch per lapisan, dan hitungan fixture langsung dari
 tree, lalu menggagalkan diri bila ada AST struct/TokenKind/kode
 CAT/MirInst/LirInst yang tidak disebut dokumen ini atau fixture yang
 dikutip tidak ada. Angka di bawah dari skrip itu pada basis `4f413f4`.
 Sejak 20 Des 2026 audit ini dan guard inventaris bentuk sintaks
-(`tests/semantic/run_syntax_inventory_guard.py`, dipulihkan dari probe
+(`compiler/claw_tests/semantic/run_syntax_inventory_guard.py`, dipulihkan dari probe
 divergensi yang dihapus Fase 4) berjalan di ctest kedua varian build
-dan di `tests/run_all_tests.sh` — bentuk sintaks baru tidak bisa lagi
+dan di `compiler/claw_tests/run_all_tests.sh` — bentuk sintaks baru tidak bisa lagi
 mendarat tanpa terlacak diam-diam. Pada pemulihan itu audit menemukan
 21 nama belum disebut dokumen ini (node/token closure, f-string,
 bitwise, annotation `@`, TypeBound dari irisan keputusan final);
 baris-baris terkait kini menyebutnya. Hitungan mekanis diverifikasi ulang
 21 Des 2026 pada basis `60a9844` dengan
-`python3 tests/semantic/audit_frontend_inventory.py`:
+`python3 compiler/claw_tests/semantic/audit_frontend_inventory.py`:
 58 AST struct, 95 TokenKind (38 keyword), MirInst/LirInst 21/25,
 14 kode CAT (CAT0302/CAT0303 ikut), 686 fixture semantik
 (497 `revise_bad_*`), 110 baris bentuk.
@@ -64,11 +64,11 @@ baris-baris terkait kini menyebutnya. Hitungan mekanis diverifikasi ulang
 
 | Objek | Hitungan | Sumber |
 |---|---|---|
-| AST struct di `ast.h` | 51 (17 Expr, 14 Stmt, 6 Decl, sisanya node pendukung/pattern/tipe/modul) | `compiler/frontend/ast/ast.h` |
-| TokenKind | 78 (37 keyword) | `compiler/frontend/lexer/lexer.h`, keyword di `lexer.cpp` |
-| MirInst / LirInst | 21 / 25 varian; MirDecl/LirDecl 4/4 | `compiler/ir/mir/mir.h`, `compiler/ir/lir/lir.h` |
+| AST struct di `ast.h` | 51 (17 Expr, 14 Stmt, 6 Decl, sisanya node pendukung/pattern/tipe/modul) | `compiler/claw_frontend/ast/ast.h` |
+| TokenKind | 78 (37 keyword) | `compiler/claw_frontend/lexer/lexer.h`, keyword di `lexer.cpp` |
+| MirInst / LirInst | 21 / 25 varian; MirDecl/LirDecl 4/4 | `compiler/claw_ir/mir/mir.h`, `compiler/claw_ir/lir/lir.h` |
 | Kode CAT di compiler | 12: CAT0000 CAT0001 CAT0002 CAT0003 CAT0004 CAT0006 CAT0007 CAT0008 CAT0200 CAT0201 CAT0202 CAT0301 (CAT0005 tidak ada) | grep `compiler/**/*.cpp` |
-| Fixture semantik | 699 `.cat` di `tests/semantic/fixtures/` (507 `revise_bad_*`), diperbarui 21 Des 2026 basis `eb4f6e8` | `find tests/semantic/fixtures -name '*.cat'` (rekursif, sama dengan audit) |
+| Fixture semantik | 699 `.cat` di `compiler/claw_tests/semantic/fixtures/` (507 `revise_bad_*`), diperbarui 21 Des 2026 basis `eb4f6e8` | `find compiler/claw_tests/semantic/fixtures -name '*.cat'` (rekursif, sama dengan audit) |
 | Baris bentuk inventaris | 110 (`F-LEX` 12, `F-TYPE` 20, `F-DECL` 22, `F-STMT` 16, `F-EXPR` 22, `F-PAT` 9, `F-BUILTIN` 9) | dokumen ini, dihitung skrip |
 
 Fakta dispatch yang menentukan banyak status di bawah (dari skrip +
@@ -76,7 +76,7 @@ baca kode):
 
 - **LIR tidak menyentuh AST sama sekali** (0 referensi node AST);
   LIR mengonsumsi MIR lewat `std::visit` exhaustif atas 21 MirInst di
-  `compiler/ir/lir/lir_lower.cpp` — varian MIR baru yang belum
+  `compiler/claw_ir/lir/lir_lower.cpp` — varian MIR baru yang belum
   ditangani LIR gagal compile. Ini jaminan terkuat antar-lapisan.
 - **MIR expr dispatch lengkap** untuk 17/17 Expr; **MIR stmt 13/14**
   Stmt (BlockStmt bukan statement sumber, lihat F-STMT-14); fallback
@@ -256,7 +256,7 @@ tiap butir adalah keadaan sesudah §22.
 15. **[conflict] Borrow checking dataflow (PRD §9, v0.7) vs leksikal
     primer + gerbang MIR parsial.** PRD §9 merumuskan dataflow +
     liveness + elision, `ref mut[s]` ditolak v1. Kode: checker
-    leksikal `compiler/ownership` primer; gerbang MIR CFG/move/borrow
+    leksikal `compiler/claw_ownership` primer; gerbang MIR CFG/move/borrow
     adalah cek kedua level-liveness dengan hitungan untracked
     (`claw mir-check`: untracked-drops/call-args/borrow-bindings);
     STATUS menyatakan ini bukan checker dataflow v0.7 selesai.
@@ -305,7 +305,7 @@ field `owner.map` tetap boleh).
 
 | ID | Bentuk (sumber) | Parser | Sema+Own | HIR | MIR→LIR | Dead | Diag | Bukti / catatan |
 |---|---|---|---|---|---|---|---|---|
-| F-LEX-01 | komentar `//`, blok `/* */` bersarang | ● | — | — | — | — | CAT0001 | `lexer_nested_valid.cat`, `lexer_unterminated_*.cat`, `tests/semantic/run_lexer_comment_tests.py` |
+| F-LEX-01 | komentar `//`, blok `/* */` bersarang | ● | — | — | — | — | CAT0001 | `lexer_nested_valid.cat`, `lexer_unterminated_*.cat`, `compiler/claw_tests/semantic/run_lexer_comment_tests.py` |
 | F-LEX-02 | doc comment `///` melekat deklarasi berikut (PRD §12) | ● | ◐ | ○ | ○ | — | CAT0007 | `revise_doc_comments.cat`; peringatan non-share/tanpa deklarasi; HIR/MIR tidak membawa dokumentasi (claw doc parse-only satu file, STATUS) |
 | F-LEX-03 | identifier + aturan huruf (PRD §4): tipe kapital, lain kecil, varian pengguna kecil, Ok/Fail/Some/None kapital | ● | ● | — | — | — | CAT0006 | `revise_name_case.cat`, `revise_bad_case_*.cat`, `revise_bad_binding_true.cat`, `revise_bad_binding_false.cat`, `revise_bad_variant_true.cat` |
 | F-LEX-04 | scalar case-insensitive daftar tertutup + alias Int/UInt/Float (PRD §4) | ● | ● | ◐ | ● | — | CAT0006 | `revise_builtin_type_name_case.cat`, `revise_bad_builtin_*_case.cat`; HIR mencetak tipe sema canonical |
@@ -342,7 +342,7 @@ bound generik.
 | F-TYPE-13 | `Set[T]` `Map[K,V]` `Queue[T]` | ● | ◐ | ● | ● | — | CAT0006 | tipe Set/Map terlacak frontend, literal/method/storage staged bernama; Queue staged penuh; `revise_bad_map_len_staged.cat`, `revise_bad_queue_*.cat` |
 | F-TYPE-14 | `Result[T,E]` `Maybe[T]` must-use (AGENTS/PRD §5) | ● | ● | ● | ● | — | CAT0006 | `revise_maybe.cat`, `revise_error_handling.cat`, `revise_bad_unused_result.cat`, `revise_bad_unused_maybe.cat`, `revise_ignore_must_use.cat` |
 | F-TYPE-15 | `Anchor[T]` sel heap stabil | ● | ◐ | ● | ● | — | CAT0006 | `revise_anchor.cat`, `revise_bad_anchor_*.cat`; nested payload terbatas |
-| F-TYPE-16 | `Arena[T]` `Id[T]` `ArenaError` final (PRD §21, Setya 19 Des) | ● | ● | ◐ | ● | — | CAT0006 | `tests/semantic/fixtures/arena_final/`; `Pool[T, N]` frontend saja (parser/sema/HIR/MIR/LIR tag `Pool.*`), lowering inline ditolak bernama di admission; `Arena.pool()` bukan konstruktor, `bump` bukan bagian desain; HIR mencetak sebagai call/member biasa, tanpa node khusus |
+| F-TYPE-16 | `Arena[T]` `Id[T]` `ArenaError` final (PRD §21, Setya 19 Des) | ● | ● | ◐ | ● | — | CAT0006 | `compiler/claw_tests/semantic/fixtures/arena_final/`; `Pool[T, N]` frontend saja (parser/sema/HIR/MIR/LIR tag `Pool.*`), lowering inline ditolak bernama di admission; `Arena.pool()` bukan konstruktor, `bump` bukan bagian desain; HIR mencetak sebagai call/member biasa, tanpa node khusus |
 | F-TYPE-17 | `Never` (cabang return/defect, PRD §3) | ○ | ● | ◐ | ● | — | — | tidak bisa ditulis pengguna — probe P2: `-> Never` ditolak `error[CAT0006]: Unknown type: Never`; internal sema/MIR |
 | F-TYPE-18 | tipe fungsi `fn(A) -> R` / closure | ● | ● | ● | ● | ○ | CAT0006 | §22 butir 10 irisan frontend: tangkapan pinjam/move, escape wajib move, panggilan nilai fn-type; lowering native ditolak bernama; fixture `closure_fstring/` |
 | F-TYPE-19 | tipe raw/foreign `raw CStr`, Addr/RawPtr/Fn (PRD §15) | ○ | ◐ | ○ | ◐ | — | CAT0006 | [conflict] butir 1; handle raw/foreign ditolak bernama di admission, tipe hampir tidak bisa lahir (cat.md 12 Des) |
@@ -370,7 +370,7 @@ bound generik.
 | F-DECL-16 | `import work.module.name` / `work.module.{...}` / `work.module.Shape` | ● | ● | ◐ | ● | ○ | CAT0003 | `work` = root workspace (Setya 18 Des); terparse sebagai path biasa, sema/workspace yang memberi arti |
 | F-DECL-17 | `import super.{ item }` satu level (PRD §17) | ● | ● | ◐ | ● | ○ | CAT0003 | `revise_super_import/`, `revise_bad_super_directory/`; `import super.name` tanpa kurung tidak terparse — probe P8: `error[CAT0002]: Expected '{' for import items` |
 | F-DECL-18 | siklus import, alias ganda, path tak teratasi, bocor tipe privat | ● | ● | — | — | — | CAT0003 | `revise_bad_module_cycle/`, `revise_bad_duplicate_module_aliases/` |
-| F-DECL-19 | `foreign c { fn ... }` (PRD §15, §22 butir 6) | ● | ● | ● | ◐ | — (exempt) | CAT0002/CAT0006/CAT0303 | keputusan final Setya 19 Des 2026 poin 6: signature hanya di kode, claw.toml penautan; parser menolak bahasa selain c/body/self/share/annotation/blok kosong bernama, sema external contract raw-only (panggilan hanya raw, tipe skalar terbukti + `raw CStr`), HIR `hir.foreign c fn`, MIR/LIR metadata fromForeignBlock, admission menerima lowering skalar (Int32/Int64/UInt32/UInt64/USize/Float32/Float64, return Unit) di dalam raw melawan libc default lewat external contract yang sama, `raw CStr` ditolak bernama; signature legacy claw.toml warning CAT0303 masih bekerja (`tests/semantic/fixtures/foreign_c/`, `revise_foreign_c_scalar.cat`) |
+| F-DECL-19 | `foreign c { fn ... }` (PRD §15, §22 butir 6) | ● | ● | ● | ◐ | — (exempt) | CAT0002/CAT0006/CAT0303 | keputusan final Setya 19 Des 2026 poin 6: signature hanya di kode, claw.toml penautan; parser menolak bahasa selain c/body/self/share/annotation/blok kosong bernama, sema external contract raw-only (panggilan hanya raw, tipe skalar terbukti + `raw CStr`), HIR `hir.foreign c fn`, MIR/LIR metadata fromForeignBlock, admission menerima lowering skalar (Int32/Int64/UInt32/UInt64/USize/Float32/Float64, return Unit) di dalam raw melawan libc default lewat external contract yang sama, `raw CStr` ditolak bernama; signature legacy claw.toml warning CAT0303 masih bekerja (`compiler/claw_tests/semantic/fixtures/foreign_c/`, `revise_foreign_c_scalar.cat`) |
 | F-DECL-20 | annotation `@constructor/@test/@deprecated` (PRD §15) | ● | ● | ● | ● | ● | CAT0002/CAT0006 | keputusan final Setya 19 Des 2026 poin 7 menutup [conflict] butir 2: token `@` (TokenKind At), daftar tertutup PRD §15, annotation tak dikenal (`@derive`/`@inline`) error bernama tidak diabaikan, tanpa `@` ditolak bernama, argumen/duplikat/target salah ditolak; `@constructor` shape non-generik membangkitkan `new` di modul yang sama, `@test` fn root dead-code, `@deprecated` fn/metode warning di call site (`revise_annotation_builtins.cat`, `revise_annotation_deprecated.cat`, `revise_bad_annotation_*.cat`) |
 | F-DECL-21 | entry `fn main` root main.cat, claw.toml entry, single-file tanpa claw.toml | ● | ● | — | ● | — (exempt) | CAT0004 | `revise_bad_double_main.cat`, `revise_bad_non_entry_main/`, `revise_bad_main_*.cat`, `revise_bad_call_main.cat`; main.cat tidak bisa diimport |
 | F-DECL-22 | nama tipe cadangan builtin (Arena/Id/Vec/Result/... dideklarasikan pengguna) | ● | ✕ | — | — | — | CAT0006 | `revise_bad_shape_arena_name.cat` dkk.; PRD §21 Arena/Id cadangan |
@@ -455,7 +455,7 @@ keluarga bentuknya; registrasi sema ≠ lowering terbukti.
 
 | ID | Bentuk | Parser | Sema+Own | HIR | MIR→LIR | Dead | Diag | Bukti / catatan |
 |---|---|---|---|---|---|---|---|---|
-| F-BUILTIN-01 | `print(x)` / `println(x)` satu argumen domain terbatas | ● | ● | ● | ● | ● | CAT0006 | agregat/Unit/Float128 ditolak di lokasi argumen; `tests/semantic/run_inline_value_errors.py` |
+| F-BUILTIN-01 | `print(x)` / `println(x)` satu argumen domain terbatas | ● | ● | ● | ● | ● | CAT0006 | agregat/Unit/Float128 ditolak di lokasi argumen; `compiler/claw_tests/semantic/run_inline_value_errors.py` |
 | F-BUILTIN-02 | `String.from`, `as_str`, `clone`, `len/is_empty/capacity` | ● | ● | ● | ● | ● | CAT0006 | `revise_bad_string_*.cat`, `revise_bad_string_has_capacity.cat` |
 | F-BUILTIN-03 | `Char.from(UInt32) -> Maybe[Char]`, `x.to[T]()` | ● | ● | ● | ● | ● | CAT0006 | Char.from ada `revise_bad_char_from_arg.cat`; `to[T]` PRD §20.2/§22.13 terimplementasi 21 Des 2026 integer→integer `Maybe[T]` must-use exact debug+release (`revise_to_conversion.cat`); `to[Char]`/float ditolak bernama+tutor (`revise_bad_to_char.cat`, `revise_bad_to_float.cat`, `revise_bad_to_discard.cat`) |
 | F-BUILTIN-04 | Str `len/is_empty/starts_with/ends_with/contains/get(range)` | ● | ● | ● | ● | ● | CAT0006 | `revise_str_search_methods.cat`, `revise_bad_str_legacy_slice.cat`; byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte ditolak bernama bukan bagian Cat (Setya 2026-12-20) + Span.slice ditolak bernama belum diratifikasi |
@@ -467,11 +467,11 @@ keluarga bentuknya; registrasi sema ≠ lowering terbukti.
 
 ## Diagnostik: kode, tutor, tanpa lifetime
 
-Keadaan persis di `compiler/frontend/diagnostics/diagnostics.cpp`
+Keadaan persis di `compiler/claw_frontend/diagnostics/diagnostics.cpp`
 (`diagnosticCode`): kode ditentukan **per stage**, bukan per bentuk —
 lexer CAT0001, parse CAT0002, module CAT0003, entry CAT0004, semantic
 CAT0006, doc CAT0007, dead-code CAT0301, sisanya CAT0000; CAT0005
-tidak ada; CAT0008 hanya ringkasan release di `compiler/driver/main.cpp`.
+tidak ada; CAT0008 hanya ringkasan release di `compiler/claw_driver/main.cpp`.
 Ownership dipecah dengan **substring pesan**: mengandung `mov`/`Move`
 → CAT0201, mengandung `borrow` huruf kecil → CAT0202, selain itu
 CAT0200. Konsekuensi jujur:
@@ -485,7 +485,7 @@ CAT0200. Konsekuensi jujur:
   berhuruf kapital awal atau tanpa kata "borrow" jatuh ke CAT0200;
   pesan mengandung "mov" di kata lain naik ke CAT0201. Tidak ada tes
   yang mengunci pemetaan per pesan selain contoh CAT0201/CAT0002 di
-  `tests/cli/run_build_ux_tests.py` dan `tests/cli/fixtures/diagnostic_format.cpp`.
+  `compiler/claw_tests/cli/run_build_ux_tests.py` dan `compiler/claw_tests/cli/fixtures/diagnostic_format.cpp`.
 - Tutor `= help:` hanya muncul bila pesan mengandung ` Hint: ` yang
   disisipkan penulis pesan. Hitungan kemunculan `Hint:` di compiler:
   147 (sema 92, ownership 21, driver 13, backend 13, parser 6, lexer 0,
@@ -507,11 +507,11 @@ CAT0200. Konsekuensi jujur:
 
 ## Dead code CAT0301 per bentuk
 
-Implementasi `compiler/driver/driver_dead_code.cpp`, analisis AST
+Implementasi `compiler/claw_driver/driver_dead_code.cpp`, analisis AST
 konservatif per unit. Yang dilaporkan (terbukti
-`tests/semantic/fixtures/revise_dead_code.cat` +
+`compiler/claw_tests/semantic/fixtures/revise_dead_code.cat` +
 `revise_dead_code_clean.cat`, kontrak debug/release/run di
-`tests/cli/run_build_ux_tests.py`): statement sesudah
+`compiler/claw_tests/cli/run_build_ux_tests.py`): statement sesudah
 return/stop/skip, sesudah if/else atau pick yang semua cabangnya
 meninggalkan blok (pick butuh `_` untuk membuktikan cakupan tanpa
 tipe), sesudah loop tak berujung tanpa stop yang menargetnya; cabang
@@ -548,7 +548,7 @@ cascade; cabang mati tidak dianalisis/dihitung pemakaiannya.
 
 ## HIR: emitter teks, bukan tahap pipeline
 
-`compiler/ir/hir/hir.cpp` (485 baris) mencetak teks dari AST + tipe
+`compiler/claw_ir/hir/hir.cpp` (485 baris) mencetak teks dari AST + tipe
 sema. Expr 17/17 dan stmt sumber 13/13 tercetak, tetapi:
 
 - ImplementsDecl, ContractDecl, StaticDecl dibuang diam-diam
@@ -634,7 +634,7 @@ Probe dijalankan 19 Des 2026 dengan `claw` basis `4f413f4` dibangun
 varian tanpa-LLVM (`-DCLAW_WITHOUT_LLVM=ON`, g++, PATH=/usr/bin;
 clang++/ninja hilang dari VM — drift toolchain tercatat). Frontend
 suite pada binary yang sama: **569 counted cases, lolos (rc=0)**
-(`tests/semantic/run_frontend_tests.sh`, CLAW_EXE menunjuk build itu).
+(`compiler/claw_tests/semantic/run_frontend_tests.sh`, CLAW_EXE menunjuk build itu).
 Hasil per probe (program minimal satu berkas kecuali P8/P9 workspace
 dua modul):
 

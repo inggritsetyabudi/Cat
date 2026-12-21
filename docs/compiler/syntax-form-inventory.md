@@ -10,8 +10,8 @@ direct backend cannot yet lower is a lowering gap, not a reason to
 reject the form in sema.
 
 This inventory is seeded mechanically from the parser's own
-vocabulary: every AST node kind in `compiler/frontend/ast/ast.h`
-and every keyword token in `compiler/frontend/lexer/lexer.h` must
+vocabulary: every AST node kind in `compiler/claw_frontend/ast/ast.h`
+and every keyword token in `compiler/claw_frontend/lexer/lexer.h` must
 appear below. The Fase 0 probe that mechanically failed when a
 new AST node or keyword was not mentioned here was removed in
 Fase 4 with the text oracle it measured; keeping this inventory
@@ -37,8 +37,8 @@ Status vocabulary, exactly three values:
   evidence. Gap rows are not claims in either direction.
 
 This is a seed, not a completeness certificate. The G2 ledger
-(`design/FEATURE-STATUS.md`, 490 atoms) remains the canonical
-(`design/FEATURE-STATUS.md`, 477 atoms) remains the canonical
+(`docs/design/FEATURE-STATUS.md`, 490 atoms) remains the canonical
+(`docs/design/FEATURE-STATUS.md`, 477 atoms) remains the canonical
 per-slice label inventory; this file is the per-syntax-form view
 the frontend-first direction asks for, and the two must not
 contradict each other. Where a row's evidence is only a frontend
@@ -70,7 +70,7 @@ declarations, with non-fatal warnings carried on the module).
 | generic `implements Box[T] with Contract with T: Bound` | accepted+validated | PRD section 22 point 2: orphan rule, overlap (incl. generic-vs-concrete) rejected, no specialization; native generic-method lowering staged by name (`generic_contracts/generic_implements.cat`) |
 | `@derive(Show, Default)` / `Type.default()` / `value.show()` | accepted+validated | PRD section 22 point 3: checked per field/payload, conditional on generic parameters; `Send`/`Sync` auto-derived, manual implementation rejected; builtin/derived lowering staged by name (`generic_contracts/derive_show_default.cat`) |
 | named call arguments | honestly rejected | calls are positional only (PRD); named form rejected by name with a shape-wrapper hint (`revise_bad_choice_named_payload_construct.cat`) |
-| function types `fn(A) -> R` / closures `\|x\| expr`, `\|x\| -> { ... }`, `move \|x\| ...` (`ClosureExpr`) | accepted+validated | PRD section 22 point 10 frontend slice: borrow capture by default, move capture consumes, escaping borrow closure rejected, fn-type parameter/binding/field calls checked; native scalar-capture closure lowering on the default backend, owned/aggregate captures and closure storage rejected by name at admission (`tests/semantic/fixtures/closure_fstring/`, `tests/codegen/native/fixtures/revise_closure_native.cat`) |
+| function types `fn(A) -> R` / closures `\|x\| expr`, `\|x\| -> { ... }`, `move \|x\| ...` (`ClosureExpr`) | accepted+validated | PRD section 22 point 10 frontend slice: borrow capture by default, move capture consumes, escaping borrow closure rejected, fn-type parameter/binding/field calls checked; native scalar-capture closure lowering on the default backend, owned/aggregate captures and closure storage rejected by name at admission (`compiler/claw_tests/semantic/fixtures/closure_fstring/`, `compiler/claw_tests/codegen/native/fixtures/revise_closure_native.cat`) |
 | annotations (`@constructor`/`@test`/`@deprecated`/`@derive(Show, Default)`, `Annotation`) | accepted+validated | closed builtin list; unknown (`@sparkle`/`@inline`), missing `@`, stray arguments, duplicates, wrong target honestly rejected by name; `@constructor` generates `new` for a non-generic shape, `@test` is a dead-code root, `@deprecated` warns at call sites (`revise_annotation_builtins.cat`, `revise_bad_annotation_*.cat`) |
 | doc comments `///` | accepted+validated | top-level data, `claw doc` Markdown; member/import traversal not covered (`revise_doc_comments.cat`) |
 | line/block comments | accepted+validated | lexer fixtures incl. unterminated block comment rejection |

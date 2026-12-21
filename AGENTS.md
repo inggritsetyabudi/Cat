@@ -4,18 +4,18 @@ This repository is the language project for **C@** and **Claw**, its compiler (C
 
 ## Primary Rule
 
-Work from the approved decision documents in `design/`:
+Work from the approved decision documents in `docs/design/`:
 
-1. `design/prd/PRD.md` — approved language-design decisions.
-2. `design/prd/PRD-CHANGES-v0.1-to-v1.0.md` — PRD update plan and acceptance evidence.
-3. `design/roadmap/ROADMAP-v1-plus.md` — post-v1 sequencing and explicitly staged proposals.
+1. `docs/design/prd/PRD.md` — approved language-design decisions.
+2. `docs/design/prd/PRD-CHANGES-v0.1-to-v1.0.md` — PRD update plan and acceptance evidence.
+3. `docs/design/roadmap/ROADMAP-v1-plus.md` — post-v1 sequencing and explicitly staged proposals.
 
-The former revised PRDs are preserved under `design/archive/`; `docs/archive/ideas/` is historical background only. Neither may override the approved documents above. Preserve the source documents' own version/staging boundaries; do not silently promote a post-v1 item into v1.
+The former revised PRDs are preserved under `docs/design/archive/`; `docs/archive/ideas/` is historical background only. Neither may override the approved documents above. Preserve the source documents' own version/staging boundaries; do not silently promote a post-v1 item into v1.
 
-Design approval is not evidence of implementation. Confirm implementation status from compiler code, tests, and `changelog/`; do not infer it from `[sudah]` labels in legacy documents.
+Design approval is not evidence of implementation. Confirm implementation status from compiler code, tests, and `docs/changelog/`; do not infer it from `[sudah]` labels in legacy documents.
 
 If documents conflict:
-- prefer the latest explicit user decision represented in `design/`
+- prefer the latest explicit user decision represented in `docs/design/`
 - if it remains unresolved, mark the relevant design point with `[conflict]` and explain why
 - do not silently invent a third design
 
@@ -54,21 +54,21 @@ If a feature is intentionally staged, document the boundary clearly and keep tes
 ## Repo Layout
 
 Important directories:
-- `compiler/frontend/parser/`
-- `compiler/semantic/type_checking/`
-- `compiler/ir/`
-- `compiler/backend/codegen/`
-- `compiler/driver/`
-- `compiler/driver/workspace/`
-- `runtime/` (staged runtime areas; the product runtime is IR emitted by the compiler — the C runtime was retired 2026-12-20, Fase 3)
-- `tests/semantic/`
-- `tests/codegen/backend/`
-- `tests/codegen/native/`
-- `tests/docs/`
-- `tests/cli/`
-- `design/`
-- `design/archive/`
-- `changelog/`
+- `compiler/claw_frontend/parser/`
+- `compiler/claw_semantic/type_checking/`
+- `compiler/claw_ir/`
+- `compiler/claw_backend/codegen/`
+- `compiler/claw_driver/`
+- `compiler/claw_driver/workspace/`
+- `compiler/claw_runtime/` (staged runtime areas; the product runtime is IR emitted by the compiler — the C runtime was retired 2026-12-20, Fase 3)
+- `compiler/claw_tests/semantic/`
+- `compiler/claw_tests/codegen/backend/`
+- `compiler/claw_tests/codegen/native/`
+- `compiler/claw_tests/docs/`
+- `compiler/claw_tests/cli/`
+- `docs/design/`
+- `docs/design/archive/`
+- `docs/changelog/`
 
 The outer `README.md` is the professional user-facing language overview. Keep it aligned with the revised surface and the actual supported subset.
 
@@ -85,7 +85,7 @@ cmake -S . -B build-product -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-product --target claw --parallel 4
 export CLAW_EXE="$PWD/build-product/claw"
 ctest --test-dir build-product --output-on-failure
-bash tests/run_all_tests.sh
+bash compiler/claw_tests/run_all_tests.sh
 ```
 
 For the no-LLVM variant use a separate directory (e.g. `build-ci`) with `-DCLAW_WITHOUT_LLVM=ON` instead of `CLAW_LLVM_CONFIG`. Always set `CLAW_EXE` explicitly so runners do not pick a stale binary. The compiler version has one source: `project(claw VERSION ...)` in the root `CMakeLists.txt`; `claw --version` prints it with the build variant.
@@ -93,8 +93,8 @@ For the no-LLVM variant use a separate directory (e.g. `build-ci`) with `-DCLAW_
 ## Artifacts
 
 Do not remove the intentional test artifacts behavior:
-- backend tests keep `.ll` files in `tests/codegen/backend/artifacts/`
-- native tests keep `.ll` and `.exe` files in `tests/codegen/native/artifacts/`
+- backend tests keep `.ll` files in `compiler/claw_tests/codegen/backend/artifacts/`
+- native tests keep `.ll` and `.exe` files in `compiler/claw_tests/codegen/native/artifacts/`
 
 These are part of the workflow for inspection and debugging. They are
 generated outputs, gitignored and untracked (nothing compares against a
@@ -102,7 +102,7 @@ committed copy); suites rewrite them every run.
 
 ## Documentation Discipline
 
-Use `design/FEATURE-STATUS.md` as the canonical G2 ledger: exactly one label per independently testable slice, `[diusulkan]` for unratified design, `[diputuskan]` for ratified semantics not yet accepted by the compiler, or `[diterima compiler]` for the implemented/tested slice only. Record implementation scope, evidence, unresolved items, and non-compiler checks separately. Never infer bug-free or production-grade quality from compiler acceptance.
+Use `docs/design/FEATURE-STATUS.md` as the canonical G2 ledger: exactly one label per independently testable slice, `[diusulkan]` for unratified design, `[diputuskan]` for ratified semantics not yet accepted by the compiler, or `[diterima compiler]` for the implemented/tested slice only. Record implementation scope, evidence, unresolved items, and non-compiler checks separately. Never infer bug-free or production-grade quality from compiler acceptance.
 Historical `[sudah]`, `[parsial]`, ✅/🟦, and version targets retain their explanatory history but are not additional canonical labels. Staged ratified semantics are not new proposals. Explain genuine conflicts without inventing ratification.
 Proactive language-design reasoning and proposals are authorized; approved decisions and PRDs remain authoritative. Clearly mark new proposals, and obtain Setya's ratification before implementing material semantic changes.
 
@@ -128,4 +128,4 @@ At the time of this file:
 
 ## Near-Term Roadmap
 
-Follow the sequencing and acceptance criteria in `design/prd/PRD-CHANGES-v0.1-to-v1.0.md` and `design/roadmap/ROADMAP-v1-plus.md`. Do not treat post-v1 roadmap items as current implementation requirements. Record completed implementation work in `changelog/` only after verifying the corresponding code and tests.
+Follow the sequencing and acceptance criteria in `docs/design/prd/PRD-CHANGES-v0.1-to-v1.0.md` and `docs/design/roadmap/ROADMAP-v1-plus.md`. Do not treat post-v1 roadmap items as current implementation requirements. Record completed implementation work in `docs/changelog/` only after verifying the corresponding code and tests.

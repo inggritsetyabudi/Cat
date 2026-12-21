@@ -1,4 +1,4 @@
 # spec/syntax
 
-Staged marker. Authoritative syntax today: [`SPEC.md`](../../SPEC.md) and
-[`design/prd/PRD.md`](../../design/prd/PRD.md).
+Staged marker. Authoritative syntax today: [`SPEC.md`](../../spec/SPEC.md) and
+[`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md).

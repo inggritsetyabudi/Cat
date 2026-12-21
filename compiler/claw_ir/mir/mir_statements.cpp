@@ -1,0 +1,503 @@
+#include "claw_ir/mir/mir_internal.h"
+
+#include <algorithm>
+
+namespace claw::frontend {
+
+using namespace mir_detail;
+
+namespace mir_detail {
+
+std::optional<size_t> lowerStmt(
+    const SemanticAnalyzer& sema,
+    const OwnershipResult* ownership,
+    const Stmt* stmt,
+    FunctionLoweringContext& context,
+    size_t currentBlockIndex,
+    const MirEmitter& emitter) {
+    const SpanGuard spanGuard(context, stmt ? stmt->span : SourceSpan{});
+    if (auto* bind = dynamic_cast<const BindingStmt*>(stmt)) {
+        if (bind->tuplePattern) {
+            if (!bind->value) {
+                return currentBlockIndex;
+            }
+            const auto* tupleType = sema.lookupExprType(bind->value.get());
+            MirValue tupleValue = lowerExpr(sema, bind->value.get(), context, currentBlockIndex);
+            if (tupleValue.terminates) {
+                return std::nullopt;
+            }
+            if (tupleType) {
+                lowerTupleBindingPattern(bind->tuplePattern.get(), tupleValue, *tupleType, context, currentBlockIndex);
+            }
+            return currentBlockIndex;
+        }
+
+        const auto bindingIt = sema.result().bindingTypes.find(bind);
+        const std::string type = bindingIt != sema.result().bindingTypes.end()
+            ? bindingIt->second.describeQualified()
+            : std::string("<unknown>");
+        std::optional<MirValue> init;
+        if (bind->value) {
+            init = lowerExpr(sema, bind->value.get(), context, currentBlockIndex);
+            if (init->terminates) {
+                return std::nullopt;
+            }
+        }
+        appendInst(context, currentBlockIndex, MirBindingInst{
+            bind->isMutable, bind->name, type, init, bind->backendBindingKey,
+            bindingIt != sema.result().bindingTypes.end()
+                ? mirPlaceKind(&bindingIt->second)
+                : MirPlaceKind::Unknown});
+        return currentBlockIndex;
+    }
+
+    if (auto* assign = dynamic_cast<const AssignStmt*>(stmt)) {
+        MirValue value;
+        std::optional<MirValue> compoundMemberObject;
+        std::optional<MirValue> indexedObject;
+        std::optional<MirValue> indexedIndex;
+        if (assign->op == "=") {
+            if (auto* index = dynamic_cast<const IndexExpr*>(assign->target.get())) {
+                indexedObject = lowerExpr(sema, index->object.get(), context, currentBlockIndex);
+                if (indexedObject->terminates) {
+                    return std::nullopt;
+                }
+                indexedIndex = lowerExpr(sema, index->index.get(), context, currentBlockIndex);
+                if (indexedIndex->terminates) {
+                    return std::nullopt;
+                }
+            }
+            value = lowerExpr(sema, assign->value.get(), context, currentBlockIndex);
+            if (value.terminates) {
+                return std::nullopt;
+            }
+        } else {
+            const std::string binaryOperator = assign->op.substr(0, assign->op.size() - 1);
+            MirValue oldValue;
+            if (auto* ident = dynamic_cast<const IdentExpr*>(assign->target.get())) {
+                oldValue = MirValue{
+                    ident->name,
+                    exprType(sema, assign->target.get()),
+                    false,
+                    false,
+                    ident->backendBindingKey};
+                oldValue.placeKind =
+                    mirPlaceKind(sema.lookupExprType(assign->target.get()));
+            } else if (auto* member = dynamic_cast<const MemberExpr*>(assign->target.get())) {
+                compoundMemberObject = lowerExpr(sema, member->object.get(), context, currentBlockIndex);
+                if (compoundMemberObject->terminates) {
+                    return std::nullopt;
+                }
+                const std::string oldResult = context.tempName();
+                appendInst(context, currentBlockIndex, MirFieldInst{
+                    oldResult, *compoundMemberObject, member->member, exprType(sema, assign->target.get())});
+                oldValue = MirValue{oldResult, exprType(sema, assign->target.get()), false};
+            } else if (auto* index = dynamic_cast<const IndexExpr*>(assign->target.get())) {
+                indexedObject = lowerExpr(sema, index->object.get(), context, currentBlockIndex);
+                if (indexedObject->terminates) {
+                    return std::nullopt;
+                }
+                indexedIndex = lowerExpr(sema, index->index.get(), context, currentBlockIndex);
+                if (indexedIndex->terminates) {
+                    return std::nullopt;
+                }
+                const std::string oldResult = context.tempName();
+                appendInst(context, currentBlockIndex, MirIndexInst{
+                    oldResult, *indexedObject, *indexedIndex, exprType(sema, assign->target.get())});
+                oldValue = MirValue{oldResult, exprType(sema, assign->target.get()), false};
+            } else {
+                oldValue = MirValue{"<unsupported>", exprType(sema, assign->target.get()), false};
+            }
+
+            const MirValue right = lowerExpr(sema, assign->value.get(), context, currentBlockIndex);
+            if (right.terminates) {
+                return std::nullopt;
+            }
+            const std::string result = context.tempName();
+            const std::string type = exprType(sema, assign->target.get());
+            appendInst(context, currentBlockIndex, MirBinaryInst{
+                result, binaryOpName(binaryOperator), oldValue, right, type,
+                overflowCheckForBinary(binaryOpName(binaryOperator), type)});
+            value = MirValue{result, type, false};
+        }
+        appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
+        if (auto* ident = dynamic_cast<const IdentExpr*>(assign->target.get())) {
+            // Assigning to a `ref mut` view writes through the borrow;
+            // the view binding itself is never rebound (sema rejects
+            // `a = ref mut y`), so mark the store explicitly instead of
+            // letting backends guess from store order.
+            const std::string targetType = exprType(sema, assign->target.get());
+            // A mutated move capture in an outlined closure body
+            // assigns through its environment slot (`ref mut T`
+            // parameter), even though the source type is plain T.
+            const std::string targetIdentity = ident->backendBindingKey.empty()
+                ? ident->name
+                : ident->backendBindingKey;
+            const bool throughBorrow = targetType.rfind("ref mut ", 0) == 0 ||
+                context.mutatedCaptureIdentities.contains(targetIdentity);
+            appendInst(context, currentBlockIndex, MirStoreInst{
+                ident->name, value, ident->backendBindingKey, throughBorrow});
+            return currentBlockIndex;
+        }
+        if (auto* member = dynamic_cast<const MemberExpr*>(assign->target.get())) {
+            const MirValue object = compoundMemberObject.has_value()
+                ? *compoundMemberObject
+                : lowerExpr(sema, member->object.get(), context, currentBlockIndex);
+            appendInst(context, currentBlockIndex, MirStoreFieldInst{object, member->member, value});
+            return currentBlockIndex;
+        }
+        if (dynamic_cast<const IndexExpr*>(assign->target.get())) {
+            appendInst(context, currentBlockIndex, MirStoreIndexInst{*indexedObject, *indexedIndex, value});
+            return currentBlockIndex;
+        }
+        appendInst(context, currentBlockIndex, MirStoreInst{"<unsupported>", value});
+        return currentBlockIndex;
+    }
+
+    if (auto* returnStmt = dynamic_cast<const ReturnStmt*>(stmt)) {
+        const MirValue value = returnStmt->value
+            ? lowerExpr(sema, returnStmt->value.get(), context, currentBlockIndex)
+            : MirValue{"unit", "Unit", true};
+        if (value.terminates) {
+            return std::nullopt;
+        }
+        const auto* returnType = returnStmt->value ? sema.lookupExprType(returnStmt->value.get()) : nullptr;
+        if (returnType && returnType->name == "Never") {
+            return std::nullopt;
+        }
+        appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
+        for (auto it = context.scanTemporaryDrops.rbegin();
+             it != context.scanTemporaryDrops.rend(); ++it) {
+            appendTemporaryDrops(context, currentBlockIndex, *it);
+        }
+        appendInst(context, currentBlockIndex, MirReturnInst{value});
+        return std::nullopt;
+    }
+
+    if (auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
+        const MirValue value = lowerExpr(sema, exprStmt->expr.get(), context, currentBlockIndex);
+        if (value.terminates) {
+            return std::nullopt;
+        }
+        const auto* exprType = exprStmt->expr ? sema.lookupExprType(exprStmt->expr.get()) : nullptr;
+        if (exprType && exprType->name == "Never") {
+            return std::nullopt;
+        }
+        if (!value.isUnit) {
+            appendInst(context, currentBlockIndex, MirDiscardInst{value});
+            appendTemporaryDrops(context, currentBlockIndex, value.borrowedOwners);
+            if (exprType && exprType->isOwned() &&
+                (exprType->name == "Anchor" || exprType->name == "Fn") &&
+                !value.projectionBorrow &&
+                !sema.isPlaceExpression(exprStmt->expr.get())) {
+                appendInst(context, currentBlockIndex, MirDropInst{value.text, exprType->describeQualified()});
+            }
+        }
+        return currentBlockIndex;
+    }
+
+    if (auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
+        const MirValue condition = lowerExpr(sema, ifStmt->condition.get(), context, currentBlockIndex);
+        if (condition.terminates) {
+            return std::nullopt;
+        }
+        const std::string thenLabel = context.blockName("if_then");
+        if (ifStmt->elseBlock) {
+            const std::string elseLabel = context.blockName("if_else");
+            const bool thenTerminates = emitter.blockDefinitelyTerminates(ifStmt->thenBlock.get());
+            const bool elseTerminates = emitter.blockDefinitelyTerminates(ifStmt->elseBlock.get());
+            const bool needsJoin = !thenTerminates || !elseTerminates;
+            const std::string joinLabel = needsJoin ? context.blockName("if_join") : std::string{};
+            appendInst(context, currentBlockIndex, MirBranchInst{condition, thenLabel, elseLabel});
+            lowerBlock(sema, ownership, ifStmt->thenBlock.get(), thenLabel, context, needsJoin ? joinLabel : std::string{}, emitter);
+            lowerBlock(sema, ownership, ifStmt->elseBlock.get(), elseLabel, context, needsJoin ? joinLabel : std::string{}, emitter);
+            if (!needsJoin) {
+                return std::nullopt;
+            }
+            return context.addBlock(joinLabel);
+        }
+
+        const std::string joinLabel = context.blockName("if_join");
+        appendInst(context, currentBlockIndex, MirBranchInst{condition, thenLabel, joinLabel});
+        lowerBlock(sema, ownership, ifStmt->thenBlock.get(), thenLabel, context, joinLabel, emitter);
+        return context.addBlock(joinLabel);
+    }
+
+    if (auto* loop = dynamic_cast<const LoopStmt*>(stmt)) {
+        const std::string headerLabel = context.blockName("loop_header");
+        const std::string bodyLabel = context.blockName("loop_body");
+        const std::string exitLabel = context.blockName("loop_exit");
+        appendInst(context, currentBlockIndex, MirGotoInst{headerLabel});
+        size_t headerIndex = context.addBlock(headerLabel);
+        if (loop->condition) {
+            const MirValue condition = lowerExpr(sema, loop->condition.get(), context, headerIndex);
+            if (condition.terminates) {
+                return std::nullopt;
+            }
+            appendInst(context, headerIndex, MirBranchInst{condition, bodyLabel, exitLabel});
+        } else {
+            appendInst(context, headerIndex, MirGotoInst{bodyLabel});
+        }
+        context.loopStack.push_back(LoopTargets{headerLabel, exitLabel});
+        lowerBlock(sema, ownership, loop->body.get(), bodyLabel, context, headerLabel, emitter);
+        context.loopStack.pop_back();
+        return context.addBlock(exitLabel);
+    }
+
+    if (auto* scan = dynamic_cast<const ScanStmt*>(stmt)) {
+        const MirValue iterable = lowerExpr(sema, scan->iterable.get(), context, currentBlockIndex);
+        if (iterable.terminates) {
+            return std::nullopt;
+        }
+        const auto itemTypeIt = sema.result().scanItemTypes.find(scan);
+        const std::string itemType = itemTypeIt != sema.result().scanItemTypes.end()
+            ? itemTypeIt->second.describeQualified()
+            : std::string("<unknown>");
+        const std::string headerLabel = context.blockName("scan_header");
+        const std::string bodyLabel = context.blockName("scan_body");
+        const std::string exitLabel = context.blockName("scan_exit");
+        // Every scan resets its iterator state on entry, so a scan inside
+        // a loop or nested scan re-runs from the first item each time it
+        // is reached instead of only on the first pass.
+        appendInst(
+            context,
+            currentBlockIndex,
+            MirScanInitInst{
+                headerLabel + "::" + scan->itemName,
+                scan->itemName,
+                scan->indexName,
+                itemType,
+                iterable,
+                scan->itemBindingKey,
+                scan->indexBindingKey});
+        appendInst(context, currentBlockIndex, MirGotoInst{headerLabel});
+        const size_t headerIndex = context.addBlock(headerLabel);
+        appendInst(
+            context,
+            headerIndex,
+            MirScanInst{
+                scan->itemName,
+                scan->indexName,
+                itemType,
+                iterable,
+                bodyLabel,
+                exitLabel,
+                scan->itemBindingKey,
+                scan->indexBindingKey});
+        // Temporary owners behind the iterable (a view of a
+        // temporary, or an owned temporary iterable itself) live
+        // for the whole scan and drop at exit/unwind, never leak.
+        std::vector<MirTemporaryDrop> scanDrops = iterable.borrowedOwners;
+        const auto* iterableType = sema.lookupExprType(scan->iterable.get());
+        if (iterableType && iterableType->isOwned() && !iterable.projectionBorrow &&
+            !sema.isPlaceExpression(scan->iterable.get())) {
+            appendUniqueTemporaryDrop(
+                scanDrops,
+                MirTemporaryDrop{iterable.text, iterableType->describeQualified(), iterable.bindingKey});
+        }
+        context.loopStack.push_back(LoopTargets{headerLabel, exitLabel});
+        context.scanTemporaryDrops.push_back(scanDrops);
+        lowerBlock(sema, ownership, scan->body.get(), bodyLabel, context, headerLabel, emitter);
+        context.scanTemporaryDrops.pop_back();
+        context.loopStack.pop_back();
+        const size_t exitIndex = context.addBlock(exitLabel);
+        appendTemporaryDrops(context, exitIndex, scanDrops);
+        return exitIndex;
+    }
+
+    if (auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
+        const std::string scopeLabel = context.blockName("scope_" + scope->name);
+        const std::string contLabel = context.blockName("scope_cont");
+        appendInst(context, currentBlockIndex, MirGotoInst{scopeLabel});
+        lowerBlock(sema, ownership, scope->body.get(), scopeLabel, context, contLabel, emitter);
+        return context.addBlock(contLabel);
+    }
+
+    if (auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
+        const MirValue value = lowerExpr(sema, pick->value.get(), context, currentBlockIndex);
+        if (value.terminates) {
+            return std::nullopt;
+        }
+        const auto* pickedType = sema.lookupExprType(pick->value.get());
+        // A single irrefutable branch (binding branch rewritten by sema
+        // to `_` + `val y = x`, or a lone wildcard) always runs: lower
+        // it as a plain block, never as a switch over a non-choice.
+        if (pick->branches.size() == 1 && pick->branches.front().tag == "_" &&
+            !pick->branches.front().tuplePattern) {
+            const auto& branch = pick->branches.front();
+            const bool needsJoin = !emitter.blockDefinitelyTerminates(branch.body.get());
+            const std::string branchLabel = context.blockName("pick_irrefutable");
+            const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            if (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                pickedType && sema.lookupChoiceForType(*pickedType) != nullptr &&
+                pickTypeContainsOwned(sema, *pickedType)) {
+                appendDropForValue(
+                    context, currentBlockIndex, value.text, *pickedType, value.bindingKey);
+            }
+            appendInst(context, currentBlockIndex, MirGotoInst{branchLabel});
+            lowerBlock(
+                sema,
+                ownership,
+                branch.body.get(),
+                branchLabel,
+                context,
+                needsJoin ? joinLabel : std::string{},
+                emitter);
+            if (!needsJoin) {
+                return std::nullopt;
+            }
+            return context.addBlock(joinLabel);
+        }
+        const bool needsDecisionTree = pickedType && std::any_of(
+            pick->branches.begin(), pick->branches.end(),
+            [&](const PickBranch& branch) {
+                return pickPatternHasNested(branch.pattern.get()) ||
+                    (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     pickTypeContainsOwned(sema, *pickedType));
+            });
+        if (needsDecisionTree) {
+            const bool needsJoin = std::any_of(
+                pick->branches.begin(), pick->branches.end(),
+                [&](const PickBranch& branch) {
+                    return !emitter.blockDefinitelyTerminates(branch.body.get());
+                });
+            const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            lowerPickDecisionTree(
+                sema, context, currentBlockIndex, value, *pickedType, pick->branches,
+                [&](const BlockStmt* body, const std::string& label) {
+                    lowerBlock(
+                        sema, ownership, body, label, context,
+                        needsJoin ? joinLabel : std::string{}, emitter);
+                    return !emitter.blockDefinitelyTerminates(body);
+                });
+            if (!needsJoin) {
+                return std::nullopt;
+            }
+            return context.addBlock(joinLabel);
+        }
+        if (pickedType && pickedType->name == "Tuple") {
+            if (pick->branches.empty()) {
+                return std::nullopt;
+            }
+            const auto& branch = pick->branches.front();
+            if (branch.tuplePattern) {
+                lowerTuplePickPattern(branch.tuplePattern, value, *pickedType, context, currentBlockIndex);
+            }
+
+            const bool needsJoin = !emitter.blockDefinitelyTerminates(branch.body.get());
+            const std::string branchLabel = context.blockName("pick_tuple");
+            const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+            appendInst(context, currentBlockIndex, MirGotoInst{branchLabel});
+            lowerBlock(
+                sema,
+                ownership,
+                branch.body.get(),
+                branchLabel,
+                context,
+                needsJoin ? joinLabel : std::string{},
+                emitter);
+            if (!needsJoin) {
+                return std::nullopt;
+            }
+            return context.addBlock(joinLabel);
+        }
+
+        const bool needsJoin = [&]() {
+            for (const auto& branch : pick->branches) {
+                if (!emitter.blockDefinitelyTerminates(branch.body.get())) {
+                    return true;
+                }
+            }
+            return false;
+        }();
+        const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
+        std::vector<MirPickCase> cases;
+        cases.reserve(pick->branches.size());
+        for (const auto& branch : pick->branches) {
+            auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
+            cases.push_back(MirPickCase{
+                branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
+                std::move(bindingKeys)});
+        }
+        appendInst(context, currentBlockIndex, MirPickInst{value, cases});
+        for (size_t i = 0; i < pick->branches.size(); ++i) {
+            lowerBlock(
+                sema,
+                ownership,
+                pick->branches[i].body.get(),
+                cases[i].targetLabel,
+                context,
+                needsJoin ? joinLabel : std::string{},
+                emitter);
+        }
+        if (!needsJoin) {
+            return std::nullopt;
+        }
+        return context.addBlock(joinLabel);
+    }
+
+    if (auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
+        const MirValue value = lowerExpr(sema, tryStmt->expr.get(), context, currentBlockIndex);
+        if (value.terminates) {
+            return std::nullopt;
+        }
+        if (tryStmt->autoPropagate) {
+            // Use the ordinary failure CFG so the implicit return performs the
+            // same ownership cleanup as an explicit `else error { return Fail(error) }`.
+            const std::string failLabel = context.blockName("try_fail");
+            const std::string failName = context.tempName();
+            appendInst(context, currentBlockIndex, MirTryInst{
+                value, tryStmt->name, failName, failLabel, false, tryStmt->backendBindingKey, {}});
+            const size_t failIndex = context.addBlock(failLabel);
+            const auto* outcomeType = sema.lookupExprType(tryStmt->expr.get());
+            const std::string failType = outcomeType->params[1].describeQualified();
+            const std::string result = context.tempName();
+            appendInst(context, failIndex, MirChoiceMakeInst{
+                result, context.function.returnType, "Fail", {MirValue{failName, failType, false}}});
+            appendDropInsts(context, failIndex, dropsBeforeStmt(ownership, stmt));
+            for (auto it = context.scanTemporaryDrops.rbegin();
+                 it != context.scanTemporaryDrops.rend(); ++it) {
+                appendTemporaryDrops(context, failIndex, *it);
+            }
+            appendInst(context, failIndex, MirReturnInst{MirValue{result, context.function.returnType, false}});
+            return currentBlockIndex;
+        }
+
+        const std::string failLabel = context.blockName("try_fail");
+        appendInst(context, currentBlockIndex, MirTryInst{
+            value, tryStmt->name, tryStmt->failName, failLabel, false, tryStmt->backendBindingKey, tryStmt->failBindingKey});
+        lowerBlock(sema, ownership, tryStmt->failBlock.get(), failLabel, context, {}, emitter);
+        return currentBlockIndex;
+    }
+
+    if (auto* raw = dynamic_cast<const RawStmt*>(stmt)) {
+        const std::string rawLabel = context.blockName("raw");
+        const std::string contLabel = context.blockName("raw_cont");
+        const std::string rawRegion = context.rawRegionName();
+        appendInst(context, currentBlockIndex, MirGotoInst{rawLabel});
+        context.rawRegionStack.push_back(rawRegion);
+        lowerBlock(sema, ownership, raw->body.get(), rawLabel, context, contLabel, emitter);
+        context.rawRegionStack.pop_back();
+        return context.addBlock(contLabel);
+    }
+
+    if (dynamic_cast<const StopStmt*>(stmt)) {
+        appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
+        const auto* loop = context.currentLoop();
+        appendInst(context, currentBlockIndex, MirStopInst{loop ? loop->breakLabel : std::string{}});
+        return std::nullopt;
+    }
+
+    if (dynamic_cast<const SkipStmt*>(stmt)) {
+        appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
+        const auto* loop = context.currentLoop();
+        appendInst(context, currentBlockIndex, MirSkipInst{loop ? loop->continueLabel : std::string{}});
+        return std::nullopt;
+    }
+
+    return currentBlockIndex;
+}
+
+} // namespace mir_detail
+
+} // namespace claw::frontend

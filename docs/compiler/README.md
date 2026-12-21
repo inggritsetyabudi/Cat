@@ -17,5 +17,5 @@ documentation index is [`docs/README.md`](../README.md).
 - `v0.1-v0.3-acceptance-matrix.md` — dated acceptance-evidence ledger; not a
   current-status claim.
 - `roadmap-next.md` — older next-wave notes; sequencing authority is
-  `design/`.
-- `plans/` — dated design/structure plans.
+  `docs/design/`.
+- `plans/` — dated docs/design/structure plans.

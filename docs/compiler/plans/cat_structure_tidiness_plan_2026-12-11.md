@@ -22,7 +22,7 @@ sekadar lolos tes. Audit setelah baseline Fase A tercatat
   llvm_control.cpp 706, llvm_internal.h 607, workspace/config.cpp 574,
   lexer.cpp 531, ir/air.cpp 492, driver/native_build.cpp 464.
 - CMake: `CMakeLists.txt` 54 baris memuat daftar source
-  `claw_frontend` langsung; `compiler/cmake/NativeObject.cmake` 87 baris
+  `claw_frontend` langsung; `compiler/claw_cmake/NativeObject.cmake` 87 baris
   adalah satu-satunya fragment. Belum ada fragment per modul.
 - Utang nama internal: `LirRealm`/`entryRealm`/`RealmDecl` (legacy
   "realm"), prefix `look`/`edit` di emitter, `sema` singkatan,
@@ -35,9 +35,9 @@ Urutan, masing-masing git mv + update semua referensi
 (#include, CMake/source list, tes, docs, changelog path) +
 build default + object + suite relevan vs baseline:
 
-1. Fragment CMake per modul: `compiler/cmake/FrontendSources.cmake`
+1. Fragment CMake per modul: `compiler/claw_cmake/FrontendSources.cmake`
    (satu sumber kebenaran daftar source frontend),
-   `compiler/cmake/NativeObject.cmake` tetap untuk SDK/object/direct.
+   `compiler/claw_cmake/NativeObject.cmake` tetap untuk SDK/object/direct.
    CMakeLists.txt hanya orkestrasi. Tanpa rename file.
 2. Split `analysis/sema.cpp` 5.077 per tanggung jawab nyata
    (dari struktur fungsi yang ada): `sema_types.cpp` (helper tipe/

@@ -1,0 +1,683 @@
+#include "claw_backend/codegen/direct/admission_internal.h"
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+namespace claw::codegen::direct {
+
+using namespace claw::frontend;
+using namespace admission_detail;
+
+namespace admission_detail {
+
+// Builtins admitted direct are exactly the families proven native on
+// the text path: ownership constructors/accessors,
+// sized len/is_empty (Str/String/Span/Vec/Array), String/Vec capacity,
+// Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop and
+// Array.replace / Vec.replace (any natively resolved element,
+// owned drop elements included),
+// Str search, f-string expansion over the builtin Show surface,
+// and the final Arena[T]/Id[T]
+// surface (new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/
+// reset/len, owned payloads dropped in reverse order) with the
+// identical Pool[T, N] inline-storage surface, and the
+// integer checked_*/wrapping_*/saturating_* families.
+// Registered-but-unlowered methods (byte-position text methods,
+// has_capacity,
+// Span.slice, Vec truncate/clear/reserve/shrink_to_fit, ...) stay
+// rejected.
+void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
+    const std::string tag = call.builtinTag.value_or(tail_segment(call.callee));
+    const std::string method = tail_segment(tag);
+    const auto require_result_type = [&](std::string_view expected) {
+        if (!direct_types_compatible(call.type, expected)) {
+            reject_admission(context.where() + ": builtin '" + tag + "' declares type '" +
+                call.type + "' but '" + std::string(expected) + "' is required.");
+        }
+        require_admitted_type(context, call.type, "builtin result");
+    };
+    if (tag == "Generic.call" || tag == "Generic.method") {
+        // Generic functions and generic implements blocks are
+        // checked at the definition and monomorphized in the
+        // frontend (PRD section 22 points 1-2), but native
+        // monomorphization lowering is staged. Reject by name
+        // instead of emitting one shared body or dispatching
+        // dynamically.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: generic "
+            "monomorphization lowering is staged (frontend tracking "
+            "only); call a concrete function or method today.");
+    }
+    if (tag == "Show.show" || tag == "Default.default") {
+        // Builtin and `@derive`d Show/Default are tracked through
+        // the frontend (PRD section 22 point 3); their native
+        // lowering is staged. A hand-written contract method still
+        // lowers as an ordinary method call.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet: builtin "
+            "and derived Show/Default lowering is staged (frontend "
+            "tracking only); write the method by hand in an "
+            "`implements ... with " +
+            (tag == "Show.show" ? std::string("Show") : std::string("Default")) +
+            "` block today.");
+    }
+    if (tag == "Array.replace" || tag == "Vec.replace") {
+        // PRD section 22 point 5: replace(index, value) swaps the
+        // element and returns the old one, bounds-checked in every
+        // mode by the preceding LIR bounds check. The load/store
+        // swap is the whole transfer for every element type: the
+        // old element moves to the caller (who drops it), the new
+        // value moves in, and neither is dropped here. Both admit
+        // any natively resolved element, owned included.
+        if (!call.builtinReceiver.has_value()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' has no explicit receiver value.");
+        }
+        const LirValue& receiver = *call.builtinReceiver;
+        const DirectTypeInfo receiver_type =
+            require_admitted_type(context, receiver.type, "builtin receiver");
+        const auto collection = resolve_direct_type(
+            context.program, strip_direct_ref(receiver_type.normalized));
+        const DirectTypeKind expected_kind = tag == "Array.replace"
+            ? DirectTypeKind::Array
+            : DirectTypeKind::Vec;
+        if (!collection.has_value() || collection->kind != expected_kind) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                receiver.type + "' is not " +
+                (tag == "Array.replace"
+                     ? "Array[T, N] over a natively resolved element."
+                     : "Vec[T] over a natively resolved element."));
+        }
+        validate_value(context, receiver, receiver.type, "builtin receiver");
+        // Mutable place, mirroring index store: a shared ref is
+        // read-only. An Array swap must reach the owner's storage,
+        // so the receiver is a stack object or an address/ref mut
+        // parameter; a by-value copy would lose the swap. A Vec
+        // header copy still points at the owner's heap elements
+        // and the header is never rewritten, so any admitted Vec
+        // definition (field projection included) is a real place.
+        const std::string receiver_type_text = normalize_direct_type(receiver.type);
+        if (starts_with(receiver_type_text, "ref ") &&
+            !starts_with(receiver_type_text, "ref mut ")) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' through shared ref '" + receiver.text +
+                "' is not supported by the native backend yet.");
+        }
+        if (collection->kind == DirectTypeKind::Array) {
+            const std::string identity =
+                binding_identity(receiver.bindingKey, receiver.text);
+            const auto definition = lookup_definition(context, identity);
+            if (!definition.has_value() ||
+                (definition->kind != Definition::Kind::Object &&
+                 definition->kind != Definition::Kind::Param &&
+                 !definition->is_address) ||
+                (definition->kind == Definition::Kind::Param &&
+                 !definition->is_address &&
+                 receiver_type_text.rfind("ref mut ", 0) != 0)) {
+                reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
+                    receiver.text +
+                    "' does not resolve to a stack object or address "
+                    "parameter (a by-value copy would lose the swap).");
+            }
+        }
+        if (call.args.size() != 2) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' takes 2 arguments, got " +
+                std::to_string(call.args.size()) + ".");
+        }
+        validate_value(context, call.args[0], "USize", tag + " index");
+        validate_value(context, call.args[1], collection->element_type, tag + " value");
+        require_result_type(collection->element_type);
+        return;
+    }
+    if (tag == "FString.format") {
+        // F-string expansion (PRD section 22 point 11): literal
+        // segments arrive as Str values, interpolated values keep
+        // their own types, and the result is an owned String. The
+        // admitted subset is the builtin Show surface whose text
+        // conversion is already proven native through print (every
+        // integer width, Bool, Float32/Float64, Str, String) plus
+        // Char, which renders as itself. Interpolation borrows each
+        // value, so an owned String argument is read, never dropped
+        // here; owned temporaries are dropped by MIR after the call.
+        // A user or `@derive`d Show type stays rejected by name:
+        // dispatching to its `show` method is the staged builtin/
+        // derived Show lowering, not this expansion.
+        require_result_type("String");
+        for (const LirValue& arg : call.args) {
+            const std::string stripped =
+                strip_direct_ref(normalize_direct_type(arg.type));
+            const bool builtin_show = stripped == "Bool" || stripped == "Char" ||
+                stripped == "Str" || stripped == "String" ||
+                stripped == "Float32" || stripped == "Float64" ||
+                is_direct_integer_type(stripped) ||
+                is_literal_type_name(arg.type);
+            if (!builtin_show) {
+                reject_admission(context.where() + ": builtin 'FString.format' "
+                    "interpolation of type '" + arg.type +
+                    "' is not supported by the native backend yet: only "
+                    "builtin scalar/text Show lowers natively today; user, "
+                    "derived, and container Show lowering is staged "
+                    "(frontend tracking only); interpolate a field with "
+                    "builtin Show, or call `show()` and interpolate the "
+                    "resulting String today.");
+            }
+            if (stripped == "Char" &&
+                parse_integer_literal_value(arg.text).has_value()) {
+                // A Char literal carries its codepoint as decimal
+                // text; validate_value would read it as an integer
+                // literal. Admission still checks the scalar range.
+                const auto literal = parse_integer_literal_value(arg.text);
+                if (literal->negative ||
+                    !integer_literal_fits_type(*literal, "UInt32")) {
+                    reject_admission(context.where() + ": f-string interpolation "
+                        "Char literal '" + arg.text +
+                        "' is not a Unicode scalar value.");
+                }
+                const unsigned long codepoint = std::stoul(literal->magnitude);
+                if (codepoint > 0x10FFFF ||
+                    (codepoint >= 0xD800 && codepoint <= 0xDFFF)) {
+                    reject_admission(context.where() + ": f-string interpolation "
+                        "Char literal '" + arg.text +
+                        "' is not a Unicode scalar value.");
+                }
+                continue;
+            }
+            // Empty expected type: literals take their default
+            // (Int32/Float64), named values their declared type.
+            validate_value(context, arg, "", "f-string interpolation");
+        }
+        return;
+    }
+    if (tag.rfind("Closure.", 0) == 0) {
+        validate_closure_builtin(context, call, tag);
+        return;
+    }
+    {
+        // Integer overflow families (PRD section 22 point 13):
+        // "<Type>.checked_add" / wrapping_* / saturating_* over
+        // add/sub/mul/div/rem (one same-type argument) and neg
+        // (no argument). checked_* returns Maybe[T]; the others T.
+        const std::size_t dot = tag.rfind('.');
+        if (dot != std::string::npos) {
+            const std::string type_text = tag.substr(0, dot);
+            const std::string method_name = tag.substr(dot + 1);
+            const std::size_t underscore = method_name.find('_');
+            const std::string family = underscore == std::string::npos
+                ? ""
+                : method_name.substr(0, underscore);
+            const std::string op = underscore == std::string::npos
+                ? ""
+                : method_name.substr(underscore + 1);
+            const bool is_family = family == "checked" || family == "wrapping" ||
+                family == "saturating";
+            const bool is_op = op == "add" || op == "sub" || op == "mul" ||
+                op == "div" || op == "rem" || op == "neg";
+            if (is_family && is_op &&
+                (is_signed_direct_integer_type(type_text) ||
+                 is_unsigned_direct_integer_type(type_text))) {
+                const LirValue* receiver = nullptr;
+                std::size_t arg_offset = 0;
+                if (call.builtinReceiver.has_value()) {
+                    receiver = &*call.builtinReceiver;
+                } else if (!call.args.empty()) {
+                    receiver = &call.args.front();
+                    arg_offset = 1;
+                }
+                const std::size_t expected_args =
+                    arg_offset + (op == "neg" ? 0 : 1);
+                if (receiver == nullptr || call.args.size() != expected_args) {
+                    reject_admission(context.where() + ": builtin '" + tag +
+                        "' takes " + std::to_string(op == "neg" ? 0 : 1) +
+                        (op == "neg" ? " arguments" : " argument") +
+                        " besides its receiver, got " +
+                        std::to_string(call.args.size()) + " argument(s) total.");
+                }
+                if (receiver->type == "integer literal") {
+                    validate_value(
+                        context, *receiver, type_text, tag + " receiver");
+                } else {
+                    if (strip_direct_ref(normalize_direct_type(receiver->type)) !=
+                        type_text) {
+                        reject_admission(context.where() + ": builtin '" + tag +
+                            "' receiver type '" + receiver->type +
+                            "' does not match the builtin receiver type '" +
+                            type_text + "'.");
+                    }
+                    validate_value(
+                        context, *receiver, receiver->type, tag + " receiver");
+                }
+                if (op != "neg") {
+                    validate_value(
+                        context, call.args[arg_offset], type_text,
+                        tag + " argument");
+                }
+                require_result_type(
+                    family == "checked" ? "Maybe[" + type_text + "]" : type_text);
+                return;
+            }
+        }
+    }
+    {
+        // Safe integer conversion `x.to[T]()` (PRD section 22
+        // point 13): tag `<Source>.to[<Target>]`, both integer
+        // types, no arguments, result `Maybe[Target]` (None when
+        // the value does not fit, in every mode).
+        const std::size_t dot = tag.rfind(".to[");
+        if (dot != std::string::npos && tag.ends_with("]")) {
+            const std::string source_type = tag.substr(0, dot);
+            const std::string target_type =
+                tag.substr(dot + 4, tag.size() - dot - 5);
+            const bool integer_pair =
+                (is_signed_direct_integer_type(source_type) ||
+                 is_unsigned_direct_integer_type(source_type)) &&
+                (is_signed_direct_integer_type(target_type) ||
+                 is_unsigned_direct_integer_type(target_type));
+            if (!integer_pair) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' is not an integer-to-integer safe conversion "
+                    "supported by the native backend yet.");
+            }
+            if (!call.builtinReceiver.has_value() || !call.args.empty()) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' takes no arguments besides its receiver, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            const LirValue& receiver = *call.builtinReceiver;
+            if (receiver.type == "integer literal") {
+                validate_value(context, receiver, source_type, tag + " receiver");
+            } else {
+                if (strip_direct_ref(normalize_direct_type(receiver.type)) !=
+                    source_type) {
+                    reject_admission(context.where() + ": builtin '" + tag +
+                        "' receiver type '" + receiver.type +
+                        "' does not match the builtin receiver type '" +
+                        source_type + "'.");
+                }
+                validate_value(context, receiver, receiver.type, tag + " receiver");
+            }
+            require_result_type("Maybe[" + target_type + "]");
+            return;
+        }
+    }
+    if (tag == "Char.from") {
+        if (call.builtinReceiver.has_value() || call.args.size() != 1) {
+            reject_admission(context.where() +
+                ": builtin 'Char.from' must take exactly one UInt32 argument.");
+        }
+        validate_value(context, call.args.front(), "UInt32", "Char.from argument");
+        require_result_type("Maybe[Char]");
+        return;
+    }
+    if (tag == "Vec.literal") {
+        if (call.builtinReceiver.has_value()) {
+            reject_admission(context.where() +
+                ": builtin 'Vec.literal' must not have a receiver value.");
+        }
+        const DirectTypeInfo result = require_admitted_type(context, call.type, "builtin result");
+        if (result.kind != DirectTypeKind::Vec) {
+            reject_admission(context.where() + ": builtin 'Vec.literal' result type '" +
+                call.type + "' is not a Vec over a natively resolved element.");
+        }
+        for (const LirValue& arg : call.args) {
+            validate_value(context, arg, result.element_type, "Vec.literal element");
+        }
+        return;
+    }
+    if (tag == "Vec.push" || tag == "Vec.try_push" || tag == "Vec.pop") {
+        if (!call.builtinReceiver.has_value()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' has no explicit receiver value.");
+        }
+        const LirValue& vec_receiver = *call.builtinReceiver;
+        const DirectTypeInfo vec_receiver_type =
+            require_admitted_type(context, vec_receiver.type, "builtin receiver");
+        const auto vec = resolve_direct_type(
+            context.program, strip_direct_ref(vec_receiver_type.normalized));
+        if (!vec.has_value() || vec->kind != DirectTypeKind::Vec) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                vec_receiver.type + "' is not a Vec over a natively resolved element.");
+        }
+        validate_value(context, vec_receiver, vec_receiver.type, "builtin receiver");
+        // Growth writes the buffer header back into the owner slot, so
+        // the receiver must resolve to a real address: a stack object,
+        // an address parameter, or an address identity (field place,
+        // Arena.get_mut result). A by-value copy would lose the growth
+        // and free the old buffer twice.
+        const std::string identity =
+            binding_identity(vec_receiver.bindingKey, vec_receiver.text);
+        const auto definition = lookup_definition(context, identity);
+        if (!definition.has_value() ||
+            (definition->kind != Definition::Kind::Object &&
+             !definition->is_address)) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
+                vec_receiver.text +
+                "' does not resolve to a mutable Vec place; bind the Vec to a "
+                "`var` or pass `ref mut` so growth reaches the owner.");
+        }
+        const std::size_t expected_args = tag == "Vec.pop" ? 0 : 1;
+        if (call.args.size() != expected_args) {
+            reject_admission(context.where() + ": builtin '" + tag + "' takes " +
+                std::to_string(expected_args) +
+                (expected_args == 1 ? " argument, got " : " arguments, got ") +
+                std::to_string(call.args.size()) + ".");
+        }
+        if (tag == "Vec.push") {
+            validate_value(context, call.args.front(), vec->element_type, tag + " argument");
+            require_result_type("Unit");
+        } else {
+            if (tag == "Vec.try_push") {
+                validate_value(context, call.args.front(), vec->element_type, tag + " argument");
+            }
+            require_result_type("Maybe[" + vec->element_type + "]");
+        }
+        return;
+    }
+    if (tag == "String.from") {
+        if (call.builtinReceiver.has_value() || call.args.size() != 1) {
+            reject_admission(context.where() +
+                ": builtin 'String.from' must take exactly one Str argument.");
+        }
+        validate_value(context, call.args.front(), "Str", "String.from argument");
+        require_result_type("String");
+        return;
+    }
+    if (tag == "Anchor.new") {
+        if (call.builtinReceiver.has_value() || call.args.size() != 1) {
+            reject_admission(context.where() +
+                ": builtin 'Anchor.new' must take exactly one argument.");
+        }
+        const DirectTypeInfo result = require_admitted_type(context, call.type, "builtin result");
+        if (result.kind != DirectTypeKind::Anchor) {
+            reject_admission(context.where() + ": builtin 'Anchor.new' result type '" +
+                call.type + "' is not Anchor[T].");
+        }
+        validate_value(context, call.args.front(), result.element_type, "Anchor.new argument");
+        return;
+    }
+    if (tag == "Arena.new" || tag == "Pool.new") {
+        if (call.builtinReceiver.has_value() || !call.args.empty()) {
+            reject_admission(context.where() +
+                ": builtin '" + tag + "' must take exactly zero arguments.");
+        }
+        const DirectTypeInfo result =
+            require_admitted_type(context, call.type, "builtin result");
+        const DirectTypeKind expected_kind = tag == "Arena.new"
+            ? DirectTypeKind::Arena
+            : DirectTypeKind::Pool;
+        if (result.kind != expected_kind) {
+            reject_admission(context.where() + ": builtin '" + tag + "' result type '" +
+                call.type + "' is not " +
+                (tag == "Arena.new" ? "Arena[T]." : "Pool[T, N]."));
+        }
+        return;
+    }
+    if (tag == "Pool.take") {
+        // Static take (Setya decision): receiver must be a static
+        // Pool declaration; result is the one exclusive ref mut
+        // handle. A second take panics in the builder's atomic
+        // flag claim, in every mode.
+        if (!call.builtinReceiver.has_value() || !call.args.empty()) {
+            reject_admission(context.where() +
+                ": builtin 'Pool.take' must take exactly zero arguments "
+                "on a static pool receiver.");
+        }
+        const LirValue& receiver = *call.builtinReceiver;
+        const DirectTypeInfo receiver_type =
+            require_admitted_type(context, receiver.type, "builtin receiver");
+        const auto pool = resolve_direct_type(
+            context.program, strip_direct_ref(receiver_type.normalized));
+        if (!pool.has_value() || pool->kind != DirectTypeKind::Pool) {
+            reject_admission(context.where() +
+                ": builtin 'Pool.take' receiver type '" + receiver.type +
+                "' is not Pool[T, N].");
+        }
+        const LirStatic* static_decl = find_direct_static(
+            context.program, context.function.moduleName, receiver.text);
+        if (static_decl == nullptr ||
+            normalize_direct_type(static_decl->type) !=
+                strip_direct_ref(receiver_type.normalized)) {
+            reject_admission(context.where() +
+                ": builtin 'Pool.take' receiver '" + receiver.text +
+                "' is not a static pool; take() is only for a static "
+                "whose type has mutating methods.");
+        }
+        require_result_type("ref mut " + strip_direct_ref(receiver_type.normalized));
+        return;
+    }
+    // Arena[T] heap and Pool[T, N] inline share the identical
+    // seven-method API plus len (Arena revision); admission checks
+    // the same signatures for both families.
+    if (tag == "Arena.alloc" || tag == "Arena.try_alloc" ||
+        tag == "Arena.get" || tag == "Arena.get_mut" ||
+        tag == "Arena.try_get" || tag == "Arena.try_get_mut" ||
+        tag == "Arena.reset" || tag == "Arena.len" ||
+        tag == "Pool.alloc" || tag == "Pool.try_alloc" ||
+        tag == "Pool.get" || tag == "Pool.get_mut" ||
+        tag == "Pool.try_get" || tag == "Pool.try_get_mut" ||
+        tag == "Pool.reset" || tag == "Pool.len") {
+        const bool is_pool = starts_with(tag, "Pool.");
+        if (!call.builtinReceiver.has_value()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' has no explicit receiver value.");
+        }
+        const LirValue& arena_receiver = *call.builtinReceiver;
+        const DirectTypeInfo arena_receiver_type =
+            require_admitted_type(context, arena_receiver.type, "builtin receiver");
+        const auto arena = resolve_direct_type(
+            context.program, strip_direct_ref(arena_receiver_type.normalized));
+        const DirectTypeKind expected_kind = is_pool
+            ? DirectTypeKind::Pool
+            : DirectTypeKind::Arena;
+        if (!arena.has_value() || arena->kind != expected_kind) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                arena_receiver.type + "' is not " +
+                (is_pool ? "Pool[T, N]." : "Arena[T]."));
+        }
+        validate_value(context, arena_receiver, arena_receiver.type, "builtin receiver");
+        if (is_pool) {
+            // Inline storage lives inside the owner value, so a
+            // mutating method needs the owner's real address:
+            // alloc/reset write len/generation, get_mut returns a
+            // ref mut into the owner's slots. A by-value copy would
+            // mutate a detached snapshot, so the receiver must
+            // resolve to a stack object or an address identity
+            // (field place, ref mut parameter, Arena.get result,
+            // Pool payload binding), mirroring Vec.push. Read-only
+            // methods (len/get/try_get) may read a snapshot copy
+            // (index/field projection); the returned shared ref
+            // cannot write through it. Mutating methods through a
+            // shared ref are read-only, mirroring Array.replace.
+            const bool mutating = method == "alloc" || method == "try_alloc" ||
+                method == "get_mut" || method == "try_get_mut" ||
+                method == "reset";
+            const std::string identity =
+                binding_identity(arena_receiver.bindingKey, arena_receiver.text);
+            const auto definition = lookup_definition(context, identity);
+            if (mutating && (!definition.has_value() ||
+                (definition->kind != Definition::Kind::Object &&
+                 !definition->is_address))) {
+                reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
+                    arena_receiver.text +
+                    "' does not resolve to a Pool place; bind the Pool to a "
+                    "`var` or pass `ref mut` so the inline storage "
+                    "reaches the owner.");
+            }
+            const std::string receiver_type_text =
+                normalize_direct_type(arena_receiver.type);
+            if (mutating && starts_with(receiver_type_text, "ref ") &&
+                !starts_with(receiver_type_text, "ref mut ")) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' through shared ref '" + arena_receiver.text +
+                    "' is not supported by the native backend yet.");
+            }
+        }
+        const std::string payload_type = arena->element_type;
+        const std::string id_type = "Id[" + payload_type + "]";
+        if (method == "reset" || method == "len") {
+            if (!call.args.empty()) {
+                reject_admission(context.where() +
+                    ": builtin '" + tag + "' takes no arguments, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            require_result_type(method == "reset" ? "Unit" : "USize");
+            return;
+        }
+        if (call.args.size() != 1) {
+            reject_admission(context.where() +
+                ": builtin '" + tag + "' takes 1 argument, got " +
+                std::to_string(call.args.size()) + ".");
+        }
+        if (method == "alloc" || method == "try_alloc") {
+            validate_value(context, call.args.front(), payload_type, tag + " argument");
+            require_result_type(
+                method == "alloc" ? id_type : "Maybe[" + id_type + "]");
+            return;
+        }
+        validate_value(context, call.args.front(), id_type, tag + " argument");
+        if (method == "get") {
+            require_result_type("ref " + payload_type);
+        } else if (method == "get_mut") {
+            require_result_type("ref mut " + payload_type);
+        } else if (method == "try_get") {
+            require_result_type("Result[ref " + payload_type + ", ArenaError]");
+        } else {
+            require_result_type("Result[ref mut " + payload_type + ", ArenaError]");
+        }
+        return;
+    }
+    const bool is_sized_method = method == "len" || method == "is_empty";
+    const bool is_search_method = method == "starts_with" || method == "ends_with" ||
+        method == "contains";
+    const bool is_known_receiver_method = tag == "Anchor.get" || tag == "String.as_str" ||
+        tag == "String.clone" || tag == "Array.span" || tag == "Vec.span" ||
+        tag == "Array.try_span" || tag == "Vec.try_span" ||
+        is_sized_method ||
+        is_search_method || method == "capacity";
+    if (!is_known_receiver_method) {
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
+            "String.clone, String.len, String.is_empty, String.capacity, "
+            "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
+            "Vec.push, Vec.try_push, Vec.pop, Array.len, Array.is_empty, "
+            "Array.replace, Vec.replace, "
+            "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
+            "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
+            "Pool.new, Pool.alloc, Pool.try_alloc, Pool.get, Pool.get_mut, "
+            "Pool.try_get, Pool.try_get_mut, Pool.reset, Pool.len, Pool.take, "
+            "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
+            "Str.ends_with, Str.contains, Span.len, Span.is_empty, "
+            "Array.span and Array.try_span).");
+    }
+    if (!call.builtinReceiver.has_value()) {
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' has no explicit receiver value.");
+    }
+    // span() takes no arguments, span(a, b) and try_span(a, b)
+    // take the half-open range bounds.
+    const bool is_span_range = method == "try_span" ||
+        (method == "span" && call.args.size() == 2);
+    const std::size_t expected_args = is_span_range ? 2
+        : is_search_method ? 1 : 0;
+    if (call.args.size() != expected_args) {
+        reject_admission(context.where() + ": builtin '" + tag + "' takes " +
+            std::to_string(expected_args) + (expected_args == 1 ? " argument, got " : " arguments, got ") +
+            std::to_string(call.args.size()) + ".");
+    }
+    const LirValue& receiver = *call.builtinReceiver;
+    const DirectTypeInfo receiver_type =
+        require_admitted_type(context, receiver.type, "builtin receiver");
+    const std::string receiver_stripped = strip_direct_ref(receiver_type.normalized);
+    const std::string receiver_base = type_base_name(receiver_stripped);
+    // A qualified tag must name the actual receiver family; a bare
+    // method tag is resolved from the receiver type alone.
+    const std::size_t dot = tag.rfind('.');
+    if (dot != std::string::npos && tag.substr(0, dot) != receiver_base) {
+        reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+            receiver.type + "' does not match the builtin receiver family.");
+    }
+    if (tag == "Anchor.get") {
+        const auto anchor = resolve_direct_type(context.program, receiver_stripped);
+        if (!anchor.has_value() || anchor->kind != DirectTypeKind::Anchor) {
+            reject_admission(context.where() + ": builtin 'Anchor.get' receiver type '" +
+                receiver.type + "' is not Anchor[T].");
+        }
+        validate_value(context, receiver, receiver.type, "Anchor.get receiver");
+        require_result_type("ref " + anchor->element_type);
+        return;
+    }
+    if (tag == "Array.span" || tag == "Array.try_span") {
+        // Span construction from a borrowed fixed array (maturity
+        // K6): the span points at the owner's elements with the
+        // array's static length.
+        const auto array = resolve_direct_type(context.program, receiver_stripped);
+        if (!array.has_value() || array->kind != DirectTypeKind::Array) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                receiver.type + "' is not Array[T, N] over a natively resolved element.");
+        }
+        validate_value(context, receiver, receiver.type, tag + " receiver");
+        for (const auto& arg : call.args) {
+            validate_value(context, arg, "USize", tag + " bound");
+        }
+        require_result_type(method == "try_span"
+            ? "Maybe[Span[" + array->element_type + "]]"
+            : "Span[" + array->element_type + "]");
+        return;
+    }
+    if (tag == "Vec.span" || tag == "Vec.try_span") {
+        const auto vec = resolve_direct_type(context.program, receiver_stripped);
+        if (!vec.has_value() || vec->kind != DirectTypeKind::Vec) {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                receiver.type + "' is not a Vec over a natively resolved element.");
+        }
+        validate_value(context, receiver, receiver.type, tag + " receiver");
+        for (const auto& arg : call.args) {
+            validate_value(context, arg, "USize", tag + " bound");
+        }
+        require_result_type(method == "try_span"
+            ? "Maybe[Span[" + vec->element_type + "]]"
+            : "Span[" + vec->element_type + "]");
+        return;
+    }
+    if (is_search_method) {
+        if (receiver_base != "Str") {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                receiver.type + "' is not Str.");
+        }
+        validate_value(context, receiver, receiver.type, "builtin receiver");
+        validate_value(context, call.args.front(), "ref Str", "Str search argument");
+        require_result_type("Bool");
+        return;
+    }
+    if (is_sized_method) {
+        if (receiver_base != "Str" && receiver_base != "String" &&
+            receiver_base != "Span" && receiver_base != "Vec" &&
+            receiver_base != "Array") {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                receiver.type + "' is not Str, String, Span, Vec or Array.");
+        }
+        validate_value(context, receiver, receiver.type, "builtin receiver");
+        require_result_type(method == "len" ? "USize" : "Bool");
+        return;
+    }
+    if (method == "capacity") {
+        if (receiver_base != "String" && receiver_base != "Vec") {
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+                receiver.type + "' is not String or Vec.");
+        }
+        validate_value(context, receiver, receiver.type, "builtin receiver");
+        require_result_type("USize");
+        return;
+    }
+    if (receiver_base != "String") {
+        reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
+            receiver.type + "' is not String.");
+    }
+    validate_value(context, receiver, receiver.type, "builtin receiver");
+    require_result_type(tag == "String.as_str" ? "ref Str" : "String");
+}
+
+} // namespace admission_detail
+
+} // namespace claw::codegen::direct

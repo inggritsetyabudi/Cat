@@ -2,8 +2,8 @@
 
 Kontrak ownership C@ (keputusan Setya, 18 Des 2026). Dokumen ini penanda
 kontrak di pohon `spec/`; otoritas desain tetap
-[`design/prd/PRD.md`](../../design/prd/PRD.md) dan permukaan yang
-terimplementasi tetap [`SPEC.md`](../../SPEC.md). Bila ketiganya berbeda,
+[`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md) dan permukaan yang
+terimplementasi tetap [`SPEC.md`](../../spec/SPEC.md). Bila ketiganya berbeda,
 PRD menang untuk desain dan SPEC/status menang untuk keadaan hari ini.
 
 1. **Lifetime tidak muncul di permukaan.** Tidak ada parameter, anotasi,

@@ -17,7 +17,7 @@ implementation; it is not a second public surface. Start from the
 - Commands: [CLI reference](../docs/getting_started/CLI.md).
 - What is implemented, and its limits: [implementation
   status](../docs/compiler/STATUS.md) (dated; the one human status page).
-- How the pieces fit: [Architecture](../ARCHITECTURE.md).
+- How the pieces fit: [Architecture](../docs/ARCHITECTURE.md).
 - Tests: [Testing](../docs/compiler/TESTING.md).
 - Version: `claw --version` prints the version from
   `project(claw VERSION ...)` in the root `CMakeLists.txt` (single source)
@@ -25,17 +25,20 @@ implementation; it is not a second public surface. Start from the
 
 ## Layout
 
-- `frontend/` — lexer, parser, AST, diagnostics.
-- `semantic/` — name resolution and type checking.
-- `ownership/` — ownership and borrow checking.
-- `ir/` — HIR, MIR, and LIR.
-- `backend/` — LLVM code generation (direct module construction; the
+- `claw_frontend/` — lexer, parser, AST, diagnostics.
+- `claw_semantic/` — name resolution and type checking.
+- `claw_ownership/` — ownership and borrow checking.
+- `claw_ir/` — HIR, MIR, and LIR.
+- `claw_backend/` — LLVM code generation (direct module construction; the
   textual-IR emitter remains for inspection and the transitional
   `llvm-object` path until Fase 4).
-- `driver/` — command dispatch, workspace loading, native build/link.
-- `cmake/` — source lists and the native-object (LLVM) integration.
-- `bootstrap/`, `native/` — staged areas; see their own notes before assuming support.
+- `claw_driver/` — command dispatch, workspace loading, native build/link.
+- `claw_cmake/` — source lists and the native-object (LLVM) integration.
+- `claw_bootstrap/`, `claw_native/` — staged areas; see their own notes before assuming support.
+- `claw_runtime/` — staged runtime areas (product runtime is emitted IR).
+- `claw_tests/` — frontend, ownership, MIR, backend, CLI, and doc suites.
+- `claw_tools/`, `claw_scripts/` — developer tools and maintenance scripts.
 
 Workspaces need no `modules.cat` index: each `.cat` file is one module,
 directories form namespaces, and root `main.cat` is the entry. See the
-[language reference](../SPEC.md) for module and workspace rules.
+[language reference](../spec/SPEC.md) for module and workspace rules.

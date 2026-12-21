@@ -1,7 +1,7 @@
 # spec/memory_model
 
-Memory model today: [`SPEC.md`](../../SPEC.md) /
-[`design/prd/PRD.md`](../../design/prd/PRD.md); ownership contract in
+Memory model today: [`SPEC.md`](../../spec/SPEC.md) /
+[`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md); ownership contract in
 [`spec/ownership/`](../ownership/README.md). The final Arena contract
 is decided and accepted, not staged: `Arena[T]`/`Id[T]` per PRD
 section 21 and the `Pool[T, N]` revision (identical API, inline
