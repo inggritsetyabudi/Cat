@@ -2137,6 +2137,24 @@ run_check_fail "bare Tuple type is rejected with the (A, B) hint" \
   "is not a type you can write"
 run_check_pass "fail is an ordinary identifier" \
   "$FIXTURE_DIR/revise_fail_identifier.cat"
+# Body-less/share seal (2026-12-21): body-less declarations exist
+# only as contract methods and foreign c signatures; share on an
+# implements/contract block had no effect and is rejected by name.
+run_check_fail "function without a body is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_fn_without_body.cat" \
+  "Function 'ghost' has no body"
+run_check_fail "implements method without a body is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_implements_method_without_body.cat" \
+  "Function 'poke' has no body"
+run_check_fail "contract method with a body is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_contract_method_body.cat" \
+  "Contract method 'value' cannot have a body"
+run_check_fail "share implements is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_share_implements.cat" \
+  "\`share\` cannot be used on an \`implements\` block"
+run_check_fail "share contract is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_share_contract.cat" \
+  "\`share contract\` is not supported yet"
 run_check_fail "String.starts_with points at as_str() first" \
   "$FIXTURE_DIR/revise_bad_string_starts_with.cat" \
   "text.as_str().starts_with"

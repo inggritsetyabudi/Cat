@@ -1,0 +1,7 @@
+// A regular function needs a body: body-less declarations exist
+// only as contract methods and foreign c signatures.
+fn ghost(value: Int32)
+
+fn main() {
+    ghost(1)
+}

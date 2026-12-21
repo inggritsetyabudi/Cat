@@ -26,6 +26,20 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         // registered and validated in resolveTopLevelTypes.
         return;
     }
+    if (!fn->body) {
+        // Body-less declarations exist only as contract methods
+        // (never analyzed here) and `foreign c` signatures (above).
+        // A regular function or implements method without a body
+        // would otherwise lower to an empty function that drops
+        // nothing and returns nothing.
+        reportError(fn->span,
+                    "Function '" + fn->name +
+                        "' has no body. Hint: add a `{ ... }` body, "
+                        "or declare the signature in a `contract` or "
+                        "a `foreign c { ... }` block if it is not "
+                        "implemented in Cat.");
+        return;
+    }
     enterSemanticScope();
 
     const FnDecl* previousFunction = currentFunction;
