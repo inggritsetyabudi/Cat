@@ -552,12 +552,27 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         failAt(previous(), "Expected 'shape' after 'view'.");
     }
     if (match(TokenKind::KwImplements)) {
+        if (isShared) {
+            failAt(previous(),
+                   "`share` cannot be used on an `implements` block: "
+                   "an `implements` block is not an importable item, "
+                   "so `share` would have no effect. Hint: remove "
+                   "`share`; share the shape itself with "
+                   "`share shape`.");
+        }
         validateAnnotations(annotations, "implements");
         auto impl = parseImplementsDeclaration();
         impl->annotations = std::move(annotations);
         return impl;
     }
     if (match(TokenKind::KwContract)) {
+        if (isShared) {
+            failAt(previous(),
+                   "`share contract` is not supported yet: contracts "
+                   "are module-local today, so `share` would have no "
+                   "effect. Hint: remove `share` and declare the "
+                   "contract in the module that uses it.");
+        }
         validateAnnotations(annotations, "contract");
         auto contract = parseContractDeclaration();
         contract->annotations = std::move(annotations);
@@ -819,9 +834,18 @@ std::unique_ptr<ContractDecl> Parser::parseContractDeclaration() {
         validateAnnotations(annotations, "method");
         auto fn = parseFnDeclaration(false);
         fn->annotations = std::move(annotations);
-        // In contracts, methods usually have no body. 
-        // parseFnDeclaration() parses an optional block if '{' is present, otherwise expects no block.
-        // If there's no block, fn->body will be null, which is correct for contract interfaces.
+        if (fn->body) {
+            throw DiagnosticError(
+                "Parsing failed.",
+                std::vector<Diagnostic>{Diagnostic{
+                    "parse",
+                    "Contract method '" + fn->name +
+                        "' cannot have a body: a `contract` declares "
+                        "signatures only. Hint: remove the body, or "
+                        "move the implementation into an `implements` "
+                        "block for a concrete type.",
+                    fn->span}});
+        }
         contract->methods.push_back(std::move(fn));
     }
     consume(TokenKind::RBrace, "Expected '}' to end contract body");

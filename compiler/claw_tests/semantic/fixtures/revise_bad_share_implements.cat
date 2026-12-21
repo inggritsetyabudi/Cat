@@ -1,0 +1,13 @@
+share shape Point {
+    x: Int32
+}
+
+share implements Point {
+    fn get(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+fn main() {
+    println(0)
+}

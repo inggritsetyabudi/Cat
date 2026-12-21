@@ -1,0 +1,11 @@
+// A contract declares signatures only; the implementation belongs
+// in an implements block.
+contract Probe {
+    fn value(self: ref) -> Int32 {
+        return unknown_name
+    }
+}
+
+fn main() {
+    println(0)
+}

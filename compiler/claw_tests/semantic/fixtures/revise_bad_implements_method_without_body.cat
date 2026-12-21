@@ -1,0 +1,12 @@
+shape Point {
+    x: Int32
+}
+
+implements Point {
+    fn poke(self: ref)
+}
+
+fn main() {
+    val point = Point { x: 1 }
+    point.poke()
+}
