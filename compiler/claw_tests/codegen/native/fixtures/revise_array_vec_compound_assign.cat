@@ -1,0 +1,114 @@
+// Compound indexed assignment (`a[i] += x`) on plain elements of
+// fixed Array and Vec, end to end on the default backend. Every
+// compound operator (`+= -= *= /= %= |= &= ^= <<= >>=`) runs on a
+// local Array[Int32, 3]; UInt8 and Float64 elements, a Vec, a
+// `ref mut Array`/`ref mut Vec` parameter, Array/Vec fields of a
+// local owner and through a `ref mut` shape parameter, a nested
+// Array element, and a `val` binding holding a `ref mut` view all
+// store through the same index-store path as plain assignment.
+// The index expression evaluates exactly once (`index` prints
+// once): MIR evaluates object and index, loads bounds-checked,
+// then evaluates the right-hand side, so an out-of-range index
+// traps before the right-hand side runs (pinned by the OOB defect
+// fixture) and a right-hand side that grows the Vec still stores
+// into the current buffer (`grow` below).
+shape Box {
+    values: Array[Int32, 3]
+    items: Vec[Int32]
+}
+
+fn next_index() -> USize {
+    println("index")
+    return 1_USize
+}
+
+fn bump_array(values: ref mut Array[Int32, 3]) {
+    values[0] += 100
+    values[1] <<= 1
+}
+
+fn bump_vec(values: ref mut Vec[Int32]) {
+    values[0] *= 3
+}
+
+fn bump_box(box: ref mut Box) {
+    box.values[2] -= 5
+    box.items[0] += 7
+}
+
+fn grow(values: ref mut Vec[Int32]) -> Int32 {
+    values.push(99)
+    values.push(100)
+    return 5
+}
+
+fn main() -> Int32 {
+    var a: Array[Int32, 3] = [100, 7, 1]
+    a[0] -= 40
+    a[0] *= 2
+    a[0] /= 4
+    a[0] %= 7
+    a[0] |= 8
+    a[0] &= 12
+    a[0] ^= 3
+    a[0] <<= 2
+    a[0] >>= 1
+    a[next_index()] += 5
+    println(a[0])
+    println(a[1])
+    println(a[2])
+
+    var bytes: Array[UInt8, 2] = [200_UInt8, 3_UInt8]
+    bytes[0] -= 50_UInt8
+    bytes[1] <<= 2_UInt8
+    println(bytes[0])
+    println(bytes[1])
+
+    var floats: Array[Float64, 2] = [1.5, 2.0]
+    floats[0] *= 2.0
+    floats[0] += 0.25
+    floats[1] /= 4.0
+    println(floats[0])
+    println(floats[1])
+
+    var v = vec[10, 20]
+    v[0] += 1
+    v[1] <<= 1
+    println(v[0])
+    println(v[1])
+
+    bump_array(ref mut a)
+    println(a[0])
+    println(a[1])
+    bump_vec(ref mut v)
+    println(v[0])
+
+    var box = Box { values: [1, 2, 30], items: vec[5, 6] }
+    box.values[0] += 10
+    box.items[1] *= 10
+    bump_box(ref mut box)
+    println(box.values[0])
+    println(box.values[2])
+    println(box.items[0])
+    println(box.items[1])
+
+    var grid: Array[Array[Int32, 2], 2] = [[1, 2], [3, 4]]
+    grid[0][1] += 40
+    grid[1][0] <<= 2
+    println(grid[0][1])
+    println(grid[1][0])
+    println(grid[0][0])
+    println(grid[1][1])
+
+    val view = ref mut a
+    view[2] += 41
+    println(a[2])
+
+    var growing = vec[10]
+    growing[0] += grow(ref mut growing)
+    println(growing[0])
+    println(growing.len())
+    println(growing[1])
+    println(growing[2])
+    return 0
+}

@@ -1278,12 +1278,29 @@ run_check_fail "UInt8 indexed assignment rejects out-of-range unsuffixed value" 
 run_check_fail "UInt8 indexed assignment rejects out-of-range suffixed value" \
   "$FIXTURE_DIR/revise_bad_fixed_array_index_assignment_uint8_suffix_overflow.cat" \
   "Integer literal '256' does not fit target type UInt8"
-run_check_fail "fixed-array compound assignment remains out of scope" \
+run_check_fail "fixed-array compound assignment requires mutable storage" \
   "$FIXTURE_DIR/revise_bad_fixed_array_element_assignment.cat" \
-  "Compound assignment to fixed Array elements is out of scope"
-run_check_fail "UInt8 fixed-array compound assignment remains out of scope" \
+  "Array element assignment requires mutable storage or a ref mut view"
+run_check_fail "UInt8 fixed-array compound assignment requires mutable storage" \
   "$FIXTURE_DIR/revise_bad_fixed_array_uint8_element_assignment.cat" \
-  "Compound assignment to fixed Array elements is out of scope"
+  "Array element assignment requires mutable storage or a ref mut view"
+run_check_pass "Array/Vec compound indexed assignment checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_array_vec_compound_assign.cat"
+run_check_fail "compound assignment on an owned Array element is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_array_compound_owned_element.cat" \
+  "Compound assignment '+=' requires a numeric target"
+run_check_fail "compound assignment on a Char Array element is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_array_compound_char_element.cat" \
+  "Compound assignment '+=' on Char is not supported"
+run_check_fail "compound assignment through a shared ref Array is rejected" \
+  "$FIXTURE_DIR/revise_bad_array_compound_shared_ref.cat" \
+  "Array element assignment requires mutable storage or a ref mut view"
+run_check_fail "compound assignment while the Array is borrowed is rejected" \
+  "$FIXTURE_DIR/revise_bad_array_compound_borrowed.cat" \
+  "Cannot mutate \`values[]\` while \`values\` is still borrowed"
+run_check_fail "compound assignment reads an uninitialized Array" \
+  "$FIXTURE_DIR/revise_bad_array_compound_uninitialized.cat" \
+  "Use of uninitialized value -> values"
 
 run_check_pass "fixed Array[Int32,5] aggregate return and parameter" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_fixed_array_large.cat"

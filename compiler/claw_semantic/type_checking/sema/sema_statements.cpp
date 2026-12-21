@@ -555,9 +555,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             if (indexObjectType && (indexObjectType->name == "Str" || indexObjectType->name == "String")) {
                 reportError(assign, "Indexed assignment is not supported for " + indexObjectType->name + ": text is UTF-8 and cannot be indexed by an integer.");
             } else if (indexObjectType && indexObjectType->name == "Array") {
-                if (assign->op != "=") {
-                    reportError(assign, "Compound assignment to fixed Array elements is out of scope; use plain indexed assignment.");
-                } else if (!isSupportedFixedArrayType(*indexObjectType)) {
+                // Compound forms (`a[i] += x`) share the plain store
+                // rule: the numeric-target check above already rejects
+                // owned/Char/Bool elements by name, and MIR evaluates
+                // object and index once, loads bounds-checked, then
+                // stores through the same index-store path.
+                if (!isSupportedFixedArrayType(*indexObjectType)) {
                     reportError(assign, "Indexed assignment is supported only for a fixed Array[T, N] value.");
                 } else {
                     // Same rule as Vec below: mutability is judged on

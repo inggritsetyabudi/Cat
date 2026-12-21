@@ -296,13 +296,20 @@ def test_constants(claw):
         if result.returncode == 0 or "Static variable initializer must be a compile-time literal expression." not in result.stderr + result.stdout:
             fail("static constant-expression boundary changed", result)
         COUNTS["rejections"] += 1
-    for op in ("/=", "%="):
-        path = source("rejected_array_" + ("quot" if op == "/=" else "rem"),
-            f"fn main() -> Int32 {{ var values: Array[Int32, 1] = [7]\n values[0] {op} 2\n return 0 }}\n")
-        result = run([claw, "check", path])
-        if result.returncode == 0 or "compound" not in (result.stderr + result.stdout).lower():
-            fail("unsupported fixed-array compound assignment boundary changed", result)
-        COUNTS["rejections"] += 1
+    # Compound indexed assignment on a fixed Array element executes
+    # like the local form: a zero divisor traps, a nonzero divisor
+    # stores the quotient/remainder.
+    for op, expected in (("/=", 3), ("%=", 1)):
+        stem = "array_compound_" + ("quot" if op == "/=" else "rem")
+        executable = build(claw, stem,
+            f"fn main() -> Int32 {{ var values: Array[Int32, 1] = [7]\n"
+            f"    val zero: Int32 = 0\n    values[0] {op} zero\n"
+            f"    println(values[0])\n    return 0 }}\n")
+        trap([executable], "Array compound " + op + " by zero")
+        executable = build(claw, stem + "_nonzero",
+            f"fn main() -> Int32 {{ var values: Array[Int32, 1] = [7]\n"
+            f"    values[0] {op} 2\n    println(values[0])\n    return 0 }}\n")
+        success([executable], "Array compound " + op, f"{expected}\n")
 
 
 def test_float(claw, clang, sanflags):
