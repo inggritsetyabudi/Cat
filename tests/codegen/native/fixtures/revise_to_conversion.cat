@@ -1,0 +1,92 @@
+// Safe integer conversion x.to[T]() (PRD section 20 point 2,
+// section 22 point 13): Some(value) when the integer fits the
+// target type, None when it does not, in debug and --release.
+// Narrowing, widening, same-width sign change, negative to wider
+// unsigned, exact boundaries, Int128/UInt128 and USize pairs, a
+// borrowed receiver, and an integer-literal receiver.
+fn show8(value: Maybe[Int8]) {
+    pick value {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+}
+
+fn main() -> Int32 {
+    val fits: Int32 = 100
+    val too_big: Int32 = 300
+    val negative: Int32 = 0 - 5
+    show8(fits.to[Int8]())
+    show8(too_big.to[Int8]())
+    show8(negative.to[Int8]())
+    show8(127.to[Int8]())
+    show8(128.to[Int8]())
+    // Same width sign change: 200_UInt8 does not fit Int8.
+    val byte: UInt8 = 200
+    show8(byte.to[Int8]())
+    val small_byte: UInt8 = 100
+    show8(small_byte.to[Int8]())
+    // Negative to wider unsigned is None; widening fits.
+    pick negative.to[UInt64]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    pick fits.to[Int64]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    pick fits.to[UInt8]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    pick negative.to[UInt8]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    // Same type always fits; exact signed boundaries fit.
+    pick fits.to[Int32]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    val min32: Int32 = 0 - 2147483647 - 1
+    pick min32.to[Int64]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    pick min32.to[UInt32]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    // Wide pairs: Int128 -> Int64 boundary and UInt128 -> Int128.
+    val wide: Int128 = 9223372036854775807
+    pick wide.to[Int64]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    val wider: Int128 = wide + 1
+    pick wider.to[Int64]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    val uwide: UInt128 = 170141183460469231731687303715884105727
+    pick uwide.to[Int128]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    val uover: UInt128 = uwide + 1
+    pick uover.to[Int128]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    // USize target and source.
+    pick fits.to[USize]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    pick negative.to[USize]() {
+        Some(item) { println(item) }
+        None { println("none") }
+    }
+    val count: USize = 42
+    show8(count.to[Int8]())
+    return 0
+}

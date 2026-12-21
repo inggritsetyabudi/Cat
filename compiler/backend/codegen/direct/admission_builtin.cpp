@@ -17,7 +17,8 @@ namespace admission_detail {
 // Vec.literal/Vec.span/Vec.push/Vec.try_push/Vec.pop and
 // Array.replace / Vec.replace (any natively resolved element,
 // owned drop elements included),
-// Str search, and the final Arena[T]/Id[T]
+// Str search, f-string expansion over the builtin Show surface,
+// and the final Arena[T]/Id[T]
 // surface (new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/
 // reset/len, owned payloads dropped in reverse order) with the
 // identical Pool[T, N] inline-storage surface, and the
@@ -130,18 +131,68 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         require_result_type(collection->element_type);
         return;
     }
-    if (tag.rfind("Closure.", 0) == 0 || tag.rfind("FString.", 0) == 0) {
-        // Closures and f-strings are tracked through sema/HIR/MIR/LIR
-        // (capture/Show rules checked), but neither has native
-        // lowering yet. Reject by name instead of miscompiling.
-        reject_admission(context.where() + ": builtin '" + tag +
-            "' is not supported by the native backend yet: " +
-            (tag.rfind("Closure.", 0) == 0
-                 ? "closure lowering is staged (frontend tracking only); "
-                   "use a named `fn` today."
-                 : "f-string lowering is staged (frontend tracking only); "
-                   "build the text with `String.from(...)` and ordinary "
-                   "methods today."));
+    if (tag == "FString.format") {
+        // F-string expansion (PRD section 22 point 11): literal
+        // segments arrive as Str values, interpolated values keep
+        // their own types, and the result is an owned String. The
+        // admitted subset is the builtin Show surface whose text
+        // conversion is already proven native through print (every
+        // integer width, Bool, Float32/Float64, Str, String) plus
+        // Char, which renders as itself. Interpolation borrows each
+        // value, so an owned String argument is read, never dropped
+        // here; owned temporaries are dropped by MIR after the call.
+        // A user or `@derive`d Show type stays rejected by name:
+        // dispatching to its `show` method is the staged builtin/
+        // derived Show lowering, not this expansion.
+        require_result_type("String");
+        for (const LirValue& arg : call.args) {
+            const std::string stripped =
+                strip_direct_ref(normalize_direct_type(arg.type));
+            const bool builtin_show = stripped == "Bool" || stripped == "Char" ||
+                stripped == "Str" || stripped == "String" ||
+                stripped == "Float32" || stripped == "Float64" ||
+                is_direct_integer_type(stripped) ||
+                is_literal_type_name(arg.type);
+            if (!builtin_show) {
+                reject_admission(context.where() + ": builtin 'FString.format' "
+                    "interpolation of type '" + arg.type +
+                    "' is not supported by the native backend yet: only "
+                    "builtin scalar/text Show lowers natively today; user, "
+                    "derived, and container Show lowering is staged "
+                    "(frontend tracking only); interpolate a field with "
+                    "builtin Show, or call `show()` and interpolate the "
+                    "resulting String today.");
+            }
+            if (stripped == "Char" &&
+                parse_integer_literal_value(arg.text).has_value()) {
+                // A Char literal carries its codepoint as decimal
+                // text; validate_value would read it as an integer
+                // literal. Admission still checks the scalar range.
+                const auto literal = parse_integer_literal_value(arg.text);
+                if (literal->negative ||
+                    !integer_literal_fits_type(*literal, "UInt32")) {
+                    reject_admission(context.where() + ": f-string interpolation "
+                        "Char literal '" + arg.text +
+                        "' is not a Unicode scalar value.");
+                }
+                const unsigned long codepoint = std::stoul(literal->magnitude);
+                if (codepoint > 0x10FFFF ||
+                    (codepoint >= 0xD800 && codepoint <= 0xDFFF)) {
+                    reject_admission(context.where() + ": f-string interpolation "
+                        "Char literal '" + arg.text +
+                        "' is not a Unicode scalar value.");
+                }
+                continue;
+            }
+            // Empty expected type: literals take their default
+            // (Int32/Float64), named values their declared type.
+            validate_value(context, arg, "", "f-string interpolation");
+        }
+        return;
+    }
+    if (tag.rfind("Closure.", 0) == 0) {
+        validate_closure_builtin(context, call, tag);
+        return;
     }
     {
         // Integer overflow families (PRD section 22 point 13):
@@ -206,6 +257,48 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     family == "checked" ? "Maybe[" + type_text + "]" : type_text);
                 return;
             }
+        }
+    }
+    {
+        // Safe integer conversion `x.to[T]()` (PRD section 22
+        // point 13): tag `<Source>.to[<Target>]`, both integer
+        // types, no arguments, result `Maybe[Target]` (None when
+        // the value does not fit, in every mode).
+        const std::size_t dot = tag.rfind(".to[");
+        if (dot != std::string::npos && tag.ends_with("]")) {
+            const std::string source_type = tag.substr(0, dot);
+            const std::string target_type =
+                tag.substr(dot + 4, tag.size() - dot - 5);
+            const bool integer_pair =
+                (is_signed_direct_integer_type(source_type) ||
+                 is_unsigned_direct_integer_type(source_type)) &&
+                (is_signed_direct_integer_type(target_type) ||
+                 is_unsigned_direct_integer_type(target_type));
+            if (!integer_pair) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' is not an integer-to-integer safe conversion "
+                    "supported by the native backend yet.");
+            }
+            if (!call.builtinReceiver.has_value() || !call.args.empty()) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' takes no arguments besides its receiver, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            const LirValue& receiver = *call.builtinReceiver;
+            if (receiver.type == "integer literal") {
+                validate_value(context, receiver, source_type, tag + " receiver");
+            } else {
+                if (strip_direct_ref(normalize_direct_type(receiver.type)) !=
+                    source_type) {
+                    reject_admission(context.where() + ": builtin '" + tag +
+                        "' receiver type '" + receiver.type +
+                        "' does not match the builtin receiver type '" +
+                        source_type + "'.");
+                }
+                validate_value(context, receiver, receiver.type, tag + " receiver");
+            }
+            require_result_type("Maybe[" + target_type + "]");
+            return;
         }
     }
     if (tag == "Char.from") {

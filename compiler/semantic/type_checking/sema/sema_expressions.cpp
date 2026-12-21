@@ -169,16 +169,6 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     if (isIntegerLiteralType(candidate) || candidate.isUnknown()) {
                         continue;
                     }
-                    if (candidate.name == "Unit") {
-                        reportError(
-                            arrayExpr->elements[i].get(),
-                            "'Unit' cannot be stored inside 'Vec[Unit]' "
-                            "yet: collection elements of type Unit are "
-                            "staged. Hint: store a plain value or "
-                            "Maybe[Unit] today.");
-                        elementReported[i] = true;
-                        continue;
-                    }
                     if (candidate.name == "Float128") {
                         reportError(
                             arrayExpr->elements[i].get(),
@@ -261,14 +251,6 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                 candidate.describe() +
                                 "' cannot be stored. Hint: store owned values "
                                 "instead, for example `String.from(view)` for text.");
-                    } else if (candidate.name == "Unit") {
-                        reportError(
-                            arrayExpr->elements[i].get(),
-                            "'Unit' cannot be stored inside 'Array[Unit, " +
-                                std::to_string(elementTypes.size()) +
-                                "]' yet: collection elements of type Unit "
-                                "are staged. Hint: store a plain value or "
-                                "Maybe[Unit] today.");
                     } else if (candidate.name == "Float128") {
                         reportError(
                             arrayExpr->elements[i].get(),
@@ -279,8 +261,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 for (const auto& candidate : elementTypes) {
                     if (isIntegerLiteralType(candidate) || candidate.isUnknown() ||
                         candidate.isView() || candidate.name == "Span" ||
-                        candidate.name == "Float128" ||
-                        candidate.name == "Unit") {
+                        candidate.name == "Float128") {
                         // Already reported above; do not let a
                         // rejected element type become the inferred
                         // element type for the remaining elements.
@@ -310,7 +291,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 }
                 const bool alreadyReported = !expectedArray &&
                     (actualType.isView() || actualType.name == "Span" ||
-                     actualType.name == "Unit" || actualType.name == "Float128");
+                     actualType.name == "Float128");
                 if (!alreadyReported && !actualType.isUnknown() &&
                     !canAssignType(actualType, elementType)) {
                     reportError(

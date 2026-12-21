@@ -238,6 +238,30 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
         }
     }
 
+    // Safe integer conversion `x.to[T]()` (PRD section 22 point
+    // 13): the callee is an index over the `to` member carrying
+    // the target type name. The tag names both sides,
+    // `<Source>.to[<Target>]`, so MIR/LIR track the conversion
+    // and admission/builder range-check exactly that pair. Sema
+    // has already proven both sides are integer types.
+    if (const auto* index = dynamic_cast<const IndexExpr*>(call->callee.get())) {
+        const auto* toMember = dynamic_cast<const MemberExpr*>(index->object.get());
+        const auto* target = dynamic_cast<const IdentExpr*>(index->index.get());
+        if (toMember && toMember->member == "to" && target &&
+            !target->name.empty() && target->name.front() >= 'A' &&
+            target->name.front() <= 'Z') {
+            const ResolvedType* receiverType =
+                sema.lookupExprType(toMember->object.get());
+            if (receiverType && !receiverType->isUnknown()) {
+                const std::string source = isIntegerLiteralType(*receiverType)
+                    ? "Int32"
+                    : receiverType->name;
+                return source + ".to[" + target->name + "]";
+            }
+            return std::nullopt;
+        }
+    }
+
     auto* member = dynamic_cast<const MemberExpr*>(call->callee.get());
     if (!member) {
         return std::nullopt;

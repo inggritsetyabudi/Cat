@@ -1,0 +1,6 @@
+// The Maybe from to[T]() is must-use.
+fn main() {
+    val value: Int32 = 300
+    value.to[Int8]()
+    println(0)
+}

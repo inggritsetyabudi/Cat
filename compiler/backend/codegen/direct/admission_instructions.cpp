@@ -349,7 +349,7 @@ DirectFieldInfo require_field(
         }
         return DirectFieldInfo{
             std::string(field), aggregate->element_type,
-            index * element->size_bytes, element->size_bytes,
+            index * direct_slot_stride(*element), element->size_bytes,
             element->align_bytes};
     }
     for (const DirectFieldInfo& item : aggregate->fields) {
@@ -380,10 +380,6 @@ void validate_field(FunctionContext& context, const LirFieldInst& field) {
         }
     }
     const DirectFieldInfo info = require_field(context, field.object, field.field, "field access");
-    if (info.type == "Unit") {
-        reject_admission(context.where() + ": field access '" + field.field +
-            "' of Unit type is not supported by the native backend yet.");
-    }
     if (!direct_types_compatible(field.type, info.type)) {
         reject_admission(context.where() + ": field access '" + field.field +
             "' declares type '" + field.type + "' but the field has type '" + info.type + "'.");
@@ -394,10 +390,6 @@ void validate_field(FunctionContext& context, const LirFieldInst& field) {
 void validate_store_field(FunctionContext& context, const LirStoreFieldInst& store) {
     require_proven_safe(context, store.safety, "field store");
     const DirectFieldInfo info = require_field(context, store.object, store.field, "field store");
-    if (info.type == "Unit") {
-        reject_admission(context.where() + ": field store '" + store.field +
-            "' of Unit type is not supported by the native backend yet.");
-    }
     const std::string identity = binding_identity(store.object.bindingKey, store.object.text);
     const auto definition = lookup_definition(context, identity);
     if (!definition.has_value() ||
@@ -452,10 +444,6 @@ void validate_choice_make(FunctionContext& context, const LirChoiceMakeInst& mak
             std::to_string(item->payload_types.size()) + ".");
     }
     for (std::size_t i = 0; i < make.payloads.size(); ++i) {
-        if (item->payload_types[i] == "Unit") {
-            reject_admission(context.where() + ": choice construction '" + make.variantName +
-                "' Unit payload is not supported by the native backend yet.");
-        }
         validate_value(context, make.payloads[i], item->payload_types[i], "choice payload");
     }
 }
@@ -515,12 +503,6 @@ void validate_switch(FunctionContext& context, const LirSwitchInst& switch_inst)
             reject_admission(context.where() + ": switch case '" + item.tag +
                 "' binding identities do not match its bindings.");
         }
-        for (const std::string& payload_type : case_info->payload_types) {
-            if (payload_type == "Unit" && !item.bindings.empty()) {
-                reject_admission(context.where() + ": switch case '" + item.tag +
-                    "' Unit payload binding is not supported by the native backend yet.");
-            }
-        }
         if (!item.bindings.empty() &&
             (!binding_targets.insert(item.targetLabel).second ||
              item.targetLabel == switch_inst.defaultLabel)) {
@@ -550,10 +532,6 @@ void validate_try(FunctionContext& context, const LirTryInst& try_inst) {
         fail->payload_types.size() != 1) {
         reject_admission(context.where() + ": try value type '" + try_inst.value.type +
             "' does not define Ok(T) and Fail(E) variants.");
-    }
-    if (ok->payload_types.front() == "Unit" || fail->payload_types.front() == "Unit") {
-        reject_admission(context.where() +
-            ": `try` on a Result with a Unit payload is not supported by the native backend yet.");
     }
     if (try_inst.okName.empty() || try_inst.failName.empty() || try_inst.failLabel.empty()) {
         reject_admission(context.where() + ": try has an empty binding or fail label.");

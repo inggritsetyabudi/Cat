@@ -138,14 +138,27 @@ struct ClosureParam {
     std::string backendBindingKey;
 };
 
+// One captured outer variable, resolved by semantic analysis in
+// first-use order. `type` is the IR spelling of the captured
+// binding's type; `isMutated` records an assignment to the capture
+// inside the body (only legal for a `move` capture of a `var`).
+struct ClosureCapture {
+    std::string name;
+    std::string type;
+    std::string bindingKey;
+    bool isMutable = false;
+    bool isMutated = false;
+};
+
 struct ClosureExpr : public Expr {
     bool isMove = false;
     std::vector<ClosureParam> params;
     std::unique_ptr<Expr> bodyExpr;
     std::unique_ptr<BlockStmt> bodyBlock;
-    // Captured outer variable names in first-use order, filled by
-    // semantic analysis for ownership/IR tracking.
-    std::vector<std::string> captures;
+    // Captured outer variables in first-use order, filled by
+    // semantic analysis for ownership/IR tracking and native
+    // environment layout.
+    std::vector<ClosureCapture> captures;
 };
 
 // F-string (PRD section 22 point 11): `f"...{expr}..."` with

@@ -669,7 +669,7 @@ MirValue lowerExpr(
             return MirValue{result, exprType(sema, expr), false};
         }
 
-        const auto callBuiltinTag = builtinCallTag(sema, call);
+        auto callBuiltinTag = builtinCallTag(sema, call);
         std::string callee;
         std::vector<MirValue> args;
         std::optional<MirValue> builtinReceiver;
@@ -680,7 +680,55 @@ MirValue lowerExpr(
         // Receiver lowered to a borrowed place address (Vec growth):
         // it names the owner's slot, so it is never a temporary to drop.
         bool receiverIsBorrowedPlace = false;
-        if (auto* memberCallee = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+        // Safe conversion `x.to[T]()`: the receiver is the member
+        // object under the index callee; it lowers as the builtin
+        // receiver (a plain integer copy, never mutated), exactly
+        // like the checked_* family.
+        const bool isToConversion = callBuiltinTag.has_value() &&
+            callBuiltinTag->find(".to[") != std::string::npos;
+        const ResolvedType* calleeType = sema.lookupExprType(call->callee.get());
+        const bool closureCall = !callBuiltinTag.has_value() && calleeType &&
+            calleeType->name == "Fn" && !calleeType->params.empty() &&
+            !sema.lookupCallableSignature(call->callee.get()) &&
+            !sema.lookupMethodSignature(call->callee.get(), call->args.size())
+                 .has_value();
+        std::optional<MirTemporaryDrop> closureReceiverDrop;
+        if (isToConversion) {
+            const auto* indexCallee =
+                dynamic_cast<const IndexExpr*>(call->callee.get());
+            const auto* toMember = indexCallee
+                ? dynamic_cast<const MemberExpr*>(indexCallee->object.get())
+                : nullptr;
+            if (toMember) {
+                const MirValue receiver =
+                    lowerExpr(sema, toMember->object.get(), context, blockIndex);
+                if (receiver.terminates) {
+                    return receiver;
+                }
+                methodReceiver = receiver;
+                methodReceiverExpr = toMember->object.get();
+                methodReceiverType = sema.lookupExprType(methodReceiverExpr);
+                builtinReceiver = receiver;
+                callee = receiver.text + ".to";
+            }
+        } else if (closureCall) {
+            MirValue receiver = lowerExpr(sema, call->callee.get(), context, blockIndex);
+            if (receiver.terminates) {
+                return receiver;
+            }
+            callee = receiver.text;
+            callBuiltinTag = std::string("Closure.call");
+            if (!sema.isPlaceExpression(call->callee.get()) &&
+                !calleeType->isPlain()) {
+                // An owned closure temporary (move literal, returned
+                // closure, if/pick result) drops after the call so
+                // its environment is freed exactly once.
+                closureReceiverDrop = MirTemporaryDrop{
+                    receiver.text, calleeType->describeQualified(),
+                    receiver.bindingKey};
+            }
+            builtinReceiver = std::move(receiver);
+        } else if (auto* memberCallee = dynamic_cast<const MemberExpr*>(call->callee.get())) {
             methodSignature = sema.lookupMethodSignature(call->callee.get(), call->args.size());
             if (methodSignature.has_value()) {
                 methodReceiverExpr = memberCallee->object.get();
@@ -783,9 +831,14 @@ MirValue lowerExpr(
             const bool borrowedParameter = parameterType && parameterType->isView();
             const bool transfersArgument = parameterType && parameterType->isOwned();
             const bool returnsBorrowFromArg = callReturnsBorrowFromArgument(
-                callableSignature,
-                methodSignature.has_value() ? &*methodSignature : nullptr,
-                i);
+                    callableSignature,
+                    methodSignature.has_value() ? &*methodSignature : nullptr,
+                    i) ||
+                // A closure returning borrowed storage (Str) may
+                // return one of its arguments; keep argument owners
+                // alive with the result instead of dropping them
+                // after the call.
+                (closureCall && callResultCarriesBorrowedStorage);
             if (returnsBorrowFromArg && callResultCarriesBorrowedStorage) {
                 for (const auto& owner : loweredArg.borrowedOwners) {
                     appendUniqueTemporaryDrop(returnedBorrowOwners, owner);
@@ -811,6 +864,9 @@ MirValue lowerExpr(
                 }
             }
             args.push_back(std::move(loweredArg));
+        }
+        if (closureReceiverDrop.has_value()) {
+            receiverPostCallDrops.push_back(*closureReceiverDrop);
         }
         postCallDrops.insert(postCallDrops.begin(), receiverPostCallDrops.begin(), receiverPostCallDrops.end());
         const auto appendPostCallDrops = [&]() {
@@ -881,37 +937,37 @@ MirValue lowerExpr(
     }
 
     if (auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
-        // Frontend tracking only: the closure value is a builtin-tag
-        // call carrying its captures; native closure lowering
-        // (environment layout, indirect call) is staged and rejected
-        // by name at admission / on the legacy path.
-        std::vector<MirValue> args;
-        for (const std::string& capture : closure->captures) {
-            args.push_back(MirValue{capture, "<capture>", false});
-        }
-        const std::string type = exprType(sema, expr);
-        const std::string result = context.tempName();
-        appendInst(context, blockIndex, MirCallInst{
-            result,
-            closure->isMove ? "closure.create_move" : "closure.create",
-            std::move(args), type,
-            std::optional<std::string>{
-                closure->isMove ? "Closure.create_move" : "Closure.create"},
-            std::nullopt, std::nullopt, std::string{}, std::nullopt, false});
-        return MirValue{result, type, false};
+        return lowerClosureExpr(sema, closure, context, blockIndex);
     }
 
     if (auto* fstring = dynamic_cast<const FStringExpr*>(expr)) {
-        // Frontend tracking only: literal segments and interpolated
-        // values in source order under one builtin tag; Show
-        // conversion + string addition lowering is staged and
-        // rejected by name at admission / on the legacy path.
+        // Literal segments and interpolated values in source order
+        // under one builtin tag; the backend expands the builtin
+        // Show subset and rejects user/derived Show by name.
+        // Interpolation borrows each value (Show takes `ref self`),
+        // so a place keeps its owner, while an owned temporary
+        // (a nested f-string, `String.from(...)`, a `show()` call)
+        // is dropped exactly once after the expansion, mirroring a
+        // borrowed call argument.
         std::vector<MirValue> args;
+        std::vector<MirTemporaryDrop> postFormatDrops;
         for (const auto& part : fstring->parts) {
             if (part.expr) {
                 const MirValue value = lowerExpr(sema, part.expr.get(), context, blockIndex);
                 if (value.terminates) {
                     return value;
+                }
+                for (const auto& owner : value.borrowedOwners) {
+                    appendUniqueTemporaryDrop(postFormatDrops, owner);
+                }
+                const ResolvedType* partType = sema.lookupExprType(part.expr.get());
+                if (partType && partType->name != "Arena" && partType->name != "Pool" &&
+                    hasOwnedTupleField(*partType) && !value.projectionBorrow &&
+                    !sema.isPlaceExpression(part.expr.get())) {
+                    appendUniqueTemporaryDrop(
+                        postFormatDrops,
+                        MirTemporaryDrop{value.text, partType->describeQualified(),
+                                         value.bindingKey});
                 }
                 args.push_back(value);
             } else if (!part.text.empty()) {
@@ -924,6 +980,9 @@ MirValue lowerExpr(
             result, "fstring.format", std::move(args), type,
             std::optional<std::string>{"FString.format"},
             std::nullopt, std::nullopt, std::string{}, std::nullopt, false});
+        for (auto it = postFormatDrops.rbegin(); it != postFormatDrops.rend(); ++it) {
+            appendInst(context, blockIndex, MirDropInst{it->name, it->type, it->bindingKey});
+        }
         MirValue value{result, type, false};
         value.placeKind = MirPlaceKind::Owned;
         return value;

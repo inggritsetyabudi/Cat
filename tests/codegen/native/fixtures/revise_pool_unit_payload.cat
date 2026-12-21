@@ -1,0 +1,8 @@
+// Pool[Unit, N] native lowering: the Unit payload takes a
+// one-byte dummy slot, the same payload boundary as Arena[Unit].
+fn main() -> Int32 {
+    var pool: Pool[Unit, 2] = Pool[Unit, 2].new()
+    val _ = pool.alloc(())
+    println(pool.len())
+    return 0
+}

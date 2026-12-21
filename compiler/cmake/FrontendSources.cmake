@@ -11,6 +11,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/ir/mir/mir_helpers.cpp
     compiler/ir/mir/mir_blocks.cpp
     compiler/ir/mir/mir_expressions.cpp
+    compiler/ir/mir/mir_closure.cpp
     compiler/ir/mir/mir_statements.cpp
     compiler/ir/mir/mir_termination.cpp
     compiler/ir/mir/mir_emitter.cpp

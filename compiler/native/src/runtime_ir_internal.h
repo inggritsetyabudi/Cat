@@ -40,6 +40,7 @@ struct RuntimeIr {
     llvm::Function* fputcFn;
     llvm::Function* fputsFn;
     llvm::Function* fprintfFn;
+    llvm::Function* snprintfFn;
     llvm::Function* fflushFn;
     llvm::Function* abortFn;
 
@@ -71,6 +72,10 @@ struct RuntimeIr {
 };
 
 void addPrintDefinitions(RuntimeIr& rt);
+// claw.runtime.show.<kind>(value, buffer) -> length: the Show text
+// conversion f-string interpolation expands to, sharing the print
+// formats above so both surfaces render a value identically.
+void addShowDefinitions(RuntimeIr& rt);
 void addMemoryDefinitions(RuntimeIr& rt);
 void addVecDefinitions(RuntimeIr& rt);
 void addStringDefinitions(RuntimeIr& rt);

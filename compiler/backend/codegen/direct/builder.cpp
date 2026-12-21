@@ -636,12 +636,13 @@ void FunctionBuilder::build() {
     }
     for (const LirParam& param : function.params) {
         llvm::Argument* argument = llvm_function->getArg(param_index++);
+        const std::string identity = binding_identity(param.bindingKey, param.name);
         if (param_is_address(module_builder.program, param)) {
             argument->setName(sanitize_local_name("arg." + param.name + ".addr"));
-            addresses_by_identity[param.name] = argument;
+            addresses_by_identity[identity] = argument;
         } else {
             argument->setName(sanitize_local_name("arg." + param.name));
-            values_by_identity[param.name] = argument;
+            values_by_identity[identity] = argument;
         }
     }
 
@@ -749,7 +750,8 @@ void FunctionBuilder::build() {
                             view_type = found->second;
                         }
                         for (const LirParam& param : function.params) {
-                            if (param.name == identity) {
+                            if (binding_identity(param.bindingKey, param.name) ==
+                                identity) {
                                 view_type = normalize_direct_type(param.type);
                             }
                         }
@@ -1033,6 +1035,9 @@ std::unique_ptr<llvm::Module> build_direct_module(
             initializer = integer_constant(
                 context, parse_integer_literal_value(static_decl->value).value(),
                 direct_integer_bit_width(normalized_type));
+        } else if (normalized_type == "Unit") {
+            initializer = llvm::Constant::getNullValue(
+                module_builder.llvm_type(normalized_type));
         } else if (normalized_type == "Bool") {
             initializer = llvm::ConstantInt::getBool(context, static_decl->value == "true");
         } else if (normalized_type == "Float32" || normalized_type == "Float64") {
@@ -1085,19 +1090,25 @@ std::unique_ptr<llvm::Module> build_direct_module(
                                       ? pointer_type
                                       : module_builder.abi_type(param.type));
         }
-        llvm::Type* return_type = function->returnPassKind == AbiPassKind::Indirect
-            ? llvm::Type::getVoidTy(context)
-            : module_builder.abi_type(function->returnType);
+        // A Unit return is void at the signature; the stored
+        // [0 x i8] form is only for Unit values in storage.
+        llvm::Type* return_type =
+            function->returnPassKind == AbiPassKind::Indirect ||
+                    normalize_direct_type(function->returnType) == "Unit"
+                ? llvm::Type::getVoidTy(context)
+                : module_builder.abi_type(function->returnType);
         auto* function_type = llvm::FunctionType::get(return_type, param_types, false);
         auto* llvm_function = llvm::Function::Create(
             function_type, linkage_of(function->linkage.linkage), function->linkage.symbol,
             module_builder.module.get());
         module_builder.functions_by_symbol[function->linkage.symbol] = llvm_function;
     }
+    module_builder.prepare_closures();
     for (const LirFunction* function : program.functions) {
         FunctionBuilder function_builder(module_builder, *function);
         function_builder.build();
     }
+    module_builder.build_closure_functions();
     module_builder.build_drop_functions();
 
     if (program.entry_function == nullptr) {

@@ -1,7 +1,8 @@
 // F-string (Setya, 19 Dec 2026, PRD section 22 point 11): no format
 // mini-language, interpolated expressions must implement Show,
-// {{ and }} write literal braces. Frontend tracking only; native
-// lowering is rejected by name at admission.
+// {{ and }} write literal braces. Builtin-Show interpolation
+// lowers natively; interpolating the user Show `pt` here stays
+// rejected by name at admission (see revise_fstring_native.cat).
 shape Point {
     x: Int32
     y: Int32

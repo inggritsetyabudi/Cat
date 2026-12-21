@@ -10,6 +10,7 @@ boundary shift such as -1 << 31 == MIN stays valid. MIN / -1 is
 overflow; MIN % -1 is 0 and
 checked_rem(MIN, -1) is Some(0) (ratified by Setya, 2026-12-19).
 checked_* returns Maybe, wrapping_* wraps, saturating_* clamps.
+The safe conversion x.to[T]() returns Maybe[T] (None out of range).
 Unit equality and String byte iteration (point 12) ride along in
 the success program. Cases run on the no-flag default backend
 (llvm-direct-lld), in debug and under --release.
@@ -294,6 +295,20 @@ def run_cases(claw, work):
     expect_success(
         claw, work, "valid_default_release", VALID,
         ["--release"], VALID_STDOUT,
+    )
+    to_source = (
+        ROOT / "tests" / "codegen" / "native" / "fixtures"
+        / "revise_to_conversion.cat"
+    ).read_text(encoding="utf-8")
+    to_stdout = (
+        "100\nnone\n-5\n127\nnone\nnone\n100\nnone\n100\n100\n"
+        "none\n100\n-2147483648\nnone\n9223372036854775807\nnone\n"
+        "170141183460469231731687303715884105727\nnone\n100\nnone\n42\n"
+    )
+    expect_success(claw, work, "to_conversion_default", to_source, [], to_stdout)
+    expect_success(
+        claw, work, "to_conversion_default_release", to_source,
+        ["--release"], to_stdout,
     )
     for stem, source in TRAPS.items():
         expect_trap(claw, work, f"{stem}_default", source, [])

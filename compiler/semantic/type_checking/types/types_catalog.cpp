@@ -447,11 +447,15 @@ ResolvedType TypeCatalog::resolveType(
         type.category = TypeCategory::Unknown;
     }
 
-    // Unit is a storable value (PRD section 22 point 12), but
-    // collection elements of type Unit stay staged by name in
-    // check (points 5/12): Arena[Unit]/Pool[Unit] payloads and
-    // Maybe[Unit] remain allowed, Vec[Unit]/Array[Unit, N] do not.
-    if (collectionType && type.category != TypeCategory::Unknown) {
+    // Unit is a storable value (PRD section 22 point 12) and a
+    // collection element (point 5): Array[Unit, N], Vec[Unit] and
+    // Span[Unit] are admitted with a one-byte dummy slot stride
+    // (the layout model's max(size, 1) stride), as are
+    // Arena[Unit]/Pool[Unit, N] payloads and Maybe[Unit]. Only
+    // Set/Map/Queue Unit elements stay staged by name in check,
+    // with their storage.
+    if (collectionType && type.name != "Array" && type.name != "Vec" &&
+        type.name != "Span" && type.category != TypeCategory::Unknown) {
         const size_t elementParams =
             type.name == "Array" ? std::min<size_t>(type.params.size(), 1)
                                  : type.params.size();

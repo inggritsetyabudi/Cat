@@ -112,7 +112,8 @@ CASES = {**ADMITTED, **EXTRA}
 
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
-# closure/f-string lowering is staged (frontend-tracked only),
+# user/derived Show f-string interpolation and owned closure
+# captures are staged (builtin Show and scalar closures execute),
 # Arena.pool(...) is not a constructor (Pool[T, N] is its own type
 # with inline native lowering, executed in the S11 row).
 # Needles are substrings of the real diagnostics; sentinels must stay
@@ -120,11 +121,13 @@ CASES = {**ADMITTED, **EXTRA}
 EXTRA_REJECTED = {
     "float128-lowering": (FIXTURES / "revise_float128_rejected.cat",
                           "Float128 is planned for v0.4"),
+    # Builtin Show interpolation executes (S12 row); a user Show
+    # type stays rejected by name with sentinel intact.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
-                              "f-string lowering is staged"),
-    "closure-lowering-staged": (
-        FRONTEND / "closure_fstring" / "revise_closure_basic.cat",
-        "closure lowering is staged"),
+                              "user, derived, and container Show lowering is staged"),
+    "closure-owned-capture-staged": (
+        FIXTURES / "revise_closure_owned_capture_rejected.cat",
+        "closure lowering admits scalar captures"),
     "arena-pool-not-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_pool.cat",
         "is not a constructor"),
@@ -198,11 +201,15 @@ ROWS = [
     # Section 12 is a K v0.4 slice executed here for completeness;
     # it is not credited to v0.1-v0.3.
     ("S12 string escapes (v0.4 slice)",
-     ["string-escapes", "static-string-escapes"]),
+     ["string-escapes", "static-string-escapes", "fstring-native"]),
     # Section 14 is K v0.5; same no-credit rule as section 12.
     ("S14 contract (v0.5 slice)",
      ["contract", "e2e-contract-bounds", "e2e-contract-self",
       "e2e-shape-multiple-contracts"]),
+    # PRD section 22 point 10 closure scalar slice is K v0.5;
+    # same no-credit rule. Owned captures stay a pinned rejection.
+    ("S22 closure scalar slice (v0.5 slice)",
+     ["closure-basic", "closure-native"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
     ("S18 cast as slice", ["nan-cast-char-from", "cast-literal"]),
     ("S21 numeric literal slice",
@@ -237,8 +244,8 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "tuple-owned-destructuring", "composition-owned-result-loops",
                    "vec-push-pop", "array-owned-elements", "replace-owned",
                    "vec-owned-elements", "span-owned-elements",
-                   "ref-array-param",
-                   "pool-native", "pool-static-take"]
+                   "ref-array-param", "fstring-native",
+                   "pool-native", "pool-static-take", "closure-native"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]

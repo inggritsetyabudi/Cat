@@ -51,6 +51,7 @@ std::unique_ptr<llvm::Module> buildRuntimeModule(llvm::LLVMContext& context) {
     module->setSourceFileName("claw.runtime.ir");
     detail::RuntimeIr rt(*module);
     detail::addPrintDefinitions(rt);
+    detail::addShowDefinitions(rt);
     detail::addMemoryDefinitions(rt);
     detail::addVecDefinitions(rt);
     detail::addStringDefinitions(rt);

@@ -87,6 +87,22 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.CreateCall(rt.freeFn, {fn->getArg(0)});
         rt.builder.CreateRetVoid();
     }
+    { // closure.alloc(size): move-capture environment, fatal on failure.
+        auto* fn = rt.defineRuntime("claw.runtime.closure.alloc", rt.ptrTy, {rt.i64Ty});
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        auto* size = fn->getArg(0);
+        auto* request = rt.builder.CreateSelect(
+            rt.builder.CreateICmpSLE(size, i64(rt, 0)), i64(rt, 1), size);
+        auto* ptr = mallocOrFatal(
+            rt, fn, request, "fatal: closure environment allocation failed.\n");
+        rt.builder.CreateRet(ptr);
+    }
+    { // closure.free(ptr)
+        auto* fn = rt.defineRuntime("claw.runtime.closure.free", rt.voidTy, {rt.ptrTy});
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.builder.CreateCall(rt.freeFn, {fn->getArg(0)});
+        rt.builder.CreateRetVoid();
+    }
     { // string.alloc(capacity): negative is fatal, zero allocates one byte.
         auto* fn = rt.defineRuntime("claw.runtime.string.alloc", rt.ptrTy, {rt.i64Ty});
         auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);

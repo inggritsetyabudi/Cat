@@ -3365,10 +3365,24 @@
       "source_excerpt": "Sintaks closure adalah `|x| x * 2`"
     },
     {
+      "id": "G2-CLOSURE-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Closure native irisan skalar keputusan Setya 2026-12-19 butir 10.",
+      "source_excerpt": "Sintaks closure adalah `|x| x * 2`"
+    },
+    {
       "id": "G2-FSTRING-FRONTEND",
       "source": "PRD:22",
       "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
       "requirement_description": "F-string frontend keputusan Setya 2026-12-19 butir 11.",
+      "source_excerpt": "Tidak ada mini-bahasa format"
+    },
+    {
+      "id": "G2-FSTRING-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "F-string lowering native interpolasi Show bawaan keputusan Setya 2026-12-19 butir 11.",
       "source_excerpt": "Tidak ada mini-bahasa format"
     },
     {

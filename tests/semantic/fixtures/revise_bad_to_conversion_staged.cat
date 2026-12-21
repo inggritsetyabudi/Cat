@@ -1,6 +1,0 @@
-// x.to[T]() is decided (PRD section 22 point 13) but staged.
-fn main() {
-    val value: Int32 = 300
-    val small = value.to[Int8]()
-    println(0)
-}

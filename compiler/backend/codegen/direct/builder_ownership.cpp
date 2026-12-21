@@ -150,7 +150,9 @@ void FunctionBuilder::construct_choice(
     llvm::StoreInst* tag_store = builder.CreateStore(
         builder.getInt32(static_cast<unsigned>(case_index(choice, item))), tag_ptr);
     tag_store->setAlignment(llvm::Align(choice.tag_size_bytes));
-    if (payloads.empty()) {
+    if (payloads.empty() || choice.payload_size_bytes == 0) {
+        // No payload storage: every payload is zero-size (Unit),
+        // so the tag is the whole value.
         return;
     }
     const std::size_t padding = choice.payload_offset_bytes > choice.tag_size_bytes
@@ -200,6 +202,19 @@ void FunctionBuilder::materialize_binding(const PendingBinding& binding) {
         type_info(strip_direct_ref(normalize_direct_type(binding.source.type)));
     const DirectCaseInfo& item = find_case(choice, binding.variant_name);
     llvm::Value* source = materialize_value(binding.source, binding.source.type);
+    if (choice.payload_size_bytes == 0) {
+        // Zero-size payloads (Unit): the binding is the one Unit
+        // value; there is no payload slot to load from.
+        for (std::size_t i = 0; i < binding.binding_names.size(); ++i) {
+            const std::string identity = binding_identity(
+                i < binding.binding_keys.size() ? binding.binding_keys[i] : "",
+                binding.binding_names[i]);
+            values_by_identity[identity] =
+                llvm::Constant::getNullValue(abi_type("Unit"));
+            addresses_by_identity.erase(identity);
+        }
+        return;
+    }
     llvm::Value* address = create_entry_alloca(
         abi_type(binding.source.type), choice.align_bytes, temp_name("choice.case.addr"));
     store_to_align(address, binding.source.type, choice.align_bytes, source);
@@ -314,6 +329,10 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
     }
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
     auto* void_type = llvm::Type::getVoidTy(module_builder.context);
+    if (info.kind == DirectTypeKind::Fn) {
+        emit_closure_drop(normalized, address);
+        return;
+    }
     if (info.kind == DirectTypeKind::String) {
         llvm::Value* value = load_from(address, normalized, temp_name("load"));
         llvm::Value* data = builder.CreateExtractValue(
@@ -564,7 +583,7 @@ void FunctionBuilder::emit_vec_drop_loop(
         builder.CreateSub(index, builder.getInt64(1), temp_name("vec.drop.slot.index"));
     builder.CreateStore(slot_index, index_slot);
     llvm::Value* slot = builder.CreateInBoundsGEP(
-        abi_type(element_type), data, {slot_index},
+        slot_abi_type(element_type), data, {slot_index},
         temp_name("vec.drop.element.addr"));
     emit_owned_drop(element_type, slot);
     builder.CreateBr(cond_block);

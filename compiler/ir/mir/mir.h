@@ -17,6 +17,7 @@ struct Decl;
 struct Stmt;
 struct Expr;
 struct FnDecl;
+struct ClosureExpr;
 struct ShapeDecl;
 struct ChoiceDecl;
 struct StaticDecl;
@@ -88,6 +89,12 @@ struct MirParam {
     std::string type;
     AbiPassKind passKind = AbiPassKind::Unknown;
     MirPlaceKind placeKind = MirPlaceKind::Unknown;
+    // Backend binding identity when the parameter is an outlined
+    // closure parameter/capture: body identifiers carry the key of
+    // the binding they resolved to, so the parameter definition
+    // must carry the same key. Empty for ordinary fn parameters,
+    // whose identity is the name.
+    std::string bindingKey;
 };
 
 struct MirShapeField {
@@ -430,6 +437,13 @@ public:
     explicit MirEmitter(const SemanticAnalyzer& sema, const OwnershipResult* ownership = nullptr);
 
     MirModule lowerModule(const ModuleDecl* module) const;
+    // Outline one closure body as a synthetic MIR function in the
+    // enclosing module (captures first, then the closure
+    // parameters) and queue it for the module being lowered.
+    // Returns the synthetic name, which no source identifier can
+    // spell, so it never collides with a user function.
+    std::string outlineClosure(
+        const ClosureExpr* closure, std::string_view moduleName) const;
     std::string emit(const ModuleDecl* module) const;
     bool blockDefinitelyTerminates(const BlockStmt* block) const;
     bool stmtDefinitelyTerminates(const Stmt* stmt) const;
@@ -438,6 +452,10 @@ public:
 private:
     const SemanticAnalyzer& sema;
     const OwnershipResult* ownership = nullptr;
+    // Outlined closure bodies collected while lowering one module;
+    // drained into that module's declarations by lowerModule.
+    mutable std::vector<MirFunction> outlinedClosures;
+    mutable int nextClosureId = 0;
 
     std::optional<MirDecl> lowerDecl(const Decl* decl, std::string_view moduleName) const;
     MirFunction lowerFn(const FnDecl* fn, std::string_view moduleName, std::string_view overrideName = "") const;

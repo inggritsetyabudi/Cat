@@ -79,16 +79,21 @@ DirectTypeInfo require_admitted_type(
         return false;
     };
     if (type_text_str.find("fn(") != std::string::npos) {
-        detail += " (closure lowering is staged; function types and closures "
-                  "are tracked in the frontend only in this slice)"
-                  ". Hint: use a named `fn` today";
+        detail += " (closure lowering admits a `fn(A) -> R` value with "
+                  "scalar captures and scalar/Str parameters and a "
+                  "scalar/Str/Unit return in this slice; owned or "
+                  "aggregate captures, owned/aggregate/borrowed/nested "
+                  "fn signatures, and storing a closure in a field, "
+                  "payload, or collection are staged)"
+                  ". Hint: keep the closure scalar, or use a named "
+                  "`fn` today";
     } else if (mentions("Float128")) {
         detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"
                   ". Hint: use Float64 for floating-point values today";
     } else if (mentions("Pool")) {
         detail += " (Pool[T, N] inline storage is admitted when its payload "
                   "type resolves natively, owned drop payloads included; "
-                  "this payload does not, and borrowed/Unit payloads cannot "
+                  "this payload does not, and borrowed payloads cannot "
                   "be stored)"
                   ". Hint: change the payload to a natively resolved owned "
                   "type, or use Arena[T] for a heap arena today";
@@ -131,6 +136,13 @@ DirectTypeInfo require_admitted_type(
         detail += " (references shape declaration '" + base + "')";
         // Name the field that actually blocks admission, when findable.
         for (const LirShapeField& field : shape->fields) {
+            if (field.type.find("fn(") != std::string::npos) {
+                detail += ". Hint: field '" + base + "." + field.name + ": " +
+                          field.type +
+                          "' stores a closure, which is staged; keep the "
+                          "closure in a local binding or parameter today";
+                break;
+            }
             if (!resolve_direct_type(context.program, field.type).has_value()) {
                 detail += ". Hint: field '" + base + "." + field.name + ": " + field.type +
                           "' is what blocks this shape; change that field to a "
@@ -143,6 +155,15 @@ DirectTypeInfo require_admitted_type(
         bool named = false;
         for (const LirChoiceCase& choice_case : choice->cases) {
             for (const std::string& payload : choice_case.payloadTypes) {
+                if (payload.find("fn(") != std::string::npos) {
+                    detail += ". Hint: case '" + base + "." + choice_case.name +
+                              "' payload '" + payload +
+                              "' stores a closure, which is staged; keep "
+                              "the closure in a local binding or parameter "
+                              "today";
+                    named = true;
+                    break;
+                }
                 if (!resolve_direct_type(context.program, payload).has_value()) {
                     detail += ". Hint: case '" + base + "." + choice_case.name +
                               "' payload '" + payload +

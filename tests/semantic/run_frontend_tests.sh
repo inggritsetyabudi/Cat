@@ -758,10 +758,11 @@ if [[ "$static_take_lir" != *"hook builtin.Pool.take"* ||
   echo "static take LIR did not track Pool.take / lir.static pool" >&2
   exit 1
 fi
-# Closure + f-string frontend tracking (PRD section 22 points 10-11):
-# borrow/move capture, fn type parameter, Show-checked interpolation
-# without a format mini-language. Native lowering is staged by name
-# at admission, pinned in the default-matrix gate.
+# Closure + f-string (PRD section 22 points 10-11): borrow/move
+# capture, fn type parameter, Show-checked interpolation without a
+# format mini-language. Scalar-capture closure lowering executes on
+# the default backend (direct/default-matrix gates); f-string
+# lowering is staged by name at admission.
 closure_fstring_dir="$FIXTURE_DIR/closure_fstring"
 run_check_pass "closure/basic" "$closure_fstring_dir/revise_closure_basic.cat"
 run_check_pass "fstring/basic" "$closure_fstring_dir/revise_fstring_basic.cat"
@@ -800,9 +801,19 @@ if [[ "$closure_hir" != *"fn(Int32) -> Int32"* ||
   exit 1
 fi
 count_case
+closure_mir="$("$CLAW_EXE" mir "$closure_fstring_dir/revise_closure_basic.cat")"
+if [[ "$closure_mir" != *"mir.fn closure#"* ||
+      "$closure_mir" != *"[builtin=Closure.call]"* ||
+      "$closure_mir" != *"ref mut Int32"* ]]; then
+  echo "closure MIR missing outlined body / Closure.call / mutated capture" >&2
+  echo "$closure_mir" >&2
+  exit 1
+fi
+count_case
 closure_lir="$("$CLAW_EXE" lir "$closure_fstring_dir/revise_closure_basic.cat")"
 if [[ "$closure_lir" != *"hook builtin.Closure.create"* ||
-      "$closure_lir" != *"hook builtin.Closure.create_move"* ]]; then
+      "$closure_lir" != *"hook builtin.Closure.create_move"* ||
+      "$closure_lir" != *"hook builtin.Closure.call"* ]]; then
   echo "closure LIR missing Closure.* builtin tags" >&2
   echo "$closure_lir" >&2
   exit 1
@@ -1209,8 +1220,7 @@ run_check_fail "heterogeneous fixed-array elements" "$FIXTURE_DIR/revise_bad_fix
   "borrowed element type 'ref Str' cannot be stored"
 run_check_fail "fixed-array annotation length mismatch" "$FIXTURE_DIR/revise_bad_fixed_array_length_mismatch.cat" \
   "Array literal has 3 elements, but the expected type is Array[Int32, 2]."
-run_check_fail "Unit cannot be stored as an Array element yet" "$FIXTURE_DIR/revise_bad_fixed_array_element_type.cat" \
-  "'Unit' cannot be stored inside 'Array[Unit, 2]' yet"
+run_check_pass "Unit Array elements check" "$FIXTURE_DIR/revise_fixed_array_unit_element.cat"
 run_check_fail "Float128 Array element remains staged" \
   "$FIXTURE_DIR/revise_bad_fixed_array_unsupported_element.cat" \
   "Array element type 'Float128' is staged"
@@ -2123,8 +2133,18 @@ run_check_pass "Str search through as_str() checks" \
 run_check_fail "Vec.slice points at span/try_span" \
   "$FIXTURE_DIR/revise_bad_vec_slice.cat" \
   "values.try_span(start, end)"
-run_check_fail "x.to[T]() is rejected as staged by name" \
-  "$FIXTURE_DIR/revise_bad_to_conversion_staged.cat" \
-  "is staged and not implemented yet"
+run_check_pass "x.to[T]() safe integer conversion checks" \
+  "$FIXTURE_DIR/revise_to_conversion.cat"
+run_check_fail "to[Char]() points at Char.from" \
+  "$FIXTURE_DIR/revise_bad_to_char.cat" \
+  "reached only through"
+run_check_fail "to[T]() on a float receiver is rejected by name" \
+  "$FIXTURE_DIR/revise_bad_to_float.cat" \
+  "needs an integer receiver"
+run_check_fail "discarded to[T]() Maybe is must-use" \
+  "$FIXTURE_DIR/revise_bad_to_discard.cat" \
+  "must be used; handle \`None\` for a value outside"
+run_check_pass "Unit collection elements check" \
+  "$FIXTURE_DIR/revise_unit_collections.cat"
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

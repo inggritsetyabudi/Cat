@@ -13,7 +13,7 @@ namespace admission_detail {
 void validate_static(const DirectProgram& program, const LirStatic& static_decl) {
     const std::string normalized = normalize_direct_type(static_decl.type);
     static const std::unordered_set<std::string> admitted_static_types = {
-        "Bool", "Char", "Str",
+        "Bool", "Char", "Str", "Unit",
         "Int8", "Int16", "Int32", "Int64", "Int128",
         "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize",
         "Float32", "Float64"};

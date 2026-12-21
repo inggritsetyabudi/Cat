@@ -60,6 +60,33 @@ struct ModuleBuilder {
     std::unordered_map<std::string, llvm::Function*> vec_drop_functions;
     std::vector<std::pair<DropGlueKind, std::string>> drop_function_queue;
 
+    // One outlined closure body: capture environment layout plus
+    // the uniform-ABI thunk stored as the closure value's code
+    // pointer and the environment drop function stored in the
+    // environment header of a heap (move) environment. A borrow
+    // environment carries a null drop header, so dropping a
+    // closure value never frees the creator's stack environment.
+    struct ClosureEnvInfo {
+        struct Capture {
+            std::string type; // scalar, ref stripped
+            bool mutated = false;
+            std::size_t offset_bytes = 0;
+        };
+        std::vector<Capture> captures;
+        std::vector<std::string> fn_param_types;
+        std::string fn_return_type;
+        std::size_t env_size_bytes = 8;
+        std::size_t env_align_bytes = 8;
+        llvm::Function* thunk = nullptr;
+        llvm::Function* drop_function = nullptr;
+    };
+    std::unordered_map<std::string, ClosureEnvInfo> closures_by_symbol;
+    // Scan admitted Closure.create* calls, lay out environments,
+    // and declare thunk/drop functions before user function bodies.
+    void prepare_closures();
+    // Define thunk/drop bodies after user function bodies.
+    void build_closure_functions();
+
     ModuleBuilder(const DirectProgram& program_, llvm::LLVMContext& context_)
         : program(program_), context(context_) {}
 
@@ -90,6 +117,9 @@ struct ModuleBuilder {
     llvm::Type* llvm_type(std::string_view normalized_type);
     // Stripped value type used for parameters, returns, loads and stores.
     llvm::Type* abi_type(std::string_view normalized_type);
+    // Storage-slot type for an element/payload: Unit is a one-byte
+    // dummy slot, everything else is its value ABI type.
+    llvm::Type* slot_abi_type(std::string_view normalized_type);
 
     llvm::GlobalVariable* intern_string(const std::string& key, const std::string& bytes);
     llvm::Function* runtime_function(
@@ -215,6 +245,12 @@ struct FunctionBuilder {
     llvm::Type* abi_type(std::string_view normalized_type) {
         return module_builder.abi_type(normalized_type);
     }
+    // LLVM type of one storage slot for an element/payload type:
+    // Unit slots are a one-byte dummy (direct_slot_stride), every
+    // other type uses its value ABI type.
+    llvm::Type* slot_abi_type(std::string_view normalized_type) {
+        return module_builder.slot_abi_type(normalized_type);
+    }
     DirectTypeInfo type_info(std::string_view normalized_type) {
         return module_builder.type_info(normalized_type);
     }
@@ -255,6 +291,13 @@ struct FunctionBuilder {
     void build_call(const LirCallInst& call);
     void build_binary(const LirBinaryInst& binary);
     void build_builtin(const LirCallInst& call);
+    // FString.format expansion over the builtin Show surface
+    // (builder_fstring.cpp).
+    void build_fstring(const LirCallInst& call);
+    void build_closure_builtin(const LirCallInst& call, const std::string& tag);
+    // Drop a closure value at `address`: call the environment
+    // header's drop function when present, no-op otherwise.
+    void emit_closure_drop(std::string_view type_text, llvm::Value* address);
     void build_external_call(const LirCallInst& call);
 
     llvm::Value* field_address(const LirValue& object, std::string_view field);

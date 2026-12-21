@@ -127,7 +127,14 @@ std::optional<size_t> lowerStmt(
             // `a = ref mut y`), so mark the store explicitly instead of
             // letting backends guess from store order.
             const std::string targetType = exprType(sema, assign->target.get());
-            const bool throughBorrow = targetType.rfind("ref mut ", 0) == 0;
+            // A mutated move capture in an outlined closure body
+            // assigns through its environment slot (`ref mut T`
+            // parameter), even though the source type is plain T.
+            const std::string targetIdentity = ident->backendBindingKey.empty()
+                ? ident->name
+                : ident->backendBindingKey;
+            const bool throughBorrow = targetType.rfind("ref mut ", 0) == 0 ||
+                context.mutatedCaptureIdentities.contains(targetIdentity);
             appendInst(context, currentBlockIndex, MirStoreInst{
                 ident->name, value, ident->backendBindingKey, throughBorrow});
             return currentBlockIndex;
@@ -179,7 +186,8 @@ std::optional<size_t> lowerStmt(
         if (!value.isUnit) {
             appendInst(context, currentBlockIndex, MirDiscardInst{value});
             appendTemporaryDrops(context, currentBlockIndex, value.borrowedOwners);
-            if (exprType && exprType->isOwned() && exprType->name == "Anchor" &&
+            if (exprType && exprType->isOwned() &&
+                (exprType->name == "Anchor" || exprType->name == "Fn") &&
                 !value.projectionBorrow &&
                 !sema.isPlaceExpression(exprStmt->expr.get())) {
                 appendInst(context, currentBlockIndex, MirDropInst{value.text, exprType->describeQualified()});

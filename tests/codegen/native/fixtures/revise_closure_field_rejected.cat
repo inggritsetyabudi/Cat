@@ -1,0 +1,10 @@
+// Storing a closure in a shape field is staged in this slice.
+shape Holder {
+    f: fn(Int32) -> Int32
+}
+
+fn main() -> Int32 {
+    val holder = Holder { f: |x| x + 1 }
+    println(holder.f(1))
+    return 0
+}

@@ -1,0 +1,14 @@
+// Interpolating a `@derive(Show)` type is staged the same way as a
+// hand-written Show type: admission rejects it by name, never a
+// silent fallback or an invented derived format.
+@derive(Show, Default)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+fn main() -> Int32 {
+    val pt = Point { x: 1, y: 2 }
+    println(f"point={pt}")
+    return 0
+}
