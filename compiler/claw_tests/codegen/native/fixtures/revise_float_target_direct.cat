@@ -57,6 +57,7 @@ fn main() -> Int32 {
     val returned64 = pass64(2.25)
     val chosen = choose(true)
     val picked = pick_value(wide(3.5))
+    val picked_narrow = pick_value(narrow(3.5))
     val integer_context: Int32 = 42
     val integer_as_float: Float32 = 42
     val radix_as_float: Float32 = 0xFF_Float32
@@ -75,7 +76,7 @@ fn main() -> Int32 {
        max64 > min_normal64 and min_normal64 > subnormal64 and tie32 == one32 and
        above_tie32 > tie32 and rounded64 > one64 and signed32 < 0.0_Float32 and
        signed64 < 0.0_Float64 and returned32 == 1.25_Float32 and returned64 == 2.25 and
-       chosen == 1.5 and picked == 3.5 and integer_context == 42 and
+       chosen == 1.5 and picked == 3.5 and picked_narrow == 3.5 and integer_context == 42 and
        integer_as_float == 42.0_Float32 and radix_as_float == 255.0_Float32 and
        zero_exp_decimal == 0.0_Float64 and zero_exp_negative == 0.0_Float32 and
        zero_exp_huge == 0.0_Float64 and zero_exp_separator == 0.0_Float64 and

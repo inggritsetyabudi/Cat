@@ -17,6 +17,7 @@ your code.
 | --- | --- |
 | Understand the project and run a first program | [README](../README.md) |
 | Read current syntax, semantics, and restrictions | [SPEC](../spec/SPEC.md) |
+| See every syntax form with its native/check/rejected status | [Syntax appendix](language/syntax-appendix.md) |
 | Install a toolchain and compile the compiler | [Building](getting_started/BUILDING.md) |
 | Use commands, output files, and `claw doc` | [CLI reference](getting_started/CLI.md) |
 | See what is implemented and what remains partial | [Implementation status](compiler/STATUS.md) |
@@ -50,7 +51,9 @@ override the current approved design or compiler evidence.
 
 - [Compiler directory map](../compiler/README.md).
 - [Builtin method implementation audit](compiler/builtin-methods.md).
-- [Frontend syntax inventory](compiler/frontend-syntax-inventory.md).
+- [Frontend syntax inventory](compiler/frontend-syntax-inventory.md) and
+  [syntax-form inventory](compiler/syntax-form-inventory.md); the
+  per-form status summary is the [syntax appendix](language/syntax-appendix.md).
 - [Frontend safety status](compiler/frontend-safety-status.md).
 - [Native LLVM migration notes](compiler/native-llvm-migration.md) and the
   [v0.1–v0.3 acceptance matrix](compiler/v0.1-v0.3-acceptance-matrix.md) —

@@ -1,5 +1,7 @@
-// Frontend-complete, native-staged: admission must reject the
-// generic template by name, never emit one shared body.
+// Monomorphization slice 1 (PRD section 22 point 1): a generic
+// free function at a concrete scalar type argument with a
+// builtin Show bound monomorphizes and executes natively
+// (direct suite sweep); never one shared body.
 fn show_it[T](value: ref T) -> String with T: Show {
     return value.show()
 }

@@ -72,6 +72,11 @@ fn main() -> Int32 {
         small(value) { println(value) }
         big(value) { println(value) }
     }
+    val big_tag: Tag = big(0)
+    pick big_tag {
+        small(value) { println(value) }
+        big(value) { if value != 0 { println(value) } }
+    }
     var arrays: Arena[Array[Int32, 3]] = Arena[Array[Int32, 3]].new()
     val numbers: Array[Int32, 3] = [10, 20, 30]
     val numbers_id = arrays.alloc(numbers)

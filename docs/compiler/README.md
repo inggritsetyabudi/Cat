@@ -10,6 +10,11 @@ documentation index is [`docs/README.md`](../README.md).
   registered-only).
 - `frontend-syntax-inventory.md` — per-syntax-form frontend completeness
   audit (parser/sema/HIR/MIR/LIR/dead code/diagnostics, conflicts marked).
+- `syntax-form-inventory.md` — seeded per-form classification guarded
+  against the parser vocabulary.
+- [`../language/syntax-appendix.md`](../language/syntax-appendix.md) —
+  canonical syntax appendix: per-form N/C/R/? status on a recorded
+  basis, counted mechanically in the doc tests.
 - `frontend-safety-status.md` — safety guarantees the frontend enforces and
   what is still missing.
 - `native-llvm-migration.md` — dated migration record for the LLVM backend;

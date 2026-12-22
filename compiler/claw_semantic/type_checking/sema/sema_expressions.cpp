@@ -478,8 +478,17 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 //     generic `fn`/`implements` constructor), which
                 //     cannot build the literal yet, and
                 // (3) no concrete expected type to infer from.
+                // The headline names the same cause as the hint:
+                // a generic "requires `Box[SomeType]`" first line
+                // contradicted the hint below it, which correctly
+                // moves the type arguments onto the binding.
+                std::string headline;
                 std::string hint;
                 if (!shapeInit->scopeName.empty() && !shapeInfo->isViewShape) {
+                    headline = "Generic shape literal '" + shapeInit->name +
+                               "[" + shapeInit->scopeName +
+                               "]' cannot be built with type arguments "
+                               "on the literal.";
                     hint = "type arguments do not go on the literal; "
                            "annotate the binding with the concrete type "
                            "instead, for example `val value: " +
@@ -487,6 +496,9 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                            "] = " + shapeInit->name + " { ... }`.";
                 } else if (expectedType && expectedIsThisShape &&
                            unresolvedExpectedType) {
+                    headline = "Generic shape literal '" + shapeInit->name +
+                               "' cannot be built inside a generic "
+                               "function or `implements` block yet.";
                     hint = "constructing a generic shape inside a "
                            "generic function or `implements` block is "
                            "not supported yet, so `" + shapeInit->name +
@@ -499,18 +511,16 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                            "binding, `val value: " + shapeInit->name +
                            "[Int32] = " + shapeInit->name + " { ... }`.";
                 } else {
+                    headline = "Generic shape literal '" + shapeInit->name +
+                               "' cannot be built without a concrete "
+                               "type for its type arguments.";
                     hint = "annotate the binding with the concrete "
                            "type, for example `val value: " +
                            shapeInit->name + "[Int32] = " +
                            shapeInit->name + " { ... }`, so the type "
                            "arguments are known.";
                 }
-                reportError(
-                    shapeInit,
-                    "Generic shape literal '" + shapeInit->name +
-                        "' requires a concrete matching expected type, "
-                        "for example `" + shapeInit->name +
-                        "[SomeType]`. Hint: " + hint);
+                reportError(shapeInit, headline + " Hint: " + hint);
                 analysisResult.exprTypes[expr] = type;
                 return type;
             }

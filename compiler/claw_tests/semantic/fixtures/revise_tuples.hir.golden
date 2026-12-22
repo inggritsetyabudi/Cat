@@ -46,6 +46,9 @@ hir.fn main() -> Unit
   val nested: Tuple[Tuple[Int32, Int32], Int32] = nested_pair() : Tuple[Tuple[Int32, Int32], Int32]
   val selected_if: Tuple[Int64, Int64] = choose_if(true : Bool) : Tuple[Int64, Int64]
   val selected_pick: Tuple[Int64, Int64] = choose_pick(left : Route) : Tuple[Int64, Int64]
+  val right_pick: Tuple[Int64, Int64] = choose_pick(right : Route) : Tuple[Int64, Int64]
+  if ((right_pick.0 + right_pick.1) != 42) : Bool
+    expr println("right-pick-bad" : ref Str) : Unit
   val decimal: Tuple[Float64, Float64] = (1.5, 2.25) : Tuple[Float64, Float64]
   expr empty_unit() : Unit
   expr println(grouped : Int32) : Unit

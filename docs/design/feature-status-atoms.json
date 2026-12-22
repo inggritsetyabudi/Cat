@@ -3367,6 +3367,28 @@
       }
     ]
   },
+  "G2-MONOMORPH-SCALAR-NATIVE": {
+    "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_monomorph_scalar.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_monomorph_staged.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/admission_generic_method.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"monomorph-scalar\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"monomorph-owned-staged\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_default_matrix_tests.py",
+        "text": "\"generic-method-staged\": ("
+      }
+    ]
+  },
   "G2-DERIVE-DEFAULT-NATIVE": {
     "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [

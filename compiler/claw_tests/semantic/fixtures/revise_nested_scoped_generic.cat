@@ -24,6 +24,9 @@ fn main() {
         val other_box: Box[Name[s]] = Box { value: other_name, guard: 9 }
         val same: Box[Name[s]] = identity_box(box)
         val selected: Box[Name[s]] = choose_box(same, other_box)
+        if selected.guard != 7 {
+            println("guard-bad")
+        }
         val text: ref[s] Str = first_text(selected)
         println(text)
     }

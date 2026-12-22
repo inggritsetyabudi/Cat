@@ -26,6 +26,13 @@ fn main() -> Int32 {
     println(picked_number)
     println(number)
 
+    val empty_selected: Wrapped[Int32] = none
+    pick empty_selected {
+        some(number) {
+            println(number)
+        }
+        none {}
+    }
     val tuple_selected = (12, 13)
     pick tuple_selected {
         (number, _) {

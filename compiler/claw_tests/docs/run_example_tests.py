@@ -24,6 +24,7 @@ manifest = {
         "static literal\nstatic literal\nstatic literal\n"
         "static literal\nowned return\nowned return\né\n",
     "src/examples/borrowing/main.cat": "41\n41\n41\n42\n43\n5\n11\n12\n",
+    "src/examples/generics/main.cat": "41\ntrue\n0\n41\ntrue\n",
     "src/examples/collections/main.cat":
         "0\ntrue\n5\n15\n5\nstored\n99\n3\n60\nout of range\n"
         "a\nz\nbb\n2\n101\n200\nfull\n0\nstale\n",

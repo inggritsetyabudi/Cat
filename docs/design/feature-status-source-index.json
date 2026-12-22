@@ -3421,6 +3421,13 @@
       "source_excerpt": "`Send` dan `Sync` diturunkan otomatis dari isi tipe dan tidak pernah ditulis manual."
     },
     {
+      "id": "G2-MONOMORPH-SCALAR-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Monomorphization native irisan 1: fungsi generik bebas pada argumen tipe skalar konkret dengan bound builtin diturunkan satu salinan per set argumen tipe keputusan Setya 2026-12-19 butir 1.",
+      "source_excerpt": "Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization."
+    },
+    {
       "id": "G2-DERIVE-DEFAULT-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

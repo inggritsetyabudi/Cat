@@ -46,7 +46,9 @@ add_executable(claw ${CLAW_DRIVER_SOURCES})
 # Frontend-only, so both build variants register it.
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(claw-mir-analysis-tests compiler/claw_tests/ir/mir_analysis_tests.cpp)
+    add_executable(claw-mir-analysis-tests
+        compiler/claw_tests/ir/mir_analysis_tests.cpp
+        compiler/claw_tests/ir/mir_borrow_analysis_tests.cpp)
     target_link_libraries(claw-mir-analysis-tests PRIVATE claw_frontend)
     add_test(NAME mir-analysis COMMAND claw-mir-analysis-tests)
     # Syntax-inventory guards: frontend-only checks over the tree, so

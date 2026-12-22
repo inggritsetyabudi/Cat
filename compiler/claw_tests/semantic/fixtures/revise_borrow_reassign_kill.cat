@@ -1,0 +1,48 @@
+// Dataflow borrow (PRD section 22 point 5): reassigning a
+// carrier kills its previous borrow, so uses after the reassign
+// read the new view and must not keep the old borrow alive
+// across an owner mutation before the reassign. The same rule
+// covers a Span carrier and a scalar `ref` carrier.
+fn main() {
+    var data = vec[1, 2, 3]
+    var other = vec[9, 8]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    view = data.span()
+    println(view[3])
+
+    view = other.span()
+    println(view[1])
+    other.push(7)
+    view = data.span()
+    println(view[3])
+
+    var x = 1
+    var r: ref Int32 = ref x
+    println(r)
+    x = 2
+    r = ref x
+    println(r)
+
+    // Owner mutation inside a branch, rebind after the branch:
+    // no use of the old view remains on either path.
+    if data[0] == 1 {
+        data.push(5)
+    }
+    view = data.span()
+    println(view[4])
+
+    // A loop-local carrier is reborn each iteration; growing
+    // the owner between its last read and its rebind is legal.
+    var i = 0
+    loop i < 2 {
+        var cell: Span[Int32] = data.span()
+        println(cell[0])
+        data.push(10 + i)
+        cell = data.span()
+        println(cell[0])
+        i = i + 1
+    }
+    println(data[6])
+}

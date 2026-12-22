@@ -6,6 +6,12 @@ fn extract(value: ref Outer) -> String {
 }
 fn main() -> Int32 {
     val source = Outer { inner: Pair { left: String.from("left"), right: String.from("right") }, tail: String.from("tail") }
+    if source.inner.right.len() != 5 {
+        return 1
+    }
+    if source.tail.len() != 4 {
+        return 1
+    }
     val taken = extract(ref source)
     println(taken.as_str())
     return 0

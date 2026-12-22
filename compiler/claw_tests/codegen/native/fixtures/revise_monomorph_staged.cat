@@ -1,0 +1,14 @@
+// Monomorphization slice 1 boundary: an owned type argument is
+// outside the scalar slice and stays rejected by name at
+// admission (never one shared body, never a silent move/drop
+// guess). The scalar instantiation of the same template
+// executes in revise_monomorph_scalar.cat.
+fn ident[T](value: T) -> T {
+    return value
+}
+
+fn main() -> Int32 {
+    val text = ident(String.from("cat"))
+    println(text)
+    return 0
+}

@@ -1,0 +1,88 @@
+// Monomorphization slice 1 (PRD section 22 point 1): generic
+// free functions instantiated at concrete scalar type arguments
+// lower natively, one copy per instantiation set, deduplicated.
+// Bounds are the builtin Show/Default contracts, checked at the
+// definition; `value.show()` and `T.default()` inside the body
+// become the builtin scalar calls. Nested generic calls and
+// plain recursion instantiate recursively onto the same copy.
+// An unused generic function and an unused generic-impl method
+// (both `share`, so dead code stays silent in release too) must
+// not poison the build: the program only reads the field.
+share shape Box[T] {
+    value: T
+}
+
+implements Box[T] with T: Show {
+    share fn label(self: ref) -> String {
+        return self.value.show()
+    }
+}
+
+share fn unused_show[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn ident[T](value: T) -> T {
+    return value
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn make_default[T]() -> T with T: Default {
+    return T.default()
+}
+
+fn first[T, U](left: T, right: ref U) -> T with U: Show {
+    println(right.show())
+    return left
+}
+
+fn twice[T](value: T) -> T {
+    return ident(ident(value))
+}
+
+fn countdown[T](value: T, n: Int32) -> T {
+    if n <= 0 {
+        return value
+    }
+    return countdown(value, n - 1)
+}
+
+fn touch[T](value: ref mut T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    val box: Box[Int32] = Box { value: 7 }
+    println(box.value)
+    println(ident(41))
+    println(ident(41))
+    println(ident(true))
+    val wide: Int64 = 40
+    println(ident(wide))
+    val ratio: Float64 = 1.5
+    println(ident(ratio))
+    val n: Int32 = 41
+    println(show_it(ref n))
+    println(show_it[Int32](ref n))
+    val flag = true
+    println(show_it(ref flag))
+    val letter: Char = 'z'
+    println(show_it(ref letter))
+    val zero: Int32 = make_default()
+    println(zero)
+    val no: Bool = make_default()
+    println(no)
+    val nothing: Float64 = make_default()
+    println(nothing)
+    println(first(41, ref flag))
+    println(first(true, ref n))
+    println(twice(41))
+    println(countdown(true, 3))
+    var mutable_n: Int32 = 41
+    println(touch(ref mut mutable_n))
+    println(mutable_n)
+    return ident(0)
+}

@@ -33,7 +33,7 @@ mengubah keduanya.
 
 | Butir | Keputusan | Label atom ledger | Irisan diterima / sisa |
 | --- | --- | --- | --- |
-| 1 | Fungsi generik + `with` | `G2-PRD-22-GENERIC-FN` [diterima compiler] | Frontend; lowering native monomorphization staged bernama |
+| 1 | Fungsi generik + `with` | `G2-PRD-22-GENERIC-FN`, `G2-MONOMORPH-SCALAR-NATIVE` [diterima compiler] | Frontend penuh; monomorphization native irisan 1 (fn bebas, argumen tipe skalar konkret, bound builtin) eksekusi; metode generik dan argumen owned/agregat staged bernama |
 | 2 | `implements` generik + orphan | `G2-PRD-22-GENERIC-IMPLEMENTS` [diterima compiler] | Frontend; lowering native metode generik staged bernama |
 | 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend + lowering native Show bawaan skalar/teks dan Default bawaan/kontainer/`@derive(Default)` shape; derive Show dan derive choice Default staged bernama, threading sesudah v1 |
 | 4 | `Span[T]` | `G2-PRD-22-SPAN` [diterima compiler] | Frontend + native backend default elemen ter-resolve native; konflik `span()` terbuka |
@@ -65,9 +65,17 @@ mengubah keduanya.
 
 Status: `G2-PRD-22-GENERIC-FN` **[diterima compiler]** untuk irisan
 frontend terbatas (parser/sema/HIR/MIR/LIR melacak template, bound, dan
-instansiasi per panggilan; bound dicek saat definisi). Lowering native
-monomorphization staged dan ditolak bernama di admission backend default.
-Bukti: fixture
+instansiasi per panggilan; bound dicek saat definisi).
+`G2-MONOMORPH-SCALAR-NATIVE` **[diterima compiler]** untuk irisan native
+pertama: fungsi generik bebas yang dipanggil pada argumen tipe skalar
+konkret (lebar integer, USize, Bool, Char, Float32/Float64, Unit) dengan
+bound builtin Show/Default/Send/Sync diturunkan satu salinan per set
+argumen tipe (dedupe, rekursi biasa memakai salinannya sendiri, panggilan
+generik bersarang diinstansiasi rekursif); template tak terpakai tidak
+meracuni build native. Metode generik, argumen tipe owned/agregat/teks,
+bound kontrak pengguna, tipe generik bersarang di tanda tangan, dan
+closure yang menyebut parameter tipe tetap staged dan ditolak bernama di
+admission backend default. Bukti: fixture
 [`compiler/claw_tests/semantic/fixtures/generic_contracts/generic_fn_show.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/generic_fn_show.cat)
 dan negatifnya di direktori yang sama, runner
 `compiler/claw_tests/semantic/run_frontend_tests.sh`.

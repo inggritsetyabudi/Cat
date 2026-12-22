@@ -160,6 +160,7 @@ for expect in \
   "warning[CAT0301]: unused try binding 'tried': its value is never read" \
   "warning[CAT0301]: unused try failure binding 'err': its value is never read" \
   "warning[CAT0301]: unused closure parameter 'closure_param': its value is never read" \
+  "warning[CAT0301]: variant 'right' of choice 'Route' is never constructed" \
   "= help: remove it, call it from reachable code, or mark it 'share'"; do
   if [[ "$dead_code_output" != *"$expect"* ]]; then
     echo "dead-code fixture missing expected diagnostic: $expect\n$dead_code_output" >&2
@@ -236,6 +237,8 @@ for expect in \
   "warning[CAT0301]: unused private method 'add' on 'Counter'" \
   "warning[CAT0301]: unused private function 'helper_only_from_dead_method'" \
   "warning[CAT0301]: unused private function 'dead_fn_calls_method'" \
+  "warning[CAT0301]: variant 'on' of choice 'Signal' is never constructed" \
+  "warning[CAT0301]: field 'value' of shape 'Box' is never read" \
   "= help: remove it, call it from reachable code, or mark it 'share'"; do
   if [[ "$unused_method_output" != *"$expect"* ]]; then
     echo "unused-method fixture missing expected diagnostic: $expect\n$unused_method_output" >&2
@@ -270,6 +273,54 @@ for absent in "secret_used" "reveal" "doubled"; do
     exit 1
   fi
 done
+# CAT0301 unused private declarations: shape/choice/contract/
+# static (including a static Pool never claimed with take() and
+# a @derive shape nothing references), the cascade through a
+# dead function, a never-read field, variants handled in pick
+# but never constructed, and names shadowed by a type parameter
+# or a local binding, which are not references. The clean
+# fixture reaches every declaration through a resolved
+# reference (share signature, implements/bound, variant tag,
+# derived Show, take()) and must produce no CAT0301 at all.
+count_case
+echo "[check/warning] dead code CAT0301 unused private declarations"
+dead_decls_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_code_decls.cat" 2>&1)" || {
+  echo "dead-decls fixture unexpectedly failed check:\n$dead_decls_output" >&2; exit 1; }
+for expect in \
+  "warning[CAT0301]: unused private shape 'UnusedShape'" \
+  "warning[CAT0301]: unused private choice 'UnusedChoice'" \
+  "warning[CAT0301]: unused private contract 'UnusedContract'" \
+  "warning[CAT0301]: unused private static 'unused_counter'" \
+  "warning[CAT0301]: unused private static 'pool'" \
+  "warning[CAT0301]: unused private shape 'PoolNode'" \
+  "warning[CAT0301]: unused private shape 'DerivedUnused'" \
+  "warning[CAT0301]: unused private shape 'OnlyDeadFn'" \
+  "warning[CAT0301]: unused private static 'only_dead_static'" \
+  "warning[CAT0301]: unused private shape 'Shadowed'" \
+  "warning[CAT0301]: unused private static 'shadowed_counter'" \
+  "warning[CAT0301]: field 'y' of shape 'Point' is never read" \
+  "warning[CAT0301]: variant 'right' of choice 'Route' is never constructed" \
+  "warning[CAT0301]: variant 'up' of choice 'Route' is never constructed" \
+  "= help: remove it, use it from reachable code, or mark it 'share'"; do
+  if [[ "$dead_decls_output" != *"$expect"* ]]; then
+    echo "dead-decls fixture missing expected diagnostic: $expect\n$dead_decls_output" >&2
+    exit 1
+  fi
+done
+for absent in "unused private shape 'Point'" "unused private choice 'Route'" "variant 'left'"; do
+  if [[ "$dead_decls_output" == *"$absent"* ]]; then
+    echo "dead-decls analysis reported a used declaration: $absent\n$dead_decls_output" >&2
+    exit 1
+  fi
+done
+count_case
+echo "[check/pass] no dead-decl false positives on clean fixture"
+dead_decls_clean_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_code_decls_clean.cat" 2>&1)" || {
+  echo "clean dead-decls fixture unexpectedly failed check:\n$dead_decls_clean_output" >&2; exit 1; }
+if [[ "$dead_decls_clean_output" == *"CAT0301"* ]]; then
+  echo "clean fixture produced a CAT0301 false positive:\n$dead_decls_clean_output" >&2
+  exit 1
+fi
 count_case
 echo "[hir] static declarations are emitted, not dropped"
 static_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_char_literals.cat")"
@@ -555,6 +606,12 @@ run_check_fail "qualified shape literal tutor names import by name" "$FIXTURE_DI
 run_check_fail "generic literal without expected type tutor annotates the binding" "$FIXTURE_DIR/revise_bad_generic_literal_no_expected.cat" "annotate the binding with the concrete type, for example \`val value: Box[Int32] = Box { ... }\`"
 run_check_fail "spelled generic literal tutor moves type arguments to the binding" "$FIXTURE_DIR/revise_bad_generic_literal_spelled.cat" "type arguments do not go on the literal"
 run_check_fail "generic constructor literal tutor names the staged boundary" "$FIXTURE_DIR/revise_bad_generic_constructor_literal.cat" "constructing a generic shape inside a generic function or \`implements\` block is not supported yet"
+# The headline of each generic-literal rejection names the
+# same cause as its help; it must not suggest spelling the
+# type arguments on the literal (`Box[SomeType]`).
+run_check_fail "generic literal headline matches its help (no expected type)" "$FIXTURE_DIR/revise_bad_generic_literal_no_expected.cat" "Generic shape literal 'Box' cannot be built without a concrete type for its type arguments."
+run_check_fail "generic literal headline matches its help (spelled type arguments)" "$FIXTURE_DIR/revise_bad_generic_literal_spelled.cat" "Generic shape literal 'Box[Int32]' cannot be built with type arguments on the literal."
+run_check_fail "generic literal headline matches its help (generic constructor)" "$FIXTURE_DIR/revise_bad_generic_constructor_literal.cat" "Generic shape literal 'Box' cannot be built inside a generic function or \`implements\` block yet."
 run_check_fail "generic @constructor tutor names the concrete constructor" "$FIXTURE_DIR/revise_bad_generic_constructor_annotation.cat" "write a concrete constructor by hand, for example \`implements Crate[Int32] { share fn new(...) -> Crate[Int32] { ... } }\`"
 run_check_fail "missing generic constructor tutor is not circular" "$FIXTURE_DIR/revise_bad_generic_new_missing.cat" "\`Box\` does not declare a constructor \`new\`"
 run_check_fail "unknown shape constructor tutor names spelling and import" "$FIXTURE_DIR/revise_bad_unknown_shape_constructor.cat" "Unknown shape constructor: Pont"
@@ -805,7 +862,7 @@ run_check_pass "test_frontend/revise_nested_scoped_workspace" "$FIXTURE_DIR/revi
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_mismatch.cat" "scope name 'borrow' refers to two different scopes here"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_field_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_field_mismatch.cat" "Shape literal field type mismatch for 'value': expected Name[outer] (from revise_bad_nested_scoped_generic_field_mismatch), got Name[inner] (from revise_bad_nested_scoped_generic_field_mismatch)"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_escape.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_escape.cat" "Return type mismatch in function 'leak': expected Box[Name[borrow]] (from revise_bad_nested_scoped_generic_escape), got Box[Name[inner]] (from revise_bad_nested_scoped_generic_escape)"
-run_check_fail "test_frontend/revise_bad_nested_scoped_generic_no_expected.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_no_expected.cat" "requires a concrete matching expected type"
+run_check_fail "test_frontend/revise_bad_nested_scoped_generic_no_expected.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_no_expected.cat" "cannot be built without a concrete type for its type arguments"
 run_check_fail "test_frontend/revise_bad_implements_mut_on_val.cat" "$FIXTURE_DIR/revise_bad_implements_mut_on_val.cat" "Method receiver type mismatch: expected ref mut Buffer (from revise_bad_implements_mut_on_val), got Buffer (from revise_bad_implements_mut_on_val)"
 run_check_pass "test_native/revise_static.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_static.cat"
 run_check_fail "test_frontend/revise_bad_static.cat" "$FIXTURE_DIR/revise_bad_static.cat" "error[CAT0002]"
@@ -2197,11 +2254,14 @@ run_check_fail "is binding form is rejected" \
 # definition, generic implements with the orphan rule and no
 # specialization, builtin Show/Default with `@derive`, and
 # auto-derived Send/Sync. Frontend tracking is complete through
-# HIR/MIR/LIR; native monomorphization/derived lowering is staged
-# and rejected by name at admission (default-matrix gate), while
-# builtin scalar/text Show/Default executes on the default backend.
+# HIR/MIR/LIR; native monomorphization slice 1 (generic free
+# functions at concrete scalar type arguments) and builtin
+# scalar/text Show/Default execute on the default backend,
+# while generic methods, owned/aggregate type arguments, and
+# derived Show stay staged by name (default-matrix gate).
 generic_dir="$FIXTURE_DIR/generic_contracts"
 run_check_pass "generic fn bounds inference explicit expected" "$generic_dir/generic_fn_show.cat"
+run_check_pass "generic method admission fixture frontend complete" "$generic_dir/admission_generic_method.cat"
 run_check_pass "generic implements contract and inherent" "$generic_dir/generic_implements.cat"
 run_check_pass "orphan rule local contract builtin type" "$generic_dir/orphan_local_contract.cat"
 run_check_pass "derive Show Default shape generic choice" "$generic_dir/derive_show_default.cat"
@@ -2434,6 +2494,44 @@ run_check_fail "closure-captured carrier never releases early" \
 run_check_fail "outer carrier reused by next loop iteration stays rejected" \
   "$FIXTURE_DIR/revise_bad_borrow_loop_outer_carrier.cat" \
   "error[CAT0201]: Cannot assign to \`x\` while \`x\` is still borrowed."
+
+# Rebind kills the previous borrow (2026-12-22): uses after
+# `view = data.span()` read the new view, so a push between
+# the old view's last read and the rebind checks and runs.
+# The guards stay rejected: old view read after the push,
+# conditional (branch-join) rebind, outer carrier in a loop,
+# closure capture, live pick/try/alias borrows, a shadowed
+# same-name rebind, and a rebind whose right-hand side reads
+# the old view.
+run_check_pass "carrier rebind kills previous borrow (span push, ref, branch, loop-local)" \
+  "$FIXTURE_DIR/revise_borrow_reassign_kill.cat"
+run_check_fail "old view read after push before rebind stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_use_after_push_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "conditional rebind does not kill at the branch join" \
+  "$FIXTURE_DIR/revise_bad_borrow_conditional_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "outer carrier rebind inside loop stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_loop_outer_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "closure-captured carrier rebind stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_capture_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "live pick branch borrow blocks push before copy rebind" \
+  "$FIXTURE_DIR/revise_bad_borrow_pick_live_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "try-inherited borrow token blocks reset before copy rebind" \
+  "$FIXTURE_DIR/revise_bad_borrow_try_inherit_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`arena\` while \`arena\` is still borrowed."
+run_check_fail "shadowed same-name rebind does not kill outer carrier" \
+  "$FIXTURE_DIR/revise_bad_borrow_shadow_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "live alias view blocks push before rebind" \
+  "$FIXTURE_DIR/revise_bad_borrow_alias_live_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "rebind reading the old view keeps it live until the rebind" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_old_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,

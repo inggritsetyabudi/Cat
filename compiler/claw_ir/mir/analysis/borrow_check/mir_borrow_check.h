@@ -18,14 +18,19 @@
 //
 // Plain reads of the owner while a borrow is live are not conflicts:
 // the language allows them (the AST pass allows them too), so this
-// check does not invent a stricter rule.
+// check does not invent a stricter rule. A plain store rebinding a
+// carrier (`r = ref x`) kills the old borrow's liveness, so uses
+// after it read the new borrow; writing through a borrow is a
+// mutation event and keeps the carrier live.
 //
 // Honest limits of this slice:
-//   - The AST ownership pass is lexical and stricter: it rejects a
-//     second borrow while the first is merely in scope, even when
-//     the first is never used again. This MIR check proves the
+//   - The AST ownership pass releases lexical borrows at the
+//     carrier's last use or same-context rebind and is otherwise
+//     stricter (conditional rebinds, closure-mentioned carriers,
+//     outer carriers in loops, and shared pick/try tokens never
+//     release early there). This MIR check proves the
 //     liveness-level property (no live borrow is invalidated) and
-//     does not replace the lexical rule or its tutor diagnostics.
+//     does not replace the AST rule or its tutor diagnostics.
 //   - A borrow binding whose provenance cannot be followed (a call
 //     returning a borrow, branches merging different owners) is
 //     counted as untracked and not conflict-checked.

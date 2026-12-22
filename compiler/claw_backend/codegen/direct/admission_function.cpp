@@ -32,11 +32,16 @@ void validate_function(const DirectProgram& program, const LirFunction& function
     context.block_label = "<signature>";
 
     if (!function.typeParams.empty()) {
+        // Backstop: monomorphize_direct_program instantiates or
+        // drops every template before admission, so a template
+        // here means the transform was bypassed. Reject by name
+        // instead of emitting one shared body.
         reject_admission(
             "function '" + function.name +
             "' is a generic template and is not supported by the "
             "native backend yet: generic monomorphization lowering "
-            "is staged (frontend tracking only).");
+            "is staged outside the scalar instantiation slice "
+            "(frontend tracking only).");
     }
 
     if (function.linkage.linkage != LinkageKind::Internal &&

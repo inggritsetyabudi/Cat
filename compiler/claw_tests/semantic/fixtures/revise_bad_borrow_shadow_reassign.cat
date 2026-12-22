@@ -1,0 +1,15 @@
+// Rebinding a shadowed same-name carrier does not kill the
+// outer carrier's borrow: the outer view is still read after
+// the push.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    if data[0] == 1 {
+        var view: Span[Int32] = data.span()
+        view = data.span()
+        println(view[3])
+    }
+    println(view[0])
+}

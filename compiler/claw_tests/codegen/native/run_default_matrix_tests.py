@@ -132,15 +132,18 @@ EXTRA_REJECTED = {
     "arena-pool-not-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_pool.cat",
         "is not a constructor"),
-    # PRD section 22 points 1-3: generic functions/implements and
-    # derived Show are frontend-complete; native monomorphization
-    # and derived Show lowering are staged and must be rejected by
-    # name, never silently shared or dispatched. Builtin and
-    # `@derive(Default)` shape/container Default executes (S22 row);
-    # this fixture's derived Show is the pinned rejection.
-    "generic-monomorphization-staged": (
-        GENERIC_CONTRACTS / "admission_generic_call.cat",
-        "generic monomorphization lowering is staged"),
+    # PRD section 22 points 1-3: generic free functions at
+    # concrete scalar type arguments monomorphize natively
+    # (S22 row, "monomorph-scalar"; admission_generic_call.cat
+    # executes there through the direct suite sweep). Generic
+    # methods and derived Show stay staged and must be rejected
+    # by name, never silently shared or dispatched. Builtin and
+    # `@derive(Default)` shape/container Default executes (S22
+    # row); this fixture's derived Show is the pinned rejection.
+    "generic-method-staged": (
+        GENERIC_CONTRACTS / "admission_generic_method.cat",
+        "generic monomorphization lowering is staged for generic "
+        "methods"),
     "derive-show-staged": (
         GENERIC_CONTRACTS / "admission_derive_show.cat",
         "only builtin scalar/text Show lowers natively today; "
@@ -218,6 +221,11 @@ ROWS = [
     # Show stays a pinned rejection above.
     ("S22 builtin Show/Default slice (v0.5 slice)",
      ["builtin-show-default", "derive-default-native"]),
+    # PRD section 22 point 1 monomorphization slice 1: generic
+    # free functions at concrete scalar type arguments; generic
+    # methods and owned type arguments stay pinned rejections.
+    ("S22 monomorphization scalar slice (v0.5 slice)",
+     ["monomorph-scalar"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
     ("S18 cast as slice", ["nan-cast-char-from", "cast-literal"]),
     ("S21 numeric literal slice",
@@ -253,7 +261,7 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "vec-push-pop", "array-owned-elements", "replace-owned",
                    "vec-owned-elements", "span-owned-elements",
                    "ref-array-param", "fstring-native", "builtin-show-default",
-                   "derive-default-native",
+                   "derive-default-native", "monomorph-scalar",
                    "pool-native", "pool-static-take", "closure-native",
                    "closure-field-native", "closure-owned-native"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",

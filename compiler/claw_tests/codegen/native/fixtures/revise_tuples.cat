@@ -45,6 +45,10 @@ fn main() {
     val nested = nested_pair()
     val selected_if = choose_if(true)
     val selected_pick = choose_pick(left)
+    val right_pick = choose_pick(right)
+    if right_pick.0 + right_pick.1 != 42 {
+        println("right-pick-bad")
+    }
     val decimal = (1.5, 2.25)
 
     empty_unit()

@@ -49,6 +49,8 @@ EXPECTED_BUILD_FAIL = {
     "revise_closure_field_owned_signature_rejected.cat",
     "revise_closure_owned_signature_rejected.cat",
     "revise_closure_return_binding_rejected.cat",
+    # Monomorphization slice 1 boundary: owned type argument.
+    "revise_monomorph_staged.cat",
 }
 
 

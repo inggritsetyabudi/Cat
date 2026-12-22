@@ -222,6 +222,29 @@ MirBorrowCheckResult checkMirBorrows(
     };
 
     // --- Backward may-liveness of borrow bindings ------------------
+    // A Define kills the binding's liveness, including a plain
+    // store that rebinds a carrier (`r = ref x`): uses after the
+    // store read the new borrow, so the old one is dead across an
+    // owner mutation before the store. Writing through a borrow
+    // is a Mutate event, not a Define, so `cell = 5` keeps the
+    // carrier live. Events run in reverse within an instruction
+    // so a right-hand-side use (`r = r`) stays live before the
+    // store that kills it.
+    const auto applyBackward = [&](
+        std::unordered_set<std::string>& live, const EventList& events) {
+        for (size_t ei = events.size(); ei-- > 0;) {
+            const MirOperandEvent& event = events[ei];
+            if (event.provenanceOnly || event.key.empty() ||
+                !provenance.count(event.key)) {
+                continue;
+            }
+            if (event.kind == MirEventKind::Define) {
+                live.erase(event.key);
+            } else {
+                live.insert(event.key);
+            }
+        }
+    };
     const size_t count = fn.blocks.size();
     std::vector<std::unordered_set<std::string>> liveIn(count), liveOut(count);
     bool changed = true;
@@ -239,18 +262,7 @@ MirBorrowCheckResult checkMirBorrows(
             }
             std::unordered_set<std::string> live = out;
             for (size_t ii = blockEvents[b].size(); ii-- > 0;) {
-                for (const MirOperandEvent& event : blockEvents[b][ii]) {
-                    if (event.provenanceOnly || event.key.empty() ||
-                        !provenance.count(event.key)) {
-                        continue;
-                    }
-                    if (event.kind == MirEventKind::Define &&
-                        !event.redefine) {
-                        live.erase(event.key);
-                    } else if (event.kind != MirEventKind::Define) {
-                        live.insert(event.key);
-                    }
-                }
+                applyBackward(live, blockEvents[b][ii]);
             }
             if (out != liveOut[b] || live != liveIn[b]) {
                 liveOut[b] = std::move(out);
@@ -290,17 +302,7 @@ MirBorrowCheckResult checkMirBorrows(
         std::unordered_set<std::string> live = liveOut[b];
         for (size_t ii = blockEvents[b].size(); ii-- > 0;) {
             liveAfter[ii] = live;
-            for (const MirOperandEvent& event : blockEvents[b][ii]) {
-                if (event.provenanceOnly || event.key.empty() ||
-                    !provenance.count(event.key)) {
-                    continue;
-                }
-                if (event.kind == MirEventKind::Define && !event.redefine) {
-                    live.erase(event.key);
-                } else if (event.kind != MirEventKind::Define) {
-                    live.insert(event.key);
-                }
-            }
+            applyBackward(live, blockEvents[b][ii]);
         }
 
         for (size_t ii = 0; ii < blockEvents[b].size(); ++ii) {
@@ -353,10 +355,15 @@ MirBorrowCheckResult checkMirBorrows(
                 if (event.provenanceOnly || event.key.empty()) {
                     continue;
                 }
+                // Redefining the owner destroys it for live
+                // borrows; redefining a borrow carrier itself is
+                // a rebind (the Borrow event beside it carries
+                // any conflict with other live borrows).
                 const bool destroys = event.kind == MirEventKind::Mutate ||
                     event.kind == MirEventKind::Move ||
                     event.kind == MirEventKind::Drop ||
-                    (event.kind == MirEventKind::Define && event.redefine);
+                    (event.kind == MirEventKind::Define && event.redefine &&
+                     !provenance.count(event.key));
                 const bool createsBorrow =
                     event.kind == MirEventKind::Borrow ||
                     event.kind == MirEventKind::BorrowMut;

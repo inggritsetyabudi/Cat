@@ -48,6 +48,14 @@ fn main() -> Int32 {
         ping(marker) { total += take(marker) }
         pong(value) { total += value }
     }
+    if holder.value != 3 {
+        total += 100
+    }
+    val pong_signal: Signal = pong(0)
+    pick pong_signal {
+        ping(marker) { total += take(marker) }
+        pong(value) { total += value }
+    }
     pick maybe {
         Some(marker) { total += take(marker) }
         None { total += 100 }

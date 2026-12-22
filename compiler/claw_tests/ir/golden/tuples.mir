@@ -99,39 +99,51 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_tuples::main 
     %t5 = left() : revise_tuples::Route
     %t6 = call choose_pick(%t5) : Tuple[Int64, Int64]
     val selected_pick: Tuple[Int64, Int64] = %t6
-    val %t7: Tuple[Float64, Float64]
-    store_field %t7.0 <- 1.5 : Float64
-    store_field %t7.1 <- 2.25 : Float64
-    val decimal: Tuple[Float64, Float64] = %t7
-    call empty_unit() : Unit
-    call println(grouped) : Unit
-    %t8 = field singleton.0 : Int32
-    call println(%t8) : Unit
-    %t9 = field pair.0 : Int64
-    %t10 = field pair.1 : Int64
+    %t7 = right() : revise_tuples::Route
+    %t8 = call choose_pick(%t7) : Tuple[Int64, Int64]
+    val right_pick: Tuple[Int64, Int64] = %t8
+    %t9 = field right_pick.0 : Int64
+    %t10 = field right_pick.1 : Int64
     %t11 = add %t9, %t10 : Int64 [overflow-check]
-    call println(%t11) : Unit
-    %t12 = call sum_pair(pair) : Int64
-    call println(%t12) : Unit
-    %t13 = field nested.0 : Tuple[Int32, Int32]
-    %t14 = field %t13.1 : Int32
-    %t15 = field nested.1 : Int32
-    %t16 = add %t14, %t15 : Int32 [overflow-check]
-    call println(%t16) : Unit
-    %t17 = field selected_if.0 : Int64
-    %t18 = field selected_if.1 : Int64
-    %t19 = add %t17, %t18 : Int64 [overflow-check]
-    call println(%t19) : Unit
-    %t20 = field selected_pick.0 : Int64
-    %t21 = field selected_pick.1 : Int64
-    %t22 = add %t20, %t21 : Int64 [overflow-check]
-    call println(%t22) : Unit
-    %t23 = field decimal.0 : Float64
-    %t24 = field decimal.1 : Float64
-    %t25 = add %t23, %t24 : Float64
-    %t26 = eq %t25, 3.75 : Bool
-    branch %t26 -> if_then_0, if_join_1
+    %t12 = neq %t11, 42 : Bool
+    branch %t12 -> if_then_0, if_join_1
   block if_then_0:
-    call println("float-ok") : Unit
+    call println("right-pick-bad") : Unit
     goto if_join_1
   block if_join_1:
+    val %t13: Tuple[Float64, Float64]
+    store_field %t13.0 <- 1.5 : Float64
+    store_field %t13.1 <- 2.25 : Float64
+    val decimal: Tuple[Float64, Float64] = %t13
+    call empty_unit() : Unit
+    call println(grouped) : Unit
+    %t14 = field singleton.0 : Int32
+    call println(%t14) : Unit
+    %t15 = field pair.0 : Int64
+    %t16 = field pair.1 : Int64
+    %t17 = add %t15, %t16 : Int64 [overflow-check]
+    call println(%t17) : Unit
+    %t18 = call sum_pair(pair) : Int64
+    call println(%t18) : Unit
+    %t19 = field nested.0 : Tuple[Int32, Int32]
+    %t20 = field %t19.1 : Int32
+    %t21 = field nested.1 : Int32
+    %t22 = add %t20, %t21 : Int32 [overflow-check]
+    call println(%t22) : Unit
+    %t23 = field selected_if.0 : Int64
+    %t24 = field selected_if.1 : Int64
+    %t25 = add %t23, %t24 : Int64 [overflow-check]
+    call println(%t25) : Unit
+    %t26 = field selected_pick.0 : Int64
+    %t27 = field selected_pick.1 : Int64
+    %t28 = add %t26, %t27 : Int64 [overflow-check]
+    call println(%t28) : Unit
+    %t29 = field decimal.0 : Float64
+    %t30 = field decimal.1 : Float64
+    %t31 = add %t29, %t30 : Float64
+    %t32 = eq %t31, 3.75 : Bool
+    branch %t32 -> if_then_2, if_join_3
+  block if_then_2:
+    call println("float-ok") : Unit
+    goto if_join_3
+  block if_join_3:

@@ -1,0 +1,11 @@
+// The old view is read after the push and before the rebind,
+// so the rebind cannot kill it early: the push still conflicts.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    println(view[0])
+    view = data.span()
+    println(view[3])
+}
