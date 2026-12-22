@@ -14,3 +14,7 @@ share fn identity_ref(value: ref[borrow] Str) -> ref[borrow] Str {
 share fn first_text(value: PairView[borrow]) -> ref[borrow] Str {
     return value.first
 }
+
+share fn make_pair(first: ref[borrow] Str, second: ref[borrow] Str) -> PairView[borrow] {
+    return PairView { first: first, second: second }
+}

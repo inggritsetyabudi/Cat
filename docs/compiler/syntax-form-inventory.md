@@ -54,16 +54,16 @@ declarations, with non-fatal warnings carried on the module).
 | `fn name(params) -> Type { ... }` (`FnDecl`) | accepted+validated | explicit param/return types; `revise_surface.cat`, frontend suite |
 | `fn main()` / `fn main() -> Int32` entry | accepted+validated | root `main.cat` only in a workspace; params and other return types rejected (`revise_bad_main_parameter.cat`, `revise_bad_main_return_bool.cat`) |
 | implicit return (final expression is the block value) | accepted+validated | `revise_implicit_return.cat` |
-| `share fn` / `share shape` / `share choice` | accepted+validated | only shared declarations importable; `revise_module_aliases/` |
+| `share fn` / `share shape` / `share choice` / `share contract` | accepted+validated | only shared declarations importable; a shared contract imports as itself (alias keeps identity) with its manual implementations; `revise_module_aliases/`, `revise_cross_module_contracts/` |
 | `shape Name { field: Type }` (`ShapeDecl`) | accepted+validated | nominal; borrowed fields in ordinary shapes honestly rejected (`revise_bad_shape_ref_field.cat`) |
 | `shape Name[T] { ... }` generic shape | accepted+validated | bounded instantiations; nested generic literals need an expected concrete type (`revise_nested_scoped_generic.cat`) |
-| `view shape Name[s] { field: ref[s] T }` | accepted+validated | local/scoped carriers, direct and nested generic paths (`revise_view_shape_scope.cat`) |
+| `view shape Name[s] { field: ref[s] T }` / `share view shape` | accepted+validated | local/scoped carriers, direct and nested generic paths (`revise_view_shape_scope.cat`); literals only in the defining module, cross-module construction through a shared factory (`revise_scoped_workspace/`) |
 | `choice Name { variant(Payload), ... }` (`ChoiceDecl`) | accepted+validated | lowercase user variants; payloads positional only, named payload in declaration/pattern/construction honestly rejected with a shape-wrapper hint (`revise_choice_positional_payload.cat`, `revise_bad_choice_named_payload_*.cat`) |
-| `contract Name { fn ... }` (`ContractDecl`) | accepted+validated | `revise_contract.cat`; duplicate/unknown contract methods rejected |
+| `contract Name { fn ... }` / `share contract Name { ... }` (`ContractDecl`) | accepted+validated | `revise_contract.cat`, `revise_share_contract.cat`; duplicate/unknown contract methods rejected; shared contracts import by name/alias |
 | `implements Name { fn ... }` (`ImplementsDecl`) | accepted+validated | methods incl. `self: ref` / `ref mut`; `revise_implements.cat` |
 | `implements Name with Contract { ... }` | accepted+validated | `revise_contract.cat`, `revise_implements_advanced.cat` |
 | `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/integer widths/USize/Float32/Float64 literal only, plus `Pool[T, N]` with a no-drop payload initialized `Pool[T, N].new()` and accessed only through `take()`; other types and non-literal initializers honestly rejected |
-| `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice imports; cycles/privacy/duplicates rejected |
+| `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice/contract imports; cycles/privacy/duplicates rejected |
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
 | `foreign` declarations / PRD `foreign c` | scalar slice accepted | `foreign c` scalar signatures called inside `raw { }` lower natively against the default libc through the shared external contract; `raw CStr`, variadic, and non-libc linking (claw.toml linking keys unpinned) rejected by name or unimplemented; legacy safe-contract workspace fixture keeps working |
 | generic functions `fn name[T](args) with T: Contract` | accepted+validated | PRD section 22 point 1: bounds checked at the definition, explicit/inferred type arguments, instantiation tracked in HIR/MIR/LIR; native monomorphization staged, rejected by name at admission (`generic_contracts/generic_fn_show.cat`) |
@@ -163,7 +163,7 @@ declarations, with non-fatal warnings carried on the module).
 | field access `value.field`, nested `value.inner.left` (`MemberExpr`) | accepted+validated | sema/HIR/MIR/LIR accept nested reads through borrows; direct-backend lowering of the borrowed-nested form is the Fase 0 divergence (close-in-direct), not a sema rejection |
 | index read `value[i]` (`IndexExpr`) | accepted+validated | bounds-checked; Array/Vec/Span/Str-range forms per their rows |
 | borrow `ref place`, `ref mut place`, `ref[s] place` (`BorrowExpr`) | accepted+validated | temporary borrows and Vec-element borrows (use Span) rejected |
-| shape literal `Name { field: value }` (`ShapeInitExpr`) | accepted+validated | defining module only; completeness/duplicates/types checked in sema |
+| shape literal `Name { field: value }` / `Name[s] { ... }` (`ShapeInitExpr`) | accepted+validated | defining module only, view shapes included; completeness/duplicates/types checked in sema |
 | `if` as a value (`IfExpr`) | accepted+validated | requires `else`; branch types must agree |
 | `pick` as a value (`PickExpr`) | accepted+validated | exhaustive; branch ownership joins checked |
 | pick patterns: `_`, binding, variant, tuple, nested (`PickPatternKind`) | accepted+validated | recursive matrix exhaustiveness; missing case named |

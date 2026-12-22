@@ -1,0 +1,9 @@
+share contract Doubled {
+    fn doubled(self: ref, other: Int32) -> Int32
+}
+
+implements Int32 with Doubled {
+    fn doubled(self: ref, other: Int32) -> Int32 {
+        return other + other
+    }
+}

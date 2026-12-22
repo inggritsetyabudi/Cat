@@ -51,7 +51,7 @@
       "source": "PRD:1",
       "source_anchor": "docs/design/prd/PRD.md#1-konstruksi-shape-dan-named-arguments",
       "requirement_description": "Dari luar modul pendefinisi, konstruksi shape hanya melalui `Tipe.new(...)`; kewajiban generator `@constructor` dirujuk ke G2-PRD-15-ANNOTATION-CONSTRUCTOR.",
-      "source_excerpt": "- Dari luar modul, satu-satunya cara adalah `Point.new(...)`."
+      "source_excerpt": "- Dari luar modul, satu-satunya cara adalah `Point.new(...)` untuk shape biasa, atau `share fn` factory dari modul pendefinisi untuk `view shape` yang belum punya `@constructor`."
     },
     {
       "id": "G2-PRD-1-POS",
@@ -65,7 +65,7 @@
       "source": "PRD:1",
       "source_anchor": "docs/design/prd/PRD.md#1-konstruksi-shape-dan-named-arguments",
       "requirement_description": "Literal shape hanya diizinkan di modul yang mendefinisikannya.",
-      "source_excerpt": "- Literal shape `Point { x: 1, y: 2 }` hanya sah di modul tempat shape didefinisikan."
+      "source_excerpt": "- Literal shape `Point { x: 1, y: 2 }` hanya sah di modul tempat shape didefinisikan, termasuk `view shape` (keputusan Setya 22 Des 2026: literal view lintas modul ditolak outright, tanpa pengecualian)."
     },
     {
       "id": "G2-PRD-1-SHAPE-FIELDS",
@@ -1654,7 +1654,14 @@
       "source": "PRD:17",
       "source_anchor": "docs/design/prd/PRD.md#17-modularitas",
       "requirement_description": "share adalah satu-satunya aturan visibilitas; tanpa share item hanya terlihat di file itu. Acceptance hanya penolakan impor hidden pada fixture.",
-      "source_excerpt": "`share` adalah satu-satunya aturan visibilitas. Tanpa `share`, item hanya terlihat di file itu."
+      "source_excerpt": "`share` adalah satu-satunya aturan visibilitas (`share fn`, `share shape`, `share choice`, `share contract`). Tanpa `share`, item hanya terlihat di file itu;"
+    },
+    {
+      "id": "G2-PRD-17-SHARE-CONTRACT",
+      "source": "PRD:17",
+      "source_anchor": "docs/design/prd/PRD.md#17-modularitas",
+      "requirement_description": "`share contract` diekspor-diimpor sebagai kontrak itu sendiri (Setya, 22 Des 2026): pengimpor menyebutnya dalam bound, mengimplementasikannya untuk tipenya sendiri, dan memakai implementasi manual modul pendefinisi; identitas kontrak adalah modul pendefinisinya, bukan ejaannya.",
+      "source_excerpt": "`share contract` diekspor-diimpor sebagai kontrak itu sendiri (keputusan Setya 22 Des 2026), dan implementasi manualnya menyeberang bersama `share shape`/`share contract`-nya."
     },
     {
       "id": "G2-PRD-17-NAMESPACE",

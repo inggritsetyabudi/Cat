@@ -1,0 +1,11 @@
+import src.lib.{ Greeter, Point }
+
+implements Point with Greeter {
+    fn greet(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+fn main() {
+    println(0)
+}

@@ -96,6 +96,9 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                     impl.targetArgs.push_back(genericParamType(param));
                 }
                 impl.contractName = contract;
+                impl.contractIdentity = "builtin::" + contract;
+                impl.identity = currentModuleName + "::derive::" +
+                    impl.targetIdentity + " with " + impl.contractIdentity;
                 impl.isDerived = true;
                 impl.span = annotation.span;
                 // A generic field makes the derived implementation
@@ -123,7 +126,7 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                 }
                 for (const auto& param : typeParams) {
                     if (usedParams.contains(param)) {
-                        impl.bounds.push_back(BoundInfo{param, contract, {}});
+                        impl.bounds.push_back(BoundInfo{param, contract, "builtin::" + contract, {}});
                     }
                 }
                 registerContractImpl(std::move(impl), decl.get());
@@ -166,7 +169,7 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                 std::vector<BoundInfo> activeBounds;
                 for (const auto& param :
                      (shape ? shape->typeParams : choice->typeParams)) {
-                    activeBounds.push_back(BoundInfo{param, contract, {}});
+                    activeBounds.push_back(BoundInfo{param, contract, "builtin::" + contract, {}});
                 }
                 const auto checkField = [&](const std::string& fieldName,
                                             const ResolvedType& fieldType,

@@ -561,8 +561,8 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
                    "`share` cannot be used on an `implements` block: "
                    "an `implements` block is not an importable item, "
                    "so `share` would have no effect. Hint: remove "
-                   "`share`; share the shape itself with "
-                   "`share shape`.");
+                   "`share`; an implementation exports with its "
+                   "`share shape` and `share contract`.");
         }
         validateAnnotations(annotations, "implements");
         auto impl = parseImplementsDeclaration();
@@ -570,15 +570,13 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         return impl;
     }
     if (match(TokenKind::KwContract)) {
-        if (isShared) {
-            failAt(previous(),
-                   "`share contract` is not supported yet: contracts "
-                   "are module-local today, so `share` would have no "
-                   "effect. Hint: remove `share` and declare the "
-                   "contract in the module that uses it.");
-        }
+        // `share contract` exports the contract itself (Setya,
+        // 2026-12-22): importers may name it in bounds and
+        // implement it for their own types, and manual
+        // implementations in the defining module travel with it.
         validateAnnotations(annotations, "contract");
         auto contract = parseContractDeclaration();
+        contract->isShared = isShared;
         contract->annotations = std::move(annotations);
         return contract;
     }

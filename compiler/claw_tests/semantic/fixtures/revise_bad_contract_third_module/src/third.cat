@@ -1,0 +1,12 @@
+import src.greeter.{ Greeter }
+import src.point.{ Point }
+
+implements Point with Greeter {
+    fn greet(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+share fn marker() -> Int32 {
+    return 1
+}

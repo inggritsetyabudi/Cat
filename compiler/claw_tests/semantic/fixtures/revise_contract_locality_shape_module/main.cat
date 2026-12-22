@@ -1,0 +1,12 @@
+import src.greeter.{ Greeter }
+import src.point.{ Point }
+
+fn require_hello[T](value: ref T) -> Int32 with T: Greeter {
+    return value.greet()
+}
+
+fn main() {
+    val point = Point.new(40)
+    println(point.greet())
+    println(require_hello(ref point))
+}

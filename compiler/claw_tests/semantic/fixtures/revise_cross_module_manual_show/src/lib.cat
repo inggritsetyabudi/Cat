@@ -1,0 +1,15 @@
+share shape Point {
+    share x: Int32
+}
+
+implements Point {
+    share fn new(x: Int32) -> Point {
+        return Point { x: x }
+    }
+}
+
+implements Point with Show {
+    fn show(self: ref) -> String {
+        return String.from("point")
+    }
+}

@@ -169,9 +169,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                 typeCatalog.registerShapeName(shape->name, shape->typeParams.size());
             }
             typeCatalog.registerNominalIdentity(shape->name, nominalTypeIdentity(module->name, shape->name));
-            if (!shape->isViewShape) {
-                analysisResult.localTypeNames.insert(shape->name);
-            }
+            // View shapes are local types too: their literals and
+            // implementations belong to this module exactly like
+            // an ordinary shape's (Setya, 2026-12-22: no view
+            // exemption from literal locality).
+            analysisResult.localTypeNames.insert(shape->name);
             if (shape->isShared) {
                 analysisResult.localSharedShapeNames.insert(shape->name);
             }
@@ -372,6 +374,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             }
             ContractInfo info;
             info.name = contract->name;
+            info.identity = currentModuleName + "::" + contract->name;
             info.typeParams = contract->typeParams;
             // `Self` names the implementing type in contract
             // method signatures; resolveTypeNode rejects it
@@ -576,15 +579,17 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             analysisResult.functionSignatures[fn] = signature;
             analysisResult.functionsByName[fn->name] = signature;
         } else if (auto* impl = dynamic_cast<ImplementsDecl*>(decl.get())) {
-            // Generic implements and the orphan rule (PRD section 22
-            // point 2): an implementation is allowed only when the
-            // contract or the type is defined in this package. A
-            // builtin type may implement a local contract, and a
-            // local type may implement a builtin contract, but
+            // Generic implements and the orphan rule (PRD section
+            // 13): an implementation is allowed only in the module
+            // that defines the type or the module that defines the
+            // contract. Importing a `share contract` does not make
+            // this module the contract's module. A builtin type
+            // may implement a local contract, and a local type may
+            // implement a builtin or imported contract, but
             // `implements Vec[T] with Show` (both foreign) is an
-            // orphan implementation and is rejected; a wrapper shape
-            // is the way to implement a foreign contract for a
-            // foreign type.
+            // orphan implementation and is rejected; a wrapper
+            // shape is the way to implement a foreign contract for
+            // a foreign type.
             std::vector<std::string> implTypeParams;
             for (const auto& arg : impl->targetArgs) {
                 collectImplTypeParams(*arg, typeCatalog, *this, implTypeParams);
@@ -650,13 +655,15 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         "Orphan implementation: neither type '" +
                             impl->typeName + "' nor contract '" +
                             contractName +
-                            "' is defined in this package, so this "
+                            "' is defined in this module, so this "
                             "module cannot implement '" + contractName +
                             "' for '" + targetType.describe() +
-                            "'. Hint: wrap the value in your own shape "
+                            "'. Hint: move the implementation to the "
+                            "module that defines '" + impl->typeName +
+                            "' or '" + contractName +
+                            "', or wrap the value in your own shape "
                             "and implement '" + contractName +
-                            "' for the wrapper, or define the contract "
-                            "in this package.");
+                            "' for the wrapper.");
                 }
             } else if (knownTarget && !localType && !builtinTarget) {
                 // Inherent methods belong to the defining module:
@@ -681,7 +688,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                 "'; its methods are provided by the language and cannot be "
                                 "replaced. Hint: wrap it in your own shape and implement "
                                 "methods on that shape instead, or implement a "
-                                "contract defined in this package with "
+                                "contract defined in this module with "
                                 "`implements " + impl->typeName +
                                 " with YourContract { ... }`.");
             }
@@ -696,17 +703,20 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 // `share fn` exports a method with its shape
                 // (PRD section 1), so it only has an effect on an
                 // inherent block of a `share shape` declared in
-                // this module. Anywhere else it would silently
-                // export nothing; reject it by name, the same way
-                // `share contract` and `share implements` are.
+                // this module. A contract implementation exports
+                // as one unit with its `share shape`/`share
+                // contract`; marking one method `share` would be
+                // a second way to say it, so it is rejected by
+                // name, the same way `share implements` is.
                 if (method->isShared && impl->contractName.has_value()) {
                     reportError(
                         method.get(),
                         "`share fn` cannot be used inside a contract "
-                        "implementation: contracts are module-local "
-                        "today, so `share` would have no effect. "
-                        "Hint: remove `share`; cross-module contract "
-                        "export is not supported yet.");
+                        "implementation: the implementation exports "
+                        "as one unit with its `share shape` and "
+                        "`share contract`, so `share` on one method "
+                        "would have no effect. Hint: remove `share`; "
+                        "share the shape and the contract instead.");
                 } else if (method->isShared &&
                            !analysisResult.localSharedShapeNames.contains(
                                impl->typeName)) {
@@ -726,6 +736,12 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 signature.bounds = implBounds;
                 if (impl->contractName.has_value()) {
                     signature.contractName = *impl->contractName;
+                    const auto contractIt =
+                        analysisResult.contractsByName.find(*impl->contractName);
+                    if (contractIt != analysisResult.contractsByName.end()) {
+                        signature.contractIdentity =
+                            contractIt->second.identity;
+                    }
                 }
 
                 for (const auto& param : method->params) {
@@ -791,9 +807,26 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 info.targetArgs = targetArgs;
                 info.typeParams = implTypeParams;
                 info.contractName = *impl->contractName;
+                const auto contractIt =
+                    analysisResult.contractsByName.find(*impl->contractName);
+                if (contractIt != analysisResult.contractsByName.end()) {
+                    info.contractIdentity = contractIt->second.identity;
+                }
                 for (const auto& arg : impl->contractArgs) {
                     info.contractArgs.push_back(
                         resolveTypeNode(arg.get(), implParamSet));
+                }
+                info.identity = currentModuleName + "::impl::" +
+                    (info.targetIdentity.empty() ? info.targetName
+                                                 : info.targetIdentity);
+                for (const auto& arg : info.targetArgs) {
+                    info.identity += "[" + arg.describe() + "]";
+                }
+                info.identity += " with " +
+                    (info.contractIdentity.empty() ? info.contractName
+                                                   : info.contractIdentity);
+                for (const auto& arg : info.contractArgs) {
+                    info.identity += "[" + arg.describe() + "]";
                 }
                 info.bounds = implBounds;
                 info.isDerived = false;
@@ -824,7 +857,9 @@ void SemanticAnalyzer::validateContractImplementation(
             "Unknown contract '" + contractName +
                 "' in implements declaration. Hint: declare `contract " +
                 contractName +
-                " { ... }` in this module, or use a builtin contract "
+                " { ... }` in this module, import a `share contract " +
+                contractName +
+                "` from its defining module, or use a builtin contract "
                 "such as `Show` or `Default`.");
         return;
     }

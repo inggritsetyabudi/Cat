@@ -1,0 +1,18 @@
+import src.lib.{ Greeter, Point }
+
+shape Local {
+    value: Int32
+}
+
+implements Local with Greeter {
+    fn greet(self: ref) -> Int32 {
+        return self.value + 1
+    }
+}
+
+fn main() {
+    val point = Point.new(40)
+    val local = Local { value: 1 }
+    println(point.greet())
+    println(local.greet())
+}

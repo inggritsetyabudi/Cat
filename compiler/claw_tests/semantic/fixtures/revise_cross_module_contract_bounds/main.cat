@@ -1,0 +1,18 @@
+import src.lib.{ Greeter as Hello, Point, require_hello }
+
+shape Local {
+    value: Int32
+}
+
+implements Local with Hello {
+    fn greet(self: ref) -> Int32 {
+        return self.value + 1
+    }
+}
+
+fn main() {
+    val point = Point.new(40)
+    val local = Local { value: 1 }
+    println(require_hello(ref point))
+    println(require_hello(ref local))
+}

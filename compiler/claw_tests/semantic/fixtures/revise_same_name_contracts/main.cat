@@ -1,0 +1,17 @@
+import src.left.{ Greeter as LeftGreeter, Left }
+import src.right.{ Greeter as RightGreeter, Right }
+
+fn require_left[T](value: ref T) -> Int32 with T: LeftGreeter {
+    return value.greet()
+}
+
+fn require_right[T](value: ref T) -> Int32 with T: RightGreeter {
+    return value.greet()
+}
+
+fn main() {
+    val left = Left.new(40)
+    val right = Right.new(40)
+    println(require_left(ref left))
+    println(require_right(ref right))
+}

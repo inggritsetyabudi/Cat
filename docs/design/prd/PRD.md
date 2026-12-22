@@ -78,8 +78,8 @@ Ringkas: Argumen fungsi tetap posisional; literal shape hanya sah di modul pende
 **Aturan**
 
 - Argumen fungsi selalu posisional. Tidak ada label.
-- Literal shape `Point { x: 1, y: 2 }` hanya sah di modul tempat shape didefinisikan.
-- Dari luar modul, satu-satunya cara adalah `Point.new(...)`.
+- Literal shape `Point { x: 1, y: 2 }` hanya sah di modul tempat shape didefinisikan, termasuk `view shape` (keputusan Setya 22 Des 2026: literal view lintas modul ditolak outright, tanpa pengecualian).
+- Dari luar modul, satu-satunya cara adalah `Point.new(...)` untuk shape biasa, atau `share fn` factory dari modul pendefinisi untuk `view shape` yang belum punya `@constructor`.
 - `new` otomatis lewat `@constructor` wajib ada sebelum rilis v1 (bagian 15).
 
 ```cat proposal
@@ -606,7 +606,7 @@ implements Vector2 with Add[Vector2] { ... }
 
 ---
 
-**Superseded sebagian 19 Des 2026 (§22 butir 1 dan 2):** kendala generic ditulis sebagai klausa `with` sesudah daftar parameter (`fn print_all[T](items: Span[T]) with T: Show`), bukan di dalam kurung siku (`[T with Comparable]`); `implements` boleh generik dengan kendala, tumpang tindih pasangan (tipe, kontrak) ditolak saat definisi, dan tidak ada specialization. Aturan orphan di atas tetap berlaku.
+**Superseded sebagian 19 Des 2026 (§22 butir 1 dan 2):** kendala generic ditulis sebagai klausa `with` sesudah daftar parameter (`fn print_all[T](items: Span[T]) with T: Show`), bukan di dalam kurung siku (`[T with Comparable]`); `implements` boleh generik dengan kendala, tumpang tindih pasangan (tipe, kontrak) ditolak saat definisi, dan tidak ada specialization. Aturan orphan di atas tetap berlaku; mengimpor `share contract` tidak membuat modul pengimpor menjadi modul kontrak.
 
 ## 14. `slice` 🟦
 
@@ -702,12 +702,12 @@ Ringkas: PRD panjang menjadi sumber otoritatif dan dokumen ringkas dihasilkan ot
 Ringkas: Satu file menjadi modul dan folder namespace; share mengatur visibilitas, import memiliki bentuk namespace, langsung, dan super yang deterministik, sementara siklus serta kebocoran tipe privat ditolak.
 
 - Satu file = satu modul; folder = namespace; tidak ada `modules.cat` dan tidak ada kata kunci `pub`.
-- `share` adalah satu-satunya aturan visibilitas. Tanpa `share`, item hanya terlihat di file itu.
+- `share` adalah satu-satunya aturan visibilitas (`share fn`, `share shape`, `share choice`, `share contract`). Tanpa `share`, item hanya terlihat di file itu; `share contract` diekspor-diimpor sebagai kontrak itu sendiri (keputusan Setya 22 Des 2026), dan implementasi manualnya menyeberang bersama `share shape`/`share contract`-nya.
 - `import src.math` membawa namespace (`math.add(1, 2)`); `import src.math.{ add }` membawa item langsung; dua modul berakhiran sama memerlukan alias.
 - `import super.{ ... }` dipakai untuk file di folder yang sama (hanya satu level); folder lain selalu `import src....`. Aturannya deterministik, jadi bukan dua cara untuk satu hal. ✅ Dipertahankan agar penulisan impor pendek.
 - Siklus impor = error. Tipe privat tidak boleh bocor lewat signature `share`.
 - LLVM: simbol `path.modul.nama`; `share` → `external`, privat → `internal`; gabungkan semua modul LLVM sebelum optimasi untuk v1.
-- `work` adalah nama workspace: `import work.modul.nama`, `import work.modul.{ nama, Shape }`, `import work.modul.Shape`; semua item `share` tersedia di bawah `work`. Import shape/choice (enum) wajib huruf kapital depan.
+- `work` adalah nama workspace: `import work.modul.nama`, `import work.modul.{ nama, Shape }`, `import work.modul.Shape`; semua item `share` tersedia di bawah `work`. Import shape/choice (enum)/contract wajib huruf kapital depan.
 - Workspace: satu folder, `main.cat` di root sebagai entry point memuat `fn main()` khusus; `fn main` tidak boleh di file lain, `main.cat` tidak boleh di subfolder (error), dinyatakan `entry = "main.cat"` di `claw.toml`. `claw.toml` memuat konfigurasi, edisi, nama project, lisensi, dan package yang dipakai. `paw.toml` (package manager Paw) menyusul nanti.
 - `claw run`: ada `claw.toml` = project (entry dari claw.toml/main.cat); tanpa `claw.toml` = single-file, satu file langsung jadi binary; file/folder lain ditambah tanpa `claw.toml` ditolak dengan arahan `claw init` karena entry point tidak diketahui. `claw init` membuat `claw.toml` + `main.cat` minimal.
 - Sintaks legacy (`realm`, `hold`, `Rune`, `slot`, `give`, `look`, `edit`, `when`, `otherwise`) dihapus, bukan bagian bahasa. Generic `of` dikecualikan Setya (20 Des 2026): masih boleh dipakai dengan pemakaian disesuaikan ke desain saat ini; bentuk permukaan penyesuaiannya keputusan terbuka Setya, tidak dipin ditolak. `as`: alias pada import, casting tipe bila dipakai dengan tipe.
@@ -864,7 +864,7 @@ Ringkas: Tiga belas keputusan final Setya (19 Des 2026) dan revisi Arena menetap
 
 1. **Fungsi generik dan klausa `with`.** Parameter tipe memakai kurung siku sesudah nama fungsi, kendala ditulis sebagai klausa `with` sesudah daftar parameter: `fn print_all[T](items: Span[T]) with T: Show { ... }`. Badan fungsi diperiksa terhadap kendalanya saat definisi, bukan saat pemakaian. Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization. Argumen tipe disimpulkan dari pemanggilan dan boleh ditulis eksplisit, misalnya `print_all[Int32](xs)`. Bentuk lama §13 (`fn largest[T with Comparable](...)`, kendala di dalam kurung siku) superseded oleh bentuk ini. Harga: ukuran biner dan waktu kompilasi naik seiring jumlah tipe berbeda. Implementasi: frontend selesai (parser/sema/HIR/MIR/LIR melacak template, bound, dan instansiasi per panggilan; badan dicek terhadap bound saat definisi); lowering native monomorphization masih staged dan ditolak bernama di admission backend default (satu-satunya backend sejak Fase 3/4, 20 Des 2026). Fixture: `compiler/claw_tests/semantic/fixtures/generic_contracts/`.
 
-2. **`implements` generik dan aturan orphan.** `implements` boleh generik dengan kendala, misalnya `Vec[T]` mengimplementasikan `Show` bila `T: Show`. Aturan orphan: sebuah `implements` sah hanya bila kontrak atau tipenya didefinisikan di paket yang sama. Dua `implements` yang bisa berlaku pada pasangan (tipe, kontrak) yang sama ditolak saat definisi; tidak ada specialization, jadi selalu tepat satu implementasi per pasangan. Implementasi untuk tipe pihak ketiga memakai shape pembungkus milik sendiri. Penempatan persis klausa kendala pada deklarasi `implements` mengikuti pola klausa `with` butir 1 dan harus dipin persis sebelum pekerjaan parser dimulai; semantiknya yang diputuskan di sini, bukan ejaan contoh. Pin ejaan implementasi (19 Des 2026): `with` pertama menamai kontrak, `with` kedua adalah klausa bound — `implements Box[T] with Show with T: Show { ... }`; blok inherent generik membawa bound saja, `implements Box[T] with T: Show { ... }`. Implementasi: frontend selesai termasuk orphan rule dan penolakan overlap generik-vs-konkret tanpa specialization; lowering native metode generik masih staged dan ditolak bernama di admission.
+2. **`implements` generik dan aturan orphan.** `implements` boleh generik dengan kendala, misalnya `Vec[T]` mengimplementasikan `Show` bila `T: Show`. Aturan orphan: sebuah `implements` sah hanya bila kontrak atau tipenya didefinisikan di modul yang sama (§13 menang atas kata "paket" lama di butir ini; mengimpor `share contract` tidak membuat modul pengimpor menjadi modul kontrak). Dua `implements` yang bisa berlaku pada pasangan (tipe, kontrak) yang sama ditolak saat definisi; tidak ada specialization, jadi selalu tepat satu implementasi per pasangan. Implementasi untuk tipe pihak ketiga memakai shape pembungkus milik sendiri. Penempatan persis klausa kendala pada deklarasi `implements` mengikuti pola klausa `with` butir 1 dan harus dipin persis sebelum pekerjaan parser dimulai; semantiknya yang diputuskan di sini, bukan ejaan contoh. Pin ejaan implementasi (19 Des 2026): `with` pertama menamai kontrak, `with` kedua adalah klausa bound — `implements Box[T] with Show with T: Show { ... }`; blok inherent generik membawa bound saja, `implements Box[T] with T: Show { ... }`. Implementasi: frontend selesai termasuk orphan rule dan penolakan overlap generik-vs-konkret tanpa specialization; lowering native metode generik masih staged dan ditolak bernama di admission.
 
 3. **`Show`, `Default`, `Send`, `Sync`.** `Show` (konversi teks) dan `Default` (nilai awal, `Tipe.default()`) adalah kontrak biasa di stdlib. Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu. `Send` dan `Sync` diturunkan otomatis dari isi tipe dan tidak pernah ditulis manual. `Id[T]` hanya berisi bilangan, jadi `Send` dan `Sync` tanpa syarat. `Arena[T]` dan `Pool[T, N]` adalah `Send` bila `T: Send` dan `Sync` bila `T: Sync`; akses bersama hanya membaca, mengubah butuh pinjaman eksklusif (`ref mut`). Ini supersedes pernyataan §21 butir 7 bahwa `Arena[T]`/`Id[T]` tidak `Send`/`Sync`. Aturannya ditetapkan sekarang; runtime threading mengikuti roadmap sesudah v1. Implementasi: frontend selesai — `Show` (`fn show(self: ref) -> String`), `Default` (`fn default() -> Self`, dipanggil `Type.default()`), `@derive(Show, Default)` tercek per field/payload (kondisional untuk tipe generik), `Send`/`Sync` turunan otomatis dan ditolak bila ditulis manual; lowering native `Show` bawaan skalar/teks (dirender seperti interpolasi f-string menjadi `String` owned) dan `Default` bawaan skalar/teks/`Unit` (nilai awal nol) terimplementasi di backend default; lowering derive/kontainer masih staged dan ditolak bernama di admission, metode kontrak tulisan tangan pada tipe konkret tetap lowering biasa. Daftar tipe bawaan yang `Show`/`Default` dan aturan `Send`/`Sync` untuk borrow/raw adalah pin implementasi di changelog 2026-12-19-generic-contracts-derive, menunggu ratifikasi bila Setya ingin mengubahnya.
 
@@ -907,3 +907,15 @@ fn main() -> Int32 {
 ```
 
 Contoh di atas adalah fence proposal: bentuk `Arena[T]`-nya sendiri sudah terimplementasi (§21), tetapi fence ini tidak dipakai sebagai bukti penerimaan baru.
+
+
+---
+
+## Keputusan modul 22 Des 2026: `share contract` dan literal view
+
+Ringkas: `share contract` diekspor-diimpor sebagai kontrak itu sendiri beserta implementasi manualnya, dan literal `view shape` lintas modul ditolak outright.
+
+Setya memutuskan dua hal yang sebelumnya terbuka:
+
+1. **`share contract` diekspor-diimpor sebagai slice tersendiri.** Kontrak adalah antarmuka: tanpa ekspor, implementasi manual tidak menyeberang modul dan kontrak pustaka seperti `Show`/`Default` akan mentok. Pengimpor boleh menyebut kontrak impor (termasuk lewat alias) dalam bound `with T: Kontrak`, mengimplementasikannya untuk tipenya sendiri, dan memakai implementasi manual dari modul pendefinisi. Identitas kontrak adalah modul pendefinisinya, bukan ejaannya: alias adalah kontrak yang sama, kontrak bernama sama dari modul lain adalah kontrak berbeda. Implementasi manual menyeberang bersama `share shape`/`share choice` dan/atau `share contract`-nya; kontrak privat tidak bocor lewat shape bersama, dan shape privat tidak bocor lewat kontrak bersama. `share implements` tetap ditolak karena blok implements bukan item yang bisa diimpor, dan `share fn` di dalam implementasi kontrak tetap ditolak karena implementasi diekspor sebagai satu unit.
+2. **Literal `view shape` lintas modul ditolak outright**, tanpa pengecualian, sama seperti literal shape biasa (§1). Literal view lokal di modul pendefinisi tetap sah; konstruksi dari modul lain lewat `share fn` factory modul pendefinisi. Keputusan ini hanya soal literal: pengecualian visibilitas field `view shape` yang masih ada adalah permukaan terpisah dan belum diputuskan.

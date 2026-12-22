@@ -24,6 +24,79 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
 
     TypeCatalog catalog = buildExportTypeCatalog(unit);
     std::vector<Diagnostic> diagnostics;
+    const std::string moduleName =
+        unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>");
+
+    // Contract identity is the defining module plus the contract
+    // name (`src.lib::Greeter`); builtin contracts are
+    // `builtin::Show` and friends. A bound or implementation that
+    // crosses a module boundary carries the identity, so an import
+    // alias matches the contract itself and a same-spelled
+    // contract from another module does not.
+    std::unordered_map<std::string, bool> localContracts;
+    for (const auto& decl : unit.ast->declarations) {
+        if (const auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
+            localContracts[contract->name] = contract->isShared;
+        }
+    }
+    std::unordered_map<std::string, std::string> importedContracts;
+    std::unordered_set<std::string> importedTypes;
+    for (const auto& binding : unit.importedBindings) {
+        if (binding.kind == SymbolKind::Contract &&
+            binding.contractInfo.has_value()) {
+            importedContracts[binding.name] = binding.contractInfo->identity;
+        }
+        if (binding.kind == SymbolKind::Shape ||
+            binding.kind == SymbolKind::Choice) {
+            importedTypes.insert(binding.name);
+        }
+    }
+    const auto contractIdentityFor =
+        [&](const std::string& name) -> std::string {
+        if (name == "Show" || name == "Default" || name == "Send" ||
+            name == "Sync") {
+            return "builtin::" + name;
+        }
+        const auto imported = importedContracts.find(name);
+        if (imported != importedContracts.end()) {
+            return imported->second;
+        }
+        if (localContracts.contains(name)) {
+            return moduleName + "::" + name;
+        }
+        return {};
+    };
+    // An implementation may only travel when its contract is
+    // nameable by the importer: builtin, imported (shared at its
+    // origin by construction), or a local `share contract`. A
+    // private local contract must not leak through a shared shape.
+    const auto contractExportable = [&](const std::string& name) {
+        if (name == "Show" || name == "Default") {
+            return true;
+        }
+        if (importedContracts.contains(name)) {
+            return true;
+        }
+        const auto local = localContracts.find(name);
+        return local != localContracts.end() && local->second;
+    };
+    const auto resolveBounds =
+        [&](const std::vector<TypeBound>& bounds,
+            const std::unordered_set<std::string>& typeParams) {
+            std::vector<BoundInfo> resolved;
+            for (const auto& bound : bounds) {
+                BoundInfo info;
+                info.param = bound.param;
+                info.contract = bound.contract;
+                info.contractIdentity = contractIdentityFor(bound.contract);
+                for (const auto& arg : bound.contractArgs) {
+                    info.contractArgs.push_back(
+                        catalog.resolveType(arg.get(), typeParams, &diagnostics));
+                }
+                resolved.push_back(std::move(info));
+            }
+            return resolved;
+        };
 
     for (const auto& decl : unit.ast->declarations) {
         if (!decl->isShared) {
@@ -40,16 +113,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             signature.typeParams = fn->typeParams;
             const std::unordered_set<std::string> fnTypeParams(
                 fn->typeParams.begin(), fn->typeParams.end());
-            for (const auto& bound : fn->bounds) {
-                BoundInfo info;
-                info.param = bound.param;
-                info.contract = bound.contract;
-                for (const auto& arg : bound.contractArgs) {
-                    info.contractArgs.push_back(
-                        catalog.resolveType(arg.get(), fnTypeParams, &diagnostics));
-                }
-                signature.bounds.push_back(std::move(info));
-            }
+            signature.bounds = resolveBounds(fn->bounds, fnTypeParams);
             for (const auto& param : fn->params) {
                 signature.paramTypes.push_back(catalog.resolveType(param.type.get(), fnTypeParams, &diagnostics));
             }
@@ -59,9 +123,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             populateFunctionScopeMetadata(signature);
             // Defining module qualifies the identity, matching the MIR
             // linkage symbol; import aliases must not rewrite it.
-            signature.identity =
-                (unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>")) +
-                "::" + fn->name;
+            signature.identity = moduleName + "::" + fn->name;
             binding.functionSignature = std::move(signature);
             summary.sharedItems[fn->name] = std::move(binding);
             continue;
@@ -71,7 +133,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             ImportedBinding binding;
             binding.name = shape->name;
             binding.kind = SymbolKind::Shape;
-            binding.nominalIdentity = nominalTypeIdentity(unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>"), shape->name);
+            binding.nominalIdentity = nominalTypeIdentity(moduleName, shape->name);
 
             ShapeInfo info;
             for (const auto& annotation : shape->annotations) {
@@ -101,7 +163,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             binding.kind = SymbolKind::Choice;
             binding.nominalIdentity = isBuiltinChoiceTemplateDecl(*choice)
                 ? std::string{}
-                : nominalTypeIdentity(unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>"), choice->name);
+                : nominalTypeIdentity(moduleName, choice->name);
 
             ChoiceInfo info;
             for (const auto& annotation : choice->annotations) {
@@ -121,6 +183,66 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             }
             binding.choiceInfo = std::move(info);
             summary.sharedItems[choice->name] = std::move(binding);
+            continue;
+        }
+
+        if (auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
+            // `share contract` exports the contract itself (Setya,
+            // 2026-12-22): importers name it in bounds and
+            // implement it for their own types. Method signatures
+            // resolve against the export catalog, so a signature
+            // naming a private type fails closed instead of
+            // leaking it.
+            ImportedBinding binding;
+            binding.name = contract->name;
+            binding.kind = SymbolKind::Contract;
+
+            ContractInfo info;
+            info.name = contract->name;
+            info.identity = moduleName + "::" + contract->name;
+            info.typeParams = contract->typeParams;
+            std::unordered_set<std::string> typeParams(
+                contract->typeParams.begin(), contract->typeParams.end());
+            typeParams.insert("Self");
+            for (const auto& method : contract->methods) {
+                FunctionSignature signature;
+                signature.isExternal = true;
+                signature.typeParams = method->typeParams;
+                std::unordered_set<std::string> methodTypeParams = typeParams;
+                for (const auto& param : method->typeParams) {
+                    methodTypeParams.insert(param);
+                }
+                signature.bounds = resolveBounds(method->bounds, methodTypeParams);
+                signature.contractName = contract->name;
+                signature.contractIdentity = info.identity;
+                for (const auto& param : method->params) {
+                    if (param.isSelf) {
+                        ResolvedType selfType = makePlainResolvedType("Self");
+                        selfType.category = TypeCategory::Owned;
+                        selfType.isGeneric = true;
+                        const std::string vk =
+                            param.type ? param.type->viewKind : "";
+                        if (!vk.empty()) {
+                            selfType.viewKind = vk;
+                            selfType.category = TypeCategory::View;
+                        }
+                        signature.receiverType = selfType;
+                    } else {
+                        signature.paramTypes.push_back(catalog.resolveType(
+                            param.type.get(), methodTypeParams, &diagnostics));
+                    }
+                }
+                signature.returnType = method->returnType
+                    ? catalog.resolveType(method->returnType.get(),
+                                          methodTypeParams, &diagnostics)
+                    : makePlainResolvedType("Unit");
+                populateFunctionScopeMetadata(signature);
+                signature.isDeprecated = method->hasAnnotation("deprecated");
+                info.methods[method->name] = signature;
+                info.methodOrder.push_back(method->name);
+            }
+            binding.contractInfo = std::move(info);
+            summary.sharedItems[contract->name] = std::move(binding);
         }
     }
 
@@ -128,21 +250,54 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
     // implements blocks with the shape (PRD section 1: from another
     // module construction is `Point.new(...)`, and the methods a
     // shape offers its users are part of its shared surface).
-    // Non-shared methods stay module-local, and contract
-    // implementations are not exported here: cross-module contract
-    // export is still an open decision, not silently half-done.
-    const std::string moduleName =
-        unit.ast && !unit.ast->name.empty() ? unit.ast->name : std::string("<unknown>");
+    // Non-shared methods stay module-local. Manual contract
+    // implementations export as one unit with their shared
+    // shape/choice and/or their shared contract, so an importer
+    // can call the methods and prove bounds; the orphan rule
+    // still decides where an implementation may be written.
     for (const auto& decl : unit.ast->declarations) {
         const auto* impl = dynamic_cast<const ImplementsDecl*>(decl.get());
-        if (!impl || impl->contractName.has_value()) {
+        if (!impl) {
             continue;
         }
-        const auto shapeIt = summary.sharedItems.find(impl->typeName);
-        if (shapeIt == summary.sharedItems.end() ||
-            shapeIt->second.kind != SymbolKind::Shape) {
+        const bool isContractImpl = impl->contractName.has_value();
+        if (isContractImpl && !contractExportable(*impl->contractName)) {
             continue;
         }
+
+        // Where this block attaches for export: the shared
+        // shape/choice it implements, the shared contract it
+        // implements, or both. An inherent block attaches only to
+        // its shared shape, and only its `share fn` methods travel.
+        std::vector<std::string> attachItems;
+        const auto targetIt = summary.sharedItems.find(impl->typeName);
+        const bool targetIsSharedType =
+            targetIt != summary.sharedItems.end() &&
+            (targetIt->second.kind == SymbolKind::Shape ||
+             targetIt->second.kind == SymbolKind::Choice);
+        if (targetIsSharedType &&
+            (isContractImpl || targetIt->second.kind == SymbolKind::Shape)) {
+            attachItems.push_back(impl->typeName);
+        }
+        if (isContractImpl) {
+            const auto local = localContracts.find(*impl->contractName);
+            if (local != localContracts.end() && local->second) {
+                attachItems.push_back(*impl->contractName);
+            }
+        }
+        if (attachItems.empty()) {
+            continue;
+        }
+        // The target must be nameable by the importer too: a
+        // private local shape must not leak through a shared
+        // contract, exactly as a private contract must not leak
+        // through a shared shape.
+        if (isContractImpl && !targetIsSharedType &&
+            !importedTypes.contains(impl->typeName) &&
+            !catalog.isBuiltinTypeName(impl->typeName)) {
+            continue;
+        }
+
         std::vector<std::string> implTypeParams;
         for (const auto& arg : impl->targetArgs) {
             if (arg->params.empty() && arg->viewKind.empty() &&
@@ -156,27 +311,58 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         ResolvedType targetType;
         targetType.name = impl->typeName;
         targetType.category = TypeCategory::Owned;
-        targetType.nominalIdentity = shapeIt->second.nominalIdentity;
+        targetType.nominalIdentity = catalog.nominalIdentityFor(impl->typeName);
+        std::vector<ResolvedType> targetArgs;
         for (const auto& arg : impl->targetArgs) {
-            targetType.params.push_back(
+            targetArgs.push_back(
                 catalog.resolveType(arg.get(), implParamSet, &diagnostics));
+            targetType.params.push_back(targetArgs.back());
         }
+        const std::vector<BoundInfo> implBounds =
+            resolveBounds(impl->bounds, implParamSet);
+
+        ExportedContractImpl exported;
+        if (isContractImpl) {
+            exported.impl.targetName = impl->typeName;
+            exported.impl.targetIdentity = targetType.nominalIdentity;
+            exported.impl.targetArgs = targetArgs;
+            exported.impl.typeParams = implTypeParams;
+            exported.impl.contractName = *impl->contractName;
+            exported.impl.contractIdentity =
+                contractIdentityFor(*impl->contractName);
+            for (const auto& arg : impl->contractArgs) {
+                exported.impl.contractArgs.push_back(
+                    catalog.resolveType(arg.get(), implParamSet, &diagnostics));
+            }
+            exported.impl.bounds = implBounds;
+            exported.impl.span = impl->span;
+            exported.impl.identity =
+                moduleName + "::impl::" +
+                (exported.impl.targetIdentity.empty()
+                     ? exported.impl.targetName
+                     : exported.impl.targetIdentity);
+            for (const auto& arg : exported.impl.targetArgs) {
+                exported.impl.identity += "[" + arg.describe() + "]";
+            }
+            exported.impl.identity +=
+                " with " + exported.impl.contractIdentity;
+            for (const auto& arg : exported.impl.contractArgs) {
+                exported.impl.identity += "[" + arg.describe() + "]";
+            }
+        }
+
         for (const auto& method : impl->methods) {
-            if (!method->isShared) {
+            if (!isContractImpl && !method->isShared) {
                 continue;
             }
             FunctionSignature signature;
             signature.isExternal = true;
             signature.typeParams = implTypeParams;
-            for (const auto& bound : impl->bounds) {
-                BoundInfo info;
-                info.param = bound.param;
-                info.contract = bound.contract;
-                for (const auto& arg : bound.contractArgs) {
-                    info.contractArgs.push_back(
-                        catalog.resolveType(arg.get(), implParamSet, &diagnostics));
-                }
-                signature.bounds.push_back(std::move(info));
+            signature.bounds = implBounds;
+            if (isContractImpl) {
+                signature.contractName = *impl->contractName;
+                signature.contractIdentity =
+                    contractIdentityFor(*impl->contractName);
             }
             for (const auto& param : method->params) {
                 if (param.isSelf) {
@@ -216,7 +402,19 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             signature.isDeprecated = method->hasAnnotation("deprecated");
             signature.identity =
                 moduleName + "::" + impl->typeName + "." + method->name;
-            shapeIt->second.exportedMethods[method->name] = std::move(signature);
+            if (isContractImpl) {
+                exported.methods[method->name] = std::move(signature);
+            } else {
+                summary.sharedItems[impl->typeName]
+                    .exportedMethods[method->name] = std::move(signature);
+            }
+        }
+
+        if (isContractImpl) {
+            for (const auto& item : attachItems) {
+                summary.sharedItems[item].exportedContractImpls.push_back(
+                    exported);
+            }
         }
     }
 

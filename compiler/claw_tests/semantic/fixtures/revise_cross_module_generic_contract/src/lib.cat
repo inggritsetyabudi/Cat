@@ -1,0 +1,19 @@
+share contract Converter[T] {
+    fn convert(self: ref) -> T
+}
+
+share shape Point {
+    share x: Int32
+}
+
+implements Point {
+    share fn new(x: Int32) -> Point {
+        return Point { x: x }
+    }
+}
+
+implements Point with Converter[Int32] {
+    fn convert(self: ref) -> Int32 {
+        return self.x + 2
+    }
+}

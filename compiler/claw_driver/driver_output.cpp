@@ -139,6 +139,8 @@ std::string renderDocumentation(const claw::frontend::ModuleDecl& module) {
             name = shape->name;
         } else if (const auto* choice = dynamic_cast<const claw::frontend::ChoiceDecl*>(decl.get())) {
             name = choice->name;
+        } else if (const auto* contract = dynamic_cast<const claw::frontend::ContractDecl*>(decl.get())) {
+            name = contract->name;
         } else {
             continue;
         }

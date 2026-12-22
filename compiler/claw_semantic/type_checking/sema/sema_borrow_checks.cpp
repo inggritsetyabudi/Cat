@@ -141,7 +141,15 @@ bool SemanticAnalyzer::canBorrowAsView(const ResolvedType& from, const ResolvedT
         return false;
     }
 
-    if (from.name != to.name || from.params.size() != to.params.size()) {
+    // Nominal identity decides, not spelling: a value whose type
+    // is spelled with the defining module's name borrows as the
+    // import alias of the same declaration, and a same-spelled
+    // type from another module does not.
+    const bool sameNominal =
+        !from.nominalIdentity.empty() && !to.nominalIdentity.empty()
+            ? from.nominalIdentity == to.nominalIdentity
+            : from.name == to.name;
+    if (!sameNominal || from.params.size() != to.params.size()) {
         return false;
     }
     if (!to.scopeName.empty() && !from.scopeName.empty() && from.scopeName != to.scopeName) {

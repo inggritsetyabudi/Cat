@@ -1,0 +1,11 @@
+import src.lib.{ Point }
+
+fn require_show[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() {
+    val point = Point.new(40)
+    println(point.show())
+    println(require_show(ref point))
+}

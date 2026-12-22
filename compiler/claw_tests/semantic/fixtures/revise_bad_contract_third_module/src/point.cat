@@ -1,0 +1,3 @@
+share shape Point {
+    share x: Int32
+}

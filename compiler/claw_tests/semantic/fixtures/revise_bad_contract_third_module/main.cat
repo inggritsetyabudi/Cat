@@ -1,0 +1,5 @@
+import src.third.{ marker }
+
+fn main() {
+    println(marker())
+}

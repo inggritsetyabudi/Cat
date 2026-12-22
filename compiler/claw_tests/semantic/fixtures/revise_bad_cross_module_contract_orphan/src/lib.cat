@@ -1,0 +1,7 @@
+share contract Greeter {
+    fn greet(self: ref) -> Int32
+}
+
+share shape Point {
+    share x: Int32
+}

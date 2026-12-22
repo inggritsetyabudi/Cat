@@ -377,7 +377,33 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
     }
 
     const std::string fullMethodName = receiverType.name + "." + methodName;
-    const auto it = analysisResult.functionsByName.find(fullMethodName);
+    auto it = analysisResult.functionsByName.find(fullMethodName);
+    if (it == analysisResult.functionsByName.end() &&
+        !receiverType.nominalIdentity.empty()) {
+        // The receiver's spelling may be the defining module's
+        // name while the method registered under this module's
+        // import alias (or the reverse). Nominal identity is the
+        // type itself, so it decides the lookup, not spelling.
+        const std::string suffix = "." + methodName;
+        for (auto candidate = analysisResult.functionsByName.begin();
+             candidate != analysisResult.functionsByName.end(); ++candidate) {
+            const std::string& key = candidate->first;
+            if (key.size() <= suffix.size() ||
+                key.compare(key.size() - suffix.size(), suffix.size(),
+                            suffix) != 0 ||
+                !candidate->second.receiverType.has_value() ||
+                candidate->second.receiverType->nominalIdentity !=
+                    receiverType.nominalIdentity) {
+                continue;
+            }
+            if (it != analysisResult.functionsByName.end() &&
+                it->second.identity != candidate->second.identity) {
+                it = analysisResult.functionsByName.end();
+                break;
+            }
+            it = candidate;
+        }
+    }
     if (it != analysisResult.functionsByName.end()) {
         if (!it->second.receiverType.has_value()) {
             return std::nullopt;
@@ -397,6 +423,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         signature.function = it->second;
         signature.isBuiltin = false;
         signature.contractName = it->second.contractName;
+        signature.contractIdentity = it->second.contractIdentity;
         if (it->second.isGeneric()) {
             // A generic implements block (`implements Box[T] with
             // Show with T: Show`) monomorphizes at the receiver:
@@ -450,6 +477,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
                 BoundCheck check;
                 check.param = bound.param;
                 check.contract = bound.contract;
+                check.contractIdentity = bound.contractIdentity;
                 for (const auto& arg : bound.contractArgs) {
                     check.contractArgs.push_back(substituteType(arg, bindings));
                 }

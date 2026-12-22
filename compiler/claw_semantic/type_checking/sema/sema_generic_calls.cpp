@@ -204,6 +204,7 @@ bool SemanticAnalyzer::analyzeGenericCall(
         BoundCheck check;
         check.param = bound.param;
         check.contract = bound.contract;
+        check.contractIdentity = bound.contractIdentity;
         for (const auto& arg : bound.contractArgs) {
             check.contractArgs.push_back(substituteType(arg, bindings));
         }

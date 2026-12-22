@@ -1,0 +1,3 @@
+share contract Greeter {
+    fn greet(self: ref) -> Int32
+}

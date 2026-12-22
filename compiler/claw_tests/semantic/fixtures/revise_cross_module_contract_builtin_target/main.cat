@@ -1,0 +1,11 @@
+import src.lib.{ Doubled }
+
+fn require_doubled[T](value: ref T) -> Int32 with T: Doubled {
+    return value.doubled(21)
+}
+
+fn main() {
+    val value = 21
+    println(value.doubled(21))
+    println(require_doubled(ref value))
+}

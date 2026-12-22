@@ -456,7 +456,8 @@ std::string HirEmitter::emitImplements(const ImplementsDecl* impl, int indent) c
 
 std::string HirEmitter::emitContract(const ContractDecl* contract, int indent) const {
     std::ostringstream out;
-    out << indentText(indent) << "hir.contract " << contract->name
+    out << indentText(indent) << "hir.contract "
+        << (contract->isShared ? "share " : "") << contract->name
         << formatTypeParams(contract->typeParams) << "\n";
     const auto contractIt = sema.result().contractsByName.find(contract->name);
     if (contractIt != sema.result().contractsByName.end()) {
