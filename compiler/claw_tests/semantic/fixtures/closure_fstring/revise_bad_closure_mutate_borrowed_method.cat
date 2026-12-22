@@ -1,0 +1,12 @@
+// A `ref mut self` method call mutates the capture's storage, so
+// a borrow capture may not do it (the write would land in a
+// per-call copy or alias the owner).
+fn main() -> Int32 {
+    var values = vec[10]
+    val grow = || -> {
+        values.push(20)
+        return values.len()
+    }
+    println(grow())
+    return 0
+}

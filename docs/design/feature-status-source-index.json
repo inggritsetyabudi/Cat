@@ -3421,6 +3421,13 @@
       "source_excerpt": "`Send` dan `Sync` diturunkan otomatis dari isi tipe dan tidak pernah ditulis manual."
     },
     {
+      "id": "G2-DERIVE-DEFAULT-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Lowering native @derive(Default) shape per field dan kontainer Default keputusan Setya 2026-12-19 butir 3.",
+      "source_excerpt": "Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu."
+    },
+    {
       "id": "G2-PRD-22-SPAN",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

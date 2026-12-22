@@ -240,6 +240,14 @@ ADMITTED = {
         "340282366920938463463374607431768211455\n"
         "0.100000001\n0.10000000000000001\ntrue\n\u00e9\ncat\nowned\nowned\n"
         "interp=-42 show=-42\n190\n"),
+    # `@derive(Default)` shape/container Default native lowering
+    # (PRD section 22 point 3): field-by-field zero values, generic
+    # shapes at concrete arguments, empty Vec that still pushes,
+    # elementwise Array, None Maybe, owned fields dropped once.
+    "derive-default-native": (
+        FIXTURES / "revise_derive_default_native.cat",
+        "0\nfalse\n0\n0\n0\n0\n0\n0\ntrue\n0\ntrue\ntrue\n"
+        "1\n7\n0\ncat\nfalse\nfalse\nabsent\n0\n0\n0\n1\n0\ntrue\ntrue\ntrue\n"),
     # Cheap-REJECTED slice: same-name bindings in disjoint branches,
     # zero/exponent float literals, and borrowed scalar objects. These
     # were the last sweep rejections outside Arena/view/ref[s].
@@ -461,6 +469,18 @@ ADMITTED = {
         FIXTURES / "revise_closure_field_native.cat",
         "5\n12\n3\n4\n22\n42\n42\n44\n42\n42\n300\n11\n12\n13\n"
         "15\n17\n18\n19\n20\n16\ncat\n9\n33\n"),
+    # Closure owned/aggregate captures: `move` captures of
+    # String/shape/Array/Vec/Anchor/Arena/closure values, field
+    # storage and return of a move literal, mutated captures
+    # persisting through the environment slot (assignment,
+    # `ref mut self` builtin and user methods, field assignment,
+    # `ref mut` lend), plain-aggregate borrow captures, loop
+    # creation and replacement dropping each environment once.
+    "closure-owned-native": (
+        FIXTURES / "revise_closure_owned_native.cat",
+        "3\n3\n3\nhi\nhi!\n2\nhi\nhi!\n2\n8\n8\n7\n7\n5\n5\n"
+        "3\n3\n3\n3\n4\n4\n2\n3\n2\n3\n11\n12\n3\n4\n42\n41\n"
+        "42\n30\n5\n5\n6\n6\n5\n4\n4\n11\n6\n15\n"),
     # Compound indexed assignment on plain Array/Vec elements:
     # every compound operator, UInt8/Float64 elements, ref mut
     # Array/Vec parameters, Array/Vec fields (local owner and
@@ -572,14 +592,18 @@ REJECTED = {
         "native backend yet: only builtin scalar/text Show lowers "
         "natively today; user, derived, and container Show lowering "
         "is staged"),
-    # Container Default stays staged by name (builtin scalar/text
-    # Default executes above); sentinel must stay byte-identical.
-    "builtin-container-default-staged": (
+    # Derived choice Default stays staged by name (no decided
+    # default variant; shape/container Default executes above);
+    # sentinel must stay byte-identical.
+    "derive-choice-default-staged": (
         FIXTURES / "revise_builtin_show_default_rejected.cat",
-        "builtin 'Default.default' on type 'Vec[Int32]' is not "
+        "builtin 'Default.default' on type "
+        "'revise_builtin_show_default_rejected::Token' is not "
         "supported by the native backend yet: only builtin "
-        "scalar/text/Unit Default lowers natively today; derived, "
-        "container, and generic Default lowering is staged"),
+        "scalar/text/Unit, container (empty Vec, elementwise "
+        "Array, None Maybe), and `@derive(Default)` shape Default "
+        "lowers natively today; derived choice, generic-parameter, "
+        "and hand-written-field Default lowering is staged"),
     "fstring-derived-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
         "builtin 'FString.format' interpolation of type "
@@ -587,20 +611,16 @@ REJECTED = {
         "by the native backend yet: only builtin scalar/text Show "
         "lowers natively today; user, derived, and container Show "
         "lowering is staged"),
-    # Closure staged subsets (PRD section 22 point 10): owned
-    # captures (including in a field), returning a closure
-    # binding, and owned signatures (including a field signature)
-    # reject by name with sentinels intact. Scalar-signature
-    # field storage executes above.
-    "closure-owned-capture-staged": (
-        FIXTURES / "revise_closure_owned_capture_rejected.cat",
-        "closure lowering admits scalar captures"),
+    # Closure staged subsets (PRD section 22 point 10): a borrow
+    # capture of an owned value (the `fn` type does not
+    # distinguish borrow from move captures, so it could escape
+    # its owner), returning a closure binding, and owned
+    # signatures (including a field signature) reject by name
+    # with sentinels intact. Owned/aggregate `move` captures,
+    # including in a field, execute above.
     "closure-borrow-owned-capture-staged": (
         FIXTURES / "revise_closure_borrow_owned_capture_rejected.cat",
-        "closure lowering admits scalar captures"),
-    "closure-field-owned-capture-staged": (
-        FIXTURES / "revise_closure_field_owned_capture_rejected.cat",
-        "closure lowering admits scalar captures"),
+        "a borrow capture of an owned value is staged"),
     "closure-field-owned-signature-staged": (
         FIXTURES / "revise_closure_field_owned_signature_rejected.cat",
         "has a closure signature that is staged"),
@@ -609,7 +629,7 @@ REJECTED = {
         "only a `move` closure literal"),
     "closure-owned-signature-staged": (
         FIXTURES / "revise_closure_owned_signature_rejected.cat",
-        "closure lowering admits a `fn(A) -> R` value with scalar captures"),
+        "closure lowering admits a `fn(A) -> R` value with "),
 }
 REJECTED_PARSE = {
     # Nonzero float overflow is a semantic rejection (PRD: overflow and

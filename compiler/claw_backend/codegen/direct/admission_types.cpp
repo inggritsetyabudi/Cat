@@ -1221,9 +1221,22 @@ bool direct_param_is_address(
     // address: alloc/reset/index stores/replace/span must reach
     // the caller's storage, and an owned-element Array copy would
     // drop the same elements twice.
-    return base == "Vec" || base == "Pool" || base == "Array" ||
+    if (base == "Vec" || base == "Pool" || base == "Array" ||
         find_direct_shape(program, base) != nullptr ||
-        find_direct_choice(program, base) != nullptr;
+        find_direct_choice(program, base) != nullptr) {
+        return true;
+    }
+    // A `ref mut` over an owned value (String, Anchor, Arena, a
+    // closure value) likewise carries the owner's address: the
+    // one writer is assignment to a mutated closure capture,
+    // which drops the old pointee and stores the new value into
+    // the environment slot; a by-value copy would lose the store
+    // and drop the same allocation twice.
+    if (normalize_direct_type(param.type).rfind("ref mut ", 0) == 0) {
+        const auto inner = resolve_direct_type(program, stripped);
+        return inner.has_value() && inner->owned_drop;
+    }
+    return false;
 }
 
 } // namespace claw::codegen::direct

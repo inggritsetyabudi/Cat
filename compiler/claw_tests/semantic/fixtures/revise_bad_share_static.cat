@@ -1,0 +1,5 @@
+share static count: Int32 = 0
+
+fn main() {
+    println(count)
+}

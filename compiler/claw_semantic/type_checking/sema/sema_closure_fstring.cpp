@@ -22,6 +22,31 @@ namespace {
 struct CaptureCollector {
     std::vector<std::string> uses;
     std::vector<std::string> mutations;
+    // Method calls whose receiver root is a capture candidate.
+    // Whether the method mutates (`ref mut self`) is only known
+    // after the body is analyzed, so the callee is recorded here
+    // and resolved against the recorded method signature then:
+    // a mutating method on a capture is a capture mutation exactly
+    // like an assignment to it (the environment slot must be the
+    // storage the method writes through, across calls).
+    std::vector<std::pair<std::string, const Expr*>> methodCalls;
+
+    // Root variable of a place chain (`p.field`, `a[i].field`).
+    static std::string rootName(const Expr* node) {
+        while (node != nullptr) {
+            if (auto* ident = dynamic_cast<const IdentExpr*>(node)) {
+                return ident->name;
+            }
+            if (auto* member = dynamic_cast<const MemberExpr*>(node)) {
+                node = member->object.get();
+            } else if (auto* index = dynamic_cast<const IndexExpr*>(node)) {
+                node = index->object.get();
+            } else {
+                return {};
+            }
+        }
+        return {};
+    }
 
     void use(const std::string& name, const std::unordered_set<std::string>& bound) {
         if (!bound.contains(name) &&
@@ -66,6 +91,12 @@ struct CaptureCollector {
         } else if (auto* unary = dynamic_cast<const UnaryExpr*>(node)) {
             expr(unary->operand.get(), bound);
         } else if (auto* call = dynamic_cast<const CallExpr*>(node)) {
+            if (auto* member = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+                const std::string root = rootName(member->object.get());
+                if (!root.empty() && !bound.contains(root)) {
+                    methodCalls.emplace_back(root, call->callee.get());
+                }
+            }
             expr(call->callee.get(), bound);
             for (const auto& arg : call->args) {
                 expr(arg.get(), bound);
@@ -77,6 +108,15 @@ struct CaptureCollector {
             expr(index->index.get(), bound);
         } else if (auto* borrow = dynamic_cast<const BorrowExpr*>(node)) {
             expr(borrow->target.get(), bound);
+            // `ref mut capture` lends the capture's storage out for
+            // mutation, so the capture is mutated storage exactly
+            // like an assignment target.
+            if (borrow->isMutable) {
+                const std::string root = rootName(borrow->target.get());
+                if (!root.empty()) {
+                    mutate(root, bound);
+                }
+            }
         } else if (auto* tuple = dynamic_cast<const TupleExpr*>(node)) {
             for (const auto& element : tuple->elements) {
                 expr(element.get(), bound);
@@ -144,10 +184,12 @@ struct CaptureCollector {
             }
             block(tryStmt->failBlock.get(), failBound);
         } else if (auto* assign = dynamic_cast<const AssignStmt*>(node)) {
-            if (auto* target = dynamic_cast<const IdentExpr*>(assign->target.get())) {
-                mutate(target->name, bound);
-            } else {
-                expr(assign->target.get(), bound);
+            // Assignment to a capture, a field of it, or an element
+            // of it all write the capture's storage.
+            expr(assign->target.get(), bound);
+            const std::string root = rootName(assign->target.get());
+            if (!root.empty()) {
+                mutate(root, bound);
             }
             expr(assign->value.get(), bound);
         } else if (auto* exprStmt = dynamic_cast<const ExprStmt*>(node)) {
@@ -416,6 +458,41 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 "Closure body returns " + returnType.describeWithOrigin() +
                     ", but the expected type " + expectedType->describe() +
                     " returns " + expectedReturn.describeWithOrigin() + ".");
+        }
+    }
+
+    // A `ref mut self` method call on a capture mutates the
+    // capture's storage across calls, like an assignment to it:
+    // a borrow closure may not do it, and a `move` closure must
+    // receive the capture as its environment slot (`ref mut T`
+    // in the outlined body), not a per-call copy whose mutation
+    // would be lost or alias the owner's storage.
+    for (const auto& [root, callee] : collector.methodCalls) {
+        const auto method = lookupMethodSignature(callee);
+        if (!method.has_value() || method->receiverType.viewKind != "ref mut") {
+            continue;
+        }
+        for (ClosureCapture& capture : closure->captures) {
+            if (capture.name != root || capture.isMutated) {
+                continue;
+            }
+            capture.isMutated = true;
+            if (!closure->isMove) {
+                reportError(
+                    closure,
+                    "Closure captures '" + root +
+                        "' by borrow, so it cannot mutate it. Hint: write "
+                        "`move |...| -> { ... }` to take ownership of '" +
+                        root + "', or return the new value and assign it "
+                        "outside.");
+            } else if (!capture.isMutable) {
+                reportError(
+                    closure,
+                    "Closure mutates captured '" + root +
+                        "', but '" + root +
+                        "' is declared with `val`. Hint: declare it with "
+                        "`var` before capturing it by `move`.");
+            }
         }
     }
 

@@ -1,0 +1,6 @@
+import src.api
+
+fn main() {
+    val point = api.Point.new(1)
+    println(point.get())
+}

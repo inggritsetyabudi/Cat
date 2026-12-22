@@ -114,6 +114,13 @@ private:
     std::unique_ptr<ImplementsDecl> parseImplementsDeclaration();
     std::unique_ptr<ContractDecl> parseContractDeclaration();
     std::unique_ptr<TypeNode> parseType();
+    // A dotted name in a type position (`api.Point`,
+    // `work.src.api.Point`) is not a Cat type spelling: types are
+    // imported by name and written bare. Reject it by name with
+    // that tutor instead of failing on the '.' generically. No-op
+    // when no '.' follows the first name.
+    void rejectQualifiedTypeName(const Token& firstToken,
+                                 const std::string& firstName);
 
     std::unique_ptr<BlockStmt> parseBlock();
     std::unique_ptr<Stmt> parseStatement();

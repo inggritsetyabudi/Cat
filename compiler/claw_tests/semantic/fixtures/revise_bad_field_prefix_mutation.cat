@@ -1,3 +1,6 @@
+// The first carrier is used after the second borrow on
+// purpose: an unused carrier releases at its last use
+// (dataflow borrow, 2026-12-22) and the shape would be legal.
 shape Db {
     host: String
     port: Int32
@@ -11,4 +14,6 @@ fn bad(cfg: Config) {
     var local = cfg
     val host: ref String = ref local.db.host
     val db: ref mut Db = ref mut local.db
+    println(host)
+    println(db.port)
 }

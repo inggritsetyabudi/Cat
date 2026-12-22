@@ -74,6 +74,8 @@ void OwnershipChecker::checkFnDecl(FnDecl* fn) {
     varStates.clear();
     pathReachable = true;
     scopeStack.clear();
+    loopDepth = 0;
+    collectLastUses(fn ? fn->body.get() : nullptr);
     enterScope(fn ? fn->body.get() : nullptr, ScopeKind::FunctionBoundary);
 
     const FunctionSignature* signature = semantic->lookupFunctionSignature(fn);

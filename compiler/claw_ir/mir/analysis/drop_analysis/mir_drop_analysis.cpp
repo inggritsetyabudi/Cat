@@ -166,11 +166,14 @@ StateMap transferBlock(
                    bind->init.has_value() ? kLive : kUninitialized);
         } else if (const auto* store = std::get_if<MirStoreInst>(&inst)) {
             checkValueUse(sink, state, store->value, span);
-            if (store->throughBorrow) {
-                checkUse(sink, state, store->targetBindingKey, span);
-            } else {
-                define(state, store->targetBindingKey, kLive);
-            }
+            // A store through a borrow reinitializes the pointee:
+            // assignment to a mutated closure capture drops the
+            // old captured value, then stores the new one through
+            // the environment slot, and the capture is live again
+            // for the next call. The carrier borrow's own validity
+            // is the frontend borrow checker's fact, not a drop
+            // state of the pointee.
+            define(state, store->targetBindingKey, kLive);
         } else if (const auto* store = std::get_if<MirStoreFieldInst>(&inst)) {
             checkValueUse(sink, state, store->object, span);
             checkValueUse(sink, state, store->value, span);

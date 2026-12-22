@@ -116,6 +116,12 @@ struct TrackedVar {
     // assignment on every path initializes it, any other
     // assignment is an error (Setya, 2026-12-22).
     bool declaredUninitialized = false;
+    // Loop/scan nesting depth where this binding was defined.
+    // Last-use borrow release never fires for a carrier defined
+    // outside a repeating body while checking inside it: the
+    // next iteration would use the carrier again after the
+    // release point (dataflow borrow, PRD section 22 point 5).
+    size_t definedLoopDepth = 0;
 };
 
 struct ScopeBinding {
@@ -165,6 +171,15 @@ private:
     size_t nextBindingIdentity = 0;
     size_t nextBorrowId = 1;
     std::vector<LoopEdgeCollector> loopEdgeStack;
+    // Last-use (dataflow) borrow release, per function: the
+    // textually last identifier use of each name, and the names
+    // a closure body mentions (a captured carrier can be used
+    // whenever the closure is called, so it is never released
+    // early). Name-based on purpose: a shadowed same-name
+    // binding only ever keeps a borrow alive longer.
+    std::unordered_map<std::string, SourceSpan> lastUseByName;
+    std::unordered_set<std::string> closureMentionedNames;
+    size_t loopDepth = 0;
     // The synthetic capture-use expression has no AST node MIR
     // lowering could key a flag clear on; the closure expression
     // itself carries that record instead.
@@ -178,6 +193,18 @@ private:
     void checkDecl(Decl* decl);
     void checkFnDecl(FnDecl* fn);
     void checkStmt(Stmt* stmt);
+    // Collect lastUseByName / closureMentionedNames for one
+    // function body (ownership_liveness.cpp).
+    void collectLastUses(const BlockStmt* body);
+    // Release lexical borrows whose carrier binding has no use
+    // at or after `stmt` (borrow spec is dataflow; the lexical
+    // scope end is only the fallback). Conservative guards:
+    // closure-mentioned names, carriers defined outside the
+    // current repeating body, and tokens shared with another
+    // live binding (pick/try carrier inheritance) never release
+    // early. Branch joins union active borrows, so a release on
+    // one path cannot hide a borrow still live on another.
+    void releaseDeadLexicalBorrows(const Stmt* stmt);
     // How control can leave a loop/scan, for definite assignment:
     // MaySkipBody merges the zero-iteration path into the exit
     // state; StopOnlyExit (unconditional `loop`, `loop true`)

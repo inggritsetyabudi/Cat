@@ -1,0 +1,12 @@
+// Lending a borrow capture out as `ref mut` mutates its storage.
+fn grow(values: ref mut Vec[Int32]) -> USize {
+    values.push(99)
+    return values.len()
+}
+
+fn main() -> Int32 {
+    var values = vec[10]
+    val lend = || grow(ref mut values)
+    println(lend())
+    return 0
+}

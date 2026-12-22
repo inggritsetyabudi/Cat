@@ -277,6 +277,22 @@ void testDoubleDropAndUseAfterDrop() {
         bind("s", key), use("s", key), drop("s", key), ret(),
     })});
     expect(definite(allFindings(clean)) == 0, "clean sequence passes");
+
+    // Assignment through a borrow (a mutated closure capture's
+    // environment slot) drops the old pointee and stores the new
+    // one: the capture is live again, not used after drop.
+    MirStoreInst storeThrough;
+    storeThrough.target = "s";
+    storeThrough.value = value("%t1");
+    storeThrough.targetBindingKey = key;
+    storeThrough.throughBorrow = true;
+    storeThrough.span = IrSpan{2, 1};
+    const MirFunction replaced = fn({block("entry", {
+        bind("s", key), drop("s", key), storeThrough, use("s", key),
+        drop("s", key), ret(),
+    })});
+    expect(definite(allFindings(replaced)) == 0,
+           "drop then store-through then use passes");
 }
 
 void testBranchJoins() {

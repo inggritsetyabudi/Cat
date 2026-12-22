@@ -17,7 +17,9 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
     const size_t diagnosticsBefore = diagnostics.size();
 
     loopEdgeStack.emplace_back();
+    ++loopDepth;
     runIteration();
+    --loopDepth;
     LoopEdgeCollector edges = std::move(loopEdgeStack.back());
     loopEdgeStack.pop_back();
 
@@ -112,7 +114,9 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
         varStates = entryState;
         pathReachable = baselineReachable;
         loopEdgeStack.emplace_back();
+        ++loopDepth;
         runIteration();
+        --loopDepth;
         loopEdgeStack.pop_back();
 
         std::vector<Diagnostic> fresh;
@@ -190,6 +194,10 @@ void OwnershipChecker::checkStmt(Stmt* stmt) {
     if (!pathReachable) {
         return;
     }
+    // Dataflow borrow: a carrier with no use at or after this
+    // statement no longer borrows its owner (see
+    // ownership_liveness.cpp for the conservative guards).
+    releaseDeadLexicalBorrows(stmt);
 
     if (auto* bind = dynamic_cast<BindingStmt*>(stmt)) {
         if (bind->tuplePattern) {

@@ -13,11 +13,14 @@ mengizinkannya). Berjalan sebagai gate pipeline di batas MIR -> LIR
 dan mode internal `claw mir-check`. Error ke pemakai tanpa istilah
 lifetime, tutor cara benar.
 
-Batas jujur slice ini: checker AST di `compiler/claw_ownership` bersifat
-lexical dan lebih ketat (menolak borrow kedua selagi yang pertama
-masih dalam scope, walau tidak dipakai lagi); cek MIR ini membuktikan
-properti level-liveness dan tidak menggantikan aturan lexical atau
-diagnostik tutornya. Provenance yang tidak bisa diikuti (call yang
+Batas jujur slice ini: checker AST di `compiler/claw_ownership`
+melepas borrow lexical pada pemakaian terakhir carrier-nya
+(last-use release, 22 Des 2026, `ownership_liveness.cpp`),
+tetapi masih lebih ketat dari properti liveness penuh: bentuk
+cabang tertukar, carrier bernama sama yang di-shadow, dan token
+yang sudah dibuang merge cabang tetap ditolak lexical. Cek MIR
+ini membuktikan properti level-liveness dan tidak menggantikan
+diagnostik tutor checker AST. Provenance yang tidak bisa diikuti (call yang
 mengembalikan borrow, cabang yang menggabung pemilik berbeda)
 dihitung untracked. Presisi path field tidak dilacak: borrow field
 berbeda dari pemilik yang sama berbagi root di sini, sedangkan

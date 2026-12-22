@@ -1,0 +1,116 @@
+// `@derive(Default)` shape and container Default lowering
+// (PRD section 22 point 3): field-by-field zero values on the
+// default backend, generic shapes at their concrete type
+// arguments, empty Vec, elementwise Array, and `None` Maybe.
+// Derived Show and derived choice Default stay staged by name
+// (admission_derive_show.cat,
+// revise_builtin_show_default_rejected.cat).
+@derive(Default)
+shape Point {
+    x: Int32
+    y: Bool
+    label: String
+}
+
+@derive(Default)
+shape Box[T] {
+    value: T
+}
+
+@derive(Default)
+shape Wrap {
+    point: Point
+    boxed: Box[String]
+    count: Box[Int32]
+    items: Vec[Box[Int32]]
+    names: Array[String, 2]
+    maybe: Maybe[Box[Int32]]
+    ratio: Float64
+    letter: Char
+}
+
+@derive(Default)
+shape Tree {
+    name: String
+    kids: Vec[Tree]
+}
+
+@derive(Default)
+shape Empty {
+}
+
+@derive(Default)
+shape WithUnit {
+    u: Unit
+    wide: Int128
+    cells: Array[Unit, 2]
+}
+
+fn empty_is_value(_: Empty) -> Bool {
+    return true
+}
+
+fn make_wrap() -> Wrap {
+    return Wrap.default()
+}
+
+fn main() -> Int32 {
+    val point = Point.default()
+    println(point.x)
+    println(point.y)
+    println(point.label.len())
+
+    var wrap = make_wrap()
+    println(wrap.point.x)
+    println(wrap.boxed.value.len())
+    println(wrap.count.value)
+    println(wrap.items.len())
+    println(wrap.names[0].len())
+    println(wrap.names[1].is_empty())
+    println(wrap.ratio)
+    println(wrap.letter == '\0')
+    println(wrap.maybe is None)
+
+    // The defaulted Vec is a real empty Vec: push grows it.
+    wrap.items.push(Box { value: 7 })
+    println(wrap.items.len())
+    println(wrap.items[0].value)
+
+    // Direct container Default is the same one way.
+    var values = Vec[String].default()
+    println(values.len())
+    values.push(String.from("cat"))
+    println(values[0])
+    val cells = Array[Box[Bool], 2].default()
+    println(cells[0].value)
+    println(cells[1].value)
+    val absent = Maybe[String].default()
+    pick absent {
+        None { println("absent") }
+        Some(text) { println(text) }
+    }
+
+    // Repeated construct/drop of owned fields.
+    var total: USize = 0
+    scan i over 0..50 {
+        val fresh = Wrap.default()
+        total = total + fresh.items.len() + fresh.names[0].len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+
+    // Recursive derived shape: the empty Vec is the base case.
+    var tree = Tree.default()
+    println(tree.name.len())
+    println(tree.kids.len())
+    tree.kids.push(Tree.default())
+    println(tree.kids.len())
+    println(tree.kids[0].kids.len())
+    println(empty_is_value(Empty.default()))
+    val with_unit = WithUnit.default()
+    println(with_unit.wide == 0)
+    println(with_unit.u == ())
+    return point.x + wrap.count.value
+}

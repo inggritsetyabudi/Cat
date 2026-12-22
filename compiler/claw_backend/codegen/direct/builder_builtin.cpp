@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -23,6 +24,101 @@ std::string tail_segment(std::string_view text) {
 }
 
 } // namespace
+
+void FunctionBuilder::emit_default_into(
+    llvm::Value* address, std::string_view type_text) {
+    const std::string target =
+        strip_direct_ref(normalize_direct_type(type_text));
+    const DirectTypeInfo info = type_info(target);
+    auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
+    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    const auto store_buffer = [&](llvm::Value* data, std::int64_t length,
+                                  std::int64_t capacity, const char* prefix) {
+        llvm::Value* first = builder.CreateInsertValue(
+            llvm::PoisonValue::get(module_builder.buffer_type), data, {0},
+            temp_name(std::string(prefix) + ".first"));
+        llvm::Value* second = builder.CreateInsertValue(
+            first, builder.getInt64(length), {1},
+            temp_name(std::string(prefix) + ".second"));
+        llvm::Value* buffer = builder.CreateInsertValue(
+            second, builder.getInt64(capacity), {2},
+            temp_name(std::string(prefix) + ".buffer"));
+        store_to_align(address, target, info.align_bytes, buffer);
+    };
+    switch (info.kind) {
+    case DirectTypeKind::Unit:
+        // Zero-size slot; the enclosing aggregate/Array was zeroed
+        // before its fields/elements, and a direct Unit result
+        // never reaches here.
+        return;
+    case DirectTypeKind::Bool:
+    case DirectTypeKind::Integer:
+    case DirectTypeKind::Float:
+        store_to_align(address, target, info.align_bytes,
+                       llvm::Constant::getNullValue(llvm_type(target)));
+        return;
+    case DirectTypeKind::Str:
+        store_to_align(address, target, info.align_bytes,
+                       materialize_string_slice(LirValue{"\"\"", "Str"}));
+        return;
+    case DirectTypeKind::String: {
+        // One freeable byte, exactly like String.from("").
+        llvm::Value* data = builder.CreateCall(
+            module_builder.runtime_function(
+                "claw.runtime.string.alloc", pointer_type, {i64_type}),
+            {builder.getInt64(1)}, temp_name("default.string.data"));
+        store_buffer(data, 0, 1, "default.string");
+        return;
+    }
+    case DirectTypeKind::Vec: {
+        // Empty Vec mirrors the empty literal: one freeable byte,
+        // len == cap == 0, so push growth and drop see the same
+        // header shape they already prove.
+        llvm::Value* data = builder.CreateCall(
+            module_builder.runtime_function(
+                "claw.runtime.string.alloc", pointer_type, {i64_type}),
+            {builder.getInt64(1)}, temp_name("default.vec.data"));
+        store_buffer(data, 0, 0, "default.vec");
+        return;
+    }
+    case DirectTypeKind::Choice:
+        // Admission admits only Maybe[T] here: None for every T.
+        construct_choice(address, target, "None", {});
+        return;
+    case DirectTypeKind::Array: {
+        llvm::StoreInst* zero = builder.CreateStore(
+            llvm::Constant::getNullValue(abi_type(target)), address);
+        zero->setAlignment(llvm::Align(info.align_bytes));
+        for (std::size_t i = 0; i < info.array_length; ++i) {
+            llvm::Value* element = builder.CreateInBoundsGEP(
+                abi_type(target), address,
+                {builder.getInt64(0), builder.getInt64(i)},
+                temp_name("default.array.element.ptr"));
+            emit_default_into(element, info.element_type);
+        }
+        return;
+    }
+    case DirectTypeKind::Shape:
+    case DirectTypeKind::Tuple: {
+        llvm::StoreInst* zero = builder.CreateStore(
+            llvm::Constant::getNullValue(abi_type(target)), address);
+        zero->setAlignment(llvm::Align(info.align_bytes));
+        for (std::size_t i = 0; i < info.fields.size(); ++i) {
+            llvm::Value* field = builder.CreateInBoundsGEP(
+                abi_type(target), address,
+                {builder.getInt32(0), builder.getInt32(static_cast<unsigned>(i))},
+                temp_name("default.field.ptr"));
+            emit_default_into(field, info.fields[i].type);
+        }
+        return;
+    }
+    default:
+        throw std::runtime_error(
+            "internal compiler error: Default.default on type '" + target +
+            "' reached native code generation outside the admitted "
+            "surface (direct_default_supported).");
+    }
+}
 
 void FunctionBuilder::build_builtin(const LirCallInst& call) {
     const std::string tag = call.builtinTag.value_or(tail_segment(call.callee));
@@ -41,17 +137,36 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         return;
     }
     if (tag == "Default.default") {
-        // Builtin scalar/text/Unit Default is the zero initial
-        // value. Unit binds no result (the call result is elided
-        // in MIR); String allocates its one freeable byte like
-        // String.from(""), Str is the empty slice. Admission proved
-        // the target surface; derived/container Default never
-        // reaches here.
+        // Default is the zero initial value (PRD section 22
+        // point 3): builtin scalar/text/Unit as an SSA value, and
+        // containers plus `@derive(Default)` shapes constructed
+        // field-by-field into a stack slot whose address is the
+        // result identity (the choice-construction pattern), so
+        // owned fields are dropped exactly once by the caller.
+        // Admission proved the target surface
+        // (direct_default_supported); derived choice and
+        // generic-parameter Default never reach here. A result
+        // nobody binds constructs nothing: Default has no user
+        // side effect to preserve.
         if (!call.result.has_value()) {
             return;
         }
         const std::string target =
             strip_direct_ref(normalize_direct_type(call.type));
+        const DirectTypeInfo info = type_info(target);
+        if (info.kind == DirectTypeKind::Vec ||
+            info.kind == DirectTypeKind::Array ||
+            info.kind == DirectTypeKind::Choice ||
+            info.kind == DirectTypeKind::Shape ||
+            info.kind == DirectTypeKind::Tuple) {
+            llvm::Value* slot = create_entry_alloca(
+                abi_type(target), info.align_bytes,
+                temp_name(sanitize_local_name(*call.result) + ".default.addr"));
+            emit_default_into(slot, target);
+            addresses_by_identity[*call.result] = slot;
+            values_by_identity.erase(*call.result);
+            return;
+        }
         llvm::Value* value = nullptr;
         if (target == "String") {
             auto* pointer_type =

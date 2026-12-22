@@ -340,6 +340,10 @@ std::optional<size_t> fixedArrayByteSize(
 struct ImportedBinding {
     std::string name;
     SymbolKind kind = SymbolKind::Module;
+    // Span of the import that brought this name in, so alias-case
+    // and duplicate-import diagnostics point at the import line
+    // instead of only naming the file.
+    SourceSpan span;
     std::optional<FunctionSignature> functionSignature;
     std::optional<ShapeInfo> shapeInfo;
     // Methods exported with a shared shape: the `share fn` methods

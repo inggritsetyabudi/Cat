@@ -1,0 +1,179 @@
+// Closure owned/aggregate captures (PRD section 22 point 10):
+// `move` captures of owned and aggregate values lower natively on
+// the default backend. The heap environment owns the captures,
+// drops them exactly once in reverse capture order when the
+// closure value drops, and a mutated capture is written through
+// its environment slot so the mutation persists across calls.
+// Borrow captures stay plain-value only (scalar or plain
+// aggregate): the `fn(A) -> R` type does not distinguish borrow
+// from move captures, so a borrow capture of an owned value
+// stays rejected by name at admission.
+shape Label {
+    text: String
+    weight: USize
+}
+
+shape Counter {
+    n: Int32
+}
+
+implements Counter {
+    fn bump(self: ref mut) -> Int32 {
+        self.n = self.n + 1
+        return self.n
+    }
+}
+
+shape Holder {
+    f: fn() -> USize
+}
+
+fn apply(f: fn() -> USize) -> USize {
+    return f()
+}
+
+fn make_label_len() -> fn() -> USize {
+    val label = Label { text: String.from("hello"), weight: 2 }
+    return move || label.text.len() + label.weight
+}
+
+fn grow(v: ref mut Vec[Int32]) -> USize {
+    v.push(99)
+    return v.len()
+}
+
+fn main() -> Int32 {
+    // Move capture of a String, called twice, passed to a
+    // parameter whose drop frees the environment exactly once.
+    val text = String.from("cat")
+    val text_len = move || text.len()
+    println(text_len())
+    println(text_len())
+    println(apply(text_len))
+    // Print and f-string interpolation borrow the capture.
+    val greeting = String.from("hi")
+    val show_greeting = move || -> {
+        println(greeting)
+        println(f"{greeting}!")
+        return greeting.len()
+    }
+    println(show_greeting())
+    println(show_greeting())
+    // Owned aggregate capture: shape with a String field.
+    val label = Label { text: String.from("owned"), weight: 3 }
+    val label_size = move || label.text.len() + label.weight
+    println(label_size())
+    println(label_size())
+    // Returned move closure capturing an owned aggregate.
+    val made = make_label_len()
+    println(made())
+    println(made())
+    // Closure stored in a field, capturing an owned value.
+    val field_text = String.from("field")
+    val holder = Holder { f: move || field_text.len() }
+    println(holder.f())
+    println(holder.f())
+    // Array and Vec of owned elements; scan borrows elements.
+    val words: Array[String, 2] = [String.from("a"), String.from("bb")]
+    val words_len = move || words[0].len() + words[1].len()
+    println(words_len())
+    println(words_len())
+    val vec_words = vec[String.from("x"), String.from("yy")]
+    val scan_words = move || -> {
+        var total: USize = 0
+        scan item over vec_words {
+            total = total + item.len()
+        }
+        return total
+    }
+    println(scan_words())
+    println(scan_words())
+    // Mutated move captures persist across calls: assignment,
+    // a `ref mut self` builtin method, a user `ref mut self`
+    // method, field assignment, and a `ref mut` lend.
+    var mutable_text = String.from("a")
+    val replace_text = move || -> {
+        mutable_text = String.from("abcd")
+        return mutable_text.len()
+    }
+    println(replace_text())
+    println(replace_text())
+    var numbers = vec[10]
+    val push_number = move || -> {
+        numbers.push(20)
+        return numbers.len()
+    }
+    println(push_number())
+    println(push_number())
+    var counter = Counter { n: 1 }
+    val bump = move || counter.bump()
+    println(bump())
+    println(bump())
+    var plain_counter = Counter { n: 10 }
+    val field_bump = move || -> {
+        plain_counter.n = plain_counter.n + 1
+        return plain_counter.n
+    }
+    println(field_bump())
+    println(field_bump())
+    var lent = vec[10, 20]
+    val lend = move || grow(ref mut lent)
+    println(lend())
+    println(lend())
+    // Borrow capture of a plain aggregate copies the value; the
+    // owner is still usable and nothing drops twice.
+    val point = Counter { n: 41 }
+    val point_n = || point.n + 1
+    println(point_n())
+    println(point.n)
+    val plain_words: Array[Int32, 2] = [30, 12]
+    val plain_sum = || plain_words[0] + plain_words[1]
+    println(plain_sum())
+    println(plain_words[0])
+    // Move capture of another closure: dropping the outer
+    // closure drops the inner environment exactly once.
+    val base = String.from("base")
+    val inner = move || base.len()
+    val outer = move || inner() + 1
+    println(outer())
+    println(outer())
+    // Anchor and Arena captures drop their payloads with the
+    // environment.
+    val anchor = Anchor.new(String.from("anchor"))
+    val anchor_len = move || anchor.get().len()
+    println(anchor_len())
+    println(anchor_len())
+    var arena: Arena[String] = Arena[String].new()
+    val arena_id = arena.alloc(String.from("arena"))
+    val arena_len = move || arena.get(arena_id).len()
+    println(arena_len())
+    var pool: Pool[String, 4] = Pool[String, 4].new()
+    val pool_id = pool.alloc(String.from("pool"))
+    val pool_len = move || pool.get(pool_id).len()
+    println(pool_len())
+    println(pool_len())
+    // Several captures, mixed scalar and owned, in one
+    // environment; replacement drops the old environment once.
+    var chosen: fn() -> USize = || 0 as USize
+    val first = String.from("first")
+    val second = vec[String.from("s")]
+    val bonus: USize = 5
+    chosen = move || first.len() + second.len() + bonus
+    println(chosen())
+    val third = String.from("third!")
+    chosen = move || third.len()
+    println(chosen())
+    // Creation in a loop: each iteration's environment drops at
+    // the iteration's end.
+    var i = 0
+    var total: USize = 0
+    loop i < 3 {
+        val item = String.from("loop")
+        val offset: USize = i as USize
+        val item_len = move || item.len() + offset
+        total = total + item_len()
+        i = i + 1
+    }
+    println(total)
+    return 0
+}

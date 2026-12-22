@@ -1,0 +1,31 @@
+share shape Point {
+    share x: Int32
+}
+
+implements Point {
+    share fn new(x: Int32) -> Point {
+        return Point { x: x }
+    }
+
+    share fn get(self: ref) -> Int32 {
+        return self.x
+    }
+
+    fn secret(self: ref) -> Int32 {
+        return 9
+    }
+}
+
+share fn add(left: Int32, right: Int32) -> Int32 {
+    return left + right
+}
+
+fn hidden() -> Int32 {
+    return 0
+}
+
+static counter: Int32 = 0
+
+share fn bump() -> Int32 {
+    return counter
+}

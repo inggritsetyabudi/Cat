@@ -1,0 +1,14 @@
+shape Box[T] {
+    value: T
+}
+
+implements Box[T] {
+    fn get(self: ref) -> Int32 {
+        return 7
+    }
+}
+
+fn main() {
+    val box = Box.new(7)
+    println(box.get())
+}

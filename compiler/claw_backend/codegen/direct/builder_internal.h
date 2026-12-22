@@ -68,7 +68,7 @@ struct ModuleBuilder {
     // closure value never frees the creator's stack environment.
     struct ClosureEnvInfo {
         struct Capture {
-            std::string type; // scalar, ref stripped
+            std::string type; // capture type, ref stripped
             bool mutated = false;
             std::size_t offset_bytes = 0;
         };
@@ -296,6 +296,13 @@ struct FunctionBuilder {
     void build_call(const LirCallInst& call);
     void build_binary(const LirBinaryInst& binary);
     void build_builtin(const LirCallInst& call);
+    // Store the Default value of an admitted type (see
+    // direct_default_supported) into `address`: zero scalars/text,
+    // empty Vec, elementwise Array, None Maybe, and
+    // `@derive(Default)` shapes field-by-field. Owned fields are
+    // constructed exactly once; the caller owns the result and
+    // drops it exactly once.
+    void emit_default_into(llvm::Value* address, std::string_view type_text);
     // FString.format expansion over the builtin Show surface
     // (builder_fstring.cpp).
     void build_fstring(const LirCallInst& call);

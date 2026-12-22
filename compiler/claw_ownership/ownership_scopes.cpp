@@ -56,6 +56,7 @@ void OwnershipChecker::exitScope() {
 
 void OwnershipChecker::defineTrackedVar(const std::string& name, const TrackedVar& state) {
     TrackedVar storedState = state;
+    storedState.definedLoopDepth = loopDepth;
     if (storedState.bindingIdentity.empty()) {
         storedState.bindingIdentity = "ownership-binding-" + std::to_string(nextBindingIdentity++);
     }

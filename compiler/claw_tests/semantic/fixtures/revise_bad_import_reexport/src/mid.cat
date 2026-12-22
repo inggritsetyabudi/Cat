@@ -1,0 +1,5 @@
+import src.api.{ Point }
+
+share fn make() -> Point {
+    return Point.new(1)
+}

@@ -406,7 +406,16 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
         const ShapeInfo* shapeInfo = lookupShape(shapeInit->name);
         if (!shapeInfo) {
-            reportError(shapeInit, "Unknown shape constructor: " + shapeInit->name);
+            reportError(
+                shapeInit,
+                "Unknown shape constructor: " + shapeInit->name +
+                    ". Hint: check the spelling and case (shape names "
+                    "start with an uppercase letter); a shape from "
+                    "another module must be `share shape` there and "
+                    "imported by name, for example `import ...{ " +
+                    shapeInit->name + " }`, and is then constructed "
+                    "with `" + shapeInit->name + ".new(...)`.");
+
             analysisResult.exprTypes[expr] = type;
             return type;
         }
@@ -460,11 +469,48 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                      : expectedType->name == shapeInit->name);
             if (!expectedType || !expectedIsThisShape ||
                 expectedType->params.size() != shapeInfo->typeParams.size() || unresolvedExpectedType) {
+                // Three different mistakes share this rejection, and
+                // each has a different fix, so name the one that
+                // happened instead of one generic requirement:
+                // (1) type arguments spelled on the literal itself
+                //     (`Box[Int32] { ... }`, parsed as a named scope),
+                // (2) a generic expected type (`Box[T]` inside a
+                //     generic `fn`/`implements` constructor), which
+                //     cannot build the literal yet, and
+                // (3) no concrete expected type to infer from.
+                std::string hint;
+                if (!shapeInit->scopeName.empty() && !shapeInfo->isViewShape) {
+                    hint = "type arguments do not go on the literal; "
+                           "annotate the binding with the concrete type "
+                           "instead, for example `val value: " +
+                           shapeInit->name + "[" + shapeInit->scopeName +
+                           "] = " + shapeInit->name + " { ... }`.";
+                } else if (expectedType && expectedIsThisShape &&
+                           unresolvedExpectedType) {
+                    hint = "constructing a generic shape inside a "
+                           "generic function or `implements` block is "
+                           "not supported yet, so `" + shapeInit->name +
+                           "[T]` cannot build this literal. Write a "
+                           "concrete constructor, for example "
+                           "`implements " + shapeInit->name +
+                           "[Int32] { fn new(...) -> " + shapeInit->name +
+                           "[Int32] { ... } }`, or construct it where "
+                           "the type is concrete with an annotated "
+                           "binding, `val value: " + shapeInit->name +
+                           "[Int32] = " + shapeInit->name + " { ... }`.";
+                } else {
+                    hint = "annotate the binding with the concrete "
+                           "type, for example `val value: " +
+                           shapeInit->name + "[Int32] = " +
+                           shapeInit->name + " { ... }`, so the type "
+                           "arguments are known.";
+                }
                 reportError(
                     shapeInit,
                     "Generic shape literal '" + shapeInit->name +
-                        "' requires a concrete matching expected type, for example `" +
-                        shapeInit->name + "[SomeType]`.");
+                        "' requires a concrete matching expected type, "
+                        "for example `" + shapeInit->name +
+                        "[SomeType]`. Hint: " + hint);
                 analysisResult.exprTypes[expr] = type;
                 return type;
             }
