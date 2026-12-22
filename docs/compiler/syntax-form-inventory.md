@@ -129,8 +129,8 @@ declarations, with non-fatal warnings carried on the module).
 | `var x = try ...`, `return try ...`, chained `try` | honestly rejected | `try` only as a `val` initializer, one `Result` layer |
 | `raw { ... }` (`RawStmt`) | honestly rejected | parses, but native lowering refuses raw regions by name; broad raw/FFI staged |
 | semicolon statement separators | honestly rejected | not part of the syntax; parse diagnostic |
-| dead code: unreachable statement/branch, never-read binding, unreachable private fn | accepted+validated | `CAT0301` warning in check/debug, error in `--release`; `revise_dead_code.cat` |
-| dead code: unused parameters, pattern/scan/try bindings, unused shapes/choices/statics | not yet tracked (gap) | deliberately uncovered by `CAT0301` today; no diagnostic evidence — frontend-first work item, needs a Setya-visible decision before widening |
+| dead code: unreachable statement/branch, never-read binding, unreachable private fn, unused parameters/pattern/scan/try bindings, unused imports | accepted+validated | `CAT0301` warning in check/debug, error in `--release`; `revise_dead_code.cat`, `revise_dead_code_unused_import/`, `revise_dead_code_unused_import_clean/` |
+| dead code: unused shapes/choices/statics/methods | not yet tracked (gap) | deliberately uncovered by `CAT0301` today; no diagnostic evidence — frontend-first work item, needs a Setya-visible decision before widening |
 
 ## Expressions
 
@@ -256,9 +256,10 @@ resolve them, invent a third design, or simplify them away.
 
 ## Known gaps at seeding
 
-- Dead-code coverage beyond `CAT0301`'s conservative AST scope
-  (unused parameters and pattern/scan/try bindings, unused
-  shapes/choices/statics) is not yet tracked.
+- Dead-code coverage beyond `CAT0301`'s conservative scope
+  (unused shapes/choices/statics/methods) is not yet tracked;
+  unused parameters, pattern/scan/try bindings, and unused
+  imports are covered (2026-12-22).
 - Annotations have PRD/G2 atoms but no AST node and no rejection
   fixture found at seeding: not yet tracked.
 - This seed classifies forms, not every combination of forms.

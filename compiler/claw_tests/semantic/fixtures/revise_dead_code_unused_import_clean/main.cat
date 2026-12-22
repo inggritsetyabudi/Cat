@@ -1,0 +1,27 @@
+// No CAT0301 here: every import is used, several without the
+// imported name being written. `Point` is exercised through
+// receiver/field/contract methods and an f-string, `Greeter`
+// through the contract method, `Route` through pick variants,
+// and `Tagged` through its derived `show()`. `Size` and `Box`
+// are named as types, `sum` is an alias, `lib` and `service`
+// are module imports.
+import src.lib.{ Point, Greeter, Route, Tagged, Size, Box, make_point, make_route, make_tagged, make_size_box, add as sum }
+import src.lib as lib
+import src.service
+
+fn take_box(box: Box[Size]) -> Int32 {
+    return box.value.width
+}
+
+fn main() {
+    val point = make_point()
+    println(point.sum() + point.x + point.greet())
+    println(f"{point}")
+    pick make_route() {
+        left { println(1) }
+        right(value) { println(value) }
+    }
+    println(make_tagged().show())
+    val box: Box[Size] = make_size_box()
+    println(take_box(box) + sum(1, 2) + lib.add(3, 4) + service.total())
+}

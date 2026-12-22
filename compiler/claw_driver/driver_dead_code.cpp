@@ -30,11 +30,13 @@
 //     item/index bindings, pick/tuple pattern bindings, and try
 //     success/failure bindings that are never read;
 //   * private top-level functions unreachable from `main`, `share`
-//     functions, methods, contract methods, or static initializers.
+//     functions, methods, contract methods, or static initializers;
+//   * imports whose local name is never used in the module (see
+//     driver_dead_code_imports.cpp for the false-positive guards).
 //
-// Not covered, on purpose: unused imports, shapes/choices/statics,
-// duplicate or covered pick
-// branches (semantic analysis already rejects those as errors in
+// Not covered, on purpose: unused shapes/choices/statics,
+// duplicate or covered pick branches (semantic analysis already
+// rejects those as errors in
 // every profile), constant conditions beyond Bool literals, and
 // anything inside `raw` blocks beyond counting name uses there.
 // `share`, `main`, body-less (foreign/contract) declarations, and
@@ -702,6 +704,16 @@ std::vector<Diagnostic> collectDeadCodeWarnings(
         if (!unit.ast) continue;
         UnitAnalyzer analyzer(unit.path.string());
         auto unitWarnings = analyzer.run(*unit.ast);
+        auto importWarnings = collectUnusedImportWarnings(unit);
+        unitWarnings.insert(unitWarnings.end(),
+                            std::make_move_iterator(importWarnings.begin()),
+                            std::make_move_iterator(importWarnings.end()));
+        std::sort(unitWarnings.begin(), unitWarnings.end(),
+                  [](const Diagnostic& a, const Diagnostic& b) {
+                      if (a.span.line != b.span.line) return a.span.line < b.span.line;
+                      if (a.span.column != b.span.column) return a.span.column < b.span.column;
+                      return a.message < b.message;
+                  });
         warnings.insert(warnings.end(),
                         std::make_move_iterator(unitWarnings.begin()),
                         std::make_move_iterator(unitWarnings.end()));

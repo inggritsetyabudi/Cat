@@ -178,6 +178,40 @@ if [[ "$dead_code_clean_output" == *"CAT0301"* ]]; then
   echo "clean fixture produced a CAT0301 false positive:\n$dead_code_clean_output" >&2
   exit 1
 fi
+# CAT0301 unused imports: group item, module alias, and super item
+# reported per name; used imports in the same files are not. The
+# clean workspace exercises named and implicit uses (receiver,
+# field, and contract methods, pick variants, derived show,
+# f-string) and must produce no CAT0301 at all.
+count_case
+echo "[check/warning] dead code CAT0301 unused imports"
+unused_import_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_code_unused_import" 2>&1)" || {
+  echo "unused-import fixture unexpectedly failed check:\n$unused_import_output" >&2; exit 1; }
+for expect in \
+  "warning[CAT0301]: unused import 'unused_fn': it is never used in this module" \
+  "warning[CAT0301]: unused import 'lib': it is never used in this module" \
+  "warning[CAT0301]: unused import 'helper': it is never used in this module" \
+  "= help: remove 'unused_fn' from the import" \
+  "= help: remove the import"; do
+  if [[ "$unused_import_output" != *"$expect"* ]]; then
+    echo "unused-import fixture missing expected diagnostic: $expect\n$unused_import_output" >&2
+    exit 1
+  fi
+done
+for absent in "unused import 'Point'" "unused import 'add'" "unused import 'service'"; do
+  if [[ "$unused_import_output" == *"$absent"* ]]; then
+    echo "unused-import analysis reported a used import: $absent\n$unused_import_output" >&2
+    exit 1
+  fi
+done
+count_case
+echo "[check/pass] no unused-import false positives on clean workspace"
+unused_import_clean_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_code_unused_import_clean" 2>&1)" || {
+  echo "clean unused-import workspace unexpectedly failed check:\n$unused_import_clean_output" >&2; exit 1; }
+if [[ "$unused_import_clean_output" == *"CAT0301"* ]]; then
+  echo "clean workspace produced a CAT0301 false positive:\n$unused_import_clean_output" >&2
+  exit 1
+fi
 count_case
 echo "[hir] static declarations are emitted, not dropped"
 static_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_char_literals.cat")"

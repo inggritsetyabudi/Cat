@@ -5,6 +5,7 @@ set(CLAW_DRIVER_SOURCES
     compiler/claw_driver/driver_paths.cpp
     compiler/claw_driver/driver_entry.cpp
     compiler/claw_driver/driver_dead_code.cpp
+    compiler/claw_driver/driver_dead_code_imports.cpp
     compiler/claw_driver/driver_cli.cpp
     compiler/claw_driver/native_build.cpp
 )
