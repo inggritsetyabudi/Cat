@@ -67,6 +67,9 @@ fn consume(h: Holder) -> Int32 {
 fn main() -> Int32 {
     // Binding receiver: the mutated capture persists across calls.
     var holder = make_holder()
+    if holder.name.len() != 6 {
+        return 1
+    }
     println(holder.f(5))
     println(holder.f(7))
     // Temporary receiver: the owner drops after the call, so a
@@ -78,6 +81,9 @@ fn main() -> Int32 {
     println(call_ref_mut(ref mut holder))
     // Nested shape field, through a binding and a temporary.
     val outer = make_outer()
+    if outer.name.len() != 5 {
+        return 1
+    }
     println(outer.inner.f(21))
     println(make_outer().inner.f(22))
     // Replacing the field drops the old environment once.

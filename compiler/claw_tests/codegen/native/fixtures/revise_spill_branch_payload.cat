@@ -22,6 +22,11 @@ fn inspect_spill(flag: Bool) {
         }
         none { println("none") }
     }
+    val empty: SpillWrapped[SpillConfig] = none
+    pick empty {
+        some(payload) { println(payload.port) }
+        none {}
+    }
 }
 
 fn main() {

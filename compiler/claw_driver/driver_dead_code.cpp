@@ -2,6 +2,7 @@
 
 #include "claw_frontend/ast/ast.h"
 #include "claw_frontend/diagnostics/diagnostics.h"
+#include "claw_driver/driver_dead_code_diverge.h"
 #include "claw_driver/workspace/workspace.h"
 
 #include <algorithm>
@@ -30,7 +31,7 @@
 //     item/index bindings, pick/tuple pattern bindings, and try
 //     success/failure bindings that are never read;
 //   * private top-level functions unreachable from `main`, `share`
-//     functions, methods, contract methods, or static initializers;
+//     functions, methods, contract methods, or reachable statics;
 //   * private inherent methods (and associated functions)
 //     unreachable the same way. A private method can only be
 //     called from its own module -- cross-module calls, operator
@@ -42,14 +43,19 @@
 //     (`add`/`sub`/`mul`/`div`/`equal`/`compare`), so both can
 //     only over-approximate use;
 //   * imports whose local name is never used in the module (see
-//     driver_dead_code_imports.cpp for the false-positive guards).
+//     driver_dead_code_imports.cpp for the false-positive guards);
+//   * private shapes, choices, contracts, and statics that no
+//     reachable code references, plus a never-read private field
+//     of a private shape and a never-constructed variant of a
+//     private choice (see driver_dead_code_decls.cpp for the
+//     reachability graph and its false-positive guards).
 //
 // Not covered, on purpose: contract methods (dispatch can arrive
 // through a generic bound, an operator, an f-string `Show`, or
 // another module importing the shared shape and contract, none of
 // which is visible as a call in this module), `share` methods
-// (entry points for other modules), unused shapes/choices/statics,
-// duplicate or covered pick branches (semantic analysis already
+// (entry points for other modules), duplicate or covered pick
+// branches (semantic analysis already
 // rejects those as errors in
 // every profile), constant conditions beyond Bool literals, and
 // anything inside `raw` blocks beyond counting name uses there.
@@ -62,213 +68,6 @@ using namespace driver_detail;
 using namespace claw::frontend;
 
 namespace {
-
-std::optional<bool> literalBool(const Expr* expr) {
-    if (const auto* literal = dynamic_cast<const BoolExpr*>(expr)) {
-        return literal->value;
-    }
-    if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
-        if (unary->op == "not") {
-            if (const auto inner = literalBool(unary->operand.get())) {
-                return !*inner;
-            }
-        }
-    }
-    return std::nullopt;
-}
-
-bool blockDiverges(const BlockStmt* block);
-bool stmtDiverges(const Stmt* stmt);
-bool exprDiverges(const Expr* expr);
-
-// True when a `stop` inside `stmt` would leave the loop whose body
-// is being examined (stops inside nested loops/scans target those).
-bool containsTargetedStop(const Stmt* stmt);
-bool containsTargetedStopInExpr(const Expr* expr);
-bool containsTargetedStopInBlock(const BlockStmt* block) {
-    if (!block) return false;
-    for (const auto& stmt : block->statements) {
-        if (containsTargetedStop(stmt.get())) return true;
-    }
-    return false;
-}
-bool containsTargetedStopInExpr(const Expr* expr) {
-    if (!expr) return false;
-    if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
-        return containsTargetedStopInExpr(ifExpr->condition.get()) ||
-               containsTargetedStopInBlock(ifExpr->thenBlock.get()) ||
-               containsTargetedStopInBlock(ifExpr->elseBlock.get());
-    }
-    if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
-        if (containsTargetedStopInExpr(pick->value.get())) return true;
-        for (const auto& branch : pick->branches) {
-            if (containsTargetedStopInBlock(branch.body.get())) return true;
-        }
-        return false;
-    }
-    if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
-        return containsTargetedStopInExpr(binary->left.get()) ||
-               containsTargetedStopInExpr(binary->right.get());
-    }
-    if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
-        return containsTargetedStopInExpr(unary->operand.get());
-    }
-    if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
-        if (containsTargetedStopInExpr(call->callee.get())) return true;
-        for (const auto& arg : call->args) {
-            if (containsTargetedStopInExpr(arg.get())) return true;
-        }
-        return false;
-    }
-    if (const auto* member = dynamic_cast<const MemberExpr*>(expr)) {
-        return containsTargetedStopInExpr(member->object.get());
-    }
-    if (const auto* index = dynamic_cast<const IndexExpr*>(expr)) {
-        return containsTargetedStopInExpr(index->object.get()) ||
-               containsTargetedStopInExpr(index->index.get());
-    }
-    if (const auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
-        return containsTargetedStopInExpr(borrow->target.get());
-    }
-    if (const auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
-        for (const auto& element : tuple->elements) {
-            if (containsTargetedStopInExpr(element.get())) return true;
-        }
-    }
-    if (const auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
-        for (const auto& element : array->elements) {
-            if (containsTargetedStopInExpr(element.get())) return true;
-        }
-    }
-    if (const auto* shape = dynamic_cast<const ShapeInitExpr*>(expr)) {
-        for (const auto& field : shape->fields) {
-            if (containsTargetedStopInExpr(field.value.get())) return true;
-        }
-    }
-    return false;
-}
-bool containsTargetedStop(const Stmt* stmt) {
-    if (!stmt) return false;
-    if (dynamic_cast<const StopStmt*>(stmt)) return true;
-    if (const auto* block = dynamic_cast<const BlockStmt*>(stmt)) {
-        return containsTargetedStopInBlock(block);
-    }
-    if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
-        return containsTargetedStopInExpr(ifStmt->condition.get()) ||
-               containsTargetedStopInBlock(ifStmt->thenBlock.get()) ||
-               containsTargetedStopInBlock(ifStmt->elseBlock.get());
-    }
-    if (const auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
-        if (containsTargetedStopInExpr(pick->value.get())) return true;
-        for (const auto& branch : pick->branches) {
-            if (containsTargetedStopInBlock(branch.body.get())) return true;
-        }
-        return false;
-    }
-    if (const auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
-        return containsTargetedStopInExpr(tryStmt->expr.get()) ||
-               containsTargetedStopInBlock(tryStmt->failBlock.get());
-    }
-    if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
-        return containsTargetedStopInBlock(scope->body.get());
-    }
-    if (const auto* raw = dynamic_cast<const RawStmt*>(stmt)) {
-        return containsTargetedStopInBlock(raw->body.get());
-    }
-    // Nested loop/scan bodies own their stops; other statements can
-    // only hide a stop inside an if/pick expression.
-    if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
-        return containsTargetedStopInExpr(exprStmt->expr.get());
-    }
-    if (const auto* binding = dynamic_cast<const BindingStmt*>(stmt)) {
-        return containsTargetedStopInExpr(binding->value.get());
-    }
-    if (const auto* assign = dynamic_cast<const AssignStmt*>(stmt)) {
-        return containsTargetedStopInExpr(assign->value.get());
-    }
-    if (const auto* ret = dynamic_cast<const ReturnStmt*>(stmt)) {
-        return containsTargetedStopInExpr(ret->value.get());
-    }
-    return false;
-}
-
-bool pickDiverges(const std::vector<PickBranch>& branches) {
-    // Only a '_' catch-all proves coverage without type information;
-    // a bare binding pattern may still be a choice variant tag here
-    // (semantic analysis rewrites it later), so it proves nothing.
-    bool hasCatchAll = false;
-    for (const auto& branch : branches) {
-        if (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard) {
-            hasCatchAll = true;
-        }
-        if (!blockDiverges(branch.body.get())) return false;
-    }
-    return hasCatchAll && !branches.empty();
-}
-
-bool exprDiverges(const Expr* expr) {
-    if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
-        if (const auto condition = literalBool(ifExpr->condition.get())) {
-            return blockDiverges(*condition ? ifExpr->thenBlock.get()
-                                            : ifExpr->elseBlock.get());
-        }
-        return ifExpr->elseBlock && blockDiverges(ifExpr->thenBlock.get()) &&
-               blockDiverges(ifExpr->elseBlock.get());
-    }
-    if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
-        return pickDiverges(pick->branches);
-    }
-    return false;
-}
-
-bool stmtDiverges(const Stmt* stmt) {
-    if (!stmt) return false;
-    if (dynamic_cast<const ReturnStmt*>(stmt) ||
-        dynamic_cast<const StopStmt*>(stmt) ||
-        dynamic_cast<const SkipStmt*>(stmt)) {
-        return true;
-    }
-    if (const auto* block = dynamic_cast<const BlockStmt*>(stmt)) {
-        return blockDiverges(block);
-    }
-    if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
-        if (const auto condition = literalBool(ifStmt->condition.get())) {
-            return blockDiverges(*condition ? ifStmt->thenBlock.get()
-                                            : ifStmt->elseBlock.get());
-        }
-        return ifStmt->elseBlock && blockDiverges(ifStmt->thenBlock.get()) &&
-               blockDiverges(ifStmt->elseBlock.get());
-    }
-    if (const auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
-        return pickDiverges(pick->branches);
-    }
-    if (const auto* loop = dynamic_cast<const LoopStmt*>(stmt)) {
-        const bool endless = !loop->condition ||
-            literalBool(loop->condition.get()) == std::optional<bool>(true);
-        return endless && !containsTargetedStopInBlock(loop->body.get());
-    }
-    if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
-        return blockDiverges(scope->body.get());
-    }
-    if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
-        return exprDiverges(exprStmt->expr.get());
-    }
-    if (const auto* binding = dynamic_cast<const BindingStmt*>(stmt)) {
-        return exprDiverges(binding->value.get());
-    }
-    if (const auto* assign = dynamic_cast<const AssignStmt*>(stmt)) {
-        return exprDiverges(assign->value.get());
-    }
-    return false;
-}
-
-bool blockDiverges(const BlockStmt* block) {
-    if (!block) return false;
-    for (const auto& stmt : block->statements) {
-        if (stmtDiverges(stmt.get())) return true;
-    }
-    return false;
-}
 
 struct BindingInfo {
     std::string name;
@@ -317,6 +116,11 @@ public:
             // The `implements` target for a method; empty for a
             // top-level function.
             std::string typeName;
+            // A static initializer joins the graph as a node of
+            // its own (reported by driver_dead_code_decls.cpp):
+            // what it references is only alive when the static
+            // itself is reachable.
+            std::string staticName;
             bool isMethod = false;
             bool root = false;
             bool reportable = false;
@@ -399,12 +203,16 @@ public:
                     if (method) walkRoot(*method);
                 }
             } else if (const auto* stat = dynamic_cast<const StaticDecl*>(decl.get())) {
-                currentUses_ = &rootIdentUses;
-                currentMemberUses_ = &rootMemberUses;
+                CallableWork work;
+                work.staticName = stat->name;
+                work.root = stat->isShared;
+                currentUses_ = &work.identUses;
+                currentMemberUses_ = &work.memberUses;
                 walkExpr(stat->init.get());
                 currentUses_ = nullptr;
                 currentMemberUses_ = nullptr;
                 flushBindings();
+                callables.push_back(std::move(work));
             }
         }
 
@@ -413,9 +221,12 @@ public:
         // unrelated receiver, counts as a use), never invent a
         // false positive.
         std::unordered_map<std::string, size_t> fnByName;
+        std::unordered_map<std::string, size_t> staticByName;
         std::unordered_map<std::string, std::vector<size_t>> methodsByName;
         for (size_t i = 0; i < callables.size(); ++i) {
-            if (callables[i].isMethod) {
+            if (!callables[i].staticName.empty()) {
+                staticByName.emplace(callables[i].staticName, i);
+            } else if (callables[i].isMethod) {
                 methodsByName[callables[i].fn->name].push_back(i);
             } else {
                 fnByName.emplace(callables[i].fn->name, i);
@@ -434,6 +245,8 @@ public:
             for (const auto& name : identUses) {
                 const auto it = fnByName.find(name);
                 if (it != fnByName.end()) markIndex(it->second);
+                const auto stat = staticByName.find(name);
+                if (stat != staticByName.end()) markIndex(stat->second);
             }
             for (const auto& name : memberUses) {
                 const auto it = methodsByName.find(name);
@@ -866,6 +679,10 @@ std::vector<Diagnostic> collectDeadCodeWarnings(
         if (!unit.ast) continue;
         UnitAnalyzer analyzer(unit.path.string());
         auto unitWarnings = analyzer.run(*unit.ast);
+        auto declWarnings = collectDeadDeclWarnings(unit);
+        unitWarnings.insert(unitWarnings.end(),
+                            std::make_move_iterator(declWarnings.begin()),
+                            std::make_move_iterator(declWarnings.end()));
         auto importWarnings = collectUnusedImportWarnings(unit);
         unitWarnings.insert(unitWarnings.end(),
                             std::make_move_iterator(importWarnings.begin()),

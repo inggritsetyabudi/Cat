@@ -64,6 +64,11 @@ fn main() -> Int32 {
         ping(item) { total += take(item) }
         pong(value) { total += value }
     }
+    val pong_signal: Signal = pong(0)
+    pick pong_signal {
+        ping(item) { total += take(item) }
+        pong(value) { total += value }
+    }
     // Array[Unit, N]: literal, index, store, replace, scan, span.
     var fixed: Array[Unit, 3] = [(), (), ()]
     println(fixed.len())

@@ -154,6 +154,16 @@ struct BorrowProvenance {
     bool isStaticBorrow = false;
 };
 
+// One use or carrier-rebind kill in a function body, recorded
+// by the last-use walker in ownership_liveness.cpp. Context is
+// the stack of enclosing conditional/repeating bodies.
+struct CarrierLivenessEvent {
+    size_t sequence = 0;
+    bool isKill = false;
+    std::string bindingKey;
+    std::vector<const void*> context;
+};
+
 class OwnershipChecker {
 public:
     void check(ModuleDecl* module, const SemanticAnalyzer& semantic);
@@ -179,6 +189,26 @@ private:
     // binding only ever keeps a borrow alive longer.
     std::unordered_map<std::string, SourceSpan> lastUseByName;
     std::unordered_set<std::string> closureMentionedNames;
+    // Kill-aware extension of the same analysis: every use of a
+    // name and every plain rebind (`view = data.span()`) of a
+    // borrow carrier, in walker sequence order. A rebind kills
+    // the carrier's previous borrow, so uses after it belong to
+    // the new borrow and must not keep the old one alive across
+    // an owner mutation before the rebind. The kill only counts
+    // when it targets the exact binding (backendBindingKey, so
+    // a shadowed same-name rebind never kills the outer
+    // carrier) and sits in the exact conditional/repeating
+    // context of the conflicting statement (context is the
+    // stack of enclosing branch/loop/scan/pick/try/closure
+    // bodies; plain blocks and `scope` are transparent). A
+    // conditional rebind therefore never releases: the path
+    // that skips it would still read the old view after the
+    // join. Uses recorded for a name are name-based, so a
+    // shadowed use between the statement and the kill only ever
+    // blocks the release.
+    std::unordered_map<std::string, std::vector<CarrierLivenessEvent>> carrierEventsByName;
+    std::unordered_map<const Stmt*, size_t> stmtSequence;
+    std::unordered_map<const Stmt*, std::vector<const void*>> stmtContext;
     size_t loopDepth = 0;
     // The synthetic capture-use expression has no AST node MIR
     // lowering could key a flag clear on; the closure expression
@@ -197,7 +227,9 @@ private:
     // function body (ownership_liveness.cpp).
     void collectLastUses(const BlockStmt* body);
     // Release lexical borrows whose carrier binding has no use
-    // at or after `stmt` (borrow spec is dataflow; the lexical
+    // at or after `stmt`, or whose next event after `stmt` is a
+    // same-context rebind killing the current borrow with no
+    // use in between (borrow spec is dataflow; the lexical
     // scope end is only the fallback). Conservative guards:
     // closure-mentioned names, carriers defined outside the
     // current repeating body, and tokens shared with another

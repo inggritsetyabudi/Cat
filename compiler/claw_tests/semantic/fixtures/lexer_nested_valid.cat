@@ -12,6 +12,8 @@ fn/* adjacent */main() -> Int32 {
     }
     println(total)
     val route: Route = right
+    val left_route: Route = left
+    if pick left_route { left { false } right { true } } { return 1 }
     println(pick route { left { 1 } right { choose(false) } })
     var count: Int32 = 0
     loop {

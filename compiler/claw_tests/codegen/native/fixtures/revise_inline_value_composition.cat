@@ -291,6 +291,6 @@ fn print_scalar_ref(value: ref Int32) {
 shape Printer { value: Int32 }
 implements Printer {
     fn println(self: ref, value: (Int32, Int32)) -> Int32 {
-        value.0
+        value.0 + self.value
     }
 }

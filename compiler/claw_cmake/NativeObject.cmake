@@ -80,6 +80,7 @@ add_library(claw_native_object STATIC
     compiler/claw_backend/codegen/direct/admission_function.cpp
     compiler/claw_backend/codegen/direct/admission_ownership.cpp
     compiler/claw_backend/codegen/direct/admission_program.cpp
+    compiler/claw_backend/codegen/direct/monomorphize.cpp
     compiler/claw_backend/codegen/direct/type_names.cpp
     compiler/claw_backend/codegen/direct/types.cpp
     compiler/claw_backend/codegen/direct/builder.cpp

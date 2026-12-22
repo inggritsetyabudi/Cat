@@ -122,16 +122,19 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         require_admitted_type(context, call.type, "builtin result");
     };
     if (tag == "Generic.call" || tag == "Generic.method") {
-        // Generic functions and generic implements blocks are
-        // checked at the definition and monomorphized in the
-        // frontend (PRD section 22 points 1-2), but native
-        // monomorphization lowering is staged. Reject by name
-        // instead of emitting one shared body or dispatching
-        // dynamically.
+        // Generic functions at concrete scalar type arguments
+        // were monomorphized before admission (PRD section 22
+        // point 1, monomorphize.cpp) and never reach here; an
+        // out-of-slice instantiation rejects there by name. What
+        // remains is a generic method call (a method of a
+        // generic `implements` block on a concrete receiver),
+        // whose lowering is staged. Reject by name instead of
+        // emitting one shared body or dispatching dynamically.
         reject_admission(context.where() + ": builtin '" + tag +
             "' is not supported by the native backend yet: generic "
-            "monomorphization lowering is staged (frontend tracking "
-            "only); call a concrete function or method today.");
+            "monomorphization lowering is staged for generic "
+            "methods (frontend tracking only); call a concrete "
+            "method today, or read the field directly.");
     }
     if (tag == "Show.show" || tag == "Default.default") {
         // PRD section 22 point 3: the builtin scalar/text surface

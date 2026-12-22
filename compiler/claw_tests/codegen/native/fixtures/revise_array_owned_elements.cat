@@ -134,6 +134,10 @@ fn main() -> Int32 {
         full(wrapped) { println(wrapped[1].len()) }
         empty { println(0) }
     }
+    val empty_wrap: Wrap = empty
+    if empty_wrap is full {
+        println(99)
+    }
 
     println(make()[0].clone().len())
     scan item over make_holder().names {

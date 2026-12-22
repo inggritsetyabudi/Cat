@@ -1,0 +1,17 @@
+// The pick branch binding still borrows the owner after the
+// copy is rebound, so the push conflicts with the branch
+// binding's borrow even though the copy itself is killed.
+fn main() {
+    var data = vec[1, 2, 3]
+    pick data.try_span(0, 2) {
+        Some(part) {
+            var copy: Span[Int32] = data.span()
+            println(copy[0])
+            data.push(4)
+            copy = data.span()
+            println(part[0])
+            println(copy[3])
+        }
+        None { println(0) }
+    }
+}

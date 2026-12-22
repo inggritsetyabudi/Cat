@@ -1,0 +1,76 @@
+// CAT0301 unused private declarations: every declaration below
+// is provably dead from this module alone. A private shape,
+// choice, contract, or static can only be referenced here, so
+// zero reachable references is proof. `Point`, `Route`, and the
+// constructed variant `left` must NOT be reported.
+shape UnusedShape {
+    x: Int32
+}
+
+choice UnusedChoice {
+    alpha
+    beta(Int32)
+}
+
+contract UnusedContract {
+    fn act(self: ref) -> Int32
+}
+
+static unused_counter: Int32 = 5
+
+shape PoolNode {
+    value: Int32
+}
+
+static pool: Pool[PoolNode, 4] = Pool[PoolNode, 4].new()
+
+@derive(Show, Default)
+shape DerivedUnused {
+    value: Int32
+}
+
+shape OnlyDeadFn {
+    x: Int32
+}
+
+static only_dead_static: Int32 = 3
+
+fn dead_helper() -> Int32 {
+    val p = OnlyDeadFn { x: only_dead_static }
+    return p.x
+}
+
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+choice Route {
+    left
+    right(Int32)
+    up
+}
+
+shape Shadowed {
+    x: Int32
+}
+
+fn identity[Shadowed](value: Shadowed) -> Shadowed {
+    return value
+}
+
+static shadowed_counter: Int32 = 5
+
+fn main() -> Int32 {
+    var p = Point { x: 1, y: 2 }
+    p.y = 3
+    val r: Route = left
+    pick r {
+        left { println(p.x) }
+        right(v) { println(v) }
+        up { println(9) }
+    }
+    val shadowed_counter: Int32 = 9
+    println(identity(3) + shadowed_counter)
+    return 0
+}

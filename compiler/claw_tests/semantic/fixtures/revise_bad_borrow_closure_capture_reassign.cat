@@ -1,0 +1,13 @@
+// A carrier mentioned inside a closure body can be read
+// whenever the closure runs, so a later rebind never releases
+// its borrow early.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    val f = || view[0] + 1
+    data.push(4)
+    view = data.span()
+    println(f())
+    println(view[3])
+}

@@ -146,6 +146,13 @@ ADMITTED = {
                      "0\ntrue\n10\ntrue\n1\n10\n55\n10\n9\n8\n99\nstored\n10\n100\n"
                      "7\nempty\n0\n8\n2\n250\n4\n4\n10000000005\n5\n3.75\n2.25\n"
                      "3\n1000\n2\n2\n2\n3\n6\n3\n2\n2\n20\n20\n1\n10\n"),
+    # Carrier rebind kills the previous borrow (dataflow
+    # last-use): push between a Span's last read and its
+    # rebind, and the scalar `ref` analogue, exact in debug
+    # and release.
+    "borrow-reassign-kill": (
+        FRONTEND / "revise_borrow_reassign_kill.cat",
+        "1\n4\n8\n4\n1\n2\n5\n1\n1\n1\n1\n11\n"),
     "fixed-array-index-assignment": (
         FIXTURES / "revise_fixed_array_index_assignment.cat",
         "index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254\n"),
@@ -248,6 +255,21 @@ ADMITTED = {
         FIXTURES / "revise_derive_default_native.cat",
         "0\nfalse\n0\n0\n0\n0\n0\n0\ntrue\n0\ntrue\ntrue\n"
         "1\n7\n0\ncat\nfalse\nfalse\nabsent\n0\n0\n0\n1\n0\ntrue\ntrue\ntrue\n"),
+    # Monomorphization slice 1 (PRD section 22 point 1): generic
+    # free functions at concrete scalar type arguments (several
+    # instantiations, deduplicated repeats, explicit type
+    # arguments, two parameters, nested calls, plain recursion,
+    # Show/Default bounds, ref mut parameter) execute exact;
+    # an unused generic function and generic-impl method do not
+    # poison the build. Owned type arguments stay rejected
+    # below ("monomorph-owned-staged").
+    "monomorph-scalar": (
+        FIXTURES / "revise_monomorph_scalar.cat",
+        "7\n41\n41\ntrue\n40\n1.5\n41\n41\ntrue\nz\n0\nfalse\n0\n"
+        "true\n41\n41\ntrue\n41\ntrue\n41\n41\n"),
+    "monomorph-workspace": (
+        FIXTURES / "revise_monomorph_workspace" / "main.cat",
+        "41\ntrue\n7\n"),
     # Cheap-REJECTED slice: same-name bindings in disjoint branches,
     # zero/exponent float literals, and borrowed scalar objects. These
     # were the last sweep rejections outside Arena/view/ref[s].
@@ -604,6 +626,13 @@ REJECTED = {
         "Array, None Maybe), and `@derive(Default)` shape Default "
         "lowers natively today; derived choice, generic-parameter, "
         "and hand-written-field Default lowering is staged"),
+    # Monomorphization slice 1 boundary: an owned (String) type
+    # argument stays rejected by name; only concrete scalar
+    # instantiations lower natively. Sentinel byte-identical.
+    "monomorph-owned-staged": (
+        FIXTURES / "revise_monomorph_staged.cat",
+        "generic monomorphization lowering is staged for type "
+        "argument 'String'"),
     "fstring-derived-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
         "builtin 'FString.format' interpolation of type "

@@ -15,10 +15,18 @@ lifetime, tutor cara benar.
 
 Batas jujur slice ini: checker AST di `compiler/claw_ownership`
 melepas borrow lexical pada pemakaian terakhir carrier-nya
-(last-use release, 22 Des 2026, `ownership_liveness.cpp`),
-tetapi masih lebih ketat dari properti liveness penuh: bentuk
-cabang tertukar, carrier bernama sama yang di-shadow, dan token
-yang sudah dibuang merge cabang tetap ditolak lexical. Cek MIR
+(last-use release, 22 Des 2026, `ownership_liveness.cpp`) dan
+pada rebind carrier dalam konteks yang sama (`view =
+data.span()` membunuh borrow lama, jadi `push` sebelum rebind
+lolos; rebind kondisional, carrier yang disebut closure,
+carrier luar loop, dan token warisan pick/try tidak pernah
+lepas dini). Liveness MIR juga memperlakukan store rebind
+sebagai kill, sedangkan write-through adalah mutasi yang
+menjaga carrier tetap hidup. Checker AST masih lebih ketat
+dari properti liveness penuh: bentuk cabang tertukar, rebind
+di kedua cabang, carrier bernama sama yang di-shadow, dan
+token yang sudah dibuang merge cabang tetap ditolak lexical.
+Cek MIR
 ini membuktikan properti level-liveness dan tidak menggantikan
 diagnostik tutor checker AST. Provenance yang tidak bisa diikuti (call yang
 mengembalikan borrow, cabang yang menggabung pemilik berbeda)

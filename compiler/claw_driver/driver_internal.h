@@ -194,6 +194,12 @@ std::vector<claw::frontend::Diagnostic> collectProjectWarnings(
 std::vector<claw::frontend::Diagnostic> collectDeadCodeWarnings(
     const claw::workspace::LoadedProject& project);
 
+// CAT0301 unused private declaration warnings for one loaded
+// unit (see driver_dead_code_decls.cpp for the reachability
+// graph and its false-positive guards).
+std::vector<claw::frontend::Diagnostic> collectDeadDeclWarnings(
+    const claw::workspace::LoadedUnit& unit);
+
 // CAT0301 unused-import warnings for one loaded unit (see
 // driver_dead_code_imports.cpp for the false-positive guards).
 std::vector<claw::frontend::Diagnostic> collectUnusedImportWarnings(

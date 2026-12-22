@@ -1,0 +1,21 @@
+// The try binding inherits the Result carrier's borrow token,
+// so rebinding a copy of it never releases the shared token
+// early: reset still conflicts.
+fn read() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(7)
+    val result = arena.try_get(id)
+    val node: ref Int32 = try result else _ {
+        return 0
+    }
+    var x = 1
+    var view: ref Int32 = node
+    println(view)
+    arena.reset()
+    view = ref x
+    println(view)
+    return view
+}
+fn main() {
+    println(read())
+}

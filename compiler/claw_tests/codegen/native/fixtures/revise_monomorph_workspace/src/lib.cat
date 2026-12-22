@@ -1,0 +1,9 @@
+// Cross-module monomorphization slice 1: `share` generic
+// functions instantiate in their defining module and execute
+// from the importing module, debug+release.
+share fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+share fn ident[T](value: T) -> T {
+    return value
+}

@@ -54,6 +54,11 @@ fn main() -> Int32 {
             }
         }
     }
+    val missed: Mark = miss
+    pick missed {
+        hit(amount) { total = total + amount }
+        miss { total = total + 0 }
+    }
     val (left, right) = (pair.left, pair.right)
     println(total + left + right + recurse(5))
     return 0

@@ -1,0 +1,11 @@
+// The rebind's right-hand side reads the old view, so the old
+// borrow is live until the rebind itself: the push before it
+// still conflicts.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    view = view
+    println(view[0])
+}

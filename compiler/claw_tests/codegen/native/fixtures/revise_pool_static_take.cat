@@ -25,6 +25,9 @@ fn main() -> Int32 {
     println(taken.len())
     println(taken.get(first).value)
     println(taken.get(second).value)
+    if taken.get(second).next is None {
+        return 1
+    }
     var local: Pool[Node, 2] = Pool[Node, 2].new()
     val foreign_id = local.alloc(Node { value: 7, next: None })
     pick taken.try_get(foreign_id) {
