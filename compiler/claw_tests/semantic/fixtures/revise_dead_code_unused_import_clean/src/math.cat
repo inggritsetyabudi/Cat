@@ -1,0 +1,3 @@
+share fn double(value: Int32) -> Int32 {
+    return value + value
+}

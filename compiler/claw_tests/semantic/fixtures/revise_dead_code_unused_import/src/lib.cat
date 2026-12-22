@@ -1,0 +1,22 @@
+share shape Point {
+    share x: Int32
+    share y: Int32
+}
+
+implements Point {
+    share fn new(x: Int32, y: Int32) -> Point {
+        return Point { x: x, y: y }
+    }
+
+    share fn sum(self: ref) -> Int32 {
+        return self.x + self.y
+    }
+}
+
+share fn add(left: Int32, right: Int32) -> Int32 {
+    return left + right
+}
+
+share fn unused_fn(value: Int32) -> Int32 {
+    return value + 1
+}

@@ -1,0 +1,5 @@
+import super.{ lib, helper }
+
+share fn total() -> Int32 {
+    return lib.add(20, 22)
+}

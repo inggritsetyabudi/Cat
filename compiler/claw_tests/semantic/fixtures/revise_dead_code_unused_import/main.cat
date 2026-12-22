@@ -1,0 +1,12 @@
+// CAT0301 unused imports: `unused_fn` (group item), `lib`
+// (module alias), and `helper` (super item in src/service.cat) are
+// never used and must be reported; `Point`, `add`, and `service`
+// are used and must not be.
+import src.lib.{ Point, add, unused_fn }
+import src.lib as lib
+import src.service
+
+fn main() {
+    val point = Point.new(3, 4)
+    println(point.sum() + add(1, 2) + service.total())
+}

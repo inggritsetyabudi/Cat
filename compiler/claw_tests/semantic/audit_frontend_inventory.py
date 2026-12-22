@@ -32,6 +32,8 @@ def read(root, rel):
 
 
 def tree_text(root, rel, suffixes=(".cpp", ".h")):
+    if isinstance(rel, (list, tuple)):
+        return "\n".join(tree_text(root, item, suffixes) for item in rel)
     base = root / rel
     if base.is_file():
         return base.read_text(errors="ignore")
@@ -83,7 +85,8 @@ def main():
         "hir": "compiler/claw_ir/hir",
         "mir": "compiler/claw_ir/mir",
         "lir": "compiler/claw_ir/lir",
-        "dead_code": "compiler/claw_driver/driver_dead_code.cpp",
+        "dead_code": ["compiler/claw_driver/driver_dead_code.cpp",
+                      "compiler/claw_driver/driver_dead_code_imports.cpp"],
     }
     casts = {}
     for name, rel in layers.items():

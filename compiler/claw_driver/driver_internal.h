@@ -194,6 +194,11 @@ std::vector<claw::frontend::Diagnostic> collectProjectWarnings(
 std::vector<claw::frontend::Diagnostic> collectDeadCodeWarnings(
     const claw::workspace::LoadedProject& project);
 
+// CAT0301 unused-import warnings for one loaded unit (see
+// driver_dead_code_imports.cpp for the false-positive guards).
+std::vector<claw::frontend::Diagnostic> collectUnusedImportWarnings(
+    const claw::workspace::LoadedUnit& unit);
+
 void neutralizeRootEntrySharedDecls(claw::workspace::LoadedProject& project);
 
 void validateEntryPoint(

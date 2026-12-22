@@ -365,10 +365,10 @@ bound generik.
 | F-DECL-11 | `share fn/shape/choice/contract` export; hanya share bisa diimport (Setya 18 Des; contract 22 Des 2026) | ● | ● | ◐ | ● | — (exempt) | CAT0003/CAT0006 | `revise_bad_private_item_import`, `revise_bad_private_type_export`; `share fn` di dalam `implements` mengekspor method itu bersama shape-nya (21 Des 2026); blok inherent pada tipe impor = orphan ditolak bernama (22 Des 2026, `revise_bad_cross_module_orphan_inherent`); `share contract` diekspor-diimpor dengan identitas modul pendefinisi (alias = kontrak sama, nama sama modul lain = kontrak beda) dan implementasi manual menyeberang bersama share shape/contract-nya (`revise_cross_module_contracts`, `revise_cross_module_contract_bounds`, `revise_same_name_contracts`); HIR mencetak `share` sejak 22 Des 2026 |
 | F-DECL-12 | `share implements` ditolak / `share contract` diekspor | ● | ● | ◐ | ● | — | CAT0002 | `share implements` tetap ditolak bernama+tutor di parser sejak 21 Des 2026 (`revise_bad_share_implements.cat`) karena blok implements bukan item impor; `share contract` diterima dan diekspor-diimpor sejak keputusan Setya 22 Des 2026 (`revise_share_contract.cat`, `revise_cross_module_contracts`); `share fn` di implementasi contract ditolak karena implementasi diekspor sebagai satu unit. Probe P7 lama: share dibuang diam-diam, nol efek |
 | F-DECL-13 | `static name: T = literal` scalar whitelist + `Pool[T, N]` payload tanpa drop dengan `take()`, nama kecil (PRD §20.6, §22 butir 14) | ● | ● | ● | ● | ○ | CAT0006 | `revise_bad_static.cat`, `revise_static_str_return.cat`, `revise_bad_maturity_static_string.cat`; HIR mencetak `hir.static` sejak 22 Des 2026 (sebelumnya dibuang diam-diam); unused static tidak dilaporkan; inisialisasi non-literal ditolak |
-| F-DECL-14 | `import a.b.c` namespace + `as alias` | ● | ● | ◐ | ● | ○ | CAT0003 | `revise_module_aliases/`; HIR mencetak alias import sejak 22 Des 2026; unused import tidak dilaporkan |
-| F-DECL-15 | `import a.b.{ item, Shape as Alias }` | ● | ● | ● | ● | ○ | CAT0003 | import shape/choice/contract wajib kapital (Setya 18 Des); `revise_bad_case_module_*` |
-| F-DECL-16 | `import work.module.name` / `work.module.{...}` / `work.module.Shape` | ● | ● | ◐ | ● | ○ | CAT0003 | `work` = root workspace (Setya 18 Des); terparse sebagai path biasa, sema/workspace yang memberi arti |
-| F-DECL-17 | `import super.{ item }` satu level (PRD §17) | ● | ● | ◐ | ● | ○ | CAT0003 | `revise_super_import/`, `revise_bad_super_directory/`; `import super.name` tanpa kurung tidak terparse — probe P8: `error[CAT0002]: Expected '{' for import items` |
+| F-DECL-14 | `import a.b.c` namespace + `as alias` | ● | ● | ◐ | ● | ● | CAT0003 | `revise_module_aliases/`; HIR mencetak alias import sejak 22 Des 2026; unused import dilaporkan CAT0301 sejak 22 Des 2026 (`revise_dead_code_unused_import/`) |
+| F-DECL-15 | `import a.b.{ item, Shape as Alias }` | ● | ● | ● | ● | ● | CAT0003 | import shape/choice/contract wajib kapital (Setya 18 Des); `revise_bad_case_module_*`; item grup tak terpakai dilaporkan per nama CAT0301 (22 Des 2026) |
+| F-DECL-16 | `import work.module.name` / `work.module.{...}` / `work.module.Shape` | ● | ● | ◐ | ● | ● | CAT0003 | `work` = root workspace (Setya 18 Des); terparse sebagai path biasa, sema/workspace yang memberi arti; item langsung tak terpakai dilaporkan CAT0301 (22 Des 2026) |
+| F-DECL-17 | `import super.{ item }` satu level (PRD §17) | ● | ● | ◐ | ● | ● | CAT0003 | `revise_super_import/`, `revise_bad_super_directory/`; `import super.name` tanpa kurung tidak terparse — probe P8: `error[CAT0002]: Expected '{' for import items`; item super tak terpakai dilaporkan CAT0301 (22 Des 2026) |
 | F-DECL-18 | siklus import, alias ganda, path tak teratasi, bocor tipe privat | ● | ● | — | — | — | CAT0003 | `revise_bad_module_cycle/`, `revise_bad_duplicate_module_aliases/` |
 | F-DECL-19 | `foreign c { fn ... }` (PRD §15, §22 butir 6) | ● | ● | ● | ◐ | — (exempt) | CAT0002/CAT0006/CAT0303 | keputusan final Setya 19 Des 2026 poin 6: signature hanya di kode, claw.toml penautan; parser menolak bahasa selain c/body/self/share/annotation/blok kosong bernama, sema external contract raw-only (panggilan hanya raw, tipe skalar terbukti + `raw CStr`), HIR `hir.foreign c fn`, MIR/LIR metadata fromForeignBlock, admission menerima lowering skalar (Int32/Int64/UInt32/UInt64/USize/Float32/Float64, return Unit) di dalam raw melawan libc default lewat external contract yang sama, `raw CStr` ditolak bernama; signature legacy claw.toml warning CAT0303 masih bekerja (`compiler/claw_tests/semantic/fixtures/foreign_c/`, `revise_foreign_c_scalar.cat`) |
 | F-DECL-20 | annotation `@constructor/@test/@deprecated` (PRD §15) | ● | ● | ● | ● | ● | CAT0002/CAT0006 | keputusan final Setya 19 Des 2026 poin 7 menutup [conflict] butir 2: token `@` (TokenKind At), daftar tertutup PRD §15, annotation tak dikenal (`@derive`/`@inline`) error bernama tidak diabaikan, tanpa `@` ditolak bernama, argumen/duplikat/target salah ditolak; `@constructor` shape non-generik membangkitkan `new` di modul yang sama, `@test` fn root dead-code, `@deprecated` fn/metode warning di call site (`revise_annotation_builtins.cat`, `revise_annotation_deprecated.cat`, `revise_bad_annotation_*.cat`) |
@@ -523,7 +523,17 @@ closure, binding scan item/index, binding pattern bersarang
 (22 Des 2026; nama polos di puncak cabang pick tidak dilaporkan
 karena bisa berupa tag varian `None`, dan `_` selalu dikecualikan);
 fungsi privat top-level tak terjangkau dari
-main/share/metode/contract/static, termasuk rantai mati. Warning amber
+main/share/metode/contract/static, termasuk rantai mati; import
+tak terpakai per nama (item grup, alias, modul, item langsung,
+super) sejak 22 Des 2026 — nama yang ditulis di mana pun (tipe,
+nilai, literal, metode statis, bound, implements, cabang mati,
+raw) dihitung terpakai, dan import shape/choice/contract tanpa
+nama tertulis yang plausibel terpakai lewat metode receiver/
+field/contract, varian pick/`is`, derived show/default, bound
+generik, atau f-string tidak dilaporkan (pengaman false-positive
+terhadap registrasi impl yang menyeberang bersama import;
+`revise_dead_code_unused_import/` +
+`revise_dead_code_unused_import_clean/`). Warning amber
 check/debug, error release + CAT0008. Teks sesuai persetujuan Setya
 19 Des.
 
@@ -534,7 +544,6 @@ sebagai celah kelengkapan, bukan disembunyikan:
 | Bentuk tak dilaporkan | Alasan tercatat |
 |---|---|
 | shape/choice/static tak terpakai | disengaja (SPEC) |
-| import/item import tak terpakai | tidak disebut SPEC; celah |
 | metode implements/contract tak terpakai | root tanpa syarat di kode; celah |
 | field shape tak pernah dibaca, varian choice tak pernah dibangun | tidak disebut; celah |
 | kondisi konstan selain Bool literal (`if 1 < 2`, `loop 1 == 2`) | disengaja AST-only |
