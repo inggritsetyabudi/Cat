@@ -1,0 +1,35 @@
+// The type path rejects every receiver kind: by-value `self`,
+// `self: ref mut`, and a choice method. Each call below must be
+// written on a value instead (`point.consume()`, `point.bump()`,
+// `signal.code()`).
+shape Point {
+    x: Int32
+}
+
+implements Point {
+    fn consume(self) -> Int32 {
+        return self.x
+    }
+
+    fn bump(self: ref mut) {
+        self.x = self.x + 1
+    }
+}
+
+choice Signal {
+    on,
+    off
+}
+
+implements Signal {
+    fn code(self: ref) -> Int32 {
+        return 1
+    }
+}
+
+fn main() -> Int32 {
+    println(Point.consume())
+    Point.bump()
+    println(Signal.code())
+    return 0
+}

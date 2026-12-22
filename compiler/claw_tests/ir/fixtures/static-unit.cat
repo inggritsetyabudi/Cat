@@ -1,0 +1,8 @@
+// A Unit static is a supported static type with the empty-tuple
+// literal; MIR/LIR must carry the same "unit" value as every other
+// Unit expression, never the "<unknown_init>" placeholder.
+static marker: Unit = ()
+
+fn main() {
+    print(1)
+}

@@ -1,0 +1,11 @@
+// A shared receiver method keeps the same rule across modules:
+// `Vault.new(...)` is an associated factory and stays legal,
+// `Vault.reveal()` has no receiver and is rejected; the value
+// spelling is `vault.reveal()`.
+import src.vault.{ Vault }
+
+fn main() {
+    val vault = Vault.new(3)
+    println(vault.reveal())
+    println(Vault.reveal())
+}

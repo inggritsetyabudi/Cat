@@ -203,6 +203,9 @@ MirValue lowerExpr(
         return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
     }
     if (auto* pickExpr = dynamic_cast<const PickExpr*>(expr)) {
+        if (pickExpr->branches.empty()) {
+            throwMirInternal(pickExpr->span, "empty pick");
+        }
         const MirValue value = lowerExpr(sema, pickExpr->value.get(), context, blockIndex);
         if (value.terminates) {
             return value;
@@ -278,9 +281,6 @@ MirValue lowerExpr(
             return hasResult ? MirValue{result, type, false} : MirValue{"unit", "Unit", true};
         }
         if (pickedType && pickedType->name == "Tuple") {
-            if (pickExpr->branches.empty()) {
-                return MirValue{"unit", type, true, true};
-            }
             const auto& branch = pickExpr->branches.front();
             if (branch.tuplePattern) {
                 lowerTuplePickPattern(branch.tuplePattern, value, *pickedType, context, blockIndex);
@@ -589,7 +589,7 @@ MirValue lowerExpr(
             } else if (ordering) {
                 const std::string compared = context.tempName();
                 appendInst(context, blockIndex,
-                    MirBinaryInst{compared, binaryOpName(binary->op),
+                    MirBinaryInst{compared, binaryOpName(binary->op, binary->span),
                         MirValue{result, "Int32", false}, MirValue{"0", "Int32", false}, "Bool"});
                 result = compared;
             }
@@ -617,9 +617,10 @@ MirValue lowerExpr(
         }
         const std::string result = context.tempName();
         const std::string type = exprType(sema, expr);
+        const std::string opName = binaryOpName(binary->op, binary->span);
         appendInst(context, blockIndex, MirBinaryInst{
-            result, binaryOpName(binary->op), left, right, type,
-            overflowCheckForBinary(binaryOpName(binary->op), type)});
+            result, opName, left, right, type,
+            overflowCheckForBinary(opName, type)});
         std::vector<MirTemporaryDrop> borrowedOwners = left.borrowedOwners;
         for (const auto& owner : right.borrowedOwners) {
             appendUniqueTemporaryDrop(borrowedOwners, owner);
@@ -992,14 +993,7 @@ MirValue lowerExpr(
     // accepts. Reaching here means a node kind was added without
     // its MIR lowering; fail loudly as a compiler bug instead of
     // flowing a placeholder "<expr>" value into the program.
-    throw DiagnosticError(
-        "internal error: unhandled MIR expression",
-        {Diagnostic("mir",
-                    "internal error: MIR has no lowering for this "
-                    "expression. This is a compiler bug, not a problem "
-                    "in your code; please report it with the source "
-                    "that triggered it.",
-                    expr ? expr->span : SourceSpan{})});
+    throwMirInternal(expr ? expr->span : SourceSpan{}, "expression");
 }
 
 } // namespace mir_detail

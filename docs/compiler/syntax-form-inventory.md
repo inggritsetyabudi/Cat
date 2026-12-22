@@ -62,7 +62,7 @@ declarations, with non-fatal warnings carried on the module).
 | `contract Name { fn ... }` / `share contract Name { ... }` (`ContractDecl`) | accepted+validated | `revise_contract.cat`, `revise_share_contract.cat`; duplicate/unknown contract methods rejected; shared contracts import by name/alias |
 | `implements Name { fn ... }` (`ImplementsDecl`) | accepted+validated | methods incl. `self: ref` / `ref mut`; `revise_implements.cat` |
 | `implements Name with Contract { ... }` | accepted+validated | `revise_contract.cat`, `revise_implements_advanced.cat` |
-| `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/integer widths/USize/Float32/Float64 literal only, plus `Pool[T, N]` with a no-drop payload initialized `Pool[T, N].new()` and accessed only through `take()`; other types and non-literal initializers honestly rejected |
+| `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/Unit/integer widths/USize/Float32/Float64 literal only, plus `Pool[T, N]` with a no-drop payload initialized `Pool[T, N].new()` and accessed only through `take()`; other types and non-literal initializers honestly rejected |
 | `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice/contract imports; cycles/privacy/duplicates rejected |
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
 | `foreign` declarations / PRD `foreign c` | scalar slice accepted | `foreign c` scalar signatures called inside `raw { }` lower natively against the default libc through the shared external contract; `raw CStr`, variadic, and non-libc linking (claw.toml linking keys unpinned) rejected by name or unimplemented; legacy safe-contract workspace fixture keeps working |
@@ -159,7 +159,7 @@ declarations, with non-fatal warnings carried on the module).
 | `value is variant` (`KwIs`) | accepted+validated | tests a choice variant (incl. Result/Maybe), yields Bool, binds nothing, does not consume; non-choice/unknown variant/binding form honestly rejected (`revise_is_operator.cat`, `revise_bad_is_*.cat`) |
 | postfix `!` | honestly rejected | rewrite/macro staged to v1.x; no silent parsing as something else |
 | direct call `f(args)` (`CallExpr`) | accepted+validated | positional; arity/type checked; `main` not callable |
-| method call `value.method(args)` (`MemberExpr` + call) | accepted+validated | static dispatch; contract and inherent methods |
+| method call `value.method(args)` (`MemberExpr` + call) | accepted+validated | static dispatch; contract and inherent methods; receiver method through the type/contract name (`Point.get()`, `Measurable.measure()`) honestly rejected, associated functions without `self` (`Point.new()`, `Type.default()`) accepted through the type path |
 | field access `value.field`, nested `value.inner.left` (`MemberExpr`) | accepted+validated | sema/HIR/MIR/LIR accept nested reads through borrows; direct-backend lowering of the borrowed-nested form is the Fase 0 divergence (close-in-direct), not a sema rejection |
 | index read `value[i]` (`IndexExpr`) | accepted+validated | bounds-checked; Array/Vec/Span/Str-range forms per their rows |
 | borrow `ref place`, `ref mut place`, `ref[s] place` (`BorrowExpr`) | accepted+validated | temporary borrows and Vec-element borrows (use Span) rejected |

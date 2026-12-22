@@ -134,4 +134,40 @@ for expect in \
   fi
 done
 
+# Sealed MIR fallbacks: a Unit static lowers to the "unit" value,
+# never the "<unknown_init>" placeholder, and passes the gate.
+check_ok "static-unit" "$SCRIPT_DIR/fixtures/static-unit.cat"
+mir_output="$("$CLAW_EXE" mir "$SCRIPT_DIR/fixtures/static-unit.cat")"
+if [[ "$mir_output" != *"mir.static marker: Unit = unit"* ]]; then
+  echo "MIR static Unit did not lower to the unit value" >&2
+  echo "$mir_output" >&2
+  exit 1
+fi
+if [[ "$mir_output" == *"<unknown_init>"* ]]; then
+  echo "MIR still carries the <unknown_init> placeholder" >&2
+  exit 1
+fi
+
+# A placeholder that still reaches MIR (closure-field call result
+# typed "<unknown>", staged at backend admission) is a mir-check
+# note finding, not a clean report and not a definite failure:
+# the LIR dump through the enforced gate must still succeed.
+placeholder_fixture="$SCRIPT_DIR/fixtures/closure-field-call.cat"
+echo "[mir-check/placeholder] closure-field-call"
+report="$("$CLAW_EXE" mir-check "$placeholder_fixture" 2>&1)"
+if [[ "$report" != *"code=placeholder-value"* || "$report" != *"<unknown>"* ]]; then
+  echo "mir-check did not report the placeholder finding" >&2
+  echo "$report" >&2
+  exit 1
+fi
+if [[ "$report" != *"mir-check result=ok definite=0"* ]]; then
+  echo "placeholder finding must stay a note, not a definite failure" >&2
+  echo "$report" >&2
+  exit 1
+fi
+if ! "$CLAW_EXE" lir "$placeholder_fixture" >/dev/null 2>&1; then
+  echo "lir lowering must not be blocked by the placeholder note" >&2
+  exit 1
+fi
+
 echo "mir-check tests passed"

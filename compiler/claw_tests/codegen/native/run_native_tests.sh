@@ -1007,6 +1007,17 @@ if [[ "$implements_adv_stdout" != "24" ]]; then
   exit 1
 fi
 
+echo "[build/pass] test_native/revise_typepath_associated.cat"
+typepath_assoc_output="$ARTIFACT_DIR/revise_typepath_associated.exe"
+rm -f "$typepath_assoc_output" "${typepath_assoc_output%.exe}.ll"
+"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_typepath_associated.cat" "$typepath_assoc_output" >/dev/null
+expect_generated_ll "$typepath_assoc_output"
+typepath_assoc_stdout="$(normalize_stdout "$typepath_assoc_output")"
+if [[ "$typepath_assoc_stdout" != "7" ]]; then
+  echo "revised typepath associated native output was unexpected: $typepath_assoc_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] test_native/revise_static.cat"
 static_output="$ARTIFACT_DIR/revise_static.exe"
 rm -f "$static_output" "${static_output%.exe}.ll"

@@ -106,7 +106,10 @@ std::optional<size_t> lowerStmt(
                     oldResult, *indexedObject, *indexedIndex, exprType(sema, assign->target.get())});
                 oldValue = MirValue{oldResult, exprType(sema, assign->target.get()), false};
             } else {
-                oldValue = MirValue{"<unsupported>", exprType(sema, assign->target.get()), false};
+                // Sema rejects every target that is not a name, a
+                // field, or an index ("Unsupported assignment
+                // target"), so this is a lowering gap.
+                throwMirInternal(assign->span, "assignment target");
             }
 
             const MirValue right = lowerExpr(sema, assign->value.get(), context, currentBlockIndex);
@@ -115,9 +118,10 @@ std::optional<size_t> lowerStmt(
             }
             const std::string result = context.tempName();
             const std::string type = exprType(sema, assign->target.get());
+            const std::string opName = binaryOpName(binaryOperator, assign->span);
             appendInst(context, currentBlockIndex, MirBinaryInst{
-                result, binaryOpName(binaryOperator), oldValue, right, type,
-                overflowCheckForBinary(binaryOpName(binaryOperator), type)});
+                result, opName, oldValue, right, type,
+                overflowCheckForBinary(opName, type)});
             value = MirValue{result, type, false};
         }
         appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
@@ -150,8 +154,9 @@ std::optional<size_t> lowerStmt(
             appendInst(context, currentBlockIndex, MirStoreIndexInst{*indexedObject, *indexedIndex, value});
             return currentBlockIndex;
         }
-        appendInst(context, currentBlockIndex, MirStoreInst{"<unsupported>", value});
-        return currentBlockIndex;
+        // Same seal as the compound form above: sema admits only
+        // name/field/index targets.
+        throwMirInternal(assign->span, "assignment target");
     }
 
     if (auto* returnStmt = dynamic_cast<const ReturnStmt*>(stmt)) {
@@ -314,6 +319,12 @@ std::optional<size_t> lowerStmt(
     }
 
     if (auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
+        if (pick->branches.empty()) {
+            // Sema requires at least one branch (exhaustiveness);
+            // an empty pick must not lower to a switch with no
+            // cases or vanish as a silent terminator.
+            throwMirInternal(pick->span, "empty pick");
+        }
         const MirValue value = lowerExpr(sema, pick->value.get(), context, currentBlockIndex);
         if (value.terminates) {
             return std::nullopt;
@@ -376,9 +387,6 @@ std::optional<size_t> lowerStmt(
             return context.addBlock(joinLabel);
         }
         if (pickedType && pickedType->name == "Tuple") {
-            if (pick->branches.empty()) {
-                return std::nullopt;
-            }
             const auto& branch = pick->branches.front();
             if (branch.tuplePattern) {
                 lowerTuplePickPattern(branch.tuplePattern, value, *pickedType, context, currentBlockIndex);
@@ -482,20 +490,32 @@ std::optional<size_t> lowerStmt(
     }
 
     if (dynamic_cast<const StopStmt*>(stmt)) {
-        appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
         const auto* loop = context.currentLoop();
-        appendInst(context, currentBlockIndex, MirStopInst{loop ? loop->breakLabel : std::string{}});
+        if (!loop) {
+            // Sema rejects `stop` outside a loop (CAT0006); an
+            // empty target label here is a lowering gap.
+            throwMirInternal(stmt->span, "stop with no enclosing loop");
+        }
+        appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
+        appendInst(context, currentBlockIndex, MirStopInst{loop->breakLabel});
         return std::nullopt;
     }
 
     if (dynamic_cast<const SkipStmt*>(stmt)) {
-        appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
         const auto* loop = context.currentLoop();
-        appendInst(context, currentBlockIndex, MirSkipInst{loop ? loop->continueLabel : std::string{}});
+        if (!loop) {
+            throwMirInternal(stmt->span, "skip with no enclosing loop");
+        }
+        appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
+        appendInst(context, currentBlockIndex, MirSkipInst{loop->continueLabel});
         return std::nullopt;
     }
 
-    return currentBlockIndex;
+    // Dispatch above is exhaustive over the statement kinds sema
+    // accepts. Reaching here means a node kind was added without
+    // its MIR lowering; fail loudly instead of silently dropping
+    // the statement from the program.
+    throwMirInternal(stmt ? stmt->span : SourceSpan{}, "statement");
 }
 
 } // namespace mir_detail

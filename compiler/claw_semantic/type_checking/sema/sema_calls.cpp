@@ -580,9 +580,14 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     opaqueExternalCall = true;
                     opaqueExternalCallee = describeCalleeExpr(call->callee.get());
                 }
-            } else if (sym && (sym->kind == SymbolKind::Shape || sym->kind == SymbolKind::Choice)) {
-                const std::string qualifiedName = objectIdent->name + "." + member->member;
-                signature = lookupFunctionSignature(qualifiedName);
+            } else if (sym && (sym->kind == SymbolKind::Shape ||
+                               sym->kind == SymbolKind::Choice ||
+                               sym->kind == SymbolKind::Contract)) {
+                if (analyzeTypePathCall(call, objectIdent->name,
+                                        member->member, sym->kind,
+                                        signature, type)) {
+                    return true;
+                }
                 if (signature) {
                     skipCalleeAnalysis = true;
                 }
