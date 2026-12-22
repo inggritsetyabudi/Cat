@@ -1,0 +1,9 @@
+@constructor
+share shape Crate[T] {
+    share value: T
+}
+
+fn main() {
+    val crate = Crate.new(7)
+    println(crate.value)
+}

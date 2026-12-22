@@ -6,6 +6,7 @@
 #include "claw_frontend/ast/ast.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 
 namespace claw::frontend {
@@ -34,6 +35,58 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     // the ordinary path inside the handler.
     if (analyzeDefaultCall(call, type)) {
         return true;
+    }
+
+    // Qualified constructor/method path (`api.Point.new(...)`):
+    // a module namespace exposes shared functions to call and
+    // shared types to import by name; it is not a type path.
+    // Reject once here with the import-by-name tutor instead of
+    // analyzing `api.Point` as a value twice downstream.
+    if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
+        if (auto* inner = dynamic_cast<MemberExpr*>(member->object.get())) {
+            if (auto* objectIdent = dynamic_cast<IdentExpr*>(inner->object.get())) {
+                const auto sym = lookupSymbol(objectIdent->name);
+                if (sym && sym->kind == SymbolKind::Module &&
+                    !inner->member.empty() &&
+                    inner->member.front() >= 'A' &&
+                    inner->member.front() <= 'Z') {
+                    for (auto& arg : call->args) {
+                        analyzeExpr(arg.get());
+                    }
+                    const bool exportedType = sym->moduleInfo &&
+                        sym->moduleInfo->exportedItems.contains(inner->member) &&
+                        sym->moduleInfo->exportedItems.at(inner->member).kind !=
+                            SymbolKind::Function;
+                    if (exportedType) {
+                        reportError(
+                            call,
+                            "Qualified type paths are not part of Cat: `" +
+                                objectIdent->name + "." + inner->member + "." +
+                                member->member +
+                                "(...)` cannot call through a module name. "
+                                "Hint: import the type by name, for example "
+                                "`import ...{ " + inner->member +
+                                " }`, then write `" + inner->member + "." +
+                                member->member + "(...)`.");
+                    } else {
+                        reportError(
+                            call,
+                            "Module '" + objectIdent->name +
+                                "' does not share a type named '" +
+                                inner->member + "', so `" + objectIdent->name +
+                                "." + inner->member + "." + member->member +
+                                "(...)` cannot be called. Hint: only a "
+                                "`share shape` or `share choice` crosses a "
+                                "module boundary; mark it `share` in its "
+                                "module and import it by name, for example "
+                                "`import ...{ " + inner->member + " }`.");
+                    }
+                    type = makeUnknownType();
+                    analysisResult.exprTypes[call] = type;
+                    return true;
+                }
+            }
+        }
     }
 
     if (isCharFromCall(call->callee.get())) {
@@ -566,7 +619,15 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             // reject the very call it names.
                             skipCalleeAnalysis = true;
                         } else if (exported->second.kind != SymbolKind::Function) {
-                            reportError(call, "Module member is not callable: " + objectIdent->name + "." + member->member);
+                            reportError(
+                                call,
+                                "Module member '" + objectIdent->name + "." +
+                                    member->member +
+                                    "' is a type, not a callable. Hint: "
+                                    "import it by name, for example "
+                                    "`import ...{ " + member->member +
+                                    " }`, then construct it with `" +
+                                    member->member + ".new(...)`.");
                             skipCalleeAnalysis = true;
                         } else {
                             externalCall = true;
@@ -574,7 +635,44 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             opaqueExternalCallee = describeCalleeExpr(call->callee.get());
                         }
                     } else {
-                        reportError(call, "Module '" + objectIdent->name + "' does not expose callable member '" + member->member + "'.");
+                        // Private and nonexistent members look the
+                        // same through a namespace (only the shared
+                        // surface is visible here); say so and name
+                        // both fixes, plus the exact spelling when
+                        // only the case differs.
+                        std::string caseMatch;
+                        for (const auto& [exportedName, exportedBinding] :
+                             sym->moduleInfo->exportedItems) {
+                            (void)exportedBinding;
+                            if (exportedName.size() == member->member.size()) {
+                                bool same = true;
+                                for (size_t i = 0; i < exportedName.size(); ++i) {
+                                    if (std::tolower(static_cast<unsigned char>(exportedName[i])) !=
+                                        std::tolower(static_cast<unsigned char>(member->member[i]))) {
+                                        same = false;
+                                        break;
+                                    }
+                                }
+                                if (same) {
+                                    caseMatch = exportedName;
+                                    break;
+                                }
+                            }
+                        }
+                        reportError(
+                            call,
+                            "Module '" + objectIdent->name +
+                                "' does not expose callable member '" +
+                                member->member + "'. Hint: " +
+                                (caseMatch.empty()
+                                     ? "only a `share fn` can be called "
+                                       "through a module name; check the "
+                                       "spelling, or mark the function "
+                                       "`share` in its module and import "
+                                       "it by name."
+                                     : "names are case-sensitive; did you "
+                                       "mean `" + objectIdent->name + "." +
+                                           caseMatch + "(...)`?"));
                         skipCalleeAnalysis = true;
                     }
                 } else {
@@ -899,13 +997,24 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     // closure field of that name was already resolved
                     // above, and a non-closure field falls through to
                     // callee analysis instead.
+                    const ShapeInfo* receiverShape =
+                        lookupShapeForType(receiverType);
                     reportError(
                         call,
                         "Type '" + receiverType.name +
                             "' does not provide method '" + member->member +
                             "'." +
                             builtin_methods::nearMissMethodHint(
-                                receiverType.name, member->member));
+                                receiverType.name, member->member) +
+                            (receiverShape && receiverShape->isForeign
+                                 ? " Hint: only `share fn` methods of '" +
+                                       receiverType.name +
+                                       "' cross its module boundary; a "
+                                       "method without `share` stays "
+                                       "private to its defining module, "
+                                       "so check the spelling or mark it "
+                                       "`share` there."
+                                 : ""));
                     skipCalleeAnalysis = true;
                 }
             }

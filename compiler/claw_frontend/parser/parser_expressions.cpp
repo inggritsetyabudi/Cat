@@ -552,6 +552,33 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             } else {
                 consumeNameToken("Expected member name or numeric tuple projection after '.'");
                 member->member = previous().text;
+                // `api.Point { x: 1 }`: a qualified shape literal.
+                // Types are imported by name and constructed bare
+                // (and a literal is only valid in the defining
+                // module), so name that instead of failing on the
+                // '{' as an unexpected expression.
+                const bool literalBodyAhead =
+                    suppressShapeLiteralDepth == 0 &&
+                    check(TokenKind::LBrace) &&
+                    (checkAhead(1, TokenKind::RBrace) ||
+                     (pos + 2 < tokens.size() &&
+                      isNameToken(tokens[pos + 1].kind) &&
+                      checkAhead(2, TokenKind::Colon)));
+                if (literalBodyAhead && !member->member.empty() &&
+                    member->member.front() >= 'A' &&
+                    member->member.front() <= 'Z') {
+                    failAt(previous(),
+                           "Qualified shape literals are not part of "
+                           "Cat: `" + member->member +
+                               " { ... }` cannot be qualified with a "
+                               "module name. Hint: import the type by "
+                               "name, for example `import ...{ " +
+                               member->member +
+                               " }`, then construct it with `" +
+                               member->member +
+                               ".new(...)` from another module, or a "
+                               "bare literal in its defining module.");
+                }
             }
             expr = std::move(member);
             continue;

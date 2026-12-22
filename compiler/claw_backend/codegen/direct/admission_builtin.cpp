@@ -1,13 +1,97 @@
 #include "claw_backend/codegen/direct/admission_internal.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 
 namespace claw::codegen::direct {
 
 using namespace claw::frontend;
 using namespace admission_detail;
+
+namespace {
+
+bool default_supported(
+    const DirectProgram& program, const std::string& normalized,
+    std::unordered_set<std::string>& active) {
+    const std::string target = strip_direct_ref(normalized);
+    if (target == "Bool" || target == "Char" || target == "Float32" ||
+        target == "Float64" || target == "Str" || target == "String" ||
+        target == "Unit" || is_direct_integer_type(target)) {
+        return true;
+    }
+    const auto resolved = resolve_direct_type(program, target);
+    if (!resolved.has_value()) {
+        return false;
+    }
+    switch (resolved->kind) {
+    case DirectTypeKind::Vec:
+        // Empty Vec: the frontend admits the contract exactly when
+        // the element does, so mirror that even though no element
+        // is constructed. An element already being checked is a
+        // recursive derived shape (`Node { kids: Vec[Node] }`):
+        // the empty Vec is the base case, so it holds coinductively
+        // and construction terminates.
+        if (active.contains(
+                strip_direct_ref(normalize_direct_type(resolved->element_type)))) {
+            return true;
+        }
+        return default_supported(program, resolved->element_type, active);
+    case DirectTypeKind::Array:
+        // Elementwise Array: every element is constructed, so the
+        // element must be supported outright.
+        return default_supported(program, resolved->element_type, active);
+    case DirectTypeKind::Choice:
+        // `Maybe[T].default()` is `None` for every T (frontend
+        // contract fact); a derived user choice has no decided
+        // default variant and stays staged.
+        return type_base_name(target) == "Maybe";
+    case DirectTypeKind::Tuple:
+        for (const DirectFieldInfo& field : resolved->fields) {
+            if (!default_supported(program, field.type, active)) {
+                return false;
+            }
+        }
+        return true;
+    case DirectTypeKind::Shape: {
+        const LirShape* shape = find_direct_shape(program, type_base_name(target));
+        if (shape == nullptr || shape->isViewShape ||
+            std::find(shape->derivedContracts.begin(),
+                      shape->derivedContracts.end(),
+                      "Default") == shape->derivedContracts.end()) {
+            return false;
+        }
+        // A layout cycle through inline fields cannot reach here
+        // (the frontend rejects it), but never recurse forever on
+        // malformed LIR.
+        if (!active.insert(target).second) {
+            return false;
+        }
+        bool supported = true;
+        for (const DirectFieldInfo& field : resolved->fields) {
+            if (!default_supported(program, field.type, active)) {
+                supported = false;
+                break;
+            }
+        }
+        active.erase(target);
+        return supported;
+    }
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
+bool direct_default_supported(
+    const DirectProgram& program, std::string_view type_text) {
+    std::unordered_set<std::string> active;
+    return default_supported(
+        program, normalize_direct_type(type_text), active);
+}
 
 namespace admission_detail {
 
@@ -54,7 +138,11 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // lowers natively. Show renders exactly as f-string
         // interpolation renders the same value into an owned
         // String; Default is the zero initial value (0, 0.0,
-        // false, '\0', empty text, Unit). `@derive`d, container,
+        // false, '\0', empty text, Unit), extended field-by-field
+        // to `@derive(Default)` shapes and containers (empty Vec,
+        // elementwise Array, None Maybe) whose value is already
+        // pinned by the frontend contract facts. Derived Show,
+        // derived choice Default (no decided default variant),
         // generic-parameter, and ArenaError Show/Default stay
         // staged by name: no derived format is invented here. A
         // hand-written contract method still lowers as an ordinary
@@ -111,16 +199,18 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             return;
         }
         const std::string target = strip_direct_ref(normalize_direct_type(call.type));
-        if (!is_builtin_surface(target) && target != "Unit") {
+        if (!direct_default_supported(context.program, target)) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' on type '" + call.type +
                 "' is not supported by the native backend yet: only "
-                "builtin scalar/text/Unit Default lowers natively "
-                "today; derived, container, and generic Default "
-                "lowering is staged (frontend tracking only); "
-                "construct the value explicitly, or write the method "
-                "by hand in an `implements ... with Default` block "
-                "today.");
+                "builtin scalar/text/Unit, container (empty Vec, "
+                "elementwise Array, None Maybe), and "
+                "`@derive(Default)` shape Default lowers natively "
+                "today; derived choice, generic-parameter, and "
+                "hand-written-field Default lowering is staged "
+                "(frontend tracking only); construct the value "
+                "explicitly, or write the method by hand in an "
+                "`implements ... with Default` block today.");
         }
         require_result_type(target);
         return;

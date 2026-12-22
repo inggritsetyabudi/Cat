@@ -80,13 +80,15 @@ DirectTypeInfo require_admitted_type(
     };
     if (type_text_str.find("fn(") != std::string::npos) {
         detail += " (closure lowering admits a `fn(A) -> R` value with "
-                  "scalar captures and scalar/Str parameters and a "
-                  "scalar/Str/Unit return in this slice; owned or "
-                  "aggregate captures, owned/aggregate/borrowed/nested "
-                  "fn signatures, and storing a closure in a payload "
-                  "or collection are staged; a shape/tuple field "
-                  "admits the same scalar signature)"
-                  ". Hint: keep the closure scalar, or use a named "
+                  "scalar/plain borrow captures, owned/aggregate "
+                  "`move` captures, and scalar/Str parameters and a "
+                  "scalar/Str/Unit return in this slice; borrow "
+                  "captures of owned values, owned/aggregate/"
+                  "borrowed/nested fn signatures, and storing a "
+                  "closure in a payload or collection are staged; a "
+                  "shape/tuple field admits the same signature)"
+                  ". Hint: keep the closure signature scalar/Str, "
+                  "capture owned values by `move`, or use a named "
                   "`fn` today";
     } else if (mentions("Float128")) {
         detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"

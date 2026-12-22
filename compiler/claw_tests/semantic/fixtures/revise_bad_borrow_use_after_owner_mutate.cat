@@ -1,0 +1,10 @@
+// Last-use release must not hide a borrow that is used again
+// after the owner changes: `a` is read after `x = 2`, so the
+// assignment still conflicts (CAT0201).
+fn main() {
+    var x = 1
+    val a: ref mut Int32 = ref mut x
+    println(a)
+    x = 2
+    println(a)
+}

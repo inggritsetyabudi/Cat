@@ -65,6 +65,45 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                         "(...)` cannot call it through the type "
                         "name. Hint: call it on a value, for "
                         "example `value.show()`.");
+            } else if (memberName == "new") {
+                // Suggesting `Box.new(...)` here would be circular:
+                // that is exactly the constructor that is missing.
+                // Name how one is declared instead. A generic shape
+                // cannot use `@constructor` or a generic `new` yet,
+                // so its constructor is concrete per instantiation.
+                const ShapeInfo* shape = lookupShape(objectName);
+                const bool genericShape =
+                    shape && !shape->typeParams.empty();
+                const bool foreignShape = shape && shape->isForeign;
+                reportError(
+                    call,
+                    "`" + objectName +
+                        "` does not declare a constructor `new`. Hint: " +
+                        (genericShape
+                             ? "declare a concrete constructor, for "
+                               "example `implements " + objectName +
+                                   "[Int32] { " +
+                                   (foreignShape ? "share " : "") +
+                                   "fn new(...) -> " + objectName +
+                                   "[Int32] { ... } }` in the module that "
+                                   "defines `" + objectName +
+                                   "`; `@constructor` and a generic "
+                                   "`implements " + objectName +
+                                   "[T]` constructor are not supported yet."
+                             : foreignShape
+                                   ? "declare `share fn new(...)` in an "
+                                     "`implements " + objectName +
+                                     "` block (or put `@constructor` on "
+                                     "the shape) in the module that "
+                                     "defines `" + objectName +
+                                     "`; only a shared constructor "
+                                     "crosses the module boundary."
+                                   : "declare one with `implements " +
+                                         objectName +
+                                         " { fn new(...) -> " + objectName +
+                                         " { ... } }`, or put "
+                                         "`@constructor` on the shape to "
+                                         "generate it from its fields."));
             } else {
                 reportError(
                     call,

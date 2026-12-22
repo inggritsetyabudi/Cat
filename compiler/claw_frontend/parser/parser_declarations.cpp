@@ -489,8 +489,22 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
                         "parse",
                         "`@constructor` is not supported on a " +
                             std::string(shape->isViewShape ? "view shape" : "generic shape") +
-                            " yet. Hint: write `implements " + shape->name +
-                            " { fn new(...) }` by hand for this shape.",
+                            " yet. Hint: " +
+                            (shape->isViewShape
+                                 ? "construct it with a literal inside a "
+                                   "`scope` in this module, or write a factory "
+                                   "function here that takes the scoped fields "
+                                   "and returns `" + shape->name + "[s]`."
+                                 : "write a concrete constructor by hand, for "
+                                   "example `implements " + shape->name +
+                                       "[Int32] { " +
+                                       (shape->isShared ? "share " : "") +
+                                       "fn new(...) -> " + shape->name +
+                                       "[Int32] { ... } }`, one per concrete "
+                                       "instantiation you construct; a generic "
+                                       "`implements " + shape->name +
+                                       "[T]` constructor cannot build the "
+                                       "literal yet."),
                         shape->annotations.front().span}});
             }
             // Generate `implements Name { fn new(fields...) -> Name {
@@ -583,7 +597,11 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
     if (match(TokenKind::KwStatic)) {
         validateAnnotations(annotations, "static");
         if (isShared) {
-            failAt(previous(), "`static` cannot be combined with `share`.");
+            failAt(previous(),
+                   "`static` cannot be combined with `share`: a `static` "
+                   "stays private to its module. Hint: expose it through a "
+                   "shared function, for example `share fn get_count() "
+                   "...`, and import that from other modules.");
         }
         auto stat = std::make_unique<StaticDecl>();
         stat->span = spanFromToken(previous());
@@ -621,6 +639,7 @@ std::vector<TypeBound> Parser::parseBoundClause() {
                     bound.param + ": Show`");
         consumeNameToken("Expected a contract name after ':' in the 'with' bound clause");
         bound.contract = previous().text;
+        rejectQualifiedTypeName(previous(), bound.contract);
         if (check(TokenKind::LBracket)) {
             bound.contractArgs = parseBracketTypeArguments();
         }
@@ -766,6 +785,7 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
 
     consumeNameToken("Expected shape name after 'implements'");
     impl->typeName = previous().text;
+    rejectQualifiedTypeName(previous(), impl->typeName);
     if (check(TokenKind::LBracket)) {
         // Target type arguments as written: `Box[T]` declares the
         // block generic over T, `Box[Int32]` implements for one
@@ -795,6 +815,7 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
         } else {
             consumeNameToken("Expected contract name after 'with'");
             impl->contractName = previous().text;
+            rejectQualifiedTypeName(previous(), *impl->contractName);
             if (check(TokenKind::LBracket)) {
                 impl->contractArgs = parseBracketTypeArguments();
             }
@@ -915,6 +936,27 @@ std::unique_ptr<ChoiceDecl> Parser::parseChoiceDeclaration() {
     return choice;
 }
 
+void Parser::rejectQualifiedTypeName(const Token& firstToken,
+                                     const std::string& firstName) {
+    if (!check(TokenKind::Dot) || pos + 1 >= tokens.size() ||
+        !isNameToken(tokens[pos + 1].kind)) {
+        return;
+    }
+    std::string qualified = firstName;
+    std::string lastSegment = firstName;
+    while (match(TokenKind::Dot)) {
+        consumeNameToken("Expected a name after '.' in a qualified name");
+        lastSegment = previous().text;
+        qualified += "." + lastSegment;
+    }
+    failAt(firstToken,
+           "Qualified type names are not part of Cat: `" + qualified +
+               "` cannot be written where a type is expected. Hint: "
+               "import the type by name, for example `import ...{ " +
+               lastSegment + " }`, then write the bare name `" +
+               lastSegment + "`.");
+}
+
 std::unique_ptr<TypeNode> Parser::parseType() {
     DepthGuard guard(*this);
     auto type = std::make_unique<TypeNode>();
@@ -1008,6 +1050,7 @@ std::unique_ptr<TypeNode> Parser::parseType() {
 
     consumeNameToken("Expected type name");
     type->name = previous().text;
+    rejectQualifiedTypeName(previous(), type->name);
 
     if (check(TokenKind::LBracket)) {
         if (type->name == "Array") {

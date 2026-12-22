@@ -1,0 +1,55 @@
+// Dataflow borrow (PRD section 22 point 5): a borrow ends at
+// the carrier binding's last use, not at the end of its lexical
+// scope. Mutating the owner, borrowing it again, or growing a
+// Vec after the view's last read is legal; the MIR borrow gate
+// proves the same liveness property over the CFG.
+fn branch_only(c: Bool) -> Int32 {
+    var x = 1
+    val r: ref Int32 = ref x
+    if c {
+        println(r)
+    } else {
+        x = 2
+    }
+    return x
+}
+
+fn early_return(c: Bool) -> Int32 {
+    var x = 1
+    val r: ref mut Int32 = ref mut x
+    if c {
+        return r
+    }
+    x = 2
+    return x
+}
+
+fn main() {
+    var x = 1
+    val a: ref mut Int32 = ref mut x
+    println(a)
+    x = 2
+    val b: ref mut Int32 = ref mut x
+    println(b)
+
+    var data = vec[1, 2, 3]
+    val view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    println(data[3])
+
+    var total = 0
+    var i = 0
+    loop i < 3 {
+        val cell: ref mut Int32 = ref mut total
+        cell = cell + 1
+        println(cell)
+        total = total + 10
+        i = i + 1
+    }
+    println(total)
+    println(branch_only(true))
+    println(branch_only(false))
+    println(early_return(true))
+    println(early_return(false))
+}

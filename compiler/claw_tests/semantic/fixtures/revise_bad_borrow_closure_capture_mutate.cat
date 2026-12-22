@@ -1,0 +1,10 @@
+// A carrier mentioned inside a closure body can be used
+// whenever the closure runs, so it never releases early:
+// mutating the owner before the call still conflicts.
+fn main() {
+    var x = 1
+    val r: ref Int32 = ref x
+    val f = || r + 1
+    x = 10
+    println(f())
+}

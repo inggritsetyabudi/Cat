@@ -1,8 +1,17 @@
-// Container Show/Default is staged by name at admission: only the
-// builtin scalar/text surface lowers natively today. No silent
-// fallback, no invented container format.
+// Derived choice Default is staged by name at admission: which
+// variant is the default is not decided, so no variant is
+// invented here. `@derive(Default)` shapes and containers lower
+// natively (revise_derive_default_native.cat).
+@derive(Default)
+choice Token {
+    number(Int32)
+    empty
+}
+
 fn main() -> Int32 {
-    val values = Vec[Int32].default()
-    println(values.len())
-    return 0
+    val token = Token.default()
+    pick token {
+        number(value) { return value }
+        empty { return 0 }
+    }
 }

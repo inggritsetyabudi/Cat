@@ -1,5 +1,5 @@
-// Frontend-complete, native-staged: derived Show/Default lowering
-// is rejected by name at admission (builtin scalar/text executes).
+// Derived Default lowers natively field-by-field; derived Show
+// stays rejected by name at admission (no format is invented).
 @derive(Show, Default)
 shape Point {
     x: Int32

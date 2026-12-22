@@ -1,0 +1,15 @@
+// Field assignment writes the capture's storage, so a borrow
+// capture may not do it.
+shape Counter {
+    n: Int32
+}
+
+fn main() -> Int32 {
+    var counter = Counter { n: 1 }
+    val bump = || -> {
+        counter.n = 99
+        return counter.n
+    }
+    println(bump())
+    return 0
+}

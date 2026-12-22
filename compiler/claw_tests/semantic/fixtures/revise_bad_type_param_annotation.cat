@@ -1,0 +1,8 @@
+fn identity[T](value: T) -> T {
+    val copy: T = value
+    return copy
+}
+
+fn main() {
+    println(identity(7))
+}

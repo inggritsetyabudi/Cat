@@ -112,8 +112,9 @@ CASES = {**ADMITTED, **EXTRA}
 
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
-# user/derived Show f-string interpolation and owned closure
-# captures are staged (builtin Show and scalar closures execute),
+# user/derived Show f-string interpolation and borrow captures
+# of owned values are staged (builtin Show and scalar/plain
+# borrow plus owned/aggregate move captures execute),
 # Arena.pool(...) is not a constructor (Pool[T, N] is its own type
 # with inline native lowering, executed in the S11 row).
 # Needles are substrings of the real diagnostics; sentinels must stay
@@ -125,25 +126,25 @@ EXTRA_REJECTED = {
     # type stays rejected by name with sentinel intact.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
                               "user, derived, and container Show lowering is staged"),
-    "closure-owned-capture-staged": (
-        FIXTURES / "revise_closure_owned_capture_rejected.cat",
-        "closure lowering admits scalar captures"),
+    "closure-borrow-owned-capture-staged": (
+        FIXTURES / "revise_closure_borrow_owned_capture_rejected.cat",
+        "a borrow capture of an owned value is staged"),
     "arena-pool-not-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_pool.cat",
         "is not a constructor"),
     # PRD section 22 points 1-3: generic functions/implements and
-    # derived Show/Default are frontend-complete; native
-    # monomorphization and derived lowering are staged and must be
-    # rejected by name, never silently shared or dispatched. The
-    # builtin scalar/text Show/Default surface executes (S22 row).
+    # derived Show are frontend-complete; native monomorphization
+    # and derived Show lowering are staged and must be rejected by
+    # name, never silently shared or dispatched. Builtin and
+    # `@derive(Default)` shape/container Default executes (S22 row);
+    # this fixture's derived Show is the pinned rejection.
     "generic-monomorphization-staged": (
         GENERIC_CONTRACTS / "admission_generic_call.cat",
         "generic monomorphization lowering is staged"),
-    "derive-show-default-staged": (
+    "derive-show-staged": (
         GENERIC_CONTRACTS / "admission_derive_show.cat",
-        "only builtin scalar/text/Unit Default lowers natively "
-        "today; derived, container, and generic Default lowering "
-        "is staged"),
+        "only builtin scalar/text Show lowers natively today; "
+        "derived, container, and generic Show lowering is staged"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
@@ -206,14 +207,17 @@ ROWS = [
     ("S14 contract (v0.5 slice)",
      ["contract", "e2e-contract-bounds", "e2e-contract-self",
       "e2e-shape-multiple-contracts"]),
-    # PRD section 22 point 10 closure scalar slice is K v0.5;
-    # same no-credit rule. Owned captures stay a pinned rejection.
-    ("S22 closure scalar slice (v0.5 slice)",
-     ["closure-basic", "closure-native", "closure-field-native"]),
-    # PRD section 22 point 3 builtin Show/Default scalar/text
-    # slice; derived/container stays a pinned rejection above.
+    # PRD section 22 point 10 closure slice is K v0.5; same
+    # no-credit rule. Borrow captures of owned values stay a
+    # pinned rejection above.
+    ("S22 closure slice (v0.5 slice)",
+     ["closure-basic", "closure-native", "closure-field-native",
+      "closure-owned-native"]),
+    # PRD section 22 point 3 builtin Show/Default plus
+    # `@derive(Default)` shape/container Default slice; derived
+    # Show stays a pinned rejection above.
     ("S22 builtin Show/Default slice (v0.5 slice)",
-     ["builtin-show-default"]),
+     ["builtin-show-default", "derive-default-native"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
     ("S18 cast as slice", ["nan-cast-char-from", "cast-literal"]),
     ("S21 numeric literal slice",
@@ -249,8 +253,9 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "vec-push-pop", "array-owned-elements", "replace-owned",
                    "vec-owned-elements", "span-owned-elements",
                    "ref-array-param", "fstring-native", "builtin-show-default",
+                   "derive-default-native",
                    "pool-native", "pool-static-take", "closure-native",
-                   "closure-field-native"]
+                   "closure-field-native", "closure-owned-native"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]

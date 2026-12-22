@@ -35,7 +35,7 @@ mengubah keduanya.
 | --- | --- | --- | --- |
 | 1 | Fungsi generik + `with` | `G2-PRD-22-GENERIC-FN` [diterima compiler] | Frontend; lowering native monomorphization staged bernama |
 | 2 | `implements` generik + orphan | `G2-PRD-22-GENERIC-IMPLEMENTS` [diterima compiler] | Frontend; lowering native metode generik staged bernama |
-| 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend + lowering native bawaan skalar/teks; derive/kontainer staged bernama, threading sesudah v1 |
+| 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend + lowering native Show bawaan skalar/teks dan Default bawaan/kontainer/`@derive(Default)` shape; derive Show dan derive choice Default staged bernama, threading sesudah v1 |
 | 4 | `Span[T]` | `G2-PRD-22-SPAN` [diterima compiler] | Frontend + native backend default elemen ter-resolve native; konflik `span()` terbuka |
 | 5 | Elemen koleksi bebas + borrow dataflow | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] | Frontend + native `Array`/`Vec`/`Span`; storage `Set`/`Map` dan checker dataflow penuh staged |
 | 6 | `foreign c` + `claw.toml` | `G2-PRD-22-FOREIGN` [diterima compiler] | Frontend + lowering native skalar ke libc default; kunci penautan/`raw CStr` staged bernama |
@@ -121,9 +121,12 @@ dan negatif orphan/overlap di direktori yang sama.
 Status: `G2-PRD-22-BUILTIN-CONTRACTS` **[diterima compiler]** untuk irisan
 frontend terbatas plus lowering native `Show` bawaan skalar/teks (dirender
 seperti interpolasi f-string) dan `Default` bawaan skalar/teks/`Unit`
-(nilai awal nol) di backend default; lowering derive/kontainer staged
-bernama di admission; metode kontrak tulisan tangan pada tipe konkret
-tetap lowering biasa. Daftar tipe bawaan yang `Show`/`Default` dan aturan
+(nilai awal nol), kontainer (`Vec` kosong, `Array` per elemen, `Maybe`
+`None`), dan shape `@derive(Default)` per field — shape generik pada
+argumen tipe konkretnya — di backend default
+(`G2-DERIVE-DEFAULT-NATIVE`); lowering derive `Show` dan derive `choice`
+`Default` (varian default belum diputuskan) staged bernama di admission;
+metode kontrak tulisan tangan pada tipe konkret tetap lowering biasa. Daftar tipe bawaan yang `Show`/`Default` dan aturan
 `Send`/`Sync` untuk borrow/raw adalah pin implementasi, menunggu
 ratifikasi bila Setya ingin mengubahnya. Bukti: fixture
 [`derive_show_default.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/derive_show_default.cat)

@@ -65,6 +65,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_ownership/ownership_calls.cpp
     compiler/claw_ownership/ownership_scopes.cpp
     compiler/claw_ownership/ownership_borrows.cpp
+    compiler/claw_ownership/ownership_liveness.cpp
     compiler/claw_ownership/ownership_state.cpp
     compiler/claw_driver/workspace/workspace_helpers.cpp
     compiler/claw_driver/workspace/workspace_paths.cpp

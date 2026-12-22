@@ -384,6 +384,24 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                             builtin_tag == "Pool.get" ||
                             builtin_tag == "Pool.get_mut" ||
                             builtin_tag == "Pool.take";
+                        if (builtin_tag == "Default.default") {
+                            // Container and `@derive(Default)` shape
+                            // Default is constructed into a stack
+                            // slot (the choice-construction pattern),
+                            // so the result identity holds its
+                            // address; scalar/text/Unit Default is
+                            // an SSA value.
+                            const auto resolved = resolve_direct_type(
+                                program,
+                                strip_direct_ref(
+                                    normalize_direct_type(call->type)));
+                            result_is_address = resolved.has_value() &&
+                                (resolved->kind == DirectTypeKind::Vec ||
+                                 resolved->kind == DirectTypeKind::Array ||
+                                 resolved->kind == DirectTypeKind::Choice ||
+                                 resolved->kind == DirectTypeKind::Shape ||
+                                 resolved->kind == DirectTypeKind::Tuple);
+                        }
                     }
                     register_definition(
                         context, *call->result,
@@ -696,10 +714,33 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                 }
                 if (is_direct_ref_type(normalize_direct_type(drop->type)) ||
                     is_direct_ref_type(definition->normalized_type)) {
-                    // Dropping a borrow frees the owner's memory.
-                    reject_admission(context.where() + ": drop '" + drop->name +
-                        "' of borrowed type '" + drop->type +
-                        "' is not supported by the native backend yet.");
+                    // Dropping a borrow frees the owner's memory --
+                    // except the pointee drop of an assignment
+                    // through a `ref mut` view (a mutated closure
+                    // capture's environment slot): the old pointee
+                    // drops, then a store-through in the same block
+                    // reinitializes the slot, so the owner storage
+                    // is never left holding a dropped value.
+                    bool reinitialized = false;
+                    if (starts_with(definition->normalized_type, "ref mut ") &&
+                        normalize_direct_type(drop->type) ==
+                            strip_direct_ref(definition->normalized_type)) {
+                        for (std::size_t k = j + 1;
+                             k < block.insts.size() && !reinitialized; ++k) {
+                            const auto* store =
+                                std::get_if<LirStoreInst>(&block.insts[k]);
+                            reinitialized = store != nullptr &&
+                                store->throughBorrow &&
+                                binding_identity(
+                                    store->targetBindingKey, store->target) ==
+                                    identity;
+                        }
+                    }
+                    if (!reinitialized) {
+                        reject_admission(context.where() + ": drop '" +
+                            drop->name + "' of borrowed type '" + drop->type +
+                            "' is not supported by the native backend yet.");
+                    }
                 }
             } else if (const auto* flag = std::get_if<LirDropFlagInst>(&inst)) {
                 const std::string identity =

@@ -1,0 +1,4 @@
+fn main() {
+    val point: api.Point = Point.new(1)
+    println(point.get())
+}

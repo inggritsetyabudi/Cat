@@ -234,7 +234,30 @@ ResolvedType TypeCatalog::resolveType(
     } else {
         type = makeUnknownType(type.name);
         if (diagnostics) {
-            diagnostics->push_back(Diagnostic{"semantic", "Unknown type: " + node->name, node->span});
+            // Name the likely fix: a lowercase spelling is a case
+            // mistake, a lone capital is usually a type parameter
+            // named where it is not in scope (a local annotation
+            // inside a generic function), and anything else is a
+            // spelling or a missing import of a shared type.
+            std::string hint;
+            if (!node->name.empty() && node->name.front() >= 'a' &&
+                node->name.front() <= 'z') {
+                hint = " Hint: type names start with an uppercase "
+                       "letter; check the spelling and case.";
+            } else if (node->name.size() == 1) {
+                hint = " Hint: if '" + node->name +
+                       "' is a type parameter, it cannot be named in "
+                       "a local annotation yet; omit the annotation "
+                       "and let the type be inferred, or use a "
+                       "concrete type here.";
+            } else {
+                hint = " Hint: check the spelling and case; a type "
+                       "from another module must be `share`d there "
+                       "and imported by name, for example "
+                       "`import src.api.{ " + node->name + " }`.";
+            }
+            diagnostics->push_back(Diagnostic{
+                "semantic", "Unknown type: " + node->name + hint, node->span});
         }
     }
 

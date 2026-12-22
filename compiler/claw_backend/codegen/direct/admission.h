@@ -182,6 +182,17 @@ inline std::size_t direct_slot_stride(const DirectTypeInfo& info) {
     return info.size_bytes == 0 ? std::size_t{1} : info.size_bytes;
 }
 
+// Native `Default.default()` surface (PRD section 22 point 3):
+// builtin scalar/text/Unit, containers (empty Vec, elementwise
+// Array, `None` Maybe, elementwise tuple), and `@derive(Default)`
+// shapes field-by-field, generic shapes at their concrete type
+// arguments. Derived choices (which variant is the default is not
+// decided), generic parameters, and shapes whose Default is
+// hand-written stay staged by name. Admission and builder share
+// this one definition so they cannot diverge.
+bool direct_default_supported(
+    const DirectProgram& program, std::string_view type_text);
+
 bool is_signed_direct_integer_type(std::string_view normalized_type);
 bool is_unsigned_direct_integer_type(std::string_view normalized_type);
 bool is_direct_integer_type(std::string_view normalized_type);

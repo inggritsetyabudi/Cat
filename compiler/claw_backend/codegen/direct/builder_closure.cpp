@@ -45,7 +45,7 @@ void ModuleBuilder::prepare_closures() {
                 info.fn_param_types = fn_type.fn_param_types;
                 info.fn_return_type = fn_type.fn_return_type;
                 // Environment layout: drop-function header word,
-                // then scalar captures at natural alignment.
+                // then captures at natural alignment.
                 std::size_t offset = 8;
                 for (const LirValue& capture : call->args) {
                     const std::string capture_type =
@@ -132,18 +132,34 @@ void ModuleBuilder::build_closure_functions() {
                 builder.CreateRet(result);
             }
         }
-        // Environment drop: scalar captures carry no drop of their
-        // own, so freeing the heap environment is the whole drop.
+        // Environment drop: drop the captures exactly once, in
+        // reverse capture order, then free the heap environment.
+        // This function is named only by a heap (`move`)
+        // environment header; a borrow environment carries a null
+        // header, so dropping a borrow closure never drops the
+        // owner's captures or frees the creator's stack slot.
         if (info.drop_function != nullptr) {
             llvm::Function* drop = info.drop_function;
+            LirFunction synthetic;
+            synthetic.name = drop->getName().str();
+            FunctionBuilder builder(*this, synthetic);
+            builder.llvm_function = drop;
             auto* entry = llvm::BasicBlock::Create(context, "entry", drop);
-            llvm::IRBuilder<llvm::NoFolder> builder(context);
-            builder.SetInsertPoint(entry);
-            builder.CreateCall(
+            builder.builder.SetInsertPoint(entry);
+            llvm::Value* env = drop->getArg(0);
+            env->setName("env");
+            for (std::size_t i = info.captures.size(); i-- > 0;) {
+                const ClosureEnvInfo::Capture& capture = info.captures[i];
+                llvm::Value* slot = builder.builder.CreateInBoundsGEP(
+                    i8_type, env, {builder.builder.getInt64(capture.offset_bytes)},
+                    "capture.drop.slot");
+                builder.emit_owned_drop(capture.type, slot);
+            }
+            builder.builder.CreateCall(
                 runtime_function(
                     "claw.runtime.closure.free", void_type, {pointer_type}),
-                {drop->getArg(0)});
-            builder.CreateRetVoid();
+                {env});
+            builder.builder.CreateRetVoid();
         }
     }
 }

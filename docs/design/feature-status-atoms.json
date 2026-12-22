@@ -3367,6 +3367,23 @@
       }
     ]
   },
+  "G2-DERIVE-DEFAULT-NATIVE": {
+    "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_derive_default_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_builtin_show_default_rejected.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"derive-default-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"derive-choice-default-staged\": ("
+      }
+    ]
+  },
   "G2-PRD-22-SPAN": {
     "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [

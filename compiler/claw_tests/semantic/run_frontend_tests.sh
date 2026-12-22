@@ -539,6 +539,27 @@ run_check_fail "test_frontend/revise_bad_pub.cat" "$FIXTURE_DIR/revise_bad_pub.c
 run_check_fail "test_frontend/revise_bad_module_cycle" "$FIXTURE_DIR/revise_bad_module_cycle" "Cyclic module dependency detected."
 run_check_fail "test_frontend/revise_bad_private_type_export" "$FIXTURE_DIR/revise_bad_private_type_export" "Unknown type: PrivatePayload"
 run_check_fail "test_frontend/revise_bad_private_item_import" "$FIXTURE_DIR/revise_bad_private_item_import" "does not share item 'hidden'"
+run_check_fail "private import item tutor names the missing share" "$FIXTURE_DIR/revise_bad_private_item_import" "is declared in 'src.api' without \`share\`, so it stays private to that module"
+run_check_fail "missing import item tutor does not suggest share" "$FIXTURE_DIR/revise_bad_import_missing_item" "declares no item named 'nosuch'"
+run_check_fail "import item case tutor suggests the exact spelling" "$FIXTURE_DIR/revise_bad_import_case_item" "names are case-sensitive; did you mean 'Point'?"
+run_check_fail "static import tutor names the shared-function path" "$FIXTURE_DIR/revise_bad_import_static_item" "a \`static\` cannot be shared or imported"
+run_check_fail "re-export import tutor names the defining module path" "$FIXTURE_DIR/revise_bad_import_reexport" "importing does not re-share an item"
+run_check_fail "missing module tutor names the expected file" "$FIXTURE_DIR/revise_bad_import_missing_module" "create the file \`src/nosuch.cat\` under the workspace root"
+run_check_fail "lowercase type alias tutor keeps alias case" "$FIXTURE_DIR/revise_bad_import_lowercase_type_alias" "an import alias keeps the case of what it names"
+run_check_fail "duplicate import item tutor names the alias fix" "$FIXTURE_DIR/revise_bad_duplicate_import_item" "Duplicate imported name: Point"
+run_check_fail "namespace private call tutor names the share boundary" "$FIXTURE_DIR/revise_bad_namespace_private_call" "only a \`share fn\` can be called through a module name"
+run_check_fail "qualified type tutor names import by name" "$FIXTURE_DIR/revise_bad_qualified_type.cat" "Qualified type names are not part of Cat: \`api.Point\`"
+run_check_fail "qualified bound contract tutor names import by name" "$FIXTURE_DIR/revise_bad_qualified_type_bound.cat" "Qualified type names are not part of Cat: \`api.Greeter\`"
+run_check_fail "qualified constructor call tutor names import by name" "$FIXTURE_DIR/revise_bad_qualified_constructor_call" "Qualified type paths are not part of Cat: \`api.Point.new(...)\`"
+run_check_fail "qualified shape literal tutor names import by name" "$FIXTURE_DIR/revise_bad_qualified_shape_literal" "Qualified shape literals are not part of Cat"
+run_check_fail "generic literal without expected type tutor annotates the binding" "$FIXTURE_DIR/revise_bad_generic_literal_no_expected.cat" "annotate the binding with the concrete type, for example \`val value: Box[Int32] = Box { ... }\`"
+run_check_fail "spelled generic literal tutor moves type arguments to the binding" "$FIXTURE_DIR/revise_bad_generic_literal_spelled.cat" "type arguments do not go on the literal"
+run_check_fail "generic constructor literal tutor names the staged boundary" "$FIXTURE_DIR/revise_bad_generic_constructor_literal.cat" "constructing a generic shape inside a generic function or \`implements\` block is not supported yet"
+run_check_fail "generic @constructor tutor names the concrete constructor" "$FIXTURE_DIR/revise_bad_generic_constructor_annotation.cat" "write a concrete constructor by hand, for example \`implements Crate[Int32] { share fn new(...) -> Crate[Int32] { ... } }\`"
+run_check_fail "missing generic constructor tutor is not circular" "$FIXTURE_DIR/revise_bad_generic_new_missing.cat" "\`Box\` does not declare a constructor \`new\`"
+run_check_fail "unknown shape constructor tutor names spelling and import" "$FIXTURE_DIR/revise_bad_unknown_shape_constructor.cat" "Unknown shape constructor: Pont"
+run_check_fail "type parameter annotation tutor names inference" "$FIXTURE_DIR/revise_bad_type_param_annotation.cat" "it cannot be named in a local annotation yet; omit the annotation"
+run_check_fail "share static tutor names the shared-function path" "$FIXTURE_DIR/revise_bad_share_static.cat" "a \`static\` stays private to its module"
 run_validate_fail "test_frontend/revise_bad_main_return" "$FIXTURE_DIR/revise_bad_main_return" '`main` must take no parameters and return Unit or Int32.'
 run_check_fail "test_frontend/revise_bad_double_main.cat" "$FIXTURE_DIR/revise_bad_double_main.cat" 'main.cat must contain exactly one `fn main` declaration.'
 run_validate_fail "test_frontend/revise_bad_non_entry_main" "$FIXTURE_DIR/revise_bad_non_entry_main" '`fn main` is only allowed in root main.cat.'
@@ -908,14 +929,22 @@ if [[ "$static_take_lir" != *"hook builtin.Pool.take"* ||
 fi
 # Closure + f-string (PRD section 22 points 10-11): borrow/move
 # capture, fn type parameter, Show-checked interpolation without a
-# format mini-language. Scalar-capture closure lowering executes on
-# the default backend (direct/default-matrix gates); f-string
-# lowering is staged by name at admission.
+# format mini-language. Scalar/plain borrow captures and
+# owned/aggregate move captures execute on the default backend
+# (direct/default-matrix gates); borrow captures of owned values
+# and owned signatures stay staged by name at admission.
 closure_fstring_dir="$FIXTURE_DIR/closure_fstring"
 run_check_pass "closure/basic" "$closure_fstring_dir/revise_closure_basic.cat"
 run_check_pass "fstring/basic" "$closure_fstring_dir/revise_fstring_basic.cat"
 run_check_fail "closure/escape_borrowed" "$closure_fstring_dir/revise_bad_closure_escape.cat" "captures by borrow, so it cannot be returned"
 run_check_fail "closure/mutate_borrowed" "$closure_fstring_dir/revise_bad_closure_mutate_borrowed.cat" "captures 'total' by borrow, so it cannot assign to it"
+# Mutating a borrow capture through a `ref mut self` method, a
+# field assignment, or a `ref mut` lend is the same write to the
+# capture's storage as assigning to it, and rejects the same way;
+# with `move` the capture is the environment slot and persists.
+run_check_fail "closure/mutate_borrowed_method" "$closure_fstring_dir/revise_bad_closure_mutate_borrowed_method.cat" "captures 'values' by borrow, so it cannot mutate it"
+run_check_fail "closure/mutate_borrowed_field" "$closure_fstring_dir/revise_bad_closure_mutate_borrowed_field.cat" "captures 'counter' by borrow, so it cannot assign to it"
+run_check_fail "closure/mutate_borrowed_refmut" "$closure_fstring_dir/revise_bad_closure_mutate_borrowed_refmut.cat" "captures 'values' by borrow, so it cannot assign to it"
 run_check_fail "closure/move_reuse" "$closure_fstring_dir/revise_bad_closure_move_reuse.cat" "Use of moved value"
 run_check_fail "closure/param_infer" "$closure_fstring_dir/revise_bad_closure_param_infer.cat" "Cannot infer the type of closure parameter 'x'"
 run_check_fail "closure/call_arity" "$closure_fstring_dir/revise_bad_closure_call_arity.cat" "expects 1 argument, got 2"
@@ -2389,6 +2418,22 @@ run_check_fail "star deref is rejected with the auto-deref tutor" \
 run_check_fail "owned field does not copy out through a ref" \
   "$FIXTURE_DIR/revise_bad_owned_copy_through_ref.cat" \
   "expected String, got ref String"
+
+# Dataflow borrow last-use release (2026-12-22): a borrow ends
+# at the carrier's last use, not at lexical scope end. The
+# guards stay rejected: use after owner mutation, closure
+# capture, and an outer carrier reused by the next iteration.
+run_check_pass "borrow ends at last use (owner mutate, span push, loop, branch)" \
+  "$FIXTURE_DIR/revise_borrow_last_use.cat"
+run_check_fail "borrow used after owner mutation stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_use_after_owner_mutate.cat" \
+  "error[CAT0201]: Cannot assign to \`x\` while \`x\` is still borrowed."
+run_check_fail "closure-captured carrier never releases early" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_capture_mutate.cat" \
+  "error[CAT0201]: Cannot assign to \`x\` while \`x\` is still borrowed."
+run_check_fail "outer carrier reused by next loop iteration stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_loop_outer_carrier.cat" \
+  "error[CAT0201]: Cannot assign to \`x\` while \`x\` is still borrowed."
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,

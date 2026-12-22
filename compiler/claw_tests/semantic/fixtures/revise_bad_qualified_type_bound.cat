@@ -1,0 +1,5 @@
+fn show[T](value: T) -> Int32 with T: api.Greeter {
+    return value.greet()
+}
+
+fn main() {}

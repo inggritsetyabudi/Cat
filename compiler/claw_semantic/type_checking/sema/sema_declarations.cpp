@@ -422,7 +422,8 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
 }
 
 void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
-    auto defineModule = [&](const std::string& name, std::shared_ptr<ModuleInfo> moduleInfo = {}) {
+    auto defineModule = [&](const std::string& name, std::shared_ptr<ModuleInfo> moduleInfo = {},
+                            SourceSpan span = {}) {
         auto sym = std::make_shared<Symbol>();
         sym->name = name;
         sym->kind = SymbolKind::Module;
@@ -430,7 +431,9 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
         sym->type = makeUnknownType(name);
         sym->moduleInfo = std::move(moduleInfo);
         if (!scopes.define(name, sym)) {
-            reportError("Duplicate imported name: " + name);
+            reportError(span,
+                        "Duplicate imported name: " + name +
+                            ". Hint: import one of them under a different alias, for example `import src.math as left_math`, or remove the duplicate import.");
         }
     };
 
@@ -447,7 +450,11 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
         sym->isExternal = true;
         sym->type = makeUnknownType(binding.name);
         if (!scopes.define(binding.name, sym)) {
-            reportError("Duplicate imported name: " + binding.name);
+            reportError(binding.span,
+                        "Duplicate imported name: " + binding.name +
+                            ". Hint: import one of them under a different alias, for example `import ...{ " +
+                            binding.name + " as other_" + binding.name +
+                            " }`, or remove the duplicate import.");
         }
     };
 
@@ -508,7 +515,11 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
         sym->isExternal = true;
         sym->type = makeOwnedType(binding.name);
         if (!scopes.define(binding.name, sym)) {
-            reportError("Duplicate imported name: " + binding.name);
+            reportError(binding.span,
+                        "Duplicate imported name: " + binding.name +
+                            ". Hint: import one of them under a different alias, for example `import ...{ " +
+                            binding.name + " as Other" + binding.name +
+                            " }`, or remove the duplicate import.");
         }
     };
 
@@ -539,7 +550,11 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
         sym->isExternal = true;
         sym->type = makePlainType(binding.name);
         if (!scopes.define(binding.name, sym)) {
-            reportError("Duplicate imported name: " + binding.name);
+            reportError(binding.span,
+                        "Duplicate imported name: " + binding.name +
+                            ". Hint: import one of them under a different alias, for example `import ...{ " +
+                            binding.name + " as Other" + binding.name +
+                            " }`, or remove the duplicate import.");
         }
     };
 
@@ -547,7 +562,7 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
         for (const auto& binding : importedBindings) {
             switch (binding.kind) {
                 case SymbolKind::Module:
-                    defineModule(binding.name, binding.moduleInfo);
+                    defineModule(binding.name, binding.moduleInfo, binding.span);
                     break;
                 case SymbolKind::Function:
                     defineFunction(binding);
@@ -560,7 +575,7 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
                     defineContract(binding);
                     break;
                 default:
-                    defineModule(binding.name, binding.moduleInfo);
+                    defineModule(binding.name, binding.moduleInfo, binding.span);
                     break;
             }
         }
