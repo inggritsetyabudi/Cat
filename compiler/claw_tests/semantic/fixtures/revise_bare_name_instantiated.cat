@@ -1,0 +1,23 @@
+// A spelled instantiation is still a type, not a value:
+// `Packet[Int32]` names the type whose cases are `data(...)`
+// and `empty`; it stores nothing by itself.
+choice Packet[T] {
+    data(T)
+    empty
+}
+
+shape Box[T] {
+    value: T
+}
+
+fn main() -> Int32 {
+    val packet = Packet[Int32]
+    val maybe = Maybe[Int32]
+    val box = Box[Int32]
+    val values = Vec[Int32]
+    println(packet)
+    println(maybe)
+    println(box)
+    println(values)
+    return 0
+}

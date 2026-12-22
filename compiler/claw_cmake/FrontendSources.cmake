@@ -52,6 +52,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_semantic/type_checking/sema/sema_pick_patterns.cpp
     compiler/claw_semantic/type_checking/sema/sema_calls.cpp
     compiler/claw_semantic/type_checking/sema/sema_typepath_calls.cpp
+    compiler/claw_semantic/type_checking/sema/sema_bare_names.cpp
     compiler/claw_semantic/type_checking/sema/sema_contracts.cpp
     compiler/claw_semantic/type_checking/sema/sema_derive.cpp
     compiler/claw_semantic/type_checking/sema/sema_generic_calls.cpp

@@ -1,0 +1,4 @@
+fn main() {
+    val values = Set[Int32]
+    println(1)
+}

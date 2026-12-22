@@ -1,0 +1,7 @@
+share shape Holder {
+    share f: fn(Int32) -> Int32
+}
+
+share fn make() -> Holder {
+    return Holder { f: |x| x + 1 }
+}

@@ -115,8 +115,12 @@ void validate_closure_call(FunctionContext& context, const LirCallInst& call) {
             ": builtin 'Closure.call' has no closure receiver value.");
     }
     const LirValue& receiver = *call.builtinReceiver;
-    const DirectTypeInfo receiver_type =
-        require_admitted_type(context, receiver.type, "closure receiver");
+    // A borrowed closure receiver (`ref fn(A) -> R` through a
+    // `ref Holder` field or a ref parameter) calls through a copy
+    // of the fat pointer; the signature is the inner type.
+    const DirectTypeInfo receiver_type = require_admitted_type(
+        context, strip_direct_ref(normalize_direct_type(receiver.type)),
+        "closure receiver");
     if (receiver_type.kind != DirectTypeKind::Fn) {
         reject_admission(context.where() +
             ": builtin 'Closure.call' receiver type '" + receiver.type +

@@ -224,6 +224,16 @@ std::string describeCalleeExpr(const Expr* expr) {
         return describeCalleeExpr(member->object.get()) + "." + member->member;
     }
 
+    if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        // `make().f`, not `<callee>.f`: the receiver form is the
+        // useful part of the diagnostic.
+        return describeCalleeExpr(call->callee.get()) + "()";
+    }
+
+    if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+        return describeCalleeExpr(index->object.get()) + "[...]";
+    }
+
     return "<callee>";
 }
 

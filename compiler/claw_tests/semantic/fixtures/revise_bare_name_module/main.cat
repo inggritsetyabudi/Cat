@@ -1,0 +1,20 @@
+// A module alias is not a value, and neither is a type or
+// contract imported under an alias: the alias still only names
+// the type, exactly like the original spelling.
+import src.logic as logic
+import src.logic.{ Signal as Lamp, Measurable as Sized }
+
+fn take(value: Int32) -> Int32 {
+    return value
+}
+
+fn main() -> Int32 {
+    val module = logic
+    println(take(logic))
+    val lamp = Lamp
+    val sized = Sized
+    println(module)
+    println(lamp)
+    println(sized)
+    return 0
+}

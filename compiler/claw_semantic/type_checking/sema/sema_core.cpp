@@ -147,6 +147,14 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(const Exp
     if (!member) {
         return std::nullopt;
     }
+    // A closure field wins over a same-named method in call
+    // position: sema typed the callee with the field's `fn(A) -> R`
+    // signature, so ownership and MIR must not re-resolve it as the
+    // method. A genuine method callee is typed unknown, never Fn.
+    if (const auto* calleeType = lookupExprType(callee);
+        calleeType && calleeType->name == "Fn" && !calleeType->params.empty()) {
+        return std::nullopt;
+    }
 
     if (auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get())) {
         const auto sym = lookupSymbol(objectIdent->name);

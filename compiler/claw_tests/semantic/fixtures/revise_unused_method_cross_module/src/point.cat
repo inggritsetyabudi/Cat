@@ -1,0 +1,35 @@
+// Only `secret_unused` is dead here: the share method is an entry
+// point for other modules, `secret_used` is reached from it, and
+// the contract method can be dispatched from another module
+// through the shared contract.
+share contract Doubled {
+    fn doubled(self: ref) -> Int32
+}
+
+share shape Point {
+    share x: Int32
+}
+
+implements Point {
+    share fn new(x: Int32) -> Point {
+        return Point { x: x }
+    }
+
+    share fn reveal(self: ref) -> Int32 {
+        return self.secret_used()
+    }
+
+    fn secret_used(self: ref) -> Int32 {
+        return self.x
+    }
+
+    fn secret_unused(self: ref) -> Int32 {
+        return 99
+    }
+}
+
+implements Point with Doubled {
+    fn doubled(self: ref) -> Int32 {
+        return self.x * 2
+    }
+}

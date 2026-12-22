@@ -1,8 +1,7 @@
-// Calling a closure stored in a shape field is staged (backend
-// admission rejects the closure field by name). MIR still types
-// the call result "<unknown>"; mir-check must surface that
-// placeholder as a note finding instead of reporting a clean
-// program, without inventing a second staged diagnostic.
+// Calling a closure stored in a shape field through a temporary
+// receiver (`make().f(41)`) carries the declared field signature:
+// MIR types the call result Int32, never the "<unknown>"
+// placeholder, and the temporary owner drops after the call.
 shape Box {
     f: fn(Int32) -> Int32
 }

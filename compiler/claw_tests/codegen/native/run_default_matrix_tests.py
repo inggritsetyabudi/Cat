@@ -209,7 +209,7 @@ ROWS = [
     # PRD section 22 point 10 closure scalar slice is K v0.5;
     # same no-credit rule. Owned captures stay a pinned rejection.
     ("S22 closure scalar slice (v0.5 slice)",
-     ["closure-basic", "closure-native"]),
+     ["closure-basic", "closure-native", "closure-field-native"]),
     # PRD section 22 point 3 builtin Show/Default scalar/text
     # slice; derived/container stays a pinned rejection above.
     ("S22 builtin Show/Default slice (v0.5 slice)",
@@ -249,7 +249,8 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "vec-push-pop", "array-owned-elements", "replace-owned",
                    "vec-owned-elements", "span-owned-elements",
                    "ref-array-param", "fstring-native", "builtin-show-default",
-                   "pool-native", "pool-static-take", "closure-native"]
+                   "pool-native", "pool-static-take", "closure-native",
+                   "closure-field-native"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]

@@ -1,0 +1,7 @@
+import src.point.{ Point }
+
+fn main() -> Int32 {
+    val point = Point.new(3)
+    println(point.reveal())
+    return 0
+}

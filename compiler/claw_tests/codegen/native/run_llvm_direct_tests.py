@@ -452,6 +452,15 @@ ADMITTED = {
         FIXTURES / "revise_closure_native.cat",
         "12\n15\n21\n6\n12\n10\n101\n102\n12\n5\n12\n15\n2\n42\n42\n63\n"
         "16\ncat\nfalse\n97\n2.5\n9\n10000000005\n42\n"),
+    # Closure field slice: a closure stored in a shape/tuple field
+    # calls through binding, temporary, nested, ref/ref mut,
+    # array/vec/anchor element, Maybe, generic, and if-chosen
+    # receivers; mutated capture persists in the field, field
+    # replacement and owner drops free each environment once.
+    "closure-field-native": (
+        FIXTURES / "revise_closure_field_native.cat",
+        "5\n12\n3\n4\n22\n42\n42\n44\n42\n42\n300\n11\n12\n13\n"
+        "15\n17\n18\n19\n20\n16\ncat\n9\n33\n"),
     # Compound indexed assignment on plain Array/Vec elements:
     # every compound operator, UInt8/Float64 elements, ref mut
     # Array/Vec parameters, Array/Vec fields (local owner and
@@ -579,17 +588,22 @@ REJECTED = {
         "lowers natively today; user, derived, and container Show "
         "lowering is staged"),
     # Closure staged subsets (PRD section 22 point 10): owned
-    # captures, field storage, returning a closure binding, and
-    # owned signatures reject by name with sentinels intact.
+    # captures (including in a field), returning a closure
+    # binding, and owned signatures (including a field signature)
+    # reject by name with sentinels intact. Scalar-signature
+    # field storage executes above.
     "closure-owned-capture-staged": (
         FIXTURES / "revise_closure_owned_capture_rejected.cat",
         "closure lowering admits scalar captures"),
     "closure-borrow-owned-capture-staged": (
         FIXTURES / "revise_closure_borrow_owned_capture_rejected.cat",
         "closure lowering admits scalar captures"),
-    "closure-field-staged": (
-        FIXTURES / "revise_closure_field_rejected.cat",
-        "stores a closure, which is staged"),
+    "closure-field-owned-capture-staged": (
+        FIXTURES / "revise_closure_field_owned_capture_rejected.cat",
+        "closure lowering admits scalar captures"),
+    "closure-field-owned-signature-staged": (
+        FIXTURES / "revise_closure_field_owned_signature_rejected.cat",
+        "has a closure signature that is staged"),
     "closure-return-binding-staged": (
         FIXTURES / "revise_closure_return_binding_rejected.cat",
         "only a `move` closure literal"),

@@ -26,11 +26,58 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
         objectKind == SymbolKind::Choice) {
         const std::string qualifiedName = objectName + "." + memberName;
         signature = lookupFunctionSignature(qualifiedName);
-        if (!signature || !signature->receiverType.has_value()) {
+        if (signature && !signature->receiverType.has_value()) {
             return false;
         }
         for (auto& arg : call->args) {
             analyzeExpr(arg.get());
+        }
+        if (!signature) {
+            // No associated function by this name: a qualified
+            // case (`Signal.on()`, `Result.Ok(1)`) is not a
+            // second construction spelling, `show()` is a
+            // receiver method, and anything else is an unknown
+            // member. None of them may type as an unknown call.
+            const ChoiceInfo* info =
+                objectKind == SymbolKind::Choice
+                    ? lookupChoice(objectName)
+                    : nullptr;
+            if (info && info->variants.contains(memberName)) {
+                const std::string caseSpelled =
+                    info->variants.at(memberName)
+                            .payloadTypes.empty()
+                        ? memberName
+                        : memberName + "(...)";
+                reportError(
+                    call,
+                    "`" + qualifiedName +
+                        "` is not how a case is constructed: cases "
+                        "are written by their bare name where the "
+                        "expected type is known, for example `val "
+                        "value: " +
+                        objectName + " = " + caseSpelled + "`.");
+            } else if (memberName == "show") {
+                reportError(
+                    call,
+                    "`show` is a method of `" + objectName +
+                        "` and needs a receiver value, so `" +
+                        qualifiedName +
+                        "(...)` cannot call it through the type "
+                        "name. Hint: call it on a value, for "
+                        "example `value.show()`.");
+            } else {
+                reportError(
+                    call,
+                    "`" + objectName +
+                        "` does not declare a member `" + memberName +
+                        "`. Hint: receiver methods are called on a "
+                        "value (`value.method(...)`) and associated "
+                        "functions are called through the type (`" +
+                        objectName + ".new(...)`).");
+            }
+            type = makeUnknownType();
+            analysisResult.exprTypes[call] = type;
+            return true;
         }
         reportError(
             call,

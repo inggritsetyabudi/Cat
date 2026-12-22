@@ -164,10 +164,47 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         }
     }
 
+    // Calling a function-typed value (PRD section 22 point 10):
+    // a closure binding, a `fn(...) -> ...` parameter, a shape or
+    // tuple field holding a closure, or a closure literal directly.
+    // The callee's declared `fn(A) -> R` signature checks the
+    // arguments and types the result, whatever expression produced
+    // the closure value. A member callee is resolved in the method
+    // path below, where the receiver type is already analyzed once;
+    // resolving it here only for a named receiver typed
+    // `make().f(41)` as `<unknown>` and skipped argument checking.
+    const auto finishClosureCall = [&](const ResolvedType& fnType) {
+        const size_t paramCount = fnType.params.size() - 1;
+        if (call->args.size() != paramCount) {
+            reportError(
+                call,
+                "Call to '" + describeCalleeExpr(call->callee.get()) +
+                    "' expects " + std::to_string(paramCount) +
+                    (paramCount == 1 ? " argument, got " : " arguments, got ") +
+                    std::to_string(call->args.size()) + ". Hint: the "
+                    "closure type is " + fnType.describe() + ".");
+        }
+        for (size_t i = 0; i < call->args.size(); ++i) {
+            const ResolvedType* paramType =
+                i < paramCount ? &fnType.params[i] : nullptr;
+            const ResolvedType argType = analyzeExpr(call->args[i].get(), paramType);
+            if (argType.isOpaqueExternal()) {
+                reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "call argument"));
+            } else if (paramType && !canPassArgumentType(call->args[i].get(), argType, *paramType)) {
+                reportError(
+                    call->args[i].get(),
+                    "Argument type mismatch: expected " +
+                        paramType->describeWithOrigin() + ", got " +
+                        argType.describeWithOrigin() +
+                        stringOwnershipHint(*paramType, argType));
+            }
+        }
+        type = fnType.params.back();
+        analysisResult.exprTypes[call] = type;
+        return true;
+    };
+
     {
-        // Calling a function-typed value (PRD section 22 point 10):
-        // a closure binding, a `fn(...) -> ...` parameter, a shape
-        // field holding a closure, or a closure literal directly.
         std::optional<ResolvedType> fnType;
         if (auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get())) {
             const auto symbol = lookupSymbol(calleeIdent->name);
@@ -178,21 +215,6 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             }
         } else if (dynamic_cast<ClosureExpr*>(call->callee.get())) {
             fnType = analyzeExpr(call->callee.get());
-        } else if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
-            if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
-                const auto symbol = lookupSymbol(objectIdent->name);
-                if (symbol && symbol->kind == SymbolKind::Variable) {
-                    if (const ShapeInfo* shape = lookupShapeForType(symbol->type)) {
-                        const auto field = shape->fields.find(member->member);
-                        if (field != shape->fields.end() &&
-                            field->second.name == "Fn" &&
-                            !field->second.params.empty()) {
-                            fnType = field->second;
-                            analyzeExpr(call->callee.get());
-                        }
-                    }
-                }
-            }
         } else if (dynamic_cast<CallExpr*>(call->callee.get()) ||
                    dynamic_cast<IfExpr*>(call->callee.get()) ||
                    dynamic_cast<PickExpr*>(call->callee.get()) ||
@@ -216,34 +238,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             }
         }
         if (fnType.has_value() && fnType->name == "Fn" && !fnType->params.empty()) {
-            const size_t paramCount = fnType->params.size() - 1;
-            if (call->args.size() != paramCount) {
-                reportError(
-                    call,
-                    "Call to '" + describeCalleeExpr(call->callee.get()) +
-                        "' expects " + std::to_string(paramCount) +
-                        (paramCount == 1 ? " argument, got " : " arguments, got ") +
-                        std::to_string(call->args.size()) + ". Hint: the "
-                        "closure type is " + fnType->describe() + ".");
-            }
-            for (size_t i = 0; i < call->args.size(); ++i) {
-                const ResolvedType* paramType =
-                    i < paramCount ? &fnType->params[i] : nullptr;
-                const ResolvedType argType = analyzeExpr(call->args[i].get(), paramType);
-                if (argType.isOpaqueExternal()) {
-                    reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "call argument"));
-                } else if (paramType && !canPassArgumentType(call->args[i].get(), argType, *paramType)) {
-                    reportError(
-                        call->args[i].get(),
-                        "Argument type mismatch: expected " +
-                            paramType->describeWithOrigin() + ", got " +
-                            argType.describeWithOrigin() +
-                            stringOwnershipHint(*paramType, argType));
-                }
-            }
-            type = fnType->params.back();
-            analysisResult.exprTypes[call] = type;
-            return true;
+            return finishClosureCall(*fnType);
         }
     }
 
@@ -536,6 +531,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             }
         }
 
+        // A type, contract, module, or builtin name is not a
+        // callable (`Signal()`, `Measurable(1)`); only a named
+        // function or a closure value is called.
+        if (rejectBareNameCall(call, type)) {
+            return true;
+        }
+
         // A local binding shadows a same-named function, including a
         // prelude builtin. Do not recover the hidden signature by name.
         const auto resolvedCallee = lookupSymbol(calleeIdent->name);
@@ -712,6 +714,11 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (receiverType.isOpaqueExternal()) {
                 reportError(member->object.get(), opaqueExternalValueUseMessage(receiverType, "method receiver"));
                 skipCalleeAnalysis = true;
+            } else if (const std::optional<ResolvedType> fieldFnType =
+                           closureFieldType(member, receiverType);
+                       fieldFnType.has_value()) {
+                analysisResult.exprTypes[member] = *fieldFnType;
+                return finishClosureCall(*fieldFnType);
             } else {
                 methodSignature = lookupMethodSignature(receiverType, member->member, call->args.size());
                 if (methodSignature.has_value()) {
@@ -889,9 +896,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     // A shape receiver with no such method (including
                     // a non-shared method of an imported shape, which
                     // is not exported) names the missing method; a
-                    // field of that name may still be a callable
-                    // closure value, so it falls through to callee
-                    // analysis instead.
+                    // closure field of that name was already resolved
+                    // above, and a non-closure field falls through to
+                    // callee analysis instead.
                     reportError(
                         call,
                         "Type '" + receiverType.name +
@@ -917,16 +924,33 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 methodSignature->receiverType.describe() + "'");
     }
 
+    // A named function in callee position is called, not read
+    // as a value, so it is not analyzed as a bare name; every
+    // other callee form (closure variable, undefined name) is.
+    const auto analyzeCallee = [&]() {
+        if (auto* calleeIdent =
+                dynamic_cast<IdentExpr*>(call->callee.get())) {
+            const auto calleeSymbol = lookupSymbol(calleeIdent->name);
+            if (calleeSymbol &&
+                calleeSymbol->kind == SymbolKind::Function) {
+                analysisResult.exprTypes[call->callee.get()] =
+                    makeUnknownType(calleeIdent->name);
+                return;
+            }
+        }
+        analyzeExpr(call->callee.get());
+    };
+
     if (signature && !methodSignature.has_value() &&
         (signature->isGeneric() || !call->typeArgs.empty())) {
         if (!skipCalleeAnalysis) {
-            analyzeExpr(call->callee.get());
+            analyzeCallee();
         }
         return analyzeGenericCall(call, *signature, expectedType, type);
     }
 
     if (!methodSignature.has_value() && !skipCalleeAnalysis && !opaqueExternalCall) {
-        analyzeExpr(call->callee.get());
+        analyzeCallee();
     }
 
     if (opaqueExternalCall && rawDepth == 0) {

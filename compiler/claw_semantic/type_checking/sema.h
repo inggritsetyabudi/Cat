@@ -28,12 +28,16 @@ struct ScopeStmt;
 struct ShapeInitExpr;
 struct PickPattern;
 struct CallExpr;
+struct IdentExpr;
+struct MemberExpr;
+struct IndexExpr;
 struct TypeBound;
 struct IfExpr;
 struct PickExpr;
 struct PickBranch;
 struct ClosureExpr;
 struct FStringExpr;
+struct MemberExpr;
 
 struct NamedBorrowScope {
     std::string name;
@@ -198,6 +202,18 @@ private:
                              SymbolKind objectKind,
                              const FunctionSignature*& signature,
                              ResolvedType& type);
+    // Bare names as values (in sema_bare_names.cpp): a choice,
+    // contract, shape, module, builtin type/contract, or named
+    // function read where a value is expected, a member read
+    // through such a name, a spelled instantiation, or a call
+    // of such a name is rejected with a tutor hint naming the
+    // one legal spelling. Each returns true when it rejected.
+    bool rejectBareNameValue(IdentExpr* ident,
+                             const std::shared_ptr<Symbol>& sym,
+                             ResolvedType& type);
+    bool rejectBareMemberValue(MemberExpr* member, ResolvedType& type);
+    bool rejectBareIndexValue(IndexExpr* index, ResolvedType& type);
+    bool rejectBareNameCall(CallExpr* call, ResolvedType& type);
     void validateNamedLayouts(const ModuleDecl* module);
     void validateNameCasing(const ModuleDecl* module);
     bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<std::string>& stack);
@@ -257,6 +273,11 @@ private:
     // in sema_closure_fstring.cpp.
     ResolvedType analyzeClosureExpr(ClosureExpr* closure, const ResolvedType* expectedType);
     ResolvedType analyzeFStringExpr(FStringExpr* fstring);
+    // Declared `fn(A) -> R` signature of a closure stored in the
+    // member's shape/tuple field, or nullopt when the member is
+    // not a closure field (sema_closure_fstring.cpp).
+    std::optional<ResolvedType> closureFieldType(
+        const MemberExpr* member, const ResolvedType& receiverType);
     bool typeHasShow(const ResolvedType& type) const;
     ResolvedType analyzePickExpr(PickExpr* pickExpr, const ResolvedType* expectedType, bool valueRequired);
     // Mengembalikan true bila cabang call mengambil early-return analyzeExpr

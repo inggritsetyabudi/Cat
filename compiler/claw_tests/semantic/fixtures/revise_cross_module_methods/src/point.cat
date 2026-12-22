@@ -17,9 +17,6 @@ implements Point {
         self.y = self.y * factor
     }
 
-    fn secret(self: ref) -> Int32 {
-        return 99
-    }
 }
 
 @constructor

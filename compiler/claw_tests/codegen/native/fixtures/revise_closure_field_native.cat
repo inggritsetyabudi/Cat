@@ -1,0 +1,144 @@
+// Closure stored in a shape field (PRD section 22 point 10): the
+// field type is the declared `fn(A) -> R` signature, so calling
+// through a binding, a temporary (`make().f(41)`), a nested shape,
+// a `ref`/`ref mut` parameter, an array/vec/anchor element,
+// and a tuple projection all lower natively. A mutated move
+// capture accumulates in the field's environment across calls;
+// replacing the field, consuming the holder, and dropping a
+// temporary holder each drop the environment exactly once.
+shape Holder {
+    f: fn(Int32) -> Int32
+    name: String
+}
+
+shape Inner {
+    f: fn(Int32) -> Int32
+}
+
+shape Outer {
+    inner: Inner
+    name: String
+}
+
+shape GenericBox[T] {
+    f: fn(T) -> T
+    value: T
+}
+
+shape Greeter {
+    greet: fn(Str) -> Str
+    show: fn(Int32) -> Unit
+}
+
+fn make_holder() -> Holder {
+    var total = 0
+    return Holder { f: move |x: Int32| -> {
+        total = total + x
+        return total
+    }, name: String.from("holder") }
+}
+
+fn make_outer() -> Outer {
+    return Outer {
+        inner: Inner { f: move |x| x * 2 },
+        name: String.from("outer")
+    }
+}
+
+fn call_ref(h: ref Holder) -> Int32 {
+    return h.f(10)
+}
+
+fn call_ref_mut(h: ref mut Holder) -> Int32 {
+    return h.f(20)
+}
+
+fn choose(first: Bool) -> Holder {
+    if first {
+        return Holder { f: |x| x + 9, name: String.from("first") }
+    }
+    return Holder { f: |x| x + 10, name: String.from("second") }
+}
+
+fn consume(h: Holder) -> Int32 {
+    return h.f(100)
+}
+
+fn main() -> Int32 {
+    // Binding receiver: the mutated capture persists across calls.
+    var holder = make_holder()
+    println(holder.f(5))
+    println(holder.f(7))
+    // Temporary receiver: the owner drops after the call, so a
+    // fresh temporary starts from a fresh environment.
+    println(make_holder().f(3))
+    println(make_holder().f(4))
+    // Borrowed receivers call the same environment.
+    println(call_ref(ref holder))
+    println(call_ref_mut(ref mut holder))
+    // Nested shape field, through a binding and a temporary.
+    val outer = make_outer()
+    println(outer.inner.f(21))
+    println(make_outer().inner.f(22))
+    // Replacing the field drops the old environment once.
+    val base = 40
+    holder.f = move |x| x + base
+    println(holder.f(2))
+    holder.f = |x| x * 3
+    println(holder.f(14))
+    // Consuming the holder by value calls, then drops, the field.
+    println(consume(holder))
+    // Array and Vec element receivers.
+    val holders = [Holder { f: |x| x + 1, name: String.from("a") },
+                   Holder { f: |x| x + 2, name: String.from("b") }]
+    println(holders[0].f(10))
+    println(holders[1].f(10))
+    var vec_holders = vec[Holder { f: |x| x + 3, name: String.from("c") }]
+    println(vec_holders[0].f(10))
+    // Anchor payload receiver (borrowed payload). Arena/Pool
+    // payloads containing a closure stay rejected by name in sema.
+    val anchor = Anchor.new(Holder { f: |x| x + 5, name: String.from("e") })
+    println(anchor.get().f(10))
+    // Maybe payload binding receiver.
+    val maybe: Maybe[Holder] = Some(Holder { f: |x| x + 7, name: String.from("f") })
+    pick maybe {
+        Some(h) { println(h.f(10)) }
+        None { println(0) }
+    }
+    // Generic shape field signature is instantiated: fn(T) -> T
+    // at T = Int32.
+    val generic_box: GenericBox[Int32] = GenericBox {
+        f: |x: Int32| x + 8,
+        value: 10
+    }
+    println(generic_box.f(generic_box.value))
+    // If-chosen temporary receiver.
+    println(choose(true).f(10))
+    println(choose(false).f(10))
+    // Tuple projection receiver.
+    val pair = (|x: Int32| x + 6, 2)
+    println(pair.0(10))
+    // Str and Unit signatures in fields.
+    val greeter = Greeter {
+        greet: |name: Str| name,
+        show: |x: Int32| -> {
+            println(x)
+        }
+    }
+    println(greeter.greet("cat"))
+    greeter.show(9)
+    // Loop creation: each holder drops at the end of its iteration.
+    var i = 0
+    var sum = 0
+    loop i < 3 {
+        val offset = i * 10
+        val loop_holder = Holder {
+            f: move |x: Int32| x + offset,
+            name: String.from("loop")
+        }
+        sum = sum + loop_holder.f(1)
+        i = i + 1
+    }
+    println(sum)
+    return 0
+}

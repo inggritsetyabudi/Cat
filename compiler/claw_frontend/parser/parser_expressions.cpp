@@ -344,6 +344,60 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                 continue;
             }
 
+            // `Set[T]` / `Map[K, V]` / `Queue[T]` spelled as a value:
+            // the staged collection types in expression position.
+            // Encode the bracket group as type arguments (like
+            // Arena/Pool above) so sema can reject it by name as a
+            // type, not a value, instead of misreading `Map[K, V]`
+            // as an index expression and failing on the comma. Only
+            // the value position is intercepted: a following `.` or
+            // `(` keeps the associated-call path below
+            // (`Set[T].default()`, `Map[K, V].new()`), which sema
+            // already names.
+            if ((ident->name == "Set" || ident->name == "Map" ||
+                 ident->name == "Queue") &&
+                check(TokenKind::LBracket)) {
+                size_t depth = 0;
+                size_t scan = pos;
+                while (scan < tokens.size()) {
+                    if (tokens[scan].kind == TokenKind::LBracket) {
+                        ++depth;
+                    } else if (tokens[scan].kind == TokenKind::RBracket &&
+                               --depth == 0) {
+                        break;
+                    }
+                    ++scan;
+                }
+                const TokenKind afterBracket =
+                    scan + 1 < tokens.size() ? tokens[scan + 1].kind
+                                             : TokenKind::Eof;
+                if (afterBracket != TokenKind::Dot &&
+                    afterBracket != TokenKind::LParen) {
+                    const SourceSpan span = ident->span;
+                    const std::string name = ident->name;
+                    auto params = parseBracketTypeArguments();
+                    auto head = std::make_unique<IdentExpr>();
+                    head->span = span;
+                    head->name = name;
+                    auto index = std::make_unique<IndexExpr>();
+                    index->span = span;
+                    index->object = std::move(head);
+                    if (params.size() == 1) {
+                        index->index = encodeTypeAsExpr(*params.front());
+                    } else {
+                        auto tuple = std::make_unique<TupleExpr>();
+                        tuple->span = span;
+                        for (const auto& param : params) {
+                            tuple->elements.push_back(
+                                encodeTypeAsExpr(*param));
+                        }
+                        index->index = std::move(tuple);
+                    }
+                    expr = std::move(index);
+                    continue;
+                }
+            }
+
             // Explicit type arguments (PRD section 22 points 1 and
             // 3): `print_all[Int32](xs)` calls a generic function
             // with named type arguments, and `Box[Int32].default()`

@@ -1,0 +1,34 @@
+// A choice name is a type, not a value: `val s = Signal` has no
+// case to store. Every value position rejects the bare name; the
+// one way to make a Signal is a case where the expected type is
+// known (`val s: Signal = on`).
+choice Signal {
+    on,
+    off
+}
+
+shape Holder {
+    count: Int32
+}
+
+fn take(value: Int32) -> Int32 {
+    return value
+}
+
+fn give() -> Int32 {
+    return Signal
+}
+
+fn main() -> Int32 {
+    val bare = Signal
+    println(take(Signal))
+    println(give())
+    val holder = Holder { count: Signal }
+    println(holder.count)
+    pick Signal {
+        on { println(1) }
+        off { println(0) }
+    }
+    println(bare)
+    return 0
+}

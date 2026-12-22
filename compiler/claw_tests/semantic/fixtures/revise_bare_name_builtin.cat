@@ -1,0 +1,16 @@
+// Builtin type and contract names are types, not values, and
+// the diagnostic says so instead of calling them undefined
+// variables.
+fn main() -> Int32 {
+    val number = Int32
+    val text = String
+    val values = Vec
+    val view = Span
+    val shown = Show
+    println(number)
+    println(text)
+    println(values)
+    println(view)
+    println(shown)
+    return 0
+}

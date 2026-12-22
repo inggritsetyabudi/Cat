@@ -1,0 +1,17 @@
+// Guards: the module alias still calls shared functions, and
+// an imported type alias still names the type of a case built
+// by its bare variant name.
+import src.logic as logic
+import src.logic.{ Signal as Lamp, Vault }
+
+fn main() -> Int32 {
+    println(logic.add(1, 2))
+    val vault = logic.make_vault()
+    println(vault.open)
+    val signal: Lamp = on
+    pick signal {
+        on { println(1) }
+        off { println(0) }
+    }
+    return 0
+}

@@ -1,0 +1,45 @@
+// A method name reached through its type is still a function,
+// not a value: associated functions are called (`Point.new()`)
+// and receiver methods go on a value (`point.get()`).
+shape Point {
+    x: Int32
+}
+
+implements Point {
+    fn new() -> Point {
+        return Point { x: 7 }
+    }
+
+    fn get(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+choice Signal {
+    on,
+    off
+}
+
+implements Signal {
+    fn code(self: ref) -> Int32 {
+        return 1
+    }
+}
+
+contract Measurable {
+    fn measure(self: ref) -> Int32
+}
+
+fn main() -> Int32 {
+    val made = Point.new
+    val read = Point.get
+    val coded = Signal.code
+    val measured = Measurable.measure
+    val text = String.from
+    println(made)
+    println(read)
+    println(coded)
+    println(measured)
+    println(text)
+    return 0
+}

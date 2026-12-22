@@ -1,0 +1,643 @@
+#include "claw_semantic/type_checking/sema/sema_internal.h"
+
+#include "claw_frontend/ast/ast.h"
+
+#include <algorithm>
+
+// Bare names as values: a type, contract, module, or function
+// name names a declaration, not a stored value. Simple means
+// one spelling per meaning, so each of these is rejected where
+// a value is read, with a tutor hint naming the one legal
+// spelling (a case where the expected type is known, a literal,
+// an associated call, a method on a value, a closure). Before
+// this seal a choice or contract name typed as an unknown value
+// and only failed in the native backend, and a named function
+// read as a value did the same.
+
+namespace claw::frontend {
+
+using namespace sema_detail;
+
+namespace {
+
+std::string joinNames(const std::vector<std::string>& names) {
+    std::string text;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (i != 0) {
+            text += ", ";
+        }
+        text += "`" + names[i] + "`";
+    }
+    return text;
+}
+
+// `Packet[T]` spelled with concrete example arguments so the
+// hint can show a typed binding: `Packet[Int32]`, and for the
+// builtin two-parameter choice `Result[Int32, String]`.
+std::string spelledChoiceType(const std::string& name,
+                              const ChoiceInfo* info) {
+    if (!info || info->typeParams.empty()) {
+        return name;
+    }
+    std::string text = name + "[";
+    for (size_t i = 0; i < info->typeParams.size(); ++i) {
+        if (i != 0) {
+            text += ", ";
+        }
+        text += (name == "Result" && i == 1) ? "String" : "Int32";
+    }
+    return text + "]";
+}
+
+// The case a hint should construct: the first payload-less case
+// when one exists (`on`, `None`, `empty`), otherwise the first
+// case with its payload spelled as a call (`data(...)`).
+std::string exampleCase(const ChoiceInfo* info) {
+    if (!info || info->variantOrder.empty()) {
+        return "a case";
+    }
+    for (const auto& variant : info->variantOrder) {
+        const auto it = info->variants.find(variant);
+        if (it != info->variants.end() && it->second.payloadTypes.empty()) {
+            return variant;
+        }
+    }
+    return info->variantOrder.front() + "(...)";
+}
+
+std::string choiceValueHint(const std::string& spelled,
+                            const ChoiceInfo* info) {
+    std::string hint = "Hint: construct a case where the expected "
+                       "type is known, for example `val value: " +
+                       spelled + " = " + exampleCase(info) +
+                       "`, or pass the case where a `" + spelled +
+                       "` is expected";
+    if (info && !info->variantOrder.empty()) {
+        hint += "; the cases are " + joinNames(info->variantOrder);
+    }
+    return hint + ".";
+}
+
+std::string builtinTypeHint(const std::string& name) {
+    if (name == "String") {
+        return "Hint: construct one with `String.from(\"...\")`, or "
+               "use `String` only as a type.";
+    }
+    if (name == "Str") {
+        return "Hint: a string literal is a `Str` value, or use "
+               "`Str` only as a type.";
+    }
+    if (name == "Vec") {
+        return "Hint: construct one with the `vec[...]` literal, "
+               "or use `Vec[T]` only as a type.";
+    }
+    if (name == "Span") {
+        return "Hint: make one from a collection with "
+               "`values.span(start, end)`, or use `Span[T]` only "
+               "as a type.";
+    }
+    if (name == "Array") {
+        return "Hint: construct one with an array literal where "
+               "the expected type is known, for example "
+               "`val values: Array[Int32, 3] = [1, 2, 3]`.";
+    }
+    if (name == "Anchor") {
+        return "Hint: construct one with `Anchor.new(value)`, or "
+               "use `Anchor[T]` only as a type.";
+    }
+    if (name == "Unit") {
+        return "Hint: the unit value is written `()`, or use "
+               "`Unit` only as a type.";
+    }
+    if (name == "Fn") {
+        return "Hint: a function value type is written "
+               "`fn(A) -> R`; `Fn` is not a type you can write.";
+    }
+    if (name == "Tuple") {
+        return "Hint: a tuple type is written `(A, B)` and a "
+               "tuple value `(a, b)`.";
+    }
+    return "Hint: write a value of the type where it is "
+           "expected, or use `" +
+           name + "` only as a type.";
+}
+
+std::string spellTypeNode(const TypeNode& node) {
+    if (node.isTuple) {
+        std::string text = "(";
+        for (size_t i = 0; i < node.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += spellTypeNode(*node.params[i]);
+        }
+        return text + ")";
+    }
+    std::string text = node.name;
+    if (!node.params.empty()) {
+        text += "[";
+        for (size_t i = 0; i < node.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += spellTypeNode(*node.params[i]);
+        }
+        text += "]";
+    }
+    return text;
+}
+
+} // namespace
+
+bool SemanticAnalyzer::rejectBareNameValue(
+    IdentExpr* ident, const std::shared_ptr<Symbol>& sym,
+    ResolvedType& type) {
+    const std::string& name = ident->name;
+    if (!sym) {
+        if (isBuiltinContractName(name)) {
+            reportError(
+                ident,
+                "`" + name + "` is a builtin contract, not a value. " +
+                    (name == "Show"
+                         ? "Hint: use it as a bound (`with T: Show`), "
+                           "derive it with `@derive(Show)`, or call "
+                           "`show()` on a value."
+                     : name == "Default"
+                         ? "Hint: use it as a bound (`with T: "
+                           "Default`), derive it with "
+                           "`@derive(Default)`, or call "
+                           "`Type.default()` on the type."
+                         : "Hint: use it only as a bound, for "
+                           "example `with T: " +
+                               name + "`."));
+            type = makeUnknownType(name);
+            return true;
+        }
+        if (typeCatalog.isBuiltinTypeName(name)) {
+            reportError(ident, "`" + name +
+                                   "` is a builtin type, not a "
+                                   "value. " +
+                                   builtinTypeHint(name));
+            type = makeUnknownType(name);
+            return true;
+        }
+        return false;
+    }
+
+    switch (sym->kind) {
+    case SymbolKind::Variable:
+        return false;
+    case SymbolKind::Choice: {
+        const ChoiceInfo* info = lookupChoice(name);
+        reportError(ident, "`" + name +
+                               "` is a choice type, not a value. " +
+                               choiceValueHint(
+                                   spelledChoiceType(name, info), info));
+        break;
+    }
+    case SymbolKind::Contract: {
+        std::string method = "method";
+        const auto it = analysisResult.contractsByName.find(name);
+        if (it != analysisResult.contractsByName.end() &&
+            !it->second.methodOrder.empty()) {
+            method = it->second.methodOrder.front();
+        }
+        reportError(
+            ident,
+            "`" + name +
+                "` is a contract, not a value. Hint: use it as a "
+                "bound, for example `with T: " +
+                name + "`, or call `" + method +
+                "(...)` on a value whose type implements `" + name +
+                "`.");
+        break;
+    }
+    case SymbolKind::Shape: {
+        const ShapeInfo* info = lookupShape(name);
+        if (info && info->isViewShape) {
+            reportError(
+                ident,
+                "`" + name +
+                    "` is a view shape type, not a value. Hint: "
+                    "construct it inside its scope, for example "
+                    "`scope s { val view = " +
+                    name + "[s] { ... } }`.");
+        } else if (info && !info->typeParams.empty()) {
+            std::string spelled = name + "[";
+            for (size_t i = 0; i < info->typeParams.size(); ++i) {
+                if (i != 0) {
+                    spelled += ", ";
+                }
+                spelled += "Int32";
+            }
+            spelled += "]";
+            reportError(
+                ident,
+                "`" + name +
+                    "` is a shape type, not a value. Hint: "
+                    "construct it with a literal where the expected "
+                    "type is known, for example `val value: " +
+                    spelled + " = " + name + " { ... }`.");
+        } else {
+            reportError(ident, "'" + name +
+                                   "' is a shape type, not a value. "
+                                   "Hint: construct it with `" +
+                                   name + " { ... }`.");
+        }
+        break;
+    }
+    case SymbolKind::Module: {
+        std::string example = name + ".function(...)";
+        if (sym->moduleInfo) {
+            std::vector<std::string> functions;
+            for (const auto& [member, binding] :
+                 sym->moduleInfo->exportedItems) {
+                if (binding.kind == SymbolKind::Function) {
+                    functions.push_back(member);
+                }
+            }
+            std::sort(functions.begin(), functions.end());
+            if (!functions.empty()) {
+                example = name + "." + functions.front() + "(...)";
+            }
+        }
+        reportError(
+            ident,
+            "`" + name +
+                "` is a module, not a value. Hint: call a shared "
+                "function through it, for example `" +
+                example +
+                "`, or import a shared type by name, for example "
+                "`import ...{ TypeName }`.");
+        break;
+    }
+    case SymbolKind::Function:
+        reportError(
+            ident,
+            "`" + name +
+                "` is a function, not a value: a named `fn` is "
+                "only called, for example `" +
+                name +
+                "(...)`. Hint: to pass behavior as a value, write "
+                "a closure `|x| " +
+                name + "(x)` with a `fn(A) -> R` type.");
+        break;
+    }
+    type = makeUnknownType(name);
+    return true;
+}
+
+bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
+                                             ResolvedType& type) {
+    const auto* objectIdent =
+        dynamic_cast<const IdentExpr*>(member->object.get());
+    if (!objectIdent) {
+        return false;
+    }
+    const std::string& name = objectIdent->name;
+    const auto sym = lookupSymbol(name);
+    const bool builtinHead =
+        !sym && (typeCatalog.isBuiltinTypeName(name) ||
+                 isBuiltinContractName(name));
+    if (!builtinHead &&
+        (!sym || (sym->kind != SymbolKind::Shape &&
+                  sym->kind != SymbolKind::Choice &&
+                  sym->kind != SymbolKind::Contract))) {
+        return false;
+    }
+
+    std::string spelled = name;
+    if (!member->typeArgs.empty()) {
+        spelled += "[";
+        for (size_t i = 0; i < member->typeArgs.size(); ++i) {
+            if (i != 0) {
+                spelled += ", ";
+            }
+            spelled += spellTypeNode(*member->typeArgs[i]);
+        }
+        spelled += "]";
+    }
+    const std::string path = spelled + "." + member->member;
+    const std::string& memberName = member->member;
+
+    if (sym && sym->kind == SymbolKind::Choice) {
+        const ChoiceInfo* info = lookupChoice(name);
+        if (info && info->variants.contains(memberName)) {
+            const std::string caseSpelled =
+                info->variants.at(memberName).payloadTypes.empty()
+                    ? memberName
+                    : memberName + "(...)";
+            reportError(
+                member,
+                "`" + path +
+                    "` is not how a case is constructed: cases "
+                    "are written by their bare name where the "
+                    "expected type is known, for example `val "
+                    "value: " +
+                    (member->typeArgs.empty()
+                         ? spelledChoiceType(name, info)
+                         : spelled) +
+                    " = " + caseSpelled + "`.");
+            type = makeUnknownType(name);
+            analysisResult.exprTypes[member] = type;
+            return true;
+        }
+    }
+
+    if (sym && sym->kind == SymbolKind::Contract) {
+        const auto it = analysisResult.contractsByName.find(name);
+        const FunctionSignature* method = nullptr;
+        if (it != analysisResult.contractsByName.end()) {
+            const auto methodIt = it->second.methods.find(memberName);
+            if (methodIt != it->second.methods.end()) {
+                method = &methodIt->second;
+            }
+        }
+        if (method && method->receiverType.has_value()) {
+            reportError(
+                member,
+                "`" + memberName + "` is a contract method of `" +
+                    name +
+                    "` and needs a receiver value, so it cannot "
+                    "be read through the contract name. Hint: call "
+                    "it on a value whose type implements `" +
+                    name + "`, for example `value." + memberName +
+                    "(...)`.");
+        } else if (method) {
+            reportError(
+                member,
+                "`" + memberName +
+                    "` is an associated function of contract `" +
+                    name + "`, but `" + path +
+                    "` names no implementing type to call it on. "
+                    "Hint: call it through the implementing type, "
+                    "for example `Point." +
+                    memberName + "(...)`.");
+        } else {
+            reportError(
+                member,
+                "`" + name + "` does not declare a member `" +
+                    memberName +
+                    "`. Hint: call contract methods on a value "
+                    "whose type implements `" +
+                    name + "`, for example `value.method(...)`.");
+        }
+        type = makeUnknownType(name);
+        analysisResult.exprTypes[member] = type;
+        return true;
+    }
+
+    if (builtinHead) {
+        const bool knownAssociated =
+            memberName == "default" ||
+            (name == "String" && memberName == "from") ||
+            (name == "Char" && memberName == "from") ||
+            (name == "Anchor" && memberName == "new") ||
+            (name == "Arena" && memberName == "new") ||
+            (name == "Pool" && memberName == "new");
+        if (name == "Vec" && memberName == "new") {
+            reportError(
+                member,
+                "`Vec.new` is not how a Vec is constructed: Vec "
+                "is built with the `vec[...]` literal, not a "
+                "constructor.");
+        } else if (knownAssociated) {
+            reportError(
+                member,
+                "`" + path +
+                    "` is a function, not a value. Hint: call it, "
+                    "for example `" +
+                    path +
+                    (memberName == "default" ? "()`." : "(...)`."));
+        } else if (isBuiltinContractName(name)) {
+            reportError(
+                member,
+                "`" + name + "` is a builtin contract, not a "
+                "value, and it declares no member `" +
+                    memberName +
+                    "`. Hint: use it as a bound, for example "
+                    "`with T: " +
+                    name + "`.");
+        } else {
+            reportError(
+                member,
+                "`" + name + "` does not declare a member `" +
+                    memberName + "`. " + builtinTypeHint(name));
+        }
+        type = makeUnknownType(name);
+        analysisResult.exprTypes[member] = type;
+        return true;
+    }
+
+    // Shape or choice head: an associated function, a receiver
+    // method, a field, or an unknown member.
+    const FunctionSignature* signature =
+        lookupFunctionSignature(name + "." + memberName);
+    if (signature && !signature->receiverType.has_value()) {
+        reportError(
+            member,
+            "`" + path +
+                "` is a function, not a value. Hint: call it, for "
+                "example `" +
+                path +
+                "(...)`; to pass behavior as a value, wrap it in "
+                "a closure.");
+    } else if (signature || memberName == "show") {
+        reportError(
+            member,
+            "`" + memberName + "` is a method of `" + name +
+                "` and needs a receiver value, so it cannot be "
+                "read through the type name. Hint: call it on a "
+                "value, for example `value." +
+                memberName + "(...)`.");
+    } else if (memberName == "default") {
+        reportError(
+            member,
+            "`" + path +
+                "` is a function, not a value. Hint: call it, for "
+                "example `" +
+                path + "()`.");
+    } else if (const ShapeInfo* info = lookupShape(name);
+               info && info->fields.contains(memberName)) {
+        reportError(
+            member,
+            "`" + path + "` is a field of `" + name +
+                "` and needs a receiver value, so it cannot be "
+                "read through the type name. Hint: read it on a "
+                "value, for example `value." +
+                memberName + "`.");
+    } else if (sym->kind == SymbolKind::Choice) {
+        const ChoiceInfo* info = lookupChoice(name);
+        std::string hint =
+            "Hint: construct a case where the expected type is "
+            "known, for example `val value: " +
+            spelledChoiceType(name, info) + " = " +
+            exampleCase(info) + "`";
+        if (info && !info->variantOrder.empty()) {
+            hint += "; the cases are " +
+                    joinNames(info->variantOrder);
+        }
+        reportError(member, "`" + name +
+                                "` does not declare a member `" +
+                                memberName + "`. " + hint + ".");
+    } else {
+        reportError(
+            member,
+            "`" + name + "` does not declare a member `" +
+                memberName +
+                "`. Hint: fields are read on a value "
+                "(`value.field`), receiver methods are called on "
+                "a value (`value.method(...)`), and associated "
+                "functions are called through the type (`" +
+                name + ".new(...)`).");
+    }
+    type = makeUnknownType(name);
+    analysisResult.exprTypes[member] = type;
+    return true;
+}
+
+bool SemanticAnalyzer::rejectBareIndexValue(IndexExpr* index,
+                                            ResolvedType& type) {
+    const auto* headIdent =
+        dynamic_cast<const IdentExpr*>(index->object.get());
+    if (!headIdent) {
+        return false;
+    }
+    const std::string& name = headIdent->name;
+    const auto sym = lookupSymbol(name);
+    const bool builtinHead =
+        !sym && (typeCatalog.isBuiltinTypeName(name) ||
+                 isBuiltinContractName(name));
+    if (!builtinHead &&
+        (!sym || sym->kind == SymbolKind::Variable)) {
+        return false;
+    }
+
+    std::string spelled = name;
+    if (auto decoded = decodeTypeExpr(index)) {
+        spelled = spellTypeNode(*decoded);
+    }
+
+    if (sym && sym->kind == SymbolKind::Choice) {
+        reportError(index, "`" + spelled +
+                               "` is a choice type, not a value. " +
+                               choiceValueHint(spelled,
+                                               lookupChoice(name)));
+    } else if (sym && sym->kind == SymbolKind::Shape) {
+        reportError(
+            index,
+            "`" + spelled +
+                "` is a shape type, not a value. Hint: construct "
+                "it with a literal where the expected type is "
+                "known, for example `val value: " +
+                spelled + " = " + name + " { ... }`.");
+    } else if (sym && sym->kind == SymbolKind::Contract) {
+        reportError(index, "`" + spelled +
+                               "` is a contract, not a value. "
+                               "Hint: use it as a bound, for "
+                               "example `with T: " +
+                               name + "`.");
+    } else if (sym && sym->kind == SymbolKind::Module) {
+        reportError(index, "`" + spelled +
+                               "` is a module, not a value. Hint: "
+                               "call a shared function through it, "
+                               "for example `" +
+                               name + ".function(...)`.");
+    } else if (sym && sym->kind == SymbolKind::Function) {
+        reportError(
+            index,
+            "`" + name +
+                "` is a function, not a value: a named `fn` is "
+                "only called, for example `" +
+                name +
+                "(...)`, and it cannot be indexed. Hint: to pass "
+                "behavior as a value, write a closure `|x| " +
+                name + "(x)` with a `fn(A) -> R` type.");
+    } else if (isBuiltinContractName(name)) {
+        reportError(index, "`" + spelled +
+                               "` is a builtin contract, not a "
+                               "value. Hint: use it as a bound, "
+                               "for example `with T: " +
+                               name + "`.");
+    } else {
+        reportError(index, "`" + spelled +
+                               "` is a builtin type, not a value. " +
+                               builtinTypeHint(name));
+    }
+    type = makeUnknownType(name);
+    analysisResult.exprTypes[index] = type;
+    return true;
+}
+
+bool SemanticAnalyzer::rejectBareNameCall(CallExpr* call,
+                                          ResolvedType& type) {
+    const auto* calleeIdent =
+        dynamic_cast<const IdentExpr*>(call->callee.get());
+    if (!calleeIdent) {
+        return false;
+    }
+    const std::string& name = calleeIdent->name;
+    const auto sym = lookupSymbol(name);
+    const bool builtinHead =
+        !sym && (typeCatalog.isBuiltinTypeName(name) ||
+                 isBuiltinContractName(name));
+    if (!builtinHead &&
+        (!sym || sym->kind == SymbolKind::Variable ||
+         sym->kind == SymbolKind::Function)) {
+        return false;
+    }
+
+    for (auto& arg : call->args) {
+        analyzeExpr(arg.get());
+    }
+    if (sym && sym->kind == SymbolKind::Choice) {
+        const ChoiceInfo* info = lookupChoice(name);
+        reportError(
+            call,
+            "`" + name +
+                "` is a choice type, not a callable. " +
+                choiceValueHint(spelledChoiceType(name, info),
+                                info));
+    } else if (sym && sym->kind == SymbolKind::Contract) {
+        reportError(
+            call,
+            "`" + name +
+                "` is a contract, not a callable. Hint: use it "
+                "as a bound, for example `with T: " +
+                name +
+                "`, or call its methods on a value whose type "
+                "implements it.");
+    } else if (sym && sym->kind == SymbolKind::Shape) {
+        reportError(
+            call,
+            "`" + name +
+                "` is a shape type, not a callable. Hint: "
+                "construct it with `" +
+                name + " { ... }` or an associated function such "
+                       "as `" +
+                name + ".new(...)`.");
+    } else if (sym && sym->kind == SymbolKind::Module) {
+        reportError(
+            call,
+            "`" + name +
+                "` is a module, not a callable. Hint: call a "
+                "shared function through it, for example `" +
+                name + ".function(...)`.");
+    } else if (isBuiltinContractName(name)) {
+        reportError(call, "`" + name +
+                              "` is a builtin contract, not a "
+                              "callable. Hint: use it as a bound, "
+                              "for example `with T: " +
+                              name + "`.");
+    } else {
+        reportError(call, "`" + name +
+                              "` is a builtin type, not a "
+                              "callable. " +
+                              builtinTypeHint(name));
+    }
+    type = makeUnknownType(name);
+    analysisResult.exprTypes[call] = type;
+    return true;
+}
+
+} // namespace claw::frontend

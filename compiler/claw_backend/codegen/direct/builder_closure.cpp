@@ -157,8 +157,12 @@ void FunctionBuilder::build_closure_builtin(
 
     if (tag == "Closure.call") {
         const LirValue& receiver = *call.builtinReceiver;
-        const DirectTypeInfo fn_type = type_info(receiver.type);
-        llvm::Value* closure = materialize_for(receiver, receiver.type);
+        // Borrowed closure receiver: strip the ref spelling to the
+        // fat-pointer signature (see admission_closure.cpp).
+        const std::string receiver_type =
+            strip_direct_ref(normalize_direct_type(receiver.type));
+        const DirectTypeInfo fn_type = type_info(receiver_type);
+        llvm::Value* closure = materialize_for(receiver, receiver_type);
         llvm::Value* code =
             builder.CreateExtractValue(closure, {0}, temp_name("closure.code"));
         llvm::Value* env =

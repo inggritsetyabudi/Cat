@@ -1,0 +1,6 @@
+fn add(values: Set[Int32]) -> Int32 {
+    val insert = values.insert
+    return 1
+}
+
+fn main() {}

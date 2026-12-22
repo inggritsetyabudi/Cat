@@ -83,8 +83,9 @@ DirectTypeInfo require_admitted_type(
                   "scalar captures and scalar/Str parameters and a "
                   "scalar/Str/Unit return in this slice; owned or "
                   "aggregate captures, owned/aggregate/borrowed/nested "
-                  "fn signatures, and storing a closure in a field, "
-                  "payload, or collection are staged)"
+                  "fn signatures, and storing a closure in a payload "
+                  "or collection are staged; a shape/tuple field "
+                  "admits the same scalar signature)"
                   ". Hint: keep the closure scalar, or use a named "
                   "`fn` today";
     } else if (mentions("Float128")) {
@@ -136,11 +137,14 @@ DirectTypeInfo require_admitted_type(
         detail += " (references shape declaration '" + base + "')";
         // Name the field that actually blocks admission, when findable.
         for (const LirShapeField& field : shape->fields) {
-            if (field.type.find("fn(") != std::string::npos) {
+            if (field.type.find("fn(") != std::string::npos &&
+                !resolve_direct_type(context.program, field.type).has_value()) {
                 detail += ". Hint: field '" + base + "." + field.name + ": " +
                           field.type +
-                          "' stores a closure, which is staged; keep the "
-                          "closure in a local binding or parameter today";
+                          "' has a closure signature that is staged: a "
+                          "field admits scalar/Str parameters and a "
+                          "scalar/Str/Unit return today; keep the "
+                          "signature scalar, or use a named `fn` today";
                 break;
             }
             if (!resolve_direct_type(context.program, field.type).has_value()) {

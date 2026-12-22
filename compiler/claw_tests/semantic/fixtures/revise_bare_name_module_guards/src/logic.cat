@@ -1,0 +1,20 @@
+share fn add(a: Int32, b: Int32) -> Int32 {
+    return a + b
+}
+
+share choice Signal {
+    on,
+    off
+}
+
+share contract Measurable {
+    fn measure(self: ref) -> Int32
+}
+
+share shape Vault {
+    share open: Int32
+}
+
+share fn make_vault() -> Vault {
+    return Vault { open: 3 }
+}

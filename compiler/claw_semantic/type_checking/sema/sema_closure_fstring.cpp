@@ -470,4 +470,63 @@ ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
     return makeOwnedType("String");
 }
 
+std::optional<ResolvedType> SemanticAnalyzer::closureFieldType(
+    const MemberExpr* member, const ResolvedType& receiverType) {
+    // A closure stored in a field: the declared field signature
+    // is the callee type for every receiver form (binding,
+    // temporary, nested projection, element, borrowed payload),
+    // instantiated for a generic shape and adapted through a
+    // `ref` receiver exactly like a plain field read. It wins
+    // over a same-named method, as it already did for a named
+    // receiver.
+    if (receiverType.isUnknown()) {
+        return std::nullopt;
+    }
+    if (const ShapeInfo* shape = lookupShapeForType(receiverType);
+        shape != nullptr &&
+        shape->fields.find(member->member) != shape->fields.end()) {
+        ResolvedType fieldType = instantiateGenericType(
+            shape->fields.at(member->member),
+            shape->typeParams,
+            receiverType.params,
+            "shape '" + receiverType.name + "'");
+        if (shape->isViewShape) {
+            fieldType = bindFormalScopeName(
+                fieldType, shape->scopeParamName, receiverType.scopeName);
+        }
+        ResolvedType adapted = adaptMemberType(receiverType, fieldType);
+        if (adapted.name == "Fn" && !adapted.params.empty()) {
+            // Same field-visibility rule as a plain field read;
+            // reported here only on the closure path so a
+            // non-closure field keeps its existing single
+            // diagnostic in the method path.
+            if (shape->isForeign && !shape->isViewShape &&
+                !shape->sharedFields.contains(member->member)) {
+                reportError(
+                    member,
+                    "Field '" + member->member + "' of " +
+                        receiverType.describeWithOrigin() +
+                        " is private to its defining module: only "
+                        "`share` fields are visible here. Hint: use a "
+                        "`share fn` method from its module, or declare "
+                        "the field `share " +
+                        member->member + ": ...` there.");
+            }
+            return adapted;
+        }
+        return std::nullopt;
+    }
+    if (receiverType.name == "Tuple") {
+        const auto index = parseTupleProjectionIndex(member->member);
+        if (index.has_value() && *index < receiverType.params.size()) {
+            ResolvedType adapted =
+                adaptMemberType(receiverType, receiverType.params[*index]);
+            if (adapted.name == "Fn" && !adapted.params.empty()) {
+                return adapted;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace claw::frontend

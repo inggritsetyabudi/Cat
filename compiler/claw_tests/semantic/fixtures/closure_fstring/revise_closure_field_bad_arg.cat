@@ -1,0 +1,14 @@
+// A closure field called through a temporary receiver is checked
+// against the declared field signature, exactly like a binding.
+shape Box {
+    f: fn(Int32) -> Int32
+}
+
+fn make() -> Box {
+    return Box { f: |x| x + 1 }
+}
+
+fn main() -> Int32 {
+    println(make().f("no"))
+    return 0
+}

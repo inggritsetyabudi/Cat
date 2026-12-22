@@ -1,4 +1,5 @@
 #include "claw_semantic/type_checking/sema/sema_internal.h"
+#include "claw_semantic/type_checking/builtin_methods.h"
 #include "claw_semantic/type_checking/choice_utils.h"
 #include "claw_semantic/type_checking/numeric_literals.h"
 
@@ -868,7 +869,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 scan->iterable.get(),
                 "scan iterable type '" + iterableType.describe() +
                     "' is not a supported iterable (only Range, Array[T, N], "
-                    "Vec[T], Span[T], and Str).");
+                    "Vec[T], Span[T], and Str)." +
+                    builtin_methods::stagedCollectionHint(iterableType.name));
         }
         ResolvedType itemType = makeUnknownType();
         if (iterableType.name == "Str") {

@@ -629,13 +629,45 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                : "; handles only come from `arena.alloc(...)` or "
                                  "`arena.try_alloc(...)`."));
             type = makeUnknownType(ident->name);
+        } else if (!sym && (ident->name == "Set" || ident->name == "Map" ||
+                            ident->name == "Queue")) {
+            // A known staged collection type spelled as a value is
+            // not an undefined variable: name the type, its staged
+            // literal/storage boundary, and the sequence that works
+            // today. `.new()` is not the way out (removed for
+            // Set/Map, staged for Queue).
+            reportError(
+                ident,
+                "`" + ident->name + "` is a type, not a value; write `" +
+                    ident->name +
+                    (ident->name == "Map" ? "[K, V]` as a type. "
+                                          : "[T]` as a type. ") +
+                    (ident->name == "Queue"
+                         ? "Queue is staged: it has no native lowering "
+                           "yet and its literal form is still "
+                           "undecided. Hint: use vec[...] for an "
+                           "owned sequence today."
+                         : "The `" +
+                               std::string(ident->name == "Set"
+                                               ? "set(...)"
+                                               : "map{...}") +
+                               "` literal and " + ident->name +
+                               " storage are staged, so no " +
+                               ident->name +
+                               " value can be constructed yet. Hint: "
+                               "use vec[...] for an owned Vec sequence "
+                               "today; there is no Set or Map "
+                               "replacement yet."));
+            type = makeUnknownType(ident->name);
         } else if (!sym) {
-            if (expectedChoiceInfo) {
-                reportError(
-                    ident,
-                    "Unknown choice variant '" + ident->name + "' for type '" + expectedType->name + "'.");
-            } else {
-                reportError(ident, "Undefined variable: " + ident->name);
+            if (!rejectBareNameValue(ident, sym, type)) {
+                if (expectedChoiceInfo) {
+                    reportError(
+                        ident,
+                        "Unknown choice variant '" + ident->name + "' for type '" + expectedType->name + "'.");
+                } else {
+                    reportError(ident, "Undefined variable: " + ident->name);
+                }
             }
         } else if (sym->kind == SymbolKind::Variable) {
             type = sym->type;
@@ -653,30 +685,32 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         "once with `var pool = " + ident->name +
                         ".take()`, then use `pool`; a second `take()` panics.");
             }
-        } else if (sym->kind == SymbolKind::Shape) {
-            reportError(ident, "'" + ident->name + "' is a shape type, not a value. Hint: construct it with `" +
-                ident->name + " { ... }`.");
-            type = makeUnknownType();
         } else {
-            type = makeUnknownType(ident->name);
+            // Choice, contract, shape, module, and function
+            // names name declarations, not values; each is
+            // rejected with the one legal spelling as tutor.
+            rejectBareNameValue(ident, sym, type);
         }
     } else if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
         // `Arena[T]` / `Pool[T, N]` / `Id[T]` spelled as a value (not
         // a constructor call) reaches here through the parser type
-        // encoding.
+        // encoding. The staged collections `Set[T]` / `Map[K, V]` /
+        // `Queue[T]` reach here the same way; without this they were
+        // misread as indexing an undefined variable.
         if (const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
             headIdent && (headIdent->name == "Arena" || headIdent->name == "Pool" ||
-                          headIdent->name == "Id") &&
+                          headIdent->name == "Id" || headIdent->name == "Set" ||
+                          headIdent->name == "Map" || headIdent->name == "Queue") &&
             !lookupSymbol(headIdent->name)) {
             std::string spelled = headIdent->name + "[T]";
-            if (headIdent->name == "Pool") {
-                spelled = "Pool[T, N]";
+            if (headIdent->name == "Pool" || headIdent->name == "Map") {
+                spelled = headIdent->name == "Pool" ? "Pool[T, N]" : "Map[K, V]";
                 if (const auto* tuple =
                         dynamic_cast<const TupleExpr*>(index->index.get());
                     tuple && tuple->elements.size() == 2) {
                     auto poolNode = std::make_unique<TypeNode>();
                     poolNode->span = index->span;
-                    poolNode->name = "Pool";
+                    poolNode->name = headIdent->name;
                     bool decoded = true;
                     for (const auto& element : tuple->elements) {
                         auto param = decodeTypeExpr(element.get());
@@ -694,9 +728,33 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 spelled = headIdent->name + "[" +
                     resolveTypeNode(payloadNode.get(), {}).describe() + "]";
             }
+            // `.new()` is the way out only for Arena/Pool: it was
+            // removed for Set/Map in favour of the staged literals,
+            // and Queue's constructor is staged with its literal.
+            const bool stagedCollection = headIdent->name == "Set" ||
+                headIdent->name == "Map" || headIdent->name == "Queue";
             reportError(
                 index,
-                headIdent->name != "Id"
+                stagedCollection
+                    ? "`" + spelled +
+                          "` is a type, not a value; " +
+                          (headIdent->name == "Queue"
+                               ? "Queue is staged: it has no native "
+                                 "lowering yet and its literal form is "
+                                 "still undecided. Hint: use vec[...] "
+                                 "for an owned sequence today."
+                               : "the `" +
+                                     std::string(headIdent->name == "Set"
+                                                     ? "set(...)"
+                                                     : "map{...}") +
+                                     "` literal and " + headIdent->name +
+                                     " storage are staged, so no " +
+                                     headIdent->name +
+                                     " value can be constructed yet. "
+                                     "Hint: use vec[...] for an owned "
+                                     "Vec sequence today; there is no "
+                                     "Set or Map replacement yet.")
+                    : headIdent->name != "Id"
                     ? "`" + spelled + "` is a type, not a value; construct one with `" +
                           spelled + ".new()`."
                     : "`" + spelled +
@@ -704,6 +762,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                           "`arena.alloc(...)` or `arena.try_alloc(...)`.");
             type = makeUnknownType(headIdent->name);
             analysisResult.exprTypes[expr] = type;
+            return type;
+        }
+        // A spelled instantiation (`Packet[Int32]`, `Vec[Int32]`)
+        // or a function name indexed as a value is still not a
+        // value; a variable head indexes normally below.
+        if (rejectBareIndexValue(index, type)) {
             return type;
         }
         const ResolvedType objectType = analyzeExpr(index->object.get());
@@ -792,7 +856,11 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             } else if (isSupportedFixedArrayType(objectType)) {
                 type = objectType.params.front();
             } else {
-                reportError(index, "Type '" + objectType.describe() + "' does not support index access.");
+                reportError(
+                    index,
+                    "Type '" + objectType.describe() +
+                        "' does not support index access." +
+                        builtin_methods::stagedCollectionHint(objectType.name));
             }
         }
     } else if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
@@ -1018,7 +1086,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         binary,
                         "Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair, got " +
-                            leftType.describe() + " and " + rightType.describe() + ".");
+                            leftType.describe() + " and " + rightType.describe() + "." +
+                            builtin_methods::stagedCollectionHint(rightType.name));
                 }
                 type = makeUnknownType();
             }
@@ -1293,7 +1362,14 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             return type;
         }
     } else if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
-        const ResolvedType objectType = analyzeExpr(member->object.get());
+        // A member read through a type, contract, or builtin
+        // name (`Point.new`, `Signal.on`, `String.from`) is not
+        // a value read; reject it before the object name itself
+        // is analyzed as a value. A module head is handled
+        // below, also before object analysis.
+        if (rejectBareMemberValue(member, type)) {
+            return type;
+        }
 
         if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
             const auto sym = lookupSymbol(objectIdent->name);
@@ -1318,7 +1394,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             objectIdent->name + "." + member->member + "(...)`.");
                 } else if (isExported &&
                            (exported->second.kind == SymbolKind::Shape ||
-                            exported->second.kind == SymbolKind::Choice)) {
+                            exported->second.kind == SymbolKind::Choice ||
+                            exported->second.kind == SymbolKind::Contract)) {
                     reportError(
                         member,
                         "Module member '" + objectIdent->name + "." + member->member +
@@ -1338,6 +1415,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
         }
 
+        const ResolvedType objectType = analyzeExpr(member->object.get());
         if (!objectType.isUnknown()) {
             if (objectType.name == "Id" || objectType.name == "ArenaError") {
                 reportError(
@@ -1437,7 +1515,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                 "name, for example `import ...{ " + objectType.name +
                                 " }`, or use a shared function from its module.");
                     } else {
-                        reportError(member, "Type '" + objectType.name + "' does not expose fields.");
+                        reportError(
+                            member,
+                            "Type '" + objectType.name +
+                                "' does not expose fields." +
+                                builtin_methods::nearMissMethodHint(
+                                    objectType.name, member->member));
                     }
                 } else {
                     const auto fieldIt = shape->fields.find(member->member);
