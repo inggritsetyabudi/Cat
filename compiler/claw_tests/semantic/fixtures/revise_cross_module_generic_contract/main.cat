@@ -1,0 +1,11 @@
+import src.lib.{ Converter, Point }
+
+fn require_convert[T](value: ref T) -> Int32 with T: Converter[Int32] {
+    return value.convert()
+}
+
+fn main() {
+    val point = Point.new(40)
+    println(point.convert())
+    println(require_convert(ref point))
+}

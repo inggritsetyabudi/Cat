@@ -1,0 +1,13 @@
+import src.views.{ PairView }
+
+fn main() {
+    val first = "a"
+    val second = "b"
+    scope actual {
+        val pair: PairView[actual] = PairView {
+            first: ref[actual] first,
+            second: ref[actual] second,
+        }
+        println(pair.first)
+    }
+}

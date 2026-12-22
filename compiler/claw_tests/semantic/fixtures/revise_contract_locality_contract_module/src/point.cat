@@ -1,0 +1,9 @@
+share shape Point {
+    share x: Int32
+}
+
+implements Point {
+    share fn new(x: Int32) -> Point {
+        return Point { x: x }
+    }
+}

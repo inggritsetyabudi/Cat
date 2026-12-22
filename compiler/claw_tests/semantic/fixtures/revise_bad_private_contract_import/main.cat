@@ -1,0 +1,5 @@
+import src.lib.{ Greeter }
+
+fn main() {
+    println(0)
+}

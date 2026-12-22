@@ -152,7 +152,13 @@ struct ExternalCallableInfo {
 // the contract's own type arguments, `T: Convert[Int32]`.
 struct BoundInfo {
     std::string param;
+    // Spelling in the defining module, kept for diagnostics. The
+    // identity is the contract itself (`src.lib::Greeter`, or
+    // `builtin::Show`): an import alias must neither create a
+    // second contract nor let a same-spelled contract from another
+    // module satisfy this bound.
     std::string contract;
+    std::string contractIdentity;
     std::vector<ResolvedType> contractArgs;
 };
 
@@ -170,8 +176,11 @@ struct FunctionSignature {
     std::vector<BoundInfo> bounds;
     bool isGeneric() const { return !typeParams.empty(); }
     // Contract this method implements, when it was declared in an
-    // `implements Type with Contract` block; empty otherwise.
+    // `implements Type with Contract` block; empty otherwise. The
+    // identity distinguishes same-spelled contracts from different
+    // modules when the method crosses a module boundary.
     std::string contractName;
+    std::string contractIdentity;
     std::optional<size_t> viewReturnSourceParam;
     std::vector<std::string> scopeParams;
     std::optional<size_t> scopeReturnSourceParam;
@@ -190,6 +199,11 @@ struct FunctionSignature {
 
 struct ContractInfo {
     std::string name;
+    // Defining-module identity (`src.lib::Greeter`); builtin
+    // contracts use `builtin::Show` and friends. Import aliases
+    // keep this identity, so bounds and implementations match the
+    // contract itself rather than one spelling of it.
+    std::string identity;
     std::vector<std::string> typeParams;
     std::unordered_map<std::string, FunctionSignature> methods;
     std::vector<std::string> methodOrder;
@@ -209,15 +223,30 @@ struct ContractInfo {
 // itself, so overlap between two implementations is decidable at
 // the definition and specialization never exists.
 struct ContractImplInfo {
+    // Defining-module identity of this implementation, used to
+    // register an exported implementation once even when it is
+    // reachable through both its shape and its contract.
+    std::string identity;
     std::string targetName;
     std::string targetIdentity;
     std::vector<ResolvedType> targetArgs;
     std::vector<std::string> typeParams;
     std::string contractName;
+    std::string contractIdentity;
     std::vector<ResolvedType> contractArgs;
     std::vector<BoundInfo> bounds;
     bool isDerived = false;
     SourceSpan span;
+};
+
+// One manual contract implementation exported across a module
+// boundary, with the method signatures an importer calls. The
+// implementation travels with its shared shape/choice, with its
+// shared contract, or with both; registration deduplicates by
+// ContractImplInfo::identity and overlap-checks distinct ones.
+struct ExportedContractImpl {
+    ContractImplInfo impl;
+    std::unordered_map<std::string, FunctionSignature> methods;
 };
 
 // One monomorphization of a generic function at a call site
@@ -269,6 +298,7 @@ struct TypeLayoutInfo {
 struct BoundCheck {
     std::string param;
     std::string contract;
+    std::string contractIdentity;
     std::vector<ResolvedType> contractArgs;
     ResolvedType actual;
 };
@@ -286,6 +316,7 @@ struct MethodSignature {
     // implementation, and whether its `implements` block is generic
     // (so the call is a monomorphization, not a plain method call).
     std::string contractName;
+    std::string contractIdentity;
     bool isDerived = false;
     bool isGenericImpl = false;
     std::vector<BoundCheck> boundChecks;
@@ -313,11 +344,14 @@ struct ImportedBinding {
     std::optional<ShapeInfo> shapeInfo;
     // Methods exported with a shared shape: the `share fn` methods
     // of its inherent implements blocks in the defining module
-    // (including a generated `@constructor` `new`). Non-shared
-    // methods and contract implementations are not exported here;
-    // cross-module contract export is still an open decision.
+    // (including a generated `@constructor` `new`). Manual
+    // contract implementations travel separately below, and only
+    // when the contract itself is shared (or builtin): a private
+    // contract must not leak through a shared shape.
     std::unordered_map<std::string, FunctionSignature> exportedMethods;
     std::optional<ChoiceInfo> choiceInfo;
+    std::optional<ContractInfo> contractInfo;
+    std::vector<ExportedContractImpl> exportedContractImpls;
     std::shared_ptr<ModuleInfo> moduleInfo;
     std::string nominalIdentity;
 };

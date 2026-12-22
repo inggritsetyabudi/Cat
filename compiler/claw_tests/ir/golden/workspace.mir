@@ -22,11 +22,9 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=main::main ffi=false
     val second: ref Str = "cross-module"
     goto scope_actual_0
   block scope_actual_0:
-    val %t0: src.nested::Name[actual]
-    store_field %t0.text <- source : ref[actual] Str
+    %t0 = call make_name(source) : src.nested::Name[actual]
     val name: src.nested::Name[actual] = %t0
-    val %t1: src.nested::Name[actual]
-    store_field %t1.text <- second : ref[actual] Str
+    %t1 = call make_name(second) : src.nested::Name[actual]
     val other: src.nested::Name[actual] = %t1
     %t2 = call identity_name(name) : src.nested::Name[actual]
     val same: src.nested::Name[actual] = %t2
@@ -70,3 +68,8 @@ mir.fn first_text(value: src.nested::Name[borrow] [direct]) -> ref[borrow] Str [
     %t0 = field value.text : ref[borrow] Str
     drop value : src.nested::Name[borrow]
     return %t0 : ref[borrow] Str
+mir.fn make_name(text: ref[borrow] Str [direct]) -> src.nested::Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::make_name ffi=false]
+  block entry:
+    val %t0: src.nested::Name[borrow]
+    store_field %t0.text <- text : ref[borrow] Str
+    return %t0 : src.nested::Name[borrow]

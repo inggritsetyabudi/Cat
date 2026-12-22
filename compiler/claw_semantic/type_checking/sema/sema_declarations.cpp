@@ -512,6 +512,37 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
         }
     };
 
+    auto defineContract = [&](const ImportedBinding& binding) {
+        // An imported `share contract` registers under its import
+        // name/alias, but keeps its defining-module identity, so
+        // bounds and implementations match the contract itself.
+        // It is deliberately not a local contract: importing does
+        // not make this module the contract's module for the
+        // orphan rule.
+        if (isBuiltinContractName(binding.name)) {
+            reportError("Duplicate imported name: " + binding.name +
+                        " is a builtin stdlib contract and cannot be "
+                        "shadowed by an import. Hint: import it under "
+                        "a different alias.");
+        } else if (binding.contractInfo.has_value()) {
+            analysisResult.contractsByName[binding.name] =
+                *binding.contractInfo;
+            for (const auto& [methodName, methodSignature] :
+                 binding.contractInfo->methods) {
+                analysisResult.contractMethods[binding.name + "." +
+                                               methodName] = methodSignature;
+            }
+        }
+        auto sym = std::make_shared<Symbol>();
+        sym->name = binding.name;
+        sym->kind = SymbolKind::Contract;
+        sym->isExternal = true;
+        sym->type = makePlainType(binding.name);
+        if (!scopes.define(binding.name, sym)) {
+            reportError("Duplicate imported name: " + binding.name);
+        }
+    };
+
     if (!importedBindings.empty()) {
         for (const auto& binding : importedBindings) {
             switch (binding.kind) {
@@ -525,9 +556,66 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
                 case SymbolKind::Shape:
                     defineType(binding);
                     break;
+                case SymbolKind::Contract:
+                    defineContract(binding);
+                    break;
                 default:
                     defineModule(binding.name, binding.moduleInfo);
                     break;
+            }
+        }
+        // Manual contract implementations exported with a shared
+        // shape/choice or a shared contract register after every
+        // binding is known, so a method lands under the name this
+        // module imported the target type by. The same
+        // implementation reachable through both its shape and its
+        // contract registers once (identity dedupe); two distinct
+        // implementations for one (type, contract) pair overlap.
+        for (const auto& binding : importedBindings) {
+            for (const auto& exported : binding.exportedContractImpls) {
+                std::string targetName = exported.impl.targetName;
+                if (binding.kind == SymbolKind::Shape ||
+                    binding.kind == SymbolKind::Choice) {
+                    targetName = binding.name;
+                } else if (!exported.impl.targetIdentity.empty()) {
+                    for (const auto& other : importedBindings) {
+                        if ((other.kind == SymbolKind::Shape ||
+                             other.kind == SymbolKind::Choice) &&
+                            other.nominalIdentity ==
+                                exported.impl.targetIdentity) {
+                            targetName = other.name;
+                            break;
+                        }
+                    }
+                }
+                registerContractImpl(exported.impl, nullptr);
+                for (const auto& [methodName, methodSignature] :
+                     exported.methods) {
+                    const std::string key = targetName + "." + methodName;
+                    const auto existing =
+                        analysisResult.functionsByName.find(key);
+                    if (existing != analysisResult.functionsByName.end() &&
+                        existing->second.identity !=
+                            methodSignature.identity) {
+                        continue; // overlap already reported above
+                    }
+                    FunctionSignature signature = methodSignature;
+                    signature.isExternal = true;
+                    if (signature.receiverType.has_value()) {
+                        signature.receiverType->name = targetName;
+                    }
+                    analysisResult.functionsByName[key] =
+                        std::move(signature);
+                }
+                if (!exported.impl.contractName.empty()) {
+                    auto& contracts =
+                        analysisResult.shapeContracts[targetName];
+                    if (std::find(contracts.begin(), contracts.end(),
+                                  exported.impl.contractName) ==
+                        contracts.end()) {
+                        contracts.push_back(exported.impl.contractName);
+                    }
+                }
             }
         }
         return;

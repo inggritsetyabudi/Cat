@@ -393,7 +393,20 @@ run_check_pass "test_frontend/revise_pkg" "$FIXTURE_DIR/revise_pkg"
 run_check_pass "test_frontend/revise_module_aliases" "$FIXTURE_DIR/revise_module_aliases"
 run_check_pass "same shape/choice/static names in different modules" "$FIXTURE_DIR/revise_same_name_cross_module"
 run_check_pass "shared shape methods export across modules" "$FIXTURE_DIR/revise_cross_module_methods"
+run_check_pass "shared contract and its implementations export across modules" "$FIXTURE_DIR/revise_cross_module_contracts"
+run_check_pass "shared contract bound keeps its identity through an alias" "$FIXTURE_DIR/revise_cross_module_contract_bounds"
+run_check_fail "non-shared contract stays in its defining module" "$FIXTURE_DIR/revise_bad_private_contract_import" "does not share item 'Greeter'"
+run_check_fail "contract implementation for an imported shape and contract is orphan" "$FIXTURE_DIR/revise_bad_cross_module_contract_orphan" "Orphan implementation: neither type 'Point' nor contract 'Greeter' is defined in this module"
 run_check_fail "shape literal stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_shape_literal" "cannot be constructed with a literal outside its defining module"
+run_check_fail "view shape literal stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_view_literal" "cannot be constructed with a literal outside its defining module"
+run_check_pass "contract implementation in the shape module exports" "$FIXTURE_DIR/revise_contract_locality_shape_module"
+run_check_pass "contract implementation in the contract module exports" "$FIXTURE_DIR/revise_contract_locality_contract_module"
+run_check_fail "contract implementation in a third module is orphan" "$FIXTURE_DIR/revise_bad_contract_third_module" "Orphan implementation: neither type 'Point' nor contract 'Greeter' is defined in this module"
+run_check_fail "duplicate contract implementations across modules overlap" "$FIXTURE_DIR/revise_bad_contract_duplicate_cross_module" "Overlapping implementations of contract 'Greeter' for type 'Point'"
+run_check_pass "same-named contracts from different modules stay distinct" "$FIXTURE_DIR/revise_same_name_contracts"
+run_check_pass "shared contract implementation for a builtin type exports" "$FIXTURE_DIR/revise_cross_module_contract_builtin_target"
+run_check_pass "manual Show implementation exports with its shared shape" "$FIXTURE_DIR/revise_cross_module_manual_show"
+run_check_pass "shared generic contract exports with its implementation" "$FIXTURE_DIR/revise_cross_module_generic_contract"
 run_check_fail "non-shared method stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_method" "does not provide method 'secret'"
 run_check_pass "shared fields read and write across modules" "$FIXTURE_DIR/revise_cross_module_fields"
 run_check_fail "non-shared field read stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_field_read" "Field 'secret' of Vault (from src.vault) is private to its defining module"
@@ -2176,9 +2189,8 @@ run_check_fail "contract method with a body is rejected by name" \
 run_check_fail "share implements is rejected by name" \
   "$FIXTURE_DIR/revise_bad_share_implements.cat" \
   "\`share\` cannot be used on an \`implements\` block"
-run_check_fail "share contract is rejected by name" \
-  "$FIXTURE_DIR/revise_bad_share_contract.cat" \
-  "\`share contract\` is not supported yet"
+run_check_pass "share contract declaration is accepted" \
+  "$FIXTURE_DIR/revise_share_contract.cat"
 run_check_fail "String.starts_with points at as_str() first" \
   "$FIXTURE_DIR/revise_bad_string_starts_with.cat" \
   "text.as_str().starts_with"

@@ -63,8 +63,20 @@
   },
   "G2-PRD-1-SHAPE": {
     "source_anchor": "docs/design/prd/PRD.md#1-konstruksi-shape-dan-named-arguments",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/semantic/fixtures/revise_bad_cross_module_view_literal/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_cross_module_shape_literal/main.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"view shape literal stays in its defining module\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"shape literal stays in its defining module\""
+      }
+    ]
   },
   "G2-PRD-1-SHAPE-FIELDS": {
     "source_anchor": "docs/design/prd/PRD.md#1-konstruksi-shape-dan-named-arguments",
@@ -1383,13 +1395,32 @@
   },
   "G2-PRD-13-CONTRACT-LOCALITY": {
     "source_anchor": "docs/design/prd/PRD.md#13-generic-contract-with-dan-lokasi-implements",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/semantic/fixtures/revise_contract_locality_shape_module/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_contract_locality_contract_module/main.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"contract implementation in the shape module exports\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"contract implementation in the contract module exports\""
+      }
+    ]
   },
   "G2-PRD-13-DUPLICATE": {
     "source_anchor": "docs/design/prd/PRD.md#13-generic-contract-with-dan-lokasi-implements",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/semantic/fixtures/revise_bad_contract_duplicate_cross_module/main.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"duplicate contract implementations across modules overlap\""
+      }
+    ]
   },
   "G2-PRD-13-METHOD-LOCALITY": {
     "source_anchor": "docs/design/prd/PRD.md#13-generic-contract-with-dan-lokasi-implements",
@@ -1410,8 +1441,20 @@
   },
   "G2-PRD-13-THIRD-MODULE": {
     "source_anchor": "docs/design/prd/PRD.md#13-generic-contract-with-dan-lokasi-implements",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/semantic/fixtures/revise_bad_contract_third_module/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_cross_module_contract_orphan/main.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"contract implementation in a third module is orphan\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"contract implementation for an imported shape and contract is orphan\""
+      }
+    ]
   },
   "G2-PRD-13-WITH": {
     "source_anchor": "docs/design/prd/PRD.md#13-generic-contract-with-dan-lokasi-implements",
@@ -1687,6 +1730,38 @@
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
         "text": "run_check_fail \"test_frontend/revise_bad_private_item_import\" \"$FIXTURE_DIR/revise_bad_private_item_import\" \"does not share item 'hidden'\""
+      }
+    ]
+  },
+  "G2-PRD-17-SHARE-CONTRACT": {
+    "source_anchor": "docs/design/prd/PRD.md#17-modularitas",
+    "fixtures": [
+      "compiler/claw_tests/semantic/fixtures/revise_cross_module_contracts/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_cross_module_contract_bounds/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_cross_module_generic_contract/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_same_name_contracts/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_private_contract_import/main.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"shared contract and its implementations export across modules\" \"$FIXTURE_DIR/revise_cross_module_contracts\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"shared contract bound keeps its identity through an alias\" \"$FIXTURE_DIR/revise_cross_module_contract_bounds\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"non-shared contract stays in its defining module\" \"$FIXTURE_DIR/revise_bad_private_contract_import\" \"does not share item 'Greeter'\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"same-named contracts from different modules stay distinct\" \"$FIXTURE_DIR/revise_same_name_contracts\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"shared generic contract exports with its implementation\" \"$FIXTURE_DIR/revise_cross_module_generic_contract\""
       }
     ]
   },

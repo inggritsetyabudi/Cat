@@ -411,21 +411,24 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             return type;
         }
         // Shape-literal locality (PRD section 1): a literal is only
-        // valid in the module that defines the shape; from another
-        // module the one construction path is `Point.new(...)`.
-        // View shapes are exempt for now, not by design: whether
-        // they follow the same rule is still Setya's open decision
-        // (their scoped fixtures construct them cross-module, and
-        // `@constructor` does not support view shapes yet).
-        if (!shapeInfo->isViewShape &&
-            !analysisResult.localTypeNames.contains(shapeInit->name)) {
+        // valid in the module that defines the shape, view shapes
+        // included (Setya, 2026-12-22: rejected outright, no view
+        // exemption). From another module the one construction
+        // path is `Point.new(...)` for an ordinary shape, or a
+        // shared factory function for a view shape, which has no
+        // `@constructor` yet.
+        if (shapeInfo->isForeign) {
             reportError(
                 shapeInit,
                 "Shape '" + shapeInit->name +
                     "' cannot be constructed with a literal outside its "
-                    "defining module. Hint: use `" +
-                    shapeInit->name +
-                    ".new(...)`, or a shared factory function from its module.");
+                    "defining module. Hint: " +
+                    (shapeInfo->isViewShape
+                         ? "call a shared factory function from its "
+                           "defining module that returns the view."
+                         : "use `" + shapeInit->name +
+                               ".new(...)`, or a shared factory function "
+                               "from its module."));
         }
 
         ResolvedType concreteShapeType = makeOwnedType(shapeInit->name);
@@ -1346,11 +1349,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 // Field visibility (PRD section 17): `share` is the
                 // only visibility rule, so a field without `share`
                 // is private to its defining module, exactly like a
-                // non-shared method. View shapes stay exempt for now,
-                // matching the shape-literal rule, until Setya
-                // decides their cross-module surface. The field type
-                // is still returned below so one private access does
-                // not cascade into follow-on type errors.
+                // non-shared method. View shapes stay exempt here
+                // for now: the 2026-12-22 decision closed view
+                // literals cross-module, not view field reads, so
+                // that surface remains Setya's separate decision.
+                // The field type is still returned below so one
+                // private access does not cascade into follow-on
+                // type errors.
                 if (fieldShape->isForeign && !fieldShape->isViewShape &&
                     !fieldShape->sharedFields.contains(member->member)) {
                     reportError(

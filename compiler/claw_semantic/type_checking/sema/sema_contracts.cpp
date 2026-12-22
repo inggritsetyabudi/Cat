@@ -117,6 +117,22 @@ bool implPatternsOverlap(const ResolvedType& left, const ResolvedType& right) {
     return true;
 }
 
+// A contract is its defining-module identity, not one spelling of
+// it: `Greeter` in its defining module, `Hello` through an import
+// alias, and `Greeter` in a bound exported from the defining
+// module are the same contract, while a same-spelled contract
+// from another module is not. Name comparison remains only for
+// callers that carry no identity (builtin Show/Default probes).
+bool sameContract(const std::string& leftName,
+                  const std::string& leftIdentity,
+                  const std::string& rightName,
+                  const std::string& rightIdentity) {
+    if (!leftIdentity.empty() && !rightIdentity.empty()) {
+        return leftIdentity == rightIdentity;
+    }
+    return leftName == rightName;
+}
+
 std::string describeImplTarget(const ContractImplInfo& impl) {
     std::string text = impl.targetName;
     if (!impl.targetArgs.empty()) {
@@ -143,6 +159,7 @@ void SemanticAnalyzer::registerBuiltinContracts() {
     // type's contents and can only appear as bounds.
     ContractInfo show;
     show.name = "Show";
+    show.identity = "builtin::Show";
     show.isBuiltin = true;
     FunctionSignature showSig;
     ResolvedType showSelf = makeOwnedType("Self");
@@ -156,6 +173,7 @@ void SemanticAnalyzer::registerBuiltinContracts() {
 
     ContractInfo fallback;
     fallback.name = "Default";
+    fallback.identity = "builtin::Default";
     fallback.isBuiltin = true;
     FunctionSignature defaultSig;
     defaultSig.returnType = makeOwnedType("Self");
@@ -168,6 +186,7 @@ void SemanticAnalyzer::registerBuiltinContracts() {
     for (const char* name : {"Send", "Sync"}) {
         ContractInfo info;
         info.name = name;
+        info.identity = std::string("builtin::") + name;
         info.isBuiltin = true;
         info.isAutoDerived = true;
         analysisResult.contractsByName[name] = info;
@@ -201,13 +220,16 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
                 "Unknown contract '" + bound.contract + "' in bound '" +
                     bound.param + ": " + bound.contract + "' of " + context +
                     ". Hint: declare `contract " + bound.contract +
-                    " { ... }` in this module, or use a builtin contract "
-                    "such as `Show`, `Default`, `Send`, or `Sync`.");
+                    " { ... }` in this module, import a `share contract " +
+                    bound.contract + "` from its defining module, or use "
+                    "a builtin contract such as `Show`, `Default`, "
+                    "`Send`, or `Sync`.");
             continue;
         }
         BoundInfo info;
         info.param = bound.param;
         info.contract = bound.contract;
+        info.contractIdentity = contractIt->second.identity;
         for (const auto& arg : bound.contractArgs) {
             info.contractArgs.push_back(resolveTypeNode(arg.get(), paramSet));
         }
@@ -224,7 +246,8 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
         bool duplicate = false;
         for (const auto& existing : resolved) {
             if (existing.param == info.param &&
-                existing.contract == info.contract &&
+                sameContract(existing.contract, existing.contractIdentity,
+                             info.contract, info.contractIdentity) &&
                 existing.contractArgs.size() == info.contractArgs.size()) {
                 duplicate = true;
                 for (size_t i = 0; i < existing.contractArgs.size(); ++i) {
@@ -257,6 +280,7 @@ bool SemanticAnalyzer::satisfiesContract(
     const std::string& contract,
     const std::vector<ResolvedType>& contractArgs,
     const std::vector<BoundInfo>& activeBounds,
+    const std::string& contractIdentity,
     int depth) const {
     if (type.isUnknown() || type.isOpaqueExternal()) {
         return true; // an earlier diagnostic already covers this type
@@ -269,7 +293,9 @@ bool SemanticAnalyzer::satisfiesContract(
         // the contracts its bounds promise; nothing is assumed from
         // the eventual concrete type.
         for (const auto& bound : activeBounds) {
-            if (bound.param != type.name || bound.contract != contract ||
+            if (bound.param != type.name ||
+                !sameContract(bound.contract, bound.contractIdentity,
+                              contract, contractIdentity) ||
                 bound.contractArgs.size() != contractArgs.size()) {
                 continue;
             }
@@ -297,7 +323,7 @@ bool SemanticAnalyzer::satisfiesContract(
         referent.viewScope.clear();
         referent.category = TypeCategory::Owned;
         return satisfiesContract(referent, contract, contractArgs,
-                                 activeBounds, depth + 1);
+                                 activeBounds, contractIdentity, depth + 1);
     }
 
     if (contract == "Show" || contract == "Default") {
@@ -312,7 +338,7 @@ bool SemanticAnalyzer::satisfiesContract(
             }
             for (const auto& param : type.params) {
                 if (!satisfiesContract(param, contract, {}, activeBounds,
-                                       depth + 1)) {
+                                       contractIdentity, depth + 1)) {
                     return false;
                 }
             }
@@ -327,7 +353,7 @@ bool SemanticAnalyzer::satisfiesContract(
         if (type.name == "Array") {
             return type.params.size() == 2 &&
                 satisfiesContract(type.params.front(), contract, {},
-                                  activeBounds, depth + 1);
+                                  activeBounds, contractIdentity, depth + 1);
         }
         if (type.name == "Maybe") {
             // `Maybe[T].default()` is `None` for every T; showing a
@@ -340,7 +366,7 @@ bool SemanticAnalyzer::satisfiesContract(
         if (type.name == "Tuple") {
             for (const auto& param : type.params) {
                 if (!satisfiesContract(param, contract, {}, activeBounds,
-                                       depth + 1)) {
+                                       contractIdentity, depth + 1)) {
                     return false;
                 }
             }
@@ -379,13 +405,13 @@ bool SemanticAnalyzer::satisfiesContract(
             for (const auto& member : members) {
                 if (!satisfiesContract(substituteType(member, bindings),
                                        contract, {}, activeBounds,
-                                       depth + 1)) {
+                                       contractIdentity, depth + 1)) {
                     return false;
                 }
             }
             return true;
         };
-        if (const auto* shape = lookupShape(type.name)) {
+        if (const auto* shape = lookupShapeForType(type)) {
             std::vector<ResolvedType> members;
             for (const auto& fieldName : shape->fieldOrder) {
                 const auto fieldIt = shape->fields.find(fieldName);
@@ -398,7 +424,7 @@ bool SemanticAnalyzer::satisfiesContract(
                 return true;
             }
         }
-        if (const auto* choice = lookupChoice(type.name)) {
+        if (const auto* choice = lookupChoiceForType(type)) {
             std::vector<ResolvedType> members;
             for (const auto& variantName : choice->variantOrder) {
                 const auto variantIt = choice->variants.find(variantName);
@@ -417,13 +443,19 @@ bool SemanticAnalyzer::satisfiesContract(
 
     // Manual and `@derive`d implementations, generic or concrete.
     for (const auto& impl : analysisResult.contractImpls) {
-        if (impl.contractName != contract ||
-            impl.targetName != type.name ||
+        if (!sameContract(impl.contractName, impl.contractIdentity,
+                          contract, contractIdentity) ||
             impl.targetArgs.size() != type.params.size()) {
             continue;
         }
-        if (!impl.targetIdentity.empty() && !type.nominalIdentity.empty() &&
-            impl.targetIdentity != type.nominalIdentity) {
+        // Target identity wins over spelling: an imported shape
+        // alias is the same type, a same-spelled shape from
+        // another module is not.
+        if (!impl.targetIdentity.empty() && !type.nominalIdentity.empty()) {
+            if (impl.targetIdentity != type.nominalIdentity) {
+                continue;
+            }
+        } else if (impl.targetName != type.name) {
             continue;
         }
         std::unordered_map<std::string, ResolvedType> bindings;
@@ -456,7 +488,7 @@ bool SemanticAnalyzer::satisfiesContract(
             }
             boundsOk = boundsOk && satisfiesContract(
                 actualIt->second, bound.contract, boundArgs, activeBounds,
-                depth + 1);
+                bound.contractIdentity, depth + 1);
         }
         if (boundsOk) {
             return true;
@@ -582,7 +614,8 @@ void SemanticAnalyzer::checkBoundChecks(
     const std::string& context) {
     for (const auto& check : checks) {
         if (satisfiesContract(check.actual, check.contract,
-                              check.contractArgs, currentBounds)) {
+                              check.contractArgs, currentBounds,
+                              check.contractIdentity)) {
             continue;
         }
         std::string hint;
@@ -621,15 +654,21 @@ void SemanticAnalyzer::registerContractImpl(ContractImplInfo impl,
     // is no specialization to pick between them, so exactly one
     // implementation per pair can ever exist.
     for (const auto& existing : analysisResult.contractImpls) {
-        if (existing.contractName != impl.contractName ||
-            existing.targetName != impl.targetName ||
+        if (!impl.identity.empty() && existing.identity == impl.identity) {
+            return; // the same exported implementation, seen twice
+        }
+        if (!sameContract(existing.contractName, existing.contractIdentity,
+                          impl.contractName, impl.contractIdentity) ||
             existing.targetArgs.size() != impl.targetArgs.size() ||
             existing.contractArgs.size() != impl.contractArgs.size()) {
             continue;
         }
         if (!existing.targetIdentity.empty() &&
-            !impl.targetIdentity.empty() &&
-            existing.targetIdentity != impl.targetIdentity) {
+            !impl.targetIdentity.empty()) {
+            if (existing.targetIdentity != impl.targetIdentity) {
+                continue;
+            }
+        } else if (existing.targetName != impl.targetName) {
             continue;
         }
         bool overlaps = true;
@@ -715,6 +754,9 @@ std::optional<MethodSignature> SemanticAnalyzer::contractMethodSignature(
             signature.function.receiverType = signature.receiverType;
             signature.isBuiltin = contractIt->second.isBuiltin;
             signature.contractName = bound.contract;
+            signature.contractIdentity = bound.contractIdentity;
+            signature.function.contractName = bound.contract;
+            signature.function.contractIdentity = bound.contractIdentity;
             signature.isGenericImpl = true;
             return signature;
         }
@@ -737,9 +779,12 @@ std::optional<MethodSignature> SemanticAnalyzer::contractMethodSignature(
         signature.function.isExternal = true;
         signature.isBuiltin = true;
         signature.contractName = "Show";
+        signature.contractIdentity = "builtin::Show";
         for (const auto& impl : analysisResult.contractImpls) {
             if (impl.isDerived && impl.contractName == "Show" &&
-                impl.targetName == base.name) {
+                (impl.targetName == base.name ||
+                 (!impl.targetIdentity.empty() &&
+                  impl.targetIdentity == base.nominalIdentity))) {
                 signature.isDerived = true;
                 break;
             }

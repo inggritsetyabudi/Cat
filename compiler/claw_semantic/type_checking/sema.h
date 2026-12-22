@@ -170,6 +170,7 @@ private:
         const std::string& contract,
         const std::vector<ResolvedType>& contractArgs,
         const std::vector<BoundInfo>& activeBounds,
+        const std::string& contractIdentity = "",
         int depth = 0) const;
     bool satisfiesSendSync(const ResolvedType& type, const std::string& contract,
                            const std::vector<BoundInfo>& activeBounds,

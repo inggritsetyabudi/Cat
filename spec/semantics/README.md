@@ -81,8 +81,10 @@ dan negatifnya di direktori yang sama, runner
   blok inherent generik membawa bound saja,
   `implements Box[T] with T: Show { ... }`. Pin ejaan ini menunggu
   ratifikasi Setya (lihat konflik terbuka); semantiknya yang diputuskan.
-- Aturan orphan: sebuah `implements` sah hanya bila kontrak atau tipenya
-  didefinisikan di paket yang sama. Implementasi untuk tipe pihak ketiga
+- Aturan orphan: sebuah `implements` sah hanya di modul yang
+  mendefinisikan tipenya atau modul yang mendefinisikan kontraknya
+  (PRD §13; mengimpor `share contract` tidak membuat modul pengimpor
+  menjadi modul kontrak). Implementasi untuk tipe pihak ketiga
   memakai shape pembungkus milik sendiri.
 - Dua `implements` yang bisa berlaku pada pasangan (tipe, kontrak) yang
   sama ditolak saat definisi, termasuk tumpang tindih generik-vs-konkret
@@ -91,8 +93,9 @@ dan negatifnya di direktori yang sama, runner
 
 Status: `G2-PRD-22-GENERIC-IMPLEMENTS` **[diterima compiler]** untuk
 irisan frontend terbatas termasuk orphan rule dan penolakan overlap.
-Lowering native metode generik staged bernama; implementasi manual lintas
-modul belum diekspor (impor diperlakukan asing untuk orphan). Bukti:
+Lowering native metode generik staged bernama; implementasi manual
+menyeberang modul bersama `share shape`/`share contract`-nya sejak
+22 Des 2026, dan impor tetap diperlakukan asing untuk orphan. Bukti:
 fixture
 [`compiler/claw_tests/semantic/fixtures/generic_contracts/generic_implements.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/generic_implements.cat)
 dan negatif orphan/overlap di direktori yang sama.

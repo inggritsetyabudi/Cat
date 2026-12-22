@@ -1,0 +1,19 @@
+share contract Greeter {
+    fn greet(self: ref) -> Int32
+}
+
+share shape Right {
+    share x: Int32
+}
+
+implements Right {
+    share fn new(x: Int32) -> Right {
+        return Right { x: x }
+    }
+}
+
+implements Right with Greeter {
+    fn greet(self: ref) -> Int32 {
+        return self.x + 2
+    }
+}

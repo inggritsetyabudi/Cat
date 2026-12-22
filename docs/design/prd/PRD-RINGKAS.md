@@ -98,3 +98,7 @@ Arena final bertipe homogen `Arena[T]`; `alloc` (receiver `ref mut`, abort saat 
 ## 22. Keputusan final 19 Desember 2026: 13 keputusan dan revisi Arena
 
 Tiga belas keputusan final Setya (19 Des 2026) dan revisi Arena menetapkan generic fn/implements, kontrak bawaan, Span, elemen koleksi bebas, foreign c, annotation, payload posisional, bitwise/is, closure, f-string tanpa format-spec, Char/Unit, overflow panic semua mode, serta Pool[T, N] sejajar Arena[T]; keputusan bukan bukti implementasi.
+
+## Keputusan modul 22 Des 2026: `share contract` dan literal view
+
+`share contract` diekspor-diimpor sebagai kontrak itu sendiri beserta implementasi manualnya, dan literal `view shape` lintas modul ditolak outright.

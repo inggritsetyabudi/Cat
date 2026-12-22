@@ -13,3 +13,7 @@ share fn choose_name(left: Name[borrow], _: Name[borrow]) -> Name[borrow] {
 share fn first_text(value: Name[borrow]) -> ref[borrow] Str {
     return value.text
 }
+
+share fn make_name(text: ref[borrow] Str) -> Name[borrow] {
+    return Name { text: text }
+}

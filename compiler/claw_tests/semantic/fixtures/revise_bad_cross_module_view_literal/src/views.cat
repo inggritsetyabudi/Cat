@@ -1,0 +1,4 @@
+share view shape PairView[s] {
+    first: ref[s] Str,
+    second: ref[s] Str,
+}
