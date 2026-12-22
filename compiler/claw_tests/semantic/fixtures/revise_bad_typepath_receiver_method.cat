@@ -1,0 +1,25 @@
+// A method with `self` is called on a value, never through the
+// type name: `Point.get()` has no receiver to read, and passing
+// the value explicitly (`Point.get(point)`) is not a second
+// spelling. Only associated functions without `self`, such as
+// `Point.new()`, go through the type path.
+shape Point {
+    x: Int32
+}
+
+implements Point {
+    fn new() -> Point {
+        return Point { x: 7 }
+    }
+
+    fn get(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+fn main() -> Int32 {
+    val point = Point.new()
+    println(point.get())
+    println(Point.get())
+    return 0
+}

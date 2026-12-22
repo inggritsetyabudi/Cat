@@ -56,13 +56,25 @@ std::optional<MirDecl> MirEmitter::lowerDecl(const Decl* decl, std::string_view 
     if (auto* stat = dynamic_cast<const StaticDecl*>(decl)) {
         return MirDecl{lowerStatic(stat, moduleName)};
     }
-    return std::nullopt;
+    if (dynamic_cast<const ImplementsDecl*>(decl) ||
+        dynamic_cast<const ContractDecl*>(decl)) {
+        // No MIR declaration of their own: implements methods are
+        // lowered beside this call in lowerModule, and a contract
+        // is compile-time only.
+        return std::nullopt;
+    }
+    // A declaration kind added without MIR lowering must not vanish
+    // silently from the module.
+    throwMirInternal(decl ? decl->span : SourceSpan{}, "declaration");
 }
 
 MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, std::string_view overrideName) const {
+    if (!fn) {
+        throwMirInternal(SourceSpan{}, "function declaration");
+    }
     FunctionLoweringContext context{sema, ownership};
     context.emitter = this;
-    context.function.name = !overrideName.empty() ? std::string(overrideName) : (fn ? fn->name : std::string("<unknown>"));
+    context.function.name = !overrideName.empty() ? std::string(overrideName) : fn->name;
     context.function.linkage = localLinkInfo(moduleName, context.function.name, fn && fn->isShared);
     context.function.moduleName = std::string(moduleName);
     if (fn) {
@@ -152,12 +164,12 @@ MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, s
 }
 
 MirShape MirEmitter::lowerShape(const ShapeDecl* shape, std::string_view moduleName) const {
-    MirShape lowered;
-    lowered.name = shape ? shape->name : std::string("<unknown>");
-    lowered.linkage = localLinkInfo(moduleName, lowered.name, shape && shape->isShared);
     if (!shape) {
-        return lowered;
+        throwMirInternal(SourceSpan{}, "shape declaration");
     }
+    MirShape lowered;
+    lowered.name = shape->name;
+    lowered.linkage = localLinkInfo(moduleName, lowered.name, shape->isShared);
 
     const auto* info = sema.lookupShape(shape->name);
     if (!info) {
@@ -220,12 +232,12 @@ MirShape MirEmitter::lowerShape(const ShapeDecl* shape, std::string_view moduleN
 }
 
 MirChoice MirEmitter::lowerChoice(const ChoiceDecl* choice, std::string_view moduleName) const {
-    MirChoice lowered;
-    lowered.name = choice ? choice->name : std::string("<unknown>");
-    lowered.linkage = localLinkInfo(moduleName, lowered.name, choice && choice->isShared);
     if (!choice) {
-        return lowered;
+        throwMirInternal(SourceSpan{}, "choice declaration");
     }
+    MirChoice lowered;
+    lowered.name = choice->name;
+    lowered.linkage = localLinkInfo(moduleName, lowered.name, choice->isShared);
 
     const auto* info = sema.lookupChoice(choice->name);
     if (!info) {
@@ -290,49 +302,54 @@ MirChoice MirEmitter::lowerChoice(const ChoiceDecl* choice, std::string_view mod
 }
 
 MirStatic MirEmitter::lowerStatic(const StaticDecl* stat, std::string_view moduleName) const {
+    if (!stat || !stat->init) {
+        // Sema requires a static initializer; a missing one here is
+        // a lowering gap, not a placeholder "<unknown_init>".
+        throwMirInternal(stat ? stat->span : SourceSpan{}, "static declaration");
+    }
     MirStatic lowered;
-    lowered.name = stat ? stat->name : std::string("<unknown>");
+    lowered.name = stat->name;
     lowered.link = localLinkInfo(moduleName, lowered.name, false);
-    
-    if (stat && stat->init) {
-        lowered.type = exprType(sema, stat->init.get());
-        if (auto* intLit = dynamic_cast<IntExpr*>(stat->init.get())) {
-            lowered.value = intLit->value;
-        } else if (auto* charLit = dynamic_cast<CharExpr*>(stat->init.get())) {
-            lowered.value = std::to_string(charLit->value);
-        } else if (auto* floatLit = dynamic_cast<FloatExpr*>(stat->init.get())) {
-            lowered.value = floatLit->value;
-        } else if (auto* strLit = dynamic_cast<StringExpr*>(stat->init.get())) {
-            // Same representation as string expressions: quoted literal
-            // text, escapes decoded by the backend. Storing the raw inner
-            // content here made static escapes print literally.
-            lowered.value = quoted(strLit->value);
-        } else if (auto* boolLit = dynamic_cast<BoolExpr*>(stat->init.get())) {
-            lowered.value = boolLit->value ? "true" : "false";
-        } else if (auto* call = dynamic_cast<CallExpr*>(stat->init.get());
-                   call && dynamic_cast<MemberExpr*>(call->callee.get()) &&
-                   dynamic_cast<MemberExpr*>(call->callee.get())->member == "new" &&
-                   lowered.type.rfind("Pool[", 0) == 0) {
-            // Static Pool[T, N] (Setya decision): zeroed inline
-            // storage at a fixed address; take() mints the tag.
-            lowered.value = "Pool.new";
-        } else if (auto* unary = dynamic_cast<UnaryExpr*>(stat->init.get());
-                   unary != nullptr && unary->op == "-") {
-            if (auto* intLit = dynamic_cast<IntExpr*>(unary->operand.get())) {
-                lowered.value = "-" + intLit->value;
-            } else if (auto* floatLit = dynamic_cast<FloatExpr*>(unary->operand.get())) {
-                lowered.value = "-" + floatLit->value;
-            } else {
-                lowered.value = "<unknown_init>";
-            }
+    lowered.type = exprType(sema, stat->init.get());
+    // Sema admits exactly these literal forms (plus Pool.new);
+    // anything else reaching here is a lowering gap. The empty
+    // tuple is the Unit literal and lowers to the same "unit"
+    // value every other Unit expression carries.
+    if (auto* intLit = dynamic_cast<IntExpr*>(stat->init.get())) {
+        lowered.value = intLit->value;
+    } else if (auto* charLit = dynamic_cast<CharExpr*>(stat->init.get())) {
+        lowered.value = std::to_string(charLit->value);
+    } else if (auto* floatLit = dynamic_cast<FloatExpr*>(stat->init.get())) {
+        lowered.value = floatLit->value;
+    } else if (auto* strLit = dynamic_cast<StringExpr*>(stat->init.get())) {
+        // Same representation as string expressions: quoted literal
+        // text, escapes decoded by the backend. Storing the raw inner
+        // content here made static escapes print literally.
+        lowered.value = quoted(strLit->value);
+    } else if (auto* boolLit = dynamic_cast<BoolExpr*>(stat->init.get())) {
+        lowered.value = boolLit->value ? "true" : "false";
+    } else if (auto* tupleLit = dynamic_cast<TupleExpr*>(stat->init.get());
+               tupleLit && tupleLit->elements.empty()) {
+        lowered.value = "unit";
+    } else if (auto* call = dynamic_cast<CallExpr*>(stat->init.get());
+               call && dynamic_cast<MemberExpr*>(call->callee.get()) &&
+               dynamic_cast<MemberExpr*>(call->callee.get())->member == "new" &&
+               lowered.type.rfind("Pool[", 0) == 0) {
+        // Static Pool[T, N] (Setya decision): zeroed inline
+        // storage at a fixed address; take() mints the tag.
+        lowered.value = "Pool.new";
+    } else if (auto* unary = dynamic_cast<UnaryExpr*>(stat->init.get());
+               unary != nullptr && unary->op == "-") {
+        if (auto* intLit = dynamic_cast<IntExpr*>(unary->operand.get())) {
+            lowered.value = "-" + intLit->value;
+        } else if (auto* floatLit = dynamic_cast<FloatExpr*>(unary->operand.get())) {
+            lowered.value = "-" + floatLit->value;
         } else {
-            lowered.value = "<unknown_init>";
+            throwMirInternal(stat->init->span, "static initializer");
         }
     } else {
-        lowered.type = "<unknown>";
-        lowered.value = "<unknown_init>";
+        throwMirInternal(stat->init->span, "static initializer");
     }
-    
     return lowered;
 }
 

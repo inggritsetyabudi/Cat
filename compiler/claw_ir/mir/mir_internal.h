@@ -91,7 +91,15 @@ struct SpanGuard {
 
 std::string quoted(const std::string& text);
 
-std::string binaryOpName(const std::string& op);
+// Sealed fallback: a node kind sema accepts but MIR does not lower
+// is a compiler bug, reported by name instead of flowing a
+// placeholder value ("<unknown_init>", "<unsupported>", ...) into
+// the program. `what` is a noun phrase ("statement", "assignment
+// target", ...). Never reachable for a sema-accepted program
+// today; each call site audits why.
+[[noreturn]] void throwMirInternal(SourceSpan span, std::string_view what);
+
+std::string binaryOpName(const std::string& op, SourceSpan span);
 
 // Overflow policy stamps (PRD section 22 point 13) from the MIR op
 // name and the (possibly ref-spelled) result/operand type names.

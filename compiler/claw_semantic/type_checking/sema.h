@@ -189,6 +189,15 @@ private:
     bool analyzeGenericCall(CallExpr* call, const FunctionSignature& signature,
                             const ResolvedType* expectedType, ResolvedType& type);
     bool analyzeDefaultCall(CallExpr* call, ResolvedType& type);
+    // Type-path calls (`Point.new(...)`, `Measurable.measure(...)`);
+    // in sema_typepath_calls.cpp. Returns true when the call was
+    // rejected as a receiver method without a receiver; otherwise
+    // `signature` holds the associated function, if one exists.
+    bool analyzeTypePathCall(CallExpr* call, const std::string& objectName,
+                             const std::string& memberName,
+                             SymbolKind objectKind,
+                             const FunctionSignature*& signature,
+                             ResolvedType& type);
     void validateNamedLayouts(const ModuleDecl* module);
     void validateNameCasing(const ModuleDecl* module);
     bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<std::string>& stack);

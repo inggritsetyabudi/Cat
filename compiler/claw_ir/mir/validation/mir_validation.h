@@ -76,6 +76,20 @@ std::vector<MirFinding> validateMirFunction(
     const MirFunction& fn,
     const MirCfg& cfg);
 
+// Placeholder scan over one module: any "<...>" token left in a
+// name, type, value, callee, label, or static initializer is a
+// lowering placeholder that escaped into MIR ("<unknown>",
+// "<unknown_init>", "<unsupported>", "<callee>", ...). Severity is
+// Note, never Definite: the reachable case today (a closure-field
+// call result typed "<unknown>") is a staged shape the backend
+// admission already rejects by name, so the finding keeps the
+// placeholder visible in `claw mir-check` without inventing a
+// second staged diagnostic or blocking the LIR dump. Sealed
+// lowering paths throw before producing placeholders; this scan
+// is the safety net for the ones that still slip through.
+std::vector<MirFinding> validateMirModulePlaceholders(
+    const MirModule& module);
+
 // Full check of a program: validation + drop/move dataflow and
 // borrow-conflict check per function.
 MirCheckResult checkMirProgram(const MirProgram& program);

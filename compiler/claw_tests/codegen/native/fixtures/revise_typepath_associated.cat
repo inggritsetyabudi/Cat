@@ -1,0 +1,28 @@
+// Associated functions without `self` stay callable through the
+// type path and lower natively: constructors, factories, and
+// `Type.default()`. Receiver methods go on the value.
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+implements Point {
+    fn new(x: Int32, y: Int32) -> Point {
+        return Point { x: x, y: y }
+    }
+
+    fn origin() -> Point {
+        return Point { x: 0, y: 0 }
+    }
+
+    fn sum(self: ref) -> Int32 {
+        return self.x + self.y
+    }
+}
+
+fn main() -> Int32 {
+    val point = Point.new(3, 4)
+    val origin = Point.origin()
+    println(point.sum() + origin.sum() + Int32.default())
+    return 0
+}

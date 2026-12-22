@@ -1,0 +1,24 @@
+// A manual contract method is still a receiver method: neither
+// the implementing type (`Point.measure()`) nor the contract
+// name (`Measurable.measure()`) can call it without a value.
+shape Point {
+    x: Int32
+}
+
+contract Measurable {
+    fn measure(self: ref) -> Int32
+}
+
+implements Point with Measurable {
+    fn measure(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+fn main() -> Int32 {
+    val point = Point { x: 3 }
+    println(point.measure())
+    println(Point.measure())
+    println(Measurable.measure())
+    return 0
+}

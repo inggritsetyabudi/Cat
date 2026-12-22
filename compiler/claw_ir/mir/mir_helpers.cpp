@@ -15,29 +15,6 @@ std::string quoted(const std::string& text) {
     return '"' + text + '"';
 }
 
-std::string binaryOpName(const std::string& op) {
-    if (op == "+") return "add";
-    if (op == "-") return "sub";
-    if (op == "*") return "mul";
-    if (op == "/") return "div";
-    if (op == "%") return "rem";
-    if (op == "==") return "eq";
-    if (op == "!=") return "neq";
-    if (op == "<") return "lt";
-    if (op == "<=") return "lte";
-    if (op == ">") return "gt";
-    if (op == ">=") return "gte";
-    if (op == "&") return "bit_and";
-    if (op == "|") return "bit_or";
-    if (op == "^") return "bit_xor";
-    if (op == "<<") return "shift_left";
-    if (op == ">>") return "shift_right";
-    if (op == "..") return "range_exclusive";
-    if (op == "..=") return "range_inclusive";
-    if (op == "in") return "in";
-    return "op";
-}
-
 namespace {
 
 std::string stripRefSpelling(const std::string& type) {
@@ -147,19 +124,6 @@ const std::vector<DropAction>* dropsAtBlockEnd(const OwnershipResult* ownership,
     }
     const auto it = ownership->dropsAtBlockEnd.find(block);
     return it != ownership->dropsAtBlockEnd.end() ? &it->second : nullptr;
-}
-
-std::string calleeText(const Expr* expr) {
-    if (!expr) {
-        return "<callee>";
-    }
-    if (auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
-        return ident->name;
-    }
-    if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
-        return calleeText(member->object.get()) + "." + member->member;
-    }
-    return "<callee>";
 }
 
 std::string tailSegment(std::string_view text) {

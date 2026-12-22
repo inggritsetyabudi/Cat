@@ -756,6 +756,50 @@ void testReborrow() {
 }
 
 
+void testPlaceholderFindings() {
+    // A placeholder in a static initializer and in a call result
+    // type is reported as a note; a quoted string literal spelling
+    // the same text is user data, not a placeholder.
+    MirModule module;
+    module.name = "test";
+    MirStatic stat;
+    stat.name = "marker";
+    stat.type = "Unit";
+    stat.value = "<unknown_init>";
+    module.decls.push_back(stat);
+    MirCallInst call;
+    call.callee = "%t1";
+    call.type = "<unknown>";
+    call.span = IrSpan{4, 5};
+    MirCallInst printText;
+    printText.callee = "println";
+    MirValue text;
+    text.text = "\"<unknown>\"";
+    text.type = "Str";
+    printText.args = {text};
+    printText.type = "Unit";
+    printText.span = IrSpan{5, 5};
+    module.decls.push_back(fn({block("entry", {call, printText, ret()})}));
+    const std::vector<MirFinding> findings =
+        validateMirModulePlaceholders(module);
+    expect(findings.size() == 2, "two placeholder findings");
+    expect(hasCode(findings, "placeholder-value",
+                   MirFindingSeverity::Note),
+           "placeholder finding is a note");
+    expect(definite(findings) == 0, "placeholder is never definite");
+
+    MirModule clean;
+    clean.name = "test";
+    MirStatic unit;
+    unit.name = "marker";
+    unit.type = "Unit";
+    unit.value = "unit";
+    clean.decls.push_back(unit);
+    clean.decls.push_back(fn({block("entry", {ret()})}));
+    expect(validateMirModulePlaceholders(clean).empty(),
+           "clean module has no placeholder findings");
+}
+
 } // namespace
 
 int main() {
@@ -776,6 +820,7 @@ int main() {
     testBorrowAcrossBranch();
     testReborrow();
     testEnforceGate();
+    testPlaceholderFindings();
     if (failures != 0) {
         std::cerr << failures << " MIR analysis test failure(s)\n";
         return 1;

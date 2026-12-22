@@ -28,6 +28,11 @@ MirCheckResult checkMirProgram(const MirProgram& program) {
     MirCheckResult result;
     const MirSignatures signatures = buildMirSignatures(program);
     for (const MirModule& module : program.modules) {
+        std::vector<MirFinding> placeholders =
+            validateMirModulePlaceholders(module);
+        result.findings.insert(
+            result.findings.end(), placeholders.begin(),
+            placeholders.end());
         for (const MirDecl& decl : module.decls) {
             const auto* fn = std::get_if<MirFunction>(&decl);
             if (!fn) {

@@ -610,12 +610,18 @@ diratakan jadi MirFunction `Name.method`.
   jujur: bukan checker dataflow v0.7 selesai; argumen builtin/foreign,
   konsumsi scrutinee pick/try/scan, provenance borrow hasil call, dan
   presisi field-path belum terlacak di level MIR.
-- Fallback diam MIR: stmt tak dikenal dilewati, expr tak dikenal jadi
-  `<expr>`, target assign tak didukung `<unsupported>`, static init tak
-  dikenal `<unknown_init>`, tipe tak dikenal `<unknown>`. Hari ini
-  sema menolak bentuk-bentuk itu lebih dulu pada jalur teruji, tetapi
-  tidak ada jaminan mekanis (assert/diagnostik) bahwa MIR tidak
-  menelan bentuk baru diam-diam — beda kelas dengan visit LIR.
+- Fallback diam MIR: **tersegel 22 Des 2026**
+  ([changelog](../changelog/2026-12-22-mir-fallback-seal.md)). Stmt,
+  decl, static init, target assign, target call, operator, pick
+  kosong, dan stop/skip tanpa loop yang tak dikenal kini error
+  internal bernama, bukan dilewati/placeholder (`<expr>`,
+  `<unsupported>`, `<unknown_init>`, `<callee>`; `Arena[Node].new()`
+  kini bernama asli, static `Unit` jadi nilai `unit`). Sisa
+  placeholder `<...>` yang masih lolos (tipe hasil call closure-field
+  `<unknown>` hari ini, ditahan admission backend) ditandai finding
+  note `placeholder-value` di `claw mir-check`. Jaminan mekanisnya
+  tetap beda kelas dengan visit LIR: throw per cabang dispatch,
+  bukan exhaustiveness compile-time.
 - Place/use kind MIR (MirPlaceKind: Unknown Plain Owned Ref RefMut
   Carrier; MirUseKind: Unknown Read Borrow BorrowMut Move) menandai
   operand; Unknown adalah lubang pelacakan yang dihitung mir-check,

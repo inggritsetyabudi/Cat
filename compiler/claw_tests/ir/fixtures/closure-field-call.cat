@@ -1,0 +1,16 @@
+// Calling a closure stored in a shape field is staged (backend
+// admission rejects the closure field by name). MIR still types
+// the call result "<unknown>"; mir-check must surface that
+// placeholder as a note finding instead of reporting a clean
+// program, without inventing a second staged diagnostic.
+shape Box {
+    f: fn(Int32) -> Int32
+}
+
+fn make() -> Box {
+    return Box { f: |x| x + 1 }
+}
+
+fn main() {
+    print(make().f(41))
+}

@@ -9,6 +9,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_frontend/parser/parser_expressions.cpp
     compiler/claw_ir/hir/hir.cpp
     compiler/claw_ir/mir/mir_helpers.cpp
+    compiler/claw_ir/mir/mir_seal.cpp
     compiler/claw_ir/mir/mir_blocks.cpp
     compiler/claw_ir/mir/mir_expressions.cpp
     compiler/claw_ir/mir/mir_closure.cpp
@@ -50,6 +51,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_semantic/type_checking/sema/sema_control_expressions.cpp
     compiler/claw_semantic/type_checking/sema/sema_pick_patterns.cpp
     compiler/claw_semantic/type_checking/sema/sema_calls.cpp
+    compiler/claw_semantic/type_checking/sema/sema_typepath_calls.cpp
     compiler/claw_semantic/type_checking/sema/sema_contracts.cpp
     compiler/claw_semantic/type_checking/sema/sema_derive.cpp
     compiler/claw_semantic/type_checking/sema/sema_generic_calls.cpp
