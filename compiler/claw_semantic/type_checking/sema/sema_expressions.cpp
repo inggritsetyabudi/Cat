@@ -866,7 +866,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
     } else if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {
         const auto* negatedIntegerLiteral = dynamic_cast<IntExpr*>(unary->operand.get());
         const bool allowNegativeMagnitude = unary->op == "-" && negatedIntegerLiteral;
-        const ResolvedType operandType = analyzeExpr(unary->operand.get(), expectedType, allowNegativeMagnitude);
+        // Auto-deref: `-value`, `~value`, `not flag` read through a
+        // plain-scalar borrow; there is no `*` operator in Cat.
+        const ResolvedType operandType = autoDerefScalarType(
+            analyzeExpr(unary->operand.get(), expectedType, allowNegativeMagnitude));
         if (unary->op == "-") {
             if (operandType.name == "Char" && negatedIntegerLiteral == nullptr) {
                 reportError(unary, "Unary operator '-' on Char is not supported: Char is a Unicode scalar value, not an integer.");
@@ -1069,8 +1072,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         const bool isComparison = binary->op == "==" || binary->op == "!=" || binary->op == "<" || binary->op == "<=" ||
             binary->op == ">" || binary->op == ">=";
         const ResolvedType* operandExpected = (expectedType && isConcreteNumericType(*expectedType)) ? expectedType : nullptr;
-        ResolvedType leftType = analyzeExpr(binary->left.get(), operandExpected);
-        ResolvedType rightType = analyzeExpr(binary->right.get(), operandExpected);
+        // Auto-deref plain-scalar borrows in operator position:
+        // `value + 1`, `value & 3`, `a + b` over `ref` operands
+        // read through the borrow. Owned aggregates keep their
+        // view type, so operator methods and comparisons on them
+        // are unchanged.
+        ResolvedType leftType = autoDerefScalarType(analyzeExpr(binary->left.get(), operandExpected));
+        ResolvedType rightType = autoDerefScalarType(analyzeExpr(binary->right.get(), operandExpected));
 
         const auto preferredType = numericLiteralContextType(operandExpected, leftType, rightType);
         if (preferredType.has_value()) {

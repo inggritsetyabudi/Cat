@@ -324,6 +324,21 @@ bool isIntegerLiteralType(const ResolvedType& type) {
     return type.category == TypeCategory::Plain && type.viewKind.empty() && type.name == "IntLiteral";
 }
 
+ResolvedType autoDerefScalarType(const ResolvedType& type) {
+    if (type.viewKind != "ref" && type.viewKind != "ref mut") {
+        return type;
+    }
+    ResolvedType peeled = type;
+    peeled.viewKind.clear();
+    peeled.viewScope.clear();
+    peeled.scopeName.clear();
+    peeled.category = TypeCategory::Plain;
+    if (!isPlainScalarElementType(peeled) && peeled.name != "Unit") {
+        return type;
+    }
+    return peeled;
+}
+
 bool canAssignType(const ResolvedType& from, const ResolvedType& to) {
     if (from.isOpaqueExternal() || to.isOpaqueExternal()) {
         return false;
@@ -349,6 +364,15 @@ bool canAssignType(const ResolvedType& from, const ResolvedType& to) {
         ResolvedType weakened = from;
         weakened.viewKind = "ref";
         return sameType(weakened, to);
+    }
+
+    // Auto-deref: a plain scalar read through `ref`/`ref mut`
+    // copies out where the plain value is expected (initializer,
+    // assignment, return, call argument). The borrow itself is
+    // never stored into the plain slot.
+    const ResolvedType derefed = autoDerefScalarType(from);
+    if (derefed.viewKind.empty() && !from.viewKind.empty()) {
+        return sameType(derefed, to);
     }
 
     return false;

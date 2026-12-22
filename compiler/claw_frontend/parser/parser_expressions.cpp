@@ -780,6 +780,15 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         return tuple;
     }
 
+    if (check(TokenKind::Star)) {
+        // No deref operator (Setya, 2026-12-22): `ref`/`ref mut`
+        // dereference automatically, so `*value` is never needed.
+        failAtCurrent(
+            "Cat has no `*` deref operator. Hint: `ref` and `ref mut` "
+            "dereference automatically; write the borrowed name itself, "
+            "e.g. `value + 1`, `value.field`, or `value = 5` through "
+            "`ref mut`.");
+    }
     failAtCurrent("Expected expression.");
 }
 

@@ -331,7 +331,9 @@ void SemanticAnalyzer::defineVariable(
 }
 
 bool SemanticAnalyzer::isConditionLike(const ResolvedType& type) const {
-    return type.isUnknown() || (type.isPlain() && type.name == "Bool");
+    // Auto-deref: `if flag` over a `ref Bool` reads through.
+    const ResolvedType derefed = autoDerefScalarType(type);
+    return type.isUnknown() || (derefed.isPlain() && derefed.name == "Bool");
 }
 
 bool SemanticAnalyzer::blockDefinitelyTerminates(const BlockStmt* block) const {
