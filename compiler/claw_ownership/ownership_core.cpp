@@ -137,6 +137,7 @@ void OwnershipChecker::consumePatternSource(const Expr* expr) {
     }
 
     auto& sourceState = sourceIt->second;
+    recordDropFlagClear(expr, source->name, sourceState);
     // Picking/destructuring an owned payload out of a capture is a
     // capture move like any other: the next call would pick from an
     // empty capture.

@@ -278,6 +278,12 @@ struct BindingInfo {
     SourceSpan span;
     bool reportable = false;
     bool used = false;
+    // Declared `var x: T` / `val x: T` with no initializer
+    // (Setya, 2026-12-22): legal, but it must be assigned before any
+    // use, and a binding that is never assigned at all earns
+    // its own warning instead of the generic unused one.
+    bool declaredUninitialized = false;
+    bool everAssigned = false;
     // A borrow binding (`val alias: ref mut T = ref mut x`) is read
     // by an assignment through it, unlike a plain variable.
     bool isBorrow = false;
@@ -497,13 +503,15 @@ private:
     }
 
     void define(const std::string& name, SourceSpan span, bool reportable,
-                bool isBorrow = false, std::string kind = "variable") {
+                bool isBorrow = false, std::string kind = "variable",
+                bool declaredUninitialized = false) {
         if (name.empty() || scopes_.empty()) return;
         auto info = std::make_unique<BindingInfo>();
         info->name = name;
         info->kind = std::move(kind);
         info->span = span;
         info->isBorrow = isBorrow;
+        info->declaredUninitialized = declaredUninitialized;
         info->reportable = reportable && suppress_ == 0 &&
             name.front() != '_';
         scopes_.back().push_back(info.get());
@@ -604,7 +612,21 @@ private:
 
     void flushBindings() {
         for (const auto& binding : bindings_) {
-            if (binding->reportable && !binding->used) {
+            if (binding->reportable && !binding->used &&
+                binding->declaredUninitialized && !binding->everAssigned) {
+                // Declared without an initializer and never
+                // assigned anywhere: the specific warning Setya
+                // asked for (2026-12-22), in place of the generic
+                // unused one. A use would already be an
+                // uninitialized-value error, so this only fires
+                // when nothing reads it either.
+                report(binding->span,
+                       "variable '" + binding->name +
+                           "' is declared without an initializer and is "
+                           "never assigned. Hint: assign it a value before "
+                           "using it, give it an initializer, or delete "
+                           "the declaration.");
+            } else if (binding->reportable && !binding->used) {
                 report(binding->span,
                        "unused " + binding->kind + " '" + binding->name +
                            "': its value is never read. Hint: remove the binding, "
@@ -702,6 +724,9 @@ private:
                 // (`alias = true` where alias is `ref mut Bool`)
                 // reads the borrow itself.
                 BindingInfo* binding = resolve(ident->name);
+                if (binding && assign->op == "=") {
+                    binding->everAssigned = true;
+                }
                 if (assign->op != "=" || (binding && binding->isBorrow)) {
                     useName(ident->name);
                 }
@@ -719,7 +744,9 @@ private:
                 define(binding->name, binding->span,
                        !exprDiverges(binding->value.get()),
                        exprIsBorrow(binding->value.get()) ||
-                           (binding->type && !binding->type->viewKind.empty()));
+                           (binding->type && !binding->type->viewKind.empty()),
+                       "variable",
+                       !binding->value);
             }
         } else if (const auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
             walkExpr(tryStmt->expr.get());

@@ -48,6 +48,11 @@ std::optional<size_t> lowerStmt(
             bindingIt != sema.result().bindingTypes.end()
                 ? mirPlaceKind(&bindingIt->second)
                 : MirPlaceKind::Unknown});
+        if (bindingIt != sema.result().bindingTypes.end() &&
+            bindingIt->second.isOwned() && !bindingIt->second.isView()) {
+            appendInst(context, currentBlockIndex, MirDropFlagInst{
+                bind->name, bind->backendBindingKey, init.has_value()});
+        }
         return currentBlockIndex;
     }
 
@@ -126,10 +131,12 @@ std::optional<size_t> lowerStmt(
         }
         appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
         if (auto* ident = dynamic_cast<const IdentExpr*>(assign->target.get())) {
-            // Assigning to a `ref mut` view writes through the borrow;
-            // the view binding itself is never rebound (sema rejects
-            // `a = ref mut y`), so mark the store explicitly instead of
-            // letting backends guess from store order.
+            // Assigning a plain value to a `ref mut` view writes
+            // through the borrow; assigning a view value acquires
+            // the borrow of a deferred carrier (`val r: ref mut T;
+            // r = ref mut x`, Setya 2026-12-22) and stores into
+            // the carrier itself. Mark the store explicitly
+            // instead of letting backends guess from store order.
             const std::string targetType = exprType(sema, assign->target.get());
             // A mutated move capture in an outlined closure body
             // assigns through its environment slot (`ref mut T`
@@ -137,10 +144,20 @@ std::optional<size_t> lowerStmt(
             const std::string targetIdentity = ident->backendBindingKey.empty()
                 ? ident->name
                 : ident->backendBindingKey;
-            const bool throughBorrow = targetType.rfind("ref mut ", 0) == 0 ||
+            const bool valueIsView = value.type.rfind("ref ", 0) == 0 ||
+                value.type.rfind("ref mut ", 0) == 0;
+            const bool throughBorrow =
+                (targetType.rfind("ref mut ", 0) == 0 &&
+                 (assign->op != "=" || !valueIsView)) ||
                 context.mutatedCaptureIdentities.contains(targetIdentity);
             appendInst(context, currentBlockIndex, MirStoreInst{
                 ident->name, value, ident->backendBindingKey, throughBorrow});
+            const ResolvedType* assignedType = sema.lookupExprType(assign->target.get());
+            if (assign->op == "=" && !throughBorrow && assignedType &&
+                assignedType->isOwned() && !assignedType->isView()) {
+                appendInst(context, currentBlockIndex, MirDropFlagInst{
+                    ident->name, ident->backendBindingKey, true});
+            }
             return currentBlockIndex;
         }
         if (auto* member = dynamic_cast<const MemberExpr*>(assign->target.get())) {

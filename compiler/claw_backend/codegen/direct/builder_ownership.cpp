@@ -198,6 +198,14 @@ void FunctionBuilder::materialize_binding(const PendingBinding& binding) {
     if (binding.binding_names.empty()) {
         return;
     }
+    // A payload binding materializes with a value present.
+    for (std::size_t i = 0; i < binding.binding_names.size(); ++i) {
+        set_drop_flag(
+            binding_identity(
+                i < binding.binding_keys.size() ? binding.binding_keys[i] : "",
+                binding.binding_names[i]),
+            true);
+    }
     const DirectTypeInfo choice =
         type_info(strip_direct_ref(normalize_direct_type(binding.source.type)));
     const DirectCaseInfo& item = find_case(choice, binding.variant_name);
@@ -593,14 +601,46 @@ void FunctionBuilder::emit_vec_drop_loop(
         {data});
 }
 
+void FunctionBuilder::set_drop_flag(const std::string& identity, bool value) {
+    const auto found = drop_flags_by_identity.find(identity);
+    if (found == drop_flags_by_identity.end()) {
+        return;
+    }
+    llvm::StoreInst* store = builder.CreateStore(
+        value ? builder.getTrue() : builder.getFalse(), found->second);
+    store->setAlignment(llvm::Align(1));
+}
+
 void FunctionBuilder::build_drop(const LirDropInst& drop) {
     const std::string normalized = normalize_direct_type(drop.type);
     if (is_direct_ref_type(normalized) || !type_info(normalized).owned_drop) {
         return;
     }
+    const std::string identity = binding_identity(drop.bindingKey, drop.name);
+    if (drop.conditional) {
+        const auto flag = drop_flags_by_identity.find(identity);
+        if (flag != drop_flags_by_identity.end()) {
+            llvm::LoadInst* present = builder.CreateLoad(
+                llvm::Type::getInt1Ty(module_builder.context), flag->second,
+                temp_name("drop.flag"));
+            present->setAlignment(llvm::Align(1));
+            llvm::BasicBlock* drop_block = inline_block("drop.conditional");
+            llvm::BasicBlock* join_block = inline_block("drop.join");
+            builder.CreateCondBr(present, drop_block, join_block);
+            builder.SetInsertPoint(drop_block);
+            const LirValue value{drop.name, drop.type, false, drop.bindingKey};
+            llvm::Value* address = materialize_address(value, drop.type);
+            emit_owned_drop(normalized, address);
+            set_drop_flag(identity, false);
+            builder.CreateBr(join_block);
+            builder.SetInsertPoint(join_block);
+            return;
+        }
+    }
     const LirValue value{drop.name, drop.type, false, drop.bindingKey};
     llvm::Value* address = materialize_address(value, drop.type);
     emit_owned_drop(normalized, address);
+    set_drop_flag(identity, false);
 }
 
 void FunctionBuilder::build_str_range_view(const LirStrRangeViewInst& view) {

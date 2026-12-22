@@ -1332,6 +1332,17 @@ if [[ "$auto_deref_stdout" != $'52\n11\n10\n1' ]]; then
   exit 1
 fi
 
+echo "[build/pass] definite assignment of uninitialized vars on the default backend"
+uninit_output="$ARTIFACT_DIR/revise_uninit_native.exe"
+rm -f "$uninit_output" "${uninit_output%.exe}.ll"
+"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_uninit_native.cat" "$uninit_output" >/dev/null
+expect_generated_ll "$uninit_output"
+uninit_stdout="$(normalize_stdout "$uninit_output")"
+if [[ "$uninit_stdout" != $'42\n3\n3\n10\n5\n1\n1\n6\n2\n6\n2\n4\n4\n4\n3\n3\n5\n4\n5\n5' ]]; then
+  echo "uninitialized definite-assignment native output was unexpected: $uninit_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] span returned from a ref Vec parameter on the default backend"
 vec_span_return_output="$ARTIFACT_DIR/revise_vec_span_return.exe"
 rm -f "$vec_span_return_output" "${vec_span_return_output%.exe}.ll"

@@ -3,6 +3,8 @@
 #include "claw_semantic/type_checking/sema.h"
 #include "claw_frontend/ast/ast.h"
 
+#include <algorithm>
+
 
 namespace claw::frontend {
 
@@ -31,8 +33,11 @@ void OwnershipChecker::exitScope() {
             // drops with the closure value, never at the end of one
             // call of the body.
             if (!current->second.isClosureCapture &&
-                shouldScheduleDrop(current->second)) {
-                drops.push_back(DropAction{it->name, current->second.type, current->second.backendBindingKey});
+                (shouldScheduleDrop(current->second) ||
+                 shouldScheduleConditionalDrop(current->second))) {
+                drops.push_back(DropAction{
+                    it->name, current->second.type, current->second.backendBindingKey,
+                    shouldScheduleConditionalDrop(current->second)});
             }
             releaseLexicalBorrow(current->second);
         }
@@ -97,11 +102,29 @@ void OwnershipChecker::recordDropBeforeStmt(
     const Stmt* stmt,
     const std::string& name,
     const ResolvedType& type,
-    const std::string& bindingKey) {
+    const std::string& bindingKey,
+    bool conditional) {
     if (!stmt) {
         return;
     }
-    ownershipResult.dropsBeforeStmt[stmt].push_back(DropAction{name, type, bindingKey});
+    ownershipResult.dropsBeforeStmt[stmt].push_back(
+        DropAction{name, type, bindingKey, conditional});
+}
+
+void OwnershipChecker::recordDropFlagClear(
+    const Expr* expr, const std::string& name, const TrackedVar& state) {
+    if (!expr || inSyntheticCaptureCheck || state.isClosureCapture ||
+        !isTrackedOwned(state.type)) {
+        return;
+    }
+    auto& clears = ownershipResult.dropFlagClears[expr];
+    const DropFlagClear clear{name, state.backendBindingKey};
+    if (std::find_if(clears.begin(), clears.end(), [&](const DropFlagClear& existing) {
+            return existing.name == clear.name &&
+                existing.bindingKey == clear.bindingKey;
+        }) == clears.end()) {
+        clears.push_back(clear);
+    }
 }
 
 std::vector<DropAction> OwnershipChecker::collectUnwindDrops(std::optional<ScopeKind> stopAfterKind) const {
@@ -115,9 +138,12 @@ std::vector<DropAction> OwnershipChecker::collectUnwindDrops(std::optional<Scope
                 // Captures drop with the closure value, not on a
                 // return/try unwind out of one call (see exitScope).
                 if (!current->second.isClosureCapture &&
-                    shouldScheduleDrop(current->second)) {
+                    (shouldScheduleDrop(current->second) ||
+                     shouldScheduleConditionalDrop(current->second))) {
                     drops.push_back(DropAction{
-                        bindingIt->name, current->second.type, current->second.backendBindingKey});
+                        bindingIt->name, current->second.type,
+                        current->second.backendBindingKey,
+                        shouldScheduleConditionalDrop(current->second)});
                 }
                 if (current->second.lexicalBorrow.has_value()) {
                     releaseBorrowTokenInStateMap(stateMap, *current->second.lexicalBorrow);

@@ -31,16 +31,45 @@ void addEdge(MirCfg& cfg, MirEdge edge) {
     cfg.edges.push_back(std::move(edge));
 }
 
+// Literal branch conditions (including `not` of a literal via
+// a temp) take only one edge. Definite assignment (Setya,
+// 2026-12-22) depends on it: `if true { x = 1 }` initializes
+// `x`, so the dead edge must not join the merge in any MIR
+// analysis. The dead block stays in the IR; it is simply
+// unreachable in this CFG.
+std::optional<bool> literalBranchCondition(
+    const MirFunction& fn, const MirValue& condition) {
+    if (condition.text == "true") return true;
+    if (condition.text == "false") return false;
+    for (const MirBlock& block : fn.blocks) {
+        for (const MirInst& inst : block.insts) {
+            if (const auto* unary = std::get_if<MirUnaryInst>(&inst)) {
+                if (unary->result == condition.text && unary->op == "not" &&
+                    (unary->operand.text == "true" ||
+                     unary->operand.text == "false")) {
+                    return unary->operand.text == "false";
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 void collectBlockEdges(MirCfg& cfg, const MirFunction& fn, size_t blockIndex) {
     const MirBlock& block = fn.blocks[blockIndex];
     bool terminated = false;
     for (size_t i = 0; i < block.insts.size(); ++i) {
         const MirInst& inst = block.insts[i];
         if (const auto* branch = std::get_if<MirBranchInst>(&inst)) {
-            addEdge(cfg, MirEdge{blockIndex, std::nullopt, branch->trueLabel,
-                                 MirEdgeKind::BranchTrue, i, 0});
-            addEdge(cfg, MirEdge{blockIndex, std::nullopt, branch->falseLabel,
-                                 MirEdgeKind::BranchFalse, i, 0});
+            const auto literal = literalBranchCondition(fn, branch->condition);
+            if (literal != std::optional<bool>(false)) {
+                addEdge(cfg, MirEdge{blockIndex, std::nullopt, branch->trueLabel,
+                                     MirEdgeKind::BranchTrue, i, 0});
+            }
+            if (literal != std::optional<bool>(true)) {
+                addEdge(cfg, MirEdge{blockIndex, std::nullopt, branch->falseLabel,
+                                     MirEdgeKind::BranchFalse, i, 0});
+            }
         } else if (const auto* go = std::get_if<MirGotoInst>(&inst)) {
             addEdge(cfg, MirEdge{blockIndex, std::nullopt, go->targetLabel,
                                  MirEdgeKind::Goto, i, 0});

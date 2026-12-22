@@ -119,6 +119,11 @@ const std::vector<DropAction>* dropsBeforeStmt(const OwnershipResult* ownership,
 
 const std::vector<DropAction>* dropsAtBlockEnd(const OwnershipResult* ownership, const BlockStmt* block);
 
+// Emit the hidden drop-flag clears ownership recorded at this
+// expression (the exact move-out point of an owned binding).
+void appendDropFlagClears(
+    FunctionLoweringContext& context, size_t blockIndex, const Expr* expr);
+
 std::string calleeText(const Expr* expr);
 
 std::string tailSegment(std::string_view text);
@@ -162,7 +167,8 @@ void appendDropForValue(
     size_t blockIndex,
     const std::string& name,
     const ResolvedType& type,
-    const std::string& bindingKey = {});
+    const std::string& bindingKey = {},
+    bool conditional = false);
 
 void lowerTuplePickPattern(
     const PickPattern* pattern,

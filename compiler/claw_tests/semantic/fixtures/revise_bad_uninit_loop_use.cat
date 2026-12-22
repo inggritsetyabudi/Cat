@@ -1,0 +1,17 @@
+// The first iteration reads before the assignment below it;
+// a later iteration assigning first does not save it.
+fn main() -> Int32 {
+    var value: Int32
+    var i: Int32 = 0
+    loop {
+        if i > 0 {
+            println(value)
+        }
+        value = i
+        i += 1
+        if i > 2 {
+            stop
+        }
+    }
+    return 0
+}

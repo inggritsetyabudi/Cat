@@ -157,6 +157,21 @@ struct MirDropInst {
     std::string name;
     std::string type;
     std::string bindingKey;
+    // The binding holds a value on some paths only (definite
+    // assignment, Setya 2026-12-22): drop only when its hidden
+    // drop flag is set. Definite drops are unconditional.
+    bool conditional = false;
+    IrSpan span;
+};
+
+// Hidden drop-flag store for one owned binding: set when a
+// value is stored into the binding, cleared when the value is
+// moved out. Only bindings that reach a conditional drop keep
+// these stores; the emitter removes the rest.
+struct MirDropFlagInst {
+    std::string name;
+    std::string bindingKey;
+    bool value = false;
     IrSpan span;
 };
 
@@ -334,6 +349,7 @@ using MirInst = std::variant<
     MirReturnInst,
     MirDiscardInst,
     MirDropInst,
+    MirDropFlagInst,
     MirBranchInst,
     MirGotoInst,
     MirScanInitInst,

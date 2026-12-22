@@ -119,6 +119,7 @@ void FunctionBuilder::materialize_iter_binding(const PendingIterBinding& binding
     const std::string index_identity = binding.index_name.empty()
         ? std::string()
         : binding_identity(binding.index_binding_key, binding.index_name);
+    set_drop_flag(item_identity, true);
     if (is_range) {
         addresses_by_identity[item_identity] = state.item_slot;
         values_by_identity.erase(item_identity);

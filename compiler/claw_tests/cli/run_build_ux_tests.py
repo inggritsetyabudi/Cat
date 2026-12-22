@@ -378,7 +378,7 @@ def main() -> int:
             fail("ownership diagnostic omitted borrow-start and move-occurs labels", ownership)
         if "revise_bad_str_branch_owner_move.cat" not in ownership.stderr or "^" not in ownership.stderr:
             fail("ownership diagnostic omitted source path/snippet", ownership)
-        if "revise_bad_str_branch_owner_move.cat:8:17" not in ownership.stderr or "revise_bad_str_branch_owner_move.cat:4:" not in ownership.stderr:
+        if "revise_bad_str_branch_owner_move.cat:12:17" not in ownership.stderr or "revise_bad_str_branch_owner_move.cat:8:" not in ownership.stderr:
             fail("ownership labels do not identify the actual move and original borrow lines", ownership)
         if not re.search(r"error: build failed for `revise_bad_str_branch_owner_move`", ownership.stderr):
             fail("failed build omitted its final named failure status", ownership)

@@ -62,6 +62,8 @@ MirValue lowerClosureExpr(
     }
     const std::string type = exprType(sema, closure);
     const std::string result = context.tempName();
+    // Move captures leave their bindings here.
+    appendDropFlagClears(context, blockIndex, closure);
     appendInst(context, blockIndex, MirCallInst{
         result, outlinedName, std::move(args), type,
         std::optional<std::string>{

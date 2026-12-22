@@ -347,6 +347,10 @@ MirValue lowerExpr(
         MirValue identValue{ident->name, exprType(sema, expr), false, false,
                             ident->backendBindingKey};
         identValue.placeKind = mirPlaceKind(sema.lookupExprType(expr));
+        // A consuming use of this identifier moves the value out;
+        // ownership recorded the drop-flag clear at exactly this
+        // expression.
+        appendDropFlagClears(context, blockIndex, expr);
         return identValue;
     }
     if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {

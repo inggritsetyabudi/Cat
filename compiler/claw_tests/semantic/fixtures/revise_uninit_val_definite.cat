@@ -1,0 +1,70 @@
+// Deferred `val` (Setya, 2026-12-22): declared without an
+// initializer, assigned exactly once on every path, then
+// immutable. Definite-assignment dataflow proves each one.
+fn branch_value(flag: Bool) -> Int32 {
+    val value: Int32
+    if flag {
+        value = 1
+    } else {
+        value = 2
+    }
+    return value
+}
+
+fn main() -> Int32 {
+    val straight: Int32
+    straight = 40
+
+    // No annotation: the first assignment infers the type,
+    // exactly as for an uninitialized `var`.
+    val inferred
+    inferred = 2
+
+    val picked: Int32
+    val maybe: Maybe[Int32] = Some(3)
+    pick maybe {
+        Some(v) { picked = v }
+        None { picked = 0 }
+    }
+
+    val looped: Int32
+    loop {
+        looped = 4
+        stop
+    }
+
+    val owned: String
+    if straight > 0 {
+        owned = String.from("cat")
+    } else {
+        owned = String.from("dog")
+    }
+
+    // Shadowing: the inner deferred `val` is a new binding.
+    val shadowed: Int32 = 5
+    if true {
+        val shadowed: Int32
+        shadowed = 6
+        println(shadowed)
+    }
+    println(shadowed)
+
+    // Deferred views acquire their borrow on the one assignment;
+    // writing through a `ref mut` carrier afterwards is the
+    // usual write to the owner, not a rebind.
+    var owner: Int32 = 7
+    val view: ref Int32
+    view = ref owner
+    println(view)
+
+    var other: Int32 = 8
+    val mut_view: ref mut Int32
+    mut_view = ref mut other
+    mut_view = 9
+    println(other)
+
+    println(straight + inferred + picked + looped)
+    println(owned.len())
+    println(branch_value(true))
+    return 0
+}

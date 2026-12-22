@@ -1,0 +1,88 @@
+// Definite assignment end to end on the default backend:
+// literal-branch, loop, scan, and owned initialization, plus
+// deferred `val` and partial owned values whose drop is
+// conditional on the hidden drop flag.
+fn partial(flag: Bool) -> Int32 {
+    var text: String
+    if flag {
+        text = String.from("owned")
+        println(text.len())
+    }
+    return 1
+}
+
+fn partial_reassign(flag: Bool) -> Int32 {
+    var text: String
+    if flag {
+        text = String.from("first")
+    }
+    text = String.from("second")
+    println(text.len())
+    return 2
+}
+
+fn partial_loop(flag: Bool) -> Int32 {
+    var text: String
+    var i: Int32 = 0
+    loop i < 3 {
+        if flag {
+            text = String.from("loop")
+            println(text.len())
+        }
+        i += 1
+    }
+    return 3
+}
+
+fn consume(text: String) -> Int32 {
+    println(text.len())
+    return 4
+}
+
+fn partial_move(flag: Bool) -> Int32 {
+    var text: String = String.from("moved")
+    if flag {
+        println(consume(text))
+    }
+    return 5
+}
+
+fn main() -> Int32 {
+    var a: Int32
+    if true {
+        a = 40
+    }
+    var b: Int32
+    loop {
+        b = 2
+        stop
+    }
+    var c: Int32
+    val numbers: Array[Int32, 3] = [1, 2, 3]
+    scan item over numbers {
+        c = item
+    }
+    var text: String
+    if true {
+        text = String.from("cat")
+    }
+    val deferred: Int32
+    if a > 0 {
+        deferred = 10
+    } else {
+        deferred = 20
+    }
+    println(a + b)
+    println(c)
+    println(text.len())
+    println(deferred)
+    println(partial(true))
+    println(partial(false))
+    println(partial_reassign(true))
+    println(partial_reassign(false))
+    println(partial_loop(true))
+    println(partial_loop(false))
+    println(partial_move(true))
+    println(partial_move(false))
+    return 0
+}

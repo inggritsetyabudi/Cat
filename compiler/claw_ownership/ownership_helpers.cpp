@@ -15,6 +15,20 @@ bool isDefinitelyInitialized(StorageState state) {
     return state == StorageState::Initialized;
 }
 
+std::optional<bool> literalBoolCondition(const Expr* expr) {
+    if (const auto* literal = dynamic_cast<const BoolExpr*>(expr)) {
+        return literal->value;
+    }
+    if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
+        if (unary->op == "not") {
+            if (const auto inner = literalBoolCondition(unary->operand.get())) {
+                return !*inner;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 // Borrow-carrier Maybe: Maybe[Str] and Maybe[Span[T]] (try_span).
 // Mirrors the sema helper of the same name.
 bool isBorrowedStrMaybeType(const ResolvedType& type) {
@@ -59,19 +73,71 @@ bool isBorrowRootType(const ResolvedType& type) {
 }
 
 StorageState mergeStorageState(StorageState left, StorageState right) {
-    return left == right ? left : StorageState::MaybeUninitialized;
+    if (left == right) {
+        return left;
+    }
+    const auto isMaybe = [](StorageState state) {
+        return state == StorageState::MaybeUninitialized ||
+            state == StorageState::MaybeMoved ||
+            state == StorageState::MaybeUnavailable;
+    };
+    // Joining a maybe-state with anything keeps the wider cause:
+    // maybe-uninitialized joined with moved (or vice versa) is
+    // unavailable for different reasons on different paths.
+    if (left == StorageState::MaybeUnavailable ||
+        right == StorageState::MaybeUnavailable) {
+        return StorageState::MaybeUnavailable;
+    }
+    if (isMaybe(left) || isMaybe(right)) {
+        const StorageState maybe = isMaybe(left) ? left : right;
+        const StorageState other = isMaybe(left) ? right : left;
+        if (other == StorageState::Initialized) {
+            return maybe;
+        }
+        const bool maybeIsUninit = maybe == StorageState::MaybeUninitialized;
+        const bool otherIsUninit = other == StorageState::Uninitialized;
+        return maybeIsUninit == otherIsUninit
+            ? maybe
+            : StorageState::MaybeUnavailable;
+    }
+    if (left == StorageState::Initialized || right == StorageState::Initialized) {
+        const StorageState other =
+            left == StorageState::Initialized ? right : left;
+        return other == StorageState::Uninitialized
+            ? StorageState::MaybeUninitialized
+            : StorageState::MaybeMoved;
+    }
+    // Uninitialized joined with Moved: unavailable either way.
+    return StorageState::MaybeUnavailable;
 }
 
 std::string unavailableValueMessage(StorageState state, const std::string& name) {
     if (state == StorageState::Moved) {
         return "Use of moved value -> " + name + ". Hint: use the value before moving it, or call `clone()` when a separate owned copy is required.";
     }
-    if (state == StorageState::MaybeUninitialized) {
+    if (state == StorageState::MaybeMoved) {
         return "Use of possibly moved value -> " + name +
             ". Hint: an earlier loop iteration or branch may already have moved `" + name +
             "`; create the value inside the loop, assign a fresh value before using it again, or move a `clone()` instead.";
     }
-    return "Use of uninitialized value -> " + name;
+    if (state == StorageState::MaybeUninitialized) {
+        // No "mov" substring anywhere: the diagnostic code is
+        // derived from the message and this is CAT0200, not the
+        // moved-value CAT0201.
+        return "Use of possibly uninitialized value -> " + name +
+            ". Hint: `" + name + "` is assigned on some paths but not on "
+            "every path reaching this use; assign it in the other branch "
+            "too, or assign it before the branch.";
+    }
+    if (state == StorageState::MaybeUnavailable) {
+        return "Use of possibly uninitialized value -> " + name +
+            ". Hint: on some paths `" + name + "` was never assigned, and "
+            "on others its value was already taken; assign a fresh value "
+            "on every path before this use.";
+    }
+    return "Use of uninitialized value -> " + name +
+        ". Hint: assign `" + name + "` a value before using it; an "
+        "uninitialized `var` has no default value.";
 }
 
 bool isIndexedPathSegment(std::string_view segment) {

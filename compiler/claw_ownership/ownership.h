@@ -50,22 +50,50 @@ struct BorrowToken {
     }
 };
 
+// Definite-assignment lattice (Setya, 2026-12-22): an uninitialized
+// `var` may be declared, but every read needs the value assigned on
+// every path reaching it. Branch/loop joins keep *why* a value may
+// be unavailable distinct, so the diagnostic can tutor the actual
+// cause instead of calling a maybe-uninitialized value "moved".
 enum class StorageState {
     Initialized,
     Uninitialized,
     Moved,
+    // Assigned on some paths, still uninitialized on others.
     MaybeUninitialized,
+    // Live on some paths, moved away on others.
+    MaybeMoved,
+    // Unavailable on every path, but for different reasons
+    // (uninitialized here, moved there).
+    MaybeUnavailable,
 };
 
 struct DropAction {
     std::string name;
     ResolvedType type;
     std::string bindingKey;
+    // The binding may or may not hold a value here (assigned on
+    // some paths, moved on others): the drop runs only when the
+    // hidden drop flag says a value is present (Setya,
+    // 2026-12-22). Definite drops stay unconditional and pay
+    // nothing.
+    bool conditional = false;
+};
+
+// One hidden drop-flag clear, recorded at the exact expression
+// that moves an owned binding out. MIR lowering emits the flag
+// store there; bindings that never reach a conditional drop
+// have their flag stores removed again, so definite code pays
+// nothing.
+struct DropFlagClear {
+    std::string name;
+    std::string bindingKey;
 };
 
 struct OwnershipResult {
     std::unordered_map<const Stmt*, std::vector<DropAction>> dropsBeforeStmt;
     std::unordered_map<const BlockStmt*, std::vector<DropAction>> dropsAtBlockEnd;
+    std::unordered_map<const Expr*, std::vector<DropFlagClear>> dropFlagClears;
 };
 
 struct TrackedVar {
@@ -83,6 +111,11 @@ struct TrackedVar {
     // for the next call, so capture moves are rejected; parameters
     // and fresh locals are per-call and may move freely.
     bool isClosureCapture = false;
+    // Declared without an initializer (`val x: T` / `var x: T`).
+    // For an immutable binding this is the deferred `val`: one
+    // assignment on every path initializes it, any other
+    // assignment is an error (Setya, 2026-12-22).
+    bool declaredUninitialized = false;
 };
 
 struct ScopeBinding {
@@ -132,6 +165,10 @@ private:
     size_t nextBindingIdentity = 0;
     size_t nextBorrowId = 1;
     std::vector<LoopEdgeCollector> loopEdgeStack;
+    // The synthetic capture-use expression has no AST node MIR
+    // lowering could key a flag clear on; the closure expression
+    // itself carries that record instead.
+    bool inSyntheticCaptureCheck = false;
 
     void reportError(const std::string& msg);
     void reportError(const SourceSpan& span, const std::string& msg);
@@ -141,10 +178,20 @@ private:
     void checkDecl(Decl* decl);
     void checkFnDecl(FnDecl* fn);
     void checkStmt(Stmt* stmt);
+    // How control can leave a loop/scan, for definite assignment:
+    // MaySkipBody merges the zero-iteration path into the exit
+    // state; StopOnlyExit (unconditional `loop`, `loop true`)
+    // exits only through `stop`; BodyEdgesExit (scan over an
+    // Array, which always has at least one element) exits
+    // through the body's fallthrough/`skip`/`stop` edges, never
+    // zero iterations; NeverEnter (`loop false`) keeps the
+    // entry state.
+    enum class LoopEntry { MaySkipBody, StopOnlyExit, BodyEdgesExit, NeverEnter };
     // Runs one loop/scan iteration, then re-validates it from the merged
     // back-edge state so a move in one iteration is caught when the next
     // iteration would reuse the value.
-    void checkRepeatedBody(const std::function<void()>& runIteration);
+    void checkRepeatedBody(const std::function<void()>& runIteration,
+                           LoopEntry entry = LoopEntry::MaySkipBody);
     void checkExpr(Expr* expr, bool isConsume);
     void checkCallExpr(CallExpr* call);
     void consumePatternSource(const Expr* expr);
@@ -171,7 +218,9 @@ private:
         const Stmt* stmt,
         const std::string& name,
         const ResolvedType& type,
-        const std::string& bindingKey = {});
+        const std::string& bindingKey = {},
+        bool conditional = false);
+    void recordDropFlagClear(const Expr* expr, const std::string& name, const TrackedVar& state);
     std::vector<DropAction> collectUnwindDrops(std::optional<ScopeKind> stopAfterKind) const;
     // spanReceiver marks the transient receiver borrow of a builtin
     // `span()` call, the one receiver borrow that may reborrow from a
@@ -222,6 +271,7 @@ private:
     ResolvedType typeOfExpr(const Expr* expr) const;
     bool isTrackedOwned(const ResolvedType& type) const;
     bool shouldScheduleDrop(const TrackedVar& state) const;
+    bool shouldScheduleConditionalDrop(const TrackedVar& state) const;
     void mergeTrackedState(TrackedVar& target, const TrackedVar& source) const;
     std::unordered_map<std::string, TrackedVar> retainExistingStates(
         const std::unordered_map<std::string, TrackedVar>& baseline,

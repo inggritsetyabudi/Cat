@@ -67,34 +67,42 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         const bool thenStatic = isStaticBorrowExpr(thenExpr);
         const bool elseStatic = isStaticBorrowExpr(elseExpr);
         const ResolvedType resultType = typeOfExpr(ifExpr);
-        if (isBorrowCarrierType(resultType) && thenResult.second && elseResult.second &&
+        // Definite assignment (Setya, 2026-12-22): a literal
+        // condition means only one branch's state flows out, so
+        // `if true { x = 1; 0 } else { 0 }` initializes `x`, and
+        // the dead branch's borrow token cannot trigger a merge
+        // error. Both branches were still checked above.
+        const auto literal = literalBoolCondition(ifExpr->condition.get());
+        const bool thenFlows = thenResult.second && literal != std::optional<bool>(false);
+        const bool elseFlows = elseResult.second && literal != std::optional<bool>(true);
+        if (isBorrowCarrierType(resultType) && thenFlows && elseFlows &&
             ((thenToken.has_value() != elseToken.has_value()) ||
              (thenToken.has_value() && thenToken != elseToken) ||
              (thenStatic != elseStatic))) {
             reportError(ifExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
         }
         if (isBorrowCarrierType(resultType)) {
-            const auto& selectedToken = thenResult.second ? thenToken : elseToken;
-            const bool selectedStatic = thenResult.second ? thenStatic : elseStatic;
-            if ((thenResult.second && elseResult.second && thenToken == elseToken && thenStatic == elseStatic) ||
-                (!thenResult.second && elseResult.second) || (thenResult.second && !elseResult.second)) {
+            const auto& selectedToken = thenFlows ? thenToken : elseToken;
+            const bool selectedStatic = thenFlows ? thenStatic : elseStatic;
+            if ((thenFlows && elseFlows && thenToken == elseToken && thenStatic == elseStatic) ||
+                (!thenFlows && elseFlows) || (thenFlows && !elseFlows)) {
                 borrowProvenance[ifExpr] = BorrowProvenance{selectedToken, selectedStatic};
             }
         }
-        if (thenResult.second && elseResult.second) {
+        if (thenFlows && elseFlows) {
             auto merged = thenResult.first;
             for (auto& [name, state] : merged) {
                 mergeTrackedState(state, elseResult.first.at(name));
             }
             varStates = std::move(merged);
-        } else if (thenResult.second) {
+        } else if (thenFlows) {
             varStates = thenResult.first;
-        } else if (elseResult.second) {
+        } else if (elseFlows) {
             varStates = elseResult.first;
         } else {
             varStates = baseline;
         }
-        pathReachable = thenResult.second || elseResult.second;
+        pathReachable = thenFlows || elseFlows;
         return;
     }
 
@@ -310,10 +318,13 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 continue;
             }
             if (closure->isMove) {
+                recordDropFlagClear(closure, name, it->second);
                 IdentExpr captureUse;
                 captureUse.span = closure->span;
                 captureUse.name = name;
+                inSyntheticCaptureCheck = true;
                 checkExpr(&captureUse, true);
+                inSyntheticCaptureCheck = false;
             } else {
                 BorrowToken token;
                 token.rootName = name;
@@ -412,6 +423,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         }
 
         if (isConsume && isTrackedOwned(state.type)) {
+            recordDropFlagClear(ident, ident->name, state);
             rejectCaptureMove(ident, ident->name, state);
             if (hasActiveBorrow(state)) {
                 if (const auto* borrow = firstActiveBorrow(state)) {

@@ -1,0 +1,100 @@
+// Definite assignment (Setya, 2026-12-22): an uninitialized
+// `var` is legal, but every read needs the value assigned on
+// every path reaching it. The dataflow understands literal
+// branches, loops that must enter, exhaustive pick, and early
+// returns -- it does not conclude from one path alone.
+fn pick_value(flag: Bool) -> Int32 {
+    var value: Int32
+    if flag {
+        value = 1
+    } else {
+        return 0
+    }
+    return value
+}
+
+fn main() -> Int32 {
+    var a: Int32
+    if true {
+        a = 1
+    }
+    println(a)
+
+    var b: Int32
+    if false {
+        println(0)
+    } else {
+        b = 2
+    }
+    println(b)
+
+    var c: Int32
+    if not false {
+        c = 3
+    }
+    println(c)
+
+    var d: Int32
+    if true {
+        if true {
+            d = 4
+        }
+    }
+    println(d)
+
+    var e: Int32
+    val ignored: Int32 = if true {
+        e = 5
+        0
+    } else {
+        0
+    }
+    println(e + ignored)
+
+    var f: Int32
+    loop {
+        f = 6
+        stop
+    }
+    println(f)
+
+    var g: Int32
+    loop true {
+        g = 7
+        stop
+    }
+    println(g)
+
+    var h: Int32
+    val numbers: Array[Int32, 2] = [8, 9]
+    scan item over numbers {
+        h = item
+    }
+    println(h)
+
+    var i: Int32
+    val maybe: Maybe[Int32] = Some(10)
+    pick maybe {
+        Some(v) { i = v }
+        None { i = 0 }
+    }
+    println(i)
+
+    var j: Int32
+    val flag: Bool = true
+    if flag {
+        j = 11
+    } else {
+        j = 12
+    }
+    println(j)
+
+    println(pick_value(true))
+
+    var text: String
+    if true {
+        text = String.from("owned")
+    }
+    println(text.len())
+    return 0
+}

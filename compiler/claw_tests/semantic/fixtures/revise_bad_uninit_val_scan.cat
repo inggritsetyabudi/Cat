@@ -1,0 +1,13 @@
+// A scan over a Vec may be empty; assigning inside it does not
+// initialize the `val` on the zero-iteration path, so the
+// assignment after the scan may already be the second one.
+fn main() -> Int32 {
+    val value: Int32
+    val numbers: Vec[Int32] = vec[1]
+    scan item over numbers {
+        value = item
+    }
+    value = 0
+    println(value)
+    return 0
+}

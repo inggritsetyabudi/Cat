@@ -1,0 +1,14 @@
+// Assigned on one branch only, so the assignment after the
+// branch may be the second one.
+fn run(flag: Bool) -> Int32 {
+    val value: Int32
+    if flag {
+        value = 1
+    }
+    value = 2
+    return value
+}
+
+fn main() -> Int32 {
+    return run(true)
+}

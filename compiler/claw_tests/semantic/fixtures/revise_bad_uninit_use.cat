@@ -1,0 +1,6 @@
+// Reading an uninitialized var is an error, never a default.
+fn main() -> Int32 {
+    var value: Int32
+    println(value)
+    return 0
+}

@@ -586,13 +586,13 @@ frontend-first.
 
 ## MIR → LIR: terlacak kuat, dengan fallback diam di MIR
 
-MirInst (21): MirBindingInst MirStoreInst MirStoreFieldInst
-MirReturnInst MirDiscardInst MirDropInst MirBranchInst MirGotoInst
+MirInst (22): MirBindingInst MirStoreInst MirStoreFieldInst
+MirReturnInst MirDiscardInst MirDropInst MirDropFlagInst MirBranchInst MirGotoInst
 MirScanInst MirScanInitInst MirPickInst MirTryInst MirChoiceMakeInst
 MirStopInst MirSkipInst MirCallInst MirFieldInst MirIndexInst
 MirStoreIndexInst MirUnaryInst MirBinaryInst.
-LirInst (25): LirObjectInst LirPhiInst LirBoundsCheckInst LirStoreInst
-LirStoreFieldInst LirReturnInst LirDiscardInst LirDropInst
+LirInst (26): LirObjectInst LirPhiInst LirBoundsCheckInst LirStoreInst
+LirStoreFieldInst LirReturnInst LirDiscardInst LirDropInst LirDropFlagInst
 LirBranchInst LirGotoInst LirIterNextInst LirScanInitInst LirSwitchInst
 LirTryInst LirChoiceMakeInst LirBreakInst LirContinueInst LirCallInst
 LirFieldInst LirIndexInst LirStrRangeViewInst LirStoreIndexInst

@@ -228,6 +228,11 @@ struct FunctionBuilder {
     std::unordered_map<std::string, std::vector<PendingIterBinding>> pending_iter_bindings;
     std::unordered_map<std::string, IteratorState> iterator_states;
     std::unordered_set<std::string> uninitialized_owned_aggregates;
+    // Hidden drop flags (definite assignment, Setya 2026-12-22):
+    // one Bool slot per owned binding that reaches a conditional
+    // drop, set when a value is stored, cleared when it moves
+    // out or drops. Definite bindings have no flag.
+    std::unordered_map<std::string, llvm::Value*> drop_flags_by_identity;
     std::unordered_map<std::string, std::unordered_set<std::string>> initialized_fields;
     llvm::Value* return_slot = nullptr;
     llvm::BasicBlock* next_original_block = nullptr;
@@ -330,6 +335,7 @@ struct FunctionBuilder {
     // boundary. The address points at the buffer header.
     void emit_vec_drop_loop(llvm::Value* address, std::string_view element_type);
     void build_drop(const LirDropInst& drop);
+    void set_drop_flag(const std::string& identity, bool value);
     void build_str_range_view(const LirStrRangeViewInst& view);
     IteratorState& ensure_iterator_state(
         std::string_view state_key, std::string_view item_name,
