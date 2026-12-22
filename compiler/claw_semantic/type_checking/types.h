@@ -475,6 +475,14 @@ bool isPlainScalarElementType(const ResolvedType& type);
 // handle Id[T] (no per-element drop glue for either).
 bool isSupportedSequenceElementType(const ResolvedType& type);
 bool isSupportedRangeType(const ResolvedType& type);
+// Auto-deref (Setya, 2026-12-22): Cat has no `*` deref operator;
+// `ref`/`ref mut` dereference automatically, one way only. A borrow
+// of a plain scalar (Bool, Char, integer/float widths, USize) used
+// where its value is expected reads through the borrow and copies
+// the scalar. Owned aggregates never copy out through a borrow:
+// that would move out of borrowed storage. Returns the peeled
+// plain type for such borrows, the type unchanged otherwise.
+ResolvedType autoDerefScalarType(const ResolvedType& type);
 bool canAssignType(const ResolvedType& from, const ResolvedType& to);
 bool canCompareTypes(const ResolvedType& left, const ResolvedType& right);
 TargetSpec defaultTargetSpec();

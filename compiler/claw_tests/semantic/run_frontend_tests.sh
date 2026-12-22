@@ -2272,4 +2272,15 @@ run_check_fail "cast target type arguments are rejected by name" \
   "$FIXTURE_DIR/revise_bad_cast_generic_target.cat" \
   "casting target must be a numeric type, got Int64[Int32]"
 
+# Auto-deref (2026-12-22): no `*` operator, plain scalars read
+# through `ref`/`ref mut`, owned aggregates never copy out.
+run_check_pass "auto-deref plain scalar through ref and ref mut" \
+  "$FIXTURE_DIR/revise_auto_deref.cat"
+run_check_fail "star deref is rejected with the auto-deref tutor" \
+  "$FIXTURE_DIR/revise_bad_star_deref.cat" \
+  "Cat has no \`*\` deref operator"
+run_check_fail "owned field does not copy out through a ref" \
+  "$FIXTURE_DIR/revise_bad_owned_copy_through_ref.cat" \
+  "expected String, got ref String"
+
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

@@ -102,3 +102,7 @@ Tiga belas keputusan final Setya (19 Des 2026) dan revisi Arena menetapkan gener
 ## Keputusan modul 22 Des 2026: `share contract` dan literal view
 
 `share contract` diekspor-diimpor sebagai kontrak itu sendiri beserta implementasi manualnya, dan literal `view shape` lintas modul ditolak outright.
+
+## Keputusan deref 22 Des 2026: tanpa operator bintang, auto-deref penuh
+
+Cat tidak punya operator deref `*`; `ref` dan `ref mut` dereference otomatis, satu cara saja (Simple).

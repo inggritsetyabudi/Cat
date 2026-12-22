@@ -1310,6 +1310,17 @@ if [[ "$borrowed_nested_stdout" != $'7\n8\n42\nleft\nleft\n5\n20\n2\n15\n3\n30\n
   exit 1
 fi
 
+echo "[build/pass] auto-deref plain scalar through ref and ref mut on the default backend"
+auto_deref_output="$ARTIFACT_DIR/revise_auto_deref_native.exe"
+rm -f "$auto_deref_output" "${auto_deref_output%.exe}.ll"
+"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_auto_deref_native.cat" "$auto_deref_output" >/dev/null
+expect_generated_ll "$auto_deref_output"
+auto_deref_stdout="$(normalize_stdout "$auto_deref_output")"
+if [[ "$auto_deref_stdout" != $'52\n11\n10\n1' ]]; then
+  echo "auto-deref native output was unexpected: $auto_deref_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] span returned from a ref Vec parameter on the default backend"
 vec_span_return_output="$ARTIFACT_DIR/revise_vec_span_return.exe"
 rm -f "$vec_span_return_output" "${vec_span_return_output%.exe}.ll"

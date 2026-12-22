@@ -1,0 +1,10 @@
+// `*value` is not Cat: borrows dereference automatically.
+fn bad(value: ref Int32) -> Int32 {
+    return *value
+}
+
+fn main() -> Int32 {
+    val x: Int32 = 41
+    println(bad(ref x))
+    return 0
+}

@@ -1,0 +1,14 @@
+// Owned aggregates never copy out through a borrow.
+shape Holder {
+    name: String
+}
+
+fn get_name(h: ref Holder) -> String {
+    return h.name
+}
+
+fn main() -> Int32 {
+    val h = Holder { name: "x" }
+    println(get_name(ref h))
+    return 0
+}
