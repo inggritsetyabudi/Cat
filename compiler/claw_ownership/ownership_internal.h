@@ -3,6 +3,7 @@
 // Helper internal ownership checker, dipakai bersama file ownership/*.cpp.
 #include "claw_ownership/ownership.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -13,6 +14,12 @@ struct Expr;
 namespace ownership_detail {
 
 bool isDefinitelyInitialized(StorageState state);
+
+// Compile-time-known Bool condition (literal, or `not` of one):
+// the same boundary the dead-code unreachable-branch warning
+// uses. Definite assignment trusts it, so `if true { x = 1 }`
+// initializes `x` for every later use (Setya, 2026-12-22).
+std::optional<bool> literalBoolCondition(const Expr* expr);
 
 bool isBorrowedStrMaybeType(const ResolvedType& type);
 

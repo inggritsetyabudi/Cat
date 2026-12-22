@@ -1,5 +1,6 @@
 #include "claw_backend/codegen/direct/admission_internal.h"
 
+#include <algorithm>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -239,6 +240,99 @@ void validate_ownership_flow(FunctionContext& context) {
     const std::size_t block_count = context.function.blocks.size();
     std::vector<StateMap> in_states(block_count);
     std::vector<StateMap> out_states(block_count);
+
+    // Definite assignment (Setya, 2026-12-22) reaches admission
+    // as CFG edges, so the join must follow the edges that can
+    // actually run: a literal branch condition (`if true { x =
+    // 1 }`) never takes its dead edge, and a scan over an Array
+    // (always at least one element) reaches its exit only after
+    // a body iteration, i.e. with the back-edge state, not the
+    // zero-iteration header state. Reachability/dominators and
+    // the builder keep every edge; only this join prunes.
+    std::unordered_map<std::string, std::size_t> block_index;
+    for (std::size_t i = 0; i < block_count; ++i) {
+        block_index.emplace(context.function.blocks[i].label, i);
+    }
+    std::unordered_map<std::string, bool> literal_temps;
+    for (const LirBlock& block : context.function.blocks) {
+        for (const LirInst& inst : block.insts) {
+            if (const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
+                if (unary->op == "not" &&
+                    (unary->operand.text == "true" ||
+                     unary->operand.text == "false")) {
+                    literal_temps[unary->result] =
+                        unary->operand.text == "false";
+                }
+            }
+        }
+    }
+    const auto literal_condition =
+        [&](const LirValue& condition) -> std::optional<bool> {
+        if (condition.text == "true") return true;
+        if (condition.text == "false") return false;
+        const auto found = literal_temps.find(condition.text);
+        if (found != literal_temps.end()) return found->second;
+        return std::nullopt;
+    };
+    // For each scan-over-Array header block, the exit block whose
+    // in-state comes from the header's back edges instead.
+    std::unordered_map<std::size_t, std::size_t> scan_exit_of_header;
+    std::unordered_map<std::size_t, std::size_t> scan_init_block_of_header;
+    for (std::size_t i = 0; i < block_count; ++i) {
+        for (const LirInst& inst : context.function.blocks[i].insts) {
+            if (const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
+                std::string type = iter->iterable.type;
+                if (type.starts_with("ref mut ")) type = type.substr(8);
+                if (type.starts_with("ref ")) type = type.substr(5);
+                if (type.starts_with("Array[")) {
+                    const auto exit_found = block_index.find(iter->exitLabel);
+                    if (exit_found != block_index.end()) {
+                        scan_exit_of_header[i] = exit_found->second;
+                    }
+                }
+            }
+        }
+    }
+    // The scan-init block is the header predecessor that is not
+    // a back edge; every other predecessor completed an
+    // iteration. Identify it as the predecessor holding the
+    // matching scan_init (same item binding key as iter_next).
+    for (const auto& [header, exit_block] : scan_exit_of_header) {
+        (void)exit_block;
+        std::string item_key;
+        for (const LirInst& inst : context.function.blocks[header].insts) {
+            if (const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
+                item_key = iter->itemBindingKey;
+            }
+        }
+        for (std::size_t i = 0; i < block_count; ++i) {
+            for (const LirInst& inst : context.function.blocks[i].insts) {
+                if (const auto* init = std::get_if<LirScanInitInst>(&inst)) {
+                    if (init->itemBindingKey == item_key &&
+                        !item_key.empty()) {
+                        scan_init_block_of_header[header] = i;
+                    }
+                }
+            }
+        }
+    }
+    const auto edge_is_live = [&](std::size_t from,
+                                  std::size_t successor) -> bool {
+        const LirBlock& block = context.function.blocks[from];
+        if (!block.insts.empty()) {
+            if (const auto* branch =
+                    std::get_if<LirBranchInst>(&block.insts.back())) {
+                if (const auto literal = literal_condition(branch->condition)) {
+                    const std::string& taken =
+                        *literal ? branch->trueLabel : branch->falseLabel;
+                    const auto found = block_index.find(taken);
+                    return found != block_index.end() &&
+                        found->second == successor;
+                }
+            }
+        }
+        return true;
+    };
     for (const auto& [identity, definition] : context.definitions) {
         if (definition.kind == Definition::Kind::Param) {
             in_states[0][identity] = OwnState::Live;
@@ -259,6 +353,35 @@ void validate_ownership_flow(FunctionContext& context) {
                 changed = true;
             }
             for (const std::size_t successor : context.successor_edges[i]) {
+                if (!edge_is_live(i, successor)) {
+                    continue;
+                }
+                const auto scan_exit = scan_exit_of_header.find(i);
+                if (scan_exit != scan_exit_of_header.end() &&
+                    scan_exit->second == successor) {
+                    // Exit after at least one iteration: join the
+                    // back-edge out-states (every header
+                    // predecessor except the scan-init block),
+                    // never the zero-iteration header state.
+                    const auto init_found =
+                        scan_init_block_of_header.find(i);
+                    for (std::size_t pred = 0; pred < block_count; ++pred) {
+                        if (init_found != scan_init_block_of_header.end() &&
+                            pred == init_found->second) {
+                            continue;
+                        }
+                        const auto& edges = context.successor_edges[pred];
+                        if (std::find(edges.begin(), edges.end(), i) ==
+                            edges.end()) {
+                            continue;
+                        }
+                        if (join_into(in_states[successor],
+                                      out_states[pred])) {
+                            changed = true;
+                        }
+                    }
+                    continue;
+                }
                 if (join_into(in_states[successor], out_states[i])) {
                     changed = true;
                 }

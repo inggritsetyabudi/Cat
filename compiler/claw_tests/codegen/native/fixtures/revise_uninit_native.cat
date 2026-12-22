@@ -1,0 +1,26 @@
+// Definite assignment end to end on the default backend:
+// literal-branch, loop, scan, and owned initialization.
+fn main() -> Int32 {
+    var a: Int32
+    if true {
+        a = 40
+    }
+    var b: Int32
+    loop {
+        b = 2
+        stop
+    }
+    var c: Int32
+    val numbers: Array[Int32, 3] = [1, 2, 3]
+    scan item over numbers {
+        c = item
+    }
+    var text: String
+    if true {
+        text = String.from("cat")
+    }
+    println(a + b)
+    println(c)
+    println(text.len())
+    return 0
+}

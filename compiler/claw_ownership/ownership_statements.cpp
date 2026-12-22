@@ -10,7 +10,8 @@ namespace claw::frontend {
 
 using namespace ownership_detail;
 
-void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIteration) {
+void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIteration,
+                                         LoopEntry entry) {
     const auto baseline = varStates;
     const bool baselineReachable = pathReachable;
     const size_t diagnosticsBefore = diagnostics.size();
@@ -40,11 +41,43 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
         mergeEdge(entryState, skipState);
     }
 
-    // State after the loop: zero iterations, fallthrough/`skip` followed by
-    // a false condition or exhausted scan, and every `stop` exit.
-    auto afterState = entryState;
-    for (const auto& stopState : edges.stopStates) {
-        mergeEdge(afterState, stopState);
+    // State after the loop, by how control can actually leave.
+    // The zero-iteration edge only flows out when the body may
+    // be skipped; an unconditional loop leaves only through
+    // `stop`, and a scan over an Array (always at least one
+    // element) leaves through its body edges. `loop false`
+    // keeps the entry state and its body's edges are dead.
+    std::optional<std::unordered_map<std::string, TrackedVar>> afterState;
+    const auto mergeAfter = [&](const std::unordered_map<std::string, TrackedVar>& edge) {
+        if (!afterState.has_value()) {
+            afterState = retainExistingStates(baseline, edge);
+        } else {
+            mergeEdge(*afterState, edge);
+        }
+    };
+    if (entry == LoopEntry::NeverEnter) {
+        afterState = baseline;
+    } else if (entry == LoopEntry::StopOnlyExit) {
+        for (const auto& stopState : edges.stopStates) {
+            mergeAfter(stopState);
+        }
+        // No `stop` at all: the loop never falls through, so
+        // what follows is unreachable (the dead-code pass warns).
+    } else if (entry == LoopEntry::BodyEdgesExit) {
+        if (bodyReachable) {
+            mergeAfter(bodyState);
+        }
+        for (const auto& skipState : edges.skipStates) {
+            mergeAfter(skipState);
+        }
+        for (const auto& stopState : edges.stopStates) {
+            mergeAfter(stopState);
+        }
+    } else {
+        afterState = entryState;
+        for (const auto& stopState : edges.stopStates) {
+            mergeEdge(*afterState, stopState);
+        }
     }
 
     bool entryDiffers = false;
@@ -64,7 +97,8 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
     // pass stay authoritative, and only new diagnostics are kept. Skipping
     // it when the first pass already reported an error keeps nested loops
     // from multiplying work; the program is rejected either way.
-    if (entryDiffers && baselineReachable && diagnostics.size() == diagnosticsBefore) {
+    if (entryDiffers && entry != LoopEntry::NeverEnter && baselineReachable &&
+        diagnostics.size() == diagnosticsBefore) {
         const auto savedDiagnostics = diagnostics;
         const auto savedResult = ownershipResult;
         const auto savedProvenance = borrowProvenance;
@@ -99,8 +133,16 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
         nextBindingIdentity = savedNextBindingIdentity;
     }
 
-    varStates = std::move(afterState);
-    pathReachable = baselineReachable;
+    if (afterState.has_value()) {
+        varStates = std::move(*afterState);
+        pathReachable = baselineReachable;
+    } else {
+        // No exit edge at all (unconditional loop without
+        // `stop`, or every body edge returns): what follows
+        // cannot run.
+        varStates = baseline;
+        pathReachable = false;
+    }
 }
 
 void OwnershipChecker::checkStmt(Stmt* stmt) {
@@ -495,25 +537,40 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             elseReachable = pathReachable;
         }
 
-        if (thenReachable && elseReachable) {
+        // A literal condition decides which branch can run, so
+        // only that branch's state flows past the `if`: with
+        // `if true { x = 1 }`, `x` is definitely assigned after
+        // it. Both branches are still checked above, so errors
+        // inside the dead branch are not hidden; the dead-code
+        // pass already warns that it can never run.
+        const auto literal = literalBoolCondition(ifStmt->condition.get());
+        const bool thenFlows = thenReachable && literal != std::optional<bool>(false);
+        const bool elseFlows = elseReachable && literal != std::optional<bool>(true);
+        if (thenFlows && elseFlows) {
             auto merged = baseline;
             for (auto& [name, state] : merged) {
                 state = thenState.at(name);
                 mergeTrackedState(state, elseState.at(name));
             }
             varStates = std::move(merged);
-        } else if (thenReachable) {
+        } else if (thenFlows) {
             varStates = thenState;
-        } else if (elseReachable) {
+        } else if (elseFlows) {
             varStates = elseState;
         } else {
             varStates = baseline;
         }
-        pathReachable = thenReachable || elseReachable;
+        pathReachable = thenFlows || elseFlows;
         return;
     }
 
     if (auto* loop = dynamic_cast<LoopStmt*>(stmt)) {
+        const auto literal = loop->condition
+            ? literalBoolCondition(loop->condition.get())
+            : std::optional<bool>(true);
+        const LoopEntry entry = !literal.has_value()
+            ? LoopEntry::MaySkipBody
+            : (*literal ? LoopEntry::StopOnlyExit : LoopEntry::NeverEnter);
         checkRepeatedBody([&]() {
             if (loop->condition) {
                 checkExpr(loop->condition.get(), false);
@@ -523,7 +580,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 checkStmt(stmtInBlock.get());
             }
             exitScope();
-        });
+        }, entry);
         return;
     }
 
@@ -622,7 +679,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             }
             exitScope();
             releaseScanBorrow();
-        });
+        }, iterableType.name == "Array" ? LoopEntry::BodyEdgesExit
+                                        : LoopEntry::MaySkipBody);
         // The merged stop/skip edges may still carry the scan token;
         // the item ref is gone once the scan ends either way.
         releaseScanBorrow();

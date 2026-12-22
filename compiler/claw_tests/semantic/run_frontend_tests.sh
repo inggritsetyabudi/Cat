@@ -410,9 +410,12 @@ if [[ "$branch_escape_output" != *"= help:"* || "$branch_escape_output" != *"rev
   exit 1
 fi
 run_check_fail "else-local String view cannot escape through an if value" "$FIXTURE_DIR/revise_bad_str_branch_else_local_escape.cat" "owner is destroyed when the branch ends"
-run_check_fail "branch-derived view cannot outlive an outer owner move" "$FIXTURE_DIR/revise_bad_str_branch_outer_owner_move.cat" "Cannot merge borrowed views from different branch owners"
-run_check_fail "branch-derived view cannot outlive an outer owner overwrite" "$FIXTURE_DIR/revise_bad_str_branch_outer_owner_overwrite.cat" "Cannot merge borrowed views from different branch owners"
-run_check_fail "different outer owners cannot hide a branch view before move" "$FIXTURE_DIR/revise_bad_str_branch_different_owner_move.cat" "Cannot merge borrowed views from different branch owners"
+# Literal `if true`: only the then branch flows out, so the view
+# definitely borrows `outer` and moving it is the error (the
+# dead else branch no longer triggers the merge-owners error).
+run_check_fail "branch-derived view cannot outlive an outer owner move" "$FIXTURE_DIR/revise_bad_str_branch_outer_owner_move.cat" "Cannot move \`outer\` while \`outer\` is still borrowed"
+run_check_fail "branch-derived view cannot outlive an outer owner overwrite" "$FIXTURE_DIR/revise_bad_str_branch_outer_owner_overwrite.cat" "Cannot assign to \`outer\` while \`outer\` is still borrowed"
+run_check_fail "different outer owners cannot hide a branch view before move" "$FIXTURE_DIR/revise_bad_str_branch_different_owner_move.cat" "Cannot move \`first\` while \`first\` is still borrowed"
 run_check_fail "nested branch-local String view cannot escape" "$FIXTURE_DIR/revise_bad_str_nested_branch_local_escape.cat" "owner is destroyed when the branch ends"
 run_check_fail "branch-local String alias slice cannot escape" "$FIXTURE_DIR/revise_bad_str_branch_alias_slice_escape.cat" "owner is destroyed when the branch ends"
 run_check_fail "branch-local String view cannot escape through Maybe" "$FIXTURE_DIR/revise_bad_str_branch_maybe_escape.cat" "owner is destroyed when the branch ends"
@@ -2386,5 +2389,29 @@ run_check_fail "star deref is rejected with the auto-deref tutor" \
 run_check_fail "owned field does not copy out through a ref" \
   "$FIXTURE_DIR/revise_bad_owned_copy_through_ref.cat" \
   "expected String, got ref String"
+
+# Definite assignment (Setya, 2026-12-22): uninitialized `var`
+# is legal, assignment must dominate every read on every path,
+# literal branches/loops that must enter initialize for real,
+# and a never-assigned declaration warns.
+run_check_pass "definite assignment across branches, loops, scan, pick" \
+  "$FIXTURE_DIR/revise_uninit_definite_assignment.cat"
+run_check_fail "reading an uninitialized var is an error" \
+  "$FIXTURE_DIR/revise_bad_uninit_use.cat" \
+  "Use of uninitialized value -> value"
+run_check_fail "assigned on one branch only is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_maybe_branch.cat" \
+  "Use of possibly uninitialized value -> value"
+run_check_fail "loop body reading before its assignment is uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_loop_use.cat" \
+  "Use of uninitialized value -> value"
+uninit_never_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_uninit_never_assigned.cat" 2>&1)"
+if [[ "$uninit_never_output" != *"warning[CAT0301]: variable 'value' is declared without an initializer and is never assigned"* ]]; then
+  echo "never-assigned uninitialized var did not warn as expected" >&2
+  echo "$uninit_never_output" >&2
+  exit 1
+fi
+echo "[check/pass] never-assigned uninitialized var warns"
+count_case
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

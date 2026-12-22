@@ -1,0 +1,11 @@
+// Assigned on one branch only: the other path reaches the
+// read uninitialized, so this is possibly-uninitialized.
+fn main() -> Int32 {
+    var value: Int32
+    val flag: Bool = true
+    if flag {
+        value = 1
+    }
+    println(value)
+    return 0
+}
