@@ -80,13 +80,14 @@ std::vector<MirFinding> validateMirFunction(
 // name, type, value, callee, label, or static initializer is a
 // lowering placeholder that escaped into MIR ("<unknown>",
 // "<unknown_init>", "<unsupported>", "<callee>", ...). Severity is
-// Note, never Definite: the reachable case today (a closure-field
-// call result typed "<unknown>") is a staged shape the backend
-// admission already rejects by name, so the finding keeps the
-// placeholder visible in `claw mir-check` without inventing a
-// second staged diagnostic or blocking the LIR dump. Sealed
-// lowering paths throw before producing placeholders; this scan
-// is the safety net for the ones that still slip through.
+// Note, never Definite: no sema-accepted program is known to
+// reach MIR with a placeholder today (the closure-field call
+// result that once typed "<unknown>" now carries the declared
+// field signature), so the finding keeps any future placeholder
+// visible in `claw mir-check` without inventing a second staged
+// diagnostic or blocking the LIR dump. Sealed lowering paths
+// throw before producing placeholders; this scan is the safety
+// net for the ones that still slip through.
 std::vector<MirFinding> validateMirModulePlaceholders(
     const MirModule& module);
 

@@ -693,7 +693,7 @@ MirValue lowerExpr(
             !sema.lookupCallableSignature(call->callee.get()) &&
             !sema.lookupMethodSignature(call->callee.get(), call->args.size())
                  .has_value();
-        std::optional<MirTemporaryDrop> closureReceiverDrop;
+        std::vector<MirTemporaryDrop> closureReceiverDrops;
         if (isToConversion) {
             const auto* indexCallee =
                 dynamic_cast<const IndexExpr*>(call->callee.get());
@@ -721,12 +721,26 @@ MirValue lowerExpr(
             callBuiltinTag = std::string("Closure.call");
             if (!sema.isPlaceExpression(call->callee.get()) &&
                 !calleeType->isPlain()) {
-                // An owned closure temporary (move literal, returned
-                // closure, if/pick result) drops after the call so
-                // its environment is freed exactly once.
-                closureReceiverDrop = MirTemporaryDrop{
-                    receiver.text, calleeType->describeQualified(),
-                    receiver.bindingKey};
+                if (dynamic_cast<const MemberExpr*>(call->callee.get()) ||
+                    dynamic_cast<const IndexExpr*>(call->callee.get())) {
+                    // A projection receiver (`make().f(41)`,
+                    // `holders[0].f(1)` through a temporary) is a
+                    // loaded copy of the owner's closure field: the
+                    // owner drops it, exactly once, after the call.
+                    // Dropping the copy instead freed the
+                    // environment while leaking the owner's other
+                    // fields, and a borrowed payload projection
+                    // (`anchor.get().f(1)`) must drop nothing.
+                    closureReceiverDrops = receiver.borrowedOwners;
+                } else {
+                    // An owned closure temporary (move literal,
+                    // returned closure, if/pick result) drops after
+                    // the call so its environment is freed exactly
+                    // once.
+                    closureReceiverDrops.push_back(MirTemporaryDrop{
+                        receiver.text, calleeType->describeQualified(),
+                        receiver.bindingKey});
+                }
             }
             builtinReceiver = std::move(receiver);
         } else if (auto* memberCallee = dynamic_cast<const MemberExpr*>(call->callee.get())) {
@@ -866,8 +880,8 @@ MirValue lowerExpr(
             }
             args.push_back(std::move(loweredArg));
         }
-        if (closureReceiverDrop.has_value()) {
-            receiverPostCallDrops.push_back(*closureReceiverDrop);
+        for (const auto& drop : closureReceiverDrops) {
+            appendUniqueTemporaryDrop(receiverPostCallDrops, drop);
         }
         postCallDrops.insert(postCallDrops.begin(), receiverPostCallDrops.begin(), receiverPostCallDrops.end());
         const auto appendPostCallDrops = [&]() {

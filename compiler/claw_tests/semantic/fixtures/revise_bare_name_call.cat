@@ -1,0 +1,18 @@
+// A type or contract name is not callable: `Signal()` builds
+// no case and `Measurable()` builds no value.
+choice Signal {
+    on,
+    off
+}
+
+contract Measurable {
+    fn measure(self: ref) -> Int32
+}
+
+fn main() -> Int32 {
+    val signal = Signal()
+    val measured = Measurable(1)
+    println(signal)
+    println(measured)
+    return 0
+}

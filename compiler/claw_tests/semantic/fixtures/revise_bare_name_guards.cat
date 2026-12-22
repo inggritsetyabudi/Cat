@@ -1,0 +1,82 @@
+// Guards against false rejection: cases by bare name where the
+// expected type is known, associated constructors, contract
+// methods on a value, a static read, a closure value, and a
+// generic function called with explicit type arguments.
+shape Point {
+    x: Int32
+}
+
+implements Point {
+    fn new() -> Point {
+        return Point { x: 7 }
+    }
+
+    fn get(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+choice Signal {
+    on,
+    off
+}
+
+implements Signal {
+    fn code(self: ref) -> Int32 {
+        return 1
+    }
+}
+
+contract Measurable {
+    fn measure(self: ref) -> Int32
+}
+
+implements Point with Measurable {
+    fn measure(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+shape Holder {
+    signal: Signal,
+    count: Int32
+}
+
+static counter: Int32 = 5
+
+fn show(signal: Signal) -> Int32 {
+    return signal.code()
+}
+
+fn give() -> Signal {
+    return on
+}
+
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn main() -> Int32 {
+    val signal: Signal = on
+    println(signal.code())
+    println(show(on))
+    println(give().code())
+    val holder = Holder { signal: off, count: 1 }
+    println(holder.count)
+    if signal is on {
+        println(1)
+    }
+    val point = Point.new()
+    println(point.get())
+    println(point.measure())
+    println(counter)
+    val scale: fn(Int32) -> Int32 = |x| x * 2
+    println(scale(21))
+    println(identity[Int32](41))
+    val maybe: Maybe[Int32] = None
+    pick maybe {
+        None { println(0) }
+        Some(value) { println(value) }
+    }
+    return 0
+}

@@ -1,0 +1,22 @@
+// A named `fn` is only called; it is not a value. Passing
+// behavior as a value is the closure form (`|x| double_it(x)`)
+// with a `fn(A) -> R` type.
+fn double_it(value: Int32) -> Int32 {
+    return value * 2
+}
+
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn main() -> Int32 {
+    val bare = double_it
+    val typed: fn(Int32) -> Int32 = double_it
+    val generic = identity
+    val printer = println
+    println(bare)
+    println(typed(21))
+    println(generic)
+    println(printer)
+    return 0
+}

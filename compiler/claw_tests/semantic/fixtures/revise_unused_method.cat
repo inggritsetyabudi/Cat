@@ -1,0 +1,100 @@
+// CAT0301 unused private methods: every method below is provably
+// dead from this module alone. A private inherent method can only
+// be called from its own module, so no caller can hide elsewhere.
+// `used` must NOT be reported.
+shape Point {
+    x: Int32
+}
+
+implements Point {
+    fn used(self: ref) -> Int32 {
+        return self.x
+    }
+
+    fn unused_priv(self: ref) -> Int32 {
+        return 99
+    }
+
+    fn spin(self: ref, n: Int32) -> Int32 {
+        if n <= 0 {
+            return self.x
+        }
+        return self.spin(n - 1)
+    }
+
+    fn outer_dead(self: ref) -> Int32 {
+        return self.inner_dead()
+    }
+
+    fn inner_dead(self: ref) -> Int32 {
+        return self.x
+    }
+
+    fn calls_dead_helper(self: ref) -> Int32 {
+        return helper_only_from_dead_method()
+    }
+
+    fn make_unused(x: Int32) -> Point {
+        return Point { x: x }
+    }
+
+    @deprecated
+    fn old_unused(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+fn helper_only_from_dead_method() -> Int32 {
+    return 7
+}
+
+fn dead_fn_calls_method(p: ref Point) -> Int32 {
+    return p.outer_dead()
+}
+
+share shape Size {
+    share width: Int32
+}
+
+implements Size {
+    fn priv_on_share(self: ref) -> Int32 {
+        return self.width
+    }
+}
+
+choice Signal {
+    on,
+    off
+}
+
+implements Signal {
+    fn unused_code(self: ref) -> Int32 {
+        return 2
+    }
+}
+
+shape Box[T] {
+    value: T
+}
+
+implements Box[T] {
+    fn unused_get(self: ref) -> Int32 {
+        return 0
+    }
+}
+
+shape Counter {
+    value: Int32
+}
+
+implements Counter {
+    fn add(self: ref, other: ref Counter) -> Counter {
+        return Counter { value: self.value + other.value }
+    }
+}
+
+fn main() -> Int32 {
+    val p = Point { x: 3 }
+    println(p.used())
+    return 0
+}

@@ -212,6 +212,64 @@ if [[ "$unused_import_clean_output" == *"CAT0301"* ]]; then
   echo "clean workspace produced a CAT0301 false positive:\n$unused_import_clean_output" >&2
   exit 1
 fi
+# CAT0301 unused private methods: inherent private methods are
+# module-local, so unreachable ones are provably dead (recursive-
+# only and dead-chain calls included). Share methods, contract
+# methods (bound/operator/f-string/cross-module dispatch), and
+# operator methods used by their operator must not be reported;
+# the clean fixture and the cross-module workspace pin that.
+count_case
+echo "[check/warning] dead code CAT0301 unused private methods"
+unused_method_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_unused_method.cat" 2>&1)" || {
+  echo "unused-method fixture unexpectedly failed check:\n$unused_method_output" >&2; exit 1; }
+for expect in \
+  "warning[CAT0301]: unused private method 'unused_priv' on 'Point'" \
+  "warning[CAT0301]: unused private method 'spin' on 'Point'" \
+  "warning[CAT0301]: unused private method 'outer_dead' on 'Point'" \
+  "warning[CAT0301]: unused private method 'inner_dead' on 'Point'" \
+  "warning[CAT0301]: unused private method 'calls_dead_helper' on 'Point'" \
+  "warning[CAT0301]: unused private associated function 'make_unused' on 'Point'" \
+  "warning[CAT0301]: unused private method 'old_unused' on 'Point'" \
+  "warning[CAT0301]: unused private method 'priv_on_share' on 'Size'" \
+  "warning[CAT0301]: unused private method 'unused_code' on 'Signal'" \
+  "warning[CAT0301]: unused private method 'unused_get' on 'Box'" \
+  "warning[CAT0301]: unused private method 'add' on 'Counter'" \
+  "warning[CAT0301]: unused private function 'helper_only_from_dead_method'" \
+  "warning[CAT0301]: unused private function 'dead_fn_calls_method'" \
+  "= help: remove it, call it from reachable code, or mark it 'share'"; do
+  if [[ "$unused_method_output" != *"$expect"* ]]; then
+    echo "unused-method fixture missing expected diagnostic: $expect\n$unused_method_output" >&2
+    exit 1
+  fi
+done
+for absent in "'used'"; do
+  if [[ "$unused_method_output" == *"$absent"* ]]; then
+    echo "unused-method analysis reported an exempt or used name: $absent\n$unused_method_output" >&2
+    exit 1
+  fi
+done
+count_case
+echo "[check/pass] no unused-method false positives on clean fixture"
+unused_method_clean_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_unused_method_clean.cat" 2>&1)" || {
+  echo "clean unused-method fixture unexpectedly failed check:\n$unused_method_clean_output" >&2; exit 1; }
+if [[ "$unused_method_clean_output" == *"CAT0301"* ]]; then
+  echo "clean fixture produced a CAT0301 false positive:\n$unused_method_clean_output" >&2
+  exit 1
+fi
+count_case
+echo "[check/warning] dead code CAT0301 unused private method across modules"
+unused_method_xm_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_unused_method_cross_module" 2>&1)" || {
+  echo "unused-method workspace unexpectedly failed check:\n$unused_method_xm_output" >&2; exit 1; }
+if [[ "$unused_method_xm_output" != *"warning[CAT0301]: unused private method 'secret_unused' on 'Point'"* ]]; then
+  echo "unused-method workspace missing expected diagnostic:\n$unused_method_xm_output" >&2
+  exit 1
+fi
+for absent in "secret_used" "reveal" "doubled"; do
+  if [[ "$unused_method_xm_output" == *"unused private method '$absent'"* ]]; then
+    echo "unused-method analysis reported an entry-point method: $absent\n$unused_method_xm_output" >&2
+    exit 1
+  fi
+done
 count_case
 echo "[hir] static declarations are emitted, not dropped"
 static_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_char_literals.cat")"
@@ -449,6 +507,18 @@ run_check_fail "receiver method through the type name is rejected" "$FIXTURE_DIR
 run_check_fail "by-value, ref mut, and choice receiver methods through the type name are rejected" "$FIXTURE_DIR/revise_bad_typepath_receiver_method_kinds.cat" "needs a receiver value, so \`Signal.code(...)\` cannot call it through the type name"
 run_check_fail "contract receiver method through type and contract names is rejected" "$FIXTURE_DIR/revise_bad_typepath_contract_method.cat" "needs a receiver value, so \`Measurable.measure(...)\` cannot call it through the contract name"
 run_check_fail "shared receiver method through the type name is rejected across modules" "$FIXTURE_DIR/revise_bad_typepath_share_method" "needs a receiver value, so \`Vault.reveal(...)\` cannot call it through the type name"
+run_check_fail "bare choice name as a value is rejected in every position" "$FIXTURE_DIR/revise_bare_name_choice.cat" "error[CAT0006]: \`Signal\` is a choice type, not a value"
+run_check_fail "bare contract name as a value is rejected" "$FIXTURE_DIR/revise_bare_name_contract.cat" "error[CAT0006]: \`Measurable\` is a contract, not a value"
+run_check_fail "bare module and imported type aliases as values are rejected" "$FIXTURE_DIR/revise_bare_name_module" "error[CAT0006]: \`logic\` is a module, not a value"
+run_check_fail "bare builtin type and contract names as values are rejected by name" "$FIXTURE_DIR/revise_bare_name_builtin.cat" "error[CAT0006]: \`Int32\` is a builtin type, not a value"
+run_check_fail "spelled type instantiation as a value is rejected" "$FIXTURE_DIR/revise_bare_name_instantiated.cat" "error[CAT0006]: \`Packet[Int32]\` is a choice type, not a value"
+run_check_fail "qualified choice case construction is rejected" "$FIXTURE_DIR/revise_bare_name_qualified_variant.cat" "error[CAT0006]: \`Signal.on\` is not how a case is constructed"
+run_check_fail "named function as a value is rejected" "$FIXTURE_DIR/revise_bare_name_fn_value.cat" "error[CAT0006]: \`double_it\` is a function, not a value"
+run_check_fail "method name through its type as a value is rejected" "$FIXTURE_DIR/revise_bare_name_member.cat" "error[CAT0006]: \`Point.new\` is a function, not a value"
+run_check_fail "unknown member of a choice or contract name is rejected" "$FIXTURE_DIR/revise_bare_name_unknown_member.cat" "error[CAT0006]: \`Signal\` does not declare a member \`bogus\`"
+run_check_fail "calling a choice or contract name is rejected" "$FIXTURE_DIR/revise_bare_name_call.cat" "error[CAT0006]: \`Signal\` is a choice type, not a callable"
+run_check_pass "legal spellings around a type name stay legal" "$FIXTURE_DIR/revise_bare_name_guards.cat"
+run_check_pass "module alias calls and imported alias case stay legal" "$FIXTURE_DIR/revise_bare_name_module_guards"
 run_check_fail "inherent methods on an imported shape are orphan" "$FIXTURE_DIR/revise_bad_cross_module_orphan_inherent" "Orphan implementation: inherent methods for 'Vault' can only be declared in its defining module"
 run_check_fail "share fn in a contract implementation is rejected by name" "$FIXTURE_DIR/revise_bad_share_method_contract_impl" "share fn\` cannot be used inside a contract implementation"
 run_check_fail "share fn on an unshared shape is rejected by name" "$FIXTURE_DIR/revise_bad_share_method_unshared_shape" "is not a \`share shape\` declared in this module"
@@ -848,6 +918,13 @@ run_check_fail "closure/param_infer" "$closure_fstring_dir/revise_bad_closure_pa
 run_check_fail "closure/call_arity" "$closure_fstring_dir/revise_bad_closure_call_arity.cat" "expects 1 argument, got 2"
 run_check_fail "closure/call_type" "$closure_fstring_dir/revise_bad_closure_call_type.cat" "Argument type mismatch: expected Int32, got ref Str"
 run_check_fail "closure/store_borrowed" "$closure_fstring_dir/revise_bad_closure_store_borrowed.cat" "captures by borrow, so it cannot be stored in field 'f'"
+# A closure field called through a temporary receiver checks the
+# declared field signature: wrong argument type and arity reject
+# instead of typing the call "<unknown>".
+run_check_fail "closure/field_bad_arg" "$closure_fstring_dir/revise_closure_field_bad_arg.cat" "Argument type mismatch: expected Int32, got ref Str"
+run_check_fail "closure/field_bad_arity" "$closure_fstring_dir/revise_closure_field_bad_arity.cat" "expects 1 argument, got 2"
+run_check_pass "closure/field_share" "$FIXTURE_DIR/revise_closure_field_share"
+run_check_fail "closure/field_private" "$FIXTURE_DIR/revise_closure_field_private" "Field 'f' of Holder (from src.holder) is private"
 # Closure tail is a return (consume) context, and a closure can be
 # called more than once: owned projections and whole captures cannot
 # be moved out of the tail, for move and borrow captures alike.
@@ -1754,6 +1831,33 @@ run_check_fail "staged Map method is rejected in sema" \
 run_check_fail "staged Queue type is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_queue_clear_staged.cat" \
   "is staged: Queue has no native lowering yet"
+run_check_fail "unratified Set.insert is rejected as staged" \
+  "$FIXTURE_DIR/revise_set_map_bad_set_insert_staged.cat" \
+  "Set/Map storage and methods are staged"
+run_check_fail "unratified Map.get is rejected as staged" \
+  "$FIXTURE_DIR/revise_set_map_bad_map_get_staged.cat" \
+  "Set/Map storage and methods are staged"
+run_check_fail "Set type as a value names the staged literal" \
+  "$FIXTURE_DIR/revise_set_map_bad_set_type_as_value.cat" \
+  "is a type, not a value"
+run_check_fail "Map type as a value names the staged literal" \
+  "$FIXTURE_DIR/revise_set_map_bad_map_type_as_value.cat" \
+  "is a type, not a value"
+run_check_fail "Set member access names the staged boundary" \
+  "$FIXTURE_DIR/revise_set_map_bad_set_member_staged.cat" \
+  "Set/Map storage and methods are staged"
+run_check_fail "Map index access names the staged boundary" \
+  "$FIXTURE_DIR/revise_set_map_bad_map_index_staged.cat" \
+  "Set/Map storage and methods are staged"
+run_check_fail "Set scan names the staged boundary" \
+  "$FIXTURE_DIR/revise_set_map_bad_set_scan_staged.cat" \
+  "Set/Map storage and methods are staged"
+run_check_fail "Set membership names the staged boundary" \
+  "$FIXTURE_DIR/revise_set_map_bad_set_in_staged.cat" \
+  "Set/Map storage and methods are staged"
+run_check_fail "Queue type as a value names the staged boundary" \
+  "$FIXTURE_DIR/revise_set_map_bad_queue_type_as_value.cat" \
+  "is a type, not a value"
 # Vec growth (ratified 2026-12-19): push/try_push/pop check; a live
 # span, including one reborrowed from the same ref mut, blocks them
 # through the ordinary exclusive borrow.

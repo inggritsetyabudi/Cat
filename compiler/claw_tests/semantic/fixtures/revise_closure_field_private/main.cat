@@ -1,0 +1,10 @@
+// A closure field without `share` stays private to its defining
+// module, through a binding and a temporary receiver alike.
+import src.holder.{ Holder, make }
+
+fn main() -> Int32 {
+    val holder = make()
+    println(holder.f(1))
+    println(make().f(2))
+    return 0
+}

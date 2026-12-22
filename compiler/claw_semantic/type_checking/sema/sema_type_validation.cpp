@@ -20,6 +20,15 @@ bool SemanticAnalyzer::typeContainsBorrowedStorage(const ResolvedType& type) con
     if (base == "Span") {
         return true;
     }
+    if (base == "Fn") {
+        // A closure signature is not stored storage: `fn(Str) ->
+        // Str` parameters and result are views passed at call
+        // time, while the stored value is the owned fat pointer.
+        // A borrow-capture closure is a view Fn, caught above.
+        // Without this, a shape could not store a Str-signature
+        // closure field at all.
+        return false;
+    }
 
     for (const auto& param : type.params) {
         if (typeContainsBorrowedStorage(param)) {

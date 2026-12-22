@@ -254,9 +254,36 @@ std::string unratifiedBuiltinMethodMessage(
     return call + " is not available in Cat yet, so it cannot be used. " + hint;
 }
 
+std::string stagedCollectionHint(const std::string& receiverName) {
+    // Set/Map types are frontend-tracked only: no storage, literal,
+    // or method surface is ratified yet (the hash/equality contract
+    // is still undecided), so using one as a value is not a typo to
+    // fix but the staged boundary itself. Queue is staged entirely,
+    // literal form included. Name that instead of leaving a bare
+    // rejection with no way forward.
+    if (receiverName == "Set" || receiverName == "Map") {
+        return " Hint: Set/Map storage and methods are staged: no `" +
+               receiverName +
+               "` value can be used yet, and the hash/equality "
+               "contract is not decided. Use vec[...] for an owned "
+               "Vec sequence today; there is no Set or Map "
+               "replacement yet.";
+    }
+    if (receiverName == "Queue") {
+        return " Hint: Queue is staged: it has no native lowering "
+               "yet and its literal form is still undecided. Use "
+               "vec[...] for an owned sequence today.";
+    }
+    return "";
+}
+
 std::string nearMissMethodHint(
     const std::string& receiverName,
     const std::string& methodName) {
+    if (const std::string staged = stagedCollectionHint(receiverName);
+        !staged.empty()) {
+        return staged;
+    }
     // Text search lives on the borrowed view, not the owner:
     // `String` has no starts_with/ends_with/contains/get of its
     // own, the `Str` from as_str() does.

@@ -1,0 +1,23 @@
+// A type name does not quietly accept any member: an unknown
+// member of a choice or contract is rejected by name instead
+// of typing as an unknown value.
+choice Signal {
+    on,
+    off
+}
+
+contract Measurable {
+    fn measure(self: ref) -> Int32
+}
+
+fn main() -> Int32 {
+    val bare = Signal.bogus
+    val called = Signal.bogus()
+    val shown = Signal.show()
+    val other = Measurable.bogus
+    println(bare)
+    println(called)
+    println(shown)
+    println(other)
+    return 0
+}

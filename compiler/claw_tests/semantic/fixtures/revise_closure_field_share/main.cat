@@ -1,0 +1,10 @@
+// A shared closure field calls through a binding and through a
+// temporary receiver across modules.
+import src.holder.{ Holder, make }
+
+fn main() -> Int32 {
+    val holder = make()
+    println(holder.f(1))
+    println(make().f(2))
+    return 0
+}

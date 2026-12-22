@@ -31,10 +31,24 @@
 //     success/failure bindings that are never read;
 //   * private top-level functions unreachable from `main`, `share`
 //     functions, methods, contract methods, or static initializers;
+//   * private inherent methods (and associated functions)
+//     unreachable the same way. A private method can only be
+//     called from its own module -- cross-module calls, operator
+//     dispatch, and bound-generic dispatch to a non-shared method
+//     are all rejected by semantic analysis -- so every possible
+//     caller is in this module. Uses are name-based (any `.name`
+//     member access counts, whatever the receiver type), and a
+//     binary operator counts as a use of its operator method
+//     (`add`/`sub`/`mul`/`div`/`equal`/`compare`), so both can
+//     only over-approximate use;
 //   * imports whose local name is never used in the module (see
 //     driver_dead_code_imports.cpp for the false-positive guards).
 //
-// Not covered, on purpose: unused shapes/choices/statics,
+// Not covered, on purpose: contract methods (dispatch can arrive
+// through a generic bound, an operator, an f-string `Show`, or
+// another module importing the shared shape and contract, none of
+// which is visible as a call in this module), `share` methods
+// (entry points for other modules), unused shapes/choices/statics,
 // duplicate or covered pick branches (semantic analysis already
 // rejects those as errors in
 // every profile), constant conditions beyond Bool literals, and
@@ -289,102 +303,176 @@ public:
     explicit UnitAnalyzer(std::string path) : path_(std::move(path)) {}
 
     std::vector<Diagnostic> run(const ModuleDecl& module) {
-        struct FnWork {
+        // One reachability graph for private top-level functions
+        // and private inherent methods: a callable called only
+        // from dead code is itself dead, whichever kind it is.
+        struct CallableWork {
             const FnDecl* fn = nullptr;
-            std::set<std::string> identUses;
+            // The `implements` target for a method; empty for a
+            // top-level function.
+            std::string typeName;
+            bool isMethod = false;
             bool root = false;
+            bool reportable = false;
+            std::set<std::string> identUses;
+            std::set<std::string> memberUses;
         };
-        std::vector<FnWork> functions;
-        std::set<std::string> rootUses;
+        std::vector<CallableWork> callables;
+        std::set<std::string> rootIdentUses;
+        std::set<std::string> rootMemberUses;
+        // `share shape` names declared here: only on those can a
+        // method be exported with `share fn`, so only there does
+        // the hint offer it.
+        std::set<std::string> sharedShapeNames;
 
         for (const auto& decl : module.declarations) {
             if (const auto* choice = dynamic_cast<const ChoiceDecl*>(decl.get())) {
                 for (const auto& variant : choice->variants) {
                     variantNames_.insert(variant.tag);
                 }
+            } else if (const auto* shape = dynamic_cast<const ShapeDecl*>(decl.get())) {
+                if (shape->isShared) sharedShapeNames.insert(shape->name);
             }
         }
+        auto walkCallable = [&](CallableWork& work) {
+            if (!work.fn->body) return;
+            currentUses_ = &work.identUses;
+            currentMemberUses_ = &work.memberUses;
+            walkFunction(*work.fn);
+            currentUses_ = nullptr;
+            currentMemberUses_ = nullptr;
+        };
+        auto walkRoot = [&](const FnDecl& fn) {
+            if (!fn.body) return;
+            currentUses_ = &rootIdentUses;
+            currentMemberUses_ = &rootMemberUses;
+            walkFunction(fn);
+            currentUses_ = nullptr;
+            currentMemberUses_ = nullptr;
+        };
         for (const auto& decl : module.declarations) {
             if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
-                FnWork work;
+                CallableWork work;
                 work.fn = fn;
                 // `@test` functions are entry points for a test
                 // runner, so being uncalled is their normal state.
+                // Body-less declarations are foreign signatures.
                 work.root = fn->isShared || fn->name == "main" || !fn->body ||
                     fn->hasAnnotation("test");
-                if (fn->body) {
-                    currentUses_ = &work.identUses;
-                    walkFunction(*fn);
-                    currentUses_ = nullptr;
-                }
-                functions.push_back(std::move(work));
+                work.reportable = !work.root && !fn->name.empty() &&
+                    fn->name.front() != '_';
+                walkCallable(work);
+                callables.push_back(std::move(work));
             } else if (const auto* impl = dynamic_cast<const ImplementsDecl*>(decl.get())) {
+                // Contract methods are never reported: dispatch can
+                // reach them through a generic bound, an operator,
+                // an f-string `Show`, or another module, with no
+                // call written in this module. They are roots, as
+                // are `share` methods (entry points for other
+                // modules). A private inherent method has none of
+                // those paths -- each is rejected for a non-shared
+                // method -- so it joins the graph as a node.
+                const bool contractImpl = impl->contractName.has_value();
                 for (const auto& method : impl->methods) {
-                    if (method && method->body) {
-                        currentUses_ = &rootUses;
-                        walkFunction(*method);
-                        currentUses_ = nullptr;
-                    }
+                    if (!method || !method->body) continue;
+                    CallableWork work;
+                    work.fn = method.get();
+                    work.typeName = impl->typeName;
+                    work.isMethod = true;
+                    work.root = contractImpl || method->isShared;
+                    work.reportable = !work.root && !method->name.empty() &&
+                        method->name.front() != '_';
+                    walkCallable(work);
+                    callables.push_back(std::move(work));
                 }
             } else if (const auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
+                // A contract declares signatures only today; if a
+                // default body ever exists, dispatch reaches it
+                // through every implementing type, so it is a root.
                 for (const auto& method : contract->methods) {
-                    if (method && method->body) {
-                        currentUses_ = &rootUses;
-                        walkFunction(*method);
-                        currentUses_ = nullptr;
-                    }
+                    if (method) walkRoot(*method);
                 }
             } else if (const auto* stat = dynamic_cast<const StaticDecl*>(decl.get())) {
-                currentUses_ = &rootUses;
+                currentUses_ = &rootIdentUses;
+                currentMemberUses_ = &rootMemberUses;
                 walkExpr(stat->init.get());
                 currentUses_ = nullptr;
+                currentMemberUses_ = nullptr;
                 flushBindings();
             }
         }
 
-        // Reachability over private functions: a helper called only
-        // from dead code is itself dead. Name-based edges can only
-        // over-approximate use (a shadowing local with the same name
-        // counts as a use), never invent a false positive.
-        std::unordered_map<std::string, size_t> byName;
-        for (size_t i = 0; i < functions.size(); ++i) {
-            byName.emplace(functions[i].fn->name, i);
+        // Reachability: name-based edges can only over-approximate
+        // use (a shadowing local, or a `.name` member access on an
+        // unrelated receiver, counts as a use), never invent a
+        // false positive.
+        std::unordered_map<std::string, size_t> fnByName;
+        std::unordered_map<std::string, std::vector<size_t>> methodsByName;
+        for (size_t i = 0; i < callables.size(); ++i) {
+            if (callables[i].isMethod) {
+                methodsByName[callables[i].fn->name].push_back(i);
+            } else {
+                fnByName.emplace(callables[i].fn->name, i);
+            }
         }
-        std::vector<bool> reachable(functions.size(), false);
+        std::vector<bool> reachable(callables.size(), false);
         std::vector<size_t> worklist;
-        auto markUsed = [&](const std::set<std::string>& uses) {
-            for (const auto& name : uses) {
-                const auto it = byName.find(name);
-                if (it != byName.end() && !reachable[it->second]) {
-                    reachable[it->second] = true;
-                    worklist.push_back(it->second);
+        auto markIndex = [&](size_t index) {
+            if (!reachable[index]) {
+                reachable[index] = true;
+                worklist.push_back(index);
+            }
+        };
+        auto markUsed = [&](const std::set<std::string>& identUses,
+                            const std::set<std::string>& memberUses) {
+            for (const auto& name : identUses) {
+                const auto it = fnByName.find(name);
+                if (it != fnByName.end()) markIndex(it->second);
+            }
+            for (const auto& name : memberUses) {
+                const auto it = methodsByName.find(name);
+                if (it != methodsByName.end()) {
+                    for (const size_t index : it->second) markIndex(index);
                 }
             }
         };
-        markUsed(rootUses);
-        for (size_t i = 0; i < functions.size(); ++i) {
-            if (functions[i].root && !reachable[i]) {
-                reachable[i] = true;
-                worklist.push_back(i);
-            }
+        markUsed(rootIdentUses, rootMemberUses);
+        for (size_t i = 0; i < callables.size(); ++i) {
+            if (callables[i].root) markIndex(i);
         }
         while (!worklist.empty()) {
             const size_t index = worklist.back();
             worklist.pop_back();
-            markUsed(functions[index].identUses);
+            markUsed(callables[index].identUses, callables[index].memberUses);
         }
-        for (size_t i = 0; i < functions.size(); ++i) {
-            const FnDecl* fn = functions[i].fn;
-            if (reachable[i] || fn->isShared || fn->name == "main" || !fn->body ||
-                (!fn->name.empty() && fn->name.front() == '_')) {
+        for (size_t i = 0; i < callables.size(); ++i) {
+            const CallableWork& work = callables[i];
+            if (reachable[i] || !work.reportable) continue;
+            const FnDecl* fn = work.fn;
+            if (!work.isMethod) {
+                report(fn->span,
+                       "unused private function '" + fn->name +
+                           "': it is not reachable from 'main', a 'share' function, "
+                           "or any other entry point in this module. Hint: remove it, "
+                           "call it from reachable code, or mark it 'share' if other "
+                           "modules should use it.");
                 continue;
             }
+            const bool hasSelf = std::any_of(
+                fn->params.begin(), fn->params.end(),
+                [](const FnParam& param) { return param.isSelf; });
+            std::string hint = "Hint: remove it, or call it from reachable code";
+            if (sharedShapeNames.count(work.typeName) != 0) {
+                hint = "Hint: remove it, call it from reachable code, or mark "
+                       "it 'share' if other modules should use it";
+            }
             report(fn->span,
-                   "unused private function '" + fn->name +
-                       "': it is not reachable from 'main', a 'share' function, "
-                       "or any other entry point in this module. Hint: remove it, "
-                       "call it from reachable code, or mark it 'share' if other "
-                       "modules should use it.");
+                   std::string("unused private ") +
+                       (hasSelf ? "method '" : "associated function '") + fn->name +
+                       "' on '" + work.typeName +
+                       "': it is not reachable from 'main', a 'share' function "
+                       "or method, or any other entry point in this module. " +
+                       hint + ".");
         }
 
         std::sort(diagnostics_.begin(), diagnostics_.end(),
@@ -457,6 +545,46 @@ private:
     void useName(const std::string& name) {
         if (currentUses_) currentUses_->insert(name);
         if (BindingInfo* binding = resolve(name)) binding->used = true;
+    }
+
+    // A `.name` member access may call the private method `name`
+    // (the receiver type is not known here, so every method with
+    // that name counts as used), and a binary operator may
+    // dispatch to its operator method the same way. Both only
+    // over-approximate use.
+    void useMember(const std::string& name) {
+        if (currentMemberUses_) currentMemberUses_->insert(name);
+    }
+
+    // The operator-method name a binary operator dispatches to,
+    // mirroring semantic analysis; empty when the operator never
+    // dispatches (`%`, bitwise, `and`/`or`, ranges, `in`).
+    static std::string operatorMethodName(const std::string& op) {
+        if (op == "+") return "add";
+        if (op == "-") return "sub";
+        if (op == "*") return "mul";
+        if (op == "/") return "div";
+        if (op == "==" || op == "!=") return "equal";
+        if (op == "<" || op == ">" || op == "<=" || op == ">=") {
+            return "compare";
+        }
+        return "";
+    }
+
+    // True when `expr` could be a value whose type carries an
+    // operator method. Scalar literals, text, tuples, arrays,
+    // closures, and f-strings cannot, so an operator on one of
+    // those does not keep a same-named private method alive.
+    static bool couldDispatchOperator(const Expr* expr) {
+        return expr && !dynamic_cast<const IntExpr*>(expr) &&
+            !dynamic_cast<const FloatExpr*>(expr) &&
+            !dynamic_cast<const BoolExpr*>(expr) &&
+            !dynamic_cast<const CharExpr*>(expr) &&
+            !dynamic_cast<const StringExpr*>(expr) &&
+            !dynamic_cast<const TupleExpr*>(expr) &&
+            !dynamic_cast<const ArrayExpr*>(expr) &&
+            !dynamic_cast<const ClosureExpr*>(expr) &&
+            !dynamic_cast<const FStringExpr*>(expr);
     }
 
     void walkFunction(const FnDecl& fn) {
@@ -645,6 +773,11 @@ private:
             if (binary->op != "is") {
                 // The variant tag after `is` is not a name use.
                 walkExpr(binary->right.get());
+                const std::string opMethod = operatorMethodName(binary->op);
+                if (!opMethod.empty() &&
+                    couldDispatchOperator(binary->left.get())) {
+                    useMember(opMethod);
+                }
             }
         } else if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
             walkExpr(unary->operand.get());
@@ -652,6 +785,7 @@ private:
             walkExpr(call->callee.get());
             for (const auto& arg : call->args) walkExpr(arg.get());
         } else if (const auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+            useMember(member->member);
             walkExpr(member->object.get());
         } else if (const auto* index = dynamic_cast<const IndexExpr*>(expr)) {
             walkExpr(index->object.get());
@@ -690,6 +824,7 @@ private:
     std::vector<std::vector<BindingInfo*>> scopes_;
     std::set<std::string> variantNames_;
     std::set<std::string>* currentUses_ = nullptr;
+    std::set<std::string>* currentMemberUses_ = nullptr;
     int suppress_ = 0;
 };
 

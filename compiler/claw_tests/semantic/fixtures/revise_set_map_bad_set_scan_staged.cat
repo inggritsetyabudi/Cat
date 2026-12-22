@@ -1,0 +1,7 @@
+fn walk(values: ref Set[Int32]) {
+    scan value over values {
+        println(value)
+    }
+}
+
+fn main() {}

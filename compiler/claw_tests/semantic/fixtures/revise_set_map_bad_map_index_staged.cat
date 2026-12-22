@@ -1,0 +1,5 @@
+fn lookup(values: ref Map[Int32, Int32]) -> Int32 {
+    return values[1]
+}
+
+fn main() {}

@@ -1,0 +1,106 @@
+// No CAT0301 here: share methods and contract methods are entry
+// points (contract dispatch can arrive through a bound, an
+// operator, an f-string, or another module), operator methods are
+// used by their operator, and every private method below is
+// reached from main, a share method, a @test function, or a closure.
+share shape Point {
+    share x: Int32
+}
+
+implements Point {
+    share fn shared_unused(self: ref) -> Int32 {
+        return self.x
+    }
+
+    fn via_share(self: ref) -> Int32 {
+        return self.x
+    }
+
+    share fn reveal(self: ref) -> Int32 {
+        return self.via_share()
+    }
+
+}
+
+contract Doubled {
+    fn doubled(self: ref) -> Int32
+}
+
+shape Counter {
+    value: Int32
+}
+
+implements Counter with Doubled {
+    fn doubled(self: ref) -> Int32 {
+        return self.value * 2
+    }
+}
+
+implements Counter {
+    fn add(self: ref, other: ref Counter) -> Counter {
+        return Counter { value: self.value + other.value }
+    }
+
+    fn equal(self: ref, other: ref Counter) -> Bool {
+        return self.value == other.value
+    }
+
+    fn compare(self: ref, other: ref Counter) -> Int32 {
+        return self.value - other.value
+    }
+
+    fn via_closure(self: ref) -> Int32 {
+        return self.value
+    }
+
+    fn countdown(self: ref, n: Int32) -> Int32 {
+        if n <= 0 {
+            return self.value
+        }
+        return self.countdown(n - 1)
+    }
+}
+
+@derive(Show, Default)
+shape Tagged {
+    value: Int32
+}
+
+static start: Int32 = 5
+
+implements Tagged {
+    fn via_test(self: ref) -> Int32 {
+        return self.value
+    }
+}
+
+@test
+fn tagged_via_test() -> Bool {
+    val t = Tagged { value: 3 }
+    return t.via_test() == 3
+}
+
+fn use_doubled[T](value: ref T) -> Int32 with T: Doubled {
+    return value.doubled()
+}
+
+fn main() -> Int32 {
+    val a = Counter { value: 1 }
+    val b = Counter { value: 2 }
+    val c = a + b
+    var total: Int32 = c.value
+    if a == b {
+        total += 10
+    }
+    if a < b {
+        total += 100
+    }
+    val apply = |n: Int32| a.via_closure() + n
+    total += apply(1)
+    total += a.countdown(2)
+    total += use_doubled(ref a)
+    val tagged = Tagged.default()
+    println(f"{tagged}")
+    println(total + start)
+    return 0
+}

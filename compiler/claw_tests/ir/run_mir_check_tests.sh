@@ -148,25 +148,38 @@ if [[ "$mir_output" == *"<unknown_init>"* ]]; then
   exit 1
 fi
 
-# A placeholder that still reaches MIR (closure-field call result
-# typed "<unknown>", staged at backend admission) is a mir-check
-# note finding, not a clean report and not a definite failure:
-# the LIR dump through the enforced gate must still succeed.
-placeholder_fixture="$SCRIPT_DIR/fixtures/closure-field-call.cat"
-echo "[mir-check/placeholder] closure-field-call"
-report="$("$CLAW_EXE" mir-check "$placeholder_fixture" 2>&1)"
-if [[ "$report" != *"code=placeholder-value"* || "$report" != *"<unknown>"* ]]; then
-  echo "mir-check did not report the placeholder finding" >&2
+# A closure-field call through a temporary receiver carries the
+# declared field signature: no "<unknown>" placeholder reaches
+# MIR, mir-check reports a clean program, and the temporary owner
+# (not the loaded field copy) drops after the call.
+closure_field_fixture="$SCRIPT_DIR/fixtures/closure-field-call.cat"
+echo "[mir-check/closure-field] closure-field-call"
+report="$("$CLAW_EXE" mir-check "$closure_field_fixture" 2>&1)"
+if [[ "$report" == *"code=placeholder-value"* || "$report" == *"<unknown>"* ]]; then
+  echo "mir-check still reports a placeholder for the closure-field call" >&2
   echo "$report" >&2
   exit 1
 fi
 if [[ "$report" != *"mir-check result=ok definite=0"* ]]; then
-  echo "placeholder finding must stay a note, not a definite failure" >&2
+  echo "closure-field call must pass mir-check cleanly" >&2
   echo "$report" >&2
   exit 1
 fi
-if ! "$CLAW_EXE" lir "$placeholder_fixture" >/dev/null 2>&1; then
-  echo "lir lowering must not be blocked by the placeholder note" >&2
+mir_output="$("$CLAW_EXE" mir "$closure_field_fixture")"
+if [[ "$mir_output" != *"[builtin=Closure.call]"* ||
+      "$mir_output" != *": Int32 [builtin=Closure.call]"* ||
+      "$mir_output" == *"<unknown>"* ]]; then
+  echo "MIR closure-field call is not typed by the field signature" >&2
+  echo "$mir_output" >&2
+  exit 1
+fi
+if [[ "$mir_output" != *"drop %t0 : closure-field-call::Box"* ]]; then
+  echo "MIR must drop the temporary owner after the closure-field call" >&2
+  echo "$mir_output" >&2
+  exit 1
+fi
+if ! "$CLAW_EXE" lir "$closure_field_fixture" >/dev/null 2>&1; then
+  echo "lir lowering must succeed for the closure-field call" >&2
   exit 1
 fi
 

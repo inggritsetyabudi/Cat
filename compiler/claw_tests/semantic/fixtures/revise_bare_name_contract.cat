@@ -1,0 +1,27 @@
+// A contract name is not a value either: it names a promise a
+// type keeps, so it belongs in a bound or behind a method call
+// on a value, never in a value position.
+shape Point {
+    x: Int32
+}
+
+contract Measurable {
+    fn measure(self: ref) -> Int32
+}
+
+implements Point with Measurable {
+    fn measure(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+fn take(value: Int32) -> Int32 {
+    return value
+}
+
+fn main() -> Int32 {
+    val bare = Measurable
+    println(take(Measurable))
+    println(bare)
+    return 0
+}

@@ -1018,6 +1018,17 @@ if [[ "$typepath_assoc_stdout" != "7" ]]; then
   exit 1
 fi
 
+echo "[build/pass] test_native/revise_bare_name_guards.cat"
+bare_name_guards_output="$ARTIFACT_DIR/revise_bare_name_guards.exe"
+rm -f "$bare_name_guards_output" "${bare_name_guards_output%.exe}.ll"
+"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_bare_name_guards.cat" "$bare_name_guards_output" >/dev/null
+expect_generated_ll "$bare_name_guards_output"
+bare_name_guards_stdout="$(normalize_stdout "$bare_name_guards_output")"
+if [[ "$bare_name_guards_stdout" != $'1\n7\n7\n5\n42' ]]; then
+  echo "revised bare-name guards native output was unexpected: $bare_name_guards_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] test_native/revise_static.cat"
 static_output="$ARTIFACT_DIR/revise_static.exe"
 rm -f "$static_output" "${static_output%.exe}.ll"

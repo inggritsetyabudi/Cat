@@ -1,0 +1,5 @@
+fn has(values: ref Set[Int32]) -> Bool {
+    return 1 in values
+}
+
+fn main() {}

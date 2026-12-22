@@ -215,6 +215,34 @@ namespace {
 std::string substitute_type(
     std::string_view type_text,
     const std::unordered_map<std::string, std::string>& bindings) {
+    // A closure signature substitutes inside its parameters and
+    // return (`fn(T) -> T` at T = Int32), preserving a ref prefix;
+    // parse_type alone would treat the whole signature as one
+    // unbound name and admission would reject the generic shape.
+    {
+        std::string normalized = normalize_direct_type(type_text);
+        std::string prefix;
+        std::string_view body = normalized;
+        if (starts_with(body, "ref mut ")) {
+            prefix = "ref mut ";
+            body = body.substr(8);
+        } else if (starts_with(body, "ref ")) {
+            prefix = "ref ";
+            body = body.substr(4);
+        }
+        if (starts_with(body, "fn(")) {
+            if (const auto fn = parse_direct_fn_type(body); fn.has_value()) {
+                std::vector<std::string> params;
+                for (const std::string& param : fn->param_types) {
+                    params.push_back(substitute_type(param, bindings));
+                }
+                return normalize_direct_type(
+                    prefix + "fn(" + join_args(params) + ") -> " +
+                    substitute_type(fn->return_type, bindings));
+            }
+            return normalized;
+        }
+    }
     const auto parsed = parse_type(normalize_direct_type(type_text));
     if (!parsed.has_value()) {
         return trim_text(type_text);
@@ -257,9 +285,15 @@ std::optional<DirectTypeInfo> resolve_aggregate_fields(
     std::size_t align = 1;
     for (const auto& [name, type] : field_types) {
         const auto field = resolve_type(program, type, active);
-        // A closure value stored in a shape/tuple field is staged:
-        // field storage has no proven capture-drop/escape story yet.
-        if (!field.has_value() || field->kind == DirectTypeKind::Fn ||
+        // A closure value stored in a shape/tuple field admits
+        // like any owned field: the fat pointer {code, env} is the
+        // field slot, the aggregate drop releases the environment
+        // exactly once through the Fn drop glue, and a borrow
+        // capture cannot be stored (sema rejects it by name), so
+        // the stored environment is owned or empty. The signature
+        // subset is the Fn resolution below; an owned/aggregate/
+        // borrowed/nested signature still rejects by name.
+        if (!field.has_value() ||
             !is_power_of_two(field->align_bytes) ||
             field->align_bytes > 64 || field->size_bytes > kMaxTypeSizeBytes) {
             return std::nullopt;
@@ -446,7 +480,7 @@ std::optional<DirectTypeInfo> resolve_choice(
             }
             const auto payload = resolve_type(program, payload_type, active);
             // A closure payload (Maybe[fn(...)], Result[fn(...), E])
-            // is staged like field storage.
+            // stays staged; only shape/tuple field storage admits.
             if (!payload.has_value() || payload->kind == DirectTypeKind::Fn) {
                 return std::nullopt;
             }
@@ -706,9 +740,13 @@ std::optional<DirectTypeInfo> resolve_type(
         const std::string inner = normalize_direct_type(
             normalized.substr(parsed->is_ref_mut ? 8 : 4));
         const auto inner_info = resolve_type(program, inner, active);
+        // A borrowed closure (`ref fn(A) -> R`, reached through a
+        // `ref Holder` field read or a ref parameter) materializes
+        // as a copy of the fat pointer; calling it borrows the
+        // environment and dropping the borrow is a no-op, so it
+        // admits exactly when the signature does.
         if (!inner_info.has_value() ||
-            inner_info->kind == DirectTypeKind::Ref ||
-            inner_info->kind == DirectTypeKind::Fn) {
+            inner_info->kind == DirectTypeKind::Ref) {
             return finish(std::nullopt);
         }
         info.kind = DirectTypeKind::Ref;

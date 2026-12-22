@@ -1,0 +1,52 @@
+// Native guards for the bare-name seal: the legal spellings
+// around a type name still build and run exact on the default
+// backend (case construction, associated constructor, contract
+// method on a value, static read, closure value).
+shape Point {
+    x: Int32
+}
+
+implements Point {
+    fn new() -> Point {
+        return Point { x: 7 }
+    }
+
+    fn get(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+choice Signal {
+    on,
+    off
+}
+
+implements Signal {
+    fn code(self: ref) -> Int32 {
+        return 1
+    }
+}
+
+contract Measurable {
+    fn measure(self: ref) -> Int32
+}
+
+implements Point with Measurable {
+    fn measure(self: ref) -> Int32 {
+        return self.x
+    }
+}
+
+static counter: Int32 = 5
+
+fn main() -> Int32 {
+    val signal: Signal = on
+    println(signal.code())
+    val point = Point.new()
+    println(point.get())
+    println(point.measure())
+    println(counter)
+    val scale: fn(Int32) -> Int32 = |x| x * 2
+    println(scale(21))
+    return 0
+}

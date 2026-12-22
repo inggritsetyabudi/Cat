@@ -1,0 +1,33 @@
+// Cases are constructed by their bare name where the expected
+// type is known (`val s: Signal = on`); qualifying the case
+// with the choice name is not a second spelling.
+choice Signal {
+    on,
+    off
+}
+
+choice Packet[T] {
+    data(T)
+    empty
+}
+
+fn main() -> Int32 {
+    val signal: Signal = Signal.on
+    val called = Signal.on()
+    val packet: Packet[Int32] = Packet.data(1)
+    val result: Result[Int32, String] = Result.Ok(1)
+    pick signal {
+        on { println(1) }
+        off { println(0) }
+    }
+    pick packet {
+        data(value) { println(value) }
+        empty { println(0) }
+    }
+    pick result {
+        Ok(value) { println(value) }
+        Fail(cause) { println(cause) }
+    }
+    println(called)
+    return 0
+}
