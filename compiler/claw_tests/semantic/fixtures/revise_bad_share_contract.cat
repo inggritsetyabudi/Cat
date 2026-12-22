@@ -1,7 +1,0 @@
-share contract Probe {
-    fn value(self: ref) -> Int32
-}
-
-fn main() {
-    println(0)
-}
