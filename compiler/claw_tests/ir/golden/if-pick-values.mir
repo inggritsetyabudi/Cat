@@ -121,8 +121,8 @@ mir.fn terminal_if_initializer(flag: Bool [scalar]) -> Unit [void] [abi=claw lin
 mir.fn terminal_pick_initializer(route: revise_if_pick_values::Route [direct]) -> Unit [void] [abi=claw link=internal symbol=revise_if_pick_values::terminal_pick_initializer ffi=false]
   block entry:
     pick route : revise_if_pick_values::Route
-    case left(value) -> pick_left_0
-    case right(value) -> pick_right_1
+    case left(_) -> pick_left_0
+    case right(_) -> pick_right_1
   block pick_left_0:
     drop route : revise_if_pick_values::Route
     return unit : Unit

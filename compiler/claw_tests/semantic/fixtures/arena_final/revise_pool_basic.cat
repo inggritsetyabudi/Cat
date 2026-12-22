@@ -21,18 +21,18 @@ fn main() -> Int32 {
     }
     pick pool.try_get(second) {
         Ok(node) { println(node.value) }
-        Fail(error) { println("stale") }
+        Fail(_) { println("stale") }
     }
     pick pool.try_get_mut(second) {
         Ok(node) { node.value = 201 }
-        Fail(error) { println("stale") }
+        Fail(_) { println("stale") }
     }
     println(pool.get(second).value)
     pool.reset()
     println(pool.len())
     pick pool.try_get(first) {
         Ok(node) { println(node.value) }
-        Fail(error) { println("stale") }
+        Fail(_) { println("stale") }
     }
     return 0
 }

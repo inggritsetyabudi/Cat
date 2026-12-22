@@ -47,10 +47,10 @@ fn main() -> Int32 {
         else if ch == 'c' { println(12) }
         else { println(99) }
     }
-    scan ch over 'm'..'m' {
+    scan _ over 'm'..'m' {
         println(98)
     }
-    scan ch over 'c'..'a' {
+    scan _ over 'c'..'a' {
         println(97)
     }
     scan ch over 'm'..='m' {
@@ -88,7 +88,7 @@ fn main() -> Int32 {
     scan ch over '\u{10FFFF}'..='\u{10FFFF}' {
         if ch == '\u{10FFFF}' { println(52) } else { println(99) }
     }
-    scan ch over '\u{10FFFF}'..'\u{10FFFF}' {
+    scan _ over '\u{10FFFF}'..'\u{10FFFF}' {
         println(96)
     }
     if '\u{10FFFF}' in '\u{10FFFE}'..='\u{10FFFF}' { println(1) } else { println(0) }

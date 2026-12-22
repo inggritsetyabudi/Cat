@@ -60,7 +60,7 @@ share fn loop_condition(mode: Int32) -> Int32 {
 
 share fn scan_body(mode: Int32) -> Int32 {
     var total: Int32 = 0
-    scan item over 0..2 {
+    scan _ over 0..2 {
         total = total + (18 / denom(mode))
     }
     total

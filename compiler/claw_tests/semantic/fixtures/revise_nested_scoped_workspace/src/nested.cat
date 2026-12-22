@@ -6,7 +6,7 @@ share fn identity_name(value: Name[borrow]) -> Name[borrow] {
     return value
 }
 
-share fn choose_name(left: Name[borrow], right: Name[borrow]) -> Name[borrow] {
+share fn choose_name(left: Name[borrow], _: Name[borrow]) -> Name[borrow] {
     return left
 }
 

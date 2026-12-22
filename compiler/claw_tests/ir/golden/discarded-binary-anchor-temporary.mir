@@ -19,7 +19,7 @@ mir.shape Operand [abi=claw link=internal symbol=revise_discarded_binary_anchor_
   layout repr=claw-internal kind=aggregate size=4 align=4 pass=direct ffi=false
   field value: Int32 @offset=0 size=4 align=4
   facts send=true sync=true
-mir.fn Operand.add(self: ref revise_discarded_binary_anchor_temporary::Operand [borrow], other: ref revise_discarded_binary_anchor_temporary::Operand [borrow]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::Operand.add ffi=false] [contract=Add]
+mir.fn Operand.add(self: ref revise_discarded_binary_anchor_temporary::Operand [borrow], _: ref revise_discarded_binary_anchor_temporary::Operand [borrow]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::Operand.add ffi=false] [contract=Add]
   block entry:
     call println("method-once") : Unit
     %t0 = call String.from("sum") : String [builtin=String.from]
@@ -64,8 +64,8 @@ mir.fn make_pick_anchor(route: revise_discarded_binary_anchor_temporary::Route [
   block entry:
     var %t0: Anchor[String]
     pick route : revise_discarded_binary_anchor_temporary::Route
-    case first(value) -> pick_first_1
-    case second(value) -> pick_second_2
+    case first(_) -> pick_first_1
+    case second(_) -> pick_second_2
   block pick_first_1:
     call println("pick-once") : Unit
     %t1 = call String.from("pick-payload") : String [builtin=String.from]

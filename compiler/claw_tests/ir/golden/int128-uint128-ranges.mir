@@ -133,10 +133,10 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
     %t42 = field nested_unsigned.1 : Int32
     call println(%t42) : Unit
     var signed_low_count: Int32 = 0
-    scan_init item: Int128 from signed_low : Range[Int128]
+    scan_init _: Int128 from signed_low : Range[Int128]
     goto scan_header_0
   block scan_header_0:
-    scan item: Int128 over signed_low -> scan_body_1, scan_exit_2
+    scan _: Int128 over signed_low -> scan_body_1, scan_exit_2
   block scan_body_1:
     %t43 = add signed_low_count, 1 : Int32 [overflow-check]
     store signed_low_count <- %t43 : Int32
@@ -161,10 +161,10 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_5:
     call println(signed_high_count) : Unit
     var signed_singleton_count: Int32 = 0
-    scan_init item: Int128 from signed_singleton : Range[Int128]
+    scan_init _: Int128 from signed_singleton : Range[Int128]
     goto scan_header_8
   block scan_header_8:
-    scan item: Int128 over signed_singleton -> scan_body_9, scan_exit_10
+    scan _: Int128 over signed_singleton -> scan_body_9, scan_exit_10
   block scan_body_9:
     %t46 = add signed_singleton_count, 1 : Int32 [overflow-check]
     store signed_singleton_count <- %t46 : Int32
@@ -172,10 +172,10 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_10:
     call println(signed_singleton_count) : Unit
     var unsigned_low_count: Int32 = 0
-    scan_init item: UInt128 from unsigned_low : Range[UInt128]
+    scan_init _: UInt128 from unsigned_low : Range[UInt128]
     goto scan_header_11
   block scan_header_11:
-    scan item: UInt128 over unsigned_low -> scan_body_12, scan_exit_13
+    scan _: UInt128 over unsigned_low -> scan_body_12, scan_exit_13
   block scan_body_12:
     %t47 = add unsigned_low_count, 1 : Int32 [overflow-check]
     store unsigned_low_count <- %t47 : Int32
@@ -200,10 +200,10 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_16:
     call println(unsigned_high_count) : Unit
     var unsigned_singleton_count: Int32 = 0
-    scan_init item: UInt128 from unsigned_singleton : Range[UInt128]
+    scan_init _: UInt128 from unsigned_singleton : Range[UInt128]
     goto scan_header_19
   block scan_header_19:
-    scan item: UInt128 over unsigned_singleton -> scan_body_20, scan_exit_21
+    scan _: UInt128 over unsigned_singleton -> scan_body_20, scan_exit_21
   block scan_body_20:
     %t50 = add unsigned_singleton_count, 1 : Int32 [overflow-check]
     store unsigned_singleton_count <- %t50 : Int32
@@ -211,10 +211,10 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int128_uin
   block scan_exit_21:
     call println(unsigned_singleton_count) : Unit
     var unsigned_high_bit_count: Int32 = 0
-    scan_init item: UInt128 from unsigned_high_bit_range : Range[UInt128]
+    scan_init _: UInt128 from unsigned_high_bit_range : Range[UInt128]
     goto scan_header_22
   block scan_header_22:
-    scan item: UInt128 over unsigned_high_bit_range -> scan_body_23, scan_exit_24
+    scan _: UInt128 over unsigned_high_bit_range -> scan_body_23, scan_exit_24
   block scan_body_23:
     %t51 = add unsigned_high_bit_count, 1 : Int32 [overflow-check]
     store unsigned_high_bit_count <- %t51 : Int32

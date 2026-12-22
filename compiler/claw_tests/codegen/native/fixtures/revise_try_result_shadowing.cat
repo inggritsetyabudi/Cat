@@ -20,7 +20,7 @@ fn read_failure() -> Int32 {
 fn main() -> Int32 {
     val number = 99
     if true {
-        val number = try produce() else err {
+        val number = try produce() else _ {
             return 0
         }
         println(number)

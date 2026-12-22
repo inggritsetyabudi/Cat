@@ -2,6 +2,7 @@
 
 #include "claw_semantic/type_checking/sema.h"
 #include "claw_frontend/ast/ast.h"
+#include "claw_frontend/diagnostics/diagnostics.h"
 
 #include <sstream>
 
@@ -186,6 +187,26 @@ std::string formatContractFacts(const SemanticAnalyzer& sema,
 
 } // namespace
 
+namespace {
+
+// HIR dispatch is exhaustive over the AST node kinds sema accepts.
+// Reaching a fallback means a node kind was added without its HIR
+// lowering; fail loudly as a compiler bug instead of silently
+// dropping the declaration/statement/expression from the output.
+[[noreturn]] void throwUnhandledHirNode(const char* kind, SourceSpan span) {
+    throw DiagnosticError(
+        "internal error: unhandled HIR node",
+        {Diagnostic("hir",
+                    std::string("internal error: HIR has no lowering for this ") +
+                        kind +
+                        ". This is a compiler bug, not a problem in your "
+                        "code; please report it with the source that "
+                        "triggered it.",
+                    span)});
+}
+
+} // namespace
+
 HirEmitter::HirEmitter(const SemanticAnalyzer& sema) : sema(sema) {}
 
 std::string HirEmitter::emit(const ModuleDecl* module) const {
@@ -210,6 +231,9 @@ std::string HirEmitter::emit(const ModuleDecl* module) const {
                 }
             }
             out << "}";
+        }
+        if (!imp.alias.empty()) {
+            out << " as " << imp.alias;
         }
         out << "\n";
     }
@@ -237,7 +261,10 @@ std::string HirEmitter::emitDecl(const Decl* decl, int indent) const {
     if (auto* contract = dynamic_cast<const ContractDecl*>(decl)) {
         return emitContract(contract, indent);
     }
-    return {};
+    if (auto* stat = dynamic_cast<const StaticDecl*>(decl)) {
+        return emitStatic(stat, indent);
+    }
+    throwUnhandledHirNode("declaration", decl ? decl->span : SourceSpan{});
 }
 
 std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
@@ -249,19 +276,32 @@ std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
             << formatAnnotation(annotation) << "\n";
     }
     out << indentText(indent) << (fn->isForeignC ? "hir.foreign c fn " : "hir.fn ")
-        << fn->name
+        << (fn->isShared ? "share " : "") << fn->name
         << formatTypeParams(signature ? signature->typeParams
                                       : fn->typeParams)
         << "(";
+    // signature->paramTypes excludes the receiver, so a method's
+    // parameters are offset by one against fn->params.
+    size_t paramIndex = 0;
     for (size_t i = 0; i < fn->params.size(); ++i) {
         if (i > 0) {
             out << ", ";
         }
         out << fn->params[i].name << ": ";
-        if (signature && i < signature->paramTypes.size()) {
-            out << signature->paramTypes[i].describe();
+        if (fn->params[i].isSelf) {
+            if (signature && signature->receiverType.has_value()) {
+                out << signature->receiverType->describe();
+            } else if (fn->params[i].type) {
+                out << formatTypeNode(*fn->params[i].type);
+            } else {
+                out << "<unknown>";
+            }
+        } else if (signature && paramIndex < signature->paramTypes.size()) {
+            out << signature->paramTypes[paramIndex].describe();
+            ++paramIndex;
         } else {
             out << "<unknown>";
+            ++paramIndex;
         }
     }
     out << ") -> ";
@@ -311,7 +351,7 @@ std::string HirEmitter::emitShape(const ShapeDecl* shape, int indent) const {
             << formatAnnotation(annotation) << "\n";
     }
     out << indentText(indent) << "hir." << (shape->isViewShape ? "view_shape " : "shape ")
-        << shape->name;
+        << (shape->isShared ? "share " : "") << shape->name;
     if (shape->isViewShape && !shape->scopeParamName.empty()) {
         out << "[" << shape->scopeParamName << "]";
     } else {
@@ -328,7 +368,9 @@ std::string HirEmitter::emitShape(const ShapeDecl* shape, int indent) const {
         if (it == info->fields.end()) {
             continue;
         }
-        out << indentText(indent + 1) << fieldName << ": " << it->second.describe() << "\n";
+        out << indentText(indent + 1)
+            << (info->sharedFields.count(fieldName) != 0 ? "share " : "")
+            << fieldName << ": " << it->second.describe() << "\n";
     }
     if (!shape->isViewShape) {
         out << formatContractFacts(sema, shape->name, shape->typeParams,
@@ -343,7 +385,8 @@ std::string HirEmitter::emitChoice(const ChoiceDecl* choice, int indent) const {
         out << indentText(indent) << "hir.annotation "
             << formatAnnotation(annotation) << "\n";
     }
-    out << indentText(indent) << "hir.choice " << choice->name
+    out << indentText(indent) << "hir.choice "
+        << (choice->isShared ? "share " : "") << choice->name
         << formatTypeParams(choice->typeParams) << "\n";
     const auto* info = sema.lookupChoice(choice->name);
     if (!info) {
@@ -429,16 +472,52 @@ std::string HirEmitter::emitContract(const ContractDecl* contract, int indent) c
                 out << "self: " << sig.receiverType->describe();
                 first = false;
             }
+            // Parameter names live on the declared method; the
+            // resolved signature carries only their types.
+            const FnDecl* declared = nullptr;
+            for (const auto& method : contract->methods) {
+                if (method && method->name == methodName) {
+                    declared = method.get();
+                    break;
+                }
+            }
+            size_t paramIndex = 0;
             for (const auto& paramType : sig.paramTypes) {
                 if (!first) {
                     out << ", ";
                 }
                 first = false;
+                if (declared) {
+                    size_t seen = 0;
+                    for (const auto& param : declared->params) {
+                        if (param.isSelf) continue;
+                        if (seen == paramIndex && !param.name.empty()) {
+                            out << param.name << ": ";
+                            break;
+                        }
+                        ++seen;
+                    }
+                }
+                ++paramIndex;
                 out << paramType.describe();
             }
             out << ") -> " << sig.returnType.describe() << "\n";
         }
     }
+    return out.str();
+}
+
+std::string HirEmitter::emitStatic(const StaticDecl* stat, int indent) const {
+    std::ostringstream out;
+    for (const auto& annotation : stat->annotations) {
+        out << indentText(indent) << "hir.annotation "
+            << formatAnnotation(annotation) << "\n";
+    }
+    out << indentText(indent) << "hir.static "
+        << (stat->isShared ? "share " : "") << stat->name << ": "
+        << (stat->type ? formatTypeNode(*stat->type)
+                        : emitTypeOf(stat->init.get()))
+        << " = " << emitExprValue(stat->init.get()) << "\n";
     return out.str();
 }
 
@@ -607,7 +686,11 @@ std::string HirEmitter::emitStmt(const Stmt* stmt, int indent) const {
         return out.str();
     }
 
-    return out.str();
+    if (auto* block = dynamic_cast<const BlockStmt*>(stmt)) {
+        return emitBlock(block, indent);
+    }
+
+    throwUnhandledHirNode("statement", stmt ? stmt->span : SourceSpan{});
 }
 
 std::string HirEmitter::emitExpr(const Expr* expr) const {
@@ -773,7 +856,7 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
         }
         out << "." << member->member;
     } else {
-        out << "<expr>";
+        throwUnhandledHirNode("expression", expr->span);
     }
 
     return out.str();

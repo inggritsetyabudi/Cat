@@ -35,15 +35,15 @@ fn main() -> Int32 {
     }
 
     println("empty-exclusive")
-    scan item over 5_Int16..5_Int16 {
+    scan _ over 5_Int16..5_Int16 {
         println("unexpected-exclusive-item")
     }
     println("empty-reversed")
-    scan item over 5_Int16..=4_Int16 {
+    scan _ over 5_Int16..=4_Int16 {
         println("unexpected-reversed-item")
     }
     println("equal-inclusive")
-    scan item over 7_Int16..=7_Int16 {
+    scan _ over 7_Int16..=7_Int16 {
         println("equal-item")
     }
 

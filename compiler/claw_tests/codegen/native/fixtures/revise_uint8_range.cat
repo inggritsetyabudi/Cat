@@ -40,10 +40,10 @@ fn main() -> Int32 {
         println(value)
         println(index)
     }
-    scan value over 4_UInt8..4_UInt8 {
+    scan _ over 4_UInt8..4_UInt8 {
         println(98)
     }
-    scan value over 5_UInt8..=4_UInt8 {
+    scan _ over 5_UInt8..=4_UInt8 {
         println(99)
     }
     scan value over 7_UInt8..=7_UInt8 {

@@ -74,10 +74,10 @@ fn terminal_if_initializer(flag: Bool) {
 
 fn terminal_pick_initializer(route: Route) {
     val _ = pick route {
-        left(value) {
+        left(_) {
             return
         }
-        right(value) {
+        right(_) {
             return
         }
     }

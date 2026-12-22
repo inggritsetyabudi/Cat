@@ -152,6 +152,14 @@ for expect in \
   "warning[CAT0301]: unreachable code: this loop body can never run because the condition is always false" \
   "warning[CAT0301]: unreachable code: this statement can never run because the 'skip' above it always moves to the next iteration" \
   "warning[CAT0301]: unreachable code: this statement can never run because the 'return' above it always leaves the function" \
+  "warning[CAT0301]: unused parameter 'unused_param': its value is never read" \
+  "warning[CAT0301]: unused scan binding 'item': its value is never read" \
+  "warning[CAT0301]: unused scan index binding 'index': its value is never read" \
+  "warning[CAT0301]: unused pattern binding 'bound': its value is never read" \
+  "warning[CAT0301]: unused pattern binding 'second': its value is never read" \
+  "warning[CAT0301]: unused try binding 'tried': its value is never read" \
+  "warning[CAT0301]: unused try failure binding 'err': its value is never read" \
+  "warning[CAT0301]: unused closure parameter 'closure_param': its value is never read" \
   "= help: remove it, call it from reachable code, or mark it 'share'"; do
   if [[ "$dead_code_output" != *"$expect"* ]]; then
     echo "dead-code fixture missing expected diagnostic: $expect\n$dead_code_output" >&2
@@ -168,6 +176,13 @@ dead_code_clean_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_code_clean
   echo "clean dead-code fixture unexpectedly failed check:\n$dead_code_clean_output" >&2; exit 1; }
 if [[ "$dead_code_clean_output" == *"CAT0301"* ]]; then
   echo "clean fixture produced a CAT0301 false positive:\n$dead_code_clean_output" >&2
+  exit 1
+fi
+count_case
+echo "[hir] static declarations are emitted, not dropped"
+static_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_char_literals.cat")"
+if [[ "$static_hir_output" != *"hir.static accent: Char = 233"* ]]; then
+  echo "HIR dropped the static declaration:\n$static_hir_output" >&2
   exit 1
 fi
 run_check_warning "implicit block-tail return" "$SCRIPT_DIR/../codegen/native/fixtures/revise_implicit_return.cat" "only the final expression in a block returns implicitly"

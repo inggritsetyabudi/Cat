@@ -69,7 +69,7 @@ fn shorthand_owned_failure(flag: Bool) -> Result[Int32, String] {
 }
 
 fn changed_success_type(flag: Bool) -> Result[String, String] {
-    val number = try make_number(flag, 31)
+    val _ = try make_number(flag, 31)
     return Ok(String.from("changed-success"))
 }
 

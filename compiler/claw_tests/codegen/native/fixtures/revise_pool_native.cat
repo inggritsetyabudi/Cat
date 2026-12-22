@@ -76,7 +76,7 @@ fn main() -> Int32 {
     }
     pick pool.try_get_mut(foreign_id) {
         Ok(node) { node.value = 8 }
-        Fail(error) { println("foreign-mut") }
+        Fail(_) { println("foreign-mut") }
     }
     println(other.get(foreign_id).value)
     // Reset: len back to 0, old ids stale, slots reusable.
@@ -94,13 +94,13 @@ fn main() -> Int32 {
     }
     pick pool.try_get_mut(second) {
         Ok(node) { node.value = 201 }
-        Fail(error) { println("stale-mut") }
+        Fail(_) { println("stale-mut") }
     }
     val fresh = pool.alloc(Node { value: 111, next: None })
     println(pool.get(fresh).value)
     pick pool.try_get_mut(fresh) {
         Ok(node) { node.value = 112 }
-        Fail(error) { println("stale-mut") }
+        Fail(_) { println("stale-mut") }
     }
     println(pool.get(fresh).value)
 

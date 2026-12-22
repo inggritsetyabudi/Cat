@@ -16,7 +16,7 @@ fn main() -> Int32 {
     var assigned: Float32 = 0.0
     assigned = 1.5
     val contextual: Float32 = if true { 1.5 } else { 2.5 }
-    val picked: Float32 = pick route { Some(value) { 1.5 } None { 2.5 } }
+    val picked: Float32 = pick route { Some(_) { 1.5 } None { 2.5 } }
     -0.0
     if zero == 0.0 and radix == 255.0_Float32 and tiny > 0.0 and first == 1.25 and second == -2.5 and ratio == 1.25_Float32 and
        extracted == 2.5 and assigned == 1.5_Float32 and

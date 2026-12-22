@@ -95,7 +95,7 @@ fn main() -> Int32 {
     println(chosen[0])
     val maybe_again: Maybe[Vec[Int32]] = Some(vec[1])
     val picked: Vec[Int32] = pick maybe_again {
-        Some(items) { vec[51, 52] }
+        Some(_) { vec[51, 52] }
         None { vec[] }
     }
     println(picked.len())

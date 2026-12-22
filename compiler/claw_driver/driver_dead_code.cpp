@@ -26,11 +26,14 @@
 //     literal) and the body of `loop false`;
 //   * local `val`/`var` bindings that are never read (a plain `=`
 //     assignment is a write, not a read; compound assignment reads);
+//   * parameters (except `self`), closure parameters, scan
+//     item/index bindings, pick/tuple pattern bindings, and try
+//     success/failure bindings that are never read;
 //   * private top-level functions unreachable from `main`, `share`
 //     functions, methods, contract methods, or static initializers.
 //
-// Not covered, on purpose: unused parameters, pattern/scan/try
-// bindings, shapes/choices/statics, duplicate or covered pick
+// Not covered, on purpose: unused imports, shapes/choices/statics,
+// duplicate or covered pick
 // branches (semantic analysis already rejects those as errors in
 // every profile), constant conditions beyond Bool literals, and
 // anything inside `raw` blocks beyond counting name uses there.
@@ -253,6 +256,9 @@ bool blockDiverges(const BlockStmt* block) {
 
 struct BindingInfo {
     std::string name;
+    // What the diagnostic calls this binding ("variable",
+    // "parameter", "scan binding", ...).
+    std::string kind = "variable";
     SourceSpan span;
     bool reportable = false;
     bool used = false;
@@ -289,6 +295,13 @@ public:
         std::vector<FnWork> functions;
         std::set<std::string> rootUses;
 
+        for (const auto& decl : module.declarations) {
+            if (const auto* choice = dynamic_cast<const ChoiceDecl*>(decl.get())) {
+                for (const auto& variant : choice->variants) {
+                    variantNames_.insert(variant.tag);
+                }
+            }
+        }
         for (const auto& decl : module.declarations) {
             if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
                 FnWork work;
@@ -394,10 +407,11 @@ private:
     }
 
     void define(const std::string& name, SourceSpan span, bool reportable,
-                bool isBorrow = false) {
+                bool isBorrow = false, std::string kind = "variable") {
         if (name.empty() || scopes_.empty()) return;
         auto info = std::make_unique<BindingInfo>();
         info->name = name;
+        info->kind = std::move(kind);
         info->span = span;
         info->isBorrow = isBorrow;
         info->reportable = reportable && suppress_ == 0 &&
@@ -406,13 +420,25 @@ private:
         bindings_.push_back(std::move(info));
     }
 
-    void definePattern(const PickPattern* pattern) {
+    // `definite` is false for a pick branch's top-level pattern: a
+    // bare name there may be a choice variant tag (`None { ... }`)
+    // rather than a binding, and the AST alone cannot tell which
+    // (this analysis runs before semantic analysis rewrites tags).
+    // Nested payload/tuple elements are real bindings, except a
+    // capitalized name (a builtin variant tag like `None`; binding
+    // names are lowercase) or a name matching a variant declared in
+    // this module (tags may be lowercase, e.g. `left`).
+    void definePattern(const PickPattern* pattern, bool definite = false) {
         if (!pattern) return;
         if (pattern->kind == PickPatternKind::Binding) {
-            define(pattern->name, pattern->span, false);
+            const bool looksLikeBinding = definite && !pattern->name.empty() &&
+                pattern->name.front() >= 'a' && pattern->name.front() <= 'z' &&
+                variantNames_.count(pattern->name) == 0;
+            define(pattern->name, pattern->span, looksLikeBinding, false,
+                   "pattern binding");
         }
         for (const auto& element : pattern->elements) {
-            definePattern(element.get());
+            definePattern(element.get(), true);
         }
     }
 
@@ -434,7 +460,12 @@ private:
     void walkFunction(const FnDecl& fn) {
         scopes_.emplace_back();
         for (const auto& param : fn.params) {
-            define(param.name, param.span, false);
+            // `self` is the receiver the method was called on, not a
+            // value the author chose to bind; every other parameter
+            // can be renamed with a leading '_' when intentional.
+            define(param.name, param.span, !param.isSelf,
+                   param.type && !param.type->viewKind.empty(),
+                   "parameter");
         }
         walkBlock(fn.body.get());
         scopes_.pop_back();
@@ -445,7 +476,7 @@ private:
         for (const auto& binding : bindings_) {
             if (binding->reportable && !binding->used) {
                 report(binding->span,
-                       "unused variable '" + binding->name +
+                       "unused " + binding->kind + " '" + binding->name +
                            "': its value is never read. Hint: remove the binding, "
                            "use the value, or rename it to '_' if it is "
                            "intentionally unused.");
@@ -564,11 +595,13 @@ private:
             walkExpr(tryStmt->expr.get());
             if (tryStmt->failBlock) {
                 scopes_.emplace_back();
-                define(tryStmt->failName, tryStmt->span, false);
+                define(tryStmt->failName, tryStmt->span, true, false,
+                       "try failure binding");
                 walkBlock(tryStmt->failBlock.get());
                 scopes_.pop_back();
             }
-            define(tryStmt->name, tryStmt->span, false);
+            define(tryStmt->name, tryStmt->span, true, false,
+                   "try binding");
         } else if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
             walkIf(ifStmt->condition.get(), ifStmt->thenBlock.get(),
                    ifStmt->elseBlock.get());
@@ -583,8 +616,10 @@ private:
         } else if (const auto* scan = dynamic_cast<const ScanStmt*>(stmt)) {
             walkExpr(scan->iterable.get());
             scopes_.emplace_back();
-            define(scan->itemName, scan->span, false);
-            define(scan->indexName, scan->span, false);
+            define(scan->itemName, scan->span, true, false,
+                   "scan binding");
+            define(scan->indexName, scan->span, true, false,
+                   "scan index binding");
             walkBlock(scan->body.get());
             scopes_.pop_back();
         } else if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
@@ -636,7 +671,8 @@ private:
         } else if (const auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
             scopes_.emplace_back();
             for (const auto& param : closure->params) {
-                define(param.name, param.span, false);
+                define(param.name, param.span, true, false,
+                       "closure parameter");
             }
             walkExpr(closure->bodyExpr.get());
             if (closure->bodyBlock) walkBlock(closure->bodyBlock.get());
@@ -650,6 +686,7 @@ private:
     std::vector<Diagnostic> diagnostics_;
     std::vector<std::unique_ptr<BindingInfo>> bindings_;
     std::vector<std::vector<BindingInfo*>> scopes_;
+    std::set<std::string> variantNames_;
     std::set<std::string>* currentUses_ = nullptr;
     int suppress_ = 0;
 };

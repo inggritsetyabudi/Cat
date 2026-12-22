@@ -360,12 +360,12 @@ bound generik.
 | F-DECL-06 | `view shape Name[s] { ... }` lokal + literal `Name[s] { ... }` | ● | ● | ● | ● | ○ | CAT0006 | `revise_view_shape_scope.cat`, `revise_bad_view_shape_*.cat` |
 | F-DECL-07 | `choice Name[T] { tag, tag(T) }` varian kecil, payload posisional saja | ● | ● | ● | ● | ○ | CAT0002/CAT0006 | keputusan final Setya 19 Des 2026 poin 8 menutup [conflict] butir 5: payload bernama di deklarasi/pattern/konstruksi ditolak bernama + hint bungkus shape (`revise_choice_positional_payload.cat`, `revise_bad_choice_named_payload_*.cat`); fixture lama dimigrasi ke posisional; unused choice tidak dilaporkan |
 | F-DECL-08 | `contract Name[T] { fn ... }` signature saja | ● | ● | ◐ | ○ | ○ | CAT0002/CAT0006 | signature divalidasi; **body metode ditolak bernama di parser sejak 21 Des 2026** (`revise_bad_contract_method_body.cat`) — contract bukan default method, implementasi di `implements`. HIR mencetak signature; MIR tanpa representasi contract. Probe P6 lama: body buruk lolos check |
-| F-DECL-09 | `implements Name[T] { fn ... }` metode | ● | ● | ○ | ● | ○ | CAT0006 | metode dianalisis + di-lowering MIR sebagai `Name.method`, tetapi **HIR membuang seluruh ImplementsDecl**; metode tak terpakai tidak pernah dilaporkan (root dead-code) |
+| F-DECL-09 | `implements Name[T] { fn ... }` metode | ● | ● | ● | ● | ○ | CAT0006 | metode dianalisis + di-lowering MIR sebagai `Name.method`, HIR mencetak `hir.implements` + metode (baris lama yang menyebut dibuang sudah basi, terverifikasi 22 Des 2026); metode tak terpakai tidak pernah dilaporkan (root dead-code) |
 | F-DECL-10 | `implements Name with Contract`, generik `implements Box[T] with Show with T: Show` (PRD §22 butir 2) | ● | ● | ● | ● | ○ | CAT0006 | irisan frontend generik: orphan rule, overlap generik-vs-konkret dan derive-vs-manual ditolak, tanpa specialization (`generic_contracts/`); pin ejaan `with` ganda menunggu ratifikasi Setya; lowering metode generik staged bernama. |
-| F-DECL-11 | `share fn/shape/choice` export; hanya share bisa diimport (Setya 18 Des) | ● | ● | ◐ | ● | — (exempt) | CAT0003/CAT0006 | `revise_bad_private_item_import`, `revise_bad_private_type_export`; `share fn` di dalam `implements` mengekspor method itu bersama shape-nya (21 Des 2026); blok inherent pada tipe impor = orphan ditolak bernama (22 Des 2026, `revise_bad_cross_module_orphan_inherent`); HIR tidak mencetak `share` |
+| F-DECL-11 | `share fn/shape/choice` export; hanya share bisa diimport (Setya 18 Des) | ● | ● | ◐ | ● | — (exempt) | CAT0003/CAT0006 | `revise_bad_private_item_import`, `revise_bad_private_type_export`; `share fn` di dalam `implements` mengekspor method itu bersama shape-nya (21 Des 2026); blok inherent pada tipe impor = orphan ditolak bernama (22 Des 2026, `revise_bad_cross_module_orphan_inherent`); HIR mencetak `share` sejak 22 Des 2026 |
 | F-DECL-12 | `share implements` / `share contract` | ● | — | — | — | — | CAT0002 | **ditutup 21 Des 2026**: keduanya ditolak bernama+tutor di parser (`revise_bad_share_implements.cat`, `revise_bad_share_contract.cat`); `share contract` fail-closed sementara — ekspor contract lintas modul belum diputuskan Setya. Probe P7 lama: share dibuang diam-diam, nol efek |
-| F-DECL-13 | `static name: T = literal` scalar whitelist + `Pool[T, N]` payload tanpa drop dengan `take()`, nama kecil (PRD §20.6, §22 butir 14) | ● | ● | ○ | ● | ○ | CAT0006 | `revise_bad_static.cat`, `revise_static_str_return.cat`, `revise_bad_maturity_static_string.cat`; **HIR membuang StaticDecl**; unused static tidak dilaporkan; inisialisasi non-literal ditolak |
-| F-DECL-14 | `import a.b.c` namespace + `as alias` | ● | ● | ◐ | ● | ○ | CAT0003 | `revise_module_aliases/`; HIR mencetak import tanpa alias modul; unused import tidak dilaporkan |
+| F-DECL-13 | `static name: T = literal` scalar whitelist + `Pool[T, N]` payload tanpa drop dengan `take()`, nama kecil (PRD §20.6, §22 butir 14) | ● | ● | ● | ● | ○ | CAT0006 | `revise_bad_static.cat`, `revise_static_str_return.cat`, `revise_bad_maturity_static_string.cat`; HIR mencetak `hir.static` sejak 22 Des 2026 (sebelumnya dibuang diam-diam); unused static tidak dilaporkan; inisialisasi non-literal ditolak |
+| F-DECL-14 | `import a.b.c` namespace + `as alias` | ● | ● | ◐ | ● | ○ | CAT0003 | `revise_module_aliases/`; HIR mencetak alias import sejak 22 Des 2026; unused import tidak dilaporkan |
 | F-DECL-15 | `import a.b.{ item, Shape as Alias }` | ● | ● | ● | ● | ○ | CAT0003 | import shape/choice wajib kapital (Setya 18 Des); `revise_bad_case_module_*` |
 | F-DECL-16 | `import work.module.name` / `work.module.{...}` / `work.module.Shape` | ● | ● | ◐ | ● | ○ | CAT0003 | `work` = root workspace (Setya 18 Des); terparse sebagai path biasa, sema/workspace yang memberi arti |
 | F-DECL-17 | `import super.{ item }` satu level (PRD §17) | ● | ● | ◐ | ● | ○ | CAT0003 | `revise_super_import/`, `revise_bad_super_directory/`; `import super.name` tanpa kurung tidak terparse — probe P8: `error[CAT0002]: Expected '{' for import items` |
@@ -517,7 +517,12 @@ meninggalkan blok (pick butuh `_` untuk membuktikan cakupan tanpa
 tipe), sesudah loop tak berujung tanpa stop yang menargetnya; cabang
 mati `if true/false` (+ `not` literal) dan body `loop false`; binding
 lokal val/var tak pernah dibaca (assign `=` tulis, compound baca,
-assign lewat borrow baca); fungsi privat top-level tak terjangkau dari
+assign lewat borrow baca); parameter (selain `self`), parameter
+closure, binding scan item/index, binding pattern bersarang
+(payload/tuple), dan binding try sukses/gagal tak pernah dibaca
+(22 Des 2026; nama polos di puncak cabang pick tidak dilaporkan
+karena bisa berupa tag varian `None`, dan `_` selalu dikecualikan);
+fungsi privat top-level tak terjangkau dari
 main/share/metode/contract/static, termasuk rantai mati. Warning amber
 check/debug, error release + CAT0008. Teks sesuai persetujuan Setya
 19 Des.
@@ -528,10 +533,6 @@ sebagai celah kelengkapan, bukan disembunyikan:
 
 | Bentuk tak dilaporkan | Alasan tercatat |
 |---|---|
-| parameter fungsi tak terpakai | disengaja (SPEC) |
-| binding pattern pick/destructuring tak terpakai | disengaja (SPEC) |
-| binding scan item/index tak terpakai | disengaja (SPEC) |
-| binding try + err tak terpakai | disengaja (SPEC) |
 | shape/choice/static tak terpakai | disengaja (SPEC) |
 | import/item import tak terpakai | tidak disebut SPEC; celah |
 | metode implements/contract tak terpakai | root tanpa syarat di kode; celah |
@@ -551,13 +552,15 @@ cascade; cabang mati tidak dianalisis/dihitung pemakaiannya.
 `compiler/claw_ir/hir/hir.cpp` (485 baris) mencetak teks dari AST + tipe
 sema. Expr 17/17 dan stmt sumber 13/13 tercetak, tetapi:
 
-- ImplementsDecl, ContractDecl, StaticDecl dibuang diam-diam
-  (`emitDecl` return kosong) — metode, kontrak, dan static hilang dari
-  HIR tanpa penanda.
+- ImplementsDecl/ContractDecl tercetak (`hir.implements`/
+  `hir.contract`); StaticDecl dibuang diam-diam sampai 22 Des 2026,
+  kini tercetak `hir.static`. Dispatch deklarasi/statement/ekspresi
+  yang tak dikenal kini error internal bernama, bukan dibuang/
+  `<expr>` diam (22 Des 2026); fallback MIR `<expr>` yang sama juga
+  jadi error internal.
 - Import alias modul hilang; `share` tidak dicetak; receiver self
   tanpa penanda; tipe try dicetak `Nama[...]` kasar; Char dicetak
-  angka; binding tanpa tipe sema `<unknown>`; expr tak dikenal
-  `<expr>`.
+  angka; binding tanpa tipe sema `<unknown>`.
 - Cabang ScopeStmt ganda (kedua mati), BlockStmt tanpa kasus.
 - Tidak ada cek ownership/semantik di HIR, padahal kontrak penempatan
   Setya 18 Des: "cek sederhana/diagnostik awal di semantic+HIR,

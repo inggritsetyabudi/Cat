@@ -99,10 +99,10 @@ fn terminal_if() {
 
 fn terminal_pick(route: Route) {
     val _ = pick route {
-        left(value) {
+        left(_) {
             return
         }
-        right(value) {
+        right(_) {
             return
         }
     }
@@ -217,12 +217,12 @@ fn main() {
     direct_all_never()
     print(if yes { "print-if" } else { "wrong" })
     val route: Route = right(6)
-    print(pick route { left(value) { "wrong" } right(value) { "-pick" } })
+    print(pick route { left(_) { "wrong" } right(_) { "-pick" } })
     println("")
     println(tuple_value(if yes { (2, 3) } else { (4, 5) }))
-    println(tuple_value(pick route { left(value) { (6, 7) } right(value) { (8, 9) } }))
+    println(tuple_value(pick route { left(_) { (6, 7) } right(_) { (8, 9) } }))
     println(array_value(if no { [2, 3] } else { [4, 5] }))
-    println(array_value(pick route { left(value) { [6, 7] } right(value) { [8, 9] } }))
+    println(array_value(pick route { left(_) { [6, 7] } right(_) { [8, 9] } }))
     println(42)
     println(1.5)
     println(if no { 2.5 } else { 3.5 })
@@ -234,7 +234,7 @@ fn main() {
     println(1.5_Float32)
     val float_alias: Float = 4.5
     println(if yes { float_alias } else { float_alias })
-    println(pick route { left(value) { 6.5 } right(value) { 7.5 } })
+    println(pick route { left(_) { 6.5 } right(_) { 7.5 } })
 }
 
 fn direct_nested(route: Route, flag: Bool) {
@@ -247,18 +247,18 @@ fn direct_nested(route: Route, flag: Bool) {
         left(value) { if flag { value } else { value + 1 } }
         right(value) { if flag { value + 2 } else { value + 3 } }
     }))
-    println(take_byte(pick route { left(value) { 14 } right(value) { 15 } }))
+    println(take_byte(pick route { left(_) { 14 } right(_) { 15 } }))
     println(pick route { left(value) { mark(value) } right(value) { mark(value + 1) } })
 }
 fn direct_owned(flag: Bool) {
     val route: Route = if flag { left(1) } else { right(2) }
     println(pick route {
-        left(value) { String.from("direct-borrow-left") }
-        right(value) { String.from("direct-borrow-right") }
+        left(_) { String.from("direct-borrow-left") }
+        right(_) { String.from("direct-borrow-right") }
     })
     println(consume_text(pick route {
-        left(value) { String.from("direct-consume-left") }
-        right(value) { String.from("direct-consume-right") }
+        left(_) { String.from("direct-consume-left") }
+        right(_) { String.from("direct-consume-right") }
     }))
     println(consume_text(if flag {
         String.from("direct-if-left")
@@ -270,7 +270,7 @@ fn direct_never(flag: Bool) {
     println(if flag { return } else { 31 })
 }
 fn direct_pick_never(route: Route) {
-    println(pick route { left(value) { return } right(value) { value } })
+    println(pick route { left(_) { return } right(value) { value } })
 }
 fn direct_all_never() {
     val yes: Bool = true

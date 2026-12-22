@@ -68,7 +68,7 @@ fn main() -> Int32 {
     println(nested_unsigned.1)
 
     var signed_low_count: Int32 = 0
-    scan item over signed_low {
+    scan _ over signed_low {
         signed_low_count = signed_low_count + 1
     }
     println(signed_low_count)
@@ -81,13 +81,13 @@ fn main() -> Int32 {
     println(signed_high_count)
 
     var signed_singleton_count: Int32 = 0
-    scan item over signed_singleton {
+    scan _ over signed_singleton {
         signed_singleton_count = signed_singleton_count + 1
     }
     println(signed_singleton_count)
 
     var unsigned_low_count: Int32 = 0
-    scan item over unsigned_low {
+    scan _ over unsigned_low {
         unsigned_low_count = unsigned_low_count + 1
     }
     println(unsigned_low_count)
@@ -100,13 +100,13 @@ fn main() -> Int32 {
     println(unsigned_high_count)
 
     var unsigned_singleton_count: Int32 = 0
-    scan item over unsigned_singleton {
+    scan _ over unsigned_singleton {
         unsigned_singleton_count = unsigned_singleton_count + 1
     }
     println(unsigned_singleton_count)
 
     var unsigned_high_bit_count: Int32 = 0
-    scan item over unsigned_high_bit_range {
+    scan _ over unsigned_high_bit_range {
         unsigned_high_bit_count = unsigned_high_bit_count + 1
     }
     println(unsigned_high_bit_count)

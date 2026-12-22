@@ -14,6 +14,7 @@ struct ShapeDecl;
 struct ChoiceDecl;
 struct ImplementsDecl;
 struct ContractDecl;
+struct StaticDecl;
 struct BlockStmt;
 
 class HirEmitter {
@@ -31,6 +32,7 @@ private:
     std::string emitChoice(const ChoiceDecl* choice, int indent) const;
     std::string emitImplements(const ImplementsDecl* impl, int indent) const;
     std::string emitContract(const ContractDecl* contract, int indent) const;
+    std::string emitStatic(const StaticDecl* stat, int indent) const;
     std::string emitBlock(const BlockStmt* block, int indent) const;
     std::string emitStmt(const Stmt* stmt, int indent) const;
     std::string emitExpr(const Expr* expr) const;

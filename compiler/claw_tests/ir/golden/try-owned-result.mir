@@ -40,9 +40,9 @@ mir.fn take_owned_result(flag: Bool [scalar]) -> Result[Anchor[String], String] 
 mir.fn drop_temporary_result(flag: Bool [scalar]) -> Unit [void] [abi=claw link=internal symbol=revise_try_owned_result::drop_temporary_result ffi=false]
   block entry:
     %t0 = call make_anchor(flag) : Result[Anchor[String], String]
-    try %t0 -> payload, else err -> try_fail_0
+    try %t0 -> _, else err -> try_fail_0
     call println("temporary-ok") : Unit
-    drop payload : Anchor[String]
+    drop _ : Anchor[String]
     return unit : Unit
   block try_fail_0:
     %t1 = call err.as_str() : ref Str [builtin=String.as_str]
