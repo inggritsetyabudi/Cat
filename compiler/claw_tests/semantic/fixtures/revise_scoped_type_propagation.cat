@@ -7,7 +7,7 @@ fn identity_ref(value: ref[borrow] Str) -> ref[borrow] Str {
     return value
 }
 
-fn choose_first(left: ref[borrow] Str, right: ref[borrow] Str) -> ref[borrow] Str {
+fn choose_first(left: ref[borrow] Str, _: ref[borrow] Str) -> ref[borrow] Str {
     return left
 }
 

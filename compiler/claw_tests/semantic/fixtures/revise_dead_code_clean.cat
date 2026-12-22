@@ -5,19 +5,27 @@ share fn shared_unused() -> Int32 {
     7
 }
 
-fn helper(value: Int32) -> Int32 {
+fn helper(value: Int32, _: Int32) -> Int32 {
     val doubled: Int32 = value + value
     doubled
 }
 
 fn main() -> Int32 {
     val _ = 1
-    var total: Int32 = helper(1)
+    var total: Int32 = helper(1, 0)
     total += 1
     if total > 0 {
         println(total)
     } else {
         println(0)
+    }
+    scan _ over 0..3 {
+        total += 1
+    }
+    val maybe_value: Maybe[Int32] = Some(4)
+    pick maybe_value {
+        Some(_) { total += 1 }
+        None { total += 2 }
     }
     scan i over 0..3 {
         if i == 2 {

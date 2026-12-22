@@ -61,9 +61,9 @@ mir.view_shape Name[s] [abi=claw link=shared symbol=src.nested::Name ffi=false]
 mir.fn identity_name(value: src.nested::Name[borrow] [direct]) -> src.nested::Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::identity_name ffi=false]
   block entry:
     return value : src.nested::Name[borrow]
-mir.fn choose_name(left: src.nested::Name[borrow] [direct], right: src.nested::Name[borrow] [direct]) -> src.nested::Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::choose_name ffi=false]
+mir.fn choose_name(left: src.nested::Name[borrow] [direct], _: src.nested::Name[borrow] [direct]) -> src.nested::Name[borrow] [direct] [abi=claw link=shared symbol=src.nested::choose_name ffi=false]
   block entry:
-    drop right : src.nested::Name[borrow]
+    drop _ : src.nested::Name[borrow]
     return left : src.nested::Name[borrow]
 mir.fn first_text(value: src.nested::Name[borrow] [direct]) -> ref[borrow] Str [direct] [abi=claw link=shared symbol=src.nested::first_text ffi=false]
   block entry:

@@ -7,7 +7,7 @@ contract Add {
 }
 
 implements Operand with Add {
-    fn add(self: ref, other: ref Operand) -> Anchor[String] {
+    fn add(self: ref, _: ref Operand) -> Anchor[String] {
         println("method-once")
         Anchor.new(String.from("sum"))
     }
@@ -40,11 +40,11 @@ fn make_if_anchor(flag: Bool) -> Anchor[String] {
 
 fn make_pick_anchor(route: Route) -> Anchor[String] {
     return pick route {
-        first(value) {
+        first(_) {
             println("pick-once")
             Anchor.new(String.from("pick-payload"))
         }
-        second(value) {
+        second(_) {
             println("unselected-pick")
             Anchor.new(String.from("unused"))
         }

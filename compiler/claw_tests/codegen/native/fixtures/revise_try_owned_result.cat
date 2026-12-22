@@ -14,7 +14,7 @@ fn take_owned_result(flag: Bool) -> Result[Anchor[String], String] {
 }
 
 fn drop_temporary_result(flag: Bool) {
-    val payload = try make_anchor(flag) else err {
+    val _ = try make_anchor(flag) else err {
         println(err.as_str())
         return
     }

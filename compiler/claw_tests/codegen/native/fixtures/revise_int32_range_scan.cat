@@ -51,10 +51,10 @@ fn main() -> Int32 {
     }
 
     println("empty")
-    scan item over 4..4 {
+    scan _ over 4..4 {
         println(98)
     }
-    scan item over 5..=4 {
+    scan _ over 5..=4 {
         println(99)
     }
 

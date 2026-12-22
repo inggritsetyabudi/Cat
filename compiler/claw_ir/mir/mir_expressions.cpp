@@ -988,7 +988,18 @@ MirValue lowerExpr(
         return value;
     }
 
-    return MirValue{"<expr>", exprType(sema, expr), false};
+    // Dispatch above is exhaustive over the expression kinds sema
+    // accepts. Reaching here means a node kind was added without
+    // its MIR lowering; fail loudly as a compiler bug instead of
+    // flowing a placeholder "<expr>" value into the program.
+    throw DiagnosticError(
+        "internal error: unhandled MIR expression",
+        {Diagnostic("mir",
+                    "internal error: MIR has no lowering for this "
+                    "expression. This is a compiler bug, not a problem "
+                    "in your code; please report it with the source "
+                    "that triggered it.",
+                    expr ? expr->span : SourceSpan{})});
 }
 
 } // namespace mir_detail

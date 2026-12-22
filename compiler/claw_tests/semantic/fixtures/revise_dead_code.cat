@@ -35,7 +35,7 @@ fn main() -> Int32 {
     val _ = 2
     var written_only: Int32 = 3
     written_only = 4
-    println(route_value(left))
+    println(route_value(left) + unused_bindings(0))
     if true {
         println("yes")
     } else {
@@ -54,4 +54,28 @@ fn main() -> Int32 {
     return 0
     println("unreachable-return")
     return 1
+}
+
+fn step() -> Result[Int32, Int32] {
+    return Ok(1)
+}
+
+fn unused_bindings(unused_param: Int32) -> Int32 {
+    var total: Int32 = 0
+    scan item, index over 0..2 {
+        total += 1
+    }
+    val maybe_value: Maybe[Int32] = Some(4)
+    pick maybe_value {
+        Some(bound) { total += 1 }
+        None { total += 2 }
+    }
+    val (left, second) = (1, 2)
+    total += left
+    val tried = try step() else err {
+        return 9
+    }
+    val apply = |closure_param: Int32| 7
+    total += apply(1)
+    return total
 }

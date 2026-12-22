@@ -1,4 +1,4 @@
-fn consume(value: Anchor[String]) -> Bool {
+fn consume(_: Anchor[String]) -> Bool {
     return true
 }
 

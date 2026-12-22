@@ -122,19 +122,19 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_int32_rang
   block scan_exit_14:
     call println("empty") : Unit
     %t11 = range_exclusive 4, 4 : Range[Int32]
-    scan_init item: Int32 from %t11 : Range[Int32]
+    scan_init _: Int32 from %t11 : Range[Int32]
     goto scan_header_19
   block scan_header_19:
-    scan item: Int32 over %t11 -> scan_body_20, scan_exit_21
+    scan _: Int32 over %t11 -> scan_body_20, scan_exit_21
   block scan_body_20:
     call println(98) : Unit
     goto scan_header_19
   block scan_exit_21:
     %t12 = range_inclusive 5, 4 : Range[Int32]
-    scan_init item: Int32 from %t12 : Range[Int32]
+    scan_init _: Int32 from %t12 : Range[Int32]
     goto scan_header_22
   block scan_header_22:
-    scan item: Int32 over %t12 -> scan_body_23, scan_exit_24
+    scan _: Int32 over %t12 -> scan_body_23, scan_exit_24
   block scan_body_23:
     call println(99) : Unit
     goto scan_header_22

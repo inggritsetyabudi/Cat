@@ -55,11 +55,11 @@ fn main() -> Int32 {
     }
 
     println("empty-exclusive")
-    scan value over 5_Int8..5_Int8 {
+    scan _ over 5_Int8..5_Int8 {
         println("unexpected-exclusive-item")
     }
     println("empty-reversed")
-    scan value over 5_Int8..=4_Int8 {
+    scan _ over 5_Int8..=4_Int8 {
         println("unexpected-reversed-item")
     }
     println("equal-inclusive")

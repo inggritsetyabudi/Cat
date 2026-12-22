@@ -34,6 +34,7 @@ fn consume_named() {
 
 fn return_kept() -> Anchor[Int32] {
     val (discarded, kept) = make_pair()
+    val _ = discarded.get()
     println(kept.get())
     return kept
 }
@@ -57,6 +58,7 @@ fn transfer_into_tuple() {
 fn drop_nested_tuple() {
     val outer = ((allocate(41), allocate(42)), allocate(43))
     val (nested, _) = outer
+    val _ = nested.0.get()
 }
 
 fn main() {

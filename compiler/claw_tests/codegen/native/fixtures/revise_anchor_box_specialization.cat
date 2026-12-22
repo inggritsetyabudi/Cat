@@ -2,9 +2,9 @@ shape AnchorBox[T] {
     value: Anchor[T]
 }
 
-fn accept_int_box(box: AnchorBox[Int32]) {}
+fn accept_int_box(_: AnchorBox[Int32]) {}
 
-fn accept_int_anchor(value: Anchor[Int32]) {}
+fn accept_int_anchor(_: Anchor[Int32]) {}
 
 fn main() {
     val stable: Anchor[Int32] = Anchor.new(77)

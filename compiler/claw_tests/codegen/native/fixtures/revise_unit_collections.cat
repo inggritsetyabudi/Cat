@@ -88,7 +88,7 @@ fn main() -> Int32 {
     var values: Vec[Unit] = vec[(), ()]
     values.push(())
     pick values.try_push(()) {
-        Some(item) { total += 100 }
+        Some(_) { total += 100 }
         None { total += 1 }
     }
     println(values.len())
@@ -117,7 +117,7 @@ fn main() -> Int32 {
     total += popped
     var empty: Vec[Unit] = vec[]
     pick empty.pop() {
-        Some(item) { total += 100 }
+        Some(_) { total += 100 }
         None { total += 7 }
     }
     // Arena[Unit]: alloc/get/get_mut/try_get/try_get_mut/reset.
@@ -128,7 +128,7 @@ fn main() -> Int32 {
     if arena.get(first) == () { total += 1 }
     pick arena.try_get(second) {
         Ok(item) { if item == () { total += 1 } }
-        Fail(error) { total += 100 }
+        Fail(_) { total += 100 }
     }
     pick arena.try_alloc(()) {
         Some(id) { if arena.get(id) == () { total += 1 } }
@@ -137,8 +137,8 @@ fn main() -> Int32 {
     arena.reset()
     println(arena.len())
     pick arena.try_get(first) {
-        Ok(item) { total += 100 }
-        Fail(error) { total += 3 }
+        Ok(_) { total += 100 }
+        Fail(_) { total += 3 }
     }
     // Pool[Unit, N]: inline slots, full is OOM for try_alloc.
     var pool: Pool[Unit, 2] = Pool[Unit, 2].new()
@@ -148,18 +148,18 @@ fn main() -> Int32 {
     if pool.get(pool_first) == () { total += 1 }
     if pool.get_mut(pool_second) == () { total += 1 }
     pick pool.try_alloc(()) {
-        Some(id) { total += 100 }
+        Some(_) { total += 100 }
         None { total += 4 }
     }
     pick pool.try_get_mut(pool_first) {
         Ok(item) { if item == () { total += 1 } }
-        Fail(error) { total += 100 }
+        Fail(_) { total += 100 }
     }
     pool.reset()
     println(pool.len())
     pick pool.try_get(pool_first) {
-        Ok(item) { total += 100 }
-        Fail(error) { total += 6 }
+        Ok(_) { total += 100 }
+        Fail(_) { total += 6 }
     }
     println(total)
     return 0

@@ -8,7 +8,7 @@ shape Box[T] {
 fn identity_box(value: Box[Name[borrow]]) -> Box[Name[borrow]] {
     return value
 }
-fn choose_box(left: Box[Name[borrow]], right: Box[Name[borrow]]) -> Box[Name[borrow]] {
+fn choose_box(left: Box[Name[borrow]], _: Box[Name[borrow]]) -> Box[Name[borrow]] {
     return left
 }
 fn first_text(value: Box[Name[borrow]]) -> ref[borrow] Str {
