@@ -318,10 +318,13 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 continue;
             }
             if (closure->isMove) {
+                recordDropFlagClear(closure, name, it->second);
                 IdentExpr captureUse;
                 captureUse.span = closure->span;
                 captureUse.name = name;
+                inSyntheticCaptureCheck = true;
                 checkExpr(&captureUse, true);
+                inSyntheticCaptureCheck = false;
             } else {
                 BorrowToken token;
                 token.rootName = name;
@@ -420,6 +423,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         }
 
         if (isConsume && isTrackedOwned(state.type)) {
+            recordDropFlagClear(ident, ident->name, state);
             rejectCaptureMove(ident, ident->name, state);
             if (hasActiveBorrow(state)) {
                 if (const auto* borrow = firstActiveBorrow(state)) {

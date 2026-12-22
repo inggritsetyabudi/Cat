@@ -696,6 +696,43 @@ void FunctionBuilder::build() {
         }
     }
 
+    // Hidden drop flags for bindings that reach a conditional
+    // drop (definite assignment, Setya 2026-12-22). Every flag
+    // starts false; an owned parameter arrives with a value, so
+    // its flag starts true. Binding/assignment/move flag stores
+    // in the instruction stream maintain the rest.
+    for (const LirBlock& block : function.blocks) {
+        for (const LirInst& inst : block.insts) {
+            std::string identity;
+            if (const auto* flag = std::get_if<LirDropFlagInst>(&inst)) {
+                identity = binding_identity(flag->bindingKey, flag->name);
+            } else if (const auto* drop = std::get_if<LirDropInst>(&inst);
+                       drop && drop->conditional) {
+                identity = binding_identity(drop->bindingKey, drop->name);
+            }
+            if (!identity.empty() &&
+                !drop_flags_by_identity.contains(identity)) {
+                drop_flags_by_identity[identity] = create_entry_alloca(
+                    llvm::Type::getInt1Ty(module_builder.context), 1,
+                    temp_name("drop.flag.addr"));
+            }
+        }
+    }
+    if (!drop_flags_by_identity.empty() && !ordered_blocks.empty()) {
+        builder.SetInsertPoint(ordered_blocks.front());
+        for (const auto& [identity, slot] : drop_flags_by_identity) {
+            bool is_param = false;
+            for (const LirParam& param : function.params) {
+                if (binding_identity(param.bindingKey, param.name) == identity) {
+                    is_param = true;
+                }
+            }
+            llvm::StoreInst* store = builder.CreateStore(
+                is_param ? builder.getTrue() : builder.getFalse(), slot);
+            store->setAlignment(llvm::Align(1));
+        }
+    }
+
     const std::string return_type = normalize_direct_type(function.returnType);
     for (std::size_t block_index = 0; block_index < function.blocks.size(); ++block_index) {
         const LirBlock& block = function.blocks[block_index];
@@ -792,6 +829,9 @@ void FunctionBuilder::build() {
                 (void)materialize_value(discard->value, effective_value_type(discard->value));
             } else if (const auto* drop = std::get_if<LirDropInst>(&inst)) {
                 build_drop(*drop);
+            } else if (const auto* flag = std::get_if<LirDropFlagInst>(&inst)) {
+                set_drop_flag(
+                    binding_identity(flag->bindingKey, flag->name), flag->value);
             } else if (const auto* branch = std::get_if<LirBranchInst>(&inst)) {
                 const std::string condition_type =
                     strip_direct_ref(effective_value_type(branch->condition));

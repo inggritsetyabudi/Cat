@@ -176,6 +176,8 @@ std::vector<MirOperandEvent> mirInstEvents(
         out.value(discard->value, Context::Read);
     } else if (const auto* drop = std::get_if<MirDropInst>(&inst)) {
         out.simple(MirEventKind::Drop, drop->bindingKey, drop->name);
+    } else if (std::get_if<MirDropFlagInst>(&inst)) {
+        // Hidden drop-flag store: not a use of the value.
     } else if (const auto* branch = std::get_if<MirBranchInst>(&inst)) {
         out.value(branch->condition, Context::Read);
     } else if (const auto* scan = std::get_if<MirScanInst>(&inst)) {

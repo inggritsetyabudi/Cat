@@ -107,6 +107,6 @@ Tiga belas keputusan final Setya (19 Des 2026) dan revisi Arena menetapkan gener
 
 Cat tidak punya operator deref `*`; `ref` dan `ref mut` dereference otomatis, satu cara saja (Simple).
 
-## Keputusan uninit var 22 Des 2026: definite assignment dataflow
+## Keputusan uninit var/val 22 Des 2026: definite assignment dataflow
 
-`var` boleh dideklarasikan tanpa inisialisasi, wajib diisi sebelum dipakai di mana pun, dan dataflow definite assignment yang membuktikannya di semua jalur.
+`var` dan `val` boleh dideklarasikan tanpa inisialisasi, wajib diisi sebelum dipakai di mana pun, dan dataflow definite assignment yang membuktikannya di semua jalur; `val` tepat sekali di semua jalur lalu immutable.

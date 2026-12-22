@@ -1338,7 +1338,7 @@ rm -f "$uninit_output" "${uninit_output%.exe}.ll"
 "$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_uninit_native.cat" "$uninit_output" >/dev/null
 expect_generated_ll "$uninit_output"
 uninit_stdout="$(normalize_stdout "$uninit_output")"
-if [[ "$uninit_stdout" != $'42\n3\n3' ]]; then
+if [[ "$uninit_stdout" != $'42\n3\n3\n10\n5\n1\n1\n6\n2\n6\n2\n4\n4\n4\n3\n3\n5\n4\n5\n5' ]]; then
   echo "uninitialized definite-assignment native output was unexpected: $uninit_stdout" >&2
   exit 1
 fi

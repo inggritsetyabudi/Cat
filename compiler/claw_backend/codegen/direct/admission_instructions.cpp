@@ -38,6 +38,7 @@ const char* inst_kind_name(const LirInst& inst) {
             if constexpr (std::is_same_v<T, LirReturnInst>) return "return";
             if constexpr (std::is_same_v<T, LirDiscardInst>) return "discard";
             if constexpr (std::is_same_v<T, LirDropInst>) return "drop";
+            if constexpr (std::is_same_v<T, LirDropFlagInst>) return "drop flag";
             if constexpr (std::is_same_v<T, LirBranchInst>) return "branch";
             if constexpr (std::is_same_v<T, LirGotoInst>) return "goto";
             if constexpr (std::is_same_v<T, LirScanInitInst>) return "scan init";

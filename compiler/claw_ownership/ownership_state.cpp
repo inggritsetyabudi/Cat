@@ -22,12 +22,28 @@ bool OwnershipChecker::shouldScheduleDrop(const TrackedVar& state) const {
     return isTrackedOwned(state.type) && state.storageState == StorageState::Initialized;
 }
 
+bool OwnershipChecker::shouldScheduleConditionalDrop(const TrackedVar& state) const {
+    // A value is present on some paths and absent (never
+    // assigned, or already moved) on others. Dropping
+    // unconditionally would drop uninitialized/moved storage;
+    // dropping never would leak on the paths that assigned.
+    // The hidden drop flag decides at runtime (Setya,
+    // 2026-12-22); reads still need no runtime check because
+    // definite assignment proves them statically.
+    return isTrackedOwned(state.type) &&
+        (state.storageState == StorageState::MaybeUninitialized ||
+         state.storageState == StorageState::MaybeMoved ||
+         state.storageState == StorageState::MaybeUnavailable);
+}
+
 void OwnershipChecker::mergeTrackedState(TrackedVar& target, const TrackedVar& source) const {
     target.storageState = mergeStorageState(target.storageState, source.storageState);
     target.isStaticBorrow = target.isStaticBorrow && source.isStaticBorrow;
     // If either branch still holds the closure capture, a later move
     // may move the capture, so the merged binding stays a capture.
     target.isClosureCapture = target.isClosureCapture || source.isClosureCapture;
+    target.declaredUninitialized =
+        target.declaredUninitialized || source.declaredUninitialized;
     for (const auto& borrow : source.activeBorrows) {
         if (std::find(target.activeBorrows.begin(), target.activeBorrows.end(), borrow) == target.activeBorrows.end()) {
             target.activeBorrows.push_back(borrow);

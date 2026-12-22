@@ -68,7 +68,14 @@ std::string formatInst(const LirInst& inst, int indent) {
         },
         [&](const LirDropInst& value) {
             std::ostringstream out;
-            out << pad << "drop " << value.name << " : " << value.type << "\n";
+            out << pad << (value.conditional ? "drop? " : "drop ") << value.name
+                << " : " << value.type << "\n";
+            return out.str();
+        },
+        [&](const LirDropFlagInst& value) {
+            std::ostringstream out;
+            out << pad << "drop_flag " << value.name << " = "
+                << (value.value ? "true" : "false") << "\n";
             return out.str();
         },
         [&](const LirBranchInst& value) {

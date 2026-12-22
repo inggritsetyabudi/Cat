@@ -1,0 +1,14 @@
+// A conditional loop may not enter, so the read after it is
+// possibly uninitialized.
+fn run(flag: Bool) -> Int32 {
+    val value: Int32
+    loop flag {
+        value = 1
+        stop
+    }
+    return value
+}
+
+fn main() -> Int32 {
+    return run(true)
+}

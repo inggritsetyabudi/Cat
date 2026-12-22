@@ -126,14 +126,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             finalType.category = TypeCategory::View;
         }
 
-        if (!bind->type && !bind->value && !bind->isMutable) {
-            reportError(bind, "Binding requires a type or an initializer: " + bind->name);
-            finalType = makeUnknownType();
-        }
-
-        if (!bind->isMutable && !bind->value) {
-            reportError(bind, "Immutable binding requires an initializer: " + bind->name);
-        }
+        // Definite assignment (Setya, 2026-12-22): both `var` and
+        // `val` may be declared without an initializer. A `val`
+        // must then be assigned exactly once on every path before
+        // any use and is immutable afterwards; the ownership
+        // dataflow enforces that, sema only records the binding.
+        // Without a type annotation the first assignment infers
+        // the type, exactly as for an uninitialized `var`.
 
         if (opaqueInitializer) {
             reportError(
@@ -368,9 +367,20 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // borrowed storage, exactly like `view.field = ...` does for
             // a `ref mut` shape; the binding itself is not rebound.
             const bool writeThroughRefMutScalar = sym && sym->kind == SymbolKind::Variable &&
-                sym->type.viewKind == "ref mut" &&
+                sym->type.viewKind == "ref mut" && !valueType.isView() &&
                 (isNumericTypeName(sym->type.name) || sym->type.name == "Bool" ||
                  sym->type.name == "Char");
+            // A binding declared without an initializer (`val x: T`
+            // or `var x: T`, Setya 2026-12-22) is initialized by a
+            // plain `=` assignment; for `val` that assignment must
+            // happen exactly once on every path, which the
+            // ownership dataflow proves. Compound assignment reads
+            // the old value, so it stays rejected for `val`.
+            const bool deferredBinding = sym && sym->bindingDecl &&
+                !sym->bindingDecl->value && !sym->bindingDecl->tuplePattern;
+            const bool deferredInit = deferredBinding && assign->op == "=";
+            const bool refMutRebindShape = sym && sym->type.viewKind == "ref mut" &&
+                valueType.viewKind == "ref mut";
             if (!sym) {
                 if (ident->name != "_") {
                     reportError(ident, "Undefined variable: " + ident->name);
@@ -384,7 +394,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "Assignment target '" + ident->name +
                             "' is not mutable storage. Hint: assign to a `var` variable or a "
                             "field of a `var` shape instead.");
-                } else if (!sym->isMutable && !writeThroughRefMutScalar) {
+                } else if (!sym->isMutable && !writeThroughRefMutScalar && !deferredInit &&
+                           !refMutRebindShape) {
                     std::string hint;
                     if (sym->type.viewKind == "ref") {
                         hint = " Hint: '" + ident->name +
@@ -451,7 +462,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     // Reject it by name instead of the old diagnostic,
                     // which claimed a mismatch between identical types.
                     // Read-only `ref` rebinding stays supported.
-                    const bool viewRebind = sym->type.isView() && valueType.isView() &&
+                    // The first assignment to a deferred view
+                    // binding (`val r: ref mut T; r = ref mut x`)
+                    // acquires the borrow; it is not a rebind. A
+                    // second one is rejected by ownership, which
+                    // knows whether the binding is already live.
+                    const bool viewRebind = !deferredBinding &&
+                        sym->type.isView() && valueType.isView() &&
                         sym->type.viewKind == "ref mut" && valueType.viewKind == "ref mut" &&
                         sym->type.describe() == valueType.describe();
                     const bool assignmentTypeMatches = viewRebind

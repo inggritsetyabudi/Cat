@@ -92,15 +92,19 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
         }
     }
 
-    // Re-validate one iteration from the back-edge entry state. This pass is
-    // diagnostic-only: drop scheduling and borrow provenance from the first
-    // pass stay authoritative, and only new diagnostics are kept. Skipping
+    // Re-validate one iteration from the back-edge entry state. Diagnostics
+    // and drop scheduling from this pass merge into the first pass: a
+    // binding that only holds a value from the second iteration on (for
+    // example assigned conditionally in the body) still needs its
+    // conditional drop before reassignment, or the previous iteration's
+    // value leaks. Borrow provenance from the first pass stays
+    // authoritative. Skipping
     // it when the first pass already reported an error keeps nested loops
     // from multiplying work; the program is rejected either way.
     if (entryDiffers && entry != LoopEntry::NeverEnter && baselineReachable &&
         diagnostics.size() == diagnosticsBefore) {
         const auto savedDiagnostics = diagnostics;
-        const auto savedResult = ownershipResult;
+        auto savedResult = ownershipResult;
         const auto savedProvenance = borrowProvenance;
         const auto savedScopeStack = scopeStack;
         const size_t savedNextBindingIdentity = nextBindingIdentity;
@@ -127,6 +131,43 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
         }
         diagnostics = savedDiagnostics;
         diagnostics.insert(diagnostics.end(), fresh.begin(), fresh.end());
+        // Union the second pass's drop scheduling into the first
+        // pass's. When the passes disagree on conditionality the
+        // conditional (flag-guarded) form wins: it drops exactly
+        // when a value is present on either iteration.
+        const auto mergeDrops = [](auto& target, const auto& source) {
+            for (const auto& [key, drops] : source) {
+                auto& merged = target[key];
+                for (const auto& drop : drops) {
+                    const auto existing = std::find_if(
+                        merged.begin(), merged.end(),
+                        [&](const DropAction& other) {
+                            return other.name == drop.name &&
+                                other.bindingKey == drop.bindingKey;
+                        });
+                    if (existing == merged.end()) {
+                        merged.push_back(drop);
+                    } else {
+                        existing->conditional =
+                            existing->conditional || drop.conditional;
+                    }
+                }
+            }
+        };
+        mergeDrops(savedResult.dropsBeforeStmt, ownershipResult.dropsBeforeStmt);
+        mergeDrops(savedResult.dropsAtBlockEnd, ownershipResult.dropsAtBlockEnd);
+        for (const auto& [expr, clears] : ownershipResult.dropFlagClears) {
+            auto& merged = savedResult.dropFlagClears[expr];
+            for (const auto& clear : clears) {
+                if (std::find_if(merged.begin(), merged.end(),
+                                 [&](const DropFlagClear& other) {
+                                     return other.name == clear.name &&
+                                         other.bindingKey == clear.bindingKey;
+                                 }) == merged.end()) {
+                    merged.push_back(clear);
+                }
+            }
+        }
         ownershipResult = savedResult;
         borrowProvenance = savedProvenance;
         scopeStack = savedScopeStack;
@@ -175,6 +216,7 @@ void OwnershipChecker::checkStmt(Stmt* stmt) {
                     const auto sourceIt = varStates.find(source->name);
                     if (sourceIt != varStates.end() && isDefinitelyInitialized(sourceIt->second.storageState)) {
                         auto& sourceState = sourceIt->second;
+                        recordDropFlagClear(source, source->name, sourceState);
                         std::unordered_set<std::string> ownedVisiting;
                         if (sourceState.isClosureCapture &&
                             pickTypeContainsOwned(sourceState.type, ownedVisiting) &&
@@ -222,6 +264,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         TrackedVar state;
         state.type = bindingType;
         state.isMutableStorage = bind->isMutable;
+        state.declaredUninitialized = !bind->value;
         state.storageState = bind->value ? StorageState::Initialized : StorageState::Uninitialized;
         state.backendBindingKey = bind->backendBindingKey;
         state.isStaticBorrow = bind->value && isStaticBorrowExpr(bind->value.get());
@@ -304,11 +347,68 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 // the old borrow and acquires the new one.
                 const bool writeThroughRefMutScalar =
                     state.type.viewKind == "ref mut" &&
+                    !assignedValueType.isView() &&
                     (isNumericTypeName(state.type.name) ||
                      state.type.name == "Bool" || state.type.name == "Char");
                 const bool writeThroughCarrier =
                     isBorrowCarrierType(state.type) &&
                     (assign->op != "=" || writeThroughRefMutScalar);
+
+                // Deferred `val` (Setya, 2026-12-22): the plain
+                // `=` assignment that initializes it is legal
+                // exactly when the binding is still uninitialized
+                // on every path reaching here. Already live (or
+                // moved away) means this is a second assignment;
+                // maybe-live means some path already assigned.
+                // The same state machine rejects a second
+                // assignment in a loop/scan body, because the
+                // back edge joins the initialized state into the
+                // next iteration's entry.
+                if (assign->op == "=" && !writeThroughCarrier &&
+                    !state.isMutableStorage && state.declaredUninitialized) {
+                    if (state.storageState == StorageState::Initialized ||
+                        state.storageState == StorageState::Moved) {
+                        reportError(
+                            assign,
+                            "Cannot assign to `" + ident->name +
+                                "` because it is already initialized. Hint: a `val` "
+                                "declared without an initializer is assigned exactly "
+                                "once; declare it with `var` if it must change, or "
+                                "bind the new value with a new `val`.");
+                    } else if (state.storageState != StorageState::Uninitialized) {
+                        reportError(
+                            assign,
+                            "Cannot assign to `" + ident->name +
+                                "` because it may already be initialized on some "
+                                "path reaching this assignment. Hint: assign a "
+                                "deferred `val` on every path exactly once, for "
+                                "example in both branches of an `if`/`else`, or "
+                                "declare it with `var` if it must change.");
+                    }
+                }
+                // A deferred `ref mut` carrier is acquired by its
+                // first assignment; retargeting a live one stays
+                // rejected (sema cannot tell the two apart, the
+                // dataflow state can).
+                if (assign->op == "=" && !writeThroughCarrier &&
+                    state.type.viewKind == "ref mut" &&
+                    assignedValueType.viewKind == "ref mut" &&
+                    state.storageState != StorageState::Uninitialized &&
+                    (state.isMutableStorage || !state.declaredUninitialized)) {
+                    reportError(
+                        assign,
+                        "Cannot rebind `ref mut` view binding '" + ident->name +
+                            "' to a different value. Hint: bind a new view with a new `val` in a narrower scope, or write through the existing view with `" +
+                            ident->name + " = value`.");
+                }
+                // Writing through a carrier reads the carrier
+                // itself, so a deferred carrier must be acquired
+                // before any write-through.
+                if (assign->op == "=" && writeThroughCarrier &&
+                    state.storageState != StorageState::Initialized) {
+                    reportError(
+                        assign, unavailableValueMessage(state.storageState, ident->name));
+                }
                 if (writeThroughCarrier) {
                     checkWriteThroughCarrier(assign, state);
                 } else if (isBorrowCarrierType(state.type)) {
@@ -328,8 +428,11 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                         }
                     }
                 } else {
-                    if (shouldScheduleDrop(state)) {
-                        recordDropBeforeStmt(assign, ident->name, state.type, ident->backendBindingKey);
+                    if (shouldScheduleDrop(state) ||
+                        shouldScheduleConditionalDrop(state)) {
+                        recordDropBeforeStmt(
+                            assign, ident->name, state.type, ident->backendBindingKey,
+                            shouldScheduleConditionalDrop(state));
                     }
                     state.activeBorrows.clear();
                 }
@@ -496,7 +599,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             }
         }
         for (const auto& drop : collectUnwindDrops(std::nullopt)) {
-            recordDropBeforeStmt(returnStmt, drop.name, drop.type, drop.bindingKey);
+            recordDropBeforeStmt(returnStmt, drop.name, drop.type, drop.bindingKey, drop.conditional);
         }
         pathReachable = false;
         return;
@@ -872,7 +975,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             // consuming the Result, but before introducing its Ok-only binding.
             // These actions belong to the failure edge, not the success path.
             for (const auto& drop : collectUnwindDrops(std::nullopt)) {
-                recordDropBeforeStmt(tryStmt, drop.name, drop.type, drop.bindingKey);
+                recordDropBeforeStmt(tryStmt, drop.name, drop.type, drop.bindingKey, drop.conditional);
             }
         }
 
@@ -910,7 +1013,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             loopEdgeStack.back().stopStates.push_back(varStates);
         }
         for (const auto& drop : collectUnwindDrops(ScopeKind::LoopBoundary)) {
-            recordDropBeforeStmt(stop, drop.name, drop.type, drop.bindingKey);
+            recordDropBeforeStmt(stop, drop.name, drop.type, drop.bindingKey, drop.conditional);
         }
         pathReachable = false;
         return;
@@ -921,7 +1024,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             loopEdgeStack.back().skipStates.push_back(varStates);
         }
         for (const auto& drop : collectUnwindDrops(ScopeKind::LoopBoundary)) {
-            recordDropBeforeStmt(skip, drop.name, drop.type, drop.bindingKey);
+            recordDropBeforeStmt(skip, drop.name, drop.type, drop.bindingKey, drop.conditional);
         }
         pathReachable = false;
         return;

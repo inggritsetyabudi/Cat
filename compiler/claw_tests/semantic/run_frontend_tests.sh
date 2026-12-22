@@ -2414,4 +2414,39 @@ fi
 echo "[check/pass] never-assigned uninitialized var warns"
 count_case
 
+# Deferred `val` (Setya, 2026-12-22): exactly one assignment on
+# every path, then immutable; views acquire their borrow on
+# that assignment.
+run_check_pass "deferred val assigned exactly once on every path" \
+  "$FIXTURE_DIR/revise_uninit_val_definite.cat"
+run_check_fail "deferred val assigned twice is an error" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_twice.cat" \
+  "already initialized"
+run_check_fail "deferred val assigned on one branch then again may be twice" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_maybe_assign.cat" \
+  "may already be initialized"
+run_check_fail "deferred val in a conditional loop may stay uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_loop.cat" \
+  "Use of possibly uninitialized value -> value"
+run_check_fail "deferred val assigned in a maybe-empty scan may be twice" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_scan.cat" \
+  "may already be initialized"
+run_check_fail "deferred val cannot be reassigned after a move" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_after_move.cat" \
+  "already initialized"
+run_check_fail "reading a deferred val before assignment is an error" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_use.cat" \
+  "Use of uninitialized value -> value"
+run_check_fail "compound assignment cannot initialize a deferred val" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_compound.cat" \
+  "Cannot assign to immutable binding: value"
+uninit_val_never_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_uninit_val_never_assigned.cat" 2>&1)"
+if [[ "$uninit_val_never_output" != *"warning[CAT0301]: variable 'value' is declared without an initializer and is never assigned"* ]]; then
+  echo "never-assigned deferred val did not warn as expected" >&2
+  echo "$uninit_val_never_output" >&2
+  exit 1
+fi
+echo "[check/pass] never-assigned deferred val warns"
+count_case
+
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

@@ -237,7 +237,14 @@ std::string formatInst(const MirInst& inst, int indent) {
         },
         [&](const MirDropInst& value) {
             std::ostringstream out;
-            out << pad << "drop " << value.name << " : " << value.type << "\n";
+            out << pad << (value.conditional ? "drop? " : "drop ") << value.name
+                << " : " << value.type << "\n";
+            return out.str();
+        },
+        [&](const MirDropFlagInst& value) {
+            std::ostringstream out;
+            out << pad << "drop_flag " << value.name << " = "
+                << (value.value ? "true" : "false") << "\n";
             return out.str();
         },
         [&](const MirBranchInst& value) {

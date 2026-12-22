@@ -1,0 +1,7 @@
+// Declared without an initializer and never assigned: a
+// warning, not an error, as long as nothing reads it.
+fn main() -> Int32 {
+    val value: Int32
+    println(1)
+    return 0
+}

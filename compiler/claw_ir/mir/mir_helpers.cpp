@@ -126,6 +126,22 @@ const std::vector<DropAction>* dropsAtBlockEnd(const OwnershipResult* ownership,
     return it != ownership->dropsAtBlockEnd.end() ? &it->second : nullptr;
 }
 
+void appendDropFlagClears(
+    FunctionLoweringContext& context, size_t blockIndex, const Expr* expr) {
+    if (!context.ownership || !expr) {
+        return;
+    }
+    const auto it = context.ownership->dropFlagClears.find(expr);
+    if (it == context.ownership->dropFlagClears.end()) {
+        return;
+    }
+    for (const DropFlagClear& clear : it->second) {
+        appendInst(
+            context, blockIndex,
+            MirDropFlagInst{clear.name, clear.bindingKey, false});
+    }
+}
+
 std::string tailSegment(std::string_view text) {
     const size_t pos = text.rfind('.');
     if (pos == std::string_view::npos) {
@@ -353,7 +369,20 @@ void appendDropForValue(
     size_t blockIndex,
     const std::string& name,
     const ResolvedType& type,
-    const std::string& bindingKey) {
+    const std::string& bindingKey,
+    bool conditional) {
+    if (type.name == "Tuple" && conditional) {
+        // One conditional drop of the whole tuple: splitting into
+        // field drops would read fields out of storage that may
+        // never have been initialized. The backend drop glue
+        // recurses into the fields inside the flag branch.
+        if (type.isOwned()) {
+            appendInst(
+                context, blockIndex,
+                MirDropInst{name, type.describeQualified(), bindingKey, true});
+        }
+        return;
+    }
     if (type.name == "Tuple") {
         for (size_t i = 0; i < type.params.size(); ++i) {
             const ResolvedType& fieldType = type.params[i];
@@ -374,7 +403,9 @@ void appendDropForValue(
         return;
     }
     if (type.isOwned()) {
-        appendInst(context, blockIndex, MirDropInst{name, type.describeQualified(), bindingKey});
+        appendInst(
+            context, blockIndex,
+            MirDropInst{name, type.describeQualified(), bindingKey, conditional});
     }
 }
 
@@ -438,6 +469,11 @@ void lowerTuplePickPattern(
                     type,
                     MirValue{fieldValueName, type, false},
                     element->backendBindingKey});
+        if (fieldType.isOwned() && !fieldType.isView()) {
+            appendInst(
+                context, blockIndex,
+                MirDropFlagInst{element->name, element->backendBindingKey, true});
+        }
     }
 }
 
@@ -513,6 +549,11 @@ void lowerTupleBindingPattern(
                 type,
                 MirValue{fieldValueName, type, false},
                 element->backendBindingKey});
+        if (fieldType.isOwned() && !fieldType.isView()) {
+            appendInst(
+                context, blockIndex,
+                MirDropFlagInst{element->name, element->backendBindingKey, true});
+        }
     }
 }
 
@@ -687,6 +728,11 @@ bool lowerPickDecisionTree(
                             ? MirValue{"unit", "Unit", true}
                             : pending.source,
                         pending.bindingKey});
+                if (pending.type.isOwned() && !pending.type.isView()) {
+                    appendInst(
+                        context, currentBlock,
+                        MirDropFlagInst{pending.name, pending.bindingKey, true});
+                }
             }
             for (size_t i = 0; i < currentColumns.size(); ++i) {
                 const PickPattern* pattern = first.patterns[i];
@@ -706,6 +752,12 @@ bool lowerPickDecisionTree(
                                 ? MirValue{"unit", "Unit", true}
                                 : column.value,
                             pattern->backendBindingKey});
+                    if (column.type.isOwned() && !column.type.isView()) {
+                        appendInst(
+                            context, currentBlock,
+                            MirDropFlagInst{
+                                pattern->name, pattern->backendBindingKey, true});
+                    }
                 } else if (column.ownedByPattern) {
                     appendDropForValue(
                         context, currentBlock, column.value.text, column.type,
@@ -924,7 +976,8 @@ void appendDropInsts(
         return;
     }
     for (const auto& drop : *drops) {
-        appendDropForValue(context, blockIndex, drop.name, drop.type, drop.bindingKey);
+        appendDropForValue(
+            context, blockIndex, drop.name, drop.type, drop.bindingKey, drop.conditional);
     }
 }
 

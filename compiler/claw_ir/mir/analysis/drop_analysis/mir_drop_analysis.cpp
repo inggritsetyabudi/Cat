@@ -183,7 +183,19 @@ StateMap transferBlock(
         } else if (const auto* discard = std::get_if<MirDiscardInst>(&inst)) {
             checkValueUse(sink, state, discard->value, span);
         } else if (const auto* drop = std::get_if<MirDropInst>(&inst)) {
-            applyDrop(sink, state, drop->bindingKey, span);
+            if (drop->conditional) {
+                // The hidden drop flag decides: present values
+                // drop, absent ones do not. Afterwards the
+                // binding is absent on every path.
+                if (!drop->bindingKey.empty()) {
+                    state[drop->bindingKey] = kDropped;
+                }
+            } else {
+                applyDrop(sink, state, drop->bindingKey, span);
+            }
+        } else if (std::get_if<MirDropFlagInst>(&inst)) {
+            // Flag store only; the binding state itself is
+            // tracked by the binding/store/drop events.
         } else if (const auto* branch = std::get_if<MirBranchInst>(&inst)) {
             checkValueUse(sink, state, branch->condition, span);
         } else if (const auto* scan = std::get_if<MirScanInst>(&inst)) {

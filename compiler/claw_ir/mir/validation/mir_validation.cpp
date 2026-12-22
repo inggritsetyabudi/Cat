@@ -269,6 +269,8 @@ struct PlaceholderScan {
         } else if (const auto* i = std::get_if<MirDropInst>(&inst)) {
             field("drop name", i->name);
             field("drop type", i->type);
+        } else if (const auto* i = std::get_if<MirDropFlagInst>(&inst)) {
+            field("drop flag name", i->name);
         } else if (const auto* i = std::get_if<MirBranchInst>(&inst)) {
             value(i->condition);
             field("branch target", i->trueLabel);

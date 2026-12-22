@@ -167,7 +167,13 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                     currentBlock.insts.push_back(LirDiscardInst{lowerValue(value.value), value.span});
                 },
                 [&](const MirDropInst& value) {
-                    currentBlock.insts.push_back(LirDropInst{value.name, value.type, value.bindingKey, value.span});
+                    currentBlock.insts.push_back(LirDropInst{
+                        value.name, value.type, value.bindingKey, value.conditional,
+                        value.span});
+                },
+                [&](const MirDropFlagInst& value) {
+                    currentBlock.insts.push_back(LirDropFlagInst{
+                        value.name, value.bindingKey, value.value, value.span});
                 },
                 [&](const MirBranchInst& value) {
                     currentBlock.insts.push_back(LirBranchInst{lowerValue(value.condition), value.trueLabel, value.falseLabel, value.span});

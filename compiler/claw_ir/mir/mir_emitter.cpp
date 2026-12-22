@@ -33,6 +33,34 @@ MirModule MirEmitter::lowerModule(const ModuleDecl* module) const {
         lowered.decls.push_back(MirDecl{std::move(outlined)});
     }
     outlinedClosures.clear();
+    // Drop-flag stores are emitted at every owned binding,
+    // assignment, and move-out, but only a binding that reaches
+    // a conditional drop needs its flag (Setya, 2026-12-22:
+    // definite code pays nothing). Remove the rest per function.
+    for (MirDecl& decl : lowered.decls) {
+        auto* fn = std::get_if<MirFunction>(&decl);
+        if (!fn) {
+            continue;
+        }
+        std::unordered_set<std::string> flagged;
+        for (const MirBlock& block : fn->blocks) {
+            for (const MirInst& inst : block.insts) {
+                if (const auto* drop = std::get_if<MirDropInst>(&inst);
+                    drop && drop->conditional) {
+                    flagged.insert(
+                        drop->bindingKey.empty() ? drop->name : drop->bindingKey);
+                }
+            }
+        }
+        for (MirBlock& block : fn->blocks) {
+            std::erase_if(block.insts, [&](const MirInst& inst) {
+                const auto* flag = std::get_if<MirDropFlagInst>(&inst);
+                return flag &&
+                    !flagged.contains(
+                        flag->bindingKey.empty() ? flag->name : flag->bindingKey);
+            });
+        }
+    }
     return lowered;
 }
 

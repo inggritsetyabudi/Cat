@@ -168,7 +168,13 @@ struct FlowChecker {
             } else if (const auto* drop = std::get_if<LirDropInst>(&inst)) {
                 const std::string identity =
                     binding_identity(drop->bindingKey, drop->name);
-                require_live(state, identity, "drop");
+                if (!drop->conditional) {
+                    require_live(state, identity, "drop");
+                }
+                // A conditional drop is guarded by the hidden
+                // drop flag: a value present on some paths drops,
+                // an absent one does not, and afterwards the
+                // binding is absent on every path.
                 if (tracked(identity)) {
                     state[identity] = OwnState::Dropped;
                 }

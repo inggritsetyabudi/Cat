@@ -1,0 +1,10 @@
+// Moving a deferred `val` out does not reopen it for a second
+// assignment; it stays immutable.
+fn main() -> Int32 {
+    val text: String
+    text = String.from("cat")
+    val moved: String = text
+    text = String.from("dog")
+    println(moved.len())
+    return 0
+}

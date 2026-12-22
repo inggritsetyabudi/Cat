@@ -701,6 +701,15 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         "' of borrowed type '" + drop->type +
                         "' is not supported by the native backend yet.");
                 }
+            } else if (const auto* flag = std::get_if<LirDropFlagInst>(&inst)) {
+                const std::string identity =
+                    binding_identity(flag->bindingKey, flag->name);
+                const auto definition = lookup_definition(context, identity);
+                if (!definition.has_value() ||
+                    definition->kind == Definition::Kind::PhiControl) {
+                    reject_admission(context.where() + ": drop flag '" + flag->name +
+                        "' does not resolve to a supported definition.");
+                }
             } else if (const auto* branch = std::get_if<LirBranchInst>(&inst)) {
                 const std::string effective = strip_direct_ref(
                     validate_value(context, branch->condition, "", "branch condition"));

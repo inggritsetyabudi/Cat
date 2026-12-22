@@ -278,8 +278,8 @@ struct BindingInfo {
     SourceSpan span;
     bool reportable = false;
     bool used = false;
-    // Declared `var x: T` with no initializer (Setya,
-    // 2026-12-22): legal, but it must be assigned before any
+    // Declared `var x: T` / `val x: T` with no initializer
+    // (Setya, 2026-12-22): legal, but it must be assigned before any
     // use, and a binding that is never assigned at all earns
     // its own warning instead of the generic unused one.
     bool declaredUninitialized = false;
@@ -746,7 +746,7 @@ private:
                        exprIsBorrow(binding->value.get()) ||
                            (binding->type && !binding->type->viewKind.empty()),
                        "variable",
-                       binding->isMutable && !binding->value);
+                       !binding->value);
             }
         } else if (const auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
             walkExpr(tryStmt->expr.get());

@@ -119,6 +119,16 @@ struct LirDropInst {
     std::string name;
     std::string type;
     std::string bindingKey;
+    // Drop only when the binding's hidden drop flag is set
+    // (definite assignment, Setya 2026-12-22).
+    bool conditional = false;
+    IrSpan span;
+};
+
+struct LirDropFlagInst {
+    std::string name;
+    std::string bindingKey;
+    bool value = false;
     IrSpan span;
 };
 
@@ -294,6 +304,7 @@ using LirInst = std::variant<
     LirReturnInst,
     LirDiscardInst,
     LirDropInst,
+    LirDropFlagInst,
     LirBranchInst,
     LirGotoInst,
     LirScanInitInst,

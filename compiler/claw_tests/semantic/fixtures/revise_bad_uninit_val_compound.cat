@@ -1,0 +1,8 @@
+// Compound assignment reads the old value, so it cannot be the
+// one initializing assignment of a deferred `val`.
+fn main() -> Int32 {
+    val value: Int32
+    value += 1
+    println(value)
+    return 0
+}
