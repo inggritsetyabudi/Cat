@@ -1,0 +1,17 @@
+// The branch that does not rebind reads the old view
+// after the push before returning: that path conflicts.
+fn f(c: Bool) -> Int32 {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    if c {
+        view = data.span()
+    } else {
+        println(view[0])
+        return 7
+    }
+    println(view[3])
+    return view[3]
+}
+fn main() { println(f(true)) }

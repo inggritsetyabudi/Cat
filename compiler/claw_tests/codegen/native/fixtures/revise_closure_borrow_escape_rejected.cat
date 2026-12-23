@@ -1,0 +1,23 @@
+// A borrow-capture closure passed to a parameter that stores
+// it into a field and returns it would outlive its owner: the
+// stack environment dangles once the creator returns.
+// Admission rejects the escape by name; `move` is the spelling
+// for a closure that may be stored or returned.
+shape Holder {
+    f: fn() -> USize
+}
+
+fn stash(f: fn() -> USize) -> Holder {
+    return Holder { f: f }
+}
+
+fn make() -> Holder {
+    val text = String.from("cat")
+    return stash(|| text.len())
+}
+
+fn main() -> Int32 {
+    val holder = make()
+    println(holder.f())
+    return 0
+}

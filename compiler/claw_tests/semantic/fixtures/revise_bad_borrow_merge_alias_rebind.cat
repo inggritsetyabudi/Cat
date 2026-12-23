@@ -1,0 +1,24 @@
+// The carrier's token is merged away by a conditional
+// rebind to another owner, but a second live view of the
+// first owner is still read after the push: releasing the
+// merged carrier must not drop the alias borrow.
+fn main() {
+    var data = vec[1, 2, 3]
+    var other = vec[9, 8, 7]
+    var view: Span[Int32] = data.span()
+    var alias: Span[Int32] = data.span()
+    println(view[0])
+    println(alias[0])
+    if data[0] == 1 {
+        view = other.span()
+    }
+    println(view[0])
+    data.push(4)
+    if data[0] == 1 {
+        view = data.span()
+    } else {
+        view = data.span()
+    }
+    println(alias[0])
+    println(view[3])
+}

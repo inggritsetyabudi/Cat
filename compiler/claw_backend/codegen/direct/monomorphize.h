@@ -4,36 +4,47 @@
 
 namespace claw::codegen::direct {
 
-// Monomorphization slice 1 (PRD section 22 point 1, Setya's
-// decision: checked at the definition, one copy per concrete
-// type, no dynamic dispatch, no specialization). Runs on LIR
-// before admission, so the instantiated body goes through the
-// exact admission/builder path a hand-written concrete function
-// takes; nothing here bypasses a native check.
+// Monomorphization (PRD section 22 points 1-2, Setya's
+// decisions: checked at the definition, one copy per concrete
+// type, no dynamic dispatch, no specialization, orphan rule).
+// Runs on LIR before admission, so the instantiated body goes
+// through the exact admission/builder path a hand-written
+// concrete function takes; nothing here bypasses a native check.
 //
-// Admitted in this slice: a generic free function instantiated
-// at concrete scalar type arguments (integer widths, USize,
-// Bool, Char, Float32/Float64, Unit) whose bounds are only the
-// builtin Show/Default/Send/Sync contracts, with parameters and
-// return either concrete or exactly `T` / `ref T` / `ref mut T`.
-// `value.show()` and `T.default()` inside the body become the
-// builtin scalar Show/Default calls admission already lowers.
-// Nested generic calls instantiate recursively (deduplicated by
-// template symbol + type arguments, so plain recursion reuses
-// its own instantiation); polymorphic recursion is capped and
-// rejected by name instead of expanding forever.
+// Slice 1 admitted a generic free function at concrete scalar
+// type arguments with builtin bounds. Slice 2 admits the rest
+// of the concrete surface: owned/aggregate/text type arguments,
+// nested generic signature types (`Vec[T]` parameter,
+// `Maybe[T]` return, `ref Box[T]`), user contract bounds whose
+// method calls resolve, and generic methods (inherent and
+// contract `implements` blocks, including a fixed impl argument
+// such as `Pair[T, Int32]`) called on a concrete receiver.
+// Type-parameter tokens are substituted in every type spelling,
+// `value.show()` and `T.default()` become the builtin calls for
+// the concrete type, ABI pass kinds are recomputed from
+// admission's own type resolution so the copy's signature
+// matches the hand-written concrete equivalent, and the call is
+// rewritten to a direct call to the copy (`name$mono$Int32`).
+// Instantiations deduplicate by template symbol + type
+// arguments, nested generic calls and method calls instantiate
+// recursively against the substituted arguments/receiver, and
+// plain recursion reuses its own copy. Overflow checks, drop
+// instructions, and ownership facts in the body carry over
+// unchanged and are revalidated by admission on the concrete
+// copy; the frontend already proved bound satisfaction at the
+// call site and checked the body against the bounds.
 //
 // Staged, rejected by name with the reason and the way that
-// works today: owned/aggregate/text type arguments, user
-// contract bounds, nested generic types in the signature
-// (`Vec[T]` parameter, `Maybe[T]` return, ...), generic
-// methods (`implements Box[T]` called on a concrete receiver),
-// and closures that mention a type parameter. A generic
-// template that nothing calls (function or generic-impl
-// method, plus closure bodies outlined only from it) is
-// dropped, so it cannot poison a native build of a program
-// that never uses it; dead-code reporting stays the frontend's
-// job (warning in debug, error in release).
+// works today: a type argument or substituted signature type
+// admission cannot resolve natively (Float128, view, raw), a
+// generic method whose implementation does not resolve or is
+// ambiguous across modules, closures that mention a type
+// parameter, and polymorphic recursion past the instantiation
+// cap. A generic template that nothing calls (function or
+// generic-impl method, plus closure bodies outlined only from
+// it) is dropped, so it cannot poison a native build of a
+// program that never uses it; dead-code reporting stays the
+// frontend's job (warning in debug, error in release).
 //
 // Throws std::runtime_error with an admission diagnostic for an
 // instantiation outside the slice.

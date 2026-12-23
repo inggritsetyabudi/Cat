@@ -1,8 +1,11 @@
 #include "claw_backend/codegen/direct/admission_internal.h"
 
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace claw::codegen::direct {
 
@@ -14,58 +17,20 @@ namespace admission_detail {
 namespace {
 
 // A borrow capture copies the captured bits into a stack
-// environment with a null drop header, and the `fn(A) -> R` type
-// does not distinguish borrow from move captures, so a borrow
-// closure can still escape through a parameter into storage.
-// Only a plain value (scalar, Id, Range, or an aggregate of plain
-// values) is safe under that copy: it owns nothing and points at
-// nothing, so the copy is the value wherever the closure goes.
-bool is_plain_capture_type(
-    const DirectProgram& program, const std::string& type,
-    std::unordered_set<std::string>& visiting) {
-    const auto info = resolve_direct_type(program, type);
-    if (!info.has_value() || info->owned_drop || info->size_bytes == 0) {
-        return false;
-    }
-    switch (info->kind) {
-    case DirectTypeKind::Bool:
-    case DirectTypeKind::Integer:
-    case DirectTypeKind::Float:
-    case DirectTypeKind::Id:
-    case DirectTypeKind::Range:
-        return true;
-    case DirectTypeKind::Array:
-        return is_plain_capture_type(program, info->element_type, visiting);
-    case DirectTypeKind::Tuple:
-    case DirectTypeKind::Shape: {
-        if (!visiting.insert(info->normalized).second) {
-            return true; // recursive plain shape: no drop, no view
-        }
-        for (const DirectFieldInfo& field : info->fields) {
-            if (!is_plain_capture_type(program, field.type, visiting)) {
-                return false;
-            }
-        }
-        return true;
-    }
-    case DirectTypeKind::Choice: {
-        if (!visiting.insert(info->normalized).second) {
-            return true;
-        }
-        for (const DirectCaseInfo& item : info->cases) {
-            for (const std::string& payload : item.payload_types) {
-                if (!is_plain_capture_type(program, payload, visiting)) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-    default:
-        return false;
-    }
-}
-
+// environment with a null drop header: dropping the closure
+// drops nothing, and the owner drops exactly once at its own
+// scope end. The copy is a read-only view of the owner's bits,
+// so it is safe only while the owner is alive and unmutated
+// (the frontend lexical borrow token proves the owner is not
+// mutated or moved in the enclosing scope) and only if the
+// closure value itself cannot escape its owner. The `fn(A) -> R`
+// type does not distinguish borrow from move captures, so
+// admission proves non-escape directly (validate_borrow_escape
+// below): the closure may be called locally or passed to a
+// parameter that itself only calls or forwards it, never
+// stored, returned, captured, or called after an owner drops.
+// A plain value (scalar, Id, Range, or an aggregate of plain
+// values) additionally owns nothing and points at nothing.
 // A `move` capture owns its environment slot on the heap and the
 // environment drop drops the capture exactly once, so any
 // natively resolved owned/aggregate type may be captured by
@@ -129,19 +94,18 @@ bool contains_borrowed_storage(
     reject_admission(context.where() + ": builtin '" + tag +
         "' capture type '" + capture_type +
         "' is not supported by the native backend yet: closure "
-        "lowering admits scalar and plain-aggregate borrow "
-        "captures and owned/aggregate `move` captures in this "
-        "slice; " +
+        "lowering admits plain and owned/aggregate borrow "
+        "captures that stay local and owned/aggregate `move` "
+        "captures in this slice; " +
         (is_move
              ? "a `move` capture of borrowed storage (Str, Span, or "
                "a view field) and zero-size captures are staged. "
                "Hint: capture the owning value by `move`, or use a "
                "named `fn` with explicit parameters today."
-             : "a borrow capture of an owned value is staged, "
-               "because the `fn(A) -> R` type does not yet "
-               "distinguish borrow from move captures and the "
-               "closure could escape its owner. Hint: write "
-               "`move |...| ...` to take ownership of the capture "
+             : "a borrow capture of borrowed storage (Str, Span, a "
+               "`ref`/`ref mut` carrier, or a view field) and "
+               "zero-size captures are staged. Hint: capture the "
+               "owning value by borrow or by `move |...| ...` "
                "today."));
 }
 
@@ -278,6 +242,400 @@ void validate_capture_use(
     }
 }
 
+
+// ---- Borrow-closure escape proof ----------------------------------
+//
+// A borrow-capture closure's environment lives in its creator's
+// frame and views the owners' bits, so the closure value must
+// not outlive the creator frame or any owner. The frontend
+// already rejects returning or storing a borrow closure literal
+// or binding, but the value can still escape through a `fn(A) ->
+// R` parameter (the callee stores or returns it; probed: the
+// stored closure then calls through a dangling stack
+// environment) or by assignment to a variable declared outside
+// the owner's scope (called after the owner drops). Admission
+// therefore tracks every identity derived from the creation
+// (result temp, local slots it is stored into, phi results) and
+// admits only uses that cannot escape: a direct call, a drop or
+// discard, a store into a local slot, or a pass to a parameter
+// proven non-escaping by the same tracking (fixpoint over the
+// whole program, so forwarding and recursion are admitted).
+// Every other use -- return, field/index/payload store, capture
+// by another closure, a builtin or foreign call, any other
+// operand position -- is an escape and rejects by name. A call
+// or forwarding pass reachable from an owner's drop without
+// passing the creation again (loop re-creation refreshes the
+// environment) is likewise an escape: the owner may already be
+// gone. The analysis is conservative: a slot reused for another
+// closure keeps the derived identity, so a use after the owner
+// drops rejects even if the slot was reassigned meanwhile.
+using ParamEscapeMap =
+    std::map<std::pair<std::string, std::size_t>, bool>;
+
+bool is_fn_param_type(const std::string& type) {
+    const std::string normalized = normalize_direct_type(type);
+    return starts_with(normalized, "fn(") ||
+        starts_with(normalized, "ref fn(") ||
+        starts_with(normalized, "ref mut fn(");
+}
+
+std::string value_identity(const LirValue& value) {
+    return binding_identity(value.bindingKey, value.text);
+}
+
+struct DerivedUse {
+    std::size_t block = 0;
+    std::size_t inst = 0;
+};
+
+// Tracks identities derived from `seed` inside `function`.
+// Returns true when a derived value escapes; call/forwarding
+// use positions are collected in `uses` when requested.
+bool derived_value_escapes(
+    const DirectProgram& program, const LirFunction& function,
+    const std::string& seed, const ParamEscapeMap& param_escapes,
+    std::vector<DerivedUse>* uses) {
+    std::unordered_set<std::string> derived{seed};
+    bool escapes = false;
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (std::size_t b = 0; b < function.blocks.size(); ++b) {
+            const LirBlock& block = function.blocks[b];
+            for (std::size_t i = 0; i < block.insts.size(); ++i) {
+                const LirInst& inst = block.insts[i];
+                const auto is_derived = [&](const LirValue& value) {
+                    return derived.contains(value_identity(value));
+                };
+                if (const auto* store = std::get_if<LirStoreInst>(&inst)) {
+                    if (is_derived(store->value)) {
+                        if (store->throughBorrow) {
+                            escapes = true;
+                        } else if (derived.insert(binding_identity(
+                                       store->targetBindingKey,
+                                       store->target))
+                                       .second) {
+                            changed = true;
+                        }
+                    }
+                } else if (const auto* phi = std::get_if<LirPhiInst>(&inst)) {
+                    for (const LirPhiInput& input : phi->inputs) {
+                        if (is_derived(input.value) &&
+                            derived.insert(phi->result).second) {
+                            changed = true;
+                        }
+                    }
+                } else if (const auto* call = std::get_if<LirCallInst>(&inst)) {
+                    const std::string tag = call->builtinTag.value_or("");
+                    if (tag == "Closure.call" &&
+                        call->builtinReceiver.has_value() &&
+                        is_derived(*call->builtinReceiver)) {
+                        if (uses != nullptr) {
+                            uses->push_back(DerivedUse{b, i});
+                        }
+                    } else if (call->builtinReceiver.has_value() &&
+                               is_derived(*call->builtinReceiver)) {
+                        escapes = true;
+                    }
+                    for (std::size_t a = 0; a < call->args.size(); ++a) {
+                        if (!is_derived(call->args[a])) {
+                            continue;
+                        }
+                        const LirFunction* callee =
+                            tag.empty() ? resolve_direct_callee(
+                                              program, call->callee,
+                                              call->calleeSymbol)
+                                        : nullptr;
+                        bool forwarded = false;
+                        if (callee != nullptr &&
+                            a < callee->params.size()) {
+                            const auto found = param_escapes.find(
+                                {callee->linkage.symbol, a});
+                            forwarded = found != param_escapes.end() &&
+                                !found->second;
+                        }
+                        if (forwarded) {
+                            if (uses != nullptr) {
+                                uses->push_back(DerivedUse{b, i});
+                            }
+                        } else {
+                            escapes = true;
+                        }
+                    }
+                } else if (const auto* ret = std::get_if<LirReturnInst>(&inst)) {
+                    if (is_derived(ret->value)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* field = std::get_if<LirStoreFieldInst>(&inst)) {
+                    if (is_derived(field->object) || is_derived(field->value)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* index = std::get_if<LirStoreIndexInst>(&inst)) {
+                    if (is_derived(index->object) || is_derived(index->index) ||
+                        is_derived(index->value)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* choice = std::get_if<LirChoiceMakeInst>(&inst)) {
+                    for (const LirValue& payload : choice->payloads) {
+                        if (is_derived(payload)) {
+                            escapes = true;
+                        }
+                    }
+                } else if (
+                    const auto* discard = std::get_if<LirDiscardInst>(&inst)) {
+                    (void)discard; // dropping the value cannot escape it
+                } else if (std::get_if<LirDropInst>(&inst) != nullptr ||
+                           std::get_if<LirObjectInst>(&inst) != nullptr ||
+                           std::get_if<LirDropFlagInst>(&inst) != nullptr ||
+                           std::get_if<LirGotoInst>(&inst) != nullptr ||
+                           std::get_if<LirBreakInst>(&inst) != nullptr ||
+                           std::get_if<LirContinueInst>(&inst) != nullptr ||
+                           std::get_if<LirDefectInst>(&inst) != nullptr) {
+                    // No derived value operand.
+                } else if (
+                    const auto* branch = std::get_if<LirBranchInst>(&inst)) {
+                    if (is_derived(branch->condition)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* sw = std::get_if<LirSwitchInst>(&inst)) {
+                    if (is_derived(sw->value)) {
+                        escapes = true;
+                    }
+                } else if (const auto* try_inst = std::get_if<LirTryInst>(&inst)) {
+                    if (is_derived(try_inst->value)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* scan = std::get_if<LirScanInitInst>(&inst)) {
+                    if (is_derived(scan->iterable)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
+                    if (is_derived(iter->iterable)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* field = std::get_if<LirFieldInst>(&inst)) {
+                    if (is_derived(field->object)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* index = std::get_if<LirIndexInst>(&inst)) {
+                    if (is_derived(index->object) || is_derived(index->index)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* range =
+                        std::get_if<LirStrRangeViewInst>(&inst)) {
+                    if (is_derived(range->receiver) || is_derived(range->range)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
+                    if (is_derived(unary->operand)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* binary = std::get_if<LirBinaryInst>(&inst)) {
+                    if (is_derived(binary->left) || is_derived(binary->right)) {
+                        escapes = true;
+                    }
+                } else if (
+                    const auto* bounds =
+                        std::get_if<LirBoundsCheckInst>(&inst)) {
+                    if (bounds->receiver.has_value() &&
+                        is_derived(*bounds->receiver)) {
+                        escapes = true;
+                    }
+                    for (const LirValue& arg : bounds->args) {
+                        if (is_derived(arg)) {
+                            escapes = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return escapes;
+}
+
+// Fixpoint: a `fn` parameter escapes when the value derived
+// from it escapes inside its function. Starting from
+// non-escaping and only marking escapes keeps forwarding and
+// (mutual) recursion admitted while a storing/returning
+// callee poisons every parameter that forwards to it.
+ParamEscapeMap compute_param_escapes(const DirectProgram& program) {
+    ParamEscapeMap escapes;
+    for (const LirFunction* function : program.functions) {
+        for (std::size_t i = 0; i < function->params.size(); ++i) {
+            if (is_fn_param_type(function->params[i].type)) {
+                escapes[{function->linkage.symbol, i}] = false;
+            }
+        }
+    }
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (const LirFunction* function : program.functions) {
+            for (std::size_t i = 0; i < function->params.size(); ++i) {
+                const auto key = std::make_pair(function->linkage.symbol, i);
+                const auto found = escapes.find(key);
+                if (found == escapes.end() || found->second) {
+                    continue;
+                }
+                const std::string seed = binding_identity(
+                    function->params[i].bindingKey, function->params[i].name);
+                if (derived_value_escapes(
+                        program, *function, seed, escapes, nullptr)) {
+                    found->second = true;
+                    changed = true;
+                }
+            }
+        }
+    }
+    return escapes;
+}
+
+// True when a derived use is reachable from an owner drop
+// without passing the creation again: on that path the owner
+// may already be dropped when the closure is called.
+bool use_reachable_after_owner_drop(
+    const LirFunction& function, DerivedUse creation,
+    const std::unordered_set<std::string>& owner_identities,
+    const std::vector<DerivedUse>& uses) {
+    if (uses.empty()) {
+        return false;
+    }
+    std::unordered_map<std::string, std::size_t> block_indices;
+    for (std::size_t b = 0; b < function.blocks.size(); ++b) {
+        block_indices.emplace(function.blocks[b].label, b);
+    }
+    const auto successors = [&](std::size_t b, std::size_t i,
+                                std::vector<DerivedUse>& out) {
+        const LirBlock& block = function.blocks[b];
+        if (i + 1 < block.insts.size()) {
+            out.push_back(DerivedUse{b, i + 1});
+            return;
+        }
+        const auto jump = [&](const std::string& label) {
+            const auto found = block_indices.find(label);
+            if (found != block_indices.end()) {
+                out.push_back(DerivedUse{found->second, 0});
+            }
+        };
+        if (block.insts.empty()) {
+            if (b + 1 < function.blocks.size()) {
+                out.push_back(DerivedUse{b + 1, 0});
+            }
+            return;
+        }
+        const LirInst& last = block.insts.back();
+        if (const auto* branch = std::get_if<LirBranchInst>(&last)) {
+            jump(branch->trueLabel);
+            jump(branch->falseLabel);
+        } else if (const auto* go = std::get_if<LirGotoInst>(&last)) {
+            jump(go->targetLabel);
+        } else if (const auto* sw = std::get_if<LirSwitchInst>(&last)) {
+            for (const LirSwitchCase& item : sw->cases) {
+                jump(item.targetLabel);
+            }
+            jump(sw->defaultLabel);
+        } else if (const auto* try_inst = std::get_if<LirTryInst>(&last)) {
+            jump(try_inst->successLabel);
+            jump(try_inst->failLabel);
+        } else if (const auto* iter = std::get_if<LirIterNextInst>(&last)) {
+            jump(iter->bodyLabel);
+            jump(iter->exitLabel);
+        } else if (const auto* br = std::get_if<LirBreakInst>(&last)) {
+            jump(br->targetLabel);
+        } else if (const auto* cont = std::get_if<LirContinueInst>(&last)) {
+            jump(cont->targetLabel);
+        } else if (std::get_if<LirReturnInst>(&last) == nullptr &&
+                   b + 1 < function.blocks.size()) {
+            out.push_back(DerivedUse{b + 1, 0});
+        }
+    };
+    std::unordered_set<std::size_t> use_keys;
+    for (const DerivedUse& use : uses) {
+        use_keys.insert(use.block * 100000 + use.inst);
+    }
+    std::vector<DerivedUse> work;
+    std::unordered_set<std::size_t> visited;
+    for (std::size_t b = 0; b < function.blocks.size(); ++b) {
+        const LirBlock& block = function.blocks[b];
+        for (std::size_t i = 0; i < block.insts.size(); ++i) {
+            const auto* drop = std::get_if<LirDropInst>(&block.insts[i]);
+            if (drop != nullptr &&
+                owner_identities.contains(
+                    binding_identity(drop->bindingKey, drop->name))) {
+                work.push_back(DerivedUse{b, i});
+            }
+        }
+    }
+    while (!work.empty()) {
+        const DerivedUse at = work.back();
+        work.pop_back();
+        if (!visited.insert(at.block * 100000 + at.inst).second) {
+            continue;
+        }
+        std::vector<DerivedUse> next;
+        successors(at.block, at.inst, next);
+        for (const DerivedUse& step : next) {
+            if (step.block == creation.block && step.inst == creation.inst) {
+                continue; // re-creation refreshes the environment
+            }
+            if (use_keys.contains(step.block * 100000 + step.inst)) {
+                return true;
+            }
+            work.push_back(step);
+        }
+    }
+    return false;
+}
+
+[[noreturn]] void reject_borrow_escape(
+    const FunctionContext& context, const std::string& tag) {
+    reject_admission(context.where() + ": builtin '" + tag +
+        "' borrow-capture closure escapes its owner, which is not "
+        "supported by the native backend yet: a borrow closure's "
+        "environment lives in its creator's frame and views the "
+        "captured owners, so it may only be called locally or "
+        "passed to a parameter that itself only calls it, never "
+        "stored, returned, captured, or called after an owner "
+        "drops. Hint: write `move |...| ...` to take ownership of "
+        "the captures, or keep the closure local today.");
+}
+
+void validate_borrow_escape(
+    FunctionContext& context, const LirCallInst& call,
+    const std::string& tag) {
+    if (call.args.empty() || !call.result.has_value()) {
+        return; // non-capturing: no environment, escape is safe
+    }
+    const ParamEscapeMap param_escapes =
+        compute_param_escapes(context.program);
+    std::vector<DerivedUse> uses;
+    if (derived_value_escapes(
+            context.program, context.function, *call.result,
+            param_escapes, &uses)) {
+        reject_borrow_escape(context, tag);
+    }
+    std::unordered_set<std::string> owners;
+    for (const LirValue& capture : call.args) {
+        owners.insert(value_identity(capture));
+    }
+    const DerivedUse creation{context.block_index, context.inst_index};
+    if (use_reachable_after_owner_drop(
+            context.function, creation, owners, uses)) {
+        reject_borrow_escape(context, tag);
+    }
+}
+
 void validate_closure_create(
     FunctionContext& context, const LirCallInst& call, const std::string& tag) {
     const bool is_move = tag == "Closure.create_move";
@@ -310,6 +668,7 @@ void validate_closure_create(
             std::to_string(result.fn_param_types.size()) +
             " closure parameters.");
     }
+    bool any_owned_capture = false;
     for (std::size_t i = 0; i < call.args.size(); ++i) {
         const LirValue& capture = call.args[i];
         const std::string capture_type = normalize_direct_type(capture.type);
@@ -317,22 +676,26 @@ void validate_closure_create(
         const std::string inner_type = strip_direct_ref(capture_type);
         const auto inner = resolve_direct_type(context.program, inner_type);
         std::unordered_set<std::string> visiting;
+        // Borrow and move captures admit the same value types:
+        // plain or owned/aggregate without borrowed storage
+        // anywhere inside. They differ in ownership, not in
+        // what may be captured: a borrow environment views the
+        // owner's bits and drops nothing (non-escape is proven
+        // below), a move environment owns its slots. A mutated
+        // capture is spelled `ref mut T` into its environment
+        // slot and exists only for `move`; a borrow capture
+        // spelled `ref`/`ref mut` is a carrier capture, which
+        // is borrowed storage and stays staged.
         const bool admitted = inner.has_value() &&
             inner->size_bytes != 0 &&
-            (!is_direct_ref_type(capture_type) || mutated) &&
-            (is_move
-                 ? !contains_borrowed_storage(
-                       context.program, inner_type, visiting)
-                 : is_plain_capture_type(
-                       context.program, inner_type, visiting));
+            (is_move ? (!is_direct_ref_type(capture_type) || mutated)
+                     : !is_direct_ref_type(capture_type)) &&
+            !contains_borrowed_storage(
+                context.program, inner_type, visiting);
         if (!admitted) {
             reject_staged_capture(context, tag, capture.type, is_move);
         }
-        if (mutated && !is_move) {
-            reject_admission(context.where() + ": builtin '" + tag +
-                "' mutated capture '" + capture.text +
-                "' requires a `move` closure.");
-        }
+        any_owned_capture = any_owned_capture || inner->owned_drop;
         if (mutated && starts_with(context.function.name, "closure#")) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' mutated capture '" + capture.text +
@@ -366,6 +729,22 @@ void validate_closure_create(
         reject_admission(context.where() + ": builtin '" + tag +
             "' outlined body return type '" + outlined->returnType +
             "' does not match the closure type '" + call.type + "'.");
+    }
+    if (!is_move && any_owned_capture && result.fn_return_type == "Str") {
+        // A Str result views the captured owner's storage; the
+        // caller could keep it past the owner's scope, which
+        // this proof does not track. Returning owned text is a
+        // staged signature, so name the boundary.
+        reject_admission(context.where() + ": builtin '" + tag +
+            "' borrow-capture closure returning `Str` from an "
+            "owned capture is not supported by the native backend "
+            "yet: the returned view would point into the captured "
+            "owner, which the caller could keep after the owner "
+            "drops. Hint: return a scalar such as the length, or "
+            "print the text inside the closure today.");
+    }
+    if (!is_move) {
+        validate_borrow_escape(context, call, tag);
     }
 }
 
@@ -430,9 +809,10 @@ void validate_closure_builtin(
     }
     reject_admission(context.where() + ": builtin '" + tag +
         "' is not supported by the native backend yet: closure "
-        "lowering admits scalar/plain borrow captures, "
-        "owned/aggregate `move` captures, and scalar/Str "
-        "signatures in this slice. Hint: use a named `fn` today.");
+        "lowering admits plain and owned/aggregate borrow "
+        "captures that stay local, owned/aggregate `move` "
+        "captures, and scalar/Str signatures in this slice. "
+        "Hint: use a named `fn` today.");
 }
 
 void validate_closure_return(

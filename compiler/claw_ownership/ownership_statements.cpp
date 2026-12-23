@@ -281,6 +281,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             // mutable Span keeps its proof on the copy.
             if (auto token = resolveBorrowToken(bind->value.get(), bindingType, false, true)) {
                 token->borrowId = nextBorrowId++;
+                token->carrierBindingKey = bind->backendBindingKey;
                 std::optional<std::pair<size_t, size_t>> targetPosition;
                 if (!scopeStack.empty()) {
                     targetPosition = std::make_pair(scopeStack.size() - 1, scopeStack.back().bindings.size());
@@ -425,6 +426,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     if (assign->value) {
                         if (auto token = resolveBorrowToken(assign->value.get(), state.type)) {
                             token->borrowId = nextBorrowId++;
+                            token->carrierBindingKey = state.backendBindingKey;
                             const auto targetPosition = findBindingPosition(state.bindingIdentity);
                             if (!targetPosition.has_value() || !borrowFitsBindingScope(*token, *targetPosition)) {
                                 reportError(
@@ -745,6 +747,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
                 token->viewKind = "ref";
                 token->borrowId = nextBorrowId++;
+                token->carrierBindingKey.clear();
                 scanBorrow = token;
             }
         }
@@ -998,6 +1001,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
             } else if (auto token = resolveBorrowToken(tryStmt->expr.get(), outcomeType)) {
                 token->borrowId = nextBorrowId++;
+                token->carrierBindingKey = tryStmt->backendBindingKey;
                 if (acquireBorrowToken(*token, tryStmt->expr.get())) {
                     tryState.lexicalBorrow = token;
                 }

@@ -1,0 +1,16 @@
+// One branch reads the old view after the push, before its
+// rebind: that path still conflicts even though both
+// branches eventually rebind.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    if data[0] == 1 {
+        println(view[0])
+        view = data.span()
+    } else {
+        view = data.span()
+    }
+    println(view[3])
+}

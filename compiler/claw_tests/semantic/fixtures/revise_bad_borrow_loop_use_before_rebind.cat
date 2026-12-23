@@ -1,0 +1,14 @@
+// The first iteration reads the old view after the push,
+// before the loop body's rebind.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    var i = 0
+    loop i < 2 {
+        println(view[0])
+        view = data.span()
+        i = i + 1
+    }
+}

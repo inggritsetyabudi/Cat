@@ -21,41 +21,65 @@
 // mutation that happens before the rebind
 // (`println(view[0]); data.push(4); view = data.span();
 // println(view[3])`). The walker therefore records, per name,
-// the sequence of uses and carrier-rebind kills. A borrow is
-// also dead before a statement when the carrier's next event
-// after that statement is a kill of the exact same binding in
-// the exact same conditional/repeating context, with no use in
-// between (a use in the rebind's own right-hand side is
-// recorded before the kill, so `view = view` after a push still
-// conflicts). Writing through a `ref mut` scalar carrier
-// (`cell = 5`) is a use, never a kill, exactly as in
-// ownership_statements.cpp.
+// the sequence of uses and carrier-rebind kills, every
+// return/stop/skip exit, and the structured context each event
+// sits in (branch of an `if`/`pick` in statement or expression
+// form, loop/scan body, `try` fail block, short-circuit right
+// operand, closure body; plain blocks and `scope` are
+// transparent because they always execute in sequence).
 //
-// The analysis is deliberately conservative, statement-granular,
-// and name-based for uses:
-//   - a carrier mentioned inside any closure body never releases
-//     early (the closure may run after any later statement);
-//   - a carrier defined outside the current loop/scan body never
-//     releases inside it (the next iteration uses it again);
-//   - a token shared with another live binding (pick/try carrier
-//     inheritance) never releases early;
-//   - shadowing a name only extends the recorded last use, and
-//     a shadowed same-name rebind never kills the outer carrier
-//     (the kill must match the binding key);
-//   - a conditional rebind (inside a branch, pick/try arm, or
-//     loop/scan body the conflicting statement is not itself
-//     in) never kills for release purposes: the path that skips
-//     it still reads the old view after the join;
-//   - branch joins union active borrows, so releasing on the
-//     path where the carrier is dead cannot hide the borrow on
-//     a path where it is still used after the join.
-// What it does not do yet: release inside one statement, release
-// a carrier whose last use textually follows the conflicting
-// statement on a disjoint branch (the swapped-branch shape),
-// release through a rebind that only happens on some paths
-// (both-branch rebind included), or release through a merge
-// that already dropped the carrier's lexical token. Those stay
-// lexical rejects, never unsound.
+// Release before a statement is then a structured may-live
+// proof over that event stream: starting with the old borrow
+// live at the statement, is there any path that reads the
+// carrier again without passing a kill of the exact same
+// binding first? Branch groups evaluate every branch (a
+// literal `if` condition evaluates only the branch that can
+// run, the same boundary definite assignment trusts; `pick`
+// is exhaustive, so exactly one branch runs and a branch
+// with no rebind keeps the borrow live at the join). A
+// loop/scan body evaluates once with the borrow live, which
+// covers every later iteration because the may-live state is
+// a single bit and a later iteration can only re-enter with
+// that same bit; a conditional loop or a scan that may be
+// empty also keeps the borrow live past it, an unconditional
+// loop leaves only through `stop`/`return`, `loop false`
+// never enters, and a scan over an Array always enters. A
+// `try` fail block may run and then diverges (the terminal
+// fail block sema enforces), while the success path skips
+// it. A short-circuit right operand may be skipped unless a
+// literal left operand forces it. Return/stop/skip exits are
+// tracked until they cross the repeat they target, so a
+// branch that returns or stops without rebinding does not
+// keep the borrow live at the join, while a stop path that
+// still holds the old view does keep it live after the loop.
+// A use in a rebind's own right-hand side is recorded before
+// the kill, so `view = view` after a push still conflicts,
+// and writing through a `ref mut` scalar carrier (`cell = 5`)
+// is a use, never a kill, exactly as in
+// ownership_statements.cpp. Defining a carrier binding is a
+// kill of that binding, so a loop-local carrier reborn each
+// iteration does not keep the previous iteration's borrow
+// alive; a shadowed same-name define or rebind has a
+// different binding key and never kills the outer carrier.
+//
+// The analysis stays conservative, statement-granular, and
+// name-based for uses:
+//   - a carrier mentioned inside any closure body never
+//     releases early (the closure may run after any later
+//     statement);
+//   - a carrier defined outside the current loop/scan body
+//     never releases inside it (the next iteration uses it
+//     again);
+//   - a token shared with another live binding (pick/try
+//     carrier inheritance) never releases early;
+//   - shadowing a name only extends the recorded uses, so a
+//     shadowed use after the statement blocks the release;
+//   - release only removes tokens the checker still holds
+//     on the current path, found by the carrier binding key
+//     stamped on each token at acquisition, so a token a
+//     branch/loop join carried past its carrier's lexical
+//     token still releases through that carrier alone.
+// Those stay lexical rejects, never unsound.
 
 namespace claw::frontend {
 
@@ -72,23 +96,51 @@ struct LastUseWalker {
     std::unordered_map<std::string, SourceSpan>& lastUseByName;
     std::unordered_set<std::string>& closureMentionedNames;
     std::unordered_map<std::string, std::vector<CarrierLivenessEvent>>& eventsByName;
+    std::vector<CarrierExitEvent>& exits;
+    std::unordered_map<const void*, CarrierContextInfo>& contexts;
+    std::unordered_map<const void*, CarrierAltGroup>& altGroups;
     std::unordered_map<const Stmt*, size_t>& stmtSequence;
     std::unordered_map<const Stmt*, std::vector<const void*>>& stmtContext;
     const SemanticAnalyzer* semantic = nullptr;
     bool inClosure = false;
     size_t nextSequence = 0;
     // Enclosing conditional/repeating bodies, outermost first.
-    // Plain blocks, `scope`, and `raw` are transparent: they
-    // always execute in sequence, so a kill inside one still
-    // dominates the uses after it (the binding key, not the
-    // context, is what stops a shadowed rebind from counting).
     std::vector<const void*> context;
 
     template <typename Body>
-    void inContext(const void* id, Body&& body) {
+    void inContext(const void* id, CarrierContextInfo info, Body&& body) {
+        info.startSequence = nextSequence;
         context.push_back(id);
         body();
         context.pop_back();
+        info.endSequence = nextSequence;
+        contexts[id] = info;
+    }
+
+    // One `if`/`pick` branch group: every branch is recorded,
+    // including a missing `else` as a null branch that keeps
+    // the borrow live, so the proof cannot mistake a
+    // conditional rebind for one that happens on every path.
+    template <typename Branches>
+    void altGroup(const void* groupId, std::optional<bool> literal,
+                  std::vector<const void*> branchIds, Branches&& branches) {
+        CarrierAltGroup group;
+        group.branches = std::move(branchIds);
+        group.literal = literal;
+        group.startSequence = nextSequence;
+        altGroups[groupId] = group;
+        branches();
+        altGroups[groupId].endSequence = nextSequence;
+    }
+
+    void altBranch(const void* groupId, const BlockStmt* branch) {
+        if (!branch) {
+            return;
+        }
+        CarrierContextInfo info;
+        info.kind = CarrierContextKind::AltBranch;
+        info.group = groupId;
+        inContext(branch, info, [&] { block(branch); });
     }
 
     void noteUse(const IdentExpr* ident) {
@@ -101,12 +153,28 @@ struct LastUseWalker {
             lastUseByName[ident->name] = ident->span;
         }
         eventsByName[ident->name].push_back(CarrierLivenessEvent{
-            nextSequence++, false, ident->backendBindingKey, context});
+            nextSequence++, CarrierEventKind::Use,
+            ident->backendBindingKey, context});
     }
 
-    void noteKill(const IdentExpr* ident) {
-        eventsByName[ident->name].push_back(CarrierLivenessEvent{
-            nextSequence++, true, ident->backendBindingKey, context});
+    void noteKill(const std::string& name, const std::string& bindingKey) {
+        if (inClosure) {
+            // A closure that rebinds the carrier captures it;
+            // it may run after any later statement.
+            closureMentionedNames.insert(name);
+        }
+        eventsByName[name].push_back(CarrierLivenessEvent{
+            nextSequence++, CarrierEventKind::Kill, bindingKey, context});
+    }
+
+    void noteExit(CarrierExitKind kind) {
+        if (inClosure) {
+            // A closure's return is not the function's exit,
+            // and the closure guard already blocks release
+            // for every name it mentions.
+            return;
+        }
+        exits.push_back(CarrierExitEvent{nextSequence++, kind, context});
     }
 
     // A plain `=` rebind of a borrow carrier kills its previous
@@ -136,6 +204,20 @@ struct LastUseWalker {
         return !writeThroughRefMutScalar;
     }
 
+    // Defining a carrier binding kills that binding's previous
+    // borrow instance: a loop-local carrier is reborn each
+    // iteration, so the next iteration's reads belong to the
+    // new borrow. The binding key keeps a shadowed define
+    // from killing the outer carrier.
+    void noteDefine(const std::string& name, const std::string& bindingKey,
+                    const ResolvedType* type) {
+        if (bindingKey.empty() || !type ||
+            !ownership_detail::isBorrowCarrierType(*type)) {
+            return;
+        }
+        noteKill(name, bindingKey);
+    }
+
     void expr(const Expr* node) {
         if (!node) {
             return;
@@ -148,7 +230,29 @@ struct LastUseWalker {
             for (const auto& element : array->elements) expr(element.get());
         } else if (const auto* binary = dynamic_cast<const BinaryExpr*>(node)) {
             expr(binary->left.get());
-            expr(binary->right.get());
+            if (binary->op == "and" || binary->op == "or") {
+                // The right operand may never evaluate, so a
+                // rebind inside it only kills on the paths
+                // that reach it. A literal left operand
+                // decides: `true and ...` / `false or ...`
+                // always evaluate it, the opposite never.
+                CarrierContextInfo info;
+                info.kind = CarrierContextKind::Optional;
+                const auto literal =
+                    ownership_detail::literalBoolCondition(binary->left.get());
+                if (literal.has_value()) {
+                    const bool evaluatesRight =
+                        binary->op == "and" ? *literal : !*literal;
+                    info.neverEnters = !evaluatesRight;
+                    info.maySkip = !evaluatesRight;
+                } else {
+                    info.maySkip = true;
+                }
+                inContext(binary->right.get(), info,
+                          [&] { expr(binary->right.get()); });
+            } else {
+                expr(binary->right.get());
+            }
         } else if (const auto* unary = dynamic_cast<const UnaryExpr*>(node)) {
             expr(unary->operand.get());
         } else if (const auto* call = dynamic_cast<const CallExpr*>(node)) {
@@ -169,7 +273,9 @@ struct LastUseWalker {
             }
             const bool outer = inClosure;
             inClosure = true;
-            inContext(closure, [&] {
+            CarrierContextInfo info;
+            info.kind = CarrierContextKind::Closure;
+            inContext(closure, info, [&] {
                 expr(closure->bodyExpr.get());
                 block(closure->bodyBlock.get());
             });
@@ -180,13 +286,24 @@ struct LastUseWalker {
             for (const ShapeInitField& field : shape->fields) expr(field.value.get());
         } else if (const auto* ifExpr = dynamic_cast<const IfExpr*>(node)) {
             expr(ifExpr->condition.get());
-            inContext(ifExpr->thenBlock.get(), [&] { block(ifExpr->thenBlock.get()); });
-            inContext(ifExpr->elseBlock.get(), [&] { block(ifExpr->elseBlock.get()); });
+            altGroup(ifExpr,
+                     ownership_detail::literalBoolCondition(ifExpr->condition.get()),
+                     {ifExpr->thenBlock.get(), ifExpr->elseBlock.get()},
+                     [&] {
+                         altBranch(ifExpr, ifExpr->thenBlock.get());
+                         altBranch(ifExpr, ifExpr->elseBlock.get());
+                     });
         } else if (const auto* pick = dynamic_cast<const PickExpr*>(node)) {
             expr(pick->value.get());
+            std::vector<const void*> branchIds;
             for (const PickBranch& branch : pick->branches) {
-                inContext(branch.body.get(), [&] { block(branch.body.get()); });
+                branchIds.push_back(branch.body.get());
             }
+            altGroup(pick, std::nullopt, std::move(branchIds), [&] {
+                for (const PickBranch& branch : pick->branches) {
+                    altBranch(pick, branch.body.get());
+                }
+            });
         }
         // Literals carry no identifier use. Every other Expr
         // subclass above is enumerated; a new subclass must be
@@ -214,6 +331,7 @@ struct LastUseWalker {
             expr(exprStmt->expr.get());
         } else if (const auto* returnStmt = dynamic_cast<const ReturnStmt*>(node)) {
             expr(returnStmt->value.get());
+            noteExit(CarrierExitKind::Return);
         } else if (const auto* assign = dynamic_cast<const AssignStmt*>(node)) {
             if (isCarrierRebind(assign)) {
                 // The right-hand side is evaluated before the
@@ -221,7 +339,9 @@ struct LastUseWalker {
                 // recorded first: `view = view` reads the old
                 // view and must keep it live until the kill.
                 expr(assign->value.get());
-                noteKill(dynamic_cast<const IdentExpr*>(assign->target.get()));
+                const auto* target =
+                    dynamic_cast<const IdentExpr*>(assign->target.get());
+                noteKill(target->name, target->backendBindingKey);
             } else {
                 // The target is a use too: writing through a
                 // carrier (`cell = 5`) reads the carrier binding.
@@ -230,30 +350,95 @@ struct LastUseWalker {
             }
         } else if (const auto* binding = dynamic_cast<const BindingStmt*>(node)) {
             expr(binding->value.get());
+            if (semantic && !binding->tuplePattern) {
+                const auto typeIt =
+                    semantic->result().bindingTypes.find(binding);
+                if (typeIt != semantic->result().bindingTypes.end()) {
+                    noteDefine(binding->name, binding->backendBindingKey,
+                               &typeIt->second);
+                }
+            }
         } else if (const auto* tryStmt = dynamic_cast<const TryStmt*>(node)) {
             expr(tryStmt->expr.get());
-            inContext(tryStmt->failBlock.get(), [&] { block(tryStmt->failBlock.get()); });
+            if (tryStmt->failBlock) {
+                CarrierContextInfo info;
+                info.kind = CarrierContextKind::TryFail;
+                inContext(tryStmt->failBlock.get(), info,
+                          [&] { block(tryStmt->failBlock.get()); });
+            }
+            if (semantic) {
+                const auto typeIt =
+                    semantic->result().tryBindingTypes.find(tryStmt);
+                if (typeIt != semantic->result().tryBindingTypes.end()) {
+                    noteDefine(tryStmt->name, tryStmt->backendBindingKey,
+                               &typeIt->second);
+                }
+            }
         } else if (const auto* ifStmt = dynamic_cast<const IfStmt*>(node)) {
             expr(ifStmt->condition.get());
-            inContext(ifStmt->thenBlock.get(), [&] { block(ifStmt->thenBlock.get()); });
-            inContext(ifStmt->elseBlock.get(), [&] { block(ifStmt->elseBlock.get()); });
+            altGroup(ifStmt,
+                     ownership_detail::literalBoolCondition(ifStmt->condition.get()),
+                     {ifStmt->thenBlock.get(), ifStmt->elseBlock.get()},
+                     [&] {
+                         altBranch(ifStmt, ifStmt->thenBlock.get());
+                         altBranch(ifStmt, ifStmt->elseBlock.get());
+                     });
         } else if (const auto* loop = dynamic_cast<const LoopStmt*>(node)) {
             expr(loop->condition.get());
-            inContext(loop->body.get(), [&] { block(loop->body.get()); });
+            CarrierContextInfo info;
+            info.kind = CarrierContextKind::Repeat;
+            const auto literal = loop->condition
+                ? ownership_detail::literalBoolCondition(loop->condition.get())
+                : std::optional<bool>(true);
+            info.neverEnters = literal.has_value() && !*literal;
+            info.maySkip = !literal.has_value();
+            // A conditional loop leaves at its condition; an
+            // unconditional one leaves only through stop/return.
+            info.fallthroughExits = !literal.has_value();
+            inContext(loop->body.get(), info, [&] { block(loop->body.get()); });
         } else if (const auto* scan = dynamic_cast<const ScanStmt*>(node)) {
             expr(scan->iterable.get());
-            inContext(scan->body.get(), [&] { block(scan->body.get()); });
+            CarrierContextInfo info;
+            info.kind = CarrierContextKind::Repeat;
+            const ResolvedType* iterableType =
+                semantic ? semantic->lookupExprType(scan->iterable.get())
+                         : nullptr;
+            // A scan over an Array always has an element to
+            // enter with; any other scan may be empty. Every
+            // scan ends after its last item.
+            info.maySkip = !iterableType || iterableType->name != "Array";
+            info.fallthroughExits = true;
+            inContext(scan->body.get(), info, [&] {
+                if (semantic) {
+                    const auto typeIt =
+                        semantic->result().scanItemTypes.find(scan);
+                    if (typeIt != semantic->result().scanItemTypes.end()) {
+                        noteDefine(scan->itemName, scan->itemBindingKey,
+                                   &typeIt->second);
+                    }
+                }
+                block(scan->body.get());
+            });
         } else if (const auto* scoped = dynamic_cast<const ScopeStmt*>(node)) {
             block(scoped->body.get());
         } else if (const auto* pick = dynamic_cast<const PickStmt*>(node)) {
             expr(pick->value.get());
+            std::vector<const void*> branchIds;
             for (const PickBranch& branch : pick->branches) {
-                inContext(branch.body.get(), [&] { block(branch.body.get()); });
+                branchIds.push_back(branch.body.get());
             }
+            altGroup(pick, std::nullopt, std::move(branchIds), [&] {
+                for (const PickBranch& branch : pick->branches) {
+                    altBranch(pick, branch.body.get());
+                }
+            });
         } else if (const auto* raw = dynamic_cast<const RawStmt*>(node)) {
             block(raw->body.get());
+        } else if (dynamic_cast<const StopStmt*>(node)) {
+            noteExit(CarrierExitKind::Stop);
+        } else if (dynamic_cast<const SkipStmt*>(node)) {
+            noteExit(CarrierExitKind::Skip);
         }
-        // Stop/skip carry no expression.
     }
 };
 
@@ -263,10 +448,14 @@ void OwnershipChecker::collectLastUses(const BlockStmt* body) {
     lastUseByName.clear();
     closureMentionedNames.clear();
     carrierEventsByName.clear();
+    carrierExits.clear();
+    carrierContexts.clear();
+    carrierAltGroups.clear();
     stmtSequence.clear();
     stmtContext.clear();
     LastUseWalker walker{lastUseByName, closureMentionedNames,
-                         carrierEventsByName, stmtSequence, stmtContext,
+                         carrierEventsByName, carrierExits, carrierContexts,
+                         carrierAltGroups, stmtSequence, stmtContext,
                          semantic};
     walker.block(body);
 }
@@ -275,24 +464,31 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
     if (!stmt || !stmt->span.isValid()) {
         return;
     }
-    // Tokens shared with another live binding (a pick branch
-    // binding or a try binding inheriting the carrier's token)
-    // stay until scope end: releasing through one name would
+    // Which binding holds each lexical token id. A token
+    // shared with another live binding (a pick branch binding
+    // or a try binding inheriting the carrier's token) stays
+    // until scope end: releasing through one name would
     // unprotect the other.
-    std::unordered_map<size_t, size_t> tokenHolders;
+    std::unordered_map<size_t, std::vector<std::string>> tokenHolders;
     for (const auto& [name, state] : varStates) {
         if (state.lexicalBorrow.has_value() &&
             state.lexicalBorrow->borrowId != 0) {
-            ++tokenHolders[state.lexicalBorrow->borrowId];
+            tokenHolders[state.lexicalBorrow->borrowId].push_back(name);
         }
     }
 
     const auto stmtSeq = stmtSequence.find(stmt);
     const auto stmtCtx = stmtContext.find(stmt);
 
-    std::vector<std::string> dead;
+    struct DeadCarrier {
+        std::string name;
+        std::vector<size_t> borrowIds;
+        std::optional<BorrowToken> lexicalToken;
+    };
+    std::vector<DeadCarrier> dead;
     for (const auto& [name, state] : varStates) {
-        if (!state.lexicalBorrow.has_value() || state.isClosureCapture) {
+        if (state.isClosureCapture || state.backendBindingKey.empty() ||
+            !ownership_detail::isBorrowCarrierType(state.type)) {
             continue;
         }
         if (closureMentionedNames.count(name)) {
@@ -301,64 +497,113 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
         if (state.definedLoopDepth < loopDepth) {
             continue;
         }
-        const size_t borrowId = state.lexicalBorrow->borrowId;
-        if (borrowId != 0 && tokenHolders[borrowId] > 1) {
+        // The carrier's active tokens: the one it still holds
+        // lexically, plus every token it acquired that a
+        // branch/loop join carried past the point where the
+        // lexical token was merged away or replaced by another
+        // path's token. The carrier binding key on the token
+        // keeps an alias carrier's equal token out of this set.
+        std::vector<size_t> borrowIds;
+        const auto addBorrowId = [&](size_t borrowId) {
+            if (borrowId != 0 &&
+                std::find(borrowIds.begin(), borrowIds.end(), borrowId) ==
+                    borrowIds.end()) {
+                borrowIds.push_back(borrowId);
+            }
+        };
+        if (state.lexicalBorrow.has_value()) {
+            addBorrowId(state.lexicalBorrow->borrowId);
+        }
+        for (const auto& [ownerName, ownerState] : varStates) {
+            (void)ownerName;
+            for (const BorrowToken& active : ownerState.activeBorrows) {
+                if (active.carrierBindingKey == state.backendBindingKey) {
+                    addBorrowId(active.borrowId);
+                }
+            }
+        }
+        if (borrowIds.empty() && !state.lexicalBorrow.has_value()) {
+            continue;
+        }
+        bool sharedWithOther = false;
+        for (const size_t borrowId : borrowIds) {
+            const auto holders = tokenHolders.find(borrowId);
+            if (holders == tokenHolders.end()) {
+                continue;
+            }
+            for (const std::string& holder : holders->second) {
+                if (holder != name) {
+                    sharedWithOther = true;
+                }
+            }
+        }
+        if (sharedWithOther) {
             continue;
         }
         const auto lastUse = lastUseByName.find(name);
         if (lastUse == lastUseByName.end() ||
             spanBefore(lastUse->second, stmt->span)) {
-            dead.push_back(name);
+            dead.push_back(DeadCarrier{name, borrowIds, state.lexicalBorrow});
             continue;
         }
-        // Kill-aware release: the carrier's next event after
-        // this statement is a rebind of the exact same binding
-        // in the exact same context, so every later use reads
-        // the new borrow and no use of the old one remains.
-        if (stmtSeq == stmtSequence.end() || stmtCtx == stmtContext.end() ||
-            state.backendBindingKey.empty()) {
+        // Flow-aware release: no path from this statement
+        // reads the carrier before a kill of the exact same
+        // binding, so every later use reads a new borrow (or
+        // the carrier is dead on that path).
+        if (stmtSeq == stmtSequence.end() || stmtCtx == stmtContext.end()) {
             continue;
         }
         const auto events = carrierEventsByName.find(name);
         if (events == carrierEventsByName.end()) {
             continue;
         }
-        const auto next = std::find_if(
-            events->second.begin(), events->second.end(),
-            [&](const CarrierLivenessEvent& event) {
-                return event.sequence > stmtSeq->second;
-            });
-        if (next != events->second.end() && next->isKill &&
-            next->bindingKey == state.backendBindingKey &&
-            next->context == stmtCtx->second) {
-            dead.push_back(name);
+        if (ownership_detail::carrierNoUseBeforeKill(
+                events->second, carrierExits, carrierContexts,
+                carrierAltGroups, state.backendBindingKey, stmtSeq->second,
+                stmtCtx->second)) {
+            dead.push_back(DeadCarrier{name, borrowIds, state.lexicalBorrow});
         }
     }
 
-    for (const std::string& name : dead) {
-        const auto it = varStates.find(name);
-        if (it == varStates.end() || !it->second.lexicalBorrow.has_value()) {
-            continue;
+    for (const DeadCarrier& carrier : dead) {
+        const auto it = varStates.find(carrier.name);
+        if (it != varStates.end() && it->second.lexicalBorrow.has_value() &&
+            carrier.lexicalToken.has_value() &&
+            it->second.lexicalBorrow->borrowId ==
+                carrier.lexicalToken->borrowId) {
+            it->second.lexicalBorrow.reset();
         }
-        const BorrowToken token = *it->second.lexicalBorrow;
-        it->second.lexicalBorrow.reset();
-        // Release by exact borrow id when there is one: two
-        // shared borrows of one owner hold equal tokens, and
-        // equality release could drop the wrong carrier's token.
-        const auto rootIt = varStates.find(token.rootName);
-        if (rootIt == varStates.end() ||
-            rootIt->second.bindingIdentity != token.rootBindingIdentity) {
-            continue;
+        // Release by exact borrow id: two shared borrows of one
+        // owner hold equal tokens, and equality release could
+        // drop the wrong carrier's token.
+        for (auto& [ownerName, ownerState] : varStates) {
+            (void)ownerName;
+            auto& borrows = ownerState.activeBorrows;
+            borrows.erase(
+                std::remove_if(borrows.begin(), borrows.end(),
+                               [&](const BorrowToken& active) {
+                                   return std::find(carrier.borrowIds.begin(),
+                                                    carrier.borrowIds.end(),
+                                                    active.borrowId) !=
+                                          carrier.borrowIds.end();
+                               }),
+                borrows.end());
         }
-        auto& borrows = rootIt->second.activeBorrows;
-        const auto match = token.borrowId != 0
-            ? std::find_if(borrows.rbegin(), borrows.rend(),
-                           [&](const BorrowToken& active) {
-                               return active.borrowId == token.borrowId;
-                           })
-            : std::find(borrows.rbegin(), borrows.rend(), token);
-        if (match != borrows.rend()) {
-            borrows.erase(std::prev(match.base()));
+        // A lexical token without an id (transient acquisition)
+        // releases by equality on its root, as before.
+        if (carrier.lexicalToken.has_value() &&
+            carrier.lexicalToken->borrowId == 0) {
+            const BorrowToken& token = *carrier.lexicalToken;
+            const auto rootIt = varStates.find(token.rootName);
+            if (rootIt != varStates.end() &&
+                rootIt->second.bindingIdentity == token.rootBindingIdentity) {
+                auto& borrows = rootIt->second.activeBorrows;
+                const auto match =
+                    std::find(borrows.rbegin(), borrows.rend(), token);
+                if (match != borrows.rend()) {
+                    borrows.erase(std::prev(match.base()));
+                }
+            }
         }
     }
 }

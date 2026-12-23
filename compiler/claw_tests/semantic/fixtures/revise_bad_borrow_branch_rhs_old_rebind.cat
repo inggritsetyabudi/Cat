@@ -1,0 +1,15 @@
+// One branch's rebind reads the old view on its right-hand
+// side, so the old borrow is live until that rebind and
+// the push before the branch still conflicts.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    if data[0] == 1 {
+        view = view
+    } else {
+        view = data.span()
+    }
+    println(view[0])
+}

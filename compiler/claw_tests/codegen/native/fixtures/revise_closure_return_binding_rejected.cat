@@ -1,6 +1,6 @@
-// Returning a closure binding is staged: only a move literal, a
-// non-capturing literal, or a direct call result may be returned,
-// so a borrow-capture closure cannot escape its creator.
+// Returning a borrow-capture closure binding escapes its
+// owner: admission rejects it by name, and `move` is the
+// spelling for a closure that may be returned.
 fn make() -> fn(Int32) -> Int32 {
     var f: fn(Int32) -> Int32 = |x| x
     if true {

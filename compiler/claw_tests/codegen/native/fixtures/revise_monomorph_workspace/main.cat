@@ -1,8 +1,11 @@
-import src.lib.{ show_it, ident }
+import src.lib.{ Box, make_box, show_it, ident }
 fn main() -> Int32 {
     val n: Int32 = 41
     println(show_it(ref n))
     println(ident(true))
     println(ident(7))
+    val box = make_box()
+    println(box.label())
+    println(ident(String.from("dog")))
     return 0
 }

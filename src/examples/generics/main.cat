@@ -1,6 +1,7 @@
-// Generic functions (PRD section 22 point 1): checked at the
-// definition against their `with` bounds, monomorphized per
-// concrete scalar type argument on the default backend.
+// Generic functions and methods (PRD section 22 points 1-2):
+// checked at the definition against their `with` bounds,
+// monomorphized per concrete type argument / receiver on the
+// default backend, owned type arguments included.
 fn show_it[T](value: ref T) -> String with T: Show {
     return value.show()
 }
@@ -13,6 +14,16 @@ fn ident[T](value: T) -> T {
     return value
 }
 
+shape Box[T] {
+    value: T
+}
+
+implements Box[T] with T: Show {
+    fn label(self: ref) -> String {
+        return self.value.show()
+    }
+}
+
 fn main() -> Int32 {
     val n: Int32 = 41
     println(show_it(ref n))
@@ -22,5 +33,8 @@ fn main() -> Int32 {
     println(zero)
     println(ident(41))
     println(ident(true))
+    println(ident(String.from("cat")))
+    val box: Box[String] = Box { value: String.from("dog") }
+    println(box.label())
     return 0
 }
