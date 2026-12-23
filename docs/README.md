@@ -55,6 +55,10 @@ override the current approved design or compiler evidence.
   [syntax-form inventory](compiler/syntax-form-inventory.md); the
   per-form status summary is the [syntax appendix](language/syntax-appendix.md).
 - [Frontend safety status](compiler/frontend-safety-status.md).
+- [Memory-safety invariants](design/memory-safety-invariants.md) — the
+  safety theorem Cat targets, per-layer invariants, trusted base, and
+  the explicit limits and open gaps (a written formal argument, not a
+  machine-checked proof).
 - [Native LLVM migration notes](compiler/native-llvm-migration.md) and the
   [v0.1–v0.3 acceptance matrix](compiler/v0.1-v0.3-acceptance-matrix.md) —
   dated records; current status is the [status page](compiler/STATUS.md).
