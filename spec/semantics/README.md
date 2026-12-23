@@ -220,8 +220,9 @@ dan
   safe. Bahasa selain `c`, body, `self`, `share`, annotation, dan blok
   kosong pada blok `foreign c` ditolak bernama.
 - Tipe signature dibatasi skalar yang sudah terbukti di admission
-  (`Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`) plus
-  `raw CStr`; bentuk lain ditolak bernama.
+  (`Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`);
+  parameter/return `raw CStr` ditolak bernama di frontend pada
+  deklarasinya, dipakai atau tidak; bentuk lain ditolak bernama.
 
 Status: `G2-PRD-22-FOREIGN` **[diterima compiler]** untuk irisan frontend
 plus irisan skalar native: signature terparse dan terlacak sema/HIR/MIR/LIR
@@ -232,7 +233,7 @@ builder external contract yang sama dengan kontrak aman legacy. Kunci
 penautan `claw.toml` belum dipin, jadi library non-libc belum bisa ditautkan
 dan simbol float libc (libm) belum dieksekusi (kunci/section penautan tebakan
 seperti `[link]`/`libraries` ditolak bernama dengan batas itu, bukan error
-generik); `raw CStr` ditolak bernama di admission, produksi nilainya
+generik); parameter/return `raw CStr` ditolak bernama di frontend pada deklarasinya (dipakai atau tidak; admission tetap menolak sebagai pagar kedua), produksi nilainya
 (`as_c_str` atas `Str`/`String`, konversi implisit literal/teks, tipe katalog
 `CStr`/`OwnedCStr` di luar signature) ditolak bernama bertutor di sema, dan
 callback `fn(...)` serta variadic `...` ditolak bernama — contoh PRD §15

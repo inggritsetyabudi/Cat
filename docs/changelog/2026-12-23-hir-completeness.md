@@ -29,7 +29,10 @@ internal (`__fn_type_args`, `<pattern>`, `<none>`).
 - Closure: tipe parameter (anotasi atau terinferensi dari tipe
   `fn`) dan capture (`var` bila mutable, beserta tipenya)
   dirender, tidak lagi hanya nama.
-- `foreign c`: `raw CStr` mempertahankan `raw`-nya di HIR.
+- `foreign c`: signature skalar dirender utuh di HIR
+  (signature `raw CStr` dan callback `fn` sejak seal fix
+  ditolak bernama di frontend, jadi bukan lagi bentuk yang
+  diterima).
 - F-string: kurung kurawal literal digandakan kembali sehingga
   teks HIR terbaca sebagai literal yang sama.
 - `formatTypeNode` lengkap: `raw`, tipe `fn(A) -> R`,

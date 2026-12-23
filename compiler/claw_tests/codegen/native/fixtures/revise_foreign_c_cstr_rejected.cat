@@ -1,3 +1,5 @@
+// `raw CStr` in a signature is rejected by name in the
+// frontend at the declaration, used or not.
 foreign c {
     fn test_cstr_source() -> raw CStr
     fn strlen(text: raw CStr) -> USize

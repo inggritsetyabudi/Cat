@@ -1,5 +1,7 @@
 // PRD section 22 point 3: `@derive(Show, Default)` on shapes and
-// choices, including a conditional derive on a generic shape.
+// `@derive(Show)` on a choice, including a conditional derive on
+// a generic shape. `@derive(Default)` on a choice is rejected by
+// design (bad_derive_default_choice.cat).
 @derive(Show, Default)
 shape Point {
     x: Int32
@@ -11,7 +13,7 @@ shape Box[T] {
     value: T
 }
 
-@derive(Show, Default)
+@derive(Show)
 choice Token {
     number(Int32)
     word(String)
@@ -25,10 +27,14 @@ fn show_it[T](value: ref T) -> String with T: Show {
 fn main() -> Int32 {
     val p = Point.default()
     val b = Box[Int32].default()
-    val t = Token.default()
+    val t: Token = empty
+    val numbered: Token = number(7)
+    val worded: Token = word("cat".to_string())
     val text = p.show()
     val boxed = show_it(ref b)
     val token_text = t.show()
+    println(numbered.show())
+    println(worded.show())
     val n = Int32.default()
     println(text)
     println(boxed)

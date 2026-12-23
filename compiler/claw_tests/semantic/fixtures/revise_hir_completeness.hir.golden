@@ -12,7 +12,7 @@ hir.choice Maybe[T]
   None
   Some(T)
   hir.facts Maybe send=if T: Send sync=if T: Sync
-hir.foreign c fn strlen(s: raw CStr) -> USize
+hir.foreign c fn abs(value: Int32) -> Int32
 hir.fn make_anchor() -> Result[Anchor[String], String]
   return Ok(Anchor.new("owned".to_string() : String) : Anchor[String]) : Result[Anchor[String], String]
 hir.fn use_try() -> Int32

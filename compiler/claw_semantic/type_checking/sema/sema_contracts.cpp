@@ -632,7 +632,17 @@ void SemanticAnalyzer::checkBoundChecks(
             continue;
         }
         std::string hint;
-        if (check.contract == "Show" || check.contract == "Default") {
+        if (check.contract == "Default" &&
+            lookupChoice(check.actual.name) != nullptr) {
+            // `@derive(Default)` on a choice is rejected by
+            // design (Setya, 2026-12-23); tutor manual only.
+            hint = " Hint: write `implements " +
+                   check.actual.describe() +
+                   " with Default { ... }` by hand in the module "
+                   "that defines '" + check.actual.name +
+                   "' or the contract (`@derive(Default)` on a "
+                   "choice is rejected by design).";
+        } else if (check.contract == "Show" || check.contract == "Default") {
             hint = " Hint: add `@derive(" + check.contract + ")` to '" +
                    check.actual.name + "', or write `implements " +
                    check.actual.describe() + " with " + check.contract +

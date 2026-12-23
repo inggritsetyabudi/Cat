@@ -921,13 +921,14 @@ REJECTED = {
         "main:5:17: function 'main' block 'raw_0': "
         "raw-only or opaque external call 'abs' is not supported by "
         "the native backend yet"),
-    # `raw CStr` crosses no proven boundary yet: a `foreign c` call
-    # returning or taking it is rejected by name at admission, never
-    # silently linked. Per-instruction span: the inner call is at 8:24.
+    # `raw CStr` crosses no proven boundary yet: a `foreign c`
+    # signature returning or taking it is rejected by name in the
+    # frontend at the declaration, used or not, never silently
+    # linked; admission keeps its own rejection as a second fence.
     "foreign-c-cstr": (
         FIXTURES / "revise_foreign_c_cstr_rejected.cat",
-        "`foreign c` call 'test_cstr_source' return type 'raw CStr' "
-        "is not supported by the native backend yet"),
+        "Foreign function 'test_cstr_source' return type "
+        "`raw CStr` is rejected by name"),
     "foreign-aggregate-contract": (
         FIXTURES / "revise_foreign_aggregate_rejected" / "main.cat",
         "main:4:13: function 'main' block 'entry': "
@@ -943,18 +944,16 @@ REJECTED = {
         "native backend yet (Vec[T] is admitted when its element "
         "type resolves natively, owned drop elements included; "
         "Set/Map/Queue storage lowering is staged)"),
-    # Derived choice Default is rejected by design (Setya,
-    # 2026-12-23: no variant chosen, not even the first;
-    # shape/container Default executes above);
-    # sentinel must stay byte-identical.
+    # Derived choice Default is rejected by design in the
+    # frontend (Setya, 2026-12-23: no variant chosen, not even
+    # the first, whether or not `default()` is called;
+    # shape/container Default executes above); sentinel must
+    # stay byte-identical.
     "derive-choice-default-staged": (
         FIXTURES / "revise_builtin_show_default_rejected.cat",
-        "builtin 'Default.default' on type "
-        "'revise_builtin_show_default_rejected::Token' is rejected "
-        "by design: `@derive(Default)` on a choice chooses no "
-        "variant for you, not even the first; construct the variant "
-        "you mean, or write `implements Token with Default { ... }` "
-        "by hand"),
+        "`@derive(Default)` on choice 'Token' is rejected by "
+        "design: a choice chooses no variant for you, not even "
+        "the first."),
     # Monomorphization slice 3 boundary: a closure mentioning
     # a type parameter instantiates natively above, but
     # capturing a `ref T` carrier stays rejected by name,

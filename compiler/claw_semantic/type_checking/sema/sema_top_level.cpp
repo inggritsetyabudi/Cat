@@ -477,7 +477,10 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             // inside `raw { }`, behind a safe wrapper. The supported
             // signature types are exactly the boundary already proven
             // at admission (Int32/Int64/UInt32/UInt64/USize/Float32/
-            // Float64, plus `raw CStr`); anything else is rejected by
+            // Float64); `raw CStr` is rejected by name here at the
+            // declaration, used or not, because its ownership,
+            // nullability, interior-NUL and production rules are not
+            // decided yet; anything else is rejected by
             // name here instead of inventing an unproven C ABI (Bool,
             // Char and small integers need extension attributes,
             // aggregates have no proven C layout).
@@ -493,13 +496,31 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                     return;
                 }
                 if (type.name == "CStr") {
-                    if (!node || !node->isRawForeign) {
-                        reportError(
-                            node ? node->span : fn->span,
-                            "Foreign function '" + fn->name +
-                                "' must spell the C string type `raw CStr` "
-                                "in its `foreign c` signature.");
-                    }
+                    // Sealed at the declaration, whether the
+                    // function is ever called or not: admission
+                    // only sees reachable calls, so an unused
+                    // `raw CStr` signature would otherwise pass
+                    // check and build. No CStr path opens here.
+                    reportError(
+                        node ? node->span : fn->span,
+                        "Foreign function '" + fn->name + "' " +
+                            (isReturn ? std::string("return")
+                                      : std::string("parameter")) +
+                            " type `raw CStr` is rejected by name: "
+                            "how a C string is produced from Cat "
+                            "text, what an interior NUL does, and "
+                            "who owns or may null a returned C "
+                            "string are not decided yet, so no "
+                            "`raw CStr` value can cross `foreign c` "
+                            "today" +
+                            (!node || !node->isRawForeign
+                                 ? " (the spelling would be `raw "
+                                   "CStr`, and that is rejected too)"
+                                 : "") +
+                            ". Hint: cross the boundary with "
+                            "scalars today (for example a length or "
+                            "status Int32/USize), behind a safe "
+                            "wrapper.");
                     return;
                 }
                 if (isReturn && type.name == "Unit" && type.viewKind.empty()) {
@@ -516,7 +537,8 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         " type '" + type.describe() +
                         "' is not a supported `foreign c` type yet "
                         "(supported: Int32, Int64, UInt32, UInt64, USize, "
-                        "Float32, Float64 and `raw CStr`" +
+                        "Float32, Float64; `raw CStr` is rejected by "
+                        "name until its boundary rules are decided" +
                         (isReturn ? ", or no return type for Unit" : "") +
                         (type.name == "Fn" || type.describe().starts_with("fn(")
                              ? "). Hint: C callbacks are staged: the "

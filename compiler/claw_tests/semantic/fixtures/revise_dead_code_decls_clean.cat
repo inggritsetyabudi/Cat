@@ -5,9 +5,10 @@
 // without the choice name being written at the use, a derived
 // `Show` reading fields no code reads explicitly, a static Pool
 // claimed with `take()`, and fields read through a method,
-// compound assignment, and a borrow. `share` fields, a variant
-// of a `@derive(Default)` choice, and view-shape fields are
-// exempt by their guards.
+// compound assignment, and a borrow. `share` fields and
+// view-shape fields are exempt by their guards; both `Mode`
+// variants are constructed (`@derive(Default)` on a choice is
+// rejected by design, so it grants no exemption here).
 shape Point {
     x: Int32
     share y: Int32
@@ -72,7 +73,6 @@ shape Tagged {
     label: Int32
 }
 
-@derive(Default)
 choice Mode {
     on
     off
@@ -109,6 +109,11 @@ fn main() -> Int32 {
     pick mode {
         on { total += 1 }
         off { total += 2 }
+    }
+    val other_mode: Mode = off
+    pick other_mode {
+        on { total += 4 }
+        off { total += 8 }
     }
     val source = "hello"
     scope s {

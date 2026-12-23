@@ -1,10 +1,11 @@
 // HIR completeness: every form sema accepts must render in
 // `claw hir` without placeholders or dropped pieces -- foreign
-// signatures (raw CStr, fn-type callback), casts, annotated and
+// signatures (scalar; raw CStr and fn-callback signatures are
+// rejected by name in the frontend since the seal fix), casts,
 // inferred try bindings, closure parameter types and captures,
 // escaped string/f-string literals, and tuple destructuring.
 foreign c {
-    fn strlen(s: raw CStr) -> USize
+    fn abs(value: Int32) -> Int32
 }
 
 fn make_anchor() -> Result[Anchor[String], String] {
