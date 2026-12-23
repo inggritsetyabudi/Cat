@@ -3,9 +3,12 @@
 // Borrow-conflict check over the MIR CFG.
 //
 // A borrow binding (`val r = ref x`, `val m = ref mut x`, a reborrow
-// of another borrow, a `ref mut` field/index projection) records its
-// root owner and its parent borrow when it is created from another
-// borrow. Backward may-liveness over the CFG decides where each
+// of another borrow, a `ref mut` field/index projection, a carrier
+// such as Span/Maybe[ref Str]/the Arena Result, a pick/try payload
+// inheriting the scrutinee token, a borrow-capture closure) records
+// its root owner set and its parent borrows when it is created from
+// another borrow. Several roots are a may-set: a closure holds every
+// capture, a branch-merged carrier may borrow either branch's owner. Backward may-liveness over the CFG decides where each
 // borrow binding is still going to be used; an instruction conflicts
 // when, while a borrow is live after it, the instruction:
 //   - mutates, moves, drops, or redefines the borrowed owner
@@ -31,22 +34,28 @@
 //     release early there). This MIR check proves the
 //     liveness-level property (no live borrow is invalidated) and
 //     does not replace the AST rule or its tutor diagnostics.
-//   - A borrow binding whose provenance cannot be followed (a call
-//     returning a borrow, branches merging different owners) is
-//     counted as untracked and not conflict-checked.
-//   - Field-path precision is not tracked: borrows of different
-//     fields of one owner share the owner's root here, while the
-//     AST pass tracks access paths. A definite finding therefore
-//     means the root owner is involved; disjoint-field shapes that
-//     the AST pass accepts would surface in the corpus sweep and
-//     must be reported, not silently weakened.
+//   - A borrow binding whose provenance cannot be followed (a
+//     closure call returning a borrow, whose source may be an
+//     argument or a capture; a projection of an anonymous
+//     temporary) is counted as untracked; roots that are known
+//     still conflict-check. Static text borrows no owner.
+//   - Field-path precision is tracked (root + path, index as
+//     wildcard): mutating a disjoint field while a borrow of
+//     another field is live is legal and does not conflict.
 //   - Transient borrows in builtin receiver / call argument
 //     position follow the parameter kind lowering stamped, so a
 //     stamped ref receiver or argument conflicts with a live
 //     ref mut borrow like an explicit ref; an unstamped receiver
 //     is a read and counted untracked in `claw mir-check`.
 //   - A scan over a Vec/Array/Span/Str iterable borrows the owner
-//     shared for the body with the item binding as carrier.
+//     shared for the body with the item binding as carrier,
+//     including a parameter iterable: parameters carry no backend
+//     binding key, so lowering stamps the scan root
+//     "$place.<name>" and keyless parameter events map to the
+//     same identity here. A scan over a literal/temporary
+//     iterable with no named root stays untracked. A scan over
+//     Array[T, N] with N > 0 must enter, so a carrier rebind in
+//     its body kills the old borrow before the read after it.
 
 #include "claw_ir/mir/analysis/mir_cfg.h"
 #include "claw_ir/mir/analysis/mir_uses.h"

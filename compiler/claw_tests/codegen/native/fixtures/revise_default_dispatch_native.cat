@@ -1,0 +1,134 @@
+// Hand-written `Default` dispatch native lowering (PRD
+// section 22 point 3): a type whose `Default` is written by
+// hand in `implements ... with Default` is constructed by
+// dispatching to that method exactly once per value, from an
+// `@derive(Default)` field, an `Array` element (elementwise),
+// a generic impl at concrete arguments reached only through a
+// derived field, and a `T: Default` bound instantiation --
+// the same dispatch a direct `Type.default()` call already
+// made. `Vec`/`Maybe` of a hand-written element stay the
+// empty/`None` value and dispatch nothing. Derived choice
+// `Default` stays rejected by design
+// (revise_builtin_show_default_rejected.cat). The repeated
+// `secret-default` / `token-default` lines pin exactly one
+// dispatch per constructed value, and the owned `String`
+// field pins drop exactly once under the sanitizer subset.
+shape Secret {
+    code: Int32
+    label: String
+}
+
+implements Secret with Default {
+    fn default() -> Secret {
+        println("secret-default")
+        return Secret { code: 42, label: String.from("cat") }
+    }
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        return f"secret({self.code})"
+    }
+}
+
+@derive(Show)
+choice Token {
+    ok(Int32)
+    none
+}
+
+implements Token with Default {
+    fn default() -> Token {
+        println("token-default")
+        return ok(3)
+    }
+}
+
+@derive(Show)
+choice Wrap[T] {
+    some(T)
+    empty
+}
+
+implements Wrap[T] with Default with T: Default {
+    fn default() -> Wrap[T] {
+        return some(T.default())
+    }
+}
+
+@derive(Show)
+shape Empty {
+}
+
+implements Empty with Default {
+    fn default() -> Empty {
+        println("empty-default")
+        return Empty { }
+    }
+}
+
+@derive(Default, Show)
+shape Holder {
+    s: Secret
+    t: Token
+    pair: Array[Secret, 2]
+    items: Vec[Secret]
+    maybe: Maybe[Secret]
+    w: Wrap[Secret]
+    w2: Wrap[Int32]
+    e: Empty
+    n: Int32
+}
+
+fn make[T]() -> T with T: Default {
+    return T.default()
+}
+
+fn main() -> Int32 {
+    // Derived field / Array element / generic-impl dispatch:
+    // s, pair[0], pair[1], and w's payload are four Secret
+    // dispatches; items and maybe dispatch nothing.
+    val h = Holder.default()
+    println(h.show())
+    println(h.s.label)
+    println(h.items.len())
+    println(h.n)
+
+    // Direct container Default over a hand-written element.
+    val pair = Array[Secret, 2].default()
+    println(pair[0].code)
+    println(pair[1].label)
+    var items = Vec[Secret].default()
+    println(items.len())
+    items.push(Secret.default())
+    println(items.len())
+    println(items[0].code)
+    val absent = Maybe[Secret].default()
+    println(absent.show())
+
+    // Bound instantiation at hand-written concrete types,
+    // including the generic impl and a container of them.
+    val bound = make[Secret]()
+    println(bound.code)
+    val bound_wrap = make[Wrap[Secret]]()
+    println(bound_wrap.show())
+    val bound_pair = make[Array[Secret, 2]]()
+    println(bound_pair[1].code)
+    val bound_token = make[Token]()
+    println(bound_token.show())
+
+    val absent_token: Token = none
+    println(absent_token.show())
+    val empty_wrap: Wrap[Int32] = empty
+    println(empty_wrap.show())
+
+    // Repeated construct/drop: four Secret dispatches and one
+    // Token dispatch per Holder, owned fields dropped once.
+    var total = 0
+    scan i over 0..3 {
+        val again = Holder.default()
+        total = total + again.s.code + again.pair[1].code + i
+    }
+    println(total)
+    return 0
+}

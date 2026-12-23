@@ -1,0 +1,27 @@
+// Cross-module hand-written `Default` dispatch: a shared
+// type whose `Default` is written by hand, and a shared
+// `@derive(Default)` shape over it, construct in the
+// importing module by dispatching across the boundary.
+share shape Secret {
+    code: Int32
+    label: String
+}
+
+implements Secret with Default {
+    fn default() -> Secret {
+        println("secret-default")
+        return Secret { code: 42, label: String.from("cat") }
+    }
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        return f"secret({self.code})"
+    }
+}
+
+@derive(Default, Show)
+share shape Holder {
+    s: Secret
+    pair: Array[Secret, 2]
+}

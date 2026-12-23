@@ -120,6 +120,11 @@ struct MirPickCase {
     std::vector<std::string> bindings;
     std::string targetLabel;
     std::vector<std::string> bindingKeys;
+    // Ownership category of each payload binding, aligned with
+    // bindings: a ref/ref mut/carrier payload inherits the
+    // scrutinee's borrow provenance (pick token inheritance),
+    // an owned payload owns its data and inherits nothing.
+    std::vector<MirPlaceKind> bindingPlaceKinds;
 };
 
 struct MirBindingInst {
@@ -220,8 +225,12 @@ struct MirScanInst {
     // (`scan byte over text.as_str()`, `scan x over holder.values`,
     // `scan x over values.span()`): the iterable value itself is
     // a temporary, so lowering stamps the binding the scan borrow
-    // actually holds. Empty when the iterable is a plain binding
-    // (its own key is the root) or a temporary/literal owner.
+    // actually holds. A keyless root place (an ordinary fn
+    // parameter, whose identity is its name) is stamped
+    // "$place.<name>", the identity the borrow check maps keyless
+    // parameter events to. Empty when the iterable is a plain
+    // keyed binding (its own key is the root) or a
+    // temporary/literal owner with no named root.
     std::string iterableRootKey;
     std::string iterableRootName;
     // Field/index path from the root to the iterable place
@@ -272,6 +281,11 @@ struct MirTryInst {
     // scrutinee in consuming position): an owned scrutinee place
     // moves here and the ok/fail binding owns the payload.
     bool consumesScrutinee = false;
+    // Ownership category of the ok/fail payload bindings: a
+    // ref/ref mut/carrier payload inherits the scrutinee's
+    // borrow provenance, like a pick payload.
+    MirPlaceKind okPlaceKind = MirPlaceKind::Unknown;
+    MirPlaceKind failPlaceKind = MirPlaceKind::Unknown;
     IrSpan span;
 };
 

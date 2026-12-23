@@ -337,4 +337,460 @@ void testFieldPathPrecision() {
            "same field mutate during scan conflicts");
 }
 
+
+void testParamRootBorrows() {
+    // Ordinary fn parameters carry no backend binding key (their
+    // identity is the name), so a scan item or reborrow rooted at
+    // a parameter used to be untracked: the scan root stamp was
+    // empty and keyless parameter events were skipped. Lowering
+    // now stamps the scan root as "$place.<name>" and the borrow
+    // check maps keyless parameter events to the same identity.
+    const std::string itemKey = "$local.binding.2";
+    const auto paramFn = [](std::vector<MirBlock> blocks, bool mut) {
+        MirFunction f = fn(std::move(blocks));
+        MirParam param;
+        param.name = "values";
+        param.type = mut ? "ref mut Vec[Int32]" : "ref Vec[Int32]";
+        param.placeKind = mut ? MirPlaceKind::RefMut : MirPlaceKind::Ref;
+        f.params = {param};
+        return f;
+    };
+    const auto pushParam = [](bool mut) {
+        MirCallInst push;
+        push.callee = "values.push";
+        push.builtinTag = "Vec.push";
+        push.builtinReceiver = refValue("values", "", mut);
+        push.args = {value("9")};
+        push.type = "Unit";
+        push.span = IrSpan{9, 1};
+        return push;
+    };
+
+    MirScanInst scan;
+    scan.itemName = "item";
+    scan.itemType = "Int32";
+    scan.iterable = refValue("values", "", true);
+    scan.bodyLabel = "body";
+    scan.exitLabel = "exit";
+    scan.itemBindingKey = itemKey;
+    scan.borrowsIterable = true;
+    scan.iterableRootKey = "$place.values";
+    scan.iterableRootName = "values";
+    scan.span = IrSpan{8, 1};
+
+    // Pushing through the ref mut parameter inside the scan body
+    // while the item is still used conflicts with the scan borrow.
+    const MirFunction bad = paramFn({
+        block("entry", {go("head")}),
+        block("head", {scan}),
+        block("body", {pushParam(true), useRef("item", itemKey, false),
+                       go("head")}),
+        block("exit", {ret()}),
+    }, true);
+    expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "push through scan parameter root conflicts");
+    const MirBorrowCheckResult badBorrows =
+        checkMirBorrows("test", bad, buildMirCfg(bad), {});
+    expect(badBorrows.untrackedBorrowBindings == 0 &&
+               badBorrows.trackedBorrows == 2,
+           "scan over parameter is tracked, not untracked");
+
+    // The same push after the scan has ended is clean.
+    const MirFunction clean = paramFn({
+        block("entry", {go("head")}),
+        block("head", {scan}),
+        block("body", {useRef("item", itemKey, false), go("head")}),
+        block("exit", {pushParam(true), ret()}),
+    }, true);
+    expect(definite(allFindings(clean)) == 0,
+           "push through parameter after scan passes");
+
+    // A reborrow of a ref parameter is tracked under the
+    // parameter root, and mutating the parameter place while the
+    // reborrow is live conflicts.
+    const std::string viewKey = "$local.binding.3";
+    MirBindingInst view = borrowBind("view", viewKey, "values", "", false);
+    view.init->placeKind = MirPlaceKind::Ref;
+    const MirFunction reborrow = paramFn({
+        block("entry", {view, pushParam(false),
+                        useRef("view", viewKey, false), ret()}),
+    }, false);
+    expect(hasCode(allFindings(reborrow), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "mutate parameter while its reborrow live conflicts");
+    const MirBorrowCheckResult reborrowBorrows =
+        checkMirBorrows("test", reborrow, buildMirCfg(reborrow), {});
+    expect(reborrowBorrows.untrackedBorrowBindings == 0 &&
+               reborrowBorrows.trackedBorrows == 2,
+           "reborrow of parameter is tracked, not untracked");
+}
+
+namespace {
+
+// Call whose result temp carries a stamped borrow source
+// (`values.span()`, `arena.try_get(id)` shape).
+MirCallInst borrowCall(
+    const std::string& result, const std::string& ownerName,
+    const std::string& ownerKey, const std::string& type) {
+    MirCallInst call;
+    call.result = result;
+    call.callee = ownerName + ".view";
+    call.builtinReceiver = owned(ownerName, ownerKey);
+    call.receiverParamKind = MirPlaceKind::Ref;
+    call.borrowFromReceiver = true;
+    call.type = type;
+    call.span = IrSpan{8, 1};
+    return call;
+}
+
+MirBindingInst carrierBind(
+    const std::string& name, const std::string& key,
+    const std::string& temp, const std::string& type) {
+    MirBindingInst inst;
+    inst.name = name;
+    inst.type = type;
+    inst.init = value(temp);
+    inst.init->type = type;
+    inst.bindingKey = key;
+    inst.placeKind = MirPlaceKind::Carrier;
+    inst.span = IrSpan{9, 1};
+    return inst;
+}
+
+MirCallInst useCarrier(const std::string& name, const std::string& key) {
+    MirCallInst inst;
+    inst.callee = "println";
+    MirValue arg = value(name, key);
+    arg.placeKind = MirPlaceKind::Carrier;
+    inst.args = {arg};
+    inst.type = "Unit";
+    inst.span = IrSpan{10, 1};
+    return inst;
+}
+
+size_t untrackedOf(const MirFunction& f) {
+    const MirCfg cfg = buildMirCfg(f);
+    return checkMirBorrows("test", f, cfg, {}).untrackedBorrowBindings;
+}
+
+} // namespace
+
+void testCarrierProvenance() {
+    const std::string xKey = "$local.binding.1";
+    const std::string viewKey = "$local.binding.2";
+    // val view = values.span(); mutate owner; use view: the
+    // carrier binding adopts the call temp's borrow provenance.
+    const MirFunction bad = fn({block("entry", {
+        bindOwned("values", xKey),
+        borrowCall("%t0", "values", xKey, "Span[Int32]"),
+        carrierBind("view", viewKey, "%t0", "Span[Int32]"),
+        redefine("values", xKey), useCarrier("view", viewKey), ret(),
+    })});
+    expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "carrier span provenance conflicts with owner mutate");
+    expect(untrackedOf(bad) == 0, "carrier span binding tracked");
+
+    // Carrier copy inherits the same root.
+    const std::string copyKey = "$local.binding.3";
+    MirBindingInst copy;
+    copy.name = "again";
+    copy.type = "Span[Int32]";
+    MirValue copyInit = value("view", viewKey);
+    copyInit.placeKind = MirPlaceKind::Carrier;
+    copy.init = copyInit;
+    copy.bindingKey = copyKey;
+    copy.placeKind = MirPlaceKind::Carrier;
+    copy.span = IrSpan{11, 1};
+    const MirFunction copyBad = fn({block("entry", {
+        bindOwned("values", xKey),
+        borrowCall("%t0", "values", xKey, "Span[Int32]"),
+        carrierBind("view", viewKey, "%t0", "Span[Int32]"), copy,
+        redefine("values", xKey), useCarrier("again", copyKey), ret(),
+    })});
+    expect(hasCode(allFindings(copyBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "carrier copy provenance conflicts with owner mutate");
+
+    // Mutate after the carrier's last use stays clean.
+    const MirFunction clean = fn({block("entry", {
+        bindOwned("values", xKey),
+        borrowCall("%t0", "values", xKey, "Span[Int32]"),
+        carrierBind("view", viewKey, "%t0", "Span[Int32]"),
+        useCarrier("view", viewKey), redefine("values", xKey),
+        use("values", xKey), drop("values", xKey), ret(),
+    })});
+    expect(definite(allFindings(clean)) == 0,
+           "owner mutate after carrier last use passes");
+
+    // A user method returning a borrow of its receiver
+    // (`box.view() -> ref Array[Int32, 3]`): lowering puts the
+    // receiver in args[0], not builtinReceiver, so the stamped
+    // borrowFromReceiver source is that first argument.
+    MirCallInst methodCall;
+    methodCall.result = "%t0";
+    methodCall.callee = "Box.view";
+    MirValue receiver = owned("box", xKey);
+    methodCall.args = {receiver};
+    methodCall.argParamKinds = {MirPlaceKind::Ref};
+    methodCall.borrowFromReceiver = true;
+    methodCall.type = "ref Array[Int32, 3]";
+    methodCall.span = IrSpan{8, 1};
+    const MirFunction methodBad = fn({block("entry", {
+        bindOwned("box", xKey), methodCall,
+        carrierBind("view", viewKey, "%t0", "ref Array[Int32, 3]"),
+        redefine("box", xKey), useCarrier("view", viewKey), ret(),
+    })});
+    expect(hasCode(allFindings(methodBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "method receiver borrow provenance conflicts with mutate");
+    expect(untrackedOf(methodBad) == 0,
+           "method receiver borrow binding tracked");
+}
+
+void testPickTryTokenInheritance() {
+    const std::string arenaKey = "$local.binding.1";
+    const std::string nodeKey = "$local.binding.2";
+    MirPickInst pick;
+    pick.value = value("%t0");
+    pick.value.type = "Result[ref Node, ArenaError]";
+    MirPickCase ok;
+    ok.tag = "Ok";
+    ok.bindings = {"node"};
+    ok.targetLabel = "ok";
+    ok.bindingKeys = {nodeKey};
+    ok.bindingPlaceKinds = {MirPlaceKind::Ref};
+    MirPickCase fail;
+    fail.tag = "Fail";
+    fail.targetLabel = "fail";
+    pick.cases = {ok, fail};
+    pick.span = IrSpan{8, 1};
+    // pick arena.try_get(id) { Ok(node) { reset; use node } }
+    const MirFunction bad = fn({
+        block("entry", {
+            bindOwned("arena", arenaKey),
+            borrowCall("%t0", "arena", arenaKey,
+                       "Result[ref Node, ArenaError]"),
+            pick}),
+        block("ok", {redefine("arena", arenaKey),
+                     useRef("node", nodeKey, false), go("join")}),
+        block("fail", {go("join")}),
+        block("join", {ret()}),
+    });
+    expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "pick payload inherits scrutinee borrow token");
+
+    // An owned payload owns its data: mutating the scrutinee
+    // owner while the payload is used is legal.
+    MirPickInst ownedPick = pick;
+    ownedPick.cases[0].bindingPlaceKinds = {MirPlaceKind::Owned};
+    const MirFunction ownedClean = fn({
+        block("entry", {
+            bindOwned("arena", arenaKey),
+            borrowCall("%t0", "arena", arenaKey,
+                       "Result[ref Node, ArenaError]"),
+            ownedPick}),
+        block("ok", {redefine("arena", arenaKey),
+                     use("node", nodeKey), go("join")}),
+        block("fail", {go("join")}),
+        block("join", {ret()}),
+    });
+    expect(definite(allFindings(ownedClean)) == 0,
+           "owned pick payload inherits no borrow");
+
+    // try ok payload inherits the same way.
+    MirTryInst tryInst;
+    tryInst.value = value("%t0");
+    tryInst.value.type = "Result[ref Node, ArenaError]";
+    tryInst.okName = "node";
+    tryInst.failName = "error";
+    tryInst.failLabel = "fail";
+    tryInst.okBindingKey = nodeKey;
+    tryInst.consumesScrutinee = true;
+    tryInst.okPlaceKind = MirPlaceKind::Ref;
+    tryInst.span = IrSpan{8, 1};
+    const MirFunction tryBad = fn({
+        block("entry", {
+            bindOwned("arena", arenaKey),
+            borrowCall("%t0", "arena", arenaKey,
+                       "Result[ref Node, ArenaError]"),
+            tryInst, redefine("arena", arenaKey),
+            useRef("node", nodeKey, false), ret()}),
+        block("fail", {ret()}),
+    });
+    expect(hasCode(allFindings(tryBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "try payload inherits scrutinee borrow token");
+}
+
+void testClosureCaptureProvenance() {
+    const std::string aKey = "$local.binding.1";
+    const std::string bKey = "$local.binding.2";
+    const std::string fKey = "$local.binding.3";
+    MirCallInst create;
+    create.result = std::string("%t0");
+    create.callee = "closure#0";
+    create.builtinTag = std::string("Closure.create");
+    create.args = {owned("first", aKey), owned("second", bKey)};
+    create.argParamKinds = {MirPlaceKind::Ref, MirPlaceKind::Ref};
+    create.type = "fn() -> USize";
+    create.span = IrSpan{8, 1};
+    MirBindingInst fBind;
+    fBind.name = "measure";
+    fBind.type = "fn() -> USize";
+    fBind.init = value("%t0");
+    fBind.init->placeKind = MirPlaceKind::Ref;
+    fBind.bindingKey = fKey;
+    fBind.placeKind = MirPlaceKind::Ref;
+    fBind.span = IrSpan{9, 1};
+    // Mutating either capture while the closure is still used
+    // conflicts; the closure holds both roots.
+    for (const auto& owner : {std::pair{"first", aKey},
+                              std::pair{"second", bKey}}) {
+        const MirFunction bad = fn({block("entry", {
+            bindOwned("first", aKey), bindOwned("second", bKey),
+            create, fBind, redefine(owner.first, owner.second),
+            useRef("measure", fKey, false), ret(),
+        })});
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "closure capture provenance conflicts with owner mutate");
+        expect(untrackedOf(bad) == 0, "closure binding tracked");
+    }
+    const MirFunction clean = fn({block("entry", {
+        bindOwned("first", aKey), bindOwned("second", bKey),
+        create, fBind, useRef("measure", fKey, false),
+        redefine("first", aKey), use("first", aKey),
+        drop("first", aKey), ret(),
+    })});
+    expect(definite(allFindings(clean)) == 0,
+           "capture mutate after closure last use passes");
+}
+
+void testBranchTempProvenance() {
+    const std::string aKey = "$local.binding.1";
+    const std::string bKey = "$local.binding.2";
+    const std::string viewKey = "$local.binding.3";
+    // Branch result slot stored from two owners: the merged
+    // carrier may borrow either, so mutating either while it is
+    // used conflicts (may-analysis over both roots).
+    const auto storeTemp = [](const std::string& temp) {
+        MirStoreInst store;
+        store.target = "%t2";
+        store.value = value(temp);
+        store.span = IrSpan{8, 1};
+        return store;
+    };
+    MirBindingInst slot;
+    slot.isMutable = true;
+    slot.name = "%t2";
+    slot.type = "ref Str";
+    slot.span = IrSpan{7, 1};
+    const MirFunction bad = fn({block("entry", {
+        bindOwned("first", aKey), bindOwned("second", bKey), slot,
+        borrowCall("%t0", "first", aKey, "ref Str"), storeTemp("%t0"),
+        borrowCall("%t1", "second", bKey, "ref Str"), storeTemp("%t1"),
+        carrierBind("view", viewKey, "%t2", "ref Str"),
+        redefine("second", bKey), useCarrier("view", viewKey), ret(),
+    })});
+    expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "branch-merged carrier tracks both owners");
+    expect(untrackedOf(bad) == 0, "branch-merged carrier tracked");
+}
+
+void testStaticAndParamProvenance() {
+    // A literal Str binding borrows static text: no owner, not
+    // untracked, never a conflict.
+    MirBindingInst literal;
+    literal.name = "greeting";
+    literal.type = "ref Str";
+    literal.init = value("\"hello\"");
+    literal.init->placeKind = MirPlaceKind::Ref;
+    literal.bindingKey = "$local.binding.1";
+    literal.placeKind = MirPlaceKind::Ref;
+    literal.span = IrSpan{5, 1};
+    const MirFunction staticFn = fn({block("entry", {
+        literal, useRef("greeting", "$local.binding.1", false), ret(),
+    })});
+    expect(definite(allFindings(staticFn)) == 0,
+           "static literal view passes");
+    expect(untrackedOf(staticFn) == 0,
+           "static literal view is not untracked");
+
+    // A borrow derived from a ref mut parameter (no binding key
+    // in MIR; the parameter name is its identity) conflicts with
+    // mutating through the parameter while the child is live.
+    const std::string childKey = "$local.binding.2";
+    MirBindingInst child;
+    child.name = "child";
+    child.type = "ref mut String";
+    child.init = refValue("cfg", "", true);
+    child.bindingKey = childKey;
+    child.placeKind = MirPlaceKind::RefMut;
+    child.span = IrSpan{6, 1};
+    MirStoreFieldInst throughParam;
+    throughParam.object = refValue("cfg", "", true);
+    throughParam.field = "port";
+    throughParam.value = value("1");
+    throughParam.span = IrSpan{7, 1};
+    const MirFunction paramBad = fn({block("entry", {
+        child, throughParam, useRef("child", childKey, true), ret(),
+    })});
+    expect(hasCode(allFindings(paramBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "param-derived borrow conflicts with param mutate");
+    expect(untrackedOf(paramBad) == 0, "param-derived borrow tracked");
+}
+
+
+void testMustEnterScanRebind() {
+    const std::string dataKey = "$local.binding.1";
+    const std::string viewKey = "$local.binding.2";
+    const std::string fixedKey = "$local.binding.3";
+    const std::string itemKey = "$local.binding.4";
+    MirScanInst scan;
+    scan.itemName = "n";
+    scan.itemType = "ref Int32";
+    scan.iterable = owned("fixed", fixedKey);
+    scan.iterable.type = "Array[Int32, 2]";
+    scan.bodyLabel = "body";
+    scan.exitLabel = "exit";
+    scan.itemBindingKey = itemKey;
+    scan.borrowsIterable = true;
+    scan.span = IrSpan{8, 1};
+    MirStoreInst rebind;
+    rebind.target = "view";
+    rebind.value = value("%t1");
+    rebind.targetBindingKey = viewKey;
+    rebind.span = IrSpan{9, 1};
+    // Owner mutated before a must-enter scan whose body rebinds
+    // the carrier read after the scan: the old borrow is dead.
+    const MirFunction clean = fn({
+        block("entry", {
+            bindOwned("data", dataKey),
+            borrowCall("%t0", "data", dataKey, "Span[Int32]"),
+            carrierBind("view", viewKey, "%t0", "Span[Int32]"),
+            useCarrier("view", viewKey), redefine("data", dataKey),
+            bindOwned("fixed", fixedKey), go("head")}),
+        block("head", {scan}),
+        block("body", {borrowCall("%t1", "data", dataKey, "Span[Int32]"),
+                       rebind, go("head")}),
+        block("exit", {useCarrier("view", viewKey), ret()}),
+    });
+    expect(definite(allFindings(clean)) == 0,
+           "must-enter scan rebind kills old carrier borrow");
+    // The same shape over a Vec (may enter zero times) keeps
+    // the old borrow possibly live at the mutation.
+    MirScanInst vecScan = scan;
+    vecScan.iterable.type = "Vec[Int32]";
+    MirFunction bad = clean;
+    bad.blocks[1].insts = {vecScan};
+    expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "may-enter scan rebind keeps old carrier borrow live");
+}
+
 } // namespace claw::frontend::mir_analysis_tests

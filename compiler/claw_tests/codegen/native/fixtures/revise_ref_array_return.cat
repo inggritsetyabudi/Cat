@@ -1,0 +1,109 @@
+// Returning `ref Array[T, N]` on the default backend: the result
+// carries the caller's owner address (like a `ref Array`
+// parameter), never an element copy, so index/len/is_empty/scan/
+// span through the returned view reach the owner's elements and
+// owned elements are dropped exactly once, by the owner. The
+// caller keeps the owner borrowed while the view is live
+// (negative companions revise_bad_ref_array_return_*), and the
+// borrow ends at the view's last use. The default-matrix gate
+// relinks this fixture under ASan/UBSan/LSan: a leak or double
+// drop fails it.
+shape Box {
+    values: Array[Int32, 3]
+}
+
+implements Box {
+    fn view(self: ref) -> ref Array[Int32, 3] {
+        return ref self.values
+    }
+}
+
+fn identity(xs: ref Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return xs
+}
+
+fn outer(xs: ref Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return identity(ref xs)
+}
+
+fn tail(xs: ref Array[Int32, 3]) -> ref Array[Int32, 3] {
+    xs
+}
+
+fn downgrade(xs: ref mut Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return ref xs
+}
+
+fn generic_identity[T](xs: ref Array[T, 2]) -> ref Array[T, 2] {
+    return xs
+}
+
+fn first_row(xs: ref Array[Array[Int32, 2], 2]) -> ref Array[Int32, 2] {
+    return ref xs[0]
+}
+
+fn names(xs: ref Array[String, 2]) -> ref Array[String, 2] {
+    return xs
+}
+
+fn read_all(values: ref Array[Int32, 3]) -> Int32 {
+    var total: Int32 = 0
+    scan item over values {
+        total += item
+    }
+    return total
+}
+
+fn main() -> Int32 {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    val view = identity(ref values)
+    println(view.len())
+    println(view.is_empty())
+    println(view[0] + view[2])
+    println(read_all(ref view))
+    val part = view.span(1, 3)
+    println(part[0] + part[1])
+    println(outer(ref values)[2])
+    println(tail(ref values)[1])
+    println(identity(ref values)[0])
+    println(f"{view}")
+    values[0] = 99
+    println(values[0])
+
+    var other: Array[Int32, 3] = [10, 20, 30]
+    val downgraded = downgrade(ref mut other)
+    println(downgraded[1])
+    println(read_all(ref downgraded))
+
+    var rebound = identity(ref other)
+    println(rebound[0])
+    rebound = identity(ref values)
+    other[0] = 100
+    println(rebound[0])
+    println(other[0])
+
+    var pair: Array[Int32, 2] = [7, 8]
+    val pair_view = generic_identity(ref pair)
+    println(pair_view[0] + pair_view[1])
+
+    var nested: Array[Array[Int32, 2], 2] = [[1, 2], [3, 4]]
+    val row = first_row(ref nested)
+    println(row[0] + row[1])
+
+    var box = Box { values: [4, 5, 6] }
+    val box_view = box.view()
+    println(box_view[2])
+    println(read_all(ref box_view))
+
+    var words: Array[String, 2] = [String.from("a"), String.from("bb")]
+    val word_view = names(ref words)
+    println(word_view.len())
+    println(word_view[1].len())
+    var total: USize = 0
+    scan item over word_view {
+        total += item.len()
+    }
+    println(total)
+    println(words[0].len())
+    return 0
+}

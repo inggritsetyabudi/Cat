@@ -1,0 +1,14 @@
+// The owner stays borrowed while a returned `ref Array` view is
+// live: replacing the owner under the view is rejected (the
+// owned-element analogue would free elements under the view).
+fn identity(xs: ref Array[String, 2]) -> ref Array[String, 2] {
+    return xs
+}
+
+fn main() -> Int32 {
+    var words: Array[String, 2] = [String.from("a"), String.from("bb")]
+    val view = identity(ref words)
+    words = [String.from("ccc"), String.from("d")]
+    println(view[0].len())
+    return 0
+}

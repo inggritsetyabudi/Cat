@@ -56,15 +56,15 @@ void validate_function(const DirectProgram& program, const LirFunction& function
         reject_admission("function '" + function.name + "' symbol '" + function.linkage.symbol +
             "' collides with the direct native entry/runtime symbols.");
     }
-    const DirectTypeInfo return_info =
-        require_admitted_type(context, function.returnType, "return");
-    if (return_info.kind == DirectTypeKind::Ref &&
-        resolve_direct_type(program, return_info.element_type)->kind ==
-            DirectTypeKind::Array) {
-        reject_admission("function '" + function.name + "' return type '" +
-            function.returnType +
-            "' is not supported by the native backend yet (ref Array is not supported yet).");
-    }
+    // A `ref Array[T, N]` return is admitted: it carries the
+    // owner's address (direct_ref_array_is_address), exactly like
+    // a `ref Array` parameter, so the caller's view reaches the
+    // owner's elements and owned elements drop once, with the
+    // owner. Sema/ownership prove the view derives from a
+    // borrowed parameter and keep the owner borrowed while the
+    // returned view is live; a `ref mut` return stays rejected
+    // in sema (CAT0006).
+    require_admitted_type(context, function.returnType, "return");
     const std::string return_type = normalize_direct_type(function.returnType);
     const bool return_pass_ok = return_type == "Unit"
         ? (function.returnPassKind == AbiPassKind::Void ||
@@ -84,7 +84,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
         // admitted: direct_param_is_address passes the owner's
         // address (inline storage, like Pool), so index/scan/span/
         // store/replace reach the caller's elements. Returning a
-        // ref Array stays rejected above.
+        // ref Array passes the same address back (above).
         // A Unit parameter is a stored zero-size value ([0 x i8]
         // by value); its layout pass kind is Void.
         if (param.passKind != AbiPassKind::Scalar && param.passKind != AbiPassKind::Direct &&
@@ -379,8 +379,16 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         call->kind == LirCallKind::ModuleDirect) {
                         const LirFunction* callee =
                             resolve_direct_callee(program, call->callee, call->calleeSymbol);
+                        // An Indirect result identity holds its
+                        // result-slot address; a `ref Array[T, N]`
+                        // result identity holds the owner's
+                        // address itself (pointer return ABI), so
+                        // index/scan/span/field access on the call
+                        // result reaches the owner, not a copy.
                         result_is_address = callee != nullptr &&
-                            callee->returnPassKind == AbiPassKind::Indirect;
+                            (callee->returnPassKind == AbiPassKind::Indirect ||
+                             direct_ref_array_is_address(
+                                 program, callee->returnType));
                     } else if (call->kind == LirCallKind::Builtin) {
                         const std::string builtin_tag =
                             call->builtinTag.value_or(tail_segment(call->callee));
@@ -618,9 +626,9 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                     // drop for the borrow, so mutation through a local
                     // `ref mut` binding reaches the owner. A local ref
                     // Array object holds the array address the same way
-                    // (the Arena.alloc result proves it), as does a
-                    // ref Array parameter; only a ref Array return
-                    // stays outside.
+                    // (the Arena.alloc result proves it), as do a
+                    // ref Array parameter and a returned ref Array
+                    // bound to a local.
                     const auto inner = resolve_direct_type(program, object_info.element_type);
                     if (!inner.has_value() ||
                         inner->kind == DirectTypeKind::Ref) {

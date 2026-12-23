@@ -215,12 +215,12 @@ compiler yang membuktikan keamanan dan menutor perbaikan.
 | tulis lewat carrier `ref mut` scalar | borrow tetap hidup selama carrier hidup | N | STATUS Ownership (carrier evidence) |
 | reborrow carrier lokal untuk satu call | bersarang di bawah borrow-nya sendiri | N | STATUS Ownership |
 | return `ref mut` view | ditolak sema `CAT0006` | R | STATUS Fixed arrays; FFI F-TYPE-06 |
-| return `ref Array[T, N]` | ditolak bernama di admission native | R | STATUS Fixed arrays |
+| return `ref Array[T, N]` | hasil membawa alamat owner caller (ABI ptr seperti parameter); owner tetap terpinjam selama view hidup, return view lokal ditolak sema, `ref mut` tetap `CAT0006` | N | STATUS Fixed arrays; CL23 ref-array-return (`revise_ref_array_return.cat` exact debug+release + sanitizer) |
 | discard temporary owned / must-use tak dipakai | ikat atau `val _ = ...`, cegah bocor diam | R | SFI; FFI F-STMT-16 |
 | partial move field owned | proyeksi owned tak dipindah sebagian | R | FFI F-EXPR-16 |
 | `Span` hasil `ref Vec` menahan owner | ganti owner di bawah span hidup ditolak check | N | STATUS Vec/Span (`revise_vec_span_return.cat`) |
 | mutasi owner di dalam `scan` atas koleksi/Str | token borrow owner dipegang scan, `CAT0202` | R | STATUS Span range (tutup use-after-free Str) |
-| MIR move/borrow gate (dataflow CFG gerbang kedua) | cek liveness kedua; untracked: argumen builtin/foreign, scrutinee pick/try/scan, provenance borrow hasil call, presisi field-path | C | STATUS Ownership (bukan checker utama) |
+| MIR move/borrow gate (dataflow CFG gerbang kedua) | cek liveness kedua; terlacak: argumen/receiver builtin-foreign-closure, scrutinee pick/try mengonsumsi, scan borrow termasuk root parameter, presisi field-path, carrier + copy-nya, token warisan pick/try, capture closure (multi-root), branch-merge may-set, borrow turunan parameter/static, rebind scan must-enter; residual untracked: borrow hasil call closure (sumber argumen vs capture ambigu), proyeksi temporary anonim, scan literal/temporary tanpa root bernama | C | STATUS Ownership (bukan checker utama); CL23 mir-dataflow-tracked-calls-scrutinee + mir-param-root-borrows + mir-borrow-provenance |
 
 ## 7. Koleksi: Array/Vec/Span/Set/Map/Queue/Arena/Pool
 
@@ -308,7 +308,7 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 | `Show` kontainer/tulisan tangan/`ArenaError` (field/payload/elemen/bound/f-string) | `Vec`/`Array`/`Span` sebagai literal koleksi `[elemen, ...]`, `Range` sebagai `1..3`/`1..=3`, dispatch metode manual generik konkret, `ArenaError` nama varian; `Set`/`Map`/`Queue` tetap R bernama | N | CL23 container-show-native (`revise_container_show_native.cat` exact + sanitizer, workspace exact) |
 | `Show` builtin scalar/teks (lewat interpolasi f-string) | render builtin ke `String` owned | N | STATUS Annotations; FFI F-BUILTIN-09 |
 | `@derive(Default)` choice | ditolak by design (keputusan Setya 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
-| derive shape berfield `Default` hand-written | dispatch ke metode manual dari konstruksi derive belum dibangun; call langsung jalan | R | CL22 derive-default-native |
+| `Default` tulisan tangan (field derive/elemen `Array`/impl generik konkret/bound `T: Default`/share lintas modul) | dispatch ke metode `default()` manual tepat sekali per nilai; `Vec`/`Maybe` elemen manual tetap kosong/`None` tanpa dispatch; derive choice `Default` tetap R by design | N | CL23 default-dispatch-native (`revise_default_dispatch_native.cat` exact + sanitizer, workspace exact) |
 | anotasi tak dikenal `@sparkle`/`@inline`, tanpa `@`, argumen nyasar, duplikat, target salah | daftar tertutup, error bernama tak diabaikan | R | SFI annotations; FFI F-DECL-20 |
 
 ## Hitungan N/C/R per kelompok
@@ -319,11 +319,13 @@ dari kolom Status di atas pada basis `01bbd87` + irisan
 monomorphization 2 + irisan closure-koleksi/foreign-CStr/
 `@test`-signature + irisan derived Show + irisan
 monomorphization closure + irisan container/
-hand-written/ArenaError Show 23 Des 2026. Ini bukan
+hand-written/ArenaError Show + irisan return
+`ref Array[T, N]` + irisan dispatch `Default` tulisan tangan
+23 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (506 ID: 91 `[diterima compiler]` / 291 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah kedua irisan 23 Des 2026
-(monomorphization closure + container Show), CL23) —
+ledger G2 (507 ID: 92 `[diterima compiler]` / 291 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah irisan dispatch `Default`
+tulisan tangan 23 Des 2026, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -335,12 +337,12 @@ dibaca sebagai persen kelengkapan bahasa.
 | 3 Tipe dan generik | 14 | 1 | 6 | 0 | 21 |
 | 4 Ekspresi/operator/auto-deref | 23 | 0 | 10 | 1 | 34 |
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
-| 6 Ownership/borrow/move | 7 | 1 | 7 | 0 | 15 |
+| 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 8 | 0 | 21 |
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
-| 10 Anotasi/derive | 6 | 2 | 4 | 0 | 12 |
-| **Total** | **112** | **8** | **66** | **2** | **188** |
+| 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
+| **Total** | **114** | **8** | **64** | **2** | **188** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -530,21 +532,35 @@ compiler tidak dijalankan lokal (bukti CI).
   `G2-CONTAINER-SHOW-NATIVE` (gabungan integrasi9: 506 ID, 91 diterima). Sumber
   CL23 container-show-native.
 
-## Yang belum terverifikasi / tertunda
+### Return `ref Array[T, N]` (23 Des 2026)
 
-- Status N di sini adalah klaim dokumen sumber (fixture/gate yang
-  disebut), bukan probe ulang saat lampiran ini dimasukkan ke repo;
-  lane dokumen ini tidak build.
-- Baris basi FFI/SFI/SPEC yang disebut di kepala sudah diselaraskan
-  22 Des 2026. Baris basi lain yang terlihat saat itu tetapi tidak
-  disentuh slice ini: SFI baris stored `Unit` (masih "honestly
-  rejected / escalated", padahal STATUS mencatat stored `Unit`
-  native sejak 21 Des 2026), catatan konflik seeding SFI (batas
-  elemen Array, operator staged, closure/f-string, Unit), dan
-  README root yang masih menyebut closure/f-string
-  frontend-tracked — semuanya menunggu slice dokumen tersendiri
-  agar tidak dicampur ke lampiran ini.
-- Tiga entri `?` tetap terbuka: visibilitas field `view shape`
-  lintas modul, generic `of`, dan dead code
-  shape/choice/static/method. Statusnya tidak dikarang di sini;
-  keputusan/cakupannya milik Setya dan slice berikutnya.
+- **Delta entri**: return `ref Array[T, N]` R→N (kelompok 6),
+  total gabungan integrasi10 114/8/64/2 dari 188. Hasil membawa alamat owner caller
+  (ABI ptr seperti parameter `ref Array`), bukan salinan elemen:
+  identity/chained/implicit-tail/downgrade `ref mut`→`ref`/
+  generik/method field/nested row atas elemen plain dan owned
+  jalan exact debug+release + sanitizer
+  (`revise_ref_array_return.cat`); owner tetap terpinjam selama
+  view hasil return hidup (mutasi/ganti owner ditolak check),
+  return view Array lokal ditolak sema, return `ref mut` tetap
+  ditolak sema `CAT0006`. Ledger tidak berubah label (irisan
+  elemen koleksi yang sama). Sumber CL23 ref-array-return.
+
+### Dispatch Default tulisan tangan (23 Des 2026)
+
+- **Delta entri**: kelompok 10 entri derive shape berfield
+  `Default` hand-written R→N (total gabungan integrasi10 114/8/64/2 dari 188).
+  Tipe `implements ... with Default` dibangun dengan
+  dispatch ke metodenya tepat sekali per nilai dari field
+  `@derive(Default)`, elemen `Array`, impl generik pada
+  argumen konkret (scan Default monomorphizer), bound
+  `T: Default`, dan share lintas modul; `Vec`/`Maybe`
+  elemen manual tetap kosong/`None` tanpa dispatch
+  (`revise_default_dispatch_native.cat` exact debug+release
+  + sanitizer, `revise_default_dispatch_workspace/` exact).
+  Tetap R by design: derive choice `Default`. Tetap R
+  bernama: `Set`/`Map`/`Queue`, view,
+  `Id`/`Arena`/`Pool`/`Anchor`/closure, parameter generik
+  belum terinstansiasi. Ledger +1 baris
+  `G2-DEFAULT-DISPATCH-NATIVE` (507 ID, 92 diterima).
+  Sumber CL23 default-dispatch-native.

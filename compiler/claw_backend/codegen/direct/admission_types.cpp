@@ -1209,6 +1209,16 @@ bool is_direct_ref_mut_scalar_type(
          inner->kind == DirectTypeKind::Float);
 }
 
+bool direct_ref_array_is_address(
+    const DirectProgram& program, std::string_view type_text) {
+    const std::string normalized = normalize_direct_type(type_text);
+    if (!is_direct_ref_type(normalized)) {
+        return false;
+    }
+    const auto inner = resolve_direct_type(program, strip_direct_ref(normalized));
+    return inner.has_value() && inner->kind == DirectTypeKind::Array;
+}
+
 bool direct_param_is_address(
     const DirectProgram& program, const frontend::LirParam& param) {
     if (param.passKind == frontend::AbiPassKind::Indirect) {

@@ -31,6 +31,11 @@
 //     payload pick, the `is` test) is a read. A scan over a
 //     Vec/Array/Span/Str iterable borrows the owner shared for
 //     the body, with the item binding as the borrow carrier;
+//   - a ref/ref mut/carrier pick or try payload inherits the
+//     scrutinee's borrow provenance (token inheritance), a
+//     choice/view-shape aggregate holds its borrow fields'
+//     provenance, and a borrow-capture closure holds one
+//     provenance source per capture;
 //   - discard, branch condition, unary/binary operands, and
 //     field/index objects are reads;
 //   - store-field / store-index objects and through-borrow store

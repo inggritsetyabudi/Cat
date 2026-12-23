@@ -26,6 +26,20 @@ bool default_supported(
     if (!resolved.has_value()) {
         return false;
     }
+    // A hand-written `implements ... with Default` method is
+    // the type's own Default: dispatch to it exactly as a
+    // direct `Type.default()` call does. This wins over every
+    // builtin or derived construction of the same type (the
+    // frontend overlap rule keeps the two from coexisting),
+    // and a generic impl reaches here as its concrete
+    // monomorphized copy. The method body is admitted as an
+    // ordinary function, so its own construction needs no
+    // recursion here.
+    if ((resolved->kind == DirectTypeKind::Shape ||
+         resolved->kind == DirectTypeKind::Choice) &&
+        direct_handwritten_default(program, target) != nullptr) {
+        return true;
+    }
     switch (resolved->kind) {
     case DirectTypeKind::Vec:
         // Empty Vec: the frontend admits the contract exactly when
@@ -93,6 +107,42 @@ bool direct_default_supported(
         program, normalize_direct_type(type_text), active);
 }
 
+namespace {
+
+bool is_default_method_name(const std::string& name) {
+    const std::size_t dot = name.rfind('.');
+    if (dot == std::string::npos) {
+        return false;
+    }
+    const std::string member = name.substr(dot + 1);
+    return member == "default" || member.rfind("default$mono$", 0) == 0;
+}
+
+} // namespace
+
+const LirFunction* direct_handwritten_default(
+    const DirectProgram& program, std::string_view type_text) {
+    const std::string target =
+        strip_direct_ref(normalize_direct_type(type_text));
+    const LirFunction* found = nullptr;
+    for (const LirFunction* function : program.functions) {
+        if (function->contractName != "Default" ||
+            !function->params.empty() ||
+            !is_default_method_name(function->name) ||
+            strip_direct_ref(normalize_direct_type(
+                function->returnType)) != target) {
+            continue;
+        }
+        if (found != nullptr && found != function) {
+            // Two implementations for one type cannot coexist
+            // (frontend overlap rule); never guess between them.
+            return nullptr;
+        }
+        found = function;
+    }
+    return found;
+}
+
 namespace admission_detail {
 
 // Builtins admitted direct are exactly the families proven native on
@@ -154,8 +204,12 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // pinned by the frontend contract facts. Derived choice
         // Default is rejected by design (decided 2026-12-23: no
         // variant is chosen for the programmer, not even the
-        // first); Set/Map/Queue, view, Id/Arena/Pool/Anchor/
-        // closure, and uninstantiated generic-parameter Show and
+        // first); hand-written Default dispatch (a derived
+        // field, a container element, a `T: Default` bound
+        // instantiation, generic impls at concrete arguments)
+        // lowers the same way hand-written Show dispatch does;
+        // Set/Map/Queue, view, Id/Arena/Pool/Anchor/closure, and
+        // uninstantiated generic-parameter Show/Default and
         // ArenaError Default stay staged by name. A hand-written
         // contract method called directly still lowers as an
         // ordinary method call and never reaches this tag; this
@@ -237,12 +291,15 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 "' on type '" + call.type +
                 "' is not supported by the native backend yet: only "
                 "builtin scalar/text/Unit, container (empty Vec, "
-                "elementwise Array, None Maybe), and "
-                "`@derive(Default)` shape Default lowers natively "
-                "today; generic-parameter and "
-                "hand-written-field Default lowering is staged "
-                "(frontend tracking only); construct the value "
-                "explicitly, or write the method by hand in an "
+                "elementwise Array, None Maybe), "
+                "`@derive(Default)` shape, and hand-written "
+                "`implements ... with Default` dispatch Default "
+                "lowers natively today; Set/Map/Queue, view, "
+                "Id/Arena/Pool/Anchor/closure, and "
+                "uninstantiated generic-parameter Default "
+                "lowering is staged (frontend tracking only); "
+                "construct the value explicitly, or write the "
+                "method by hand in an "
                 "`implements ... with Default` block today.");
         }
         require_result_type(target);

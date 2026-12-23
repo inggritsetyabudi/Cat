@@ -1,0 +1,13 @@
+// The owner stays borrowed while a returned `ref Array` view is
+// live: an indexed store into the owner is rejected.
+fn identity(xs: ref Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return xs
+}
+
+fn main() -> Int32 {
+    var values: Array[Int32, 3] = [1, 2, 3]
+    val view = identity(ref values)
+    values[0] = 99
+    println(view[0])
+    return 0
+}

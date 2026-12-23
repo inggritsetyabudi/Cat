@@ -224,5 +224,12 @@ void testReborrow();
 void testScanBorrowConflict();
 void testStampedReceiverBorrow();
 void testFieldPathPrecision();
+void testParamRootBorrows();
+void testCarrierProvenance();
+void testPickTryTokenInheritance();
+void testClosureCaptureProvenance();
+void testBranchTempProvenance();
+void testStaticAndParamProvenance();
+void testMustEnterScanRebind();
 
 } // namespace claw::frontend::mir_analysis_tests

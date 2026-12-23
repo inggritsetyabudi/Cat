@@ -343,9 +343,12 @@ MirValue lowerExpr(
         cases.reserve(pickExpr->branches.size());
         for (const auto& branch : pickExpr->branches) {
             auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
-            cases.push_back(MirPickCase{
+            MirPickCase pickCase{
                 branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
-                std::move(bindingKeys)});
+                std::move(bindingKeys)};
+            pickCase.bindingPlaceKinds =
+                flatPickCaseBindingKinds(sema, pickedType, branch);
+            cases.push_back(std::move(pickCase));
         }
         MirPickInst pickInst{value, cases};
         pickInst.consumesScrutinee = pickedType &&
@@ -417,22 +420,13 @@ MirValue lowerExpr(
             resultValue.borrowedOwners = std::move(borrowedOwners);
             resultValue.projectionBorrow =
                 hasOwnedTupleField(*resultResolvedType);
-            resultValue.borrowRootKey = object.bindingKey.empty()
-                ? object.borrowRootKey
-                : object.bindingKey;
-            resultValue.borrowRootName = object.bindingKey.empty()
-                ? object.borrowRootName
-                : object.text;
-            resultValue.borrowRootKind = object.bindingKey.empty()
-                ? object.borrowRootKind
-                : object.placeKind;
-            resultValue.borrowPath = object.borrowPath.empty()
-                ? member->member
-                : object.borrowPath + "." + member->member;
+            stampBorrowRoot(resultValue, object, member->member);
             return resultValue;
         }
         appendTemporaryDrops(context, blockIndex, borrowedOwners);
-        return MirValue{result, type, false};
+        MirValue resultValue{result, type, false};
+        stampBorrowRoot(resultValue, object, member->member);
+        return resultValue;
     }
     if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
         const MirValue object = lowerExpr(sema, index->object.get(), context, blockIndex);
@@ -469,22 +463,13 @@ MirValue lowerExpr(
             resultValue.borrowedOwners = std::move(borrowedOwners);
             resultValue.projectionBorrow =
                 hasOwnedTupleField(*resultResolvedType);
-            resultValue.borrowRootKey = object.bindingKey.empty()
-                ? object.borrowRootKey
-                : object.bindingKey;
-            resultValue.borrowRootName = object.bindingKey.empty()
-                ? object.borrowRootName
-                : object.text;
-            resultValue.borrowRootKind = object.bindingKey.empty()
-                ? object.borrowRootKind
-                : object.placeKind;
-            resultValue.borrowPath = object.borrowPath.empty()
-                ? std::string("*")
-                : object.borrowPath + ".*";
+            stampBorrowRoot(resultValue, object, "*");
             return resultValue;
         }
         appendTemporaryDrops(context, blockIndex, borrowedOwners);
-        return MirValue{result, type, false};
+        MirValue resultValue{result, type, false};
+        stampBorrowRoot(resultValue, object, "*");
+        return resultValue;
     }
     if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
         if (borrow->isMutable) {
@@ -1085,6 +1070,18 @@ MirValue lowerExpr(
         }
 
         const std::string result = context.tempName();
+        std::optional<MirValue> borrowSourceValue;
+        if (borrowFromReceiver && builtinReceiver.has_value()) {
+            borrowSourceValue = builtinReceiver;
+        } else if (borrowFromReceiver && methodReceiver.has_value() &&
+                   !args.empty()) {
+            // User-method receiver is args[0]; keep the borrow
+            // root chain for a later call taking this result.
+            borrowSourceValue = args.front();
+        } else if (borrowSourceArg.has_value() &&
+                   *borrowSourceArg < args.size()) {
+            borrowSourceValue = args[*borrowSourceArg];
+        }
         MirCallInst inst{
             result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
         inst.typeArgs = callTypeArgs;
@@ -1095,6 +1092,26 @@ MirValue lowerExpr(
         appendPostCallDrops();
         MirValue resultValue{result, type, false};
         resultValue.borrowedOwners = std::move(returnedBorrowOwners);
+        // A borrow result names its source root on the value too,
+        // so a later call taking this temp as its borrow source
+        // (`choose_view(outer.as_str())`) keeps the chain.
+        const MirValue* borrowSource = borrowSourceValue.has_value()
+            ? &*borrowSourceValue
+            : nullptr;
+        if (borrowSource) {
+            resultValue.borrowRootKey = borrowSource->bindingKey.empty()
+                ? borrowSource->borrowRootKey
+                : borrowSource->bindingKey;
+            resultValue.borrowRootName = !borrowSource->bindingKey.empty()
+                ? borrowSource->text
+                : (borrowSource->borrowRootName.empty()
+                       ? borrowSource->text
+                       : borrowSource->borrowRootName);
+            resultValue.borrowRootKind = borrowSource->bindingKey.empty()
+                ? borrowSource->borrowRootKind
+                : borrowSource->placeKind;
+            resultValue.borrowPath = borrowSource->borrowPath;
+        }
         return resultValue;
     }
 

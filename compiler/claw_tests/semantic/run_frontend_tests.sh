@@ -2006,6 +2006,17 @@ run_check_fail "replacing a Vec while a returned span is live is rejected" \
   "still borrowed"
 run_check_pass "span returned from a ref Vec parameter checks" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_vec_span_return.cat"
+run_check_pass "ref Array returned from a ref parameter checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_ref_array_return.cat"
+run_check_fail "returning a ref Array of a local is rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_array_return_local.cat" \
+  "must come from one of the function's ref parameters"
+run_check_fail "mutating an owner while a returned ref Array is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_array_return_mutate_owner.cat" \
+  "still borrowed"
+run_check_fail "replacing an owner while a returned ref Array is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_array_return_reassign_owner.cat" \
+  "still borrowed"
 # Span range + unrestricted collection elements (Setya 2026-12-19,
 # PRD section 22 points 4-5), frontend tracking slice: span(a, b) /
 # try_span(a, b) / replace and Array[T, N]/Vec[T]/Span[T]/Set[T]/

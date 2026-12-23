@@ -219,4 +219,46 @@ if [[ "$report" != *"scrutinee-consumes=0"* ]]; then
   exit 1
 fi
 
+# Scan items and reborrows rooted at a function parameter are
+# tracked: parameters carry no backend binding key, so the scan
+# root is stamped "$place.<name>" and keyless parameter events
+# map to the same identity in the borrow check. Before this, the
+# fixture reported scan-borrows=0, tracked-borrows=0, and
+# untracked-borrow-bindings=1. With borrow provenance merged,
+# the Span parameter carrier is counted too (tracked-borrows=8).
+# Definite paths (push through the parameter root during the
+# scan / while a reborrow is live) are in
+# mir_borrow_analysis_tests.cpp.
+param_root_fixture="$SCRIPT_DIR/fixtures/mir-dataflow-param-root.cat"
+check_ok "mir-dataflow-param-root" "$param_root_fixture"
+report="$("$CLAW_EXE" mir-check "$param_root_fixture" 2>&1)"
+for expect in \
+  "scan-borrows=3" \
+  "tracked-borrows=8" \
+  "untracked-borrow-bindings=0"; do
+  if [[ "$report" != *"$expect"* ]]; then
+    echo "mir-check param-root fixture missing $expect" >&2
+    echo "$report" >&2
+    exit 1
+  fi
+done
+
+# Borrow provenance: carrier bindings, pick/try token
+# inheritance, closure captures, branch-merged views, static
+# text, and parameter-derived borrows are tracked, with no
+# untracked borrow bindings. Definite paths for these shapes
+# are in mir_borrow_analysis_tests.cpp.
+provenance_fixture="$SCRIPT_DIR/fixtures/mir-borrow-provenance.cat"
+check_ok "mir-borrow-provenance" "$provenance_fixture"
+report="$("$CLAW_EXE" mir-check "$provenance_fixture" 2>&1)"
+for expect in \
+  "tracked-borrows=11" \
+  "untracked-borrow-bindings=0"; do
+  if [[ "$report" != *"$expect"* ]]; then
+    echo "mir-check provenance fixture missing $expect" >&2
+    echo "$report" >&2
+    exit 1
+  fi
+done
+
 echo "mir-check tests passed"

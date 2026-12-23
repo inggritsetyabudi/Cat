@@ -2,11 +2,117 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (150 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (257 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 
 ## 2026-12
 
+- [`2026-12-23-default-dispatch-native.md`](./2026-12-23-default-dispatch-native.md) — Dispatch `Default` tulisan tangan native (23 Dec 2026)
+- [`2026-12-23-test-signature.md`](./2026-12-23-test-signature.md) — Validasi signature `@test` — 23 Des 2026
+- [`2026-12-23-ref-array-return.md`](./2026-12-23-ref-array-return.md) — Return `ref Array[T, N]` native (23 Dec 2026)
+- [`2026-12-23-monomorph-method-owned-native.md`](./2026-12-23-monomorph-method-owned-native.md) — Monomorphization slice 2: generic methods and owned type arguments native (23 Dec 2026)
+- [`2026-12-23-monomorph-closure-native.md`](./2026-12-23-monomorph-closure-native.md) — Monomorphization slice 3: closures mentioning a type parameter native (23 Dec 2026)
+- [`2026-12-23-mir-pick-id-handle.md`](./2026-12-23-mir-pick-id-handle.md) — MIR pick: scrutinee Id/Span handle tidak dikonsumsi — 23 Desember 2026 (lokal)
+- [`2026-12-23-mir-borrow-provenance.md`](./2026-12-23-mir-borrow-provenance.md) — MIR borrow provenance: carrier, token warisan, capture — 23 Desember 2026 (lokal)
+- [`2026-12-23-mir-param-root-borrows.md`](./2026-12-23-mir-param-root-borrows.md) — MIR dataflow: root parameter terlacak — 23 Desember 2026 (lokal)
+- [`2026-12-23-mir-dataflow-tracked-calls-scrutinee.md`](./2026-12-23-mir-dataflow-tracked-calls-scrutinee.md) — MIR dataflow: argumen builtin/foreign + scrutinee terlacak — 23 Desember 2026 (lokal)
+- [`2026-12-23-foreign-c-cstr-seal.md`](./2026-12-23-foreign-c-cstr-seal.md) — `foreign c` CStr boundary sealed by name (2026-12-23)
+- [`2026-12-23-derive-show-native.md`](./2026-12-23-derive-show-native.md) — `@derive(Show)` construction-form native (23 Dec 2026)
+- [`2026-12-23-container-show-native.md`](./2026-12-23-container-show-native.md) — Container, hand-written, and ArenaError `Show` native (23 Dec 2026)
+- [`2026-12-23-closure-collection.md`](./2026-12-23-closure-collection.md) — Closure collection/payload storage native (23 Dec 2026)
+- [`2026-12-23-closure-borrow-owned.md`](./2026-12-23-closure-borrow-owned.md) — Closure borrow captures of owned values native (23 Dec 2026)
+- [`2026-12-23-borrow-rebind-flow.md`](./2026-12-23-borrow-rebind-flow.md) — Rebind carrier di semua jalur membunuh borrow lama (23 Des 2026)
+- [`2026-12-22-unused-import.md`](./2026-12-22-unused-import.md) — Dead-code unused imports (22 Dec 2026)
+- [`2026-12-22-uninit-definite-assignment.md`](./2026-12-22-uninit-definite-assignment.md) — Uninitialized `var`/`val` definite assignment (2026-12-22)
+- [`2026-12-22-typepath-receiver-method.md`](./2026-12-22-typepath-receiver-method.md) — Receiver methods through the type path rejected (22 Dec 2026)
+- [`2026-12-22-tutor-share-import-qualified-generic-constructor.md`](./2026-12-22-tutor-share-import-qualified-generic-constructor.md) — Diagnostik tutor: share/import, qualified type, konstruktor generik
+- [`2026-12-22-syntax-appendix-canonical.md`](./2026-12-22-syntax-appendix-canonical.md) — Lampiran kanonik sintaks masuk repo (22 Des 2026)
+- [`2026-12-22-share-contract-view-literal.md`](./2026-12-22-share-contract-view-literal.md) — `share contract` ekspor-impor dan literal view lintas modul
+- [`2026-12-22-parallel4-closure-field-bare-name-unused-method-set-map.md`](./2026-12-22-parallel4-closure-field-bare-name-unused-method-set-map.md) — Closure fields native, bare-name seal, unused private methods, Set/Map boundary (22 Dec 2026)
+- [`2026-12-22-monomorph-scalar-native.md`](./2026-12-22-monomorph-scalar-native.md) — Monomorphization slice 1: scalar generic functions native (22 Dec 2026)
+- [`2026-12-22-mir-fallback-seal.md`](./2026-12-22-mir-fallback-seal.md) — Sealed MIR fallbacks (22 Dec 2026)
+- [`2026-12-22-integrasi4-borrow-tutor-derive-closure.md`](./2026-12-22-integrasi4-borrow-tutor-derive-closure.md) — Integrasi 4 lane: borrow last-use, tutor, derive Default, closure owned (22 Des 2026)
+- [`2026-12-22-derive-default-native.md`](./2026-12-22-derive-default-native.md) — `@derive(Default)` shape and container Default native (22 Dec 2026)
+- [`2026-12-22-dead-code-decls.md`](./2026-12-22-dead-code-decls.md) — Dead code CAT0301: unused private declarations — 22 December 2026 (local)
+- [`2026-12-22-dead-code-bindings-hir-static.md`](./2026-12-22-dead-code-bindings-hir-static.md) — Dead-code bindings, HIR static/share, silent-fallback seal (22 Dec 2026)
+- [`2026-12-22-cross-module-field-visibility.md`](./2026-12-22-cross-module-field-visibility.md) — Cross-module field visibility and orphan inherent blocks (22 Dec 2026)
+- [`2026-12-22-closure-owned-captures.md`](./2026-12-22-closure-owned-captures.md) — Closure owned/aggregate `move` captures native (22 Dec 2026)
+- [`2026-12-22-cast-target-seal.md`](./2026-12-22-cast-target-seal.md) — Cast-target seal (22 Dec 2026)
+- [`2026-12-22-borrow-reassign-kill.md`](./2026-12-22-borrow-reassign-kill.md) — Rebind carrier membunuh borrow lama (22 Des 2026)
+- [`2026-12-22-borrow-last-use.md`](./2026-12-22-borrow-last-use.md) — Dataflow borrow: last-use release (2026-12-22)
+- [`2026-12-22-auto-deref.md`](./2026-12-22-auto-deref.md) — Auto-deref, no `*` operator (22 Dec 2026)
+- [`2026-12-21-vec-span-owned-elements.md`](./2026-12-21-vec-span-owned-elements.md) — Vec/Span owned element drop glue (21 Dec 2026)
+- [`2026-12-21-to-conversion-unit-collections.md`](./2026-12-21-to-conversion-unit-collections.md) — Safe conversion `x.to[T]()` and Unit collection elements (2026-12-21)
+- [`2026-12-21-static-pool-take.md`](./2026-12-21-static-pool-take.md) — Static Pool + `take()` (21 Dec 2026)
+- [`2026-12-21-root-restructure-claw-folders.md`](./2026-12-21-root-restructure-claw-folders.md) — Root restructure: five folders, `claw_*` compiler areas
+- [`2026-12-21-refmut-carrier-write-through.md`](./2026-12-21-refmut-carrier-write-through.md) — Ref-mut carrier write-through keeps its borrow; local carrier reborrow (21 Dec 2026)
+- [`2026-12-21-ref-array-param.md`](./2026-12-21-ref-array-param.md) — ref/ref mut Array parameter admission (21 Dec 2026)
+- [`2026-12-21-pool-native.md`](./2026-12-21-pool-native.md) — Pool[T, N] native inline lowering (21 Dec 2026)
+- [`2026-12-21-legacy-seal.md`](./2026-12-21-legacy-seal.md) — Legacy seal: scan Str owner borrow, internal names, dead `fail`, near-miss hints (21 Dec 2026)
+- [`2026-12-21-fstring-native.md`](./2026-12-21-fstring-native.md) — F-string native lowering, builtin Show subset (2026-12-21)
+- [`2026-12-21-foreign-c-scalar.md`](./2026-12-21-foreign-c-scalar.md) — `foreign c` scalar native lowering (2026-12-21)
+- [`2026-12-21-examples-runnable.md`](./2026-12-21-examples-runnable.md) — Runnable examples + docs seal (21 Dec 2026)
+- [`2026-12-21-docs-seal-stale-fixes.md`](./2026-12-21-docs-seal-stale-fixes.md) — Docs seal — perbaikan basi terverifikasi audit (21 Des 2026)
+- [`2026-12-21-cross-module-method-export.md`](./2026-12-21-cross-module-method-export.md) — Cross-module method export and shape-literal locality (21 Dec 2026)
+- [`2026-12-21-closure-native.md`](./2026-12-21-closure-native.md) — Closure native scalar slice (PRD section 22, point 10)
+- [`2026-12-21-builtin-show-default.md`](./2026-12-21-builtin-show-default.md) — Builtin Show/Default native lowering (21 Dec 2026)
+- [`2026-12-21-body-less-share-seal.md`](./2026-12-21-body-less-share-seal.md) — Body-less and share seal (21 Dec 2026)
+- [`2026-12-21-array-vec-compound-assign.md`](./2026-12-21-array-vec-compound-assign.md) — Compound indexed assignment on Array/Vec elements (21 Dec 2026)
+- [`2026-12-20-span-range-views.md`](./2026-12-20-span-range-views.md) — Span range views span(a, b) / try_span(a, b) (keputusan final poin 4)
+- [`2026-12-20-span-param-closure-tail-ownership.md`](./2026-12-20-span-param-closure-tail-ownership.md) — Penutupan lubang ownership Span parameter dan closure tail
+- [`2026-12-20-shift-left-overflow.md`](./2026-12-20-shift-left-overflow.md) — Shift-left overflow defect (20 Dec 2026)
+- [`2026-12-20-scan-ref-owner-borrow-array-store.md`](./2026-12-20-scan-ref-owner-borrow-array-store.md) — Scan owner borrow through shared refs + Array index store rule (20 Dec 2026)
+- [`2026-12-20-replace-array-plain-scalar.md`](./2026-12-20-replace-array-plain-scalar.md) — Native replace + Array plain-scalar elements (20 Dec 2026)
+- [`2026-12-20-legacy-syntax-cleanup.md`](./2026-12-20-legacy-syntax-cleanup.md) — Pembersihan sintaks legacy (keputusan Setya 20 Des 2026)
+- [`2026-12-20-keputusan-final-integrasi.md`](./2026-12-20-keputusan-final-integrasi.md) — Integrasi keputusan final poin 1-13 — 20 Des 2026
+- [`2026-12-20-inventory-guards-in-gate.md`](./2026-12-20-inventory-guards-in-gate.md) — Syntax-inventory guards restored into the gate (20 Dec 2026)
+- [`2026-12-20-fase4-slices234-emitter-retirement.md`](./2026-12-20-fase4-slices234-emitter-retirement.md) — Fase 4 slices 2-4 — emitter retirement (20 Dec 2026)
+- [`2026-12-20-fase4-slice1-test-expectations-default.md`](./2026-12-20-fase4-slice1-test-expectations-default.md) — Fase 4 slice 1 — ekspektasi tes ke backend default — 20 Des 2026
+- [`2026-12-20-fase3-pensiun-runtime-c-legacy-clang-docs.md`](./2026-12-20-fase3-pensiun-runtime-c-legacy-clang-docs.md) — Fase 3 — pensiun runtime C dan legacy clang (dokumentasi) — 20 Des 2026
+- [`2026-12-20-array-len-owned-elements.md`](./2026-12-20-array-len-owned-elements.md) — Array.len/is_empty + owned Array element drop glue (20 Dec 2026)
+- [`2026-12-20-array-layout-overflow-guard.md`](./2026-12-20-array-layout-overflow-guard.md) — Guard overflow ukuran layout Array[T, N] untuk semua T
+- [`2026-12-19-vec-push-pop.md`](./2026-12-19-vec-push-pop.md) — Vec push/pop/try_push — 19 Desember 2026 (lokal)
+- [`2026-12-19-vec-plain-scalars.md`](./2026-12-19-vec-plain-scalars.md) — Vec/Span plain scalar elements — 19 Desember 2026 (lokal)
+- [`2026-12-19-vec-growth-audit.md`](./2026-12-19-vec-growth-audit.md) — Audit Vec growth — 19 Desember 2026 (lokal)
+- [`2026-12-19-span-range-collection-elements-frontend.md`](./2026-12-19-span-range-collection-elements-frontend.md) — Span(a, b)/try_span + elemen koleksi bebas — frontend, 19 Des 2026
+- [`2026-12-19-semantic-audit-lane-c.md`](./2026-12-19-semantic-audit-lane-c.md) — Semantic audit lane C — 19 Desember 2026 (lokal)
+- [`2026-12-19-scalar-final.md`](./2026-12-19-scalar-final.md) — Char/String/Unit dan overflow final — 19 Des 2026
+- [`2026-12-19-readme-logo-badges.md`](./2026-12-19-readme-logo-badges.md) — README logo, badges, and status refresh — 19 December 2026
+- [`2026-12-19-pool-frontend.md`](./2026-12-19-pool-frontend.md) — Pool[T, N] frontend — 19 Des 2026
+- [`2026-12-19-overflow-ratification.md`](./2026-12-19-overflow-ratification.md) — Ratifikasi pilihan semantik overflow (keputusan final poin 13)
+- [`2026-12-19-overflow-checked.md`](./2026-12-19-overflow-checked.md) — Overflow panic semua mode + aritmetika eksplisit (keputusan final poin 13)
+- [`2026-12-19-mir-move-borrow-gate.md`](./2026-12-19-mir-move-borrow-gate.md) — MIR move/borrow gate — 19 Desember 2026 (lokal)
+- [`2026-12-19-legacy-retirement-fase1-span-vec-param.md`](./2026-12-19-legacy-retirement-fase1-span-vec-param.md) — Pensiun legacy Fase 1 — divergensi bernama Span/Vec parameter + field bersarang borrowed — 19 Desember 2026 (lokal)
+- [`2026-12-19-legacy-retirement-fase0-divergence-probe.md`](./2026-12-19-legacy-retirement-fase0-divergence-probe.md) — Pensiun legacy Fase 0 — probe divergensi teks-vs-direct (19 Desember 2026)
+- [`2026-12-19-legacy-backend-deprecation.md`](./2026-12-19-legacy-backend-deprecation.md) — Deprecation backend legacy `CAT0302` — 19 Desember 2026
 - [`2026-12-19-keputusan-final-rekonsiliasi.md`](./2026-12-19-keputusan-final-rekonsiliasi.md) — Keputusan final 13 poin + revisi Arena — rekonsiliasi dokumen (19 Des 2026)
+- [`2026-12-19-generic-contracts-derive.md`](./2026-12-19-generic-contracts-derive.md) — Fungsi generik, implements generik, Show/Default/@derive, Send/Sync — 19 Des 2026
+- [`2026-12-19-frontend-syntax-inventory.md`](./2026-12-19-frontend-syntax-inventory.md) — Inventaris bentuk sintaks frontend — 19 Desember 2026 (lokal)
+- [`2026-12-19-foreign-c-frontend.md`](./2026-12-19-foreign-c-frontend.md) — `foreign c` frontend tracking + legacy TOML signature deprecation (2026-12-19)
+- [`2026-12-19-default-matrix-arena-final.md`](./2026-12-19-default-matrix-arena-final.md) — Matriks default sesudah Arena final — 19 Des 2026
+- [`2026-12-19-dead-code-run.md`](./2026-12-19-dead-code-run.md) — Dead code CAT0301 + `claw run` Running — 19 Desember 2026 (lokal)
+- [`2026-12-19-closure-fstring-frontend.md`](./2026-12-19-closure-fstring-frontend.md) — Closure and f-string frontend tracking (PRD section 22, points 10-11)
+- [`2026-12-19-cli-strict-args-cast-literal.md`](./2026-12-19-cli-strict-args-cast-literal.md) — CLI strict arguments + cast literal — 19 Desember 2026 (lokal)
+- [`2026-12-19-arena-error-recursive-drop-id-collections.md`](./2026-12-19-arena-error-recursive-drop-id-collections.md) — ArenaError cases, recursive arena drop, Id[T] in collections — 19 Desember 2026 (lokal)
+- [`2026-12-19-annotation-choice-bitwise-is.md`](./2026-12-19-annotation-choice-bitwise-is.md) — Annotation, payload choice posisional, bitwise, dan `is` — 19 Des 2026
+- [`2026-12-19-alloc-fault-injection.md`](./2026-12-19-alloc-fault-injection.md) — Fault injection alokasi Vec/Arena — 19 Desember 2026
+- [`2026-12-18-work-import-cast-run-init.md`](./2026-12-18-work-import-cast-run-init.md) — 2026-12-18 work import, as cast, claw run/init
+- [`2026-12-18-vec-plain-literal.md`](./2026-12-18-vec-plain-literal.md) — Vec plain literal — 18 Desember 2026 (lokal)
+- [`2026-12-18-tidy-grade-restructure.md`](./2026-12-18-tidy-grade-restructure.md) — Perapian folder + pematangan grade (18 Des 2026)
+- [`2026-12-18-span-ref-mut-reborrow.md`](./2026-12-18-span-ref-mut-reborrow.md) — 2026-12-18 Span reborrow from `ref mut`
+- [`2026-12-18-semantic-legacy-audit.md`](./2026-12-18-semantic-legacy-audit.md) — 2026-12-18 semantic + legacy audit (jalur E)
+- [`2026-12-18-semantic-audit-jalur-d.md`](./2026-12-18-semantic-audit-jalur-d.md) — 2026-12-18 semantic audit (jalur D)
+- [`2026-12-18-same-name-cross-module-identity.md`](./2026-12-18-same-name-cross-module-identity.md) — 2026-12-18 Same-name shape/choice/static identity across modules
+- [`2026-12-18-run-all-variant-aware.md`](./2026-12-18-run-all-variant-aware.md) — run_all variant-aware + Windows python package (2026-12-18)
+- [`2026-12-18-nested-pick-patterns.md`](./2026-12-18-nested-pick-patterns.md) — Nested pick patterns — 18 Desember 2026 (lokal)
+- [`2026-12-18-mir-cfg-drop-dataflow.md`](./2026-12-18-mir-cfg-drop-dataflow.md) — MIR CFG + validation + drop dataflow slice (2026-12-18)
+- [`2026-12-18-english-diagnostics-cli.md`](./2026-12-18-english-diagnostics-cli.md) — English diagnostics and CLI wording
+- [`2026-12-18-duplicate-module-names.md`](./2026-12-18-duplicate-module-names.md) — Duplicate module names: honest rejection both backends
+- [`2026-12-18-docs-consistency.md`](./2026-12-18-docs-consistency.md) — Docs consistency fixes 2026-12-18
+- [`2026-12-18-default-matrix-sanitizer.md`](./2026-12-18-default-matrix-sanitizer.md) — 2026-12-18 default-backend matrix evidence + collections/pattern audit
+- [`2026-12-18-default-matrix-completion.md`](./2026-12-18-default-matrix-completion.md) — 2026-12-18 default-backend matrix completion (jalur C)
+- [`2026-12-18-cross-module-call-identity.md`](./2026-12-18-cross-module-call-identity.md) — Cross-module call identity: same-named functions run on both backends
+- [`2026-12-18-cli-progress-diagnostics-commands.md`](./2026-12-18-cli-progress-diagnostics-commands.md) — 2026-12-18 CLI progress, diagnostics, commands
+- [`2026-12-18-admission-tutor.md`](./2026-12-18-admission-tutor.md) — Admission tutor diagnostics 2026-12-18
 - [`2026-12-17-v01-v03-hardening.md`](./2026-12-17-v01-v03-hardening.md) — Pemantapan v0.1–v0.3 — 17 Des 2026
 - [`2026-12-17-bughunt2-depth-guard.md`](./2026-12-17-bughunt2-depth-guard.md) — Bughunt2 — guard kedalaman parser (17 Desember 2026, lokal)
 - [`2026-12-15-maturity-pass.md`](./2026-12-15-maturity-pass.md) — Pematangan Cat — 15 Desember 2026 (lokal, belum push)

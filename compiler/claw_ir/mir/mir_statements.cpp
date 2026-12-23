@@ -324,8 +324,16 @@ std::optional<size_t> lowerStmt(
                 return nullptr;
             };
             if (const IdentExpr* root = rootIdent(scan->iterable.get());
-                root && !root->backendBindingKey.empty()) {
-                iterableRootKey = root->backendBindingKey;
+                root) {
+                // An ordinary fn parameter root carries no backend
+                // binding key (its identity is the name); stamp
+                // the "$place.<name>" identity the MIR borrow
+                // check maps keyless parameter events to, so a
+                // scan over a parameter iterable is tracked
+                // instead of counted untracked.
+                iterableRootKey = root->backendBindingKey.empty()
+                    ? "$place." + root->name
+                    : root->backendBindingKey;
                 iterableRootName = root->name;
                 for (const std::string& segment : pathSegments) {
                     if (!iterablePath.empty()) {
@@ -512,9 +520,12 @@ std::optional<size_t> lowerStmt(
         cases.reserve(pick->branches.size());
         for (const auto& branch : pick->branches) {
             auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
-            cases.push_back(MirPickCase{
+            MirPickCase pickCase{
                 branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
-                std::move(bindingKeys)});
+                std::move(bindingKeys)};
+            pickCase.bindingPlaceKinds =
+                flatPickCaseBindingKinds(sema, pickedType, branch);
+            cases.push_back(std::move(pickCase));
         }
         MirPickInst pickInst{value, cases};
         pickInst.consumesScrutinee = pickedType &&
@@ -546,8 +557,14 @@ std::optional<size_t> lowerStmt(
             // same ownership cleanup as an explicit `else error { return Fail(error) }`.
             const std::string failLabel = context.blockName("try_fail");
             const std::string failName = context.tempName();
-            appendInst(context, currentBlockIndex, MirTryInst{
-                value, tryStmt->name, failName, failLabel, false, tryStmt->backendBindingKey, {}, true});
+            MirTryInst tryInst{
+                value, tryStmt->name, failName, failLabel, false, tryStmt->backendBindingKey, {}, true};
+            if (const auto* outcome = sema.lookupExprType(tryStmt->expr.get());
+                outcome && outcome->params.size() == 2) {
+                tryInst.okPlaceKind = mirPlaceKind(&outcome->params[0]);
+                tryInst.failPlaceKind = mirPlaceKind(&outcome->params[1]);
+            }
+            appendInst(context, currentBlockIndex, std::move(tryInst));
             const size_t failIndex = context.addBlock(failLabel);
             const auto* outcomeType = sema.lookupExprType(tryStmt->expr.get());
             const std::string failType = outcomeType->params[1].describeQualified();
@@ -564,8 +581,14 @@ std::optional<size_t> lowerStmt(
         }
 
         const std::string failLabel = context.blockName("try_fail");
-        appendInst(context, currentBlockIndex, MirTryInst{
-            value, tryStmt->name, tryStmt->failName, failLabel, false, tryStmt->backendBindingKey, tryStmt->failBindingKey, true});
+        MirTryInst tryInst{
+            value, tryStmt->name, tryStmt->failName, failLabel, false, tryStmt->backendBindingKey, tryStmt->failBindingKey, true};
+        if (const auto* outcome = sema.lookupExprType(tryStmt->expr.get());
+            outcome && outcome->params.size() == 2) {
+            tryInst.okPlaceKind = mirPlaceKind(&outcome->params[0]);
+            tryInst.failPlaceKind = mirPlaceKind(&outcome->params[1]);
+        }
+        appendInst(context, currentBlockIndex, std::move(tryInst));
         lowerBlock(sema, ownership, tryStmt->failBlock.get(), failLabel, context, {}, emitter);
         return currentBlockIndex;
     }
