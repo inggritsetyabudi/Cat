@@ -2,9 +2,9 @@
 // (PRD section 22 point 3): field-by-field zero values on the
 // default backend, generic shapes at their concrete type
 // arguments, empty Vec, elementwise Array, and `None` Maybe.
-// Derived Show and derived choice Default stay staged by name
-// (admission_derive_show.cat,
-// revise_builtin_show_default_rejected.cat).
+// Derived Show renders in construction form
+// (revise_derive_show_native.cat); derived choice Default is
+// rejected by design (revise_builtin_show_default_rejected.cat).
 @derive(Default)
 shape Point {
     x: Int32

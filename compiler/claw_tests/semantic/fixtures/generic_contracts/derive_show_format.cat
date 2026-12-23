@@ -1,0 +1,50 @@
+// PRD section 22 point 3, format decided 2026-12-23:
+// `@derive(Show)` renders in construction form -- shape
+// `Point { x: 1, y: 2 }`, choice `ok(1)` / `none` -- recursing
+// through field/payload Show with no extra quoting. The
+// frontend tracks the derive on nested and generic
+// types; native execution is pinned by
+// revise_derive_show_native.cat. A container field still
+// satisfies Show in the frontend (its native text form is
+// staged by name at admission), and `@derive(Default)` on a
+// choice stays a frontend-tracked derive whose `default()`
+// call is rejected by design at admission.
+@derive(Show)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+@derive(Show)
+shape Box[T] {
+    value: T
+}
+
+@derive(Show)
+choice Token {
+    ok(Point)
+    none
+}
+
+@derive(Show)
+shape Bag {
+    items: Vec[Point]
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    val pt = Point { x: 1, y: 2 }
+    val boxed: Box[Point] = Box { value: Point { x: 1, y: 2 } }
+    val token: Token = ok(Point { x: 1, y: 2 })
+    println(pt.show())
+    println(f"boxed={boxed}")
+    println(show_it(ref token))
+    val absent: Token = none
+    println(absent.show())
+    val bag = Bag { items: vec[Point { x: 1, y: 2 }] }
+    println(bag.show())
+    return pt.x - 1
+}

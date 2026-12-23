@@ -1,7 +1,9 @@
-// Derived choice Default is staged by name at admission: which
-// variant is the default is not decided, so no variant is
-// invented here. `@derive(Default)` shapes and containers lower
-// natively (revise_derive_default_native.cat).
+// Derived choice Default is rejected by design at admission
+// (Setya, 2026-12-23): no variant is chosen for the programmer,
+// not even the first; the diagnostic tutors constructing the
+// variant or writing `implements Token with Default` by hand.
+// `@derive(Default)` shapes and containers lower natively
+// (revise_derive_default_native.cat).
 @derive(Default)
 choice Token {
     number(Int32)

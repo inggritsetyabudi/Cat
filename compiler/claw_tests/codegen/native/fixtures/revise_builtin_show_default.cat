@@ -5,10 +5,10 @@
 // itself, Float32 %.9g / Float64 %.17g, Str/String bytes) into an
 // owned String; Default is the zero initial value (0, 0.0, false,
 // '\0', empty text, Unit). `@derive(Default)` shape/container
-// Default lowers natively too (revise_derive_default_native.cat);
-// derived Show and derived choice Default stay staged by name
-// (admission_derive_show.cat,
-// revise_builtin_show_default_rejected.cat).
+// Default lowers natively too (revise_derive_default_native.cat)
+// and `@derive(Show)` renders in construction form
+// (revise_derive_show_native.cat); derived choice Default is
+// rejected by design (revise_builtin_show_default_rejected.cat).
 fn show_ref(value: ref Int32) -> String {
     return value.show()
 }

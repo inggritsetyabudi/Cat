@@ -1150,6 +1150,7 @@ std::unique_ptr<llvm::Module> build_direct_module(
     }
     module_builder.build_closure_functions();
     module_builder.build_drop_functions();
+    module_builder.build_show_functions();
 
     if (program.entry_function == nullptr) {
         // Library inspection (`claw llvm` without `fn main`): the
