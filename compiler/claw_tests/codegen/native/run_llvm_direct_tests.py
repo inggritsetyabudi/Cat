@@ -452,6 +452,32 @@ ADMITTED = {
         "395\n" +
         "secret-show 8\n" * 50 +
         "6800\n"),
+    # Anchor `Show` native lowering (PRD section 22 point 3,
+    # construction form): `Anchor.new(payload)` with the payload
+    # recursing through its own Show; derived fields, container
+    # elements, Maybe payloads, hand-written and generic
+    # hand-written payloads, and a `T: Show` bound render
+    # the same owned String from
+    # `.show()` and f-string interpolation.
+    "anchor-show-native": (
+        FIXTURES / "revise_anchor_show_native.cat",
+        "Anchor.new(42)\n"
+        "number=Anchor.new(42)\n"
+        "Anchor.new(42)\n"
+        "Anchor.new(42)\n"
+        "Anchor.new(cat dog)\n"
+        "Anchor.new([1, 2, 3])\n"
+        "Anchor.new(Point { x: 1, y: 2 })\n"
+        "secret-show 7\n"
+        "Anchor.new(secret(7))\n"
+        "Anchor.new(wrap([5, 6]))\n"
+        "wrapped=Anchor.new(wrap([5, 6]))\n"
+        "Holder { cell: Anchor.new(Point { x: 3, y: 4 }), cells: [Anchor.new(10), Anchor.new(20)] }\n"
+        "holder=Holder { cell: Anchor.new(Point { x: 3, y: 4 }), cells: [Anchor.new(10), Anchor.new(20)] }\n"
+        "Holder { cell: Anchor.new(Point { x: 3, y: 4 }), cells: [Anchor.new(10), Anchor.new(20)] }\n"
+        "Some(Anchor.new(9))\n"
+        "None\n"
+        "4500\n"),
 
     # Monomorphization slice 1 (PRD section 22 point 1): generic
     # free functions at concrete scalar type arguments (several

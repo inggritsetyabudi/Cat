@@ -58,6 +58,19 @@ std::string show_blocker(
         return "";
     }
     switch (resolved->kind) {
+    case DirectTypeKind::Anchor: {
+        // Construction form (Setya, 2026-12-23): `Anchor.new(
+        // payload)` -- the payload recurses through its own
+        // Show. `Id`/`Arena`/`Pool` stay blockers: `Id` is
+        // opaque with no printing (PRD section 21 point 2) and
+        // Arena/Pool have no construction expression naming
+        // their elements, so no text form is invented for them.
+        active.insert(target);
+        const std::string blocker =
+            show_blocker(program, resolved->element_type, active);
+        active.erase(target);
+        return blocker;
+    }
     case DirectTypeKind::Vec:
     case DirectTypeKind::Array:
     case DirectTypeKind::Span:

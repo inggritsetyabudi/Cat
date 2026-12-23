@@ -1005,16 +1005,21 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                            member->member == "show" &&
                            !satisfiesContract(receiverType, "Show", {},
                                               currentBounds)) {
+                    const std::string builtin_hint =
+                        builtinNoShowDefaultHint(receiverType, "Show");
                     reportError(
                         call,
                         "Type '" + receiverType.describe() +
                             "' does not implement contract 'Show', so "
-                            "`show()` is not available. Hint: add "
-                            "`@derive(Show)` to '" + receiverType.name +
-                            "', or write `implements " +
-                            receiverType.describe() +
-                            " with Show { fn show(self: ref) -> String "
-                            "{ ... } }`.");
+                            "`show()` is not available." +
+                            (builtin_hint.empty()
+                                 ? " Hint: add `@derive(Show)` to '" +
+                                       receiverType.name +
+                                       "', or write `implements " +
+                                       receiverType.describe() +
+                                       " with Show { fn show(self: ref) "
+                                       "-> String { ... } }`."
+                                 : builtin_hint));
                     skipCalleeAnalysis = true;
                 } else if (!receiverType.isUnknown() &&
                            (!lookupShapeForType(receiverType) ||

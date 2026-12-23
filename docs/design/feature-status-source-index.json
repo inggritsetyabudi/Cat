@@ -3470,6 +3470,13 @@
       "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
     },
     {
+      "id": "G2-ANCHOR-SHOW-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Lowering native Show Anchor sebagai bentuk konstruksinya Anchor.new(payload) keputusan Setya 2026-12-23; Id/Arena/Pool Show tetap ditolak bernama.",
+      "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
+    },
+    {
       "id": "G2-DEFAULT-DISPATCH-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

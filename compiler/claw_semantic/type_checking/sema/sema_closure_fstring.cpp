@@ -531,16 +531,23 @@ ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
             continue;
         }
         if (!typeHasShow(partType)) {
+            const std::string builtin_hint =
+                builtinNoShowDefaultHint(partType, "Show");
             reportError(
                 part.expr.get(),
                 "F-string interpolation requires the `Show` contract, but `" +
                     partType.describe() +
-                    "` does not implement `Show`. Hint: implement `Show` for "
-                    "the type (`implements " + partType.name +
-                    " with Show`), or interpolate a field that already has "
-                    "`Show`, such as an Int32 or Str field. There is no "
-                    "format mini-language; format with an ordinary method "
-                    "first.");
+                    "` does not implement `Show`." +
+                    (builtin_hint.empty()
+                         ? " Hint: implement `Show` for the type "
+                           "(`implements " +
+                               partType.name +
+                               " with Show`), or interpolate a field "
+                               "that already has `Show`, such as an "
+                               "Int32 or Str field."
+                         : builtin_hint) +
+                    " There is no format mini-language; format with an "
+                    "ordinary method first.");
         }
     }
     // Expansion is compile-time string addition producing owned text.

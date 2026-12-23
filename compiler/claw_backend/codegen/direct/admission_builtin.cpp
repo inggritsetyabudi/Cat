@@ -208,7 +208,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // field, a container element, a `T: Default` bound
         // instantiation, generic impls at concrete arguments)
         // lowers the same way hand-written Show dispatch does;
-        // Set/Map/Queue, view, Id/Arena/Pool/Anchor/closure, and
+        // Set/Map/Queue, view, Id/Arena/Pool/closure, and
         // uninstantiated generic-parameter Show/Default and
         // ArenaError Default stay staged by name. A hand-written
         // contract method called directly still lowers as an
@@ -240,9 +240,10 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     "shape/choice Show (construction form, recursing "
                     "through field/payload/element Show), container "
                     "(`Vec`/`Array`/`Span`/`Range`) Show, "
-                    "hand-written Show dispatch, and ArenaError "
+                    "hand-written Show dispatch, Anchor "
+                    "(`Anchor.new(payload)`), and ArenaError "
                     "Show lowers natively today; Set/Map/Queue, "
-                    "view, Id/Arena/Pool/Anchor/closure, and "
+                    "view, Id/Arena/Pool/closure, and "
                     "uninstantiated generic-parameter Show lowering "
                     "is staged (frontend tracking only); show a "
                     "field or element that lowers today, or wrap "
@@ -400,9 +401,10 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     "builtin scalar/text/Unit Show, `@derive(Show)` "
                     "shape/choice Show, container "
                     "(`Vec`/`Array`/`Span`/`Range`) Show, "
-                    "hand-written Show dispatch, and ArenaError "
+                    "hand-written Show dispatch, Anchor "
+                    "(`Anchor.new(payload)`), and ArenaError "
                     "Show lowers natively today; Set/Map/Queue, "
-                    "view, Id/Arena/Pool/Anchor/closure, and "
+                    "view, Id/Arena/Pool/closure, and "
                     "uninstantiated generic-parameter Show lowering "
                     "is staged (frontend tracking only); "
                     "interpolate a field or element that lowers "

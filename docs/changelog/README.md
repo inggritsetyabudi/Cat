@@ -6,6 +6,7 @@ Indeks ini digenerate dari nama berkas (259 entri, terbaru dulu; judul diambil d
 
 ## 2026-12
 
+- [`2026-12-23-anchor-show-native.md`](./2026-12-23-anchor-show-native.md) — Anchor `Show` native; Id/Arena/Pool Show stays rejected by name (23 Dec 2026)
 - [`2026-12-23-builtin-type-case.md`](./2026-12-23-builtin-type-case.md) — Nama tipe builtin bebas kapital + fmt huruf kecil — 23 Des 2026
 - [`2026-12-23-closure-call-borrow-provenance.md`](./2026-12-23-closure-call-borrow-provenance.md) — Borrow hasil call closure + framing view-method — 23 Desember 2026 (lokal)
 - [`2026-12-23-scan-rebind-downgrade-temporary.md`](./2026-12-23-scan-rebind-downgrade-temporary.md) — Rebind bersarang di scan must-enter + downgrade temporary (23 Des 2026)

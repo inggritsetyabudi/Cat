@@ -230,7 +230,7 @@ ROWS = [
      ["builtin-show-default", "derive-default-native",
       "default-dispatch-native", "default-dispatch-workspace",
       "derive-show-native", "derive-show-workspace",
-      "container-show-native"]),
+      "container-show-native", "anchor-show-native"]),
     # PRD section 22 points 1-2 monomorphization slices 1-3:
     # generic free functions at concrete scalar type arguments,
     # then generic methods on concrete receivers and
@@ -283,6 +283,7 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "derive-show-native",
                    "derive-show-native",
                    "container-show-native",
+                   "anchor-show-native",
                    "monomorph-scalar",
                    "monomorph-method-owned", "monomorph-closure",
                    "pool-native", "pool-static-take", "closure-native",

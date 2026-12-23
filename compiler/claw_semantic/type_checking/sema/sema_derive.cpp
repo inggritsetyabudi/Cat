@@ -178,17 +178,28 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                                           activeBounds)) {
                         return;
                     }
+                    const std::string builtin_hint =
+                        builtinNoShowDefaultHint(fieldType, contract);
                     reportError(
                         span,
                         "Cannot derive '" + contract + "' for '" + typeName +
                             "': field '" + fieldName + "' has type '" +
                             fieldType.describe() +
                             "', which does not implement '" + contract +
-                            "'. Hint: implement or `@derive(" + contract +
-                            ")` for '" + fieldType.name +
-                            "', change the field type, or write "
-                            "`implements " + typeName + " with " + contract +
-                            " { ... }` by hand.");
+                            "'." +
+                            (builtin_hint.empty()
+                                 ? " Hint: implement or `@derive(" +
+                                       contract + ")` for '" +
+                                       fieldType.name +
+                                       "', change the field type, or "
+                                       "write `implements " +
+                                       typeName + " with " + contract +
+                                       " { ... }` by hand."
+                                 : builtin_hint +
+                                       " Or change the field type, or "
+                                       "write `implements " +
+                                       typeName + " with " + contract +
+                                       " { ... }` by hand."));
                 };
                 if (shape) {
                     const ShapeInfo* info = lookupShape(typeName);
