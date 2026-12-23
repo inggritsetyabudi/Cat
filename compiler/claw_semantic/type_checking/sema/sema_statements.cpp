@@ -683,7 +683,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
             const auto sourceParamIndex = returnStmt->value ? resolveViewSourceParam(returnStmt->value.get()) : std::nullopt;
             if (!sourceParamIndex.has_value()) {
-                reportError(returnStmt, "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String`/`String.from(...)` copy instead.");
+                reportError(returnStmt, "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.");
             } else if (sourceParamIndex.value() != SIZE_MAX) {
                 if (!currentViewReturnSourceParam.has_value() || currentViewReturnSourceParam.value() == SIZE_MAX) {
                     currentViewReturnSourceParam = sourceParamIndex;

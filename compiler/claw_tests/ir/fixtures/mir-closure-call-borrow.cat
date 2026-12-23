@@ -16,16 +16,16 @@ implements Box {
 }
 
 fn main() -> Int32 {
-    var text = String.from("hello world")
+    var text = "hello world".to_string()
     val ident = |s: Str| s
     val part = ident(text.as_str())
     println(part)
-    text = String.from("x")
+    text = "x".to_string()
     println(text)
 
-    var box = Box { text: String.from("hello") }
+    var box = Box { text: "hello".to_string() }
     val greeting = box.greeting()
-    box.text = String.from("y")
+    box.text = "y".to_string()
     println(greeting)
     println(box.text)
     return 0

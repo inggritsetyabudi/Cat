@@ -93,7 +93,7 @@ fn main() -> Int32 {
 
     var text: String
     if true {
-        text = String.from("owned")
+        text = "owned".to_string()
     }
     println(text.len())
     return 0

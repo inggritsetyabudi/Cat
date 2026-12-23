@@ -3,5 +3,5 @@ share choice Problem[T] {
 }
 
 share fn produce() -> Result[Int32, Problem[String]] {
-    return Fail(issue(String.from("problem")))
+    return Fail(issue("problem".to_string()))
 }

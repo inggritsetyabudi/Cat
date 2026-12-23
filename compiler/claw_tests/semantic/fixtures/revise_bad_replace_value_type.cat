@@ -1,5 +1,5 @@
 fn main() {
-    var names: Vec[String] = vec[String.from("a")]
+    var names: Vec[String] = vec["a".to_string()]
     val old = names.replace(0, 1)
     println(old.len())
 }

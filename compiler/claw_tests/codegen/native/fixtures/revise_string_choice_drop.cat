@@ -4,7 +4,7 @@ choice Wrapped[T] {
 }
 
 fn main() -> Int32 {
-    val wrapped: Wrapped[String] = some(String.from("choice"))
+    val wrapped: Wrapped[String] = some("choice".to_string())
     val empty: Wrapped[String] = none
     pick empty {
         some(text) { println(text) }

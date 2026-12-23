@@ -19,12 +19,12 @@ mir.fn make_anchor(flag: Bool [scalar]) -> Result[Anchor[String], String] [indir
   block entry:
     branch flag -> if_then_0, if_join_1
   block if_then_0:
-    %t0 = call String.from("owned") : String [builtin=String.from]
+    %t0 = call "owned".to_string() : String [builtin=Str.to_string]
     %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     %t2 = Ok(%t1) : Result[Anchor[String], String]
     return %t2 : Result[Anchor[String], String]
   block if_join_1:
-    %t3 = call String.from("no-anchor") : String [builtin=String.from]
+    %t3 = call "no-anchor".to_string() : String [builtin=Str.to_string]
     %t4 = Fail(%t3) : Result[Anchor[String], String]
     return %t4 : Result[Anchor[String], String]
 mir.fn take_owned_result(flag: Bool [scalar]) -> Result[Anchor[String], String] [indirect] [abi=claw link=internal symbol=revise_try_owned_result::take_owned_result ffi=false]
@@ -51,7 +51,7 @@ mir.fn drop_temporary_result(flag: Bool [scalar]) -> Unit [void] [abi=claw link=
     return unit : Unit
 mir.fn drop_shadowed_try_result(flag: Bool [scalar]) -> Unit [void] [abi=claw link=internal symbol=revise_try_owned_result::drop_shadowed_try_result ffi=false]
   block entry:
-    %t0 = call String.from("outer") : String [builtin=String.from]
+    %t0 = call "outer".to_string() : String [builtin=Str.to_string]
     %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     val payload: Anchor[String] = %t1
     branch true -> if_then_0, if_join_1

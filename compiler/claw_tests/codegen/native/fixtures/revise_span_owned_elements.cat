@@ -16,11 +16,11 @@ fn total_len(view: Span[String]) -> USize {
 }
 
 fn main() -> Int32 {
-    var words: Vec[String] = vec[String.from("a"), String.from("bb"), String.from("ccc")]
+    var words: Vec[String] = vec["a".to_string(), "bb".to_string(), "ccc".to_string()]
     if true {
         val r: ref mut Vec[String] = ref mut words
         var view = r.span(0, 2)
-        view[0] = String.from("zzzz")
+        view[0] = "zzzz".to_string()
         scan item over view {
             println(item.len())
         }
@@ -43,11 +43,11 @@ fn main() -> Int32 {
         None { println(0 - 1) }
     }
 
-    var names: Array[String, 2] = [String.from("p"), String.from("qq")]
+    var names: Array[String, 2] = ["p".to_string(), "qq".to_string()]
     if true {
         val r: ref mut Array[String, 2] = ref mut names
         var view = r.span()
-        view[1] = String.from("rrr")
+        view[1] = "rrr".to_string()
         scan item over view {
             println(item.len())
         }

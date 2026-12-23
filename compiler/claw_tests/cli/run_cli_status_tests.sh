@@ -280,7 +280,7 @@ cat > "$strict_dir/builtin_case.cat" <<'CAT'
 shape Point { x: Int32, label: String }
 fn main() -> Int32 {
     val values: Vec[Int32] = vec[255_UInt8 as Int32]
-    val text: String = String.from("Int32 Vec")
+    val text: String = "Int32 Vec".to_string()
     print(values[0])
     print(text)
     return 0
@@ -291,7 +291,7 @@ grep -q '^// Int32 in a comment stays$' "$strict_dir/builtin_case.cat" || fail "
 grep -q '^@derive(show)$' "$strict_dir/builtin_case.cat" || fail "fmt did not lowercase derive contract"
 grep -q '^shape Point { x: int32, label: string }$' "$strict_dir/builtin_case.cat" || fail "fmt did not lowercase builtin field types or changed user type"
 grep -q 'val values: vec\[int32\] = vec\[255_uint8 as int32\]' "$strict_dir/builtin_case.cat" || fail "fmt did not lowercase container/suffix/cast"
-grep -q 'val text: string = string.from("Int32 Vec")' "$strict_dir/builtin_case.cat" || fail "fmt rewrote a string literal or missed associated head"
+grep -q 'val text: string = "Int32 Vec".to_string()' "$strict_dir/builtin_case.cat" || fail "fmt rewrote a string literal or missed associated head"
 if ! "$CLAW_EXE" fmt --check "$strict_dir/builtin_case.cat" >/dev/null 2>&1; then
   fail "fmt is not idempotent for builtin type names"
 fi

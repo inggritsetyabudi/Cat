@@ -29,7 +29,7 @@ choice Tree {
 }
 
 fn append_and_pop(values: ref mut Vec[String]) {
-    values.push(String.from("dddd"))
+    values.push("dddd".to_string())
     println(values.len())
     val popped = values.pop()
     pick popped {
@@ -47,25 +47,25 @@ fn early(words: Vec[String]) -> Int32 {
 }
 
 fn make_words() -> Vec[String] {
-    return vec[String.from("x"), String.from("yy")]
+    return vec["x".to_string(), "yy".to_string()]
 }
 
 fn main() -> Int32 {
-    var words: Vec[String] = vec[String.from("a"), String.from("bb")]
+    var words: Vec[String] = vec["a".to_string(), "bb".to_string()]
     println(words.len())
     println(words.is_empty())
-    words.push(String.from("ccc"))
+    words.push("ccc".to_string())
     scan item over words {
         println(item.len())
     }
     println(words[1].len())
-    words[0] = String.from("zzzz")
+    words[0] = "zzzz".to_string()
     println(words[0].len())
-    val old = words.replace(1, String.from("q"))
+    val old = words.replace(1, "q".to_string())
     println(old.len())
-    val _ = words.replace(2, String.from("ww"))
+    val _ = words.replace(2, "ww".to_string())
     println(words[2].len())
-    val tried = words.try_push(String.from("eee"))
+    val tried = words.try_push("eee".to_string())
     pick tried {
         Some(item) { println(item.len()) }
         None { println("stored") }
@@ -82,13 +82,13 @@ fn main() -> Int32 {
         Some(item) { println(item.len()) }
         None { println("empty") }
     }
-    empty.push(String.from("solo"))
+    empty.push("solo".to_string())
     println(empty[0].len())
 
     var grown: Vec[String] = vec[]
     var next: Int32 = 0
     loop next < 10 {
-        grown.push(String.from("growth"))
+        grown.push("growth".to_string())
         next += 1
     }
     println(grown.len())
@@ -99,18 +99,18 @@ fn main() -> Int32 {
     }
     println(total)
 
-    var groups: Vec[Vec[String]] = vec[vec[String.from("a")], vec[String.from("bb"), String.from("ccc")]]
+    var groups: Vec[Vec[String]] = vec[vec["a".to_string()], vec["bb".to_string(), "ccc".to_string()]]
     println(groups[1][1].len())
     scan group over groups {
         println(group.len())
     }
-    groups.push(vec[String.from("dddd")])
+    groups.push(vec["dddd".to_string()])
     println(groups[2][0].len())
-    val old_group = groups.replace(0, vec[String.from("zz")])
+    val old_group = groups.replace(0, vec["zz".to_string()])
     println(old_group[0].len())
 
-    var rows: Vec[Array[String, 2]] = vec[[String.from("a"), String.from("bb")]]
-    rows.push([String.from("ccc"), String.from("dddd")])
+    var rows: Vec[Array[String, 2]] = vec[["a".to_string(), "bb".to_string()]]
+    rows.push(["ccc".to_string(), "dddd".to_string()])
     println(rows[1][0].len())
     scan row over rows {
         scan item over row {
@@ -118,21 +118,21 @@ fn main() -> Int32 {
         }
     }
 
-    var boxed: Array[Vec[String], 1] = [vec[String.from("a"), String.from("bb")]]
+    var boxed: Array[Vec[String], 1] = [vec["a".to_string(), "bb".to_string()]]
     println(boxed[0][1].len())
-    boxed[0] = vec[String.from("ccc")]
+    boxed[0] = vec["ccc".to_string()]
     println(boxed[0].len())
     println(boxed[0][0].len())
 
     var bag: Bag = Bag { names: words, count: 3 }
-    bag.names.push(String.from("tail"))
+    bag.names.push("tail".to_string())
     println(bag.names.len())
     println(bag.count)
-    bag.names = vec[String.from("q"), String.from("rr")]
+    bag.names = vec["q".to_string(), "rr".to_string()]
     println(bag.names[1].len())
 
-    var whole: Vec[String] = vec[String.from("m"), String.from("nn")]
-    whole = vec[String.from("o"), String.from("pp")]
+    var whole: Vec[String] = vec["m".to_string(), "nn".to_string()]
+    whole = vec["o".to_string(), "pp".to_string()]
     println(whole[0].len())
     println(early(whole))
 
@@ -143,8 +143,8 @@ fn main() -> Int32 {
         println(item.len())
     }
 
-    var maybes: Vec[Maybe[String]] = vec[Some(String.from("s")), None]
-    maybes.push(Some(String.from("tt")))
+    var maybes: Vec[Maybe[String]] = vec[Some("s".to_string()), None]
+    maybes.push(Some("tt".to_string()))
     scan item over maybes {
         if item is Some {
             println(1)
@@ -152,28 +152,28 @@ fn main() -> Int32 {
             println(0)
         }
     }
-    var maybe_words: Maybe[Vec[String]] = Some(vec[String.from("in")])
+    var maybe_words: Maybe[Vec[String]] = Some(vec["in".to_string()])
     pick maybe_words {
         Some(inner) { println(inner[0].len()) }
         None { println(0) }
     }
 
-    var anchors: Vec[Anchor[String]] = vec[Anchor.new(String.from("a")), Anchor.new(String.from("bb"))]
+    var anchors: Vec[Anchor[String]] = vec[Anchor.new("a".to_string()), Anchor.new("bb".to_string())]
     println(anchors[1].get().len())
-    anchors[0] = Anchor.new(String.from("ccc"))
+    anchors[0] = Anchor.new("ccc".to_string())
     println(anchors[0].get().len())
 
     var arena: Arena[String] = Arena[String].new()
-    val id = arena.alloc(String.from("hello"))
+    val id = arena.alloc("hello".to_string())
     println(arena.get(id).len())
     var arenas: Vec[Arena[String]] = vec[arena]
     scan item over arenas {
         println(item.len())
     }
 
-    var root: Node = Node { name: String.from("root"), kids: vec[] }
-    root.kids.push(Node { name: String.from("kid"), kids: vec[Node { name: String.from("gk"), kids: vec[] }] })
-    root.kids.push(Node { name: String.from("kid2"), kids: vec[] })
+    var root: Node = Node { name: "root".to_string(), kids: vec[] }
+    root.kids.push(Node { name: "kid".to_string(), kids: vec[Node { name: "gk".to_string(), kids: vec[] }] })
+    root.kids.push(Node { name: "kid2".to_string(), kids: vec[] })
     println(root.name.len())
     println(root.kids.len())
     println(root.kids[0].kids[0].name.len())
@@ -181,13 +181,13 @@ fn main() -> Int32 {
         println(kid.name.len())
     }
 
-    var tree: Tree = branch(vec[leaf(String.from("a")), branch(vec[leaf(String.from("bb"))])])
+    var tree: Tree = branch(vec[leaf("a".to_string()), branch(vec[leaf("bb".to_string())])])
     pick tree {
         branch(children) { println(children.len()) }
         leaf(text) { println(text.len()) }
     }
 
-    var boxed_nodes: Vec[Anchor[Node]] = vec[Anchor.new(Node { name: String.from("root"), kids: vec[Node { name: String.from("kid"), kids: vec[] }] })]
+    var boxed_nodes: Vec[Anchor[Node]] = vec[Anchor.new(Node { name: "root".to_string(), kids: vec[Node { name: "kid".to_string(), kids: vec[] }] })]
     println(boxed_nodes[0].get().kids[0].name.len())
     return 0
 }

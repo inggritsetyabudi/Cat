@@ -101,8 +101,12 @@ class TestRoadmapInventory(unittest.TestCase):
         # G2-PRD-4-CONSTRUCTOR-CASE accepted 2026-12-23, and the
         # Str/String conversion pair G2-PRD-12-STR-STRING-CONVERSION
         # added accepted the same day: 509 ID, 95/290/124)
-        self.assertEqual(counts['[diterima compiler]'], 95)
-        self.assertEqual(counts['[diputuskan]'], 290)
+        # (String.from staged non-Str G2-PRD-12-STRING-FROM
+        # promoted decided -> accepted 2026-12-23 on the
+        # revise_bad_string_from_* rejection fixtures:
+        # 509 ID, 96/289/124)
+        self.assertEqual(counts['[diterima compiler]'], 96)
+        self.assertEqual(counts['[diputuskan]'], 289)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)
         for label, count in counts.items():

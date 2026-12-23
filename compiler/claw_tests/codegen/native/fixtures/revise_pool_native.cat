@@ -39,7 +39,7 @@ fn make_pool() -> Pool[Int32, 2] {
 }
 
 fn named(text: Str) -> Named {
-    return Named { text: String.from(text), kids: Arena[Named].new() }
+    return Named { text: text.to_string(), kids: Arena[Named].new() }
 }
 
 fn main() -> Int32 {
@@ -166,7 +166,7 @@ fn main() -> Int32 {
     val flag_id = flags.alloc(true)
     println(flags.get(flag_id))
     var texts: Pool[Array[String, 2], 1] = Pool[Array[String, 2], 1].new()
-    val text_id = texts.alloc([String.from("aa"), String.from("bbb")])
+    val text_id = texts.alloc(["aa".to_string(), "bbb".to_string()])
     println(texts.get(text_id)[0].len())
     println(texts.get(text_id)[1].len())
     println("pool-native-ok")

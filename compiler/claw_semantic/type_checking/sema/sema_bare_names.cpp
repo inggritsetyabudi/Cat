@@ -80,7 +80,7 @@ std::string choiceValueHint(const std::string& spelled,
 
 std::string builtinTypeHint(const std::string& name) {
     if (name == "String") {
-        return "Hint: construct one with `String.from(\"...\")`, or "
+        return "Hint: construct one with `\"...\".to_string()`, or "
                "use `String` only as a type.";
     }
     if (name == "Str") {
@@ -407,7 +407,17 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
             (name == "Anchor" && memberName == "new") ||
             (name == "Arena" && memberName == "new") ||
             (name == "Pool" && memberName == "new");
-        if (name == "Vec" && memberName == "new") {
+        if (name == "String" && memberName == "from") {
+            // Staged by name (Setya, 2026-12-23): not a value and
+            // not a usable call today; Str goes through
+            // to_string(), a non-Str source is not ratified yet.
+            reportError(
+                member,
+                "`String.from` is staged for a future non-`Str` "
+                "source and accepts no source yet. Hint: for a "
+                "`Str` source write `value.to_string()`; that is "
+                "the one way from `Str` to owned `String`.");
+        } else if (name == "Vec" && memberName == "new") {
             reportError(
                 member,
                 "`Vec.new` is not how a Vec is constructed: Vec "

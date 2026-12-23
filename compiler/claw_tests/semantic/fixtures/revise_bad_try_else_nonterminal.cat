@@ -1,5 +1,5 @@
 fn step() -> Result[Int32, String] {
-    return Fail(String.from("bad"))
+    return Fail("bad".to_string())
 }
 
 fn bad() -> Int32 {

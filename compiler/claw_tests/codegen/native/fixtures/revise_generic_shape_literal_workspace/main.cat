@@ -1,7 +1,7 @@
 import src.lib.{ Box, Pair, wrap }
 fn main() -> Int32 {
     println(wrap(41).show())
-    println(wrap(String.from("cat")).show())
+    println(wrap("cat".to_string()).show())
     println(Box[Int32].default().show())
     println(Box[String].default().show())
     println(Pair[Int32, String].default().show())

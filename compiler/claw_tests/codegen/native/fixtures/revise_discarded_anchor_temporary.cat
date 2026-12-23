@@ -1,6 +1,6 @@
 fn payload() -> String {
     println("payload-once")
-    String.from("discarded")
+    "discarded".to_string()
 }
 
 fn main() -> Int32 {

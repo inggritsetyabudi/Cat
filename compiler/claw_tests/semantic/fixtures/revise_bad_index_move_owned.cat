@@ -1,5 +1,5 @@
 fn main() {
-    var names: Array[String, 1] = [String.from("a")]
+    var names: Array[String, 1] = ["a".to_string()]
     val taken = names[0]
     println(taken.len())
 }

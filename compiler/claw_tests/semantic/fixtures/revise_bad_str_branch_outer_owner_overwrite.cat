@@ -1,11 +1,11 @@
 fn main() -> Int32 {
-    var outer = String.from("outer")
+    var outer = "outer".to_string()
     val view: Str = if false {
         "static"
     } else {
         outer.as_str()
     }
-    outer = String.from("replacement")
+    outer = "replacement".to_string()
     println(view)
     return 0
 }

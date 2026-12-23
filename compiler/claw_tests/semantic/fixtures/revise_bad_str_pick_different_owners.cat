@@ -4,8 +4,8 @@ choice Route {
     third
 }
 fn main() -> Int32 {
-    val owner = String.from("first owner")
-    val other = String.from("other owner")
+    val owner = "first owner".to_string()
+    val other = "other owner".to_string()
     val route: Route = first()
     val view: Str = pick route {
         first {

@@ -21,7 +21,7 @@ shape Secret {
 implements Secret with Default {
     fn default() -> Secret {
         println("secret-default")
-        return Secret { code: 42, label: String.from("cat") }
+        return Secret { code: 42, label: "cat".to_string() }
     }
 }
 

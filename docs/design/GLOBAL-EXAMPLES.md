@@ -71,7 +71,7 @@ Pengganti panggilan historis §11 berikut hanya mendemonstrasikan argumen posisi
 val n1 = arena.alloc(Node.new(1, None))
 val n2 = arena.alloc(Node.new(2, Some(ref n1)))
 val n3 = arena.alloc(Node.new(3, Some(ref n2)))
-val cache = Cache.new(Anchor.new(String.from("hello")))
+val cache = Cache.new(Anchor.new("hello".to_string()))
 ```
 
 ## Batas bukti

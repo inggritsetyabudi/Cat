@@ -6,8 +6,8 @@ implements Part with AddOwned {
     fn add(self, other: Part) -> Part { self }
 }
 fn main() -> Int32 {
-    val left = Part { text: String.from("left") }
-    val right = Part { text: String.from("right") }
+    val left = Part { text: "left".to_string() }
+    val right = Part { text: "right".to_string() }
     val result = left + right
     println(result.text.as_str())
     return 0

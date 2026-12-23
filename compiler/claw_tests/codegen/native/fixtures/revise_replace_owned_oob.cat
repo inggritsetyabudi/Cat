@@ -1,8 +1,8 @@
 // Owned-element replace is bounds-checked in every mode: an
 // out-of-range index traps before the swap, like plain replace.
 fn main() -> Int32 {
-    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
-    val old = names.replace(2, String.from("z"))
+    var names: Array[String, 2] = ["a".to_string(), "bb".to_string()]
+    val old = names.replace(2, "z".to_string())
     println(old.len())
     return 0
 }

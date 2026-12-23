@@ -2,7 +2,7 @@
 // 22 point 5): the element is owned by the array and dropped
 // exactly once with it. Indexing borrows the element.
 fn main() {
-    var names: Array[String, 1] = [String.from("a")]
+    var names: Array[String, 1] = ["a".to_string()]
     println(names[0].len())
     println(names.len())
     println(names.is_empty())

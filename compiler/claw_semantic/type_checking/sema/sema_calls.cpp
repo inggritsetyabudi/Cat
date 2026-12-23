@@ -118,17 +118,39 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         isStringFromCall(call->callee.get()) && head &&
         !lookupSymbol(head->name)) {
         head->name = "String";
-        const ResolvedType expectedView = makeStrViewType();
+        // Decision (Setya, 2026-12-23): `String.from` is extended
+        // beyond `Str` sources, and `Str` to owned `String` is
+        // spelled one way only, `value.to_string()`. No non-`Str`
+        // source (Char, a byte, Span[UInt8], a String clone, ...)
+        // is ratified in the PRD/SPEC yet -- each needs its own
+        // semantics (UTF-8 validation, failure shape) decided
+        // first -- so today `String.from` is staged by name: a
+        // `Str` argument is tutored to `to_string()`, any other
+        // argument is rejected as not-yet-ratified, and nothing
+        // is silently accepted.
+        const ResolvedType strView = makeStrViewType();
         if (call->args.size() != 1) {
-            reportError(call, "String.from(view) expects exactly one Str view argument. Hint: pass a string literal or call `owner.as_str()` to copy owned text.");
-        }
-        for (size_t i = 0; i < call->args.size(); ++i) {
-            const ResolvedType argumentType = analyzeExpr(call->args[i].get(), &expectedView);
-            if (i == 0 && !canPassArgumentType(call->args[i].get(), argumentType, expectedView)) {
+            for (auto& arg : call->args) {
+                analyzeExpr(arg.get());
+            }
+            reportError(call, "`String.from` is staged for a future non-`Str` source and accepts no source yet, so this call has no usable form today. Hint: for a `Str` source write `value.to_string()`; that is the one way from `Str` to owned `String`.");
+        } else {
+            const ResolvedType argumentType = analyzeExpr(call->args.front().get());
+            if (canPassArgumentType(call->args.front().get(), argumentType, strView)) {
                 reportError(
-                    call->args[i].get(),
-                    "String.from(view) requires Str, got " + argumentType.describe() +
-                        ". Hint: pass a string literal or borrowed `Str`; when the source is a `String`, call `owner.as_str()`.");
+                    call,
+                    "`String.from` does not take a `Str` source. Hint: write `value.to_string()`; `Str.to_string()` is the one way from `Str` to owned `String`, and `String.from` is staged for a future non-`Str` source (none is ratified yet).");
+            } else if (canonicalTypeName(argumentType.name) == "String" &&
+                       !argumentType.isView()) {
+                reportError(
+                    call,
+                    "`String.from` is staged for a future non-`Str` source and no such source is ratified yet, so it does not accept a `String` either. Hint: copy an owned `String` with `value.clone()`, or borrow and copy with `value.as_str().to_string()`.");
+            } else {
+                reportError(
+                    call,
+                    "`String.from` is staged for a future non-`Str` source and no such source is ratified yet, so it does not accept `" +
+                        argumentType.describe() +
+                        "` today. Hint: for a `Str` source write `value.to_string()`; a non-`Str` `String.from` source needs its own ratified decision first and is not silently accepted.");
             }
         }
         type = makeOwnedType("String");

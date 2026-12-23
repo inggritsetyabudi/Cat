@@ -1,0 +1,7 @@
+// The lowercase builtin spelling is the same staged
+// String.from, not a second accepted form.
+fn main() -> Int32 {
+    val owned = string.from("lowercase")
+    println(owned.as_str())
+    return 0
+}

@@ -1,5 +1,5 @@
 fn main() {
-    val s = String.from("hi")
+    val s = "hi".to_string()
     var n = 0
     loop n < 2 {
         n += 1

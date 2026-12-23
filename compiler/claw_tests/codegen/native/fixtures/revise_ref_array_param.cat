@@ -80,12 +80,12 @@ fn read_names(names: ref Array[String, 2]) -> USize {
 }
 
 fn fill_names(names: ref mut Array[String, 2]) {
-    names[0] = String.from("zzzz")
-    val old = names.replace(1, String.from("q"))
+    names[0] = "zzzz".to_string()
+    val old = names.replace(1, "q".to_string())
     println(old.len())
     if true {
         var view = names.span()
-        view[1] = String.from("rrr")
+        view[1] = "rrr".to_string()
     }
     println(read_names(ref names))
 }
@@ -122,7 +122,7 @@ fn main() -> Int32 {
     println(nested[0][1])
     println(nested[1][0])
 
-    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    var names: Array[String, 2] = ["a".to_string(), "bb".to_string()]
     println(read_names(ref names))
     fill_names(ref mut names)
     println(names[0].len())

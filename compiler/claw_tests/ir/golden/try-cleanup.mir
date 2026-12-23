@@ -17,12 +17,12 @@ mir.choice Maybe of T [abi=claw link=internal symbol=try_cleanup_minimal::Maybe 
   facts send=if T: Send sync=if T: Sync
 mir.fn make_failure() -> Result[Int32, String] [indirect] [abi=claw link=internal symbol=try_cleanup_minimal::make_failure ffi=false]
   block entry:
-    %t0 = call String.from("failure") : String [builtin=String.from]
+    %t0 = call "failure".to_string() : String [builtin=Str.to_string]
     %t1 = Fail(%t0) : Result[Int32, String]
     return %t1 : Result[Int32, String]
 mir.fn propagate() -> Result[Int32, String] [indirect] [abi=claw link=internal symbol=try_cleanup_minimal::propagate ffi=false]
   block entry:
-    %t0 = call String.from("scan-guard") : String [builtin=String.from]
+    %t0 = call "scan-guard".to_string() : String [builtin=Str.to_string]
     val guard: String = %t0
     %t1 = call make_failure() : Result[Int32, String]
     try %t1 -> value, else %t2 -> try_fail_0

@@ -2,9 +2,9 @@
 // scan: replacing it mid-scan would free the byte buffer the
 // scan is walking.
 fn main() {
-    var text = String.from("abc")
+    var text = "abc".to_string()
     scan byte over text.as_str() {
-        text = String.from("xyz")
+        text = "xyz".to_string()
         println(byte)
     }
 }

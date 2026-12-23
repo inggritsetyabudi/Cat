@@ -1,5 +1,5 @@
 fn main() -> Int32 {
-    val owner = String.from("owned")
+    val owner = "owned".to_string()
     val view1 = owner.as_str()
     val view2 = view1
     val moved = owner

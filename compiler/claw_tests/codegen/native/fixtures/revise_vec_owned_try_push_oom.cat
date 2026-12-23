@@ -6,15 +6,15 @@
 // pick binding), leave len/contents unchanged, and the retry
 // then stores it.
 fn main() -> Int32 {
-    var words: Vec[String] = vec[String.from("a"), String.from("bb"), String.from("ccc"), String.from("dddd")]
-    val tried = words.try_push(String.from("eeeee"))
+    var words: Vec[String] = vec["a".to_string(), "bb".to_string(), "ccc".to_string(), "dddd".to_string()]
+    val tried = words.try_push("eeeee".to_string())
     pick tried {
         Some(item) { println(item.len()) }
         None { println("stored") }
     }
     println(words.len())
     println(words[0].len() + words[1].len() + words[2].len() + words[3].len())
-    val retried = words.try_push(String.from("eeeee"))
+    val retried = words.try_push("eeeee".to_string())
     pick retried {
         Some(item) { println(item.len()) }
         None { println("stored") }

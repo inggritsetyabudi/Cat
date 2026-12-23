@@ -13,7 +13,7 @@ fn main() -> Int32 {
         bytes += 1
         if byte > 127_UInt8 { wide += 1 }
     }
-    val owned = String.from(text)
+    val owned = text.to_string()
     val scalar: Char = 'é'
     val from_code: Maybe[Char] = Char.from(233_UInt32)
     pick from_code {

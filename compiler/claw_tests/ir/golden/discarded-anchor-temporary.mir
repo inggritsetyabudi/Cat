@@ -18,7 +18,7 @@ mir.choice Maybe of T [abi=claw link=internal symbol=revise_discarded_anchor_tem
 mir.fn payload() -> String [indirect] [abi=claw link=internal symbol=revise_discarded_anchor_temporary::payload ffi=false]
   block entry:
     call println("payload-once") : Unit
-    %t0 = call String.from("discarded") : String [builtin=String.from]
+    %t0 = call "discarded".to_string() : String [builtin=Str.to_string]
     return %t0 : String
 mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_discarded_anchor_temporary::main ffi=false]
   block entry:

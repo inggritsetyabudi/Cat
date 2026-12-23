@@ -1,6 +1,6 @@
 // get is a Str method; a String borrows first.
 fn main() {
-    val text = String.from("abc")
+    val text = "abc".to_string()
     val part = text.get(0..2)
     println(0)
 }

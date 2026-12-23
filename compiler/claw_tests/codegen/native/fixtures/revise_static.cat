@@ -27,7 +27,7 @@ fn get_edition() -> ref Str {
 }
 
 fn main() -> Int32 {
-    val cfg = Config.new(String.from(version), max_conn)
+    val cfg = Config.new(version.to_string(), max_conn)
     println(cfg.describe())
     println(get_version())
     println(get_edition())

@@ -1,6 +1,6 @@
 fn main() -> Int32 {
-    val first = String.from("first")
-    val second = String.from("second")
+    val first = "first".to_string()
+    val second = "second".to_string()
     val view: Str = if true {
         first.as_str()
     } else {

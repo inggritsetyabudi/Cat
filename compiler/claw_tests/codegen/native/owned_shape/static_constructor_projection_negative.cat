@@ -2,11 +2,11 @@ shape S { left: String, right: String }
 implements S {
     fn new(source: S) -> S {
         val taken = source.left
-        return S { left: taken, right: String.from("replacement") }
+        return S { left: taken, right: "replacement".to_string() }
     }
 }
 fn main() -> Int32 {
-    val source = S { left: String.from("left"), right: String.from("right") }
+    val source = S { left: "left".to_string(), right: "right".to_string() }
     val value = S.new(source)
     println(value.left.as_str())
     return 0

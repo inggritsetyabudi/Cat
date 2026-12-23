@@ -94,7 +94,7 @@ std::string stringOwnershipHint(const ResolvedType& expected, const ResolvedType
     const std::string expectedName = canonicalTypeName(expected.name);
     const std::string actualName = canonicalTypeName(actual.name);
     if (expectedName == "String" && actualName == "Str") {
-        return ". Hint: use `String.from(str)` when an owned copy is required.";
+        return ". Hint: use `str.to_string()` when an owned copy is required.";
     }
     if (expectedName == "Str" && actualName == "String") {
         return ". Hint: call `value.as_str()` for a borrowed view and keep the owner in scope for the whole use.";
@@ -607,10 +607,10 @@ std::string anchorPayloadTypeError(const ResolvedType& type) {
     }
     if (canonicalTypeName(type.name) == "Str") {
         return "Anchor.new(...) cannot store borrowed Str view `" + type.describe() +
-            "`. Hint: create owned text with `String.from(view)` before anchoring it.";
+            "`. Hint: create owned text with `view.to_string()` before anchoring it.";
     }
     return "Anchor.new(...) requires an owned payload with stable ownership. " +
-        type.describe() + " cannot be anchored directly. Hint: pass an owned value; for text, use `String.from(view)`.";
+        type.describe() + " cannot be anchored directly. Hint: pass an owned value; for text, use `view.to_string()`.";
 }
 
 ResolvedType makeOpaqueExternalCallType(const Expr* callee) {

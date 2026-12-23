@@ -37,7 +37,7 @@ mir.fn print_value(value: revise_anchor_choice::StableText [direct]) -> Unit [vo
   block pick_join_0:
 mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_anchor_choice::main ffi=false]
   block entry:
-    %t0 = call String.from("choice") : String [builtin=String.from]
+    %t0 = call "choice".to_string() : String [builtin=Str.to_string]
     %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     %t2 = some(%t1) : revise_anchor_choice::StableText
     call print_value(%t2) : Unit

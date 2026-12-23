@@ -1,4 +1,4 @@
 fn main() {
-    val owned = String.from("hello")
+    val owned = "hello".to_string()
     println(owned.has_capacity(8))
 }

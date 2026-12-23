@@ -74,7 +74,7 @@ ADMITTED = {
     # source), Str.to_string alloc+copies into an owned String
     # free of its source; literal/variable/ref/ref-mut/field/
     # view-shape/generic/temporary receivers, exact debug and
-    # release. String.from stays (open overlap conflict).
+    # release. String.from is staged for a non-Str source.
     "str-string-conversion": (
         FIXTURES / "revise_str_string_conversion.cat",
         "0\ntrue\n0\nh\u00e9llo\nvariable\nvariable\nvariable\n"

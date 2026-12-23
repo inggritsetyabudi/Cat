@@ -22,7 +22,7 @@ mir.fn step(flag: Bool [scalar]) -> Result[Int32, String] [indirect] [abi=claw l
     %t0 = Ok(37) : Result[Int32, String]
     return %t0 : Result[Int32, String]
   block if_join_1:
-    %t1 = call String.from("step-failed") : String [builtin=String.from]
+    %t1 = call "step-failed".to_string() : String [builtin=Str.to_string]
     %t2 = Fail(%t1) : Result[Int32, String]
     return %t2 : Result[Int32, String]
 mir.fn propagate(flag: Bool [scalar]) -> Result[Int32, String] [indirect] [abi=claw link=internal symbol=revise_try_contract::propagate ffi=false]

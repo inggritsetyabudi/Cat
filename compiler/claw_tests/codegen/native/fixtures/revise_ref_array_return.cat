@@ -95,7 +95,7 @@ fn main() -> Int32 {
     println(box_view[2])
     println(read_all(ref box_view))
 
-    var words: Array[String, 2] = [String.from("a"), String.from("bb")]
+    var words: Array[String, 2] = ["a".to_string(), "bb".to_string()]
     val word_view = names(ref words)
     println(word_view.len())
     println(word_view[1].len())

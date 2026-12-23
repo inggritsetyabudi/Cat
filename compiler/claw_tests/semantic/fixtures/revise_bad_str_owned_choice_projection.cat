@@ -3,7 +3,7 @@ shape Holder {
 }
 
 fn main() {
-    val holder = Holder { outcome: Fail(String.from("owned")) }
+    val holder = Holder { outcome: Fail("owned".to_string()) }
     pick holder.outcome {
         Ok(value) { println(value) }
         Fail(error) { println(error.as_str()) }

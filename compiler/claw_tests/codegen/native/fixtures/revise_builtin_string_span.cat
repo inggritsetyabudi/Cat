@@ -6,11 +6,11 @@ fn span_len(s: Span[Int32]) -> USize {
 }
 
 fn main() -> Int32 {
-    val owned = String.from("hello")
+    val owned = "hello".to_string()
     println(owned.len())
     println(owned.is_empty())
     println(owned.capacity())
-    val empty = String.from("")
+    val empty = "".to_string()
     println(empty.len())
     println(empty.is_empty())
     println(empty.capacity())

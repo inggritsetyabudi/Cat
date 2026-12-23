@@ -1,5 +1,5 @@
 fn main() -> Int32 {
-    val outer = String.from("outer")
+    val outer = "outer".to_string()
     val view: Str = if true {
         outer.as_str()
     } else {

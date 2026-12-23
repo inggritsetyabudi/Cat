@@ -1,5 +1,5 @@
 fn make_text() -> String {
-    String.from("temporary")
+    "temporary".to_string()
 }
 
 fn main() -> Int32 {

@@ -1,5 +1,5 @@
 fn main() {
-    val s = String.from("hi")
+    val s = "hi".to_string()
     scan i over 0..2 {
         val t = s
         println(t.as_str())

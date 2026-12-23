@@ -1,5 +1,5 @@
 fn main() {
-    var value = String.from("old")
-    value = String.from("new")
+    var value = "old".to_string()
+    value = "new".to_string()
     println(value.as_str())
 }

@@ -3,7 +3,7 @@ fn main() -> Int32 {
         if false {
             "static"
         } else {
-            val owner = String.from("nested local")
+            val owner = "nested local".to_string()
             owner.as_str()
         }
     } else {

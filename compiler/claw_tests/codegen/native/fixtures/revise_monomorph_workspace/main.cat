@@ -6,10 +6,10 @@ fn main() -> Int32 {
     println(ident(7))
     val box = make_box()
     println(box.label())
-    println(ident(String.from("dog")))
+    println(ident("dog".to_string()))
     println(show_len(41))
-    println(show_len(String.from("cat")))
-    val made = make_show_len(String.from("dog"))
+    println(show_len("cat".to_string()))
+    val made = make_show_len("dog".to_string())
     println(made())
     println(made())
     return 0
