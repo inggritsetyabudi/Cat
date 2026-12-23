@@ -47,6 +47,8 @@ EXPECTED_BUILD_FAIL = {
     "revise_str_byte_at_discard_defect.cat",
     "revise_closure_borrow_escape_rejected.cat",
     "revise_closure_borrow_outer_assign_rejected.cat",
+    "revise_closure_borrow_collection_rejected.cat",
+    "revise_closure_borrow_param_store_rejected.cat",
     "revise_closure_field_owned_signature_rejected.cat",
     "revise_closure_owned_signature_rejected.cat",
     "revise_closure_return_binding_rejected.cat",

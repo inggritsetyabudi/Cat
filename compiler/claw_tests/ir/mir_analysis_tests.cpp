@@ -438,6 +438,151 @@ void testCallArgMove() {
            "unresolved callee does not move");
 }
 
+void testStampedCallArgMove() {
+    const std::string sKey = "$local.binding.1";
+    // Builtin call with a stamped owned parameter (Vec.push /
+    // Anchor.new shape): the argument moves even though no
+    // MirFunction resolves, and it is no longer untracked.
+    MirCallInst push;
+    push.callee = "names.push";
+    push.builtinTag = std::string("Vec.push");
+    push.args = {owned("s", sKey)};
+    push.argParamKinds = {MirPlaceKind::Owned};
+    push.type = "Unit";
+    push.span = IrSpan{8, 1};
+    const MirFunction bad = fn({block("entry", {
+        bindOwned("s", sKey), push, use("s", sKey), ret(),
+    })});
+    expect(hasCode(allFindings(bad), "use-after-move",
+                   MirFindingSeverity::Definite),
+           "stamped owned builtin arg moves");
+    const MirCfg cfg = buildMirCfg(bad);
+    const MirMoveAnalysisResult moves =
+        analyzeMirMoves("test", bad, cfg, {});
+    expect(moves.untrackedCallArgs == 0,
+           "stamped builtin arg is tracked");
+    expect(moves.movesInferred == 1, "builtin arg move counted");
+
+    // Stamped plain parameter (println / f-string shape): a read,
+    // tracked, never a move.
+    MirCallInst print = push;
+    print.callee = "println";
+    print.builtinTag.reset();
+    print.argParamKinds = {MirPlaceKind::Plain};
+    const MirFunction clean = fn({block("entry", {
+        bindOwned("s", sKey), print, use("s", sKey), drop("s", sKey),
+        ret(),
+    })});
+    expect(definite(allFindings(clean)) == 0,
+           "stamped plain arg does not move");
+    const MirCfg cleanCfg = buildMirCfg(clean);
+    expect(analyzeMirMoves("test", clean, cleanCfg, {})
+                   .untrackedCallArgs == 0,
+           "stamped plain arg is tracked");
+
+    // Stamped ref parameter (foreign/builtin borrow): no move,
+    // and a second stamped call after a real move still sees the
+    // moved state.
+    MirCallInst borrowArg = push;
+    borrowArg.argParamKinds = {MirPlaceKind::Ref};
+    const MirFunction borrowClean = fn({block("entry", {
+        bindOwned("s", sKey), borrowArg, use("s", sKey),
+        drop("s", sKey), ret(),
+    })});
+    expect(definite(allFindings(borrowClean)) == 0,
+           "stamped ref arg does not move");
+}
+
+void testScrutineeConsume() {
+    const std::string mKey = "$local.binding.1";
+    const std::string xKey = "$local.binding.2";
+    // Consuming pick: scrutinee moves, payload binding owns.
+    MirPickInst pick;
+    pick.value = owned("m", mKey);
+    pick.cases = {
+        MirPickCase{"Some", {"x"}, "some", {xKey}},
+        MirPickCase{"None", {}, "none", {}},
+    };
+    pick.consumesScrutinee = true;
+    pick.span = IrSpan{8, 1};
+    const MirFunction bad = fn({
+        block("entry", {bindOwned("m", mKey), pick}),
+        block("some", {use("x", xKey), drop("x", xKey), go("join")}),
+        block("none", {go("join")}),
+        block("join", {use("m", mKey), ret()}),
+    });
+    expect(hasCode(allFindings(bad), "use-after-move",
+                   MirFindingSeverity::Definite),
+           "use after consuming pick is definite");
+
+    const MirFunction clean = fn({
+        block("entry", {bindOwned("m", mKey), pick}),
+        block("some", {use("x", xKey), drop("x", xKey), go("join")}),
+        block("none", {go("join")}),
+        block("join", {ret()}),
+    });
+    expect(definite(allFindings(clean)) == 0,
+           "consuming pick with payload drop passes");
+
+    // Wildcard leaf disposal drop of the consumed scrutinee is
+    // the exactly-once drop, not drop-after-move.
+    MirDropInst disposal = drop("m", mKey);
+    disposal.afterConsume = true;
+    const MirFunction wildcard = fn({
+        block("entry", {bindOwned("m", mKey), pick}),
+        block("some", {use("x", xKey), drop("x", xKey), go("join")}),
+        block("none", {disposal, go("join")}),
+        block("join", {ret()}),
+    });
+    expect(definite(allFindings(wildcard)) == 0,
+           "wildcard disposal drop after pick passes");
+
+    // Plain pick (no stamp): scrutinee is only read and may be
+    // used and dropped after the join.
+    MirPickInst plainPick = pick;
+    plainPick.consumesScrutinee = false;
+    const MirFunction plain = fn({
+        block("entry", {bindOwned("m", mKey), plainPick}),
+        block("some", {use("x", xKey), go("join")}),
+        block("none", {go("join")}),
+        block("join", {use("m", mKey), drop("m", mKey), ret()}),
+    });
+    expect(definite(allFindings(plain)) == 0,
+           "plain pick does not consume scrutinee");
+
+    // Consuming try: scrutinee moves on both edges.
+    const std::string rKey = "$local.binding.3";
+    const std::string okKey = "$local.binding.4";
+    const std::string failKey = "$local.binding.5";
+    MirTryInst tryInst;
+    tryInst.value = owned("r", rKey);
+    tryInst.okName = "v";
+    tryInst.failName = "err";
+    tryInst.failLabel = "fail";
+    tryInst.okBindingKey = okKey;
+    tryInst.failBindingKey = failKey;
+    tryInst.consumesScrutinee = true;
+    tryInst.span = IrSpan{9, 1};
+    const MirFunction tryBad = fn({
+        block("entry", {bindOwned("r", rKey), tryInst,
+                        use("r", rKey), ret()}),
+        block("fail", {use("err", failKey), drop("err", failKey),
+                       ret()}),
+    });
+    expect(hasCode(allFindings(tryBad), "use-after-move",
+                   MirFindingSeverity::Definite),
+           "use after consuming try is definite");
+    const MirFunction tryClean = fn({
+        block("entry", {bindOwned("r", rKey), tryInst,
+                        use("v", okKey), drop("v", okKey), ret()}),
+        block("fail", {use("err", failKey), drop("err", failKey),
+                       ret()}),
+    });
+    expect(definite(allFindings(tryClean)) == 0,
+           "consuming try with payload drops passes");
+}
+
+
 void testPlaceholderFindings() {
     // A placeholder in a static initializer and in a call result
     // type is reported as a note; a quoted string literal spelling
@@ -497,6 +642,11 @@ int main() {
     testMoveBranchJoins();
     testMoveLoopCarried();
     testCallArgMove();
+    testStampedCallArgMove();
+    testScrutineeConsume();
+    claw::frontend::mir_analysis_tests::testScanBorrowConflict();
+    claw::frontend::mir_analysis_tests::testStampedReceiverBorrow();
+    claw::frontend::mir_analysis_tests::testFieldPathPrecision();
     claw::frontend::mir_analysis_tests::testBorrowMutateConflict();
     claw::frontend::mir_analysis_tests::testTwoRefMut();
     claw::frontend::mir_analysis_tests::testBorrowAcrossBranch();

@@ -55,6 +55,18 @@ std::optional<MirValue> lowerRefMutPlace(
         MirValue placeValue{result, viewType, false};
         placeValue.placeKind = MirPlaceKind::RefMut;
         placeValue.useKind = MirUseKind::BorrowMut;
+        placeValue.borrowRootKey = object->bindingKey.empty()
+            ? object->borrowRootKey
+            : object->bindingKey;
+        placeValue.borrowRootName = object->bindingKey.empty()
+            ? object->borrowRootName
+            : object->text;
+        placeValue.borrowRootKind = object->bindingKey.empty()
+            ? object->borrowRootKind
+            : object->placeKind;
+        placeValue.borrowPath = object->borrowPath.empty()
+            ? member->member
+            : object->borrowPath + "." + member->member;
         return placeValue;
     }
     if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
@@ -72,6 +84,18 @@ std::optional<MirValue> lowerRefMutPlace(
         MirValue placeValue{result, viewType, false};
         placeValue.placeKind = MirPlaceKind::RefMut;
         placeValue.useKind = MirUseKind::BorrowMut;
+        placeValue.borrowRootKey = object->bindingKey.empty()
+            ? object->borrowRootKey
+            : object->bindingKey;
+        placeValue.borrowRootName = object->bindingKey.empty()
+            ? object->borrowRootName
+            : object->text;
+        placeValue.borrowRootKind = object->bindingKey.empty()
+            ? object->borrowRootKind
+            : object->placeKind;
+        placeValue.borrowPath = object->borrowPath.empty()
+            ? std::string("*")
+            : object->borrowPath + ".*";
         return placeValue;
     }
     return std::nullopt;
@@ -140,7 +164,7 @@ MirValue lowerExpr(
                 elements.push_back(std::move(element));
             }
             const std::string result = context.tempName();
-            appendInst(context, blockIndex, MirCallInst{
+            MirCallInst literal{
                 result,
                 "Vec.literal",
                 std::move(elements),
@@ -148,7 +172,11 @@ MirValue lowerExpr(
                 std::optional<std::string>{"Vec.literal"},
                 std::nullopt,
                 std::nullopt,
-                std::string{}});
+                std::string{}};
+            // Elements move into the Vec (plain elements copy).
+            literal.argParamKinds.assign(
+                literal.args.size(), MirPlaceKind::Owned);
+            appendInst(context, blockIndex, std::move(literal));
             return MirValue{result, type, false};
         }
         const std::string result = context.tempName();
@@ -319,7 +347,10 @@ MirValue lowerExpr(
                 branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
                 std::move(bindingKeys)});
         }
-        appendInst(context, blockIndex, MirPickInst{value, cases});
+        MirPickInst pickInst{value, cases};
+        pickInst.consumesScrutinee = pickedType &&
+            pickConsumesScrutinee(sema, *pickedType, pickExpr->branches);
+        appendInst(context, blockIndex, std::move(pickInst));
         bool anyBranchContinues = false;
         for (size_t i = 0; i < pickExpr->branches.size(); ++i) {
             anyBranchContinues = lowerValueBlock(
@@ -386,6 +417,18 @@ MirValue lowerExpr(
             resultValue.borrowedOwners = std::move(borrowedOwners);
             resultValue.projectionBorrow =
                 hasOwnedTupleField(*resultResolvedType);
+            resultValue.borrowRootKey = object.bindingKey.empty()
+                ? object.borrowRootKey
+                : object.bindingKey;
+            resultValue.borrowRootName = object.bindingKey.empty()
+                ? object.borrowRootName
+                : object.text;
+            resultValue.borrowRootKind = object.bindingKey.empty()
+                ? object.borrowRootKind
+                : object.placeKind;
+            resultValue.borrowPath = object.borrowPath.empty()
+                ? member->member
+                : object.borrowPath + "." + member->member;
             return resultValue;
         }
         appendTemporaryDrops(context, blockIndex, borrowedOwners);
@@ -426,6 +469,18 @@ MirValue lowerExpr(
             resultValue.borrowedOwners = std::move(borrowedOwners);
             resultValue.projectionBorrow =
                 hasOwnedTupleField(*resultResolvedType);
+            resultValue.borrowRootKey = object.bindingKey.empty()
+                ? object.borrowRootKey
+                : object.bindingKey;
+            resultValue.borrowRootName = object.bindingKey.empty()
+                ? object.borrowRootName
+                : object.text;
+            resultValue.borrowRootKind = object.bindingKey.empty()
+                ? object.borrowRootKind
+                : object.placeKind;
+            resultValue.borrowPath = object.borrowPath.empty()
+                ? std::string("*")
+                : object.borrowPath + ".*";
             return resultValue;
         }
         appendTemporaryDrops(context, blockIndex, borrowedOwners);
@@ -581,10 +636,21 @@ MirValue lowerExpr(
             const bool negate = binary->op == "!=";
             const bool ordering = opMethod == "compare";
             const std::string callType = ordering ? "Int32" : type;
-            appendInst(context, blockIndex, MirCallInst{
+            MirCallInst opCall{
                 result, fullMethodName, std::move(args), callType,
                 std::nullopt, std::nullopt, std::nullopt,
-                opSignature ? opSignature->identity : std::string{}});
+                opSignature ? opSignature->identity : std::string{}};
+            if (opSignature) {
+                opCall.argParamKinds.push_back(
+                    opSignature->receiverType.has_value()
+                        ? mirPlaceKind(&*opSignature->receiverType)
+                        : MirPlaceKind::Unknown);
+                if (!opSignature->paramTypes.empty()) {
+                    opCall.argParamKinds.push_back(
+                        mirPlaceKind(&opSignature->paramTypes.front()));
+                }
+            }
+            appendInst(context, blockIndex, std::move(opCall));
             if (negate) {
                 const std::string negated = context.tempName();
                 appendInst(context, blockIndex,
@@ -725,7 +791,14 @@ MirValue lowerExpr(
             callBuiltinTag = std::string("Closure.call");
             if (!sema.isPlaceExpression(call->callee.get()) &&
                 !calleeType->isPlain()) {
-                if (dynamic_cast<const MemberExpr*>(call->callee.get()) ||
+                if (!calleeType->viewKind.empty()) {
+                    // A borrowed closure receiver (`arena.get(id)(1)`,
+                    // `pool.get(id)(1)`): the fat pointer is a copy
+                    // viewing the owner's environment, so dropping
+                    // it would free the owner's closure. Only the
+                    // temporary owners behind the borrow drop.
+                    closureReceiverDrops = receiver.borrowedOwners;
+                } else if (dynamic_cast<const MemberExpr*>(call->callee.get()) ||
                     dynamic_cast<const IndexExpr*>(call->callee.get())) {
                     // A projection receiver (`make().f(41)`,
                     // `holders[0].f(1)` through a temporary) is a
@@ -933,11 +1006,79 @@ MirValue lowerExpr(
         const std::string callContract =
             methodSignature.has_value() ? methodSignature->contractName
                                         : std::string{};
+        // Parameter-kind stamps for the move/borrow dataflow: the
+        // resolved signature is the truth for builtin, foreign,
+        // closure, and print calls too, not only for callees that
+        // resolve to a MirFunction in the program.
+        MirPlaceKind receiverParamKind = MirPlaceKind::Unknown;
+        if (builtinReceiver.has_value()) {
+            receiverParamKind = methodSignature.has_value()
+                ? mirPlaceKind(&methodSignature->receiverType)
+                : MirPlaceKind::Plain;
+            // Closure call and `x.to[T]()` receivers are read,
+            // never consumed or borrowed as a place; static
+            // constructors carry no receiver value at all.
+        }
+        std::vector<MirPlaceKind> argParamKinds;
+        argParamKinds.reserve(args.size());
+        const size_t stampReceiverOffset =
+            methodReceiver.has_value() && !callBuiltinTag.has_value()
+                ? 1
+                : 0;
+        for (size_t i = 0; i < args.size(); ++i) {
+            if (i < stampReceiverOffset && methodSignature.has_value()) {
+                argParamKinds.push_back(
+                    mirPlaceKind(&methodSignature->receiverType));
+                continue;
+            }
+            const size_t argIndex = i - stampReceiverOffset;
+            if (closureCall && calleeType &&
+                argIndex + 1 < calleeType->params.size()) {
+                argParamKinds.push_back(
+                    mirPlaceKind(&calleeType->params[argIndex]));
+            } else if (callee == "print" || callee == "println") {
+                // Runtime print reads its argument: an owned place
+                // stays owned by the caller (a plain read, allowed
+                // while a ref mut borrow of it is live).
+                argParamKinds.push_back(MirPlaceKind::Plain);
+            } else if (callBuiltinTag.has_value() &&
+                       *callBuiltinTag == "Anchor.new") {
+                argParamKinds.push_back(MirPlaceKind::Owned);
+            } else if (callableSignature &&
+                       argIndex < callableSignature->paramTypes.size()) {
+                ResolvedType paramType =
+                    callableSignature->paramTypes[argIndex];
+                if (const auto instantiationIt =
+                        sema.result().callInstantiations.find(call);
+                    instantiationIt !=
+                        sema.result().callInstantiations.end() &&
+                    !callableSignature->typeParams.empty()) {
+                    paramType = substituteType(
+                        paramType,
+                        buildTypeBindings(
+                            callableSignature->typeParams,
+                            instantiationIt->second.typeArgs));
+                }
+                argParamKinds.push_back(mirPlaceKind(&paramType));
+            } else if (callBuiltinTag.has_value() &&
+                       (*callBuiltinTag == "String.from" ||
+                        *callBuiltinTag == "Char.from" ||
+                        *callBuiltinTag == "Arena.new" ||
+                        *callBuiltinTag == "Pool.new")) {
+                // Static constructors over a plain/view argument:
+                // the argument place is read, not consumed.
+                argParamKinds.push_back(MirPlaceKind::Plain);
+            } else {
+                argParamKinds.push_back(MirPlaceKind::Unknown);
+            }
+        }
         if (type == "Unit") {
             MirCallInst inst{
                 std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
             inst.typeArgs = callTypeArgs;
             inst.contractName = callContract;
+            inst.argParamKinds = argParamKinds;
+            inst.receiverParamKind = receiverParamKind;
             appendInst(context, blockIndex, std::move(inst));
             appendPostCallDrops();
             return MirValue{"unit", "Unit", true};
@@ -948,6 +1089,8 @@ MirValue lowerExpr(
             result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
         inst.typeArgs = callTypeArgs;
         inst.contractName = callContract;
+        inst.argParamKinds = std::move(argParamKinds);
+        inst.receiverParamKind = receiverParamKind;
         appendInst(context, blockIndex, std::move(inst));
         appendPostCallDrops();
         MirValue resultValue{result, type, false};
@@ -995,10 +1138,15 @@ MirValue lowerExpr(
         }
         const std::string type = exprType(sema, expr);
         const std::string result = context.tempName();
-        appendInst(context, blockIndex, MirCallInst{
+        MirCallInst format{
             result, "fstring.format", std::move(args), type,
             std::optional<std::string>{"FString.format"},
-            std::nullopt, std::nullopt, std::string{}, std::nullopt, false});
+            std::nullopt, std::nullopt, std::string{}, std::nullopt, false};
+        // Interpolation reads each value (allowed while a ref mut
+        // borrow of it is live); it never consumes the owner.
+        format.argParamKinds.assign(
+            format.args.size(), MirPlaceKind::Plain);
+        appendInst(context, blockIndex, std::move(format));
         for (auto it = postFormatDrops.rbegin(); it != postFormatDrops.rend(); ++it) {
             appendInst(context, blockIndex, MirDropInst{it->name, it->type, it->bindingKey});
         }

@@ -168,7 +168,8 @@ void appendDropForValue(
     const std::string& name,
     const ResolvedType& type,
     const std::string& bindingKey = {},
-    bool conditional = false);
+    bool conditional = false,
+    bool afterConsume = false);
 
 void lowerTuplePickPattern(
     const PickPattern* pattern,
@@ -185,6 +186,15 @@ bool pickPatternHasNested(const PickPattern* pattern, bool topLevel = true);
 // True when a value of this type owns data anywhere inside it
 // (including a nested choice payload such as Maybe[String]).
 bool pickTypeContainsOwned(const SemanticAnalyzer& sema, const ResolvedType& type);
+
+// True when this pick consumes its scrutinee, mirroring the AST
+// ownership consume rule: a choice whose payload owns data, or a
+// tuple pattern destructuring owned fields. A borrowed scrutinee
+// is rejected by the AST pass before lowering, never consumed.
+bool pickConsumesScrutinee(
+    const SemanticAnalyzer& sema,
+    const ResolvedType& pickedType,
+    const std::vector<PickBranch>& branches);
 
 // Positional payload bindings for a flat variant branch: one entry
 // per payload pattern, "_" for a discarded payload.

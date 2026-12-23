@@ -271,6 +271,70 @@ std::optional<size_t> lowerStmt(
         if (iterable.terminates) {
             return std::nullopt;
         }
+        const auto* scanIterableType = sema.lookupExprType(scan->iterable.get());
+        const bool scanBorrowsIterable = scanIterableType &&
+            (scanIterableType->name == "Vec" ||
+             scanIterableType->name == "Array" ||
+             scanIterableType->name == "Span" ||
+             scanIterableType->name == "Str");
+        // Root owner behind an inline view iterable, so the scan
+        // borrow provenance reaches the binding it actually holds.
+        std::string iterableRootKey;
+        std::string iterableRootName;
+        std::string iterablePath;
+        if (iterable.bindingKey.empty()) {
+            std::vector<std::string> pathSegments;
+            const std::function<const IdentExpr*(const Expr*)> rootIdent =
+                [&](const Expr* expr) -> const IdentExpr* {
+                if (const auto* ident =
+                        dynamic_cast<const IdentExpr*>(expr)) {
+                    return ident;
+                }
+                if (const auto* member =
+                        dynamic_cast<const MemberExpr*>(expr)) {
+                    const IdentExpr* root = rootIdent(member->object.get());
+                    if (root) {
+                        pathSegments.push_back(member->member);
+                    }
+                    return root;
+                }
+                if (const auto* index =
+                        dynamic_cast<const IndexExpr*>(expr)) {
+                    const IdentExpr* root = rootIdent(index->object.get());
+                    if (root) {
+                        pathSegments.push_back("*");
+                    }
+                    return root;
+                }
+                if (const auto* borrow =
+                        dynamic_cast<const BorrowExpr*>(expr)) {
+                    return rootIdent(borrow->target.get());
+                }
+                if (const auto* call =
+                        dynamic_cast<const CallExpr*>(expr)) {
+                    if (const auto* member =
+                            dynamic_cast<const MemberExpr*>(
+                                call->callee.get())) {
+                        // Inline view method (as_str/span/get):
+                        // the borrow holds the receiver place,
+                        // whose own path the recursion records.
+                        return rootIdent(member->object.get());
+                    }
+                }
+                return nullptr;
+            };
+            if (const IdentExpr* root = rootIdent(scan->iterable.get());
+                root && !root->backendBindingKey.empty()) {
+                iterableRootKey = root->backendBindingKey;
+                iterableRootName = root->name;
+                for (const std::string& segment : pathSegments) {
+                    if (!iterablePath.empty()) {
+                        iterablePath += ".";
+                    }
+                    iterablePath += segment;
+                }
+            }
+        }
         const auto itemTypeIt = sema.result().scanItemTypes.find(scan);
         const std::string itemType = itemTypeIt != sema.result().scanItemTypes.end()
             ? itemTypeIt->second.describeQualified()
@@ -291,7 +355,11 @@ std::optional<size_t> lowerStmt(
                 itemType,
                 iterable,
                 scan->itemBindingKey,
-                scan->indexBindingKey});
+                scan->indexBindingKey,
+                scanBorrowsIterable,
+                iterableRootKey,
+                iterableRootName,
+                iterablePath});
         appendInst(context, currentBlockIndex, MirGotoInst{headerLabel});
         const size_t headerIndex = context.addBlock(headerLabel);
         appendInst(
@@ -305,7 +373,11 @@ std::optional<size_t> lowerStmt(
                 bodyLabel,
                 exitLabel,
                 scan->itemBindingKey,
-                scan->indexBindingKey});
+                scan->indexBindingKey,
+                scanBorrowsIterable,
+                iterableRootKey,
+                iterableRootName,
+                iterablePath});
         // Temporary owners behind the iterable (a view of a
         // temporary, or an owned temporary iterable itself) live
         // for the whole scan and drop at exit/unwind, never leak.
@@ -444,7 +516,10 @@ std::optional<size_t> lowerStmt(
                 branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
                 std::move(bindingKeys)});
         }
-        appendInst(context, currentBlockIndex, MirPickInst{value, cases});
+        MirPickInst pickInst{value, cases};
+        pickInst.consumesScrutinee = pickedType &&
+            pickConsumesScrutinee(sema, *pickedType, pick->branches);
+        appendInst(context, currentBlockIndex, std::move(pickInst));
         for (size_t i = 0; i < pick->branches.size(); ++i) {
             lowerBlock(
                 sema,
@@ -472,7 +547,7 @@ std::optional<size_t> lowerStmt(
             const std::string failLabel = context.blockName("try_fail");
             const std::string failName = context.tempName();
             appendInst(context, currentBlockIndex, MirTryInst{
-                value, tryStmt->name, failName, failLabel, false, tryStmt->backendBindingKey, {}});
+                value, tryStmt->name, failName, failLabel, false, tryStmt->backendBindingKey, {}, true});
             const size_t failIndex = context.addBlock(failLabel);
             const auto* outcomeType = sema.lookupExprType(tryStmt->expr.get());
             const std::string failType = outcomeType->params[1].describeQualified();
@@ -490,7 +565,7 @@ std::optional<size_t> lowerStmt(
 
         const std::string failLabel = context.blockName("try_fail");
         appendInst(context, currentBlockIndex, MirTryInst{
-            value, tryStmt->name, tryStmt->failName, failLabel, false, tryStmt->backendBindingKey, tryStmt->failBindingKey});
+            value, tryStmt->name, tryStmt->failName, failLabel, false, tryStmt->backendBindingKey, tryStmt->failBindingKey, true});
         lowerBlock(sema, ownership, tryStmt->failBlock.get(), failLabel, context, {}, emitter);
         return currentBlockIndex;
     }

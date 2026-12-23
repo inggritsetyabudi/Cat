@@ -211,4 +211,130 @@ void testReborrow() {
 
 
 
+
+void testScanBorrowConflict() {
+    const std::string valuesKey = "$local.binding.1";
+    const std::string itemKey = "$local.binding.2";
+    MirScanInst scan;
+    scan.itemName = "item";
+    scan.itemType = "ref Int32";
+    scan.iterable = owned("values", valuesKey);
+    scan.bodyLabel = "body";
+    scan.exitLabel = "exit";
+    scan.itemBindingKey = itemKey;
+    scan.borrowsIterable = true;
+    scan.span = IrSpan{8, 1};
+
+    // Mutating the owner in the body while the item is still
+    // used afterwards conflicts with the scan borrow.
+    const MirFunction bad = fn({
+        block("entry", {bindOwned("values", valuesKey), go("head")}),
+        block("head", {scan}),
+        block("body", {redefine("values", valuesKey),
+                       useRef("item", itemKey, false), go("head")}),
+        block("exit", {drop("values", valuesKey), ret()}),
+    });
+    expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "owner mutate during scan borrow conflicts");
+
+    // Reading the item, then mutating the owner after the scan
+    // has ended, is clean.
+    const MirFunction clean = fn({
+        block("entry", {bindOwned("values", valuesKey), go("head")}),
+        block("head", {scan}),
+        block("body", {useRef("item", itemKey, false), go("head")}),
+        block("exit", {redefine("values", valuesKey),
+                       use("values", valuesKey),
+                       drop("values", valuesKey), ret()}),
+    });
+    expect(definite(allFindings(clean)) == 0,
+           "owner mutate after scan passes");
+}
+
+void testStampedReceiverBorrow() {
+    const std::string xKey = "$local.binding.1";
+    const std::string mKey = "$local.binding.2";
+    // Builtin receiver stamped ref (String.len shape): creating
+    // that shared borrow while a ref mut borrow is still used
+    // conflicts, exactly like an explicit ref.
+    MirCallInst len;
+    len.callee = "x.len";
+    len.builtinTag = std::string("String.len");
+    len.builtinReceiver = owned("x", xKey);
+    len.receiverParamKind = MirPlaceKind::Ref;
+    len.result = std::string("%t1");
+    len.type = "USize";
+    len.span = IrSpan{8, 1};
+    const MirFunction bad = fn({block("entry", {
+        bindOwned("x", xKey), borrowBind("m", mKey, "x", xKey, true),
+        len, useRef("m", mKey, true), ret(),
+    })});
+    expect(hasCode(allFindings(bad), "conflicting-borrows",
+                   MirFindingSeverity::Definite),
+           "stamped ref receiver vs live ref mut conflicts");
+
+    // Stamped owned receiver (consuming method): the receiver
+    // place moves.
+    MirCallInst consume = len;
+    consume.receiverParamKind = MirPlaceKind::Owned;
+    const MirFunction moved = fn({block("entry", {
+        bindOwned("x", xKey), consume, use("x", xKey), ret(),
+    })});
+    expect(hasCode(allFindings(moved), "use-after-move",
+                   MirFindingSeverity::Definite),
+           "stamped owned receiver moves");
+}
+
+
+void testFieldPathPrecision() {
+    const std::string holderKey = "$local.binding.1";
+    const std::string itemKey = "$local.binding.2";
+    MirScanInst scan;
+    scan.itemName = "value";
+    scan.itemType = "ref Int32";
+    scan.iterable = value("%t2");
+    scan.bodyLabel = "body";
+    scan.exitLabel = "exit";
+    scan.itemBindingKey = itemKey;
+    scan.borrowsIterable = true;
+    scan.iterableRootKey = holderKey;
+    scan.iterableRootName = "holder";
+    scan.iterablePath = "values";
+    scan.span = IrSpan{8, 1};
+
+    const auto storeField = [&](const std::string& field) {
+        MirStoreFieldInst store;
+        store.object = owned("holder", holderKey);
+        store.field = field;
+        store.value = value("7");
+        store.span = IrSpan{9, 1};
+        return store;
+    };
+
+    // Mutating a disjoint field while the scan item (borrowing
+    // holder.values) is still used is legal.
+    const MirFunction disjoint = fn({
+        block("entry", {bindOwned("holder", holderKey), go("head")}),
+        block("head", {scan}),
+        block("body", {storeField("other"),
+                       useRef("value", itemKey, false), go("head")}),
+        block("exit", {drop("holder", holderKey), ret()}),
+    });
+    expect(definite(allFindings(disjoint)) == 0,
+           "disjoint field mutate during scan passes");
+
+    // Mutating the scanned field itself conflicts.
+    const MirFunction same = fn({
+        block("entry", {bindOwned("holder", holderKey), go("head")}),
+        block("head", {scan}),
+        block("body", {storeField("values"),
+                       useRef("value", itemKey, false), go("head")}),
+        block("exit", {drop("holder", holderKey), ret()}),
+    });
+    expect(hasCode(allFindings(same), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "same field mutate during scan conflicts");
+}
+
 } // namespace claw::frontend::mir_analysis_tests
