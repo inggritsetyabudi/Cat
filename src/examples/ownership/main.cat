@@ -4,7 +4,7 @@
 // String) and never frees anything itself.
 
 fn make_owned() -> String {
-    String.from("owned return")
+    "owned return".to_string()
 }
 
 // Takes ownership of `value`, prints it, and moves it back out.
@@ -17,7 +17,7 @@ fn main() -> Int32 {
     val view: Str = "static literal"
     println(view)
 
-    val owner: String = String.from(view)
+    val owner: String = view.to_string()
     val cloned = owner.clone()
     println(owner.as_str())
     println(cloned.as_str())
@@ -30,7 +30,7 @@ fn main() -> Int32 {
     println(returned.as_str())
 
     // Text is UTF-8; a byte-range view can slice out one scalar.
-    val unicode = String.from("AéB")
+    val unicode = "AéB".to_string()
     println(unicode.as_str()[1..3])
     return 0
 }

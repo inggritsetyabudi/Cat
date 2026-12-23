@@ -35,9 +35,9 @@ fn main() -> Int32 {
 
     val owned: String
     if straight > 0 {
-        owned = String.from("cat")
+        owned = "cat".to_string()
     } else {
-        owned = String.from("dog")
+        owned = "dog".to_string()
     }
 
     // Shadowing: the inner deferred `val` is a new binding.

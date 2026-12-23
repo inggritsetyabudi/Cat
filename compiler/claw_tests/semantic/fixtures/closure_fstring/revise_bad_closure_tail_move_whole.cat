@@ -1,7 +1,7 @@
 // Moving the whole capture out of the tail leaves the capture empty
 // for the second call.
 fn main() -> Int32 {
-    val text = String.from("owned")
+    val text = "owned".to_string()
     val take = move || text
     val first = take()
     val second = take()

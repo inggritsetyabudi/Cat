@@ -1046,8 +1046,7 @@ MirValue lowerExpr(
                 }
                 argParamKinds.push_back(mirPlaceKind(&paramType));
             } else if (callBuiltinTag.has_value() &&
-                       (*callBuiltinTag == "String.from" ||
-                        *callBuiltinTag == "Char.from" ||
+                       (*callBuiltinTag == "Char.from" ||
                         *callBuiltinTag == "Arena.new" ||
                         *callBuiltinTag == "Pool.new")) {
                 // Static constructors over a plain/view argument:
@@ -1134,7 +1133,7 @@ MirValue lowerExpr(
         // Show subset and rejects user/derived Show by name.
         // Interpolation borrows each value (Show takes `ref self`),
         // so a place keeps its owner, while an owned temporary
-        // (a nested f-string, `String.from(...)`, a `show()` call)
+        // (a nested f-string, `view.to_string()`, a `show()` call)
         // is dropped exactly once after the expansion, mirroring a
         // borrowed call argument.
         std::vector<MirValue> args;

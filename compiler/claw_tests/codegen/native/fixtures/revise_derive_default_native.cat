@@ -79,7 +79,7 @@ fn main() -> Int32 {
     // Direct container Default is the same one way.
     var values = Vec[String].default()
     println(values.len())
-    values.push(String.from("cat"))
+    values.push("cat".to_string())
     println(values[0])
     val cells = Array[Box[Bool], 2].default()
     println(cells[0].value)

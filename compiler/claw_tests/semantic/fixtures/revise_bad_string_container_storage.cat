@@ -3,6 +3,6 @@ fn takes(values: Vec[String]) -> USize {
 }
 
 fn main() {
-    val values: Vec[String] = vec[String.from("a")]
+    val values: Vec[String] = vec["a".to_string()]
     println(takes(values))
 }

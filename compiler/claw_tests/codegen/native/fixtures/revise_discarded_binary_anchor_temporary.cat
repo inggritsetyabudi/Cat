@@ -9,7 +9,7 @@ contract Add {
 implements Operand with Add {
     fn add(self: ref, _: ref Operand) -> Anchor[String] {
         println("method-once")
-        Anchor.new(String.from("sum"))
+        Anchor.new("sum".to_string())
     }
 }
 
@@ -31,10 +31,10 @@ fn make_right() -> Operand {
 fn make_if_anchor(flag: Bool) -> Anchor[String] {
     return if flag {
         println("if-once")
-        Anchor.new(String.from("if-payload"))
+        Anchor.new("if-payload".to_string())
     } else {
         println("unselected-if")
-        Anchor.new(String.from("unused"))
+        Anchor.new("unused".to_string())
     }
 }
 
@@ -42,11 +42,11 @@ fn make_pick_anchor(route: Route) -> Anchor[String] {
     return pick route {
         first(_) {
             println("pick-once")
-            Anchor.new(String.from("pick-payload"))
+            Anchor.new("pick-payload".to_string())
         }
         second(_) {
             println("unselected-pick")
-            Anchor.new(String.from("unused"))
+            Anchor.new("unused".to_string())
         }
     }
 }
@@ -55,7 +55,7 @@ fn main() -> Int32 {
     make_left() + make_right()
     make_if_anchor(true)
     make_pick_anchor(first(42))
-    val retained = Anchor.new(String.from("retained-place"))
+    val retained = Anchor.new("retained-place".to_string())
     retained
     println("finished")
     0

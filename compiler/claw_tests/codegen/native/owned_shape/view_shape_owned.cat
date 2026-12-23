@@ -5,7 +5,7 @@ view shape Carrier[s] {
 fn main() -> Int32 {
     val source = "borrowed"
     scope s {
-        val carrier = Carrier { owned: String.from("owned"), borrowed: ref[s] source }
+        val carrier = Carrier { owned: "owned".to_string(), borrowed: ref[s] source }
         val taken = carrier.owned
         println(taken.as_str())
     }

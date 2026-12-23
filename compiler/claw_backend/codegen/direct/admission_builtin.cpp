@@ -620,15 +620,6 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         return;
     }
-    if (tag == "String.from") {
-        if (call.builtinReceiver.has_value() || call.args.size() != 1) {
-            reject_admission(context.where() +
-                ": builtin 'String.from' must take exactly one Str argument.");
-        }
-        validate_value(context, call.args.front(), "Str", "String.from argument");
-        require_result_type("String");
-        return;
-    }
     if (tag == "Anchor.new") {
         if (call.builtinReceiver.has_value() || call.args.size() != 1) {
             reject_admission(context.where() +
@@ -804,7 +795,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         is_search_method || method == "capacity";
     if (!is_known_receiver_method) {
         reject_admission(context.where() + ": builtin '" + tag +
-            "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
+            "' is not supported by the native backend yet (only Char.from, String.as_str, "
             "String.clone, Str.as_str, Str.to_string, "
             "String.len, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "

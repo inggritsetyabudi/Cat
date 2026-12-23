@@ -28,7 +28,7 @@ fn measure(text: String) -> USize {
 fn main() -> Int32 {
     // Borrow capture of a String: read twice, owner still
     // usable, passed to non-escaping parameters.
-    val text = String.from("cat")
+    val text = "cat".to_string()
     val text_len = || text.len()
     println(text_len())
     println(text_len())
@@ -37,7 +37,7 @@ fn main() -> Int32 {
     println(forward(text_len))
     println(apply(|| text.len() + 1))
     // Print and f-string interpolation borrow the capture.
-    val greeting = String.from("hi")
+    val greeting = "hi".to_string()
     val show_greeting = || -> {
         println(greeting)
         println(f"{greeting}!")
@@ -47,17 +47,17 @@ fn main() -> Int32 {
     println(greeting)
     // Owned aggregate capture: shape with a String field,
     // field reads through the borrow.
-    val label = Label { text: String.from("owned"), weight: 3 }
+    val label = Label { text: "owned".to_string(), weight: 3 }
     val label_size = || label.text.len() + label.weight
     println(label_size())
     println(label.text)
     println(label.weight)
     // Array and Vec of owned elements; index and scan reads.
-    val words: Array[String, 2] = [String.from("a"), String.from("bb")]
+    val words: Array[String, 2] = ["a".to_string(), "bb".to_string()]
     val words_len = || words[0].len() + words[1].len()
     println(words_len())
     println(words[1])
-    val vec_words = vec[String.from("x"), String.from("yy")]
+    val vec_words = vec["x".to_string(), "yy".to_string()]
     val scan_words = || -> {
         var total: USize = 0
         scan item over vec_words {
@@ -69,38 +69,38 @@ fn main() -> Int32 {
     println(vec_words.len())
     // Anchor and Arena owners read through the borrow; the
     // owners drop at scope end, not with the closure.
-    val anchor = Anchor.new(String.from("anchor"))
+    val anchor = Anchor.new("anchor".to_string())
     val anchor_len = || anchor.get().len()
     println(anchor_len())
     println(anchor.get().len())
     var arena: Arena[String] = Arena[String].new()
-    val arena_id = arena.alloc(String.from("arena"))
+    val arena_id = arena.alloc("arena".to_string())
     val arena_len = || arena.get(arena_id).len()
     println(arena_len())
     println(arena.get(arena_id).len())
     var pool: Pool[String, 4] = Pool[String, 4].new()
-    val pool_id = pool.alloc(String.from("pool"))
+    val pool_id = pool.alloc("pool".to_string())
     val pool_len = || pool.get(pool_id).len()
     println(pool_len())
     println(pool.get(pool_id).len())
     // Several captures, mixed scalar and owned, in one
     // environment; replacement in a `var` drops nothing owned.
     var chosen: fn() -> USize = || 0 as USize
-    val first = String.from("first")
-    val second = vec[String.from("s")]
+    val first = "first".to_string()
+    val second = vec["s".to_string()]
     val bonus: USize = 5
     chosen = || first.len() + second.len() + bonus
     println(chosen())
     println(first.len())
-    val third = String.from("third!")
+    val third = "third!".to_string()
     chosen = || third.len()
     println(chosen())
     println(third.len())
     // Owner is a parameter: the borrow lives inside the call.
-    println(measure(String.from("param")))
+    println(measure("param".to_string()))
     // Nested closure borrowing an owned outer capture: the
     // inner borrow lives inside the outer call.
-    val base = String.from("base")
+    val base = "base".to_string()
     val outer = move || -> {
         val inner = || base.len()
         return inner() + 1
@@ -109,7 +109,7 @@ fn main() -> Int32 {
     println(outer())
     // Borrow closure created and called inside a branch whose
     // owner lives outside the branch.
-    val branch_text = String.from("branch")
+    val branch_text = "branch".to_string()
     if branch_text.len() > 0 {
         val branch_len = || branch_text.len()
         println(branch_len())
@@ -120,7 +120,7 @@ fn main() -> Int32 {
     var i = 0
     var total: USize = 0
     loop i < 3 {
-        val item = String.from("loop")
+        val item = "loop".to_string()
         val offset: USize = i as USize
         val item_len = || item.len() + offset
         total = total + item_len()

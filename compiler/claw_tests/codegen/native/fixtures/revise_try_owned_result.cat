@@ -1,8 +1,8 @@
 fn make_anchor(flag: Bool) -> Result[Anchor[String], String] {
     if flag {
-        return Ok(Anchor.new(String.from("owned")))
+        return Ok(Anchor.new("owned".to_string()))
     }
-    return Fail(String.from("no-anchor"))
+    return Fail("no-anchor".to_string())
 }
 
 fn take_owned_result(flag: Bool) -> Result[Anchor[String], String] {
@@ -22,7 +22,7 @@ fn drop_temporary_result(flag: Bool) {
 }
 
 fn drop_shadowed_try_result(flag: Bool) {
-    val payload = Anchor.new(String.from("outer"))
+    val payload = Anchor.new("outer".to_string())
     if true {
         val payload = try make_anchor(flag) else err {
             println(err.as_str())

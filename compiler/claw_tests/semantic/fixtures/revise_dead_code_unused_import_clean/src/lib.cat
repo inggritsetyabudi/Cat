@@ -25,7 +25,7 @@ implements Point with Greeter {
 
 implements Point with Show {
     fn show(self: ref) -> String {
-        return String.from("point")
+        return "point".to_string()
     }
 }
 

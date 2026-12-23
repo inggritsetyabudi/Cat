@@ -2,7 +2,7 @@ fn step(flag: Bool) -> Result[Int32, String] {
     if flag {
         return Ok(37)
     }
-    return Fail(String.from("step-failed"))
+    return Fail("step-failed".to_string())
 }
 
 fn propagate(flag: Bool) -> Result[Int32, String] {

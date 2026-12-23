@@ -5,7 +5,7 @@ shape Triple {
     plain: Int32,
 }
 fn main() -> Int32 {
-    val source = Triple { plain: 7, right: String.from("right"), middle: String.from("middle"), left: String.from("left") }
+    val source = Triple { plain: 7, right: "right".to_string(), middle: "middle".to_string(), left: "left".to_string() }
     val taken = source.left
     println(taken.as_str())
     return 0

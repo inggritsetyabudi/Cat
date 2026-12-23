@@ -6,7 +6,7 @@ fn choose(flag: Bool, borrowed: ref Str) -> Str {
 }
 
 fn main() {
-    val owner = String.from("borrowed")
+    val owner = "borrowed".to_string()
     val view = choose(false, owner.as_str())
     val moved = owner
     println(view)

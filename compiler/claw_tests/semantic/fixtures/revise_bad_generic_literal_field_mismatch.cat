@@ -3,7 +3,7 @@ shape Box[T] {
 }
 
 fn wrap[T](_: T) -> Box[T] {
-    return Box { value: String.from("cat") }
+    return Box { value: "cat".to_string() }
 }
 
 fn main() {

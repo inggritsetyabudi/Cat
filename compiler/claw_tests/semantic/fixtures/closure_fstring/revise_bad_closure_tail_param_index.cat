@@ -2,7 +2,7 @@
 // only borrows the element; it never moves it out.
 fn main() -> Int32 {
     val take = |values: Vec[String]| values[0]
-    var names: Vec[String] = vec[String.from("a")]
+    var names: Vec[String] = vec["a".to_string()]
     val first = take(names)
     println(first.len())
     return 0

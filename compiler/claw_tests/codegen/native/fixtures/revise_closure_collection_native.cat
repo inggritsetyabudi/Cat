@@ -37,7 +37,7 @@ fn make_vec() -> Vec[fn(Int32) -> Int32] {
         total = total + x
         return total
     })
-    val text = String.from("abcd")
+    val text = "abcd".to_string()
     fs.push(move |x: Int32| -> {
         println(text.len())
         return x + 10
@@ -177,7 +177,7 @@ fn main() -> Int32 {
     // Shape field holding a Vec of closures; generic box.
     val holder = Holder {
         fs: vec[|x: Int32| x + 6, move |x: Int32| x + base],
-        name: String.from("holder")
+        name: "holder".to_string()
     }
     println(holder.name.len())
     println(holder.fs[0](1))

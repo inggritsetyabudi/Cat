@@ -11,7 +11,7 @@ shape Node {
 }
 
 fn leaf(text: Str) -> Node {
-    return Node { text: String.from(text), children: Arena[Node].new() }
+    return Node { text: text.to_string(), children: Arena[Node].new() }
 }
 
 fn main() -> Int32 {

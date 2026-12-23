@@ -5,7 +5,7 @@ fn greet(name: Maybe[String]) -> String {
             return n
         }
         None {
-            return String.from("world")
+            return "world".to_string()
         }
     }
 }
@@ -26,7 +26,7 @@ fn main() {
     val b: Maybe[Int32] = None
     println(add_one(a))
     println(add_one(b))
-    val greeting = greet(Some(String.from("C@")))
+    val greeting = greet(Some("C@".to_string()))
     println(greeting.as_str())
     val default_greeting = greet(None)
     println(default_greeting.as_str())

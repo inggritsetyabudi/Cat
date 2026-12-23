@@ -1,3 +1,5 @@
+// An Int32 is not a ratified String.from source; the staged
+// rejection names that instead of accepting silently.
 fn main() -> Int32 {
     val owned = String.from(42)
     println(owned.as_str())

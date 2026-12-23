@@ -34,7 +34,7 @@ fn main() {
     val second = "beta"
     var count: Int32 = 41
     val point = Point { x: 7, y: 8 }
-    val owned: String = String.from("owned-text")
+    val owned: String = "owned-text".to_string()
 
     scope outer {
         val outer_view: ref[outer] Str = ref[outer] first
@@ -58,7 +58,7 @@ fn main() {
         val mixed: Mixed[outer] = Mixed {
             text: ref[outer] first,
             count: ref[outer] count,
-            owned: String.from("mixed-owned"),
+            owned: "mixed-owned".to_string(),
         }
         val same_mixed: Mixed[outer] = identity_mixed(mixed)
         println(same_mixed.text)

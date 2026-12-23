@@ -15,6 +15,6 @@ fn print_value(value: StableText) {
 }
 
 fn main() {
-    print_value(some(Anchor.new(String.from("choice"))))
+    print_value(some(Anchor.new("choice".to_string())))
     print_value(none)
 }

@@ -32,7 +32,7 @@ fn try_part(names: ref Array[String, 2]) {
 }
 
 fn replace_part(names: ref mut Array[String, 2]) {
-    val old = names.replace(0, String.from("z"))
+    val old = names.replace(0, "z".to_string())
     println(old.len())
 }
 
@@ -50,17 +50,17 @@ fn vec_try_part(words: ref Vec[String]) {
 }
 
 fn vec_replace_part(words: ref mut Vec[String]) {
-    val old = words.replace(0, String.from("w"))
+    val old = words.replace(0, "w".to_string())
     println(old.len())
 }
 
 fn main() {
-    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
+    var names: Array[String, 2] = ["a".to_string(), "bb".to_string()]
     read_part(ref names)
     span_part(ref names)
     try_part(ref names)
     replace_part(ref mut names)
-    var words: Vec[String] = vec[String.from("x"), String.from("yy")]
+    var words: Vec[String] = vec["x".to_string(), "yy".to_string()]
     vec_span_part(ref words)
     vec_try_part(ref words)
     vec_replace_part(ref mut words)

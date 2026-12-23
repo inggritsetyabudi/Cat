@@ -1,7 +1,7 @@
 // Moving the owner while an identity-borrow view of its Str
 // is live is rejected, exactly as for String.as_str.
 fn main() -> Int32 {
-    var owner = String.from("one")
+    var owner = "one".to_string()
     val view = owner.as_str()
     val alias = view.as_str()
     val moved = owner

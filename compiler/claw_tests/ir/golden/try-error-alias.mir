@@ -51,7 +51,7 @@ mir.choice Problem of T [abi=claw link=shared symbol=src.problems::Problem ffi=f
   facts send=if T: Send sync=if T: Sync
 mir.fn produce() -> Result[Int32, src.problems::Problem[String]] [indirect] [abi=claw link=shared symbol=src.problems::produce ffi=false]
   block entry:
-    %t0 = call String.from("problem") : String [builtin=String.from]
+    %t0 = call "problem".to_string() : String [builtin=Str.to_string]
     %t1 = issue(%t0) : src.problems::Problem[String]
     %t2 = Fail(%t1) : Result[Int32, src.problems::Problem[String]]
     return %t2 : Result[Int32, src.problems::Problem[String]]

@@ -7,9 +7,9 @@ shape Outer {
 }
 
 fn main() -> Int32 {
-    val first = Inner { text: String.from("before") }
+    val first = Inner { text: "before".to_string() }
     var outer = Outer { inner: first }
-    val replacement = Inner { text: String.from("after") }
+    val replacement = Inner { text: "after".to_string() }
     outer.inner = replacement
     println(outer.inner.text.as_str())
     return 0

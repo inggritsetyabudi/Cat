@@ -92,7 +92,7 @@ llvm::Value* FunctionBuilder::assemble_show_string(
     for (const ShowTextPart& part : parts) {
         total = builder.CreateAdd(total, part.length, temp_name("show.total"));
     }
-    // Empty text still allocates one byte, like String.from, so
+    // Empty text still allocates one byte, like Str.to_string, so
     // the buffer pointer is always freeable and never null.
     llvm::Value* is_empty = builder.CreateICmpEQ(
         total, builder.getInt64(0), temp_name("show.empty"));

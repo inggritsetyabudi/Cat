@@ -11,7 +11,7 @@ fn step(flag: Bool) -> Result[Int32, String] {
     if flag {
         return Ok(7)
     }
-    return Fail(String.from("bad"))
+    return Fail("bad".to_string())
 }
 
 fn main() {

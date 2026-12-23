@@ -39,9 +39,9 @@ fn take_byte(value: UInt8) -> UInt8 {
 
 fn choose_text(flag: Bool) -> String {
     if flag {
-        String.from("owned-left")
+        "owned-left".to_string()
     } else {
-        String.from("owned-right")
+        "owned-right".to_string()
     }
 }
 
@@ -197,14 +197,14 @@ fn main() {
     terminal_if()
     terminal_pick(left(1))
     println(consume_text(if yes {
-        String.from("if-owned-left")
+        "if-owned-left".to_string()
     } else {
-        String.from("if-owned-right")
+        "if-owned-right".to_string()
     }))
-    println(consume_text(pick_text(left(String.from("pick-owned-left")))))
-    println(consume_text(pick_text(right(String.from("pick-owned-right")))))
-    println(pick_text(left(String.from("borrowed-left"))))
-    println(pick_text(right(String.from("borrowed-right"))))
+    println(consume_text(pick_text(left("pick-owned-left".to_string()))))
+    println(consume_text(pick_text(right("pick-owned-right".to_string()))))
+    println(pick_text(left("borrowed-left".to_string())))
+    println(pick_text(right("borrowed-right".to_string())))
     println(choose_text(false))
     direct_nested(left(2), true)
     direct_nested(right(3), false)
@@ -253,17 +253,17 @@ fn direct_nested(route: Route, flag: Bool) {
 fn direct_owned(flag: Bool) {
     val route: Route = if flag { left(1) } else { right(2) }
     println(pick route {
-        left(_) { String.from("direct-borrow-left") }
-        right(_) { String.from("direct-borrow-right") }
+        left(_) { "direct-borrow-left".to_string() }
+        right(_) { "direct-borrow-right".to_string() }
     })
     println(consume_text(pick route {
-        left(_) { String.from("direct-consume-left") }
-        right(_) { String.from("direct-consume-right") }
+        left(_) { "direct-consume-left".to_string() }
+        right(_) { "direct-consume-right".to_string() }
     }))
     println(consume_text(if flag {
-        String.from("direct-if-left")
+        "direct-if-left".to_string()
     } else {
-        String.from("direct-if-right")
+        "direct-if-right".to_string()
     }))
 }
 fn direct_never(flag: Bool) {

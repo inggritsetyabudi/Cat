@@ -1,4 +1,4 @@
 fn bad() -> Str {
-    val owner = String.from("local")
+    val owner = "local".to_string()
     owner.as_str()
 }

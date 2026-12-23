@@ -1,7 +1,7 @@
 // An identity borrow cannot escape the local owner behind
 // the receiver view.
 fn escape() -> Str {
-    val owner = String.from("local")
+    val owner = "local".to_string()
     return owner.as_str().as_str()
 }
 

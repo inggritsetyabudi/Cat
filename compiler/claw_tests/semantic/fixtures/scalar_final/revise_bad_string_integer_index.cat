@@ -1,5 +1,5 @@
 fn main() -> Int32 {
-    val text = String.from("héllo")
+    val text = "héllo".to_string()
     val byte = text[0]
     return 0
 }

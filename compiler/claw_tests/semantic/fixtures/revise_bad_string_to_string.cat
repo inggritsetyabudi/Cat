@@ -2,7 +2,7 @@
 // is the owned copy (one way per job). The diagnostic names
 // clone() and the borrow-then-copy spelling.
 fn main() -> Int32 {
-    val owner = String.from("owned")
+    val owner = "owned".to_string()
     val copied = owner.to_string()
     println(copied.as_str())
     return 0

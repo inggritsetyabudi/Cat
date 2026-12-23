@@ -87,3 +87,9 @@ cases, doc tests rc=0 (83 tests OK, lampiran 191 =
 dan default-matrix 29 baris / 117 exact / 18 trap / 38
 pinned / 32 sanitizer dengan fixture konversi di subset
 sanitizer), ctest no-LLVM 4/4.
+
+> Catatan sesudahnya (23 Des 2026): konflik `String.from`
+> di atas diselesaikan keputusan Setya — `String.from`
+> diperluas ke sumber selain `Str` saja dan staged bernama
+> sampai sumber itu diratifikasi; lihat
+> [`2026-12-23-string-from-staged.md`](./2026-12-23-string-from-staged.md).

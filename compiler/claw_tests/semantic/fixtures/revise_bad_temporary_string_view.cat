@@ -1,4 +1,4 @@
 fn main() {
-    val borrowed = String.from("temporary").as_str()
+    val borrowed = "temporary".to_string().as_str()
     println(borrowed)
 }

@@ -12,44 +12,44 @@ fn make_number(flag: Bool, value: Int32) -> Result[Int32, String] {
     if flag {
         return Ok(value)
     }
-    return Fail(String.from("number-failure"))
+    return Fail("number-failure".to_string())
 }
 
 fn make_anchor(flag: Bool) -> Result[Anchor[String], String] {
     if flag {
-        return Ok(Anchor.new(String.from("anchor-success")))
+        return Ok(Anchor.new("anchor-success".to_string()))
     }
-    return Fail(String.from("anchor-failure"))
+    return Fail("anchor-failure".to_string())
 }
 
 fn make_bundle(flag: Bool) -> Result[OwnedBundle, String] {
     val payload = try make_anchor(flag)
-    return Ok(OwnedBundle { payload: payload, label: String.from("bundle-label") })
+    return Ok(OwnedBundle { payload: payload, label: "bundle-label".to_string() })
 }
 
 fn make_label(flag: Bool) -> Label {
     if flag {
-        return text(String.from("choice-text"))
+        return text("choice-text".to_string())
     }
     return number(99)
 }
 
 fn owned_param_success(value: String) -> Result[Int32, String] {
-    val local = String.from("owned-local")
+    val local = "owned-local".to_string()
     println(value.as_str())
     println(local.as_str())
     return Ok(10)
 }
 
 fn owned_param_failure(value: String) -> Result[Int32, String] {
-    val local = String.from("owned-failure-local")
+    val local = "owned-failure-local".to_string()
     println(value.as_str())
     println(local.as_str())
-    return Fail(String.from("owned-param-failure"))
+    return Fail("owned-param-failure".to_string())
 }
 
 fn shorthand_owned(flag: Bool) -> Result[Int32, String] {
-    val prior = Anchor.new(String.from("prior-owner"))
+    val prior = Anchor.new("prior-owner".to_string())
     val result = make_anchor(flag)
     val moved = result
     val payload = try moved
@@ -59,7 +59,7 @@ fn shorthand_owned(flag: Bool) -> Result[Int32, String] {
 }
 
 fn shorthand_owned_failure(flag: Bool) -> Result[Int32, String] {
-    val prior = Anchor.new(String.from("prior-failure-owner"))
+    val prior = Anchor.new("prior-failure-owner".to_string())
     val result = make_anchor(flag)
     val moved = result
     val payload = try moved
@@ -70,11 +70,11 @@ fn shorthand_owned_failure(flag: Bool) -> Result[Int32, String] {
 
 fn changed_success_type(flag: Bool) -> Result[String, String] {
     val _ = try make_number(flag, 31)
-    return Ok(String.from("changed-success"))
+    return Ok("changed-success".to_string())
 }
 
 fn shadowed_owner(flag: Bool) -> Result[Int32, String] {
-    val owner = Anchor.new(String.from("outer-owner"))
+    val owner = Anchor.new("outer-owner".to_string())
     if true {
         val owner = try make_anchor(flag) else error {
             println(error)
@@ -84,7 +84,7 @@ fn shadowed_owner(flag: Bool) -> Result[Int32, String] {
     }
     println(owner.get().as_str())
     if flag {
-        val branch_owner = Anchor.new(String.from("branch-owner"))
+        val branch_owner = Anchor.new("branch-owner".to_string())
         println(branch_owner.get().as_str())
     }
     return Ok(32)
@@ -97,7 +97,7 @@ fn chained(flag_first: Bool, flag_second: Bool) -> Result[Int32, String] {
 }
 
 fn borrowed_success(flag: Bool) -> Result[Int32, String] {
-    val owner = String.from("borrowed-view")
+    val owner = "borrowed-view".to_string()
     val view = owner.as_str()
     val value = try make_number(flag, 41)
     println(view)
@@ -107,7 +107,7 @@ fn borrowed_success(flag: Bool) -> Result[Int32, String] {
 fn loop_controls(flag: Bool) -> Result[Int32, String] {
     var index: Int32 = 0
     loop index < 3 {
-        val guard = String.from("loop-guard")
+        val guard = "loop-guard".to_string()
         val value = try make_number(flag, index) else error {
             println(guard.as_str())
             println(error)
@@ -161,8 +161,8 @@ fn show_label(value: Label) {
 }
 
 fn main() -> Int32 {
-    show_number(owned_param_success(String.from("param-success")))
-    show_number(owned_param_failure(String.from("param-failure")))
+    show_number(owned_param_success("param-success".to_string()))
+    show_number(owned_param_failure("param-failure".to_string()))
     show_anchor(make_anchor(true))
     show_anchor(make_anchor(false))
     show_bundle(make_bundle(true))

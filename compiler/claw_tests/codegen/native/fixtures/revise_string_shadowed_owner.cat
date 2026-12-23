@@ -1,7 +1,7 @@
 fn main() {
-    val owner = String.from("outer")
+    val owner = "outer".to_string()
     if true {
-        val owner = String.from("inner")
+        val owner = "inner".to_string()
         val inner_view = owner.as_str()
         println(inner_view)
     }

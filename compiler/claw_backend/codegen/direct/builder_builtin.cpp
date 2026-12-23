@@ -85,7 +85,7 @@ void FunctionBuilder::emit_default_into(
                        materialize_string_slice(LirValue{"\"\"", "Str"}));
         return;
     case DirectTypeKind::String: {
-        // One freeable byte, exactly like String.from("").
+        // One freeable byte, exactly like "".to_string().
         llvm::Value* data = builder.CreateCall(
             module_builder.runtime_function(
                 "claw.runtime.string.alloc", pointer_type, {i64_type}),
@@ -279,9 +279,10 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             second, capacity, {2}, sanitize_local_name(*call.result));
     };
     // Owned copy of a Str slice {ptr, len}: allocate (one
-    // freeable byte when empty, like String.from("")) and copy
-    // the bytes. Shared by String.from and Str.to_string so the
-    // two spellings have identical allocation behaviour.
+    // freeable byte when empty, like "".to_string()) and copy
+    // the bytes. This is the one Str-to-owned copy path
+    // (Str.to_string; String.from is staged for a future
+    // non-Str source and never reaches the backend).
     const auto copy_str_to_owned = [&](llvm::Value* source, const char* prefix) {
         llvm::Value* pointer = extract(source, 0, "str.ptr");
         llvm::Value* length = extract(source, 1, "str.len");
@@ -653,21 +654,6 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             values_by_identity[*call.result] = old_value;
             addresses_by_identity.erase(*call.result);
         }
-        return;
-    }
-    if (tag == "String.from") {
-        if (!call.result.has_value()) {
-            return;
-        }
-        // Alloc+copy of a Str view into owned storage; the same
-        // path Str.to_string takes on its receiver (Setya,
-        // 2026-12-23), so both spellings allocate identically:
-        // capacity is the byte length, one freeable byte when
-        // empty. The result owns its buffer and drops once.
-        llvm::Value* source = materialize_value(call.args.front(), "Str");
-        values_by_identity[*call.result] =
-            copy_str_to_owned(source, "string.from");
-        addresses_by_identity.erase(*call.result);
         return;
     }
     if (tag == "Anchor.new") {
@@ -1362,8 +1348,8 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             return;
         }
         // Owned copy (Setya, 2026-12-23): allocate and copy the
-        // viewed bytes, exactly the String.from path; the
-        // result is free of the source and drops exactly once.
+        // viewed bytes; the result is free of the source and
+        // drops exactly once.
         values_by_identity[*call.result] =
             copy_str_to_owned(receiver_value, "str.to_string");
         addresses_by_identity.erase(*call.result);

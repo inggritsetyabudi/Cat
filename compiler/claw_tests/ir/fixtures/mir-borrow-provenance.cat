@@ -34,7 +34,7 @@ fn main() {
     println(node.value)
     arena.reset()
 
-    var text = String.from("hello")
+    var text = "hello".to_string()
     val part = text.as_str().get(0..2)
     pick part {
         Some(slice) { println(slice) }

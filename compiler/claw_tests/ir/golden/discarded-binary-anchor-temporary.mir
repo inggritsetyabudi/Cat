@@ -22,7 +22,7 @@ mir.shape Operand [abi=claw link=internal symbol=revise_discarded_binary_anchor_
 mir.fn Operand.add(self: ref revise_discarded_binary_anchor_temporary::Operand [borrow], _: ref revise_discarded_binary_anchor_temporary::Operand [borrow]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::Operand.add ffi=false] [contract=Add]
   block entry:
     call println("method-once") : Unit
-    %t0 = call String.from("sum") : String [builtin=String.from]
+    %t0 = call "sum".to_string() : String [builtin=Str.to_string]
     %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     return %t1 : Anchor[String]
 mir.choice Route [abi=claw link=internal symbol=revise_discarded_binary_anchor_temporary::Route ffi=false]
@@ -48,13 +48,13 @@ mir.fn make_if_anchor(flag: Bool [scalar]) -> Anchor[String] [direct] [abi=claw 
     branch flag -> if_then_0, if_else_1
   block if_then_0:
     call println("if-once") : Unit
-    %t1 = call String.from("if-payload") : String [builtin=String.from]
+    %t1 = call "if-payload".to_string() : String [builtin=Str.to_string]
     %t2 = call Anchor.new(%t1) : Anchor[String] [builtin=Anchor.new]
     store %t0 <- %t2 : Anchor[String]
     goto if_join_2
   block if_else_1:
     call println("unselected-if") : Unit
-    %t3 = call String.from("unused") : String [builtin=String.from]
+    %t3 = call "unused".to_string() : String [builtin=Str.to_string]
     %t4 = call Anchor.new(%t3) : Anchor[String] [builtin=Anchor.new]
     store %t0 <- %t4 : Anchor[String]
     goto if_join_2
@@ -68,13 +68,13 @@ mir.fn make_pick_anchor(route: revise_discarded_binary_anchor_temporary::Route [
     case second(_) -> pick_second_2
   block pick_first_1:
     call println("pick-once") : Unit
-    %t1 = call String.from("pick-payload") : String [builtin=String.from]
+    %t1 = call "pick-payload".to_string() : String [builtin=Str.to_string]
     %t2 = call Anchor.new(%t1) : Anchor[String] [builtin=Anchor.new]
     store %t0 <- %t2 : Anchor[String]
     goto pick_join_0
   block pick_second_2:
     call println("unselected-pick") : Unit
-    %t3 = call String.from("unused") : String [builtin=String.from]
+    %t3 = call "unused".to_string() : String [builtin=Str.to_string]
     %t4 = call Anchor.new(%t3) : Anchor[String] [builtin=Anchor.new]
     store %t0 <- %t4 : Anchor[String]
     goto pick_join_0
@@ -95,7 +95,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_discarded_
     %t5 = call make_pick_anchor(%t4) : Anchor[String]
     discard %t5 : Anchor[String]
     drop %t5 : Anchor[String]
-    %t6 = call String.from("retained-place") : String [builtin=String.from]
+    %t6 = call "retained-place".to_string() : String [builtin=Str.to_string]
     %t7 = call Anchor.new(%t6) : Anchor[String] [builtin=Anchor.new]
     val retained: Anchor[String] = %t7
     discard retained : Anchor[String]

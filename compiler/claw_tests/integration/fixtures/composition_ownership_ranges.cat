@@ -4,7 +4,7 @@ choice TextRoute {
 }
 
 fn choose(flag: Bool) -> TextRoute {
-    if flag { left(String.from("left")) } else { right(String.from("right")) }
+    if flag { left("left".to_string()) } else { right("right".to_string()) }
 }
 
 fn consume(route: TextRoute) -> Int32 {
@@ -22,7 +22,7 @@ fn consume(route: TextRoute) -> Int32 {
 
 fn read(flag: Bool) -> Result[Int32, String] {
     if flag { return Ok(7) }
-    return Fail(String.from("missing"))
+    return Fail("missing".to_string())
 }
 
 fn load(flag: Bool) -> Result[Int32, String] {
@@ -39,7 +39,7 @@ fn main() -> Int32 {
         Fail(error) { println(error) }
     }
     val no: Bool = false
-    val owner = if no { String.from("unused") } else { String.from("AéB") }
+    val owner = if no { "unused".to_string() } else { "AéB".to_string() }
     val view = owner.as_str()
     pick view.get(1..3) {
         Some(part) { println(part) }

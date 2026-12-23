@@ -11,6 +11,6 @@ fn maker[T]() -> fn(T) -> T {
 
 fn main() -> Int32 {
     val f = maker[String]()
-    println(f(String.from("cat")))
+    println(f("cat".to_string()))
     return 0
 }

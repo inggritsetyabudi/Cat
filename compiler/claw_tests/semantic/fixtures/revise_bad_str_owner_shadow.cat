@@ -1,8 +1,8 @@
 fn main() -> Int32 {
-    val owner = String.from("outer")
+    val owner = "outer".to_string()
     val view = owner.as_str()
     if true {
-        val owner = String.from("inner")
+        val owner = "inner".to_string()
         println(owner.as_str())
     }
     println(view)

@@ -5,7 +5,7 @@ shape Box {
 // An owned field cannot be moved out through projection in the
 // closure tail, exactly as in a function return.
 fn main() -> Int32 {
-    val box = Box { name: String.from("owned") }
+    val box = Box { name: "owned".to_string() }
     val take = move || box.name
     val first = take()
     val second = take()

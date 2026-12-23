@@ -242,7 +242,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             "Vec elements are owned values; borrowed element type '" +
                                 candidate.describe() +
                                 "' cannot be stored. Hint: store owned values "
-                                "instead, for example `String.from(view)` for text.");
+                                "instead, for example `view.to_string()` for text.");
                         elementReported[i] = true;
                         continue;
                     }
@@ -308,7 +308,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             "Array elements are owned values; borrowed element type '" +
                                 candidate.describe() +
                                 "' cannot be stored. Hint: store owned values "
-                                "instead, for example `String.from(view)` for text.");
+                                "instead, for example `view.to_string()` for text.");
                     } else if (candidate.name == "Float128") {
                         reportError(
                             arrayExpr->elements[i].get(),
@@ -1445,7 +1445,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
     } else if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
         // A member read through a type, contract, or builtin
-        // name (`Point.new`, `Signal.on`, `String.from`) is not
+        // name (`Point.new`, `Signal.on`, `Char.from`) is not
         // a value read; reject it before the object name itself
         // is analyzed as a value. A module head is handled
         // below, also before object analysis.

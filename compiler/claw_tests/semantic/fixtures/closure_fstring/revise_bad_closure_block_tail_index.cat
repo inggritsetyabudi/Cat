@@ -1,6 +1,6 @@
 // A block closure's tail expression is also its return value.
 fn main() -> Int32 {
-    var names: Vec[String] = vec[String.from("a")]
+    var names: Vec[String] = vec["a".to_string()]
     val take = move |x: Int32| -> { names[0] }
     val first = take(1)
     println(first.len())

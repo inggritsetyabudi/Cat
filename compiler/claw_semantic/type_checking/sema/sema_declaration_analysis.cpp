@@ -200,7 +200,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                     if (!sourceParamIndex.has_value()) {
                         reportError(
                             tailExprStmt,
-                            "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String`/`String.from(...)` copy instead.");
+                            "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.");
                     } else if (sourceParamIndex.value() != SIZE_MAX) {
                         if (!currentViewReturnSourceParam.has_value() || currentViewReturnSourceParam.value() == SIZE_MAX) {
                             currentViewReturnSourceParam = sourceParamIndex;

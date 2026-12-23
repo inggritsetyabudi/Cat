@@ -3,12 +3,12 @@ choice Route {
     left
     right
 }
-fn make() -> S { S { left: String.from("left"), right: String.from("right") } }
+fn make() -> S { S { left: "left".to_string(), right: "right".to_string() } }
 fn main() -> Int32 {
     val route: Route = left()
     val x = pick route {
         left { make().left }
-        right { String.from("other") }
+        right { "other".to_string() }
     }
     println(x.as_str())
     return 0

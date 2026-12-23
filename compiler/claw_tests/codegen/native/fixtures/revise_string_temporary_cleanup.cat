@@ -1,14 +1,14 @@
 fn main() {
-    println(String.from("abc").len())
-    println(String.from("chain").clone().len())
-    println(String.from("temporary").clone())
-    println(String.from("borrowed").as_str())
-    println(String.from("borrowed").as_str().len())
-    scan byte over String.from("abc").as_str() {
+    println("abc".to_string().len())
+    println("chain".to_string().clone().len())
+    println("temporary".to_string().clone())
+    println("borrowed".to_string().as_str())
+    println("borrowed".to_string().as_str().len())
+    scan byte over "abc".to_string().as_str() {
         if byte == 97_UInt8 { println(byte) }
     }
 
-    val retained = String.from("retained")
+    val retained = "retained".to_string()
     println(retained)
     println(retained.as_str())
 }

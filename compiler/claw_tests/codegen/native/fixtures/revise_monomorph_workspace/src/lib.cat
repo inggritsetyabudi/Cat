@@ -13,7 +13,7 @@ implements Box[T] with T: Show {
 }
 
 share fn make_box() -> Box[String] {
-    return Box { value: String.from("cat") }
+    return Box { value: "cat".to_string() }
 }
 
 share fn show_it[T](value: ref T) -> String with T: Show {

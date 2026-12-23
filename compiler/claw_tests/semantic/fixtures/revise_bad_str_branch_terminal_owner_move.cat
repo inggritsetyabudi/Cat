@@ -1,5 +1,5 @@
 fn choose(flag: Bool) -> Int32 {
-    val owner = String.from("outer owner")
+    val owner = "outer owner".to_string()
     val view: Str = if flag {
         owner.as_str()
     } else {

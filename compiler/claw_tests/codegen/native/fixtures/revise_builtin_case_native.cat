@@ -15,7 +15,7 @@ fn main() -> int32 {
     val handle: id[int32] = arena.alloc(41)
     var pool: pool[int32, 4] = pool[int32, 4].new()
     val pool_handle: id[int32] = pool.alloc(1)
-    val text: string = string.from("cat")
+    val text: string = "cat".to_string()
     val boxed: anchor[int32] = anchor.new(1)
     val zero: int32 = int32.default()
     val empty: vec[int32] = vec[int32].default()

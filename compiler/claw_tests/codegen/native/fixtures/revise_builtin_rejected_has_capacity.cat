@@ -1,5 +1,5 @@
 fn main() -> Int32 {
-    val owned = String.from("hello")
+    val owned = "hello".to_string()
     println(owned.has_capacity(8))
     return 0
 }

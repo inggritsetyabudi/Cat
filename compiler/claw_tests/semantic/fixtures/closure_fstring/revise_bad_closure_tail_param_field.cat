@@ -6,7 +6,7 @@ shape Box {
 // parameter.
 fn main() -> Int32 {
     val take = |box: Box| box.name
-    val first = take(Box { name: String.from("owned") })
+    val first = take(Box { name: "owned".to_string() })
     println(first.len())
     return 0
 }

@@ -5,8 +5,8 @@ implements Chooser {
     }
 }
 fn main() -> Int32 {
-    val chooser = Chooser { value: String.from("value") }
-    val result = chooser.choose(7, String.from("chosen"))
+    val chooser = Chooser { value: "value".to_string() }
+    val result = chooser.choose(7, "chosen".to_string())
     println(result.as_str())
     return 0
 }

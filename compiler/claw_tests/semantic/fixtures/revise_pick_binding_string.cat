@@ -1,5 +1,5 @@
 fn main() {
-    val text = String.from("hi")
+    val text = "hi".to_string()
     pick text {
         owned {
             println(owned.as_str())

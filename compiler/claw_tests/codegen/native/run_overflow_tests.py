@@ -154,7 +154,7 @@ fn main() -> Int32 {
     val scalar: Char = 'é'
     println(scalar as UInt32)
     if () == () { println("unit-eq") } else { println("unit-ne") }
-    val text: String = String.from("a\\u{1F600}b")
+    val text: String = "a\\u{1F600}b".to_string()
     scan byte over text.as_str() {
         println(byte)
     }

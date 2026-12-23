@@ -13,12 +13,12 @@ fn main() -> Int32 {
         val bracket: Array[Int32, 2] = [current.left, current.right]
         val (left, right) = (bracket[0], bracket[1])
         if rounds % 2 == 0 {
-            val shared_name = String.from("even")
+            val shared_name = "even".to_string()
             if shared_name.as_str() == "even" {
                 total = total + right - left
             }
         } else {
-            val shared_name = String.from("odd")
+            val shared_name = "odd".to_string()
             if shared_name.as_str() == "odd" {
                 total = total + right - left
             }

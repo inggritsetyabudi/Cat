@@ -1,10 +1,10 @@
 fn choose(flag: Bool) -> Int32 {
     if flag {
-        val item = String.from("yes")
+        val item = "yes".to_string()
         println(item.as_str())
         1
     } else {
-        val item = String.from("no")
+        val item = "no".to_string()
         println(item.as_str())
         2
     }
@@ -12,10 +12,10 @@ fn choose(flag: Bool) -> Int32 {
 fn main() {
     scan i over 0..3 {
         if i % 2 == 0 {
-            val label = String.from("even")
+            val label = "even".to_string()
             println(label.as_str())
         } else {
-            val label = String.from("odd")
+            val label = "odd".to_string()
             println(label.as_str())
         }
     }

@@ -5,7 +5,7 @@
 fn partial(flag: Bool) -> Int32 {
     var text: String
     if flag {
-        text = String.from("owned")
+        text = "owned".to_string()
         println(text.len())
     }
     return 1
@@ -14,9 +14,9 @@ fn partial(flag: Bool) -> Int32 {
 fn partial_reassign(flag: Bool) -> Int32 {
     var text: String
     if flag {
-        text = String.from("first")
+        text = "first".to_string()
     }
-    text = String.from("second")
+    text = "second".to_string()
     println(text.len())
     return 2
 }
@@ -26,7 +26,7 @@ fn partial_loop(flag: Bool) -> Int32 {
     var i: Int32 = 0
     loop i < 3 {
         if flag {
-            text = String.from("loop")
+            text = "loop".to_string()
             println(text.len())
         }
         i += 1
@@ -40,7 +40,7 @@ fn consume(text: String) -> Int32 {
 }
 
 fn partial_move(flag: Bool) -> Int32 {
-    var text: String = String.from("moved")
+    var text: String = "moved".to_string()
     if flag {
         println(consume(text))
     }
@@ -64,7 +64,7 @@ fn main() -> Int32 {
     }
     var text: String
     if true {
-        text = String.from("cat")
+        text = "cat".to_string()
     }
     val deferred: Int32
     if a > 0 {

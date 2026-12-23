@@ -46,8 +46,8 @@ fn main() -> Int32 {
     }
 
     // replace swaps an owned element out without dropping either.
-    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
-    val old = names.replace(0, String.from("z"))
+    var names: Array[String, 2] = ["a".to_string(), "bb".to_string()]
+    val old = names.replace(0, "z".to_string())
     println(old.as_str())
     println(names[0].as_str())
     println(names[1].as_str())

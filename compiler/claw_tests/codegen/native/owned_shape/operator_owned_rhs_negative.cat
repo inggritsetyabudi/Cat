@@ -7,8 +7,8 @@ implements Part with AddOwned {
     fn add(self, other: Part) -> Part { self }
 }
 fn main() -> Int32 {
-    val pair = Pair { left: Part { text: String.from("left") }, right: Part { text: String.from("right") } }
-    val lhs = Part { text: String.from("lhs") }
+    val pair = Pair { left: Part { text: "left".to_string() }, right: Part { text: "right".to_string() } }
+    val lhs = Part { text: "lhs".to_string() }
     val bad = lhs + pair.right
     return 0
 }

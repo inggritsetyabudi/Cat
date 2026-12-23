@@ -54,11 +54,11 @@ fn main() -> Int32 {
     println(f"{ratio32} {ratio64} {whole} {1.5}")
 
     val name = "cat"
-    val owned = String.from("owned")
-    val pt = Point { x: 7, name: String.from("pt") }
+    val owned = "owned".to_string()
+    val pt = Point { x: 7, name: "pt".to_string() }
     // Borrowed owners stay usable after interpolation; owned
-    // temporaries (String.from, nested f-string, show()) drop once.
-    val text = f"name={name} owned={owned} x={pt.x} temp={String.from("tmp")} nested={f"in {pt.x}"} show={pt.show()}"
+    // temporaries (to_string(), nested f-string, show()) drop once.
+    val text = f"name={name} owned={owned} x={pt.x} temp={"tmp".to_string()} nested={f"in {pt.x}"} show={pt.show()}"
     println(text)
     println(owned)
     println(pt.name)

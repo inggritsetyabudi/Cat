@@ -1,6 +1,6 @@
 // Owned closure parameter/return types are staged in this slice.
 fn main() -> Int32 {
     val echo = |text: String| text
-    println(echo(String.from("cat")))
+    println(echo("cat".to_string()))
     return 0
 }

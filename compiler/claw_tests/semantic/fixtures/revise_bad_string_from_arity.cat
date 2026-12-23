@@ -1,0 +1,8 @@
+// String.from accepts no source yet (staged for a future
+// non-Str source), so even the empty call is rejected with
+// the to_string() tutor (Setya, 2026-12-23).
+fn main() -> Int32 {
+    val owned = String.from()
+    println(owned.as_str())
+    return 0
+}
