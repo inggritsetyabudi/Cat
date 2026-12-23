@@ -4,9 +4,11 @@
 // through field/payload Show with no extra quoting. The
 // frontend tracks the derive on nested and generic
 // types; native execution is pinned by
-// revise_derive_show_native.cat. A container field still
-// satisfies Show in the frontend (its native text form is
-// staged by name at admission), and `@derive(Default)` on a
+// revise_derive_show_native.cat and
+// revise_container_show_native.cat (container fields render as
+// the collection literal, hand-written Show fields dispatch to
+// their method, ArenaError prints its variant name).
+// `@derive(Default)` on a
 // choice stays a frontend-tracked derive whose `default()`
 // call is rejected by design at admission.
 @derive(Show)
@@ -31,6 +33,23 @@ shape Bag {
     items: Vec[Point]
 }
 
+shape Secret {
+    code: Int32
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        return f"secret({self.code})"
+    }
+}
+
+@derive(Show)
+shape Holder {
+    secret: Secret
+    items: Vec[Secret]
+    error: ArenaError
+}
+
 fn show_it[T](value: ref T) -> String with T: Show {
     return value.show()
 }
@@ -46,5 +65,12 @@ fn main() -> Int32 {
     println(absent.show())
     val bag = Bag { items: vec[Point { x: 1, y: 2 }] }
     println(bag.show())
+    val holder = Holder {
+        secret: Secret { code: 7 },
+        items: vec[Secret { code: 8 }],
+        error: StaleId
+    }
+    println(f"holder={holder}")
+    println(show_it(ref holder))
     return pt.x - 1
 }

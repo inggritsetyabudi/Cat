@@ -198,17 +198,27 @@ bool direct_default_supported(
 // `@derive(Show)` shapes and choices rendered in construction
 // form (`Point { x: 1, y: 2 }`, `ok(1)`, `none`), recursing
 // through each field/payload's own Show. Nested derived types,
-// generic types at concrete arguments, tuples, and the builtin
-// `Maybe`/`Result` choices recurse the same way. Container
-// (`Vec`/`Array`/`Span`/
-// `Set`/`Map`/`Queue`), hand-written-Show, view, and
-// generic-parameter forms stay staged by name. Admission and
-// builder share this one definition; the blocker names the
-// innermost unsupported type for the tutor diagnostic (empty
-// when supported).
+// generic types at concrete arguments, tuples, the builtin
+// `Maybe`/`Result`/`ArenaError` choices, containers
+// (`Vec`/`Array`/`Span` as the collection literal
+// `[element, ...]`, `Range` as `start..end` / `start..=end`),
+// and hand-written `implements ... with Show` types (dispatch
+// to the method, generic impls at concrete arguments) recurse
+// the same way. `Set`/`Map`/`Queue`, view, `Id`/`Arena`/`Pool`/
+// `Anchor`/closure, and uninstantiated generic-parameter forms
+// stay staged by name. Admission and builder share this one
+// definition; the blocker names the innermost unsupported type
+// for the tutor diagnostic (empty when supported).
 bool direct_show_supported(
     const DirectProgram& program, std::string_view type_text);
 std::string direct_show_blocker(
+    const DirectProgram& program, std::string_view type_text);
+// The hand-written `Show.show` method for one concrete type, or
+// nullptr when the type's Show is builtin/derived/absent (or,
+// defensively, ambiguous). Identity is the receiver type text:
+// module-qualified, so same-named types in other modules never
+// match. Admission and builder share this one definition.
+const frontend::LirFunction* direct_handwritten_show(
     const DirectProgram& program, std::string_view type_text);
 
 bool is_signed_direct_integer_type(std::string_view normalized_type);

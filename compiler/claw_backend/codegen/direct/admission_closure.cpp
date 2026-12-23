@@ -223,7 +223,23 @@ void validate_capture_use(
                 const bool borrowing_call = call->callee == "print" ||
                     call->callee == "println" || tag == "FString.format" ||
                     tag == "Closure.create";
-                for (const LirValue& arg : call->args) {
+                // A method call spells its receiver as the first
+                // argument with the owned type, even when `self`
+                // is a borrow: `cat.describe()` on a captured
+                // `Cat` arrives as `Cat.describe(cat)` against a
+                // `ref Cat` parameter. That is a read-only lend
+                // of the per-call copy, not a move out of the
+                // environment; a `ref mut self` or owned `self`
+                // parameter still moves/mutates the copy and
+                // rejects below.
+                const LirFunction* callee =
+                    tag.empty()
+                        ? resolve_direct_callee(
+                              context.program, call->callee,
+                              call->calleeSymbol)
+                        : nullptr;
+                for (std::size_t a = 0; a < call->args.size(); ++a) {
+                    const LirValue& arg = call->args[a];
                     if (!is_capture(arg)) {
                         continue;
                     }
@@ -231,7 +247,12 @@ void validate_capture_use(
                             normalize_direct_type(arg.type), "ref mut ")) {
                         reject("lent out as `ref mut`");
                     }
-                    if (owned_drop && !borrowing_call &&
+                    const bool ref_receiver =
+                        a == 0 && callee != nullptr &&
+                        !callee->params.empty() &&
+                        normalize_direct_type(callee->params[0].type) ==
+                            "ref " + normalize_direct_type(capture_type);
+                    if (owned_drop && !borrowing_call && !ref_receiver &&
                         normalize_direct_type(arg.type) ==
                             normalize_direct_type(capture_type)) {
                         reject("moved into a call");

@@ -1,4 +1,4 @@
-// Cross-module monomorphization slices 1-2: `share` generic
+// Cross-module monomorphization slices 1-3: `share` generic
 // functions and a `share` generic-impl method instantiate in
 // their defining module and execute from the importing module
 // at scalar and owned type arguments, debug+release.
@@ -22,4 +22,13 @@ share fn show_it[T](value: ref T) -> String with T: Show {
 
 share fn ident[T](value: T) -> T {
     return value
+}
+
+share fn show_len[T](value: T) -> USize with T: Show {
+    val f = || value.show().len()
+    return f()
+}
+
+share fn make_show_len[T](value: T) -> fn() -> USize with T: Show {
+    return move || value.show().len()
 }

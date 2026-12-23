@@ -112,11 +112,11 @@ CASES = {**ADMITTED, **EXTRA}
 
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
-# hand-written Show f-string interpolation is staged and a
+# Set Show f-string interpolation is staged and a
 # borrow-capture closure that escapes its owner is rejected
-# (builtin and `@derive(Show)` Show, scalar/plain and owned
-# borrow captures that stay local, and owned/aggregate move
-# captures execute),
+# (builtin, `@derive(Show)`, container, and hand-written Show,
+# scalar/plain and owned borrow captures that stay local, and
+# owned/aggregate move captures execute),
 # Arena.pool(...) is not a constructor (Pool[T, N] is its own type
 # with inline native lowering, executed in the S11 row).
 # Needles are substrings of the real diagnostics; sentinels must stay
@@ -124,12 +124,11 @@ CASES = {**ADMITTED, **EXTRA}
 EXTRA_REJECTED = {
     "float128-lowering": (FIXTURES / "revise_float128_rejected.cat",
                           "Float128 is planned for v0.4"),
-    # Builtin and derived Show interpolation execute (S12/S22
-    # rows); a hand-written Show type stays rejected by name
-    # with sentinel intact.
+    # Builtin, derived, container, and hand-written Show
+    # interpolation execute (S12/S22 rows); a Set stays rejected
+    # by name with sentinel intact.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
-                              "hand-written, container, and "
-                              "generic-parameter Show lowering is staged"),
+                              "Set/Map/Queue storage lowering is staged"),
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "borrow-capture closure escapes its owner"),
@@ -141,17 +140,15 @@ EXTRA_REJECTED = {
     # arguments/receivers, owned/aggregate included (S22 row,
     # "monomorph-scalar" + "monomorph-method-owned"). Derived
     # Show executes in construction form (S22 row,
-    # "derive-show-native"); a derived shape over a
-    # hand-written-Show field stays rejected by name, never
-    # silently dispatched. Builtin and `@derive(Default)`
-    # shape/container Default executes (S22 row); this
-    # fixture's hand-written field is the pinned rejection.
+    # "derive-show-native" + "container-show-native", container
+    # fields and hand-written Show dispatch included); a derived
+    # shape over a Map field stays rejected by name. Builtin and
+    # `@derive(Default)` shape/container Default executes (S22
+    # row); this fixture's Map field is the pinned rejection.
     "derive-show-staged": (
         GENERIC_CONTRACTS / "admission_derive_show.cat",
-        "Show on 'admission_derive_show::Secret' is staged; only "
-        "builtin scalar/text/Unit Show and `@derive(Show)` "
-        "shape/choice Show (construction form, recursing through "
-        "field/payload Show) lowers natively today"),
+        "field 'admission_derive_show::Holder.counts: "
+        "Map[String, Int32]' is what blocks this shape"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
@@ -223,19 +220,25 @@ ROWS = [
       "closure-collection-native"]),
     # PRD section 22 point 3 builtin Show/Default plus
     # `@derive(Default)` shape/container Default and
-    # `@derive(Show)` construction-form Show slice; a derived
-    # shape over a hand-written-Show field stays a pinned
-    # rejection above.
+    # `@derive(Show)` construction-form Show slice, container
+    # and hand-written Show dispatch and ArenaError included; a
+    # derived shape over a Map field stays a pinned rejection
+    # above.
     ("S22 builtin Show/Default slice (v0.5 slice)",
      ["builtin-show-default", "derive-default-native",
-      "derive-show-native", "derive-show-workspace"]),
-    # PRD section 22 points 1-2 monomorphization slices 1-2:
+      "derive-show-native", "derive-show-workspace",
+      "container-show-native"]),
+    # PRD section 22 points 1-2 monomorphization slices 1-3:
     # generic free functions at concrete scalar type arguments,
     # then generic methods on concrete receivers and
-    # owned/aggregate/text type arguments; a closure mentioning
-    # a type parameter stays a pinned rejection.
+    # owned/aggregate/text type arguments, then closures
+    # mentioning a type parameter instantiated per concrete
+    # type argument; a `ref T` carrier capture and an owned
+    # closure signature stay pinned rejections in the direct
+    # suite.
     ("S22 monomorphization scalar slice (v0.5 slice)",
      ["monomorph-scalar", "monomorph-method-owned",
+      "monomorph-closure",
       "monomorph-generic-method", "monomorph-generic-implements"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
     ("S18 cast as slice", ["nan-cast-char-from", "cast-literal"]),
@@ -273,8 +276,9 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "vec-owned-elements", "span-owned-elements",
                    "ref-array-param", "fstring-native", "builtin-show-default",
                    "derive-default-native", "derive-show-native",
+                   "container-show-native",
                    "monomorph-scalar",
-                   "monomorph-method-owned",
+                   "monomorph-method-owned", "monomorph-closure",
                    "pool-native", "pool-static-take", "closure-native",
                    "closure-field-native", "closure-owned-native",
                    "closure-borrow-owned-native",

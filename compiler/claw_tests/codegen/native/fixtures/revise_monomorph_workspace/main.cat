@@ -1,4 +1,4 @@
-import src.lib.{ Box, make_box, show_it, ident }
+import src.lib.{ Box, make_box, show_it, ident, show_len, make_show_len }
 fn main() -> Int32 {
     val n: Int32 = 41
     println(show_it(ref n))
@@ -7,5 +7,10 @@ fn main() -> Int32 {
     val box = make_box()
     println(box.label())
     println(ident(String.from("dog")))
+    println(show_len(41))
+    println(show_len(String.from("cat")))
+    val made = make_show_len(String.from("dog"))
+    println(made())
+    println(made())
     return 0
 }

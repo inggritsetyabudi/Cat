@@ -1,25 +1,19 @@
-// `@derive(Show)` lowers natively in construction form, but a
-// derived shape whose field's Show is hand-written stays
-// rejected by name at admission: dispatching to that method
-// from the derived rendering is not built (calling it
-// directly still lowers as an ordinary method).
-shape Secret {
-    code: Int32
-}
-
-implements Secret with Show {
-    fn show(self: ref) -> String {
-        return f"secret({self.code})"
-    }
-}
-
+// `@derive(Show)` lowers natively in construction form and
+// recurses through container fields and hand-written Show
+// fields (dispatching to the method), but a derived shape whose
+// field is a `Map` stays rejected by name at admission:
+// Set/Map/Queue storage (and therefore their Show) is staged,
+// and admission names the blocking field type.
 @derive(Show)
 shape Holder {
-    secret: Secret
+    counts: Map[String, Int32]
+}
+
+share fn render(holder: ref Holder) -> String {
+    return holder.show()
 }
 
 fn main() -> Int32 {
-    val holder = Holder { secret: Secret { code: 7 } }
-    println(holder.show())
+    println("staged")
     return 0
 }

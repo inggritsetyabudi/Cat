@@ -1,7 +1,9 @@
 // Cross-module `@derive(Show)`: a shared derived shape/choice
 // renders in the importing module in construction form, even
 // though its fields stay private to this module; construction
-// goes through the share factories.
+// goes through the share factories. A container field and a
+// hand-written Show field dispatch the same way across the
+// module boundary.
 @derive(Show)
 share shape Point {
     x: Int32
@@ -24,4 +26,27 @@ share fn make_token() -> Token {
 
 share fn make_none() -> Token {
     return none
+}
+
+share shape Secret {
+    code: Int32
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        return f"secret({self.code})"
+    }
+}
+
+@derive(Show)
+share shape Bag {
+    items: Vec[Secret]
+}
+
+share fn make_bag() -> Bag {
+    return Bag { items: vec[Secret { code: 1 }, Secret { code: 2 }] }
+}
+
+share fn make_secret() -> Secret {
+    return Secret { code: 3 }
 }

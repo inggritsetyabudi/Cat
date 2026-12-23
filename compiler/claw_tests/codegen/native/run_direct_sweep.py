@@ -52,9 +52,12 @@ EXPECTED_BUILD_FAIL = {
     "revise_closure_field_owned_signature_rejected.cat",
     "revise_closure_owned_signature_rejected.cat",
     "revise_closure_return_binding_rejected.cat",
-    # Monomorphization slice 2 boundary: closure mentioning a
-    # type parameter.
+    # Monomorphization slice 3 boundary: a closure mentioning
+    # a type parameter instantiates natively; capturing a
+    # `ref T` carrier and an owned closure signature at an
+    # owned type argument stay rejected by name.
     "revise_monomorph_staged.cat",
+    "revise_monomorph_closure_owned_signature_rejected.cat",
 }
 
 

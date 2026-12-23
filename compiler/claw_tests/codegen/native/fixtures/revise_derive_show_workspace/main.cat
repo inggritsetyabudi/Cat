@@ -1,4 +1,4 @@
-import src.lib.{ Point, Token, make_point, make_token, make_none }
+import src.lib.{ Point, Token, Bag, Secret, make_point, make_token, make_none, make_bag, make_secret }
 
 fn main() -> Int32 {
     val pt = make_point()
@@ -8,5 +8,13 @@ fn main() -> Int32 {
     println(token.show())
     val absent = make_none()
     println(absent.show())
+    val bag = make_bag()
+    println(bag.show())
+    println(f"bag={bag}")
+    val secret = make_secret()
+    println(secret.show())
+    println(f"secret={secret}")
+    val secrets = vec[make_secret()]
+    println(secrets.show())
     return 0
 }

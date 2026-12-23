@@ -1,12 +1,12 @@
-// Monomorphization slice 2 boundary: a closure that mentions
-// a type parameter stays rejected by name at admission (its
-// outlined body still carries the parameter type; instantiating
-// it is the closure slice, not this one). Generic methods and
-// owned/aggregate type arguments execute in
-// revise_monomorph_method_owned.cat.
-fn apply[T](value: ref T) -> String with T: Show {
-    val show_it = || value.show()
-    return show_it()
+// Monomorphization slice 3 boundary: a closure mentioning a
+// type parameter instantiates per concrete type argument
+// (revise_monomorph_closure.cat), but capturing a `ref T`
+// carrier stays rejected by name at admission, exactly like
+// capturing a concrete `ref Int32`: a borrow capture of
+// borrowed storage is staged, generic or not.
+fn apply[T](value: ref T) -> USize with T: Show {
+    val f = || value.show().len()
+    return f()
 }
 
 fn main() -> Int32 {

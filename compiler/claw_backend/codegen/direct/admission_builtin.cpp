@@ -144,17 +144,23 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // in construction form (format decided 2026-12-23:
         // `Point { x: 1, y: 2 }`, `ok(1)`, `none`, fields and
         // payloads recursing through their own Show with no extra
-        // quoting); Default is the zero initial value (0, 0.0,
+        // quoting), containers (`Vec`/`Array`/`Span` as
+        // `[element, ...]`, `Range` as `start..end`), hand-written
+        // Show dispatch, and ArenaError variant names; Default is
+        // the zero initial value (0, 0.0,
         // false, '\0', empty text, Unit), extended field-by-field
         // to `@derive(Default)` shapes and containers (empty Vec,
         // elementwise Array, None Maybe) whose value is already
         // pinned by the frontend contract facts. Derived choice
         // Default is rejected by design (decided 2026-12-23: no
         // variant is chosen for the programmer, not even the
-        // first); container/hand-written/generic-parameter Show
-        // and ArenaError Show/Default stay staged by name. A
-        // hand-written contract method still lowers as an ordinary
-        // method call and never reaches this tag.
+        // first); Set/Map/Queue, view, Id/Arena/Pool/Anchor/
+        // closure, and uninstantiated generic-parameter Show and
+        // ArenaError Default stay staged by name. A hand-written
+        // contract method called directly still lowers as an
+        // ordinary method call and never reaches this tag; this
+        // tag reaches it only through a bound, a derived
+        // field/payload, a container element, or an f-string.
         const bool show = tag == "Show.show";
         if (!call.args.empty()) {
             reject_admission(context.where() + ": builtin '" + tag +
@@ -176,14 +182,17 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     "' on type '" + receiver.type +
                     "' is not supported by the native backend yet: "
                     "Show on '" + blocker + "' is staged; only "
-                    "builtin scalar/text/Unit Show and "
-                    "`@derive(Show)` shape/choice Show (construction "
-                    "form, recursing through field/payload Show) "
-                    "lowers natively today; container, "
-                    "hand-written-Show-field, and generic-parameter "
-                    "Show lowering is staged (frontend tracking "
-                    "only); call `show()` on a field that lowers "
-                    "today, or write the method by hand in an "
+                    "builtin scalar/text/Unit Show, `@derive(Show)` "
+                    "shape/choice Show (construction form, recursing "
+                    "through field/payload/element Show), container "
+                    "(`Vec`/`Array`/`Span`/`Range`) Show, "
+                    "hand-written Show dispatch, and ArenaError "
+                    "Show lowers natively today; Set/Map/Queue, "
+                    "view, Id/Arena/Pool/Anchor/closure, and "
+                    "uninstantiated generic-parameter Show lowering "
+                    "is staged (frontend tracking only); show a "
+                    "field or element that lowers today, or wrap "
+                    "the value in a shape with its own "
                     "`implements ... with Show` block today.");
             }
             if (stripped == "Char" &&
@@ -313,14 +322,12 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // segments arrive as Str values, interpolated values keep
         // their own types, and the result is an owned String. The
         // admitted subset is the native Show surface
-        // (direct_show_supported): builtin scalar/text/Unit plus
+        // (direct_show_supported): builtin scalar/text/Unit,
         // `@derive(Show)` shapes and choices in construction
-        // form. Interpolation borrows each value, so an owned
-        // String argument is read, never dropped here; owned
-        // temporaries are dropped by MIR after the call. A
-        // hand-written Show type stays rejected by name:
-        // dispatching to its `show` method from this expansion is
-        // staged, so interpolate `value.show()` instead.
+        // form, containers, hand-written Show dispatch, and
+        // ArenaError. Interpolation borrows each value, so an
+        // owned String argument is read, never dropped here;
+        // owned temporaries are dropped by MIR after the call.
         require_result_type("String");
         for (const LirValue& arg : call.args) {
             const std::string stripped =
@@ -333,13 +340,17 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     "interpolation of type '" + arg.type +
                     "' is not supported by the native backend yet: "
                     "Show on '" + blocker + "' is staged; only "
-                    "builtin scalar/text/Unit Show and "
-                    "`@derive(Show)` shape/choice Show lowers "
-                    "natively today; hand-written, container, and "
-                    "generic-parameter Show lowering is staged "
-                    "(frontend tracking only); interpolate a field "
-                    "that lowers today, or call `show()` and "
-                    "interpolate the resulting String today.");
+                    "builtin scalar/text/Unit Show, `@derive(Show)` "
+                    "shape/choice Show, container "
+                    "(`Vec`/`Array`/`Span`/`Range`) Show, "
+                    "hand-written Show dispatch, and ArenaError "
+                    "Show lowers natively today; Set/Map/Queue, "
+                    "view, Id/Arena/Pool/Anchor/closure, and "
+                    "uninstantiated generic-parameter Show lowering "
+                    "is staged (frontend tracking only); "
+                    "interpolate a field or element that lowers "
+                    "today, or wrap the value in a shape with its "
+                    "own `implements ... with Show` block today.");
             }
             if (stripped == "Char" &&
                 parse_integer_literal_value(arg.text).has_value()) {

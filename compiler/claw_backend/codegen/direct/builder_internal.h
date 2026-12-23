@@ -177,6 +177,17 @@ struct ShowTextPart {
     llvm::Value* owned = nullptr;
 };
 
+// Growable Show text buffer (builder_show.cpp) for a container
+// whose element count is only known at runtime: one owned
+// allocation that doubles as parts append, freed by nobody --
+// it becomes the result String. Slots live in the entry block
+// so the element loop can update them.
+struct ShowBufferState {
+    llvm::Value* data_slot = nullptr;
+    llvm::Value* length_slot = nullptr;
+    llvm::Value* capacity_slot = nullptr;
+};
+
 struct PendingIterBinding {
     LirValue iterable;
     std::string item_name;
@@ -324,10 +335,11 @@ struct FunctionBuilder {
     // FString.format expansion over the native Show surface
     // (builder_fstring.cpp).
     void build_fstring(const LirCallInst& call);
-    // Derived Show (builder_show.cpp): assemble parts into one
+    // Show rendering (builder_show.cpp): assemble parts into one
     // owned String, freeing owned temporary buffers after the
     // copy; append one value's Show text as parts; render one
-    // aggregate value through its outlined Show function.
+    // aggregate value through its outlined Show function; a
+    // hand-written Show type dispatches to its method instead.
     llvm::Value* assemble_show_string(const std::vector<ShowTextPart>& parts);
     void append_show_literal(
         std::vector<ShowTextPart>& parts, const std::string& text);
@@ -336,8 +348,27 @@ struct FunctionBuilder {
         std::string_view type_text);
     llvm::Value* emit_show_string(
         llvm::Value* address, std::string_view type_text);
-    // The outlined Show function body for one aggregate type:
-    // construction form, field/payload recursion.
+    // Call the hand-written `Show.show` method for `type_text`
+    // on the borrowed value at `address`; admission proved it
+    // exists (direct_handwritten_show). Returns the owned
+    // String the method returns.
+    llvm::Value* emit_handwritten_show(
+        llvm::Value* address, std::string_view type_text);
+    // Growable buffer for container Show: init, append one byte
+    // range / literal / value's Show text, finish as a String.
+    ShowBufferState emit_show_buffer_init();
+    void emit_show_buffer_append(
+        const ShowBufferState& state, llvm::Value* data,
+        llvm::Value* length);
+    void emit_show_buffer_append_literal(
+        const ShowBufferState& state, const std::string& text);
+    void emit_show_buffer_append_part(
+        const ShowBufferState& state, llvm::Value* address,
+        std::string_view type_text);
+    llvm::Value* emit_show_buffer_finish(const ShowBufferState& state);
+    // The outlined Show function body for one aggregate or
+    // container type: construction form, field/payload/element
+    // recursion.
     llvm::Value* emit_show_body(
         llvm::Value* address, std::string_view type_text);
     void build_closure_builtin(const LirCallInst& call, const std::string& tag);
