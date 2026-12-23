@@ -2490,6 +2490,31 @@ run_check_fail "String.get points at as_str() first" \
   "text.as_str().get"
 run_check_pass "Str search through as_str() checks" \
   "$FIXTURE_DIR/revise_string_as_str_search.cat"
+# Str/String conversion pair (Setya, 2026-12-23): as_str
+# borrows without allocating (identity on a Str, bound to the
+# same source), to_string copies into an owned String.
+# String.from stays; it overlaps to_string exactly today
+# (open conflict, PRD section 12). String.to_string is not a
+# second spelling of clone().
+run_check_pass "Str.as_str identity and Str.to_string owned copy check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_str_string_conversion.cat"
+run_check_pass "cross-module Str.to_string/as_str check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_str_string_workspace/main.cat"
+run_check_fail "replacing an owner while its Str.as_str identity view is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_str_as_str_replace_owner.cat" \
+  "still borrowed"
+run_check_fail "moving an owner while its Str.as_str identity view is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_str_as_str_move_owner.cat" \
+  "still borrowed"
+run_check_fail "Str.as_str identity view cannot escape a local owner" \
+  "$FIXTURE_DIR/revise_bad_str_as_str_local_return.cat" \
+  "must come from one of the function's ref parameters"
+run_check_fail "String.to_string points at clone()" \
+  "$FIXTURE_DIR/revise_bad_string_to_string.cat" \
+  "copy it with \`text.clone()\`"
+run_check_fail "Str.to_string arity is checked" \
+  "$FIXTURE_DIR/revise_bad_str_to_string_arity.cat" \
+  "expects 0 arguments, got 1"
 run_check_fail "Vec.slice points at span/try_span" \
   "$FIXTURE_DIR/revise_bad_vec_slice.cat" \
   "values.try_span(start, end)"

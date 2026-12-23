@@ -1,0 +1,11 @@
+// Cross-module Str/String conversion (Setya, 2026-12-23):
+// to_string copies a borrowed view into an owned String the
+// caller keeps; as_str is the identity borrow of a Str view,
+// still bound to the caller's source.
+share fn own(text: Str) -> String {
+    return text.to_string()
+}
+
+share fn borrow(text: Str) -> Str {
+    return text.as_str()
+}

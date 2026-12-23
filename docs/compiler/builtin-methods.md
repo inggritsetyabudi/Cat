@@ -13,6 +13,10 @@ The following `Str` methods are exercised by Cat fixtures through semantic analy
 - `contains(part: ref Str) -> Bool`
 - `text[a..b] -> ref Str` and `text[a..=b] -> ref Str` for `Range[Int32]`
 - `text.get(a..b) -> Maybe[ref Str]` and the inclusive `Range[Int32]` form
+- `as_str() -> ref Str` (identity borrow, no allocation) and
+  `to_string() -> String` (alloc+copy into owned storage), the
+  conversion pair decided 2026-12-23; `String.as_str()` borrows
+  the owner the same way and `String.clone()` is its owned copy
 
 The direct admission (product default `llvm-direct-lld`, the only backend) admits the
 same verified `Str` families plus `String.len/is_empty/capacity` and
@@ -28,6 +32,7 @@ The search methods use exact byte matching over the UTF-8 representation. Empty 
 | Receiver/methods | Semantic registration | LLVM/native status |
 |---|---|---|
 | `Str.len`, `Str.is_empty` | Registered | Existing native fixture covers them |
+| `Str.as_str`, `Str.to_string`, `String.as_str`, `String.clone`, `String.from` | Registered (conversion pair, Setya 2026-12-23) | End-to-end on the default backend: `as_str` borrows without allocating (identity on a `Str`, bound to the same source — replacing/moving that owner while the view is live is rejected), `to_string` alloc+copies through the same builder path as `String.from` into an owned `String` free of its source; `String.to_string` is not a second spelling of `clone()` and is rejected with that tutor. `String.from` stays for its certain conditions, but today it takes exactly one `Str` and overlaps `Str.to_string()` exactly — an open conflict awaiting Setya's decision (PRD section 12), neither spelling deprecated. Fixtures `revise_str_string_conversion.cat`, `revise_str_string_workspace/`, `revise_bad_str_as_str_*`, `revise_bad_string_to_string.cat` |
 | `Str.starts_with`, `Str.ends_with`, `Str.contains` | Registered | End-to-end verified in the current dispatch slice; lowered to bounded native runtime helpers |
 | `Str.byte_at`, `Str.first_byte`, `Str.last_byte` | Registered as removed; `check` rejects these calls by name | Not part of Cat (Setya, 2026-12-20): byte positions are not character positions; walk bytes with `scan byte over text` or take a byte-range view. No lowering in any backend |
 | `Str.as_c_str`, `String.as_c_str` | Registered as staged; `check` rejects these calls by name | PRD section 15 example only: NUL-termination guarantee, interior-NUL policy and result ownership/mutability are not ratified, so no `raw CStr` value can be produced yet; no lowering in any backend (changelog 2026-12-23-foreign-c-cstr-seal) |

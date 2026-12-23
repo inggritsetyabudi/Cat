@@ -797,14 +797,16 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     const bool is_search_method = method == "starts_with" || method == "ends_with" ||
         method == "contains";
     const bool is_known_receiver_method = tag == "Anchor.get" || tag == "String.as_str" ||
-        tag == "String.clone" || tag == "Array.span" || tag == "Vec.span" ||
+        tag == "String.clone" || tag == "Str.as_str" || tag == "Str.to_string" ||
+        tag == "Array.span" || tag == "Vec.span" ||
         tag == "Array.try_span" || tag == "Vec.try_span" ||
         is_sized_method ||
         is_search_method || method == "capacity";
     if (!is_known_receiver_method) {
         reject_admission(context.where() + ": builtin '" + tag +
             "' is not supported by the native backend yet (only Char.from, String.from, String.as_str, "
-            "String.clone, String.len, String.is_empty, String.capacity, "
+            "String.clone, Str.as_str, Str.to_string, "
+            "String.len, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
             "Vec.push, Vec.try_push, Vec.pop, Array.len, Array.is_empty, "
             "Array.replace, Vec.replace, "
@@ -916,12 +918,18 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         require_result_type("USize");
         return;
     }
-    if (receiver_base != "String") {
+    // Text conversion pair (Setya, 2026-12-23): String.as_str
+    // borrows the owner, Str.as_str is the identity borrow of an
+    // existing view, Str.to_string copies the view into an owned
+    // String, String.clone copies the owner. The receiver family
+    // in the tag must match the actual receiver (checked above).
+    if (receiver_base != "String" && receiver_base != "Str") {
         reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-            receiver.type + "' is not String.");
+            receiver.type + "' is not String or Str.");
     }
     validate_value(context, receiver, receiver.type, "builtin receiver");
-    require_result_type(tag == "String.as_str" ? "ref Str" : "String");
+    require_result_type(
+        tag == "String.as_str" || tag == "Str.as_str" ? "ref Str" : "String");
 }
 
 } // namespace admission_detail

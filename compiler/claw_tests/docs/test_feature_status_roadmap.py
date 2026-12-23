@@ -69,7 +69,10 @@ class TestRoadmapInventory(unittest.TestCase):
         # + 1 nested pick pattern payload (G2-PRD-4-PATTERN-PAYLOAD)
         # + 1 Vec growth (G2-PRD-2-VEC-GROWTH, ratified 2026-12-19).
         # Keputusan-final integration 2026-12-19/20 reconciles the
-        # ledger at 508 ID: 93 accepted, 291 decided, 124 proposed
+        # ledger at 509 ID: 95 accepted, 290 decided, 124 proposed
+        # after integrasi12 (builtin-case + Str/String pair)
+        # (Str/String conversion pair
+        # G2-PRD-12-STR-STRING-CONVERSION 2026-12-23)
         # (generic shape literal native
         # G2-GENERIC-SHAPE-LITERAL-NATIVE 2026-12-23)
         # (hand-written Default dispatch native
@@ -95,8 +98,10 @@ class TestRoadmapInventory(unittest.TestCase):
         # other parent section 22 atoms stay decided where a child
         # slice carries acceptance).
         # (builtin type names case-insensitive + fmt lowercase
-        # G2-PRD-4-CONSTRUCTOR-CASE accepted 2026-12-23)
-        self.assertEqual(counts['[diterima compiler]'], 94)
+        # G2-PRD-4-CONSTRUCTOR-CASE accepted 2026-12-23, and the
+        # Str/String conversion pair G2-PRD-12-STR-STRING-CONVERSION
+        # added accepted the same day: 509 ID, 95/290/124)
+        self.assertEqual(counts['[diterima compiler]'], 95)
         self.assertEqual(counts['[diputuskan]'], 290)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)
@@ -110,7 +115,12 @@ class TestRoadmapInventory(unittest.TestCase):
     def test_source_header_remains_proposal_not_ratification(self):
         source = (ROOT / 'docs/design/roadmap/ROADMAP-v1-plus.md').read_text(encoding='utf-8')
         self.assertIn('Semua isi dokumen ini berstatus **usulan desain**.', source)
-        self.assertIn('self-hosting dimulai setelah v1 terpenuhi', source)
+        # Self-hosting placement was superseded 2026-12-23 (starts at 0.5,
+        # fully self-hosted toward 1.0; PRD decision); the roadmap body
+        # below the banner remains unratified proposal archive.
+        self.assertIn('Superseded 23 Des 2026', source)
+        self.assertIn('self-hosting mulai 0.5', source)
+        self.assertNotIn('self-hosting dimulai setelah v1 terpenuhi', source)
         self.assertNotIn('### Atom proposal', source)
         self.assertEqual(len([c for c in self.row_map.values() if c[0].startswith('G2-ROADMAP-4-REWRITE-')]), 16)
 
