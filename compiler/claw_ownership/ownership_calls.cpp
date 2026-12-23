@@ -68,12 +68,25 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
                 const bool spanReceiver = methodSignature->isBuiltin &&
                     (methodSignature->name == "span" ||
                      methodSignature->name == "try_span");
-                if (spanReceiver) {
-                    acquireView(member->object.get(), methodSignature->receiverType, spanReceiver);
-                } else {
-                    acquireReceiverView(member->object.get(), methodSignature->receiverType);
+                // A method handing back a `ref mut` view of its
+                // receiver (`Pool.take`, `get_mut`) borrows the
+                // receiver exclusively for the call, whatever the
+                // declared receiver kind: report that conflict
+                // once, in the result's kind, instead of a shared
+                // receiver error plus the carrier's exclusive one.
+                ResolvedType receiverViewType = methodSignature->receiverType;
+                if (methodSignature->viewReturnFromReceiver &&
+                    methodSignature->function.returnType.viewKind ==
+                        "ref mut" &&
+                    receiverViewType.viewKind == "ref") {
+                    receiverViewType.viewKind = "ref mut";
                 }
-                borrowedArgs.push_back({member->object.get(), methodSignature->receiverType, spanReceiver});
+                if (spanReceiver) {
+                    acquireView(member->object.get(), receiverViewType, spanReceiver);
+                } else {
+                    acquireReceiverView(member->object.get(), receiverViewType);
+                }
+                borrowedArgs.push_back({member->object.get(), receiverViewType, spanReceiver});
             } else if (methodSignature->receiverType.isOwned()) {
                 // An owned receiver is passed by value. Consume the complete
                 // receiver binding; do not attempt field-level bookkeeping
@@ -83,6 +96,22 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         }
         signature = &methodSignature->function;
     }
+
+    // A builtin storing method (`push`, `alloc`, `replace`)
+    // keeps its argument in the receiver: a borrow-capture
+    // closure stored into a receiver declared outside the
+    // captured owner's scope escapes exactly like an outer
+    // assignment, so adopt its guard on the receiver root and
+    // scope-check it there. A local receiver keeps the staged
+    // native boundary (admission rejects the store by name).
+    const bool storingBuiltinMethod =
+        methodSignature.has_value() && methodSignature->isBuiltin &&
+        (methodSignature->name == "push" ||
+         methodSignature->name == "try_push" ||
+         methodSignature->name == "alloc" ||
+         methodSignature->name == "try_alloc" ||
+         methodSignature->name == "replace");
+    const size_t closureFrameDepth = pendingClosureCaptureFrames.size();
 
     for (size_t i = 0; i < call->args.size(); ++i) {
         const ResolvedType paramType = i < signature->paramTypes.size() ? signature->paramTypes[i] : makeUnknownType();
@@ -107,6 +136,45 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
             borrowedArgs.push_back({arg, paramType});
         } else {
             checkExpr(arg, paramType.isOwned());
+        }
+        if (storingBuiltinMethod &&
+            typeContainsFnDeep(typeOfExpr(arg))) {
+            if (auto* member =
+                    dynamic_cast<MemberExpr*>(call->callee.get())) {
+                const Expr* root = member->object.get();
+                while (root) {
+                    if (const auto* innerMember =
+                            dynamic_cast<const MemberExpr*>(root)) {
+                        root = innerMember->object.get();
+                    } else if (const auto* innerIndex =
+                                   dynamic_cast<const IndexExpr*>(root)) {
+                        root = innerIndex->object.get();
+                    } else if (const auto* borrow =
+                                   dynamic_cast<const BorrowExpr*>(root)) {
+                        root = borrow->target.get();
+                    } else {
+                        break;
+                    }
+                }
+                if (const auto* rootIdent =
+                        dynamic_cast<const IdentExpr*>(root)) {
+                    const auto rootIt = varStates.find(rootIdent->name);
+                    if (rootIt != varStates.end() &&
+                        !rootIt->second.backendBindingKey.empty()) {
+                        duplicateClosureCaptureTokens(
+                            arg, rootIt->second.backendBindingKey);
+                        tagPendingClosureCaptures(
+                            rootIt->second.backendBindingKey,
+                            closureFrameDepth);
+                        if (const auto rootPosition = findBindingPosition(
+                                rootIt->second.bindingIdentity)) {
+                            checkClosureCarrierScope(
+                                call, rootIt->second.backendBindingKey,
+                                rootPosition->first, rootIdent->name);
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -139,6 +139,16 @@ struct ModuleBuilder {
     llvm::Function* division_by_zero_function();
     llvm::Function* shift_out_of_range_function();
     llvm::Function* integer_overflow_function();
+    // Bounds defects (named like overflow, with the offending
+    // index/range and length): declared once per symbol, all
+    // noreturn void(i64...) runtime functions.
+    llvm::Function* bounds_defect_function(const char* symbol, std::size_t i64_params);
+    llvm::Function* index_out_of_bounds_function();
+    llvm::Function* span_out_of_bounds_function();
+    llvm::Function* slice_out_of_bounds_function();
+    llvm::Function* str_range_out_of_bounds_function();
+    llvm::Function* generic_bounds_defect_function();
+    llvm::Function* unreachable_choice_function();
     llvm::Function* str_eq_function();
     // Declare (once) the outlined drop function for an Arena[T] /
     // Anchor[T] payload type or a Vec[T] element type and queue
@@ -263,6 +273,17 @@ struct FunctionBuilder {
     // out or drops. Definite bindings have no flag.
     std::unordered_map<std::string, llvm::Value*> drop_flags_by_identity;
     std::unordered_map<std::string, std::unordered_set<std::string>> initialized_fields;
+    // Bounds-check fail label -> the named defect call (function
+    // plus the already-materialized index/range and length
+    // values) that the LIR defect block emits. The check block
+    // dominates its defect block, so the SSA values stay valid;
+    // a defect block built without a stash falls back to the
+    // generic named bounds defect.
+    struct PendingDefectCall {
+        llvm::Function* function = nullptr;
+        std::vector<llvm::Value*> args;
+    };
+    std::unordered_map<std::string, PendingDefectCall> defect_calls_by_label;
     llvm::Value* return_slot = nullptr;
     llvm::BasicBlock* next_original_block = nullptr;
     int next_local = 0;
@@ -312,6 +333,10 @@ struct FunctionBuilder {
     // insert point ends in the surviving block.
     void emit_defect_branch(
         llvm::Value* condition, llvm::Function* defect, std::string_view prefix);
+    // Call a noreturn runtime defect function with i64 arguments
+    // and terminate the block with unreachable.
+    void emit_defect_call(
+        llvm::Function* defect, const std::vector<llvm::Value*>& args);
     // add/sub/mul/div/rem over a signed/unsigned integer type under
     // the overflow contract. Div/rem by zero defects except in
     // Maybe mode, where it sets the overflow flag instead.

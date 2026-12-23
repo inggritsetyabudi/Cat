@@ -15,6 +15,14 @@ struct SourceSpan {
     bool isValid() const;
 };
 
+// The precise token span when the parser recorded one (a declaration
+// name, a member name, an import item), else the enclosing node's
+// span. Synthetic nodes carry no name span, so diagnostics about
+// them keep the node span instead of losing their location.
+inline SourceSpan spanOr(SourceSpan primary, SourceSpan fallback) {
+    return primary.isValid() ? primary : fallback;
+}
+
 struct DiagnosticLabel {
     SourceSpan span;
     std::string label;

@@ -1,0 +1,11 @@
+// Audit 2026-12-23 (e03): the same escape through an
+// `Array[fn(..), 1]` container assigned to an outer variable.
+fn main() -> Int32 {
+    var a: Array[fn() -> USize, 1] = [|| 0 as USize]
+    if true {
+        val text = "cat".to_string()
+        a = [|| text.len()]
+    }
+    println(a[0]())
+    return 0
+}

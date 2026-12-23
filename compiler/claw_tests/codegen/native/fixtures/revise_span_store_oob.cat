@@ -1,0 +1,15 @@
+// Mutable Span indexed store bounds-checks before the store:
+// an out-of-range index defects by name in every mode.
+shape Box {
+    values: Array[Int32, 2]
+}
+
+fn main() -> Int32 {
+    var box: Box = Box { values: [1, 2] }
+    val field_ref: ref mut Array[Int32, 2] = ref mut box.values
+    var view = field_ref.span()
+    var index: USize = 2
+    view[index] = 99
+    println(view[0])
+    return 0
+}

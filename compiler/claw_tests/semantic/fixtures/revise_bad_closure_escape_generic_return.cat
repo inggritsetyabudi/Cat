@@ -1,0 +1,15 @@
+// Audit 2026-12-23 (e04): returning a borrow-capture closure
+// through a generic identity call escapes its owner, exactly
+// like returning the closure directly.
+fn identity[T](value: T) -> T { return value }
+
+fn make() -> fn() -> USize {
+    val text = "cat".to_string()
+    return identity(|| text.len())
+}
+
+fn main() -> Int32 {
+    val f = make()
+    println(f())
+    return 0
+}

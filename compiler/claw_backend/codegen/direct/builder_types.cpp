@@ -220,6 +220,42 @@ llvm::Function* ModuleBuilder::integer_overflow_function() {
     return function;
 }
 
+llvm::Function* ModuleBuilder::bounds_defect_function(
+    const char* symbol, std::size_t i64_params) {
+    std::vector<llvm::Type*> params(
+        i64_params, llvm::Type::getInt64Ty(context));
+    llvm::Function* function = runtime_function(
+        symbol, llvm::Type::getVoidTy(context), params);
+    function->addFnAttr(llvm::Attribute::NoReturn);
+    return function;
+}
+
+llvm::Function* ModuleBuilder::index_out_of_bounds_function() {
+    return bounds_defect_function("claw.runtime.defect.index_out_of_bounds", 2);
+}
+
+llvm::Function* ModuleBuilder::span_out_of_bounds_function() {
+    return bounds_defect_function("claw.runtime.defect.span_out_of_bounds", 3);
+}
+
+llvm::Function* ModuleBuilder::slice_out_of_bounds_function() {
+    return bounds_defect_function("claw.runtime.defect.slice_out_of_bounds", 3);
+}
+
+llvm::Function* ModuleBuilder::str_range_out_of_bounds_function() {
+    return bounds_defect_function(
+        "claw.runtime.defect.str_range_out_of_bounds", 3);
+}
+
+llvm::Function* ModuleBuilder::generic_bounds_defect_function() {
+    return bounds_defect_function("claw.runtime.defect.bounds", 0);
+}
+
+llvm::Function* ModuleBuilder::unreachable_choice_function() {
+    return bounds_defect_function(
+        "claw.runtime.defect.unreachable_choice", 0);
+}
+
 llvm::Function* ModuleBuilder::str_eq_function() {
     auto* pointer_type = llvm::PointerType::getUnqual(context);
     return runtime_function(

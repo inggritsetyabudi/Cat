@@ -3695,7 +3695,7 @@
       },
       {
         "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
-        "text": "\"span-range-oob\": FIXTURES / \"revise_span_range_oob.cat\","
+        "text": "\"span-range-oob\": (FIXTURES / \"revise_span_range_oob.cat\", _span_oob(1, 9, 3)),"
       }
     ]
   },

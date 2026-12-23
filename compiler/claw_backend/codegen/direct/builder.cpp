@@ -31,6 +31,13 @@ llvm::GlobalValue::LinkageTypes linkage_of(LinkageKind linkage) {
 
 } // namespace
 
+void FunctionBuilder::emit_defect_call(
+    llvm::Function* defect, const std::vector<llvm::Value*>& args) {
+    llvm::CallInst* defect_call = builder.CreateCall(defect, args);
+    defect_call->setDoesNotReturn();
+    builder.CreateUnreachable();
+}
+
 void FunctionBuilder::emit_defect_branch(
     llvm::Value* condition, llvm::Function* defect, std::string_view prefix) {
     llvm::BasicBlock* fail_block = inline_block(std::string(prefix) + ".fail");
@@ -1017,11 +1024,22 @@ void FunctionBuilder::build() {
                 build_store_index(*store_index);
             } else if (const auto* bounds = std::get_if<LirBoundsCheckInst>(&inst)) {
                 build_bounds_check(*bounds);
-            } else if (std::holds_alternative<LirDefectInst>(inst)) {
-                llvm::Function* trap = llvm::Intrinsic::getOrInsertDeclaration(
-                    module_builder.module.get(), llvm::Intrinsic::trap);
-                builder.CreateCall(trap, {});
-                builder.CreateUnreachable();
+            } else if (const auto* defect = std::get_if<LirDefectInst>(&inst)) {
+                // Named defect, never a silent trap: a bounds check
+                // stashes its index/range and length values under
+                // this fail label (build_bounds_check), and the
+                // runtime defect function prints the fatal message
+                // and aborts, like integer overflow.
+                if (const auto found = defect_calls_by_label.find(block.label);
+                    found != defect_calls_by_label.end()) {
+                    emit_defect_call(found->second.function, found->second.args);
+                } else if (defect->kind == "unreachable_choice") {
+                    emit_defect_call(
+                        module_builder.unreachable_choice_function(), {});
+                } else {
+                    emit_defect_call(
+                        module_builder.generic_bounds_defect_function(), {});
+                }
                 has_terminator = true;
             } else {
                 throw std::runtime_error(

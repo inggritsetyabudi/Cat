@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Diagnostic quality: span points at the offending token and a
+`= help:` tutor line names the legal fix, for the common semantic
+error classes. Exact line/column/caret assertions (not substrings
+alone) so a span regression to the keyword or receiver fails here.
+Accept/reject behaviour is unchanged: every case below was already
+rejected (or warned) before, with the same CAT code.
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# name, source, expect_failure, header substring, (line, column, caret) or None,
+# help substring or None, forbidden substring or None
+CASES = [
+    ("bind_mismatch",
+     'fn main() {\n    val x: Int32 = "hello"\n    println(x)\n}\n', True,
+     "error[CAT0006]: Initializer type mismatch for 'x': expected Int32, got ref Str.",
+     (2, 20, 7), "make this value `Int32`, or change the declared type of 'x'", None),
+    ("return_mismatch",
+     'fn f() -> Int32 {\n    return "hello"\n}\nfn main() { println(f()) }\n', True,
+     "Return type mismatch in function 'f': expected Int32, got ref Str.",
+     (2, 12, 7), "change the return type of 'f'", None),
+    ("assign_mismatch",
+     'fn main() {\n    var x: Int32 = 1\n    x = "hello"\n    println(x)\n}\n', True,
+     "Assigned value type mismatch for 'x': expected Int32, got ref Str.",
+     (3, 9, 7), "make this value `Int32`", None),
+    ("unknown_field",
+     "shape Point { x: Int32, y: Int32 }\nfn main() {\n"
+     "    val p = Point { x: 1, y: 2 }\n    println(p.z)\n}\n", True,
+     "Unknown field 'z' on type Point",
+     (4, 15, 1), "'Point' has fields 'x' and 'y'", None),
+    ("unknown_method",
+     'fn main() {\n    val s: String = "hi".to_string()\n    println(s.frobnicate())\n}\n', True,
+     "Type 'String' does not provide method 'frobnicate'.",
+     (3, 15, 10), "methods come from the receiver type 'String'", None),
+    ("undef_typo",
+     "fn main() {\n    val count: Int32 = 3\n    println(cont)\n}\n", True,
+     "Undefined variable: cont.",
+     (3, 13, 4), "did you mean 'count'?", None),
+    ("undef_fn",
+     "fn main() {\n    println(nosuchfn(1))\n}\n", True,
+     "Undefined variable: nosuchfn.",
+     (2, 13, 8), "a variable must be declared with `val` or `var`", None),
+    ("arg_count",
+     "fn add(a: Int32, b: Int32) -> Int32 { return a + b }\n"
+     "fn main() {\n    println(add(1))\n}\n", True,
+     "Call to 'add' expects 2 arguments, got 1.",
+     (3, 13, 3), "'add' takes (Int32, Int32); pass exactly 2 arguments", None),
+    ("arg_type",
+     'fn add(a: Int32, b: Int32) -> Int32 { return a + b }\n'
+     'fn main() {\n    println(add(1, "x"))\n}\n', True,
+     "Call argument type mismatch: expected Int32, got ref Str.",
+     (3, 20, 3), "make this value `Int32`, or change the parameter type", None),
+    ("duplicate_fn",
+     "fn f() -> Int32 { return 1 }\nfn f() -> Int32 { return 2 }\n"
+     "fn main() { println(f()) }\n", True,
+     "Duplicate declaration: f.",
+     (2, 4, 1), "already declared in this module", None),
+    ("shape_lowercase",
+     "shape point { x: Int32 }\nfn main() { println(1) }\n", True,
+     "Type name 'point' must start with an uppercase letter.",
+     (1, 7, 5), "rename it to 'Point'", None),
+    ("fn_uppercase",
+     "fn Helper() -> Int32 { return 1 }\nfn main() { println(Helper()) }\n", True,
+     "Function name 'Helper' must start with a lowercase letter.",
+     (1, 4, 6), "rename it to 'helper'", None),
+    ("unknown_annotation",
+     "@frobnicate\nfn main() { println(1) }\n", True,
+     "Unknown annotation '@frobnicate'.",
+     (1, 1, 11), "check the spelling, or remove the annotation", None),
+    ("dead_fn",
+     "fn helper() -> Int32 { return 1 }\nfn main() { println(1) }\n", False,
+     "warning[CAT0301]: unused private function 'helper'",
+     (1, 4, 6), "remove it, call it from reachable code", None),
+    ("unused_val",
+     "fn main() {\n    val unused_thing: Int32 = 1\n    println(2)\n}\n", False,
+     "warning[CAT0301]: unused variable 'unused_thing'",
+     (2, 9, 12), "rename it to '_'", None),
+    ("unused_shape",
+     "shape Unused { x: Int32 }\nfn main() { println(1) }\n", False,
+     "warning[CAT0301]: unused private shape 'Unused'",
+     (1, 7, 6), "remove it, use it from reachable code", None),
+    ("must_use",
+     "fn maybe_val() -> Maybe[Int32] { return Some(1) }\n"
+     "fn main() {\n    maybe_val()\n    println(1)\n}\n", True,
+     "Unused Maybe[Int32] value.",
+     (3, 5, 9), "handle it with `try` or `pick`", None),
+    ("borrow_conflict",
+     "fn main() {\n    var x: Int32 = 1\n    val a = ref x\n"
+     "    val b = ref mut x\n    println(a)\n    println(b)\n}\n", True,
+     "is still borrowed.",
+     None, "take the views one at a time", None),
+    ("literal_overflow",
+     "fn main() {\n    val x: Int32 = 99999999999999999999\n    println(x)\n}\n", True,
+     "Integer literal '99999999999999999999' does not fit target type Int32.",
+     (2, 20, 20), "`Int32` holds -2147483648 to 2147483647", None),
+    ("negative_uint",
+     "fn main() {\n    val x: UInt32 = -1\n    println(x)\n}\n", True,
+     "Integer literal '-1' does not fit target type UInt32.",
+     (2, 21, 2), "`UInt32` holds 0 to 4294967295", None),
+    ("shape_unknown_field",
+     "shape Point { x: Int32, y: Int32 }\nfn main() {\n"
+     "    val p = Point { x: 1, y: 2, z: 3 }\n    println(p.x)\n}\n", True,
+     "Unknown field 'z' in shape literal 'Point'.",
+     None, "'Point' has fields 'x' and 'y'", None),
+    ("shape_missing_field",
+     "shape Point { x: Int32, y: Int32 }\nfn main() {\n"
+     "    val p = Point { x: 1 }\n    println(p.x)\n}\n", True,
+     "Missing field 'y' in shape literal 'Point'.",
+     None, "add 'y: Int32' to the literal", None),
+    ("condition_type",
+     "fn main() {\n    if 1 { println(1) }\n}\n", True,
+     "'if' condition must be Bool, got integer literal.",
+     (2, 8, 1), "write a comparison such as `x > 0`", None),
+    ("binary_mismatch",
+     'fn main() {\n    val x = 1 + "a"\n    println(x)\n}\n', True,
+     "Incompatible arithmetic operands: integer literal and ref Str",
+     (2, 17, 3), "both operands of '+' must have the same type", None),
+    ("unknown_variant",
+     "choice Color { red green }\nfn main() {\n"
+     "    val c: Color = blue\n    println(1)\n}\n", True,
+     "Unknown choice variant 'blue' for type 'Color'.",
+     None, "'Color' has variants 'red' and 'green'", None),
+    ("branch_mismatch",
+     'fn main() {\n    val selected = if true {\n        1\n'
+     '    } else {\n        "text"\n    }\n    println(selected)\n}\n', True,
+     "Incompatible branch types in if expression: Int32 and ref Str.",
+     (5, 9, 6), "every branch of a value if expression must produce the same type", None),
+    # Legacy spellings keep exactly their current rejection: the
+    # generic undefined-name / unknown-method tutors must not fire.
+    ("legacy_hold_no_generic_tutor",
+     "fn main() {\n    hold x = 1\n    println(x)\n}\n", True,
+     "Undefined variable: hold",
+     None, None, "did you mean"),
+    ("legacy_byte_at_span_only",
+     'fn main() {\n    val s: String = "hi".to_string()\n    println(s.byte_at(0))\n}\n', True,
+     "does not provide method 'byte_at'",
+     (3, 15, 7), None, "methods come from the receiver type"),
+    ("valid_control",
+     "fn main() {\n    val count: Int32 = 3\n    println(count)\n}\n", False,
+     "Check passed",
+     None, None, "error["),
+]
+
+
+def main() -> int:
+    compiler = str(Path(sys.argv[1]).resolve())
+    env = dict(os.environ, NO_COLOR="1")
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="claw-diagqual-") as temporary:
+        root = Path(temporary)
+        for name, source, expect_failure, header, span, help_text, forbidden in CASES:
+            path = root / f"{name}.cat"
+            path.write_text(source, encoding="utf-8")
+            result = subprocess.run(
+                [compiler, "check", str(path)], capture_output=True, text=True,
+                encoding="utf-8", env=env, timeout=30, check=False)
+            out = result.stdout + result.stderr
+            problems = []
+            if expect_failure and result.returncode == 0:
+                problems.append("expected failure, check passed")
+            if not expect_failure and result.returncode != 0:
+                problems.append(f"expected success, rc={result.returncode}")
+            if header not in out:
+                problems.append(f"missing header {header!r}")
+            if span is not None:
+                line, column, caret = span
+                if f"{name}.cat:{line}:{column}" not in out:
+                    problems.append(f"missing span {line}:{column}")
+                caret_lines = [m.group(1) for ln in out.splitlines()
+                               for m in [re.search(r"\|\s*(\^+)\s*$", ln)] if m]
+                if not any(len(ln) == caret for ln in caret_lines):
+                    problems.append(
+                        f"no caret of length {caret} in {caret_lines!r}")
+            if help_text is not None and f"= help: " not in out:
+                problems.append("no = help: line")
+            if help_text is not None and help_text not in out:
+                problems.append(f"missing help {help_text!r}")
+            if forbidden is not None and forbidden in out:
+                problems.append(f"forbidden text present {forbidden!r}")
+            if "lifetime" in out.lower():
+                problems.append("diagnostic mentions lifetime")
+            if problems:
+                failures.append(f"{name}: " + "; ".join(problems) + f"\n{out}")
+    if failures:
+        print("\n\n".join(failures), file=sys.stderr)
+        return 1
+    print(f"diagnostic-quality: {len(CASES)} cases passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

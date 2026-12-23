@@ -23,7 +23,7 @@ lewat `Id[T]`; `Id` basi/arena lain adalah bug logika — debug panic
 generasi+tag, release bounds check saja, tidak pernah `None`, tidak pernah
 memory-unsafe. `Pool[T, N]` (revisi 19 Des 2026) API identik termasuk
 `try_get_mut`, kapasitas compile-time positif, penuh = OOM, tanpa
-`free` per slot, tanpa bump campur tipe; irisan ini frontend saja
+`free` per slot; irisan ini frontend saja
 (parser/sema/HIR/MIR/LIR), lowering inline ditolak bernama di
 admission.
 
@@ -74,7 +74,7 @@ release tidak diasertakan).
 | `revise_bad_arena_final_get_mut_borrowed.cat` | Borrow checker: `get_mut` selagi borrow `get` hidup |
 | `revise_bad_arena_final_alloc_borrowed.cat` | Borrow checker: `alloc` selagi borrow `get` hidup |
 | `revise_bad_arena_final_pool.cat` | ``error: `Arena[Node].pool(...)` is not a constructor`` + hint `Pool[T, N].new()` |
-| `revise_bad_arena_final_bump.cat` | ``error: `arena.bump(...)` is not part of Cat: there is no mixed-type bump arena`` |
+| `revise_bad_arena_final_unknown_method.cat` | ``error: Type 'Arena' does not provide method 'frobnicate'`` (method tak dikenal generik) |
 | `revise_pool_basic.cat` / `revise_pool_field_param.cat` | Positif Pool end-to-end: frontend (check/HIR/MIR/LIR) dan lowering native inline backend default; output exact dipin runner native |
 | `revise_bad_pool_zero_capacity.cat` | ``error: Pool capacity must be a positive integer literal`` |
 | `revise_bad_pool_missing_capacity.cat` | ``error: `Pool` needs a payload type and a compile-time capacity`` |

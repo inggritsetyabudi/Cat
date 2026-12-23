@@ -1,0 +1,10 @@
+{
+  "comment": "Fixed regression corpus for the property/fuzz gate. Add a minimized fixture for every failing seed found by this gate or an audit; never delete an entry to make the gate green. expect: check-fail | check-pass | run (exact stdout) | trap (named fatal, before/after markers).",
+  "cases": [
+    {"file": "parser_recovery_fn_in_block.cat", "expect": "check-fail", "origin": "fuzz seed 20261217 hang"},
+    {"file": "parser_recovery_choice_expr.cat", "expect": "check-fail", "origin": "fuzz seed 20261217 hang"},
+    {"file": "deep_unary_nesting.cat", "expect": "check-fail", "origin": "bughunt2 2026-12-17 segfault"},
+    {"file": "valid_owned_roundtrip.cat", "expect": "run", "stdout": "corpus\n1\nroundtrip\n", "origin": "gate anchor"},
+    {"file": "trap_array_oob.cat", "expect": "trap", "origin": "gate anchor; bounds defect was a silent SIGILL (llvm.trap, no message) until the named fatal bounds trap landed with this gate"}
+  ]
+}

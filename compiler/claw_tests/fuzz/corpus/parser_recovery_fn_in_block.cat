@@ -1,0 +1,4 @@
+// Regression corpus: fuzz seed 20261217. Parser recovery used to
+// hang `claw check` forever on this input.
+fn main() {
+    fn}  va

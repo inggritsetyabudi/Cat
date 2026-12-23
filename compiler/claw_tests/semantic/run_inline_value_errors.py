@@ -15,8 +15,10 @@ def main() -> int:
     fixtures = Path(__file__).resolve().parent / "fixtures"
     # The expression begins at column 13 after four spaces and `println(`.
     cases = [
+        # Span is the offending branch value ("wrong".to_string()),
+        # not the `if` keyword.
         ("incompatible", (fixtures / "revise_bad_inline_incompatible_branch.cat").read_text(),
-         "Incompatible branch types in if expression: Int32 and String.", 2, 13),
+         "Incompatible branch types in if expression: Int32 and String.", 5, 9),
         ("missing_else", (fixtures / "revise_bad_inline_missing_else.cat").read_text(),
          "'if' as a value requires an 'else' branch.", 2, 13),
         ("unit_direct", "fn main() {\n    println(println(1))\n}\n", "type Unit", 2, 13),

@@ -1,0 +1,17 @@
+// The owner lives only inside the `if` branch, but the
+// container holding the borrow-capture closure flows out to
+// the outer binding: the same escape, with the owner already
+// gone when the carrier adopts the capture.
+fn main() -> Int32 {
+    val m: Maybe[fn() -> USize] = if true {
+        val text = "cat".to_string()
+        Some(|| text.len())
+    } else {
+        None
+    }
+    pick m {
+        Some(f) { println(f()) }
+        None { println(0) }
+    }
+    return 0
+}

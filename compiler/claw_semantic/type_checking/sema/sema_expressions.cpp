@@ -76,7 +76,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
     Expr* expr,
     const ResolvedType* expectedType,
     bool allowNegativeIntegerMagnitude,
-    bool valueRequired) {
+    bool valueRequired,
+    SourceSpan negatedSpan) {
     // An unknown parameter (notably the intentionally dynamic `print`/`println`
     // prelude parameter) is not a contextual type. Passing it into branch
     // analysis makes an otherwise inferable inline if/pick collapse to Unknown,
@@ -108,7 +109,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 } else {
                     type = *suffixType;
                     if (!fitsTarget(type.name)) {
-                        reportError(intExpr, "Integer literal '" + literal.magnitude + "' does not fit target type " + type.name + ".");
+                        reportError(
+                            spanOr(negatedSpan, intExpr->span),
+                            "Integer literal '" +
+                                std::string(allowNegativeIntegerMagnitude ? "-" : "") +
+                                literal.magnitude + "' does not fit target type " + type.name + "." +
+                                integerRangeHint(type.name));
                     }
                 }
             } else if (shouldUseExpectedIntegerType(expectedType) || shouldUseExpectedFloatType(expectedType)) {
@@ -117,7 +123,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     const std::string detail = shouldUseExpectedFloatType(expectedType)
                         ? "does not fit exactly in target type "
                         : "does not fit target type ";
-                    reportError(intExpr, "Integer literal '" + literal.magnitude + "' " + detail + type.name + ".");
+                    reportError(
+                        spanOr(negatedSpan, intExpr->span),
+                        "Integer literal '" +
+                            std::string(allowNegativeIntegerMagnitude ? "-" : "") +
+                            literal.magnitude + "' " + detail + type.name + "." +
+                            integerRangeHint(type.name));
                 }
             } else {
                 type = makeIntegerLiteralType();
@@ -544,13 +555,17 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
 
         for (const auto& field : shapeInit->fields) {
             if (!seenFields.insert(field.name).second) {
-                reportError(field.span, "Duplicate field in shape literal '" + shapeInit->name + "': " + field.name);
+                reportError(field.span, "Duplicate field in shape literal '" + shapeInit->name + "': " + field.name +
+                                            ". Hint: each field is set once; remove one '" +
+                                            field.name + ": ...' entry.");
                 continue;
             }
 
             const auto fieldIt = shapeInfo->fields.find(field.name);
             if (fieldIt == shapeInfo->fields.end()) {
-                reportError(field.span, "Unknown field '" + field.name + "' in shape literal '" + shapeInit->name + "'.");
+                reportError(field.span, "Unknown field '" + field.name + "' in shape literal '" + shapeInit->name + "'." +
+                                            memberListHint(shapeInit->name, "fields", shapeInfo->fieldOrder,
+                                                           "add a '" + field.name + "' field to '" + shapeInit->name + "'"));
                 continue;
             }
 
@@ -578,7 +593,14 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
 
         for (const auto& fieldName : shapeInfo->fieldOrder) {
             if (!seenFields.contains(fieldName)) {
-                reportError(shapeInit, "Missing field '" + fieldName + "' in shape literal '" + shapeInit->name + "'.");
+                const auto missingIt = shapeInfo->fields.find(fieldName);
+                reportError(shapeInit, "Missing field '" + fieldName + "' in shape literal '" + shapeInit->name +
+                                           "'. Hint: a shape literal sets every field; add '" +
+                                           fieldName + ": " +
+                                           (missingIt != shapeInfo->fields.end()
+                                                ? substituteType(missingIt->second, genericBindings).describe()
+                                                : std::string("...")) +
+                                           "' to the literal.");
             }
         }
 
@@ -604,7 +626,9 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 reportError(
                     field->value.get(),
                     "Shape literal field type mismatch for '" + field->name + "': expected " +
-                        expectedFieldType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                        expectedFieldType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
+                        mismatchHint(expectedFieldType, valueType,
+                                     "change the declared type of field '" + field->name + "'"));
             }
             if (valueType.name == "Fn" && valueType.isView()) {
                 reportError(
@@ -723,9 +747,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 if (expectedChoiceInfo) {
                     reportError(
                         ident,
-                        "Unknown choice variant '" + ident->name + "' for type '" + expectedType->name + "'.");
+                        "Unknown choice variant '" + ident->name + "' for type '" + expectedType->name + "'." +
+                            memberListHint(expectedType->name, "variants",
+                                           expectedChoiceInfo->variantOrder,
+                                           "add a '" + ident->name + "' variant to '" + expectedType->name + "'"));
                 } else {
-                    reportError(ident, "Undefined variable: " + ident->name);
+                    reportError(ident, "Undefined variable: " + ident->name +
+                                           undefinedNameHint(ident->name));
                 }
             }
         } else if (sym->kind == SymbolKind::Variable) {
@@ -1018,8 +1046,16 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         const bool allowNegativeMagnitude = unary->op == "-" && negatedIntegerLiteral;
         // Auto-deref: `-value`, `~value`, `not flag` read through a
         // plain-scalar borrow; there is no `*` operator in Cat.
+        SourceSpan negatedSpan;
+        if (allowNegativeMagnitude && unary->span.line == negatedIntegerLiteral->span.line &&
+            negatedIntegerLiteral->span.column >= unary->span.column) {
+            negatedSpan = unary->span;
+            negatedSpan.length = negatedIntegerLiteral->span.column -
+                                 unary->span.column + negatedIntegerLiteral->span.length;
+        }
         const ResolvedType operandType = autoDerefScalarType(
-            analyzeExpr(unary->operand.get(), expectedType, allowNegativeMagnitude));
+            analyzeExpr(unary->operand.get(), expectedType, allowNegativeMagnitude,
+                        true, negatedSpan));
         if (unary->op == "-") {
             if (operandType.name == "Char" && negatedIntegerLiteral == nullptr) {
                 reportError(unary, "Unary operator '-' on Char is not supported: Char is a Unicode scalar value, not an integer.");
@@ -1031,8 +1067,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     if (literal.suffix.empty() && !shouldUseExpectedIntegerType(expectedType) && !shouldUseExpectedFloatType(expectedType)) {
                         if (!integerLiteralFitsNegatedTarget(literal.magnitude, "Int32", target)) {
                             reportError(
-                                negatedIntegerLiteral,
-                                "Integer literal '" + literal.magnitude + "' does not fit target type Int32.");
+                                spanOr(negatedSpan, negatedIntegerLiteral->span),
+                                "Integer literal '-" + literal.magnitude +
+                                    "' does not fit target type Int32." +
+                                    integerRangeHint("Int32"));
                         }
                         type = defaultIntegerLiteralType();
                         analysisResult.exprTypes[unary->operand.get()] = type;
@@ -1285,10 +1323,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
 
         if (isLogical) {
             if (!leftType.isUnknown() && leftType.name != "Bool") {
-                reportError(binary->left.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + leftType.describe() + ".");
+                reportError(binary->left.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + leftType.describe() + ". Hint: write a comparison such as `x > 0` on each side; Cat does not treat numbers or text as conditions.");
             }
             if (!rightType.isUnknown() && rightType.name != "Bool") {
-                reportError(binary->right.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + rightType.describe() + ".");
+                reportError(binary->right.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + rightType.describe() + ". Hint: write a comparison such as `x > 0` on each side; Cat does not treat numbers or text as conditions.");
             }
             type = makePlainType("Bool");
         } else if (leftType.isOpaqueExternal() || rightType.isOpaqueExternal()) {
@@ -1306,7 +1344,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(binary->right.get(),
                         "Operator '" + binary->op + "' on '" + leftType.describe() +
                             "' expects '" + other.describe() + "', got '" +
-                            rightType.describe() + "'.");
+                            rightType.describe() + "'. Hint: make the right operand `" +
+                            other.describe() + "` to match the operator method.");
                 }
             }
             if (isComparison) {
@@ -1353,7 +1392,14 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             if (!leftType.isUnknown() && !rightType.isUnknown() && !supportedComparison) {
                 if (!canAssignType(rightType, leftType) && !canAssignType(leftType, rightType) &&
                     !canCompareTypes(leftType, rightType)) {
-                    reportError(binary, "Incompatible comparison operands: " + leftType.describe() + " and " + rightType.describe());
+                    const std::string hintType = isNumericLiteralType(leftType)
+                        ? normalizeInferredLiteralType(leftType).describe()
+                        : leftType.describe();
+                    reportError(binary->right.get(), "Incompatible comparison operands: " + leftType.describe() + " and " + rightType.describe() +
+                                                          ". Hint: both sides of '" + binary->op +
+                                                          "' must have the same type; make this side `" +
+                                                          hintType +
+                                                          "`, or cast a numeric value with `as`.");
                 } else if (leftType.name == "Id" || rightType.name == "Id") {
                     reportError(
                         binary,
@@ -1426,16 +1472,25 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 type = leftType;
             } else {
                 reportError(
-                    binary,
+                    binary->right.get(),
                     "Modulo operator '%' requires integer operands of the same type, got " +
-                        leftType.describe() + " and " + rightType.describe() + ".");
+                        leftType.describe() + " and " + rightType.describe() +
+                        ". Hint: make both operands one integer type, casting with `as` if the widths differ.");
                 type = makeUnknownType();
             }
         } else if (!leftType.isUnknown() && !rightType.isUnknown()) {
             if (sameType(leftType, rightType) && isNumericTypeName(leftType.name)) {
                 type = leftType;
             } else {
-                reportError(binary, "Incompatible arithmetic operands: " + leftType.describe() + " and " + rightType.describe());
+                const std::string hintType = isNumericLiteralType(leftType)
+                    ? normalizeInferredLiteralType(leftType).describe()
+                    : leftType.describe();
+                reportError(binary->right.get(), "Incompatible arithmetic operands: " + leftType.describe() + " and " + rightType.describe() +
+                                                      ". Hint: both operands of '" + binary->op +
+                                                      "' must have the same type; make this side `" +
+                                                      hintType +
+                                                      "`, or cast a numeric value with `as` (for example `value as " +
+                                                      hintType + "`).");
                 type = makeUnknownType();
             }
         }
@@ -1470,7 +1525,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     exported != sym->moduleInfo->exportedItems.end();
                 if (isExported && exported->second.kind == SymbolKind::Function) {
                     reportError(
-                        member,
+                        spanOr(member->memberSpan, member->span),
                         "Module member '" + objectIdent->name + "." + member->member +
                             "' is a function, not a value. Call it, for example `" +
                             objectIdent->name + "." + member->member + "(...)`.");
@@ -1479,13 +1534,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             exported->second.kind == SymbolKind::Choice ||
                             exported->second.kind == SymbolKind::Contract)) {
                     reportError(
-                        member,
+                        spanOr(member->memberSpan, member->span),
                         "Module member '" + objectIdent->name + "." + member->member +
                             "' is a type, not a value. Import it by name, for example "
                             "`import ...{ " + member->member + " }`, then use it as a type.");
                 } else {
                     reportError(
-                        member,
+                        spanOr(member->memberSpan, member->span),
                         "Module '" + objectIdent->name + "' does not expose a value member '" +
                             member->member + "'. A `static` stays private to its module; "
                             "expose it through a shared function if other modules need it, "
@@ -1501,7 +1556,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         if (!objectType.isUnknown()) {
             if (objectType.name == "Id" || objectType.name == "ArenaError") {
                 reportError(
-                    member,
+                    spanOr(member->memberSpan, member->span),
                     "`" + objectType.describe() +
                         "` is opaque and has no fields or methods; " +
                         (objectType.name == "Id"
@@ -1527,7 +1582,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 if (fieldShape->isForeign && !fieldShape->isViewShape &&
                     !fieldShape->sharedFields.contains(member->member)) {
                     reportError(
-                        member,
+                        spanOr(member->memberSpan, member->span),
                         "Field '" + member->member + "' of " +
                             objectType.describeWithOrigin() +
                             " is private to its defining module: only "
@@ -1554,7 +1609,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                        methodSignature.has_value()) {
                 if (methodSignature->isUnratifiedBuiltin) {
                     reportError(
-                        member,
+                        spanOr(member->memberSpan, member->span),
                         builtin_methods::unratifiedBuiltinMethodMessage(
                             objectType.name, member->member));
                 }
@@ -1562,10 +1617,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             } else if (objectType.name == "Tuple") {
                 const auto index = parseTupleProjectionIndex(member->member);
                 if (!index.has_value()) {
-                    reportError(member, "Tuple projection requires a numeric index such as `.0`.");
+                    reportError(spanOr(member->memberSpan, member->span), "Tuple projection requires a numeric index such as `.0`. Hint: tuple elements have no names; write `.0`, `.1`, and so on, or destructure with `val (a, b) = pair`.");
                 } else if (*index >= objectType.params.size()) {
                     reportError(
-                        member,
+                        spanOr(member->memberSpan, member->span),
                         "Tuple projection index " + std::to_string(*index) + " is out of range for a tuple with " +
                             std::to_string(objectType.params.size()) +
                             (objectType.params.size() == 1 ? " element." : " elements."));
@@ -1578,7 +1633,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 if (!shape) {
                     if (objectType.isGeneric) {
                         reportError(
-                            member,
+                            spanOr(member->memberSpan, member->span),
                             "Type parameter '" + objectType.name +
                                 "' has no field '" + member->member +
                                 "': a generic parameter only offers what "
@@ -1590,7 +1645,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     } else if (!objectType.nominalIdentity.empty() &&
                         lookupChoiceForType(objectType) == nullptr) {
                         reportError(
-                            member,
+                            spanOr(member->memberSpan, member->span),
                             "Type " + objectType.describeWithOrigin() +
                                 " does not expose its fields here because its declaration "
                                 "is not imported in this module. Hint: import the type by "
@@ -1598,7 +1653,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                 " }`, or use a shared function from its module.");
                     } else {
                         reportError(
-                            member,
+                            spanOr(member->memberSpan, member->span),
                             "Type '" + objectType.name +
                                 "' does not expose fields." +
                                 builtin_methods::nearMissMethodHint(
@@ -1607,7 +1662,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 } else {
                     const auto fieldIt = shape->fields.find(member->member);
                     if (fieldIt == shape->fields.end()) {
-                        reportError(member, "Unknown field '" + member->member + "' on type " + objectType.describeWithOrigin() + ".");
+                        reportError(spanOr(member->memberSpan, member->span),
+                                    "Unknown field '" + member->member + "' on type " + objectType.describeWithOrigin() + "." +
+                                        memberListHint(objectType.name, "fields", shape->fieldOrder,
+                                                       "add a '" + member->member + "' field to '" + objectType.name + "'"));
                     } else {
                         ResolvedType fieldType = instantiateGenericType(
                             fieldIt->second,

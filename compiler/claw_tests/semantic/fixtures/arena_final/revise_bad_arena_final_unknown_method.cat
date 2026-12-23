@@ -1,0 +1,13 @@
+// An unknown Arena method is the generic unknown-method error; the
+// Arena surface is new/alloc/try_alloc/get/get_mut/try_get/
+// try_get_mut/reset/len, one payload type per arena.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.frobnicate(Node { value: 1 })
+    println(arena.len())
+    return 0
+}

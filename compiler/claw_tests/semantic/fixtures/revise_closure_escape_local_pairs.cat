@@ -1,0 +1,40 @@
+// Legal pairs for the closure-escape check parity: a local
+// borrow closure called in place, a borrow closure passed to
+// a parameter that only calls it, a `move` closure stored in
+// an outer container, one static `take()` handle used and
+// reset, and a closure-call view used before its owner is
+// replaced.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn apply(f: fn() -> USize) -> USize { return f() }
+
+fn main() -> Int32 {
+    val text = "cat".to_string()
+    val local = || text.len()
+    println(local())
+    println(apply(|| text.len()))
+
+    var stored: Maybe[fn() -> USize] = None
+    if true {
+        val owned = "dog".to_string()
+        stored = Some(move || owned.len())
+    }
+    pick stored {
+        Some(g) { println(g()) }
+        None { println(0) }
+    }
+
+    var taken = pool.take()
+    val id = taken.alloc(7)
+    println(taken.get(id))
+    taken.reset()
+    println(taken.len())
+
+    var message = "hello world".to_string()
+    val ident = |s: Str| s
+    val part = ident(message.as_str())
+    println(part)
+    message = "x".to_string()
+    println(message)
+    return 0
+}

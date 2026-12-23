@@ -1,0 +1,15 @@
+// Audit 2026-12-23 (f10): a second static `take()` while
+// the first handle is still live borrows the pool again;
+// the MIR gate rejected this at build, `check` rejects it
+// too. (A second take after the first handle's last use
+// stays a runtime panic, not a compile error.)
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn main() -> Int32 {
+    var a = pool.take()
+    val id = a.alloc(7)
+    var b = pool.take()
+    b.reset()
+    println(a.get(id))
+    return 0
+}

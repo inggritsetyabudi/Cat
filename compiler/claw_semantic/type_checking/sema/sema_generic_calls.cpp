@@ -108,12 +108,13 @@ bool SemanticAnalyzer::analyzeGenericCall(
 
     if (call->args.size() != signature.paramTypes.size()) {
         reportError(
-            call,
+            call->callee.get(),
             "Call to '" + calleeName + "' expects " +
                 std::to_string(signature.paramTypes.size()) +
                 (signature.paramTypes.size() == 1 ? " argument, got "
                                                   : " arguments, got ") +
-                std::to_string(call->args.size()));
+                std::to_string(call->args.size()) +
+                argumentCountHint(calleeName, signature.paramTypes));
     }
 
     // Analyze arguments once, against the substituted parameter type
@@ -186,8 +187,9 @@ bool SemanticAnalyzer::analyzeGenericCall(
                 call->args[i].get(),
                 "Call argument type mismatch: expected " +
                     expected.describeWithOrigin() + ", got " +
-                    argTypes[i].describeWithOrigin() +
-                    stringOwnershipHint(expected, argTypes[i]));
+                    argTypes[i].describeWithOrigin() + "." +
+                    mismatchHint(expected, argTypes[i],
+                                 "change the parameter type"));
         }
         if (rawDepth == 0 && isRawAddressType(argTypes[i])) {
             reportError(call->args[i].get(),

@@ -340,7 +340,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     ? memberName
                     : memberName + "(...)";
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`" + path +
                     "` is not how a case is constructed: cases "
                     "are written by their bare name where the "
@@ -367,7 +367,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
         }
         if (method && method->receiverType.has_value()) {
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`" + memberName + "` is a contract method of `" +
                     name +
                     "` and needs a receiver value, so it cannot "
@@ -377,7 +377,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     "(...)`.");
         } else if (method) {
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`" + memberName +
                     "` is an associated function of contract `" +
                     name + "`, but `" + path +
@@ -387,7 +387,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     memberName + "(...)`.");
         } else {
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`" + name + "` does not declare a member `" +
                     memberName +
                     "`. Hint: call contract methods on a value "
@@ -412,20 +412,20 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
             // not a usable call today; Str goes through
             // to_string(), a non-Str source is not ratified yet.
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`String.from` is staged for a future non-`Str` "
                 "source and accepts no source yet. Hint: for a "
                 "`Str` source write `value.to_string()`; that is "
                 "the one way from `Str` to owned `String`.");
         } else if (name == "Vec" && memberName == "new") {
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`Vec.new` is not how a Vec is constructed: Vec "
                 "is built with the `vec[...]` literal, not a "
                 "constructor.");
         } else if (knownAssociated) {
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`" + path +
                     "` is a function, not a value. Hint: call it, "
                     "for example `" +
@@ -433,7 +433,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     (memberName == "default" ? "()`." : "(...)`."));
         } else if (isBuiltinContractName(name)) {
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`" + name + "` is a builtin contract, not a "
                 "value, and it declares no member `" +
                     memberName +
@@ -442,7 +442,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     name + "`.");
         } else {
             reportError(
-                member,
+                spanOr(member->memberSpan, member->span),
                 "`" + name + "` does not declare a member `" +
                     memberName + "`. " + builtinTypeHint(name));
         }
@@ -457,7 +457,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
         lookupFunctionSignature(name + "." + memberName);
     if (signature && !signature->receiverType.has_value()) {
         reportError(
-            member,
+            spanOr(member->memberSpan, member->span),
             "`" + path +
                 "` is a function, not a value. Hint: call it, for "
                 "example `" +
@@ -466,7 +466,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                 "a closure.");
     } else if (signature || memberName == "show") {
         reportError(
-            member,
+            spanOr(member->memberSpan, member->span),
             "`" + memberName + "` is a method of `" + name +
                 "` and needs a receiver value, so it cannot be "
                 "read through the type name. Hint: call it on a "
@@ -474,7 +474,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                 memberName + "(...)`.");
     } else if (memberName == "default") {
         reportError(
-            member,
+            spanOr(member->memberSpan, member->span),
             "`" + path +
                 "` is a function, not a value. Hint: call it, for "
                 "example `" +
@@ -482,7 +482,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
     } else if (const ShapeInfo* info = lookupShape(name);
                info && info->fields.contains(memberName)) {
         reportError(
-            member,
+            spanOr(member->memberSpan, member->span),
             "`" + path + "` is a field of `" + name +
                 "` and needs a receiver value, so it cannot be "
                 "read through the type name. Hint: read it on a "
@@ -504,7 +504,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                                 memberName + "`. " + hint + ".");
     } else {
         reportError(
-            member,
+            spanOr(member->memberSpan, member->span),
             "`" + name + "` does not declare a member `" +
                 memberName +
                 "`. Hint: fields are read on a value "

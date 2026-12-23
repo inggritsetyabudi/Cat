@@ -192,10 +192,14 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 // the inserted `val` in the body instead. Nested
                 // patterns lower through the decision tree, which
                 // drops discarded payload temporaries itself.
+                const auto* scrutineeIdent =
+                    dynamic_cast<const IdentExpr*>(pickExpr->value.get());
                 registerPickPatternBindings(
                     branch.pattern.get(), pickedType, 0,
                     !pickUsesDecisionTree,
-                    carrierBorrow.has_value() ? &*carrierBorrow : nullptr);
+                    carrierBorrow.has_value() ? &*carrierBorrow : nullptr,
+                    scrutineeIdent ? scrutineeIdent->backendBindingKey
+                                   : std::string{});
             }
 
             if (branch.body) {
@@ -339,6 +343,31 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 if (acquireBorrowToken(token, closure)) {
                     pendingClosureCaptureFrames.back().push_back(
                         token.borrowId);
+                    // Capturing a static `take()` handle (or a
+                    // view derived from it): the capture token
+                    // roots at the handle binding, while
+                    // `reset`/`alloc` through the handle borrow
+                    // the static root. A second token on the
+                    // static root, nested under the handle's own
+                    // borrow, keeps those mutations conflicting
+                    // with the capture exactly as they did when
+                    // the handle itself was the root.
+                    if (it->second.lexicalBorrow.has_value() &&
+                        it->second.lexicalBorrow->rootBindingIdentity
+                                .rfind("static:", 0) == 0) {
+                        BorrowToken rootToken =
+                            *it->second.lexicalBorrow;
+                        rootToken.viewKind = "ref";
+                        rootToken.borrowId = nextBorrowId++;
+                        rootToken.reborrowAncestorIds = {
+                            it->second.lexicalBorrow->borrowId};
+                        rootToken.carrierBindingKey.clear();
+                        rootToken.originSpan = closure->span;
+                        if (acquireBorrowToken(rootToken, closure)) {
+                            pendingClosureCaptureFrames.back()
+                                .push_back(rootToken.borrowId);
+                        }
+                    }
                 }
             }
         }
@@ -376,7 +405,11 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             ? closureType.params.back()
             : (closure->bodyExpr ? typeOfExpr(closure->bodyExpr.get()) : makeUnknownType());
         if (closure->bodyExpr) {
+            const size_t closureFrameDepth =
+                pendingClosureCaptureFrames.size();
             checkExpr(closure->bodyExpr.get(), returnType.isOwned());
+            checkReturnClosureEscape(
+                closure, closure->bodyExpr.get(), closureFrameDepth);
         }
         if (closure->bodyBlock) {
             for (size_t i = 0; i < closure->bodyBlock->statements.size(); ++i) {
@@ -385,7 +418,12 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                     if (auto* tail = dynamic_cast<ExprStmt*>(statement); tail && tail->expr) {
                         const ResolvedType tailType = typeOfExpr(tail->expr.get());
                         if (tailType.isOwned()) {
+                            const size_t closureFrameDepth =
+                                pendingClosureCaptureFrames.size();
                             checkExpr(tail->expr.get(), true);
+                            checkReturnClosureEscape(
+                                tail, tail->expr.get(),
+                                closureFrameDepth);
                             continue;
                         }
                     }

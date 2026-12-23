@@ -251,11 +251,9 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             signature.viewReturnFromReceiver = true;
             return signature;
         }
-        if (receiverType.name == "Arena" &&
-            (methodName == "pool" || methodName == "bump")) {
+        if (receiverType.name == "Arena" && methodName == "pool") {
             // `Arena.pool(...)` is not a constructor (the fixed
-            // profile is the Pool[T, N] type) and a mixed-type bump
-            // arena is not part of the design; both are registered
+            // profile is the Pool[T, N] type); it is registered
             // only so the call is rejected by name with a tutor
             // diagnostic.
             signature.receiverType = asViewType(receiverType, "ref mut");

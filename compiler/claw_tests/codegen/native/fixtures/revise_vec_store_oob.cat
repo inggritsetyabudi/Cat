@@ -1,0 +1,9 @@
+// Plain Vec indexed store bounds-checks before the store: an
+// out-of-range index defects by name in every mode.
+fn main() -> Int32 {
+    var values = vec[1, 2]
+    var index: USize = 2
+    values[index] = 99
+    println(values[0])
+    return 0
+}

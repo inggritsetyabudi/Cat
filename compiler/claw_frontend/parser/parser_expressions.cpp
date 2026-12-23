@@ -712,6 +712,7 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                         consumeNameToken(
                             "Expected member name after '.'");
                         member->member = previous().text;
+                        member->memberSpan = spanFromToken(previous());
                         auto object = std::make_unique<IdentExpr>();
                         object->span = ident->span;
                         object->name = ident->name;
@@ -792,9 +793,11 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             member->object = std::move(expr);
             if (match(TokenKind::IntLiteral)) {
                 member->member = previous().text;
+                member->memberSpan = spanFromToken(previous());
             } else {
                 consumeNameToken("Expected member name or numeric tuple projection after '.'");
                 member->member = previous().text;
+                member->memberSpan = spanFromToken(previous());
                 // `api.Point { x: 1 }`: a qualified shape literal.
                 // Types are imported by name and constructed bare
                 // (and a literal is only valid in the defining
