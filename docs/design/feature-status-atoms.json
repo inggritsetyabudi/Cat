@@ -3576,6 +3576,43 @@
       }
     ]
   },
+  "G2-ANCHOR-SHOW-NATIVE": {
+    "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_anchor_show_native.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/anchor_show.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/bad_id_arena_pool_show.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/bad_arena_show_fstring.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/bad_pool_show_derive_field.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/bad_id_show_bound.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"anchor-show-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"Anchor Show construction form\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"Id Arena Pool Show rejected, tutor get element\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"Arena Show f-string rejected, tutor get element\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"Pool Show derive field rejected, tutor get element\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"Id Show bound rejected, tutor get element\""
+      }
+    ]
+  },
   "G2-DEFAULT-DISPATCH-NATIVE": {
     "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [

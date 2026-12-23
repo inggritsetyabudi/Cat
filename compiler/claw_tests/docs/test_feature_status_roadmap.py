@@ -101,7 +101,9 @@ class TestRoadmapInventory(unittest.TestCase):
         # G2-PRD-4-CONSTRUCTOR-CASE accepted 2026-12-23, and the
         # Str/String conversion pair G2-PRD-12-STR-STRING-CONVERSION
         # added accepted the same day: 509 ID, 95/290/124)
-        self.assertEqual(counts['[diterima compiler]'], 95)
+        # (Anchor Show native G2-ANCHOR-SHOW-NATIVE added accepted
+        # 2026-12-23: 510 ID, 96/290/124)
+        self.assertEqual(counts['[diterima compiler]'], 96)
         self.assertEqual(counts['[diputuskan]'], 290)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

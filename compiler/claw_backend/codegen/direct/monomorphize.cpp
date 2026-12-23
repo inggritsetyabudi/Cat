@@ -1115,6 +1115,7 @@ struct Monomorphizer {
             return;
         }
         switch (resolved->kind) {
+        case DirectTypeKind::Anchor:
         case DirectTypeKind::Vec:
         case DirectTypeKind::Array:
         case DirectTypeKind::Span:

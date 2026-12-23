@@ -334,6 +334,10 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
             hint = " Hint: add the bound to the enclosing declaration, "
                    "for example `with " + typeName + ": Default`, so the "
                    "definition is checked against it.";
+        } else if (const std::string builtin_hint =
+                       builtinNoShowDefaultHint(targetType, "Default");
+                   !builtin_hint.empty()) {
+            hint = builtin_hint;
         } else {
             hint = " Hint: add `@derive(Default)` to '" + typeName +
                    "', or write `implements " + targetType.describe() +
