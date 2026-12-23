@@ -19,7 +19,36 @@ enum class ConfigSection {
     None,
     Project,
     Dependencies,
+    // A guessed linking section (`[link]` and friends): diagnosed
+    // once by name, its entries swallowed so the one staged
+    // boundary is the error, not a cascade of generic ones.
+    LinkStaged,
 };
+
+// `claw.toml` keeps linking options only (PRD section 22.6), but
+// the linking keys themselves are not pinned yet: only the default
+// libc resolves, so non-libc libraries (libm included) cannot be
+// linked. A guessed linking key/section is therefore rejected by
+// name with that boundary instead of an unknown-key or
+// legacy-contract error; no link syntax is invented here.
+bool isLinkingKey(std::string_view key) {
+    return key == "link" || key == "linking" || key == "libraries" ||
+        key == "library" || key == "link_libraries" ||
+        key == "search_paths" || key == "link_search_paths" ||
+        key == "native_libraries";
+}
+
+std::string linkingKeysStagedMessage(const std::string& spelled) {
+    return "Linking option '" + spelled +
+        "' is not supported yet: claw.toml keeps linking options "
+        "only (foreign signatures belong in code, in "
+        "`foreign c { ... }`), but the linking keys are not pinned "
+        "yet, so only the default libc resolves and non-libc "
+        "libraries (libm included) cannot be linked today. Hint: "
+        "remove the linking option and call only default-libc "
+        "symbols through `foreign c` until the linking keys are "
+        "decided.";
+}
 
 std::string trim(std::string_view text) {
     size_t start = 0;
@@ -241,6 +270,10 @@ bool parseTomlDependencyInlineSpec(
             continue;
         }
 
+        if (isLinkingKey(key)) {
+            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), linkingKeysStagedMessage(key));
+            return false;
+        }
         if (!isIdentifier(key)) {
             pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline table key '" + key + "' is not a valid identifier.");
             return false;
@@ -322,6 +355,9 @@ ProjectConfig parseTomlConfig(
                 }
                 sawDependenciesSection = true;
                 currentSection = ConfigSection::Dependencies;
+            } else if (isLinkingKey(sectionName)) {
+                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), linkingKeysStagedMessage("[" + sectionName + "]"));
+                currentSection = ConfigSection::LinkStaged;
             } else {
                 pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Unsupported config section '[" + sectionName + "]'.");
                 currentSection = ConfigSection::None;
@@ -339,6 +375,9 @@ ProjectConfig parseTomlConfig(
         const std::string value = trim(std::string_view(line).substr(equalPos + 1));
         const size_t valueColumn = equalPos + 2;
 
+        if (currentSection == ConfigSection::LinkStaged) {
+            continue;
+        }
         if (currentSection == ConfigSection::None) {
             pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Config entries must be placed inside [project] or [dependencies].");
             continue;
@@ -350,7 +389,11 @@ ProjectConfig parseTomlConfig(
                 continue;
             }
             if (key != "name" && key != "version" && key != "edition" && key != "license" && key != "entry") {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), "Unknown project config key: '" + key + "'.");
+                if (isLinkingKey(key)) {
+                    pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), linkingKeysStagedMessage(key));
+                } else {
+                    pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), "Unknown project config key: '" + key + "'.");
+                }
                 continue;
             }
             if (!seenProjectKeys.insert(key).second) {
@@ -472,6 +515,9 @@ ProjectConfig parseYamlConfig(
                 }
                 sawDependenciesSection = true;
                 currentSection = ConfigSection::Dependencies;
+            } else if (isLinkingKey(sectionName)) {
+                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), linkingKeysStagedMessage(sectionName + ":"));
+                currentSection = ConfigSection::LinkStaged;
             } else {
                 pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Unsupported YAML section '" + sectionName + "'.");
                 currentSection = ConfigSection::None;
@@ -479,6 +525,9 @@ ProjectConfig parseYamlConfig(
             continue;
         }
 
+        if (currentSection == ConfigSection::LinkStaged) {
+            continue;
+        }
         if (currentSection == ConfigSection::None) {
             pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Config entries must be placed inside project: or dependencies:.");
             continue;
@@ -505,7 +554,11 @@ ProjectConfig parseYamlConfig(
                 continue;
             }
             if (key != "name" && key != "version" && key != "edition" && key != "license" && key != "entry") {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Unknown project config key: '" + key + "'.");
+                if (isLinkingKey(key)) {
+                    pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), linkingKeysStagedMessage(key));
+                } else {
+                    pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Unknown project config key: '" + key + "'.");
+                }
                 continue;
             }
             if (!seenProjectKeys.insert(key).second) {

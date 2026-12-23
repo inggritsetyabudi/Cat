@@ -518,9 +518,17 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         "(supported: Int32, Int64, UInt32, UInt64, USize, "
                         "Float32, Float64 and `raw CStr`" +
                         (isReturn ? ", or no return type for Unit" : "") +
-                        "). Hint: convert at the safe wrapper boundary, "
-                        "for example pass an Int32 length instead of a "
-                        "String.");
+                        (type.name == "Fn" || type.describe().starts_with("fn(")
+                             ? "). Hint: C callbacks are staged: the "
+                               "trampoline, capture environment, "
+                               "reentrancy and panic-unwind rules across "
+                               "the C boundary are not decided yet, so no "
+                               "`fn(...)` value can cross `foreign c` "
+                               "today; invert the loop into Cat and call "
+                               "scalar foreign functions from it instead."
+                             : "). Hint: convert at the safe wrapper "
+                               "boundary, for example pass an Int32 length "
+                               "instead of a String."));
             };
 
             for (const auto& param : fn->params) {

@@ -21,13 +21,18 @@
 // defect is reported once; this analysis still tracks those states
 // because a store re-initializes a moved or dropped place.
 //
+// Call arguments and builtin receivers follow the parameter kind
+// lowering stamped from the resolved signature, so builtin,
+// foreign, closure, and print calls move/borrow/read exactly like
+// resolved user calls. A consuming pick/try scrutinee (stamped by
+// lowering, mirroring the AST consume rule) moves here; the
+// wildcard leaf's disposal drop of that scrutinee is the
+// exactly-once drop, not drop-after-move.
+//
 // Honest limits of this slice:
-//   - Call arguments to builtin/foreign/unresolved callees are
-//     reads here and counted as untracked: a move into such a call
-//     is not inferred.
-//   - Pick/try/scan scrutinee consumption is not inferred (the AST
-//     pass consumes a pick scrutinee only for owned payloads), and
-//     partial (field) moves do not exist at MIR level; whole-binding
+//   - A call argument/receiver whose parameter kind lowering could
+//     not stamp is a read here and counted as untracked.
+//   - Partial (field) moves do not exist at MIR level; whole-binding
 //     moves only.
 //   - Short-circuit conditional moves (`true or consume(x)`) leave
 //     the join maybe-moved by construction and produce maybe-*
@@ -52,6 +57,9 @@ struct MirMoveAnalysisResult {
     std::vector<MirFinding> findings;
     size_t movesInferred = 0;
     size_t untrackedCallArgs = 0;
+    size_t untrackedReceivers = 0;
+    size_t scrutineeConsumes = 0;
+    size_t scanBorrows = 0;
 };
 
 MirMoveAnalysisResult analyzeMirMoves(

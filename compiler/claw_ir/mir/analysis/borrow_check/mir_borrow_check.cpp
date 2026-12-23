@@ -17,6 +17,11 @@ struct Provenance {
     std::string parentKey;
     bool mut = false;
     std::string name;
+    // Field/index path from the root to the borrowed place
+    // (empty = the whole root). ownPath is this creation's
+    // segment; path joins it under the parent borrow's path.
+    std::string ownPath;
+    std::string path;
 };
 
 struct Creation {
@@ -25,7 +30,41 @@ struct Creation {
     MirPlaceKind sourceKind = MirPlaceKind::Unknown;
     bool mut = false;
     std::string name;
+    std::string path;
 };
+
+std::string joinPath(const std::string& parent, const std::string& child) {
+    if (parent.empty()) {
+        return child;
+    }
+    if (child.empty()) {
+        return parent;
+    }
+    return parent + "." + child;
+}
+
+// Two paths into one root overlap when one is a prefix of the
+// other (segment-wise, "*" matches any segment): borrowing
+// holder.values conflicts with mutating holder or holder.values,
+// never with mutating holder.other.
+bool pathsOverlap(const std::string& a, const std::string& b) {
+    size_t ai = 0;
+    size_t bi = 0;
+    while (ai < a.size() && bi < b.size()) {
+        const size_t aEnd = a.find('.', ai);
+        const size_t bEnd = b.find('.', bi);
+        const std::string aSeg = a.substr(
+            ai, aEnd == std::string::npos ? std::string::npos : aEnd - ai);
+        const std::string bSeg = b.substr(
+            bi, bEnd == std::string::npos ? std::string::npos : bEnd - bi);
+        if (aSeg != "*" && bSeg != "*" && aSeg != bSeg) {
+            return false;
+        }
+        ai = aEnd == std::string::npos ? a.size() : aEnd + 1;
+        bi = bEnd == std::string::npos ? b.size() : bEnd + 1;
+    }
+    return true;
+}
 
 using EventList = std::vector<MirOperandEvent>;
 
@@ -70,6 +109,23 @@ MirBorrowCheckResult checkMirBorrows(
         creation.sourceKind = event.placeKind;
         creation.mut = event.kind == MirEventKind::BorrowMut;
         creation.name = event.createsName;
+        creation.path = event.path;
+        // Binding init from a borrow temp (`val m = ref mut
+        // holder.other`): the init event names only the temp, so
+        // chain through the temp slot's creation (field-address
+        // projection, call-returned borrow) instead of recording
+        // an anonymous source.
+        if (creation.sourceKey.empty() && !event.createsKey.empty() &&
+            !ambiguousTemp.count(event.valueText)) {
+            const auto temp = byTemp.find(event.valueText);
+            if (temp != byTemp.end()) {
+                const bool mut = creation.mut;
+                creation = temp->second;
+                creation.mut = mut;
+                creation.name = event.createsName;
+                creation.path = joinPath(temp->second.path, event.path);
+            }
+        }
         if (!event.createsKey.empty()) {
             byKey[event.createsKey] = creation;
             borrowBindingKeys.insert(event.createsKey);
@@ -77,7 +133,8 @@ MirBorrowCheckResult checkMirBorrows(
             const auto existing = byTemp.find(event.createsName);
             if (existing != byTemp.end() &&
                 (existing->second.sourceKey != creation.sourceKey ||
-                 existing->second.mut != creation.mut)) {
+                 existing->second.mut != creation.mut ||
+                 existing->second.path != creation.path)) {
                 ambiguousTemp.insert(event.createsName);
             } else {
                 byTemp[event.createsName] = creation;
@@ -139,6 +196,8 @@ MirBorrowCheckResult checkMirBorrows(
         const auto creation = byKey.find(key);
         if (creation != byKey.end()) {
             prov.mut = creation->second.mut;
+            prov.ownPath = creation->second.path;
+            prov.path = creation->second.path;
             prov.name = creation->second.name.empty() ? prov.name
                                                       : creation->second.name;
             const bool sourceIsBorrow =
@@ -185,10 +244,18 @@ MirBorrowCheckResult checkMirBorrows(
                 continue;
             }
             const auto parent = provenance.find(prov.parentKey);
-            if (parent != provenance.end() &&
-                parent->second.rootKey != prov.rootKey) {
+            if (parent == provenance.end()) {
+                continue;
+            }
+            if (parent->second.rootKey != prov.rootKey) {
                 prov.rootKey = parent->second.rootKey;
                 prov.rootName = parent->second.rootName;
+                changed = true;
+            }
+            const std::string joined =
+                joinPath(parent->second.path, prov.ownPath);
+            if (joined != prov.path) {
+                prov.path = joined;
                 changed = true;
             }
         }
@@ -234,6 +301,16 @@ MirBorrowCheckResult checkMirBorrows(
         std::unordered_set<std::string>& live, const EventList& events) {
         for (size_t ei = events.size(); ei-- > 0;) {
             const MirOperandEvent& event = events[ei];
+            // A borrow creation defines its carrier: liveness of
+            // the created binding does not flow before it. This
+            // is the kill that keeps a scan item (redefined at
+            // the scan header every iteration) from looking live
+            // across an owner mutation after the scan, on the
+            // loop path back into the next scan.
+            if (!event.createsKey.empty() &&
+                provenance.count(event.createsKey)) {
+                live.erase(event.createsKey);
+            }
             if (event.provenanceOnly || event.key.empty() ||
                 !provenance.count(event.key)) {
                 continue;
@@ -271,6 +348,18 @@ MirBorrowCheckResult checkMirBorrows(
             }
         }
     }
+
+    // Effective path of an event into its root: the path of the
+    // borrow it acts through, joined with the event's own field
+    // segment. Whole-root events keep the empty path and overlap
+    // every borrow of the root.
+    const auto effectivePath = [&](const MirOperandEvent& event) {
+        const auto found = provenance.find(event.key);
+        return joinPath(
+            found == provenance.end() ? std::string{}
+                                      : found->second.path,
+            event.path);
+    };
 
     // --- Conflict scan ---------------------------------------------
     std::unordered_set<std::string> reported;
@@ -317,7 +406,8 @@ MirBorrowCheckResult checkMirBorrows(
                     const MirOperandEvent& c = events[j];
                     if (a.provenanceOnly || c.provenanceOnly ||
                         a.key.empty() || c.key.empty() ||
-                        rootOf(a.key) != rootOf(c.key)) {
+                        rootOf(a.key) != rootOf(c.key) ||
+                        !pathsOverlap(effectivePath(a), effectivePath(c))) {
                         continue;
                     }
                     const bool aMutBorrow =
@@ -364,9 +454,16 @@ MirBorrowCheckResult checkMirBorrows(
                     event.kind == MirEventKind::Drop ||
                     (event.kind == MirEventKind::Define && event.redefine &&
                      !provenance.count(event.key));
+                // A borrow landing in a temp slot (projection
+                // step `ref mut local.db` on the way to
+                // `local.db.port`) is not yet a borrow anyone
+                // holds: the binding/call that adopts the temp
+                // carries the conflict check at its full path.
                 const bool createsBorrow =
-                    event.kind == MirEventKind::Borrow ||
-                    event.kind == MirEventKind::BorrowMut;
+                    (event.kind == MirEventKind::Borrow ||
+                     event.kind == MirEventKind::BorrowMut) &&
+                    !(event.createsKey.empty() &&
+                      !event.createsName.empty());
                 if (!destroys && !createsBorrow) {
                     continue;
                 }
@@ -376,7 +473,8 @@ MirBorrowCheckResult checkMirBorrows(
                         continue;
                     }
                     const Provenance& prov = provenance[borrowKey];
-                    if (prov.rootKey != rootOf(event.key)) {
+                    if (prov.rootKey != rootOf(event.key) ||
+                        !pathsOverlap(prov.path, effectivePath(event))) {
                         continue;
                     }
                     // Mutation/borrow through a reborrow nested

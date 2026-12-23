@@ -1195,6 +1195,21 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             "` elements; convert the value first or use a `" +
                             vecReceiverType->name + "[" + got +
                             (vecReceiverType->name == "Array" ? ", N]`." : "]`."));
+                } else if (instantiatedParam.name == "CStr") {
+                    // No Cat value converts to `raw CStr` yet: text
+                    // production (`as_c_str`) is staged pending the
+                    // NUL/ownership decisions, so name that boundary
+                    // instead of a bare mismatch (PRD section 15
+                    // example is not ratified semantics).
+                    reportError(
+                        call->args[i].get(),
+                        "Call argument type mismatch: expected `raw CStr`, got " +
+                            argType.describeWithOrigin() +
+                            ". Hint: Cat text does not convert to `raw CStr` "
+                            "implicitly, and `as_c_str()` is staged until "
+                            "NUL termination, interior-NUL handling and "
+                            "result ownership are decided; pass scalars "
+                            "across the `foreign c` boundary today.");
                 } else {
                     reportError(
                         call->args[i].get(),

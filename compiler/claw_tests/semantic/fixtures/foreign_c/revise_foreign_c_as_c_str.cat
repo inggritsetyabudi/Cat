@@ -1,0 +1,13 @@
+foreign c {
+    fn strlen(s: raw CStr) -> USize
+}
+
+fn length(s: ref Str) -> USize {
+    raw {
+        return strlen(s.as_c_str())
+    }
+}
+
+fn main() {
+    println(length("cat"))
+}

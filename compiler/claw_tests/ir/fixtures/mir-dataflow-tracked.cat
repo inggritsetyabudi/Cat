@@ -1,0 +1,59 @@
+// MIR dataflow coverage fixture: builtin/foreign/closure call
+// arguments, consuming pick/try scrutinees, and scan borrows are
+// tracked by the MIR move/borrow gate, not counted untracked.
+// run_mir_check_tests.sh pins the mir-check statistics.
+foreign c {
+    fn abs(value: Int32) -> Int32
+}
+
+fn make(flag: Bool) -> Result[String, String] {
+    if flag {
+        return Ok(String.from("ok"))
+    }
+    return Fail(String.from("err"))
+}
+
+fn main() {
+    var names: Vec[String] = vec[]
+    val pushed = String.from("hello")
+    names.push(pushed)
+    println(names.len())
+
+    val anchored = String.from("world")
+    println(anchored)
+    val anchor = Anchor.new(anchored)
+    println(anchor.get().as_str())
+
+    val result = make(true)
+    val value = try result else err {
+        println(err.as_str())
+        return
+    }
+    println(value.as_str())
+
+    val maybe: Maybe[String] = Some(String.from("some"))
+    pick maybe {
+        Some(item) { println(item.as_str()) }
+        None { println("none") }
+    }
+
+    var values: Vec[Int32] = vec[1, 2, 3]
+    scan item over values {
+        println(item)
+    }
+    println(values.len())
+
+    var text = String.from("abc")
+    scan byte over text.as_str() {
+        println(byte)
+    }
+    println(text.len())
+
+    val take = |s: String| s.len()
+    val owned = String.from("closure")
+    println(take(owned))
+
+    raw {
+        println(abs(0 - 5))
+    }
+}

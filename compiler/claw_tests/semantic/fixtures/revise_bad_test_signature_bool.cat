@@ -1,0 +1,8 @@
+@test
+fn fails() -> Bool {
+    return false
+}
+
+fn main() {
+    println(42)
+}

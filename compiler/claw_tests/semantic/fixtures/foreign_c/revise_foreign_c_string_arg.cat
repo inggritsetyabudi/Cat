@@ -1,0 +1,10 @@
+foreign c {
+    fn strlen(s: raw CStr) -> USize
+}
+
+fn main() {
+    val s: String = String.from("cat")
+    raw {
+        println(strlen(s))
+    }
+}

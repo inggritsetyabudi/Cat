@@ -112,8 +112,11 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
         reject_admission(context.where() + ": `foreign c` call '" + call.callee +
             "' return type 'raw CStr' is not supported by the native "
             "backend yet (only scalar parameters and a scalar or Unit "
-            "return cross the proven boundary; C string passing is not "
-            "implemented).");
+            "return cross the proven boundary; a returned C string "
+            "has no decided ownership, nullability or lifetime, so "
+            "it cannot be stored or read safely). Hint: return a "
+            "scalar (for example a length or status) from the C "
+            "function today.");
     }
     if (return_type != "Unit" && !is_safe_external_scalar(return_type)) {
         reject_admission(context.where() + ": external call '" + call.callee +
@@ -132,8 +135,11 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
             reject_admission(context.where() + ": `foreign c` call '" + call.callee +
                 "' argument type 'raw CStr' is not supported by the native "
                 "backend yet (only scalar parameters and a scalar or Unit "
-                "return cross the proven boundary; C string passing is not "
-                "implemented).");
+                "return cross the proven boundary; producing a "
+                "NUL-terminated C string from Cat text, including "
+                "interior-NUL handling and who owns the buffer, is "
+                "staged). Hint: pass scalars (for example a length) "
+                "across the boundary today.");
         }
         if (!is_safe_external_scalar(arg_type)) {
             reject_admission(context.where() + ": external call '" + call.callee +

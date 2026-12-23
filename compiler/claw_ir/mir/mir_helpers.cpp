@@ -370,7 +370,8 @@ void appendDropForValue(
     const std::string& name,
     const ResolvedType& type,
     const std::string& bindingKey,
-    bool conditional) {
+    bool conditional,
+    bool afterConsume) {
     if (type.name == "Tuple" && conditional) {
         // One conditional drop of the whole tuple: splitting into
         // field drops would read fields out of storage that may
@@ -405,7 +406,8 @@ void appendDropForValue(
     if (type.isOwned()) {
         appendInst(
             context, blockIndex,
-            MirDropInst{name, type.describeQualified(), bindingKey, conditional});
+            MirDropInst{name, type.describeQualified(), bindingKey, conditional,
+                        afterConsume});
     }
 }
 
@@ -584,6 +586,16 @@ namespace {
 bool pickTypeContainsOwnedImpl(
     const SemanticAnalyzer& sema, const ResolvedType& type,
     std::unordered_set<std::string>& visiting) {
+    if (type.name == "Id" || type.name == "Span") {
+        // Plain handles, mirroring OwnershipChecker::pickTypeContainsOwned:
+        // Id stores no payload and Span is a borrowed view, so
+        // Maybe[Id[T]] / Result[Id[T], E] / Maybe[Span[T]] own nothing
+        // even when T is owned (e.g. a closure in a Pool). Picking one
+        // does not consume the scrutinee; stamping it consumed made the
+        // scheduled scope drop read as drop-after-move (and reuse as
+        // use-after-move) in the MIR gate.
+        return false;
+    }
     const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(type);
     const bool container = type.name == "Tuple" || choiceInfo != nullptr;
     if (!container && type.isOwned()) {
@@ -614,6 +626,23 @@ bool pickTypeContainsOwnedImpl(
 bool pickTypeContainsOwned(const SemanticAnalyzer& sema, const ResolvedType& type) {
     std::unordered_set<std::string> visiting;
     return pickTypeContainsOwnedImpl(sema, type, visiting);
+}
+
+bool pickConsumesScrutinee(
+    const SemanticAnalyzer& sema,
+    const ResolvedType& pickedType,
+    const std::vector<PickBranch>& branches) {
+    if (pickedType.isView() || !pickTypeContainsOwned(sema, pickedType)) {
+        return false;
+    }
+    if (sema.lookupChoiceForType(pickedType) != nullptr) {
+        return true;
+    }
+    return std::any_of(
+        branches.begin(), branches.end(),
+        [](const PickBranch& branch) {
+            return branch.tuplePattern != nullptr;
+        });
 }
 
 bool pickPatternHasNested(const PickPattern* pattern, bool topLevel) {
@@ -759,9 +788,12 @@ bool lowerPickDecisionTree(
                                 pattern->name, pattern->backendBindingKey, true});
                     }
                 } else if (column.ownedByPattern) {
+                    // Disposal of a column the pick consumed: for
+                    // the scrutinee column this is the exactly-once
+                    // drop on the path that extracted no payload.
                     appendDropForValue(
                         context, currentBlock, column.value.text, column.type,
-                        column.value.bindingKey);
+                        column.value.bindingKey, false, true);
                 }
             }
             const std::string leafLabel = context.blockName("pick_branch");
@@ -871,7 +903,11 @@ bool lowerPickDecisionTree(
             wildcardLabel = context.blockName("pick_wildcard");
             cases.push_back(MirPickCase{"_", {}, wildcardLabel, {}});
         }
-        appendInst(context, currentBlock, MirPickInst{column.value, cases});
+        MirPickInst split{column.value, cases};
+        split.consumesScrutinee = column.ownedByPattern &&
+            sema.lookupChoiceForType(column.type) != nullptr &&
+            pickTypeContainsOwned(sema, column.type);
+        appendInst(context, currentBlock, std::move(split));
 
         bool anyContinues = false;
         const auto compileCase = [&](const CasePlan* plan, const std::string& label) {
@@ -950,7 +986,7 @@ bool lowerPickDecisionTree(
                 if (!anyBindingRow) {
                     appendDropForValue(
                         context, caseBlock, column.value.text, column.type,
-                        column.value.bindingKey);
+                        column.value.bindingKey, false, true);
                 }
             }
             anyContinues = compile(std::move(nextRows), std::move(nextColumns), caseBlock) ||

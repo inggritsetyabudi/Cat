@@ -228,6 +228,11 @@ std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type) {
     copy->isIntegerConst = type.isIntegerConst;
     copy->integerConstValue = type.integerConstValue;
     copy->isTuple = type.isTuple;
+    copy->isRawForeign = type.isRawForeign;
+    copy->isFnType = type.isFnType;
+    if (type.fnReturnType) {
+        copy->fnReturnType = cloneTypeNode(*type.fnReturnType);
+    }
     copy->viewKind = type.viewKind;
     copy->scopeName = type.scopeName;
     copy->viewScope = type.viewScope;
@@ -344,6 +349,82 @@ void Parser::validateAnnotations(
                 annotation.span}});
     }
 }
+
+namespace {
+
+// `@test` signature contract. PRD section 15 and SPEC name `@test`
+// on a top-level `fn` as a test entry point (a dead-code root) but
+// ratify no runner and no pass/fail meaning for a returned value,
+// so the only accepted shape is the one a runner could call with
+// no invented semantics: no parameters, no type parameters, and a
+// `Unit` return (written `-> Unit`, `-> ()`, or omitted). A `Bool`
+// return is rejected like any other value: nothing yet defines
+// what `false` would do, and silently ignoring it is the bug this
+// closes. `main` is the program entry point, not a test.
+void validateTestSignature(const std::vector<Annotation>& annotations,
+                           const FnDecl& fn) {
+    const Annotation* test = nullptr;
+    for (const auto& annotation : annotations) {
+        if (annotation.name == "test") {
+            test = &annotation;
+        }
+    }
+    if (test == nullptr) {
+        return;
+    }
+    const std::string form =
+        "Hint: write it as `@test fn " +
+        (fn.name == "main" ? std::string("check_something") : fn.name) +
+        "() { ... }` with no parameters and no return value.";
+    auto fail = [&](const std::string& message, const SourceSpan& span) {
+        throw DiagnosticError(
+            "Parsing failed.",
+            std::vector<Diagnostic>{Diagnostic{"parse", message, span}});
+    };
+    if (fn.name == "main") {
+        fail("Annotation '@test' cannot be used on 'main': 'main' is "
+             "the program entry point, not a test. " +
+                 form,
+             test->span);
+    }
+    if (!fn.typeParams.empty()) {
+        fail("A '@test' function cannot be generic: '" + fn.name +
+                 "' declares type parameters, and a test entry point "
+                 "is called with no type arguments. " +
+                 form,
+             test->span);
+    }
+    if (!fn.params.empty()) {
+        fail("A '@test' function cannot take parameters: '" + fn.name +
+                 "' declares '" + fn.params.front().name +
+                 "', and a test entry point is called with no "
+                 "arguments. " +
+                 form,
+             fn.params.front().span);
+    }
+    if (fn.returnType) {
+        const TypeNode& ret = *fn.returnType;
+        const bool isUnit =
+            (ret.name == "Unit" && ret.params.empty() &&
+             ret.viewKind.empty() && !ret.isFnType) ||
+            (ret.isTuple && ret.params.empty());
+        if (!isUnit) {
+            const std::string shown =
+                ret.isTuple ? std::string("a tuple")
+                            : (ret.viewKind.empty()
+                                   ? ret.name
+                                   : ret.viewKind + " " + ret.name);
+            fail("A '@test' function cannot return '" + shown +
+                     "': a test entry point returns 'Unit', and no "
+                     "returned value (not even 'Bool') has a defined "
+                     "pass/fail meaning yet. " +
+                     form,
+                 ret.span);
+        }
+    }
+}
+
+} // namespace
 
 std::unique_ptr<Decl> Parser::parseDeclaration() {
     std::vector<Annotation> annotations = parseAnnotations();
@@ -472,6 +553,7 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         }
         validateAnnotations(annotations, "fn");
         auto fn = parseFnDeclaration();
+        validateTestSignature(annotations, *fn);
         fn->isShared = isShared;
         fn->annotations = std::move(annotations);
         return fn;
@@ -694,6 +776,21 @@ std::unique_ptr<FnDecl> Parser::parseFnDeclaration(bool allowGeneric) {
     consume(TokenKind::LParen, "Expected '(' for parameters");
     if (!check(TokenKind::RParen)) {
         do {
+            if (check(TokenKind::DotDot) && checkAhead(1, TokenKind::Dot)) {
+                // `...` (C variadic, e.g. printf): no variadic ABI
+                // is ratified for `foreign c` (default argument
+                // promotions, arity at the call site), and Cat
+                // functions are fixed-arity. Name it instead of a
+                // generic parameter-name error.
+                failAtCurrent(
+                    "Variadic parameters (`...`) are not supported: "
+                    "`foreign c` signatures are fixed-arity until the "
+                    "C variadic ABI (argument promotions, call-site "
+                    "arity) is decided, and Cat functions take a fixed "
+                    "parameter list. Hint: declare the exact fixed "
+                    "signature you call, for example "
+                    "`fn puts(s: raw CStr) -> Int32`.");
+            }
             FnParam param;
             if (match(TokenKind::KwSelf)) {
                 param.span = spanFromToken(previous());

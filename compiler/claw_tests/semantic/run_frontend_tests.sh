@@ -932,6 +932,14 @@ run_check_fail "foreign_c/duplicate" "$foreign_c_dir/revise_foreign_c_duplicate.
 run_check_fail "foreign_c/share" "$foreign_c_dir/revise_foreign_c_share.cat" "\`share\` cannot be combined with \`foreign c\`"
 run_check_fail "foreign_c/empty" "$foreign_c_dir/revise_foreign_c_empty.cat" "must declare at least one function signature"
 run_check_fail "foreign_c/raw_outside" "$foreign_c_dir/revise_foreign_c_raw_outside.cat" "\`raw CStr\` may only appear in a \`foreign c\` signature"
+run_check_fail "foreign_c/as_c_str" "$foreign_c_dir/revise_foreign_c_as_c_str.cat" "\`Str.as_c_str(...)\` is not available in Cat yet"
+run_check_fail "foreign_c/as_c_str_string" "$foreign_c_dir/revise_foreign_c_as_c_str_string.cat" "\`String.as_c_str(...)\` is not available in Cat yet"
+run_check_fail "foreign_c/literal_arg" "$foreign_c_dir/revise_foreign_c_literal_arg.cat" "Cat text does not convert to \`raw CStr\` implicitly"
+run_check_fail "foreign_c/string_arg" "$foreign_c_dir/revise_foreign_c_string_arg.cat" "Cat text does not convert to \`raw CStr\` implicitly"
+run_check_fail "foreign_c/callback" "$foreign_c_dir/revise_foreign_c_callback.cat" "C callbacks are staged"
+run_check_fail "foreign_c/variadic" "$foreign_c_dir/revise_foreign_c_variadic.cat" "Variadic parameters"
+run_check_fail "foreign_c/owned_cstr" "$foreign_c_dir/revise_foreign_c_owned_cstr.cat" "\`OwnedCStr\` is not a Cat type yet"
+run_check_fail "foreign_c/link_keys" "$foreign_c_dir/revise_foreign_c_link_keys" "the linking keys are not pinned yet"
 run_check_warning_code "foreign_c/legacy_toml_signature_deprecated" "$SCRIPT_DIR/../codegen/native/fixtures/revise_foreign_safe_contract/main.cat" "CAT0303" "declares function signatures in claw.toml, which is deprecated"
 run_check_pass "pool/basic" "$arena_final_dir/revise_pool_basic.cat"
 run_check_pass "pool/field_param" "$arena_final_dir/revise_pool_field_param.cat"
@@ -993,6 +1001,10 @@ fi
 # staged by name at admission.
 closure_fstring_dir="$FIXTURE_DIR/closure_fstring"
 run_check_pass "closure/basic" "$closure_fstring_dir/revise_closure_basic.cat"
+# Stored closure types: owned `fn(A) -> R` as Vec/Array element,
+# Span read, Arena/Pool/Maybe payload checks; native execution
+# is pinned by the direct suite's closure-collection case.
+run_check_pass "closure/collection" "$closure_fstring_dir/revise_closure_collection.cat"
 run_check_pass "fstring/basic" "$closure_fstring_dir/revise_fstring_basic.cat"
 run_check_fail "closure/escape_borrowed" "$closure_fstring_dir/revise_bad_closure_escape.cat" "captures by borrow, so it cannot be returned"
 run_check_fail "closure/mutate_borrowed" "$closure_fstring_dir/revise_bad_closure_mutate_borrowed.cat" "captures 'total' by borrow, so it cannot assign to it"
@@ -2202,6 +2214,23 @@ run_check_fail "constructor on fn is rejected" \
 run_check_fail "annotation arguments are rejected" \
   "$FIXTURE_DIR/revise_bad_annotation_arguments.cat" \
   "takes no arguments"
+run_check_pass "test signature unit form" \
+  "$FIXTURE_DIR/revise_test_signature_ok.cat"
+run_check_fail "test function with parameters is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_param.cat" \
+  "cannot take parameters"
+run_check_fail "test function returning a value is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_return.cat" \
+  "cannot return 'Int32'"
+run_check_fail "test function returning Bool is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_bool.cat" \
+  "cannot return 'Bool'"
+run_check_fail "generic test function is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_generic.cat" \
+  "cannot be generic"
+run_check_fail "test annotation on main is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_main.cat" \
+  "cannot be used on 'main'"
 run_check_pass "positional choice payload" \
   "$FIXTURE_DIR/revise_choice_positional_payload.cat"
 run_check_fail "named choice payload declaration is rejected" \
