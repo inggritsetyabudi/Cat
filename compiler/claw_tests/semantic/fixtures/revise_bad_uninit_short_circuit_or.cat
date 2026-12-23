@@ -1,0 +1,20 @@
+// The assignment sits in the right operand of `or`, which
+// may never evaluate: on the skipped path the returned value
+// is still uninitialized.
+fn run(flag: Bool) -> Int32 {
+    var value: Int32
+    val either = flag or if flag {
+        value = 1
+        true
+    } else {
+        value = 2
+        true
+    }
+    println(either)
+    return value
+}
+
+fn main() {
+    println(run(true))
+    println(run(false))
+}

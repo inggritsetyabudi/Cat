@@ -1,0 +1,134 @@
+// Definite assignment around short-circuit operators, end to
+// end on the default backend: assignment before the operator,
+// in the always-evaluated left operand, behind a literal left
+// operand that proves the right side runs, and on both sides
+// are definite; a value assigned only in the right operand may
+// be read inside that operand, overwritten unconditionally
+// after it, or dropped conditionally at scope exit.
+fn assigned_before(flag: Bool) {
+    var value: Int32
+    if flag {
+        value = 1
+    } else {
+        value = 2
+    }
+    val both = flag and value > 0
+    println(both)
+    println(value)
+}
+
+fn assigned_left(flag: Bool) {
+    var value: Int32
+    val both = if flag {
+        value = 3
+        true
+    } else {
+        value = 4
+        true
+    } and flag
+    println(both)
+    println(value)
+}
+
+fn assigned_literal_left(flag: Bool) {
+    var value: Int32
+    val both = not false and if flag {
+        value = 5
+        true
+    } else {
+        value = 6
+        true
+    }
+    println(both)
+    println(value)
+}
+
+fn assigned_both_sides(flag: Bool) {
+    var value: Int32
+    val both = if flag {
+        value = 7
+        true
+    } else {
+        value = 8
+        true
+    } and if flag {
+        value = 9
+        true
+    } else {
+        value = 10
+        true
+    }
+    println(both)
+    println(value)
+}
+
+fn read_inside_right(flag: Bool) {
+    var value: Int32
+    val both = flag and if flag {
+        value = 11
+        value == 11
+    } else {
+        value = 12
+        value == 12
+    }
+    println(both)
+}
+
+fn owned_conditional_drop(flag: Bool) {
+    var text: String
+    val both = flag and if flag {
+        text = String.from("yes-path")
+        text.len() == 8
+    } else {
+        text = String.from("no-path")
+        text.len() == 7
+    }
+    println(both)
+}
+
+fn owned_reassigned_after(flag: Bool) {
+    var text: String
+    val both = flag and if flag {
+        text = String.from("yes-path")
+        true
+    } else {
+        text = String.from("no-path")
+        true
+    }
+    text = String.from("final")
+    println(both)
+    println(text.as_str())
+}
+
+fn assigned_after(flag: Bool) {
+    var value: Int32
+    val both = flag and if flag {
+        value = 13
+        true
+    } else {
+        value = 14
+        true
+    }
+    value = 15
+    println(both)
+    println(value)
+}
+
+fn main() {
+    assigned_before(true)
+    assigned_before(false)
+    assigned_left(true)
+    assigned_left(false)
+    assigned_literal_left(true)
+    assigned_literal_left(false)
+    assigned_both_sides(true)
+    assigned_both_sides(false)
+    read_inside_right(true)
+    read_inside_right(false)
+    owned_conditional_drop(true)
+    owned_conditional_drop(false)
+    owned_reassigned_after(true)
+    owned_reassigned_after(false)
+    assigned_after(true)
+    assigned_after(false)
+}

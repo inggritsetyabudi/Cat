@@ -1,0 +1,20 @@
+// An owned `String` assigned only in the right operand of
+// `and` may not exist after the operator, so reading through
+// its receiver is possibly uninitialized.
+fn run(flag: Bool) {
+    var text: String
+    val both = flag and if flag {
+        text = String.from("yes-path")
+        true
+    } else {
+        text = String.from("no-path")
+        true
+    }
+    println(both)
+    println(text.as_str())
+}
+
+fn main() {
+    run(true)
+    run(false)
+}

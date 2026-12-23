@@ -75,7 +75,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | ekspresi terakhir blok = nilai (implicit return) | tail expression adalah hasil blok | N | SFI (`revise_implicit_return.cat`) |
 | `val name = expr` / `val name: Type = expr` | binding immutable | N | SFI Statements; FFI F-STMT-01 |
 | `var name = expr` / `var name: Type = expr` | binding mutable | N | FFI F-STMT-03 |
-| `var name: Type` tanpa inisialisasi | definite assignment: wajib terisi di semua jalur sebelum baca, tanpa zero default | N | SPEC Bindings; STATUS Ownership; CL22 uninit (`revise_uninit_native.cat`) |
+| `var name: Type` tanpa inisialisasi | definite assignment: wajib terisi di semua jalur sebelum baca, tanpa zero default; assign di operand kanan `and`/`or` kondisional (mungkin tak dievaluasi), baca sesudahnya `CAT0200` | N | SPEC Bindings; STATUS Ownership; CL22 uninit (`revise_uninit_native.cat`); CL23 short-circuit DA |
 | `val name: Type;` deferred, diisi tepat sekali | tepat sekali di semua jalur lalu immutable; view deferred memperoleh borrow saat assignment itu | N | SPEC Bindings; STATUS Ownership (drop flag parsial) |
 | baca mungkin-belum-terisi / `val` diisi dua kali | `CAT0200` mungkin-belum-terisi, beda dari maybe-moved `CAT0201` | R | SPEC Bindings; STATUS Ownership |
 | deklarasi tanpa inisialisasi tak pernah diisi | `warning[CAT0301]`, error di `--release` | R | SPEC Bindings |
