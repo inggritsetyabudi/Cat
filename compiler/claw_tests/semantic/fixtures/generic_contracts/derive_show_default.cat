@@ -29,7 +29,7 @@ fn main() -> Int32 {
     val b = Box[Int32].default()
     val t: Token = empty
     val numbered: Token = number(7)
-    val worded: Token = word(String.from("cat"))
+    val worded: Token = word("cat".to_string())
     val text = p.show()
     val boxed = show_it(ref b)
     val token_text = t.show()
