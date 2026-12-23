@@ -69,6 +69,21 @@ ADMITTED = {
         FIXTURES / "revise_string_owner.cat",
         "static literal\nstatic literal\nstatic literal\nstatic literal\n"
         "static literal\nowned return\nowned return\nowned return\n\u00e9\n"),
+    # Str/String conversion pair (Setya, 2026-12-23): Str.as_str
+    # is the identity borrow (no allocation, bound to the same
+    # source), Str.to_string alloc+copies into an owned String
+    # free of its source; literal/variable/ref/ref-mut/field/
+    # view-shape/generic/temporary receivers, exact debug and
+    # release. String.from stays (open overlap conflict).
+    "str-string-conversion": (
+        FIXTURES / "revise_str_string_conversion.cat",
+        "0\ntrue\n0\nh\u00e9llo\nvariable\nvariable\nvariable\n"
+        "source\nreplaced\nscoped\nfield\nvariable\nvariable\n"
+        "variable\nvariable\nvariable\ntemporary\n"
+        "118\n97\n114\n105\n97\n98\n108\n101\n"),
+    "str-string-workspace": (
+        FIXTURES / "revise_str_string_workspace" / "main.cat",
+        "cross-module\nreplaced\nliteral\n0\n"),
     "try-contract": (FIXTURES / "revise_try_contract.cat",
                      "37\nstep-failed\n-1\n37\nstep-failed\n41\n"),
     "try-owned-result": (

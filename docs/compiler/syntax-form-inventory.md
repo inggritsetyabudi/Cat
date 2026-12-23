@@ -177,6 +177,7 @@ declarations, with non-fatal warnings carried on the module).
 | --- | --- | --- |
 | `print(x)` / `println(x)` | accepted+validated | exactly one argument, scalar/Str/String domains; aggregates/Unit/Float128 rejected at the argument |
 | `Str.len/is_empty/starts_with/ends_with/contains` | accepted+validated | byte-based; search argument is `ref Str` |
+| `Str.as_str/to_string` | accepted+validated | conversion pair (Setya, 2026-12-23): as_str identity borrow without allocation bound to the same source, to_string alloc+copy into owned String free of its source; `String.to_string` honestly rejected with clone tutor; `String.from` overlaps to_string exactly today (open conflict, PRD section 12) |
 | `Str.byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte` | honestly rejected | not part of Cat (Setya, 2026-12-20); `check` rejects by name with scan hint; no lowering |
 | `Str[a..b]`, `Str.get(range)` | accepted+validated | UTF-8 boundary rules; `get` never defects |
 | `Str.slice`, `Span.slice` | honestly rejected | removed/unratified; `check` rejects by name |

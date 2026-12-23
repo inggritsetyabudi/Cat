@@ -278,6 +278,30 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         return builder.CreateInsertValue(
             second, capacity, {2}, sanitize_local_name(*call.result));
     };
+    // Owned copy of a Str slice {ptr, len}: allocate (one
+    // freeable byte when empty, like String.from("")) and copy
+    // the bytes. Shared by String.from and Str.to_string so the
+    // two spellings have identical allocation behaviour.
+    const auto copy_str_to_owned = [&](llvm::Value* source, const char* prefix) {
+        llvm::Value* pointer = extract(source, 0, "str.ptr");
+        llvm::Value* length = extract(source, 1, "str.len");
+        llvm::Value* is_empty = builder.CreateICmpEQ(
+            length, builder.getInt64(0),
+            temp_name(std::string(prefix) + ".empty"));
+        llvm::Value* capacity = builder.CreateSelect(
+            is_empty, builder.getInt64(1), length,
+            temp_name(std::string(prefix) + ".capacity"));
+        llvm::Value* data = builder.CreateCall(
+            module_builder.runtime_function(
+                "claw.runtime.string.alloc", pointer_type, {i64_type}),
+            {capacity}, temp_name(std::string(prefix) + ".data"));
+        builder.CreateCall(
+            module_builder.runtime_function(
+                "claw.runtime.string.copy", void_type,
+                {pointer_type, pointer_type, i64_type}),
+            {data, pointer, length});
+        return make_buffer(data, length, capacity, prefix);
+    };
 
     {
         // Integer overflow families (PRD section 22 point 13):
@@ -635,21 +659,14 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         if (!call.result.has_value()) {
             return;
         }
+        // Alloc+copy of a Str view into owned storage; the same
+        // path Str.to_string takes on its receiver (Setya,
+        // 2026-12-23), so both spellings allocate identically:
+        // capacity is the byte length, one freeable byte when
+        // empty. The result owns its buffer and drops once.
         llvm::Value* source = materialize_value(call.args.front(), "Str");
-        llvm::Value* pointer = extract(source, 0, "str.ptr");
-        llvm::Value* length = extract(source, 1, "str.len");
-        llvm::Value* is_empty =
-            builder.CreateICmpEQ(length, builder.getInt64(0), temp_name("string.from.empty"));
-        llvm::Value* capacity = builder.CreateSelect(
-            is_empty, builder.getInt64(1), length, temp_name("string.from.capacity"));
-        llvm::Value* data = builder.CreateCall(
-            module_builder.runtime_function("claw.runtime.string.alloc", pointer_type, {i64_type}),
-            {capacity}, temp_name("string.from.data"));
-        builder.CreateCall(
-            module_builder.runtime_function(
-                "claw.runtime.string.copy", void_type, {pointer_type, pointer_type, i64_type}),
-            {data, pointer, length});
-        values_by_identity[*call.result] = make_buffer(data, length, capacity, "string.from");
+        values_by_identity[*call.result] =
+            copy_str_to_owned(source, "string.from");
         addresses_by_identity.erase(*call.result);
         return;
     }
@@ -1315,6 +1332,9 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         if (!call.result.has_value()) {
             return;
         }
+        // Borrow without allocating: the view is the owner's
+        // {ptr, len} prefix, bound to the owner by sema/MIR
+        // provenance (viewReturnFromReceiver).
         llvm::Value* pointer = extract(receiver_value, 0, "string.ptr");
         llvm::Value* length = extract(receiver_value, 1, "string.len");
         llvm::Value* base = builder.CreateInsertValue(
@@ -1322,6 +1342,30 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             temp_name("string.as_str.base"));
         values_by_identity[*call.result] = builder.CreateInsertValue(
             base, length, {1}, sanitize_local_name(*call.result));
+        addresses_by_identity.erase(*call.result);
+        return;
+    }
+    if (tag == "Str.as_str") {
+        if (!call.result.has_value()) {
+            return;
+        }
+        // Identity borrow (Setya, 2026-12-23): the receiver is
+        // already a {ptr, len} view, so the result is the same
+        // slice value -- no allocation, no copy; provenance
+        // keeps it bound to the receiver's source owner.
+        values_by_identity[*call.result] = receiver_value;
+        addresses_by_identity.erase(*call.result);
+        return;
+    }
+    if (tag == "Str.to_string") {
+        if (!call.result.has_value()) {
+            return;
+        }
+        // Owned copy (Setya, 2026-12-23): allocate and copy the
+        // viewed bytes, exactly the String.from path; the
+        // result is free of the source and drops exactly once.
+        values_by_identity[*call.result] =
+            copy_str_to_owned(receiver_value, "str.to_string");
         addresses_by_identity.erase(*call.result);
         return;
     }

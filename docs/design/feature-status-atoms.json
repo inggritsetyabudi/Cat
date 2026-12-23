@@ -1185,6 +1185,33 @@
       }
     ]
   },
+  "G2-PRD-12-STR-STRING-CONVERSION": {
+    "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_str_string_conversion.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_str_string_workspace/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_str_as_str_replace_owner.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_string_to_string.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"str-string-conversion\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"str-string-workspace\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"replacing an owner while its Str.as_str identity view is live is rejected\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"String.to_string points at clone()\""
+      }
+    ]
+  },
   "G2-PRD-12-STRING-CLONE": {
     "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
     "fixtures": [],

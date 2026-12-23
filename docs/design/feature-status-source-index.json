@@ -1048,6 +1048,13 @@
       "source_excerpt": "`value.as_str()` menghasilkan view yang hidupnya terikat otomatis ke owner;"
     },
     {
+      "id": "G2-PRD-12-STR-STRING-CONVERSION",
+      "source": "PRD:12",
+      "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
+      "requirement_description": "Pasangan konversi Setya 23 Des 2026: as_str meminjam tanpa alokasi (identitas pada Str, terikat sumber sama), Str.to_string menyalin menjadi String owned dengan alokasi bebas sumber; String.from dipertahankan tetapi tumpang tindih persis hari ini (konflik terbuka).",
+      "source_excerpt": "`as_str()` meminjam tanpa alokasi"
+    },
+    {
       "id": "G2-PRD-12-STRING-CLONE",
       "source": "PRD:12",
       "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",

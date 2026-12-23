@@ -1,0 +1,84 @@
+// Str/String conversion pair (Setya, 2026-12-23): as_str
+// borrows without allocating (on a Str it is the identity
+// borrow, bound to the same source), to_string copies the
+// viewed bytes into an owned String. String.from stays for
+// its certain conditions; today it overlaps to_string exactly
+// (open conflict, PRD section 12). String has no to_string:
+// clone() is its owned copy.
+fn via_ref(text: ref Str) -> String {
+    return text.to_string()
+}
+
+// A ref mut Str receiver reads through the same copy path;
+// no caller can form one today except by forwarding, so this
+// stays a share entry point proving the receiver form lowers.
+share fn via_ref_mut(text: ref mut Str) -> String {
+    return text.to_string()
+}
+
+fn via_param(text: Str) -> Str {
+    return text.as_str()
+}
+
+fn generic_wrap[T](_: T, text: Str) -> String {
+    return text.to_string()
+}
+
+shape Holder {
+    name: String
+}
+
+view shape Label[s] {
+    text: ref[s] Str
+}
+
+fn main() -> Int32 {
+    val empty = "".to_string()
+    println(empty.len())
+    println(empty.is_empty())
+    println("".as_str().len())
+    println("héllo".to_string().as_str())
+
+    val view: Str = "variable"
+    val owned = view.to_string()
+    println(owned.as_str())
+    println(view.as_str())
+    println(view.as_str().as_str().to_string().as_str())
+
+    // The copy is free of its source: replacing (dropping) the
+    // owner afterwards leaves the owned copy valid.
+    var owner = String.from("source")
+    val copied = owner.as_str().to_string()
+    owner = String.from("replaced")
+    println(copied.as_str())
+    println(owner.as_str())
+
+    // A copy outlives the scope that drops its source owner.
+    var scoped_copy = "".to_string()
+    if true {
+        val scoped_owner = String.from("scoped")
+        scoped_copy = scoped_owner.as_str().to_string()
+    }
+    println(scoped_copy.as_str())
+
+    val holder = Holder { name: String.from("field") }
+    println(holder.name.as_str().to_string().as_str())
+    scope s {
+        val label = Label { text: ref[s] view }
+        println(label.text.to_string().as_str())
+        println(label.text.as_str())
+    }
+
+    println(via_ref(view).as_str())
+    println(via_param(view))
+    println(generic_wrap(7, view).as_str())
+
+    // The temporary owner drops after the copy is made.
+    val temp_copy = String.from("temporary").as_str().to_string()
+    println(temp_copy.as_str())
+
+    scan byte over view.as_str() {
+        println(byte)
+    }
+    return 0
+}

@@ -1,0 +1,10 @@
+// Str.as_str is the identity borrow: the view stays bound to
+// the owner behind the receiver view, so replacing that owner
+// while the identity view is live is rejected.
+fn main() -> Int32 {
+    var owner = String.from("one")
+    val view = owner.as_str().as_str()
+    owner = String.from("two")
+    println(view)
+    return 0
+}
