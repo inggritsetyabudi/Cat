@@ -62,7 +62,7 @@ void SemanticAnalyzer::validateInferredIntegerLiteral(const Expr* expr, const st
         !integerLiteralFitsTarget(literal.magnitude, targetName, target)) {
         reportError(
             integerExpr,
-            "Integer literal '" + literal.magnitude + "' does not fit target type " + targetName + "." +
+            "Integer literal '" + displayIntegerMagnitude(literal) + "' does not fit target type " + targetName + "." +
                 integerRangeHint(targetName));
     }
 }

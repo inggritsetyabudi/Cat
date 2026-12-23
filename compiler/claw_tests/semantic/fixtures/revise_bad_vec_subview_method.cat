@@ -1,4 +1,4 @@
-// Sub-views are spans, not slices.
+// Sub-views are spans; the near-miss hint tutors span/try_span.
 fn main() {
     var values = vec[1, 2, 3]
     val part = values.slice(0, 2)

@@ -1,0 +1,55 @@
+hir.module revise_hir_completeness
+hir.choice ArenaError
+  StaleId
+  ForeignId
+  OutOfBounds
+  hir.facts ArenaError send=true sync=true
+hir.choice Result[T, E]
+  Ok(T)
+  Fail(E)
+  hir.facts Result send=if T: Send, E: Send sync=if T: Sync, E: Sync
+hir.choice Maybe[T]
+  None
+  Some(T)
+  hir.facts Maybe send=if T: Send sync=if T: Sync
+hir.foreign c fn abs(value: Int32) -> Int32
+hir.fn make_anchor() -> Result[Anchor[String], String]
+  return Ok(Anchor.new("owned".to_string() : String) : Anchor[String]) : Result[Anchor[String], String]
+hir.fn use_try() -> Int32
+  val payload: Anchor[String] = try make_anchor() : Result[Anchor[String], String] else err
+    expr println(err.as_str() : ref Str) : Unit
+    return 0 : Int32
+  val second: Anchor[String] = try make_anchor() : Result[Anchor[String], String] else err
+    expr println(err.as_str() : ref Str) : Unit
+    return 0 : Int32
+  expr println(payload.get().as_str() : ref Str) : Unit
+  expr println(second.get().as_str() : ref Str) : Unit
+  return 1 : Int32
+hir.fn main() -> Int32
+  var total: Int32 = 10 : Int32
+  val factor: Int32 = 3 : Int32
+  val scale: fn(Int32) -> Int32 = |x: Int32| captures(factor: Int32) (x * factor) : fn(Int32) -> Int32
+  var bump: fn(Int32) -> Int32 = move |y: Int32| captures(var total: Int32) -> {
+  assign total : Int32 <- (total + y) : Int32
+  return total : Int32
+} : fn(Int32) -> Int32
+  expr println(scale(4 : Int32) : Int32) : Unit
+  expr println(bump(5 : Int32) : Int32) : Unit
+  val wide: Int64 = (total as Int64) : Int64
+  expr println(wide : Int64) : Unit
+  val text: ref Str = "quote \" tab\t newline\n end" : ref Str
+  expr println(text : ref Str) : Unit
+  expr println(f"total={total : Int32} braces={{{{}}}}" : String) : Unit
+  val deferred: Int32
+  assign deferred : Int32 <- total : Int32
+  expr println(deferred : Int32) : Unit
+  val pair: Tuple[Int32, Int32] = (total, 7) : Tuple[Int32, Int32]
+  val (count, label) = pair : Tuple[Int32, Int32]
+  expr println(label : Int32) : Unit
+  var arena: Arena[Int32] = Arena[Int32].new() : Arena[Int32]
+  val id: Id[Int32] = arena.alloc(count : Int32) : Id[Int32]
+  expr println(arena.get(id : Id[Int32]) : ref Int32) : Unit
+  var pool: Pool[Int32, 4] = Pool[Int32, 4].new() : Pool[Int32, 4]
+  val pid: Id[Int32] = pool.alloc(count : Int32) : Id[Int32]
+  expr println(pool.get(pid : Id[Int32]) : ref Int32) : Unit
+  return (count + use_try()) : Int32

@@ -319,7 +319,7 @@ void OwnershipChecker::registerPickPatternBindings(
 }
 
 bool OwnershipChecker::pickTypeContainsOwned(
-    const ResolvedType& type, std::unordered_set<std::string>& visiting) {
+    const ResolvedType& type, std::unordered_set<std::string>& visiting, int depth) {
     // Choice and tuple types carry the Owned category as containers;
     // what matters is whether a payload inside them owns data.
     if (type.name == "Id" || type.name == "Span") {
@@ -339,13 +339,16 @@ bool OwnershipChecker::pickTypeContainsOwned(
         }
     }
     const ChoiceInfo* choiceInfo = semantic ? semantic->lookupChoiceForType(type) : nullptr;
-    if (!choiceInfo || !visiting.insert(type.describeQualified()).second) {
+    // Growing generic recursion (`choice C[T] { node(Vec[C[Vec[T]]]) }`)
+    // yields a new instantiation key per level; bound expansion depth.
+    if (!choiceInfo || depth >= 128 ||
+        !visiting.insert(type.describeQualified()).second) {
         return false;
     }
     const auto choiceBindings = buildTypeBindings(choiceInfo->typeParams, type.params);
     for (const auto& [tag, variant] : choiceInfo->variants) {
         for (const auto& payloadType : variant.payloadTypes) {
-            if (pickTypeContainsOwned(substituteType(payloadType, choiceBindings), visiting)) {
+            if (pickTypeContainsOwned(substituteType(payloadType, choiceBindings), visiting, depth + 1)) {
                 return true;
             }
         }

@@ -234,6 +234,12 @@ ADMITTED = {
     "builtin-methods": (FIXTURES / "revise_builtin_methods.cat", ""),
     "str-search-methods": (FRONTEND / "revise_str_search_methods.cat",
                            "str-search-ok\n"),
+    # Replacement surface for byte-position questions on text
+    # (Setya, 2026-12-23): first/last via starts_with/ends_with,
+    # scan and range views; find/count/contains via scan and
+    # contains. Exact stdout pinned debug+release.
+    "str-text-walk": (FIXTURES / "revise_str_text_walk.cat",
+                      "true\ntrue\nh\no\n104\n111\n2\n2\ntrue\n"),
     "string-escapes": (FIXTURES / "revise_string_escapes.cat",
                        "A\"'\\\n\t\n\x00\U0001f600\U0001f600!\n"),  # \r normalized by text capture
     "string-temporary-cleanup": (
@@ -964,21 +970,18 @@ PANICS = {
         FIXTURES / "revise_pool_static_take_twice.cat", True, "0\n",
         "panic: static value was already taken"),
 }
-# Still rejected before any artifact: byte-position text methods,
-# has_capacity and slice are
-# not part of the ratified surface, so sema rejects them with a tutor
+# Still rejected before any artifact: has_capacity is not part of
+# the ratified surface and an unknown Span method is a generic
+# unknown-method error, so sema rejects both with a tutor
 # diagnostic before admission ever sees them. Each rejection pins the
 # specific diagnostic: a fixture rejected for the wrong reason must fail.
 REJECTED = {
-    "builtin-find-byte": (FIXTURES / "revise_builtin_rejected_find_byte.cat",
-                          "`Str.find_byte(...)` is not part of Cat"),
-    "builtin-byte-at": (FIXTURES / "revise_str_byte_at_discard_defect.cat",
-                        "`Str.byte_at(...)` is not part of Cat"),
     "builtin-has-capacity": (
         FIXTURES / "revise_builtin_rejected_has_capacity.cat",
         "`String.has_capacity(...)` is not available in Cat yet"),
-    "builtin-span-slice": (FIXTURES / "revise_builtin_rejected_span_slice.cat",
-                           "`Span.slice(...)` is not available in Cat yet"),
+    "builtin-span-unknown-method": (
+        FIXTURES / "revise_builtin_rejected_span_unknown_method.cat",
+        "Type 'Span' does not provide method 'frobnicate'"),
     # Legacy raw-only claw.toml contracts stay rejected by name even
     # inside `raw { }`: only `foreign c` scalar signatures (and the
     # legacy safe contract) cross the proven boundary. Per-instruction

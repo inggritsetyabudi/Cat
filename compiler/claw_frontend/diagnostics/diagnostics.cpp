@@ -26,13 +26,6 @@ std::string diagnosticCode(const Diagnostic& d) {
     if (d.stage == "semantic") return "CAT0006";
     if (d.stage == "doc") return "CAT0007";
     if (d.stage == "dead-code") return "CAT0301";
-    // CAT0302 is the retired-backend error: --native-backend=clang,
-    // =llvm-direct and =llvm-object are recognized only to reject
-    // them. It has no source span, so the
-    // driver prints it directly (printRetiredBackendError); the code
-    // stays allocated here, in the 03xx family next to CAT0301, so
-    // the registry stays in one place.
-    if (d.stage == "retired-backend") return "CAT0302";
     // CAT0303 is the legacy claw.toml dependency-signature
     // deprecation (PRD section 22.6): signatures belong in
     // `foreign c` blocks in code, claw.toml keeps linking only.
@@ -73,13 +66,6 @@ std::string lineAt(std::string_view source, size_t targetLine) {
     return {};
 }
 
-std::string caretLine(const SourceSpan& span) {
-    if (!span.isValid()) return {};
-    const size_t padding = span.column > 0 ? span.column - 1 : 0;
-    const size_t width = std::max<size_t>(1, span.length);
-    return std::string(padding, ' ') + std::string(width, '^');
-}
-
 std::string clippedCaretLine(const SourceSpan& span, std::string_view line) {
     if (!span.isValid() || span.column > line.size() + 1) return {};
     const size_t padding = span.column - 1;
@@ -91,6 +77,84 @@ std::string clippedCaretLine(const SourceSpan& span, std::string_view line) {
         prefix += line[i] == '\t' ? '\t' : ' ';
     }
     return prefix + std::string(width, '^');
+}
+
+
+// A diagnostic message can embed a giant identifier or literal from
+// damaged source; bound what is printed so one diagnostic stays
+// readable. Tutor text is far shorter than this in practice.
+std::string boundedMessage(std::string_view message) {
+    constexpr size_t kMaxMessage = 1000;
+    if (message.size() <= kMaxMessage) {
+        return std::string(message);
+    }
+    size_t cut = kMaxMessage;
+    while (cut > 0 &&
+           (static_cast<unsigned char>(message[cut]) & 0xC0) == 0x80) {
+        --cut; // do not split a UTF-8 sequence
+    }
+    return std::string(message.substr(0, cut)) + "...";
+}
+
+struct Snippet {
+    std::string text;
+    std::string caret;
+};
+
+// The source line echoed under a diagnostic, windowed around the
+// span when the line is long: echoing a whole generated/minified
+// line per diagnostic makes output quadratic in the line length.
+Snippet makeSnippet(std::string_view line, const SourceSpan& span,
+                    bool legacyCaret = false) {
+    constexpr size_t kWindow = 160;
+    if (line.size() <= kWindow) {
+        if (legacyCaret) {
+            // The legacy formatter's caret contract is unclipped
+            // (pinned by the diagnostic-format suite); a real span
+            // on a short line is bounded by the line itself. Long
+            // lines still window below, which is where a giant
+            // token span would otherwise flood the output.
+            const size_t padding = span.isValid() ? span.column - 1 : 0;
+            return {std::string(line),
+                    std::string(padding, ' ') +
+                        std::string(std::max<size_t>(1, span.length), '^')};
+        }
+        return {std::string(line), clippedCaretLine(span, line)};
+    }
+    const size_t column = std::min(
+        span.isValid() ? span.column - 1 : size_t{0}, line.size());
+    size_t start = column > 60 ? column - 60 : 0;
+    if (start + kWindow > line.size()) {
+        start = line.size() - kWindow;
+    }
+    // Do not split a UTF-8 sequence at either window edge.
+    const auto isContinuation = [](char c) {
+        return (static_cast<unsigned char>(c) & 0xC0) == 0x80;
+    };
+    while (start < line.size() && isContinuation(line[start])) {
+        ++start;
+    }
+    size_t end = std::min(line.size(), start + kWindow);
+    while (end > start && end < line.size() && isContinuation(line[end])) {
+        --end;
+    }
+    Snippet snippet;
+    if (start > 0) {
+        snippet.text += "...";
+    }
+    const size_t caretOffset = snippet.text.size() +
+        (column >= start && column < end ? column - start : 0);
+    snippet.text += line.substr(start, end - start);
+    if (end < line.size()) {
+        snippet.text += "...";
+    }
+    for (size_t i = 0; i < caretOffset; ++i) {
+        snippet.caret += snippet.text[i] == '\t' ? '\t' : ' ';
+    }
+    const size_t available = end > column ? end - column : 1;
+    const size_t width = std::min(std::max<size_t>(1, span.length), available);
+    snippet.caret += std::string(width, '^');
+    return snippet;
 }
 
 } // namespace
@@ -118,7 +182,7 @@ std::string formatDiagnostic(
     const std::string effectivePath = diagnostic.path.empty() ? std::string(path) : diagnostic.path;
 
     out << severityName(diagnostic.severity) << "[" << diagnosticCode(diagnostic) << "]: ";
-    std::string message = diagnostic.message;
+    std::string message = boundedMessage(diagnostic.message);
     std::string help;
     if (const size_t pos = message.find(" Hint: "); pos != std::string::npos) {
         help = message.substr(pos + 7);
@@ -136,8 +200,9 @@ std::string formatDiagnostic(
     const std::string lineText = lineAt(source, diagnostic.span.line);
     if (!lineText.empty()) {
         const std::string lineNumber = std::to_string(diagnostic.span.line);
-        out << "\n " << lineNumber << " | " << lineText;
-        out << "\n " << std::string(lineNumber.size(), ' ') << " | " << caretLine(diagnostic.span);
+        const Snippet snippet = makeSnippet(lineText, diagnostic.span, true);
+        out << "\n " << lineNumber << " | " << snippet.text;
+        out << "\n " << std::string(lineNumber.size(), ' ') << " | " << snippet.caret;
     }
     if (!help.empty()) out << "\n = help: " << help;
 
@@ -150,7 +215,7 @@ std::string formatBuildDiagnostic(
     std::string_view source) {
     std::ostringstream out;
     const std::string effectivePath = diagnostic.path.empty() ? std::string(path) : diagnostic.path;
-    std::string message = diagnostic.message; std::string help;
+    std::string message = boundedMessage(diagnostic.message); std::string help;
     if (const size_t pos = message.find(" Hint: "); pos != std::string::npos) { help = message.substr(pos + 7); message = message.substr(0, pos); }
     out << severityName(diagnostic.severity) << "[" << diagnosticCode(diagnostic) << "]: " << message;
 
@@ -169,10 +234,10 @@ std::string formatBuildDiagnostic(
         out << "\n --> " << shownPath << ":" << span.line << ":" << span.column;
         if (!lineText.empty()) {
             const std::string lineNumber = std::to_string(span.line);
-            out << "\n " << lineNumber << " | " << lineText;
-            const std::string caret = clippedCaretLine(span, lineText);
-            if (!caret.empty()) {
-                out << "\n " << std::string(lineNumber.size(), ' ') << " | " << caret;
+            const Snippet snippet = makeSnippet(lineText, span);
+            out << "\n " << lineNumber << " | " << snippet.text;
+            if (!snippet.caret.empty()) {
+                out << "\n " << std::string(lineNumber.size(), ' ') << " | " << snippet.caret;
                 if (!label.empty()) out << " " << label;
             }
         }
@@ -187,16 +252,35 @@ std::string formatBuildDiagnostic(
     return out.str();
 }
 
+std::string suppressedDiagnosticsNote(size_t suppressed, bool anyError) {
+    return std::string(anyError ? "error" : "warning") +
+        "[CAT0000]: " + std::to_string(suppressed) +
+        " further diagnostics suppressed (only the first " +
+        std::to_string(kMaxPrintedDiagnostics) +
+        " are shown). Hint: fix the diagnostics above and re-run; "
+        "the rest usually follow from the same root cause.";
+}
+
 std::string formatDiagnostics(
     const std::vector<Diagnostic>& diagnostics,
     std::string_view path,
     std::string_view source) {
     std::ostringstream out;
-    for (size_t i = 0; i < diagnostics.size(); ++i) {
+    const size_t shown = std::min(diagnostics.size(), kMaxPrintedDiagnostics);
+    for (size_t i = 0; i < shown; ++i) {
         if (i > 0) {
             out << "\n\n";
         }
         out << formatDiagnostic(diagnostics[i], path, source);
+    }
+    if (diagnostics.size() > shown) {
+        bool anyError = false;
+        for (size_t i = shown; i < diagnostics.size(); ++i) {
+            anyError = anyError ||
+                diagnostics[i].severity == DiagnosticSeverity::Error;
+        }
+        out << "\n\n" << suppressedDiagnosticsNote(
+            diagnostics.size() - shown, anyError);
     }
     return out.str();
 }

@@ -103,8 +103,28 @@ std::string formatAnnotation(const Annotation& annotation) {
 
 std::string formatTypeNode(const TypeNode& type) {
     std::string text;
+    if (type.isRawForeign) {
+        text += "raw ";
+    }
     if (!type.viewKind.empty()) {
-        text += type.viewKind == "ref mut" ? "ref mut " : "ref ";
+        text += type.viewKind == "ref mut" ? "ref mut" : "ref";
+        if (!type.viewScope.empty()) {
+            text += "[" + type.viewScope + "]";
+        }
+        text += " ";
+    }
+    if (type.isFnType) {
+        text += "fn(";
+        for (size_t i = 0; i < type.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += formatTypeNode(*type.params[i]);
+        }
+        text += ") -> ";
+        text += type.fnReturnType ? formatTypeNode(*type.fnReturnType)
+                                   : "Unit";
+        return text;
     }
     if (type.isTuple) {
         text += "(";
@@ -113,6 +133,9 @@ std::string formatTypeNode(const TypeNode& type) {
                 text += ", ";
             }
             text += formatTypeNode(*type.params[i]);
+        }
+        if (type.params.size() == 1) {
+            text += ",";
         }
         return text + ")";
     }
@@ -297,7 +320,16 @@ std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
                 out << "<unknown>";
             }
         } else if (signature && paramIndex < signature->paramTypes.size()) {
+            // The resolved signature drops the `raw` spelling of a
+            // foreign `raw CStr` parameter; it is part of the
+            // boundary contract, so HIR keeps it.
+            if (fn->params[i].type && fn->params[i].type->isRawForeign) {
+                out << "raw ";
+            }
             out << signature->paramTypes[paramIndex].describe();
+            ++paramIndex;
+        } else if (fn->params[i].type) {
+            out << formatTypeNode(*fn->params[i].type);
             ++paramIndex;
         } else {
             out << "<unknown>";
@@ -305,7 +337,9 @@ std::string HirEmitter::emitFn(const FnDecl* fn, int indent) const {
         }
     }
     out << ") -> ";
-    out << (signature ? signature->returnType.describe() : "<unknown>")
+    out << (signature ? signature->returnType.describe()
+                      : (fn->returnType ? formatTypeNode(*fn->returnType)
+                                         : std::string("<unknown>")))
         << formatBounds(signature ? signature->bounds
                                   : std::vector<BoundInfo>{})
         << "\n";
@@ -415,6 +449,10 @@ std::string HirEmitter::emitChoice(const ChoiceDecl* choice, int indent) const {
 
 std::string HirEmitter::emitImplements(const ImplementsDecl* impl, int indent) const {
     std::ostringstream out;
+    for (const auto& annotation : impl->annotations) {
+        out << indentText(indent) << "hir.annotation "
+            << formatAnnotation(annotation) << "\n";
+    }
     out << indentText(indent) << "hir.implements " << impl->typeName;
     if (!impl->targetArgs.empty()) {
         out << "[";
@@ -441,10 +479,31 @@ std::string HirEmitter::emitImplements(const ImplementsDecl* impl, int indent) c
     }
     // Bounds come from a method signature: every method of the
     // block carries the block's type parameters and bounds.
+    bool boundsRendered = false;
     if (!impl->methods.empty()) {
         if (const auto* signature =
                 sema.lookupFunctionSignature(impl->methods.front().get())) {
             out << formatBounds(signature->bounds);
+            boundsRendered = !signature->bounds.empty();
+        }
+    }
+    if (!boundsRendered && !impl->bounds.empty()) {
+        out << " with ";
+        for (size_t i = 0; i < impl->bounds.size(); ++i) {
+            if (i != 0) {
+                out << ", ";
+            }
+            out << impl->bounds[i].param << ": " << impl->bounds[i].contract;
+            if (!impl->bounds[i].contractArgs.empty()) {
+                out << "[";
+                for (size_t j = 0; j < impl->bounds[i].contractArgs.size(); ++j) {
+                    if (j != 0) {
+                        out << ", ";
+                    }
+                    out << formatTypeNode(*impl->bounds[i].contractArgs[j]);
+                }
+                out << "]";
+            }
         }
     }
     out << "\n";
@@ -456,6 +515,10 @@ std::string HirEmitter::emitImplements(const ImplementsDecl* impl, int indent) c
 
 std::string HirEmitter::emitContract(const ContractDecl* contract, int indent) const {
     std::ostringstream out;
+    for (const auto& annotation : contract->annotations) {
+        out << indentText(indent) << "hir.annotation "
+            << formatAnnotation(annotation) << "\n";
+    }
     out << indentText(indent) << "hir.contract "
         << (contract->isShared ? "share " : "") << contract->name
         << formatTypeParams(contract->typeParams) << "\n";
@@ -649,11 +712,11 @@ std::string HirEmitter::emitStmt(const Stmt* stmt, int indent) const {
 
     if (auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
         out << pad << (tryStmt->isMutable ? "var " : "val ") << tryStmt->name;
-        if (tryStmt->type) {
-            out << ": " << tryStmt->type->name;
-            if (!tryStmt->type->params.empty()) {
-                out << "[...]";
-            }
+        const auto tryBindingIt = sema.result().tryBindingTypes.find(tryStmt);
+        if (tryBindingIt != sema.result().tryBindingTypes.end()) {
+            out << ": " << tryBindingIt->second.describe();
+        } else if (tryStmt->type) {
+            out << ": " << formatTypeNode(*tryStmt->type);
         }
         out << " = try " << emitExpr(tryStmt->expr.get());
         if (tryStmt->autoPropagate) {
@@ -755,7 +818,14 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
     } else if (auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
         out << ident->name;
     } else if (auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
-        out << "(" << unary->op << " " << emitExprValue(unary->operand.get()) << ")";
+        if (unary->op.rfind("as:", 0) == 0) {
+            out << "(" << emitExprValue(unary->operand.get()) << " as "
+                << (unary->castTarget ? formatTypeNode(*unary->castTarget)
+                                       : unary->op.substr(3))
+                << ")";
+        } else {
+            out << "(" << unary->op << " " << emitExprValue(unary->operand.get()) << ")";
+        }
     } else if (auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
         out << "(" << emitExprValue(binary->left.get()) << " " << binary->op << " " << emitExprValue(binary->right.get()) << ")";
     } else if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
@@ -768,8 +838,35 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
         }
         out << " " << emitExprValue(borrow->target.get());
     } else if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
-        out << emitExprValue(index->object.get()) << "[" << emitExpr(index->index.get()) << "]";
+        out << emitExprValue(index->object.get()) << "[";
+        if (index->index && !sema.lookupExprType(index->index.get())) {
+            if (auto* tuple = dynamic_cast<const TupleExpr*>(index->index.get())) {
+                for (size_t i = 0; i < tuple->elements.size(); ++i) {
+                    if (i > 0) {
+                        out << ", ";
+                    }
+                    out << emitExprValue(tuple->elements[i].get());
+                }
+            } else {
+                out << emitExprValue(index->index.get());
+            }
+        } else {
+            out << emitExpr(index->index.get());
+        }
+        out << "]";
     } else if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        if (auto* callee = dynamic_cast<const IdentExpr*>(call->callee.get());
+            callee && callee->name == "__fn_type_args" && !call->args.empty()) {
+            out << "fn(";
+            for (size_t i = 0; i + 1 < call->args.size(); ++i) {
+                if (i > 0) {
+                    out << ", ";
+                }
+                out << emitExprValue(call->args[i].get());
+            }
+            out << ") -> " << emitExprValue(call->args.back().get());
+            return out.str();
+        }
         out << emitExprValue(call->callee.get());
         const auto instantiationIt = sema.result().callInstantiations.find(call);
         if (instantiationIt != sema.result().callInstantiations.end()) {
@@ -814,18 +911,31 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
         out << "}";
     } else if (auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
         out << (closure->isMove ? "move |" : "|");
+        const auto* closureType = sema.lookupExprType(expr);
         for (size_t i = 0; i < closure->params.size(); ++i) {
             if (i > 0) {
                 out << ", ";
             }
             out << closure->params[i].name;
+            if (closure->params[i].type) {
+                out << ": " << formatTypeNode(*closure->params[i].type);
+            } else if (closureType && closureType->name == "Fn" &&
+                       i + 1 < closureType->params.size()) {
+                out << ": " << closureType->params[i].describe();
+            }
         }
         out << "| captures(";
         for (size_t i = 0; i < closure->captures.size(); ++i) {
             if (i > 0) {
                 out << ", ";
             }
+            if (closure->captures[i].isMutable) {
+                out << "var ";
+            }
             out << closure->captures[i].name;
+            if (!closure->captures[i].type.empty()) {
+                out << ": " << closure->captures[i].type;
+            }
         }
         out << ") ";
         if (closure->bodyBlock) {
@@ -839,7 +949,13 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
             if (part.expr) {
                 out << "{" << emitExpr(part.expr.get()) << "}";
             } else {
-                out << part.text;
+                for (const char ch : part.text) {
+                    if (ch == '{' || ch == '}') {
+                        out << ch << ch;
+                    } else {
+                        out << ch;
+                    }
+                }
             }
         }
         out << "\"";

@@ -20,7 +20,7 @@ share fn sum_span(values: ref Span[Int32]) -> Int32 {
     return total + values[0]
 }
 
-share fn first_byte(values: Span[UInt8]) -> UInt8 {
+share fn first_value(values: Span[UInt8]) -> UInt8 {
     return values[0]
 }
 

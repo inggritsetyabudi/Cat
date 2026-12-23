@@ -2,6 +2,7 @@
 
 #include "claw_frontend/diagnostics/diagnostics.h"
 
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -167,7 +168,9 @@ std::string formatDiagnosticsWithSources(
     sourceCache[std::string(fallbackPath)] = std::string(fallbackSource);
 
     std::ostringstream out;
-    for (size_t i = 0; i < diagnostics.size(); ++i) {
+    const size_t shown = std::min(
+        diagnostics.size(), claw::frontend::kMaxPrintedDiagnostics);
+    for (size_t i = 0; i < shown; ++i) {
         const auto& diagnostic = diagnostics[i];
         const std::string effectivePath = diagnostic.path.empty() ? std::string(fallbackPath) : diagnostic.path;
         if (sourceCache.find(effectivePath) == sourceCache.end()) {
@@ -178,6 +181,15 @@ std::string formatDiagnosticsWithSources(
         }
         out << (compact ? claw::frontend::formatBuildDiagnostic(diagnostic, fallbackPath, sourceCache[effectivePath])
                        : claw::frontend::formatDiagnostic(diagnostic, fallbackPath, sourceCache[effectivePath]));
+    }
+    if (diagnostics.size() > shown) {
+        bool anyError = false;
+        for (size_t i = shown; i < diagnostics.size(); ++i) {
+            anyError = anyError || diagnostics[i].severity ==
+                claw::frontend::DiagnosticSeverity::Error;
+        }
+        out << "\n\n" << claw::frontend::suppressedDiagnosticsNote(
+            diagnostics.size() - shown, anyError);
     }
     std::string formatted = out.str();
     if (!diagnosticColorEnabled()) {

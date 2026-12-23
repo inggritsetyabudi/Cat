@@ -1,0 +1,39 @@
+// The text questions once asked through byte-position methods
+// are answered with the surface Cat has (Setya, 2026-12-20;
+// names removed from the active surface 2026-12-23): first/last
+// by starts_with/ends_with, an explicit scan, or a byte-range
+// view; find/count by scan; contains by contains/scan. Text is
+// UTF-8, so a byte position is not a character position.
+fn main() -> Int32 {
+    val text: Str = "hello"
+    println(text.starts_with("h"))
+    println(text.ends_with("o"))
+    println(text[0..1])
+    println(text[4..5])
+    var first: UInt8 = 0_UInt8
+    var last: UInt8 = 0_UInt8
+    var found: Int64 = -1
+    var count: USize = 0
+    var seen: Bool = false
+    var i: Int64 = 0
+    scan byte over text {
+        if i == 0 {
+            first = byte
+        }
+        last = byte
+        if byte == 108_UInt8 {
+            if found < 0 {
+                found = i
+            }
+            count += 1
+            seen = true
+        }
+        i += 1
+    }
+    println(first)
+    println(last)
+    println(found)
+    println(count)
+    println(text.contains("ell") == seen)
+    return 0
+}

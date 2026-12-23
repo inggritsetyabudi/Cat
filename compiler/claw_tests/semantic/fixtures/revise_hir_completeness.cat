@@ -1,0 +1,57 @@
+// HIR completeness: every form sema accepts must render in
+// `claw hir` without placeholders or dropped pieces -- foreign
+// signatures (scalar; raw CStr and fn-callback signatures are
+// rejected by name in the frontend since the seal fix), casts,
+// inferred try bindings, closure parameter types and captures,
+// escaped string/f-string literals, and tuple destructuring.
+foreign c {
+    fn abs(value: Int32) -> Int32
+}
+
+fn make_anchor() -> Result[Anchor[String], String] {
+    return Ok(Anchor.new("owned".to_string()))
+}
+
+fn use_try() -> Int32 {
+    val payload: Anchor[String] = try make_anchor() else err {
+        println(err.as_str())
+        return 0
+    }
+    val second = try make_anchor() else err {
+        println(err.as_str())
+        return 0
+    }
+    println(payload.get().as_str())
+    println(second.get().as_str())
+    return 1
+}
+
+fn main() -> Int32 {
+    var total = 10
+    val factor = 3
+    val scale = |x: Int32| x * factor
+    var bump = move |y: Int32| -> {
+        total = total + y
+        return total
+    }
+    println(scale(4))
+    println(bump(5))
+    val wide = total as Int64
+    println(wide)
+    val text = "quote \" tab\t newline\n end"
+    println(text)
+    println(f"total={total} braces={{{{}}}}")
+    val deferred
+    deferred = total
+    println(deferred)
+    val pair = (total, 7)
+    val (count, label) = pair
+    println(label)
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(count)
+    println(arena.get(id))
+    var pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+    val pid = pool.alloc(count)
+    println(pool.get(pid))
+    return count + use_try()
+}

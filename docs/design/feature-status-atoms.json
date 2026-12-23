@@ -1621,18 +1621,6 @@
       }
     ]
   },
-  "G2-PRD-14-LEGACY-SLICE": {
-    "source_anchor": "docs/design/prd/PRD.md#14-slice",
-    "fixtures": [
-      "compiler/claw_tests/semantic/fixtures/revise_bad_str_legacy_slice.cat"
-    ],
-    "assertions": [
-      {
-        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"legacy public Str.slice(start,length) is removed\" \\\n  \"$FIXTURE_DIR/revise_bad_str_legacy_slice.cat\" \"Type 'Str' does not provide method 'slice'.\""
-      }
-    ]
-  },
   "G2-PRD-14-BYTE-INDEX": {
     "source_anchor": "docs/design/prd/PRD.md#14-slice",
     "fixtures": [],

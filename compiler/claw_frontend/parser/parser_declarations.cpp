@@ -215,8 +215,8 @@ namespace {
 
 // The closed builtin annotation list (PRD sections 15 and 22).
 // Adding a name here is a language decision, not a parser
-// convenience: `@inline` from design examples stays unknown until
-// its design is ratified. `@derive(Show, Default)` joined the list
+// convenience: an annotation outside the list stays unknown
+// until its design is ratified. `@derive(Show, Default)` joined the list
 // with the final decisions of 2026-12-19 (point 3).
 bool isBuiltinAnnotation(const std::string& name) {
     return name == "constructor" || name == "test" ||
@@ -432,7 +432,7 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
     std::vector<Annotation> annotations = parseAnnotations();
     if (annotations.empty() && check(TokenKind::Identifier)) {
         const std::string word = peek().text;
-        if (isBuiltinAnnotation(word) || word == "inline") {
+        if (isBuiltinAnnotation(word)) {
             failAtCurrent(
                 "Annotations start with '@': write `@" + word +
                 "`, not `" + word + "`. The builtin annotations are "

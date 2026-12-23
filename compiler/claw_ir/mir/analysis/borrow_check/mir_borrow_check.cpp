@@ -52,6 +52,32 @@ struct Creation {
     std::string name;
 };
 
+// One place a borrow value is stored where it can outlive the
+// statement that created it: a fresh binding, a rebind/store
+// into a binding or aggregate declared earlier, or a return.
+// A source with an empty key is an anonymous temporary (a
+// method receiver or projection with no named root): storing
+// its borrow in any of these places is an escape, because the
+// temporary owner is destroyed at the end of the statement.
+// A fresh binding copying a scoped carrier (pick/try payload
+// over a temporary scrutinee) stays inside the construct that
+// keeps the temporary alive, so only a rebind/store/return of
+// a carrier whose own provenance is unresolved escapes.
+enum class EscapeKind {
+    Binding,
+    RedefineOrStore,
+    Return,
+};
+
+struct EscapeCheck {
+    std::string key;
+    std::string name;
+    IrSpan span;
+    size_t block = 0;
+    std::vector<Source> sources;
+    EscapeKind kind = EscapeKind::Binding;
+};
+
 std::string joinPath(const std::string& parent, const std::string& child) {
     if (parent.empty()) {
         return child;
@@ -238,6 +264,7 @@ MirBorrowCheckResult checkMirBorrows(
     std::unordered_map<std::string, std::string> bindingNames;
     std::unordered_set<std::string> borrowBindingKeys;
     std::unordered_set<std::string> definedInFunction;
+    std::vector<EscapeCheck> escapeChecks;
 
     const auto mergeTemp = [&](const std::string& temp,
                                const Creation& creation) {
@@ -248,7 +275,9 @@ MirBorrowCheckResult checkMirBorrows(
         slot.mut = slot.mut || creation.mut;
     };
 
-    const auto noteCreation = [&](const MirOperandEvent& event) {
+    const auto noteCreation = [&](const MirOperandEvent& event,
+                                  size_t blockIndex,
+                                  bool redefineInInst) {
         Creation creation;
         creation.mut = event.kind == MirEventKind::BorrowMut;
         creation.name = event.createsName;
@@ -292,12 +321,43 @@ MirBorrowCheckResult checkMirBorrows(
                 byKey[event.createsKey] = creation;
             }
             borrowBindingKeys.insert(event.createsKey);
+            if (!event.scopedCarrier) {
+                EscapeCheck check;
+                check.key = event.createsKey;
+                check.name = event.createsName;
+                check.span = event.span;
+                check.block = blockIndex;
+                check.sources = creation.sources;
+                // A provenance-only creation into a named
+                // binding stores into an aggregate declared
+                // earlier (view-shape field), like a rebind.
+                check.kind = redefineInInst || event.provenanceOnly
+                    ? EscapeKind::RedefineOrStore
+                    : EscapeKind::Binding;
+                escapeChecks.push_back(std::move(check));
+            }
         } else if (!event.createsName.empty()) {
             mergeTemp(event.createsName, creation);
         }
     };
 
-    for (const auto& events : blockEvents) {
+    const auto noteAdoption = [&](const MirOperandEvent& event,
+                                  size_t blockIndex,
+                                  const Creation& creation) {
+        EscapeCheck check;
+        check.key = event.key;
+        check.name = event.name;
+        check.span = event.span;
+        check.block = blockIndex;
+        check.sources = creation.sources;
+        check.kind = event.redefine ? EscapeKind::RedefineOrStore
+                                     : EscapeKind::Binding;
+        escapeChecks.push_back(std::move(check));
+    };
+
+    for (size_t blockIndex = 0; blockIndex < blockEvents.size();
+         ++blockIndex) {
+        const auto& events = blockEvents[blockIndex];
         for (const EventList& instEvents : events) {
             for (size_t ei = 0; ei < instEvents.size(); ++ei) {
                 const MirOperandEvent& event = instEvents[ei];
@@ -308,7 +368,14 @@ MirBorrowCheckResult checkMirBorrows(
                      event.kind == MirEventKind::BorrowMut) &&
                     (!event.createsKey.empty() ||
                      !event.createsName.empty())) {
-                    noteCreation(event);
+                    bool redefineInInst = false;
+                    for (const MirOperandEvent& other : instEvents) {
+                        redefineInInst = redefineInInst ||
+                            (other.kind == MirEventKind::Define &&
+                             other.redefine &&
+                             other.key == event.createsKey);
+                    }
+                    noteCreation(event, blockIndex, redefineInInst);
                 }
                 if (event.kind == MirEventKind::Define) {
                     // The init/store value event leads the
@@ -377,6 +444,7 @@ MirBorrowCheckResult checkMirBorrows(
                             creation.name = event.name;
                             creation.mut = creation.mut ||
                                 event.placeKind == MirPlaceKind::RefMut;
+                            noteAdoption(event, blockIndex, creation);
                             byKey[event.key] = std::move(creation);
                             borrowBindingKeys.insert(event.key);
                         } else if (isStaticLiteral(event.valueText) &&
@@ -387,6 +455,7 @@ MirBorrowCheckResult checkMirBorrows(
                                 creation,
                                 Source{staticRootKey, "static text",
                                        MirPlaceKind::Ref, {}});
+                            noteAdoption(event, blockIndex, creation);
                             byKey[event.key] = std::move(creation);
                             borrowBindingKeys.insert(event.key);
                         } else if (
@@ -405,6 +474,7 @@ MirBorrowCheckResult checkMirBorrows(
                                 creation,
                                 Source{init->key, init->name,
                                        init->placeKind, init->path});
+                            noteAdoption(event, blockIndex, creation);
                             byKey[event.key] = std::move(creation);
                             borrowBindingKeys.insert(event.key);
                         } else if (borrowTyped) {
@@ -423,6 +493,143 @@ MirBorrowCheckResult checkMirBorrows(
                     borrowBindingKeys.insert(event.key);
                 }
             }
+        }
+    }
+
+    // Returning a borrow is an escape like storing it in a
+    // binding declared earlier: a closure literal returning
+    // `make().view()` reaches MIR in exactly this shape, and
+    // the AST return check does not cover closure bodies.
+    for (size_t blockIndex = 0; blockIndex < fn.blocks.size();
+         ++blockIndex) {
+        for (const MirInst& inst : fn.blocks[blockIndex].insts) {
+            const auto* ret = std::get_if<MirReturnInst>(&inst);
+            if (!ret || ret->value.isUnit) {
+                continue;
+            }
+            EscapeCheck check;
+            check.name = ret->value.text;
+            check.span = ret->span;
+            check.block = blockIndex;
+            check.kind = EscapeKind::Return;
+            const auto temp = byTemp.find(ret->value.text);
+            if (ret->value.bindingKey.empty() &&
+                temp != byTemp.end()) {
+                check.sources = temp->second.sources;
+            } else if (!ret->value.bindingKey.empty() &&
+                       borrowBindingKeys.count(
+                           ret->value.bindingKey)) {
+                check.key = ret->value.bindingKey;
+                const auto creation = byKey.find(check.key);
+                if (creation != byKey.end()) {
+                    check.sources = creation->second.sources;
+                }
+            } else if (ret->value.bindingKey.empty() &&
+                       ret->value.borrowRootKey.empty() &&
+                       !isIdentifier(ret->value.text) &&
+                       !isIdentifier(ret->value.borrowRootName) &&
+                       (ret->value.useKind == MirUseKind::Borrow ||
+                        ret->value.useKind ==
+                            MirUseKind::BorrowMut)) {
+                // A projection temp (`return ref xs[0]`,
+                // `return ref self.values`) names its root in
+                // borrowRootName: an identifier there is a
+                // parameter/static root, a temp there is the
+                // anonymous temporary owner.
+                check.sources.push_back(Source{
+                    {},
+                    ret->value.borrowRootName.empty()
+                        ? ret->value.text
+                        : ret->value.borrowRootName,
+                    ret->value.placeKind, {}});
+            } else {
+                continue;
+            }
+            if (!check.sources.empty()) {
+                escapeChecks.push_back(std::move(check));
+            }
+        }
+    }
+
+    // Borrow bindings whose provenance cannot be followed to a
+    // named root: a direct anonymous-temporary source, or a
+    // parent carrier that is itself unresolved (a pick payload
+    // over a temporary scrutinee, and copies of it). A keyless
+    // source naming an identifier is a parameter or static
+    // root (their identity is the name), never a temporary.
+    const auto isAnonymousSource = [](const Source& source) {
+        return source.key.empty() && !isIdentifier(source.name);
+    };
+    std::unordered_set<std::string> unresolvedKeys;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (const auto& [key, creation] : byKey) {
+            if (unresolvedKeys.count(key)) {
+                continue;
+            }
+            for (const Source& source : creation.sources) {
+                if (isAnonymousSource(source) ||
+                    (source.key != key &&
+                     unresolvedKeys.count(source.key))) {
+                    changed = unresolvedKeys.insert(key).second ||
+                        changed;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Temporary-borrow escapes are definite user errors, like
+    // the borrow conflicts below: the temporary owner has no
+    // named root to conflict with, so without this check the
+    // borrow was only counted untracked and the program built
+    // with a view of a destroyed temporary.
+    {
+        std::unordered_set<std::string> reportedEscapes;
+        for (const EscapeCheck& check : escapeChecks) {
+            bool escapes = false;
+            for (const Source& source : check.sources) {
+                escapes = escapes || isAnonymousSource(source) ||
+                    (check.kind != EscapeKind::Binding &&
+                     source.key != check.key &&
+                     unresolvedKeys.count(source.key));
+            }
+            if (!escapes) {
+                continue;
+            }
+            const std::string dedup = check.key + "|" +
+                std::to_string(check.span.line) + ":" +
+                std::to_string(check.span.column);
+            if (!reportedEscapes.insert(dedup).second) {
+                continue;
+            }
+            std::string name = check.name;
+            if (!isIdentifier(name) && !check.key.empty()) {
+                name = bindingNames[check.key];
+            }
+            MirFinding finding;
+            finding.severity = MirFindingSeverity::Definite;
+            finding.code = "temporary-borrow-escape";
+            finding.moduleName = moduleName;
+            finding.functionName = fn.name;
+            finding.blockLabel = fn.blocks[check.block].label;
+            finding.span = check.span;
+            finding.bindingKey = check.key;
+            if (check.kind == EscapeKind::Return) {
+                finding.message =
+                    (isIdentifier(name) ? display(name)
+                                        : std::string("the returned view")) +
+                    " borrows a temporary value that is destroyed "
+                    "when the function returns; return an owned "
+                    "value, or a view borrowed from a parameter";
+            } else {
+                finding.message = display(name) +
+                    " borrows a temporary value that is destroyed "
+                    "at the end of the statement; keep the owner "
+                    "in its own variable first, then borrow from "
+                    "that variable";
+            }
+            result.findings.push_back(std::move(finding));
         }
     }
 
