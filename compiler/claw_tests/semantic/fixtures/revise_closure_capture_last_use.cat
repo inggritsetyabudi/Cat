@@ -1,0 +1,38 @@
+// A borrow-capture closure is a borrow carrier like `ref`: the
+// capture borrow ends at the closure binding's last use, so
+// the owner may change afterwards. Direct calls, a plain
+// function argument that cannot keep the closure, and a copy
+// all keep the guard until the holding binding's last use.
+fn apply(f: fn(Int32) -> Int32, v: Int32) -> Int32 {
+    return f(v)
+}
+
+fn main() -> Int32 {
+    var factor: Int32 = 3
+    val mul = |x: Int32| x * factor
+    println(apply(mul, 14))
+    println(mul(10))
+    factor = 4
+    println(factor)
+
+    var base: Int32 = 40
+    val add = |x: Int32| x + base
+    val add2 = add
+    println(add2(2))
+    base = 100
+    println(base)
+
+    // Rebinding a closure variable drops the old environment
+    // exactly once and adopts the new capture guard.
+    var g: fn(Int32) -> Int32 = |x| x + 1
+    println(g(1))
+    var offset: Int32 = 40
+    g = |x: Int32| x + offset
+    println(g(2))
+    offset = 41
+    println(offset)
+    g = |x| x * 2
+    println(g(21))
+
+    return 0
+}

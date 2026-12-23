@@ -291,7 +291,7 @@ namespace {
 
 DirectFieldInfo require_field(
     FunctionContext& context, const LirValue& object, std::string_view field,
-    const std::string& role) {
+    const std::string& role, bool needs_address) {
     const DirectTypeInfo object_info =
         require_admitted_type(context, object.type, role + " object");
     const std::string stripped = strip_direct_ref(object_info.normalized);
@@ -304,18 +304,24 @@ DirectFieldInfo require_field(
             "' is not a tuple, shape, or fixed array supported by the native backend yet.");
     }
     validate_value(context, object, object.type, role + " object");
-    if (is_direct_ref_type(object_info.normalized)) {
+    if (needs_address && is_direct_ref_type(object_info.normalized)) {
         const std::string identity = binding_identity(object.bindingKey, object.text);
         const auto definition = lookup_definition(context, identity);
         // An address parameter points at the caller's aggregate; a
         // borrowed stack object holds the by-value copy; a borrow
         // payload binding (try_get Ok) holds the owner address. All
-        // have an admitted address for field access.
+        // have an admitted address for a field store or a ref mut
+        // place. A plain field read needs none: a borrowed
+        // aggregate temporary (a `ref T` call result such as
+        // `inner.peek().value`) is an SSA copy the builder spills
+        // to a slot and loads the field from, and mutation through
+        // the shared view is already rejected before admission.
         if (!definition.has_value() ||
             (!definition->is_address &&
              definition->kind != Definition::Kind::Object)) {
-            reject_admission(context.where() + ": " + role + " object '" + object.text +
-                "' is a borrowed aggregate without a supported address.");
+            reject_admission(context.where() + ": " + role + " through a borrowed '" +
+                object.type + "' value without a supported address is not "
+                "supported by the native backend yet.");
         }
     }
     if (aggregate->kind == DirectTypeKind::Array) {
@@ -376,11 +382,13 @@ void validate_field(FunctionContext& context, const LirFieldInst& field) {
         const std::string object_type = normalize_direct_type(field.object.type);
         if (starts_with(object_type, "ref ") &&
             !starts_with(object_type, "ref mut ")) {
-            reject_admission(context.where() + ": field address through shared ref '" +
-                field.object.text + "' is not supported by the native backend yet.");
+            reject_admission(context.where() + ": field address through a shared '" +
+                field.object.type + "' view is not supported by the native "
+                "backend yet.");
         }
     }
-    const DirectFieldInfo info = require_field(context, field.object, field.field, "field access");
+    const DirectFieldInfo info = require_field(
+        context, field.object, field.field, "field access", field.address);
     if (!direct_types_compatible(field.type, info.type)) {
         reject_admission(context.where() + ": field access '" + field.field +
             "' declares type '" + field.type + "' but the field has type '" + info.type + "'.");
@@ -390,16 +398,18 @@ void validate_field(FunctionContext& context, const LirFieldInst& field) {
 
 void validate_store_field(FunctionContext& context, const LirStoreFieldInst& store) {
     require_proven_safe(context, store.safety, "field store");
-    const DirectFieldInfo info = require_field(context, store.object, store.field, "field store");
+    const DirectFieldInfo info = require_field(
+        context, store.object, store.field, "field store", true);
     const std::string identity = binding_identity(store.object.bindingKey, store.object.text);
     const auto definition = lookup_definition(context, identity);
     if (!definition.has_value() ||
         (definition->kind != Definition::Kind::Object &&
          definition->kind != Definition::Kind::Param &&
          !definition->is_address)) {
-        reject_admission(context.where() + ": field store object '" + store.object.text +
-            "' does not resolve to a stack object, parameter, or address "
-            "place (Arena/Pool get_mut result, field/index address).");
+        reject_admission(context.where() + ": field store through a '" +
+            store.object.type + "' value does not resolve to a stack object, "
+            "parameter, or address place (Arena/Pool get_mut result, "
+            "field/index address).");
     }
     // Mutability/address: storing through a shared ref, or into a
     // by-value parameter aggregate (a spill copy), silently mutates
@@ -409,8 +419,9 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
     const std::string object_type = normalize_direct_type(store.object.type);
     if (object_type.rfind("ref ", 0) == 0 &&
         object_type.rfind("ref mut ", 0) != 0) {
-        reject_admission(context.where() + ": field store through shared ref '" +
-            store.object.text + "' is not supported by the native backend yet.");
+        reject_admission(context.where() + ": field store through a shared '" +
+            store.object.type + "' view is not supported by the native "
+            "backend yet.");
     }
     if (definition->kind == Definition::Kind::Param &&
         !definition->is_address) {
@@ -418,8 +429,9 @@ void validate_store_field(FunctionContext& context, const LirStoreFieldInst& sto
         // shape/choice aggregates; for tuple/array/scalar inners it is
         // a by-value copy, so a field store would silently mutate a
         // spill (maturity K14). Reject instead of losing the store.
-        reject_admission(context.where() + ": field store into by-value parameter '" +
-            store.object.text + "' would mutate a copy instead of the caller's value, so the native backend does not support it yet.");
+        reject_admission(context.where() + ": field store into a by-value '" +
+            store.object.type + "' parameter would mutate a copy instead of "
+            "the caller's value, so the native backend does not support it yet.");
     }
     validate_value(context, store.value, info.type, "field store value");
 }

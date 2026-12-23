@@ -1,0 +1,31 @@
+// A vec literal element may start with a variable spelled like
+// a builtin type (builtin names are case-insensitive): the
+// bracket group is type arguments only when the whole group
+// scans as exactly one type, so a method call element, two
+// builtin-named variables, and an index element stay elements
+// even before a member call on the literal. The associated
+// form `vec[int32].default()` keeps its type reading.
+shape Item { qty: Int32 }
+@derive(Default)
+shape Box[T] { value: T }
+
+fn main() -> Int32 {
+    var arena: Arena[Item] = Arena[Item].new()
+    val id = arena.alloc(Item { qty: 3 })
+    var pool: Pool[Item, 2] = Pool[Item, 2].new()
+    val pid = pool.alloc(Item { qty: 1 })
+    println(vec[arena.get(id).qty, pool.get(pid).qty].show())
+    println(vec[arena.get(id).qty].len())
+    val int32: Int32 = 41
+    println(vec[int32, 1].show())
+    println(vec[int32 + 1].show())
+    var string: Vec[Int32] = vec[7, 8]
+    println(vec[string[0], 1].show())
+    println(string[(arena.get(id).qty - arena.get(id).qty) as USize])
+    val empty: vec[int32] = vec[int32].default()
+    println(empty.len())
+    val cells = Array[Box[Bool], 2].default()
+    println(cells.len())
+    println(cells[0].value)
+    return 0
+}

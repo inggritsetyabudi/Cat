@@ -2,6 +2,7 @@
 
 #include "claw_semantic/type_checking/sema.h"
 #include "claw_frontend/ast/ast.h"
+#include "claw_frontend/ast/range_literal.h"
 
 #include <algorithm>
 #include <iterator>
@@ -47,7 +48,8 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
     // The zero-iteration edge only flows out when the body may
     // be skipped; an unconditional loop leaves only through
     // `stop`, and a scan over an Array (always at least one
-    // element) leaves through its body edges. `loop false`
+    // element) or a provably non-empty range literal leaves
+    // through its body edges. `loop false`
     // keeps the entry state and its body's edges are dead.
     std::optional<std::unordered_map<std::string, TrackedVar>> afterState;
     const auto mergeAfter = [&](const std::unordered_map<std::string, TrackedVar>& edge) {
@@ -261,12 +263,21 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             ? bindingTypeIt->second
             : makeUnknownType();
 
+        const size_t closureFrameDepth = pendingClosureCaptureFrames.size();
         if (bind->value) {
             const bool consumeInitializer = !bindingType.isView() && typeOfExpr(bind->value.get()).isOwned();
             checkExpr(bind->value.get(), consumeInitializer);
             if (!pathReachable) {
                 return;
             }
+        }
+        if (bind->value && typeContainsFn(bindingType)) {
+            // The new binding is the closure carrier: captures of
+            // a closure literal in the initializer, and of any
+            // closure binding the initializer copies or returns,
+            // guard their owners until this binding's last use.
+            adoptClosureValue(bind->value.get(),
+                              bind->backendBindingKey, closureFrameDepth);
         }
 
         TrackedVar state;
@@ -318,6 +329,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             checkExpr(index->index.get(), false);
         }
         if (auto* ident = dynamic_cast<IdentExpr*>(assign->target.get())) {
+            const size_t closureFrameDepth =
+                pendingClosureCaptureFrames.size();
             const ResolvedType assignedValueType = assign->value ? typeOfExpr(assign->value.get()) : makeUnknownType();
             const auto it = varStates.find(ident->name);
             if (it != varStates.end() && assign->value) {
@@ -420,9 +433,28 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
                 if (writeThroughCarrier) {
                     checkWriteThroughCarrier(assign, state);
-                } else if (isBorrowCarrierType(state.type)) {
+                } else if (isBorrowCarrierType(state.type) ||
+                           state.type.name == "Fn") {
                     releaseLexicalBorrow(state);
                     state.lexicalBorrow.reset();
+                    if (state.type.name == "Fn") {
+                        // A closure value owns its environment:
+                        // replacing it drops the old environment
+                        // exactly once, like any owned rebind.
+                        // (Borrow carriers own nothing to drop.)
+                        if (shouldScheduleDrop(state) ||
+                            shouldScheduleConditionalDrop(state)) {
+                            recordDropBeforeStmt(
+                                assign, ident->name, state.type,
+                                ident->backendBindingKey,
+                                shouldScheduleConditionalDrop(state));
+                        }
+                    }
+                    if (state.type.name == "Fn" && assign->value) {
+                        adoptClosureValue(assign->value.get(),
+                                          state.backendBindingKey,
+                                          closureFrameDepth);
+                    }
                     if (assign->value) {
                         if (auto token = resolveBorrowToken(assign->value.get(), state.type)) {
                             token->borrowId = nextBorrowId++;
@@ -793,8 +825,10 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             }
             exitScope();
             releaseScanBorrow();
-        }, iterableType.name == "Array" ? LoopEntry::BodyEdgesExit
-                                        : LoopEntry::MaySkipBody);
+        }, iterableType.name == "Array" ||
+                   rangeLiteralIsNonEmpty(scan->iterable.get())
+               ? LoopEntry::BodyEdgesExit
+               : LoopEntry::MaySkipBody);
         // The merged stop/skip edges may still carry the scan token;
         // the item ref is gone once the scan ends either way.
         releaseScanBorrow();

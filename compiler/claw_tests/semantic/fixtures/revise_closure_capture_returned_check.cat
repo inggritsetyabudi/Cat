@@ -1,0 +1,17 @@
+// Check-level: a borrow-capture closure returned through a
+// call adopts its capture guard on the receiving binding, so
+// the owner may change after that binding's last use (and not
+// before). Native lowering of a borrow closure returned from
+// a call stays staged by name in admission.
+fn stash(f: fn(Int32) -> Int32) -> fn(Int32) -> Int32 {
+    return f
+}
+
+fn main() -> Int32 {
+    var step: Int32 = 5
+    val stored = stash(|x: Int32| x + step)
+    println(stored(1))
+    step = 6
+    println(step)
+    return 0
+}

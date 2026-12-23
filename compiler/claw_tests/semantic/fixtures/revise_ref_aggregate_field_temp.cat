@@ -1,0 +1,32 @@
+// Field access through a `ref T` call result: the borrowed
+// aggregate temporary reads its field (generic and plain,
+// nested, and through a free function returning a view).
+shape Box[T] { value: T }
+
+implements Box[T] {
+    fn peek(self: ref) -> ref T {
+        return ref self.value
+    }
+}
+
+shape Inner { value: Int32 }
+shape Outer { inner: Inner }
+
+implements Outer {
+    fn peek(self: ref) -> ref Inner {
+        return ref self.inner
+    }
+}
+
+fn get(o: ref Outer) -> ref Inner {
+    return ref o.inner
+}
+
+fn main() -> Int32 {
+    val inner: Box[Box[Int32]] = Box { value: Box { value: 7 } }
+    println(inner.peek().value)
+    val o: Outer = Outer { inner: Inner { value: 8 } }
+    println(o.peek().value)
+    println(get(ref o).value)
+    return 0
+}

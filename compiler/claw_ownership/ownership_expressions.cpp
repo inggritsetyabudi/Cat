@@ -298,11 +298,15 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
 
     if (auto* closure = dynamic_cast<ClosureExpr*>(expr)) {
         // Captures were resolved by semantic analysis. A move capture
-        // consumes the owner here; a borrow capture holds a lexical
-        // borrow for the rest of the enclosing scope (the current
-        // checker is lexical, so mutating or moving the owner after
-        // creating a borrow-capture closure is rejected even after
-        // the closure's last call).
+        // consumes the owner here; a borrow capture holds a shared
+        // borrow token on the owner. A binding/assignment that
+        // receives the closure tags those tokens with its own key
+        // (the pending frame below), making the closure binding
+        // the borrow carrier: the capture borrow then ends at the
+        // closure's last use, like a `ref` carrier, unless the
+        // closure escapes. An untagged capture (a closure stored
+        // or passed where no binding adopts it) stays lexical.
+        pendingClosureCaptureFrames.emplace_back();
         std::vector<std::pair<std::string, TrackedVar>> captureStates;
         for (const ClosureCapture& capture : closure->captures) {
             const std::string& name = capture.name;
@@ -332,7 +336,10 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 token.rootBindingIdentity = it->second.bindingIdentity;
                 token.borrowId = nextBorrowId++;
                 token.originSpan = closure->span;
-                acquireBorrowToken(token, closure);
+                if (acquireBorrowToken(token, closure)) {
+                    pendingClosureCaptureFrames.back().push_back(
+                        token.borrowId);
+                }
             }
         }
 

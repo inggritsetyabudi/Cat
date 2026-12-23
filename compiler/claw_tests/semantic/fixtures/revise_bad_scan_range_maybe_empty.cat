@@ -1,0 +1,10 @@
+// A range literal that may be empty proves nothing: assignment
+// inside it is not definite.
+fn main() -> Int32 {
+    var text: String
+    scan i over 0..0 {
+        text = f"step{i}"
+    }
+    println(text)
+    return 0
+}
