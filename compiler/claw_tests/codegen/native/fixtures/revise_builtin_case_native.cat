@@ -24,14 +24,14 @@ fn main() -> int32 {
     val result = vec[10, 20]
     val int32: usize = 1
     val arena_values = vec[30, 40]
-    print(identity[int32](arena.get(handle) + pool.get(pool_handle)))
-    print(text)
-    print(string)
-    print(zero + empty.len() as int32 + boxed.get() + result[int32] +
+    println(identity[int32](arena.get(handle) + pool.get(pool_handle)))
+    println(text)
+    println(string)
+    println(zero + empty.len() as int32 + boxed.get() + result[int32] +
           arena_values[int32] + show(1))
     pick converted {
-        Some(value) { print(value) }
-        None { print(0) }
+        Some(value) { println(value) }
+        None { println(0) }
     }
     return 0
 }
