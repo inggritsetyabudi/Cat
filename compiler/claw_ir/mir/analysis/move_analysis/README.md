@@ -13,12 +13,15 @@ di-stamp saat lowering dari tipe teresolusi) dan penanda pemakaian
 eksplisit (`MirUseKind` untuk `ref`/`ref mut`). Klasifikasi operand
 per instruksi ada di `compiler/claw_ir/mir/analysis/mir_uses.{h,cpp}`:
 posisi konsumtif (init binding, nilai store, return, payload choice)
-mem-move tempat owned; argumen call mengikuti kategori parameter
-callee bila callee teresolusi di dalam program.
+mem-move tempat owned; argumen call dan receiver builtin mengikuti
+kategori parameter yang di-stamp lowering dari signature teresolusi
+(builtin/foreign/closure/print/user sama), scrutinee pick/try yang
+mengonsumsi mem-move tempat owned-nya (drop pembuangan wildcard
+bukan drop-after-move), dan scan meminjam pemilik iterable selama
+body (23 Des 2026).
 
-Batas jujur slice ini: argumen ke callee builtin/foreign/tidak
-teresolusi dihitung untracked dan tidak diinfer move-nya; konsumsi
-scrutinee pick/try/scan tidak diinfer; partial move tidak ada di
-level MIR. Pengecekan move utama dengan diagnostik tutor tetap di
+Batas jujur slice ini: kategori parameter yang tidak bisa di-stamp
+dihitung untracked dan tidak diinfer move-nya; partial move tidak
+ada di level MIR. Pengecekan move utama dengan diagnostik tutor tetap di
 `compiler/claw_ownership` (AST/sema); temuan definite di sini adalah bug
 compiler, bukan error pemakai.

@@ -89,11 +89,11 @@ StateMap transferBlock(
     const MirSignatures& signatures,
     std::unordered_map<size_t, StateMap>& trySnapshots,
     size_t* movesInferred,
-    size_t* untrackedCallArgs) {
+    MirUseStats* useStats) {
     for (size_t i = 0; i < block.insts.size(); ++i) {
         const MirInst& inst = block.insts[i];
         for (const MirOperandEvent& event :
-             mirInstEvents(inst, signatures, untrackedCallArgs)) {
+             mirInstEvents(inst, signatures, useStats)) {
             if (event.provenanceOnly || event.key.empty()) {
                 continue;
             }
@@ -113,7 +113,12 @@ StateMap transferBlock(
                     break;
                 case MirEventKind::Drop: {
                     const uint8_t bits = stateOf(state, event.key);
-                    if (bits == kMoved) {
+                    if (event.consumedDrop && (bits & kMoved)) {
+                        // Disposal drop of a scrutinee a consuming
+                        // pick took ownership of: the exactly-once
+                        // drop on the path that extracted no
+                        // payload, not a double destroy.
+                    } else if (bits == kMoved) {
                         sink.report(
                             MirFindingSeverity::Definite, "drop-after-move",
                             event,
@@ -306,9 +311,14 @@ MirMoveAnalysisResult analyzeMirMoves(
         }
         sink.block = &fn.blocks[blockIndex];
         std::unordered_map<size_t, StateMap> trySnapshots;
+        MirUseStats useStats;
         (void)transferBlock(
             sink, fn.blocks[blockIndex], inState[blockIndex], signatures,
-            trySnapshots, &result.movesInferred, &result.untrackedCallArgs);
+            trySnapshots, &result.movesInferred, &useStats);
+        result.untrackedCallArgs += useStats.untrackedCallArgs;
+        result.untrackedReceivers += useStats.untrackedReceivers;
+        result.scrutineeConsumes += useStats.scrutineeConsumes;
+        result.scanBorrows += useStats.scanBorrows;
     }
     return result;
 }

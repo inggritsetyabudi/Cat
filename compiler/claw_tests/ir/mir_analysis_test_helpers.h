@@ -221,5 +221,8 @@ void testTwoRefMut();
 void testBorrowAcrossBranch();
 void testBorrowRebindKill();
 void testReborrow();
+void testScanBorrowConflict();
+void testStampedReceiverBorrow();
+void testFieldPathPrecision();
 
 } // namespace claw::frontend::mir_analysis_tests

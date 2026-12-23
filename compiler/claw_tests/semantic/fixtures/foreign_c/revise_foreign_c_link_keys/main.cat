@@ -1,0 +1,9 @@
+foreign c {
+    fn sqrt(x: Float64) -> Float64
+}
+
+fn main() {
+    raw {
+        println(sqrt(16.0))
+    }
+}

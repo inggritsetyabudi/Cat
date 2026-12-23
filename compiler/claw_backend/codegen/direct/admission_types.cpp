@@ -461,9 +461,11 @@ std::optional<DirectTypeInfo> resolve_choice(
                 const std::string inner = strip_direct_ref(payload_type);
                 if (!active.contains(inner)) {
                     const auto inner_info = resolve_type(program, inner, active);
+                    // `ref fn(A) -> R` (Arena[fn(...)] try_get) is
+                    // the same one-pointer borrow of the fat
+                    // pointer; calling it borrows the environment.
                     if (!inner_info.has_value() ||
-                        inner_info->kind == DirectTypeKind::Ref ||
-                        inner_info->kind == DirectTypeKind::Fn) {
+                        inner_info->kind == DirectTypeKind::Ref) {
                         return std::nullopt;
                     }
                 }
@@ -479,9 +481,14 @@ std::optional<DirectTypeInfo> resolve_choice(
                 continue;
             }
             const auto payload = resolve_type(program, payload_type, active);
-            // A closure payload (Maybe[fn(...)], Result[fn(...), E])
-            // stays staged; only shape/tuple field storage admits.
-            if (!payload.has_value() || payload->kind == DirectTypeKind::Fn) {
+            // A closure payload (Maybe[fn(...)], Result[fn(...), E],
+            // a user choice) admits like a shape field: the fat
+            // pointer is the payload slot and the choice drop
+            // releases the environment exactly once. The stored
+            // value is owned -- a borrow-capture closure cannot be
+            // stored (sema rejects the literal, admission's escape
+            // proof rejects every other route).
+            if (!payload.has_value()) {
                 return std::nullopt;
             }
             if (!is_power_of_two(payload->align_bytes) ||
@@ -616,13 +623,18 @@ std::optional<DirectTypeInfo> resolve_collection_element(
         return recursive;
     }
     const auto element = resolve_type(program, element_type, active);
+    // An owned `fn(A) -> R` element admits: the fat pointer is
+    // the element slot and the collection drop glue drops each
+    // environment exactly once, in reverse order. A borrow-
+    // capture closure element cannot exist -- sema rejects
+    // storing the literal and admission's escape proof rejects
+    // binding/parameter routes by name.
     if (!element.has_value() ||
         (element->size_bytes == 0 &&
          element->kind != DirectTypeKind::Unit) ||
         element->kind == DirectTypeKind::Str ||
         element->kind == DirectTypeKind::Span ||
         element->kind == DirectTypeKind::Ref ||
-        element->kind == DirectTypeKind::Fn ||
         element->size_bytes % element->align_bytes != 0) {
         return std::nullopt;
     }
@@ -816,11 +828,12 @@ std::optional<DirectTypeInfo> resolve_type(
         }
         if (!active.contains(payload_type)) {
             const auto payload = resolve_type(program, payload_type, active);
+            // An owned `fn(A) -> R` payload admits like any owned
+            // payload; the arena drop drops each environment once.
             if (!payload.has_value() ||
                 payload->kind == DirectTypeKind::Ref ||
                 payload->kind == DirectTypeKind::Str ||
-                payload->kind == DirectTypeKind::Span ||
-                payload->kind == DirectTypeKind::Fn) {
+                payload->kind == DirectTypeKind::Span) {
                 return finish(std::nullopt);
             }
         }
@@ -852,7 +865,6 @@ std::optional<DirectTypeInfo> resolve_type(
             payload->kind == DirectTypeKind::Ref ||
             payload->kind == DirectTypeKind::Str ||
             payload->kind == DirectTypeKind::Span ||
-            payload->kind == DirectTypeKind::Fn ||
             (payload->size_bytes == 0 &&
              payload->kind != DirectTypeKind::Unit) ||
             !is_power_of_two(payload->align_bytes) ||
@@ -889,10 +901,8 @@ std::optional<DirectTypeInfo> resolve_type(
         // Plain handle {index, generation, tag}: freely copyable, no
         // drop, and the payload type is never resolved here so
         // self-referential payloads (Node { next: Maybe[Id[Node]] })
-        // resolve without recursion. A closure payload is staged.
-        if (starts_with(parsed->args.front(), "fn(")) {
-            return finish(std::nullopt);
-        }
+        // resolve without recursion. Id[fn(A) -> R] is the handle
+        // Arena[fn(A) -> R].alloc returns.
         info.kind = DirectTypeKind::Id;
         info.element_type = parsed->args.front();
         info.size_bytes = 24;
@@ -908,8 +918,9 @@ std::optional<DirectTypeInfo> resolve_type(
         if (!active.contains(parsed->args.front())) {
             const auto payload =
                 resolve_type(program, parsed->args.front(), active);
+            // An owned `fn(A) -> R` payload admits: the cell holds
+            // the fat pointer and its drop releases the environment.
             if (!payload.has_value() || payload->kind == DirectTypeKind::Ref ||
-                payload->kind == DirectTypeKind::Fn ||
                 payload->size_bytes > kMaxTypeSizeBytes) {
                 // Also keeps builder getInt64(size) from truncating.
                 return finish(std::nullopt);

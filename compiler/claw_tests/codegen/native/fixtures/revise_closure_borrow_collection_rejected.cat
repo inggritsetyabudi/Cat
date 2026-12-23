@@ -1,0 +1,10 @@
+// A borrow-capture closure stored into a collection escapes
+// its owner: admission rejects it by name, and `move` is the
+// spelling for a closure that may be stored.
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    val base = 10
+    fs.push(|x: Int32| x + base)
+    println(fs[0](1))
+    return 0
+}

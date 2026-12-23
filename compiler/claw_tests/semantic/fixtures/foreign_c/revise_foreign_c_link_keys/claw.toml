@@ -1,0 +1,10 @@
+[project]
+name = "link_keys"
+version = "0.1.0"
+edition = "2026"
+entry = "main.cat"
+
+[link]
+libraries = ["m"]
+
+[dependencies]

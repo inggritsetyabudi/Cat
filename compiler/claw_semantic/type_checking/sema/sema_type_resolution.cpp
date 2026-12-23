@@ -34,6 +34,23 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
         }
         return type;
     }
+    if (node && !node->isRawForeign && !inForeignSignature &&
+        (node->name == "CStr" || node->name == "OwnedCStr")) {
+        // Catalog names without ratified semantics (spec/semantics
+        // conflict 9): only the `raw CStr` spelling inside a
+        // `foreign c` signature exists, and no value of it can be
+        // produced yet. Reject by name instead of letting the type
+        // resolve as an ordinary storable Cat type.
+        reportError(
+            node->span,
+            "`" + node->name + "` is not a Cat type yet: the only C "
+            "string spelling is `raw CStr` inside a `foreign c` "
+            "signature, and producing or owning such a value "
+            "(`as_c_str`, nullability, who frees it) is staged "
+            "pending a design decision. Hint: keep Cat text as "
+            "`Str` / `String` and pass scalars across the "
+            "`foreign c` boundary today.");
+    }
     if (node && node->isRawForeign && !inForeignSignature) {
         reportError(
             node->span,

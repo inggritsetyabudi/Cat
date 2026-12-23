@@ -13,16 +13,26 @@
 //     a `ref` place creates a new shared borrow of its root, and a
 //     `ref mut` place creates a new exclusive borrow of its root
 //     (borrow bindings are never themselves moved);
-//   - a call argument follows the callee parameter kind when the
-//     callee resolves inside the program (owned parameter moves,
-//     `ref` / `ref mut` parameter borrows, including the implicit
-//     borrow of an owned argument); builtin, foreign, and otherwise
-//     unresolved callees classify arguments as reads and are counted
-//     as untracked so the gap stays visible;
-//   - discard, branch condition, unary/binary operands, field/index
-//     objects, pick/try/scan scrutinees are reads: the AST pass does
-//     not consume them there either (pick/try payload consumption is
-//     not inferred; see the move analysis header);
+//   - a call argument (and the builtin receiver) follows the
+//     parameter kind lowering stamped from the resolved signature
+//     (MirCallInst::argParamKinds / receiverParamKind), falling
+//     back to the callee MirFunction when it resolves inside the
+//     program: an owned parameter moves, a `ref` / `ref mut`
+//     parameter borrows (including the implicit borrow of an owned
+//     argument), a plain parameter (print, f-string interpolation)
+//     only reads, and a carrier parameter borrows shared. This
+//     covers builtin, foreign, closure, and print calls, not only
+//     resolved user callees; a parameter kind lowering could not
+//     stamp stays a read and is counted untracked so the remaining
+//     gap stays visible;
+//   - a pick/try scrutinee lowering stamped consuming
+//     (MirPickInst/MirTryInst::consumesScrutinee) moves when the
+//     scrutinee place is owned; an unstamped scrutinee (plain
+//     payload pick, the `is` test) is a read. A scan over a
+//     Vec/Array/Span/Str iterable borrows the owner shared for
+//     the body, with the item binding as the borrow carrier;
+//   - discard, branch condition, unary/binary operands, and
+//     field/index objects are reads;
 //   - store-field / store-index objects and through-borrow store
 //     targets mutate their place; a plain store target redefines it.
 //
@@ -80,14 +90,35 @@ struct MirOperandEvent {
     // came from; the borrow itself was already counted at the
     // argument, so conflict/liveness scans skip this event.
     bool provenanceOnly = false;
+    // Drop only: disposal drop of a scrutinee a consuming pick
+    // already took ownership of (MirDropInst::afterConsume); not
+    // a drop-after-move.
+    bool consumedDrop = false;
+    // Field/index path from the root place to the place this
+    // event touches ("values", "rows.*"; empty = the whole root).
+    // Borrow conflicts only fire on overlapping paths, so
+    // mutating a disjoint field of a borrowed owner is legal.
+    std::string path;
 };
 
-// Ordered events for one instruction. When untrackedCallArgs is
-// given, call arguments whose callee does not resolve inside the
-// program (and which could have moved an owned place) are added.
+// Coverage counters for the shapes classification could not
+// track, plus the scrutinee/scan shapes it now does. Counted in
+// one pass only (the move analysis) so totals never double.
+struct MirUseStats {
+    size_t untrackedCallArgs = 0;
+    size_t untrackedReceivers = 0;
+    size_t scrutineeConsumes = 0;
+    size_t scanBorrows = 0;
+};
+
+// Ordered events for one instruction. When stats is given, call
+// arguments/receivers whose parameter kind is unknown (and which
+// could have moved or borrowed an owned place) are counted
+// untracked, and stamped scrutinee consumes / scan borrows are
+// counted as tracked coverage.
 std::vector<MirOperandEvent> mirInstEvents(
     const MirInst& inst,
     const MirSignatures& signatures,
-    size_t* untrackedCallArgs = nullptr);
+    MirUseStats* stats = nullptr);
 
 } // namespace claw::frontend::mir_analysis

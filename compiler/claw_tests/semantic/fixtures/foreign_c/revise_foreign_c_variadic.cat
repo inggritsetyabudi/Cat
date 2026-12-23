@@ -1,0 +1,7 @@
+foreign c {
+    fn printf(fmt: raw CStr, ...) -> Int32
+}
+
+fn main() {
+    println(1)
+}

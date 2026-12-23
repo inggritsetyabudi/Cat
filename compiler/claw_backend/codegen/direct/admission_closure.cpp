@@ -815,37 +815,6 @@ void validate_closure_builtin(
         "Hint: use a named `fn` today.");
 }
 
-void validate_closure_return(
-    FunctionContext& context, const LirReturnInst& return_inst) {
-    const std::string identity =
-        binding_identity(return_inst.value.bindingKey, return_inst.value.text);
-    for (const LirBlock& block : context.function.blocks) {
-        for (const LirInst& inst : block.insts) {
-            const auto* call = std::get_if<LirCallInst>(&inst);
-            if (call == nullptr || !call->result.has_value() ||
-                *call->result != identity) {
-                continue;
-            }
-            const std::string tag = call->builtinTag.value_or("");
-            if (tag == "Closure.create_move" ||
-                (tag == "Closure.create" && call->args.empty()) ||
-                (tag.empty() &&
-                 (call->kind == LirCallKind::Direct ||
-                  call->kind == LirCallKind::ModuleDirect))) {
-                return;
-            }
-            break;
-        }
-    }
-    reject_admission(context.where() + ": returning closure value '" +
-        return_inst.value.text +
-        "' is not supported by the native backend yet: only a "
-        "`move` closure literal, a non-capturing closure literal, or "
-        "a direct call result may be returned in this slice, so a "
-        "borrow-capture closure cannot escape its creator. Hint: "
-        "return the `move |...| ...` literal directly today.");
-}
-
 } // namespace admission_detail
 
 } // namespace claw::codegen::direct

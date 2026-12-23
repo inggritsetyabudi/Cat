@@ -1,0 +1,9 @@
+foreign c {
+    fn strlen(s: raw CStr) -> USize
+}
+
+fn main() {
+    raw {
+        println(strlen("cat"))
+    }
+}

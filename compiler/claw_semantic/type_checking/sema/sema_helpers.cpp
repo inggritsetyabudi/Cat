@@ -343,6 +343,31 @@ std::unique_ptr<TypeNode> decodeTypeExpr(const Expr* expr) {
         type->viewScope = borrow->scopeName;
         return type;
     }
+    if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        // `fn(A, B) -> R` encoded by the parser (see
+        // encodeTypeAsExpr): parameters first, return type last.
+        const auto* marker = dynamic_cast<const IdentExpr*>(call->callee.get());
+        if (!marker || marker->name != "__fn_type_args" ||
+            call->args.empty()) {
+            return nullptr;
+        }
+        auto type = std::make_unique<TypeNode>();
+        type->span = call->span;
+        type->name = "Fn";
+        type->isFnType = true;
+        for (std::size_t i = 0; i + 1 < call->args.size(); ++i) {
+            auto param = decodeTypeExpr(call->args[i].get());
+            if (!param) {
+                return nullptr;
+            }
+            type->params.push_back(std::move(param));
+        }
+        type->fnReturnType = decodeTypeExpr(call->args.back().get());
+        if (!type->fnReturnType) {
+            return nullptr;
+        }
+        return type;
+    }
     return nullptr;
 }
 

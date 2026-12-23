@@ -122,12 +122,6 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call);
 void validate_closure_builtin(
     FunctionContext& context, const LirCallInst& call, const std::string& tag);
 
-// Returning a `fn(A) -> R` value: only a closure literal or a
-// direct call result may escape in the admitted subset, so a
-// borrow-capture closure can never leave its creator's frame.
-void validate_closure_return(
-    FunctionContext& context, const LirReturnInst& return_inst);
-
 void validate_external_call(FunctionContext& context, const LirCallInst& call);
 
 void validate_call(FunctionContext& context, const LirCallInst& call);

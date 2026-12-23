@@ -143,6 +143,19 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSizedRefMethods("Set", true);
         addSizedRefMethods("Queue", true);
 
+        // `as_c_str` appears only in the PRD section 15 example; its
+        // semantics are not ratified (NUL-termination guarantee vs
+        // copy, interior NUL policy, ownership/lifetime/mutability
+        // of the result). Registered staged on text receivers so
+        // sema rejects it by name with that boundary instead of a
+        // generic missing-method error; no CStr value can be
+        // produced until Setya ratifies those points.
+        for (const std::string receiverName : {"Str", "String"}) {
+            entries.push_back(BuiltinMethodSpec{
+                receiverName, "as_c_str", "ref", {},
+                makePlainType("CStr"), std::nullopt, false, true});
+        }
+
         addByteIndexMethod("Str");
         addByteEdgeMethods("Str");
         addTextSearchMethods("Str");
@@ -219,6 +232,17 @@ std::string unratifiedBuiltinMethodMessage(
             "arithmetic), floats follow IEEE 754 and never panic on overflow, "
             "and Bool/Unit/text have no arithmetic; the ordinary operators "
             "panic on integer overflow in every mode.";
+    }
+    if (methodName == "as_c_str") {
+        return call + " is not available in Cat yet: producing a "
+               "`raw CStr` from Cat text is staged, because the PRD "
+               "section 15 example does not ratify how NUL termination "
+               "is guaranteed (copy or storage guarantee), what an "
+               "interior NUL byte does, or who owns the result and "
+               "whether C may write through it. Hint: keep text as "
+               "`Str`/`String` and pass scalars (for example a length) "
+               "across the `foreign c` boundary today; there is no "
+               "implicit text-to-`raw CStr` conversion.";
     }
     if (methodName == "byte_at" || methodName == "first_byte" ||
         methodName == "last_byte" || methodName == "find_byte" ||

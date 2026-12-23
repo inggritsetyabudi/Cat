@@ -102,7 +102,8 @@ fn main() -> Int32 {
     var vec_holders = vec[Holder { f: |x| x + 3, name: String.from("c") }]
     println(vec_holders[0].f(10))
     // Anchor payload receiver (borrowed payload). Arena/Pool
-    // payloads containing a closure stay rejected by name in sema.
+    // payloads containing a closure are pinned by the
+    // closure-collection fixture.
     val anchor = Anchor.new(Holder { f: |x| x + 5, name: String.from("e") })
     println(anchor.get().f(10))
     // Maybe payload binding receiver.

@@ -699,9 +699,16 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                 }
             } else if (const auto* return_inst = std::get_if<LirReturnInst>(&inst)) {
                 validate_value(context, return_inst->value, return_type, "return");
-                if (return_info.kind == DirectTypeKind::Fn) {
-                    validate_closure_return(context, *return_inst);
-                }
+                // Returning a `fn(A) -> R` binding, parameter, or
+                // popped/replaced element moves the owned fat
+                // pointer to the caller. No extra check is needed
+                // here: a borrow-capture closure can never reach a
+                // return, because validate_borrow_escape (at its
+                // creation, in whichever function created it)
+                // rejects every derived escape use -- return,
+                // store, capture, and forwarding to a parameter
+                // the fixpoint proves escaping, which includes a
+                // parameter that is itself returned or stored.
             } else if (const auto* discard = std::get_if<LirDiscardInst>(&inst)) {
                 validate_value(context, discard->value, "", "discard");
             } else if (const auto* drop = std::get_if<LirDropInst>(&inst)) {

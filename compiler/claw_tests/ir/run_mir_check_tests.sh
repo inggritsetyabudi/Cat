@@ -183,4 +183,40 @@ if ! "$CLAW_EXE" lir "$closure_field_fixture" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Builtin/foreign/closure call arguments, consuming pick/try
+# scrutinees, and scan borrows are tracked by the MIR dataflow:
+# the fixture must report no untracked call args/receivers and
+# nonzero moves/scrutinee-consumes/scan-borrows. Definite paths
+# for these shapes are in mir_analysis_tests.cpp.
+tracked_fixture="$SCRIPT_DIR/fixtures/mir-dataflow-tracked.cat"
+check_ok "mir-dataflow-tracked" "$tracked_fixture"
+report="$("$CLAW_EXE" mir-check "$tracked_fixture" 2>&1)"
+for expect in \
+  "moves=5" \
+  "untracked-call-args=0" \
+  "untracked-receivers=0" \
+  "scrutinee-consumes=2" \
+  "scan-borrows=2" \
+  "untracked-borrow-bindings=0"; do
+  if [[ "$report" != *"$expect"* ]]; then
+    echo "mir-check tracked fixture missing $expect" >&2
+    echo "$report" >&2
+    exit 1
+  fi
+done
+
+# Picking Maybe/Result[Id[owned]] (and Maybe[Span[owned]]) does not
+# consume the scrutinee: Id stores no payload and Span is a view, so
+# a second pick and the scheduled scope drop are both legal. The MIR
+# lowering once stamped these consumed via the phantom Id parameter
+# and the gate reported drop-after-move/use-after-move.
+id_handle_fixture="$SCRIPT_DIR/fixtures/mir-pick-id-handle.cat"
+check_ok "mir-pick-id-handle" "$id_handle_fixture"
+report="$("$CLAW_EXE" mir-check "$id_handle_fixture" 2>&1)"
+if [[ "$report" != *"scrutinee-consumes=0"* ]]; then
+  echo "mir-check Id/Span handle picks must not consume the scrutinee" >&2
+  echo "$report" >&2
+  exit 1
+fi
+
 echo "mir-check tests passed"

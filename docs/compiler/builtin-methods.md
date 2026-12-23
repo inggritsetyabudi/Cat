@@ -30,6 +30,7 @@ The search methods use exact byte matching over the UTF-8 representation. Empty 
 | `Str.len`, `Str.is_empty` | Registered | Existing native fixture covers them |
 | `Str.starts_with`, `Str.ends_with`, `Str.contains` | Registered | End-to-end verified in the current dispatch slice; lowered to bounded native runtime helpers |
 | `Str.byte_at`, `Str.first_byte`, `Str.last_byte` | Registered as removed; `check` rejects these calls by name | Not part of Cat (Setya, 2026-12-20): byte positions are not character positions; walk bytes with `scan byte over text` or take a byte-range view. No lowering in any backend |
+| `Str.as_c_str`, `String.as_c_str` | Registered as staged; `check` rejects these calls by name | PRD section 15 example only: NUL-termination guarantee, interior-NUL policy and result ownership/mutability are not ratified, so no `raw CStr` value can be produced yet; no lowering in any backend (changelog 2026-12-23-foreign-c-cstr-seal) |
 | `Str.find_byte`, `Str.count_byte`, `Str.contains_byte` | Registered as removed; `check` rejects these calls by name | Not part of Cat (Setya, 2026-12-20), same byte-position rule; no lowering in any backend |
 | `Str[Range[Int32]]`, `Str.get(Range[Int32])` | Registered/typed as borrowed `ref Str` and `Maybe[ref Str]` | End-to-end LLVM/native coverage for exclusive, inclusive, empty, byte-boundary, invalid-safe, and defecting direct ranges |
 | `Str.slice(start, length)` | Removed from public method dispatch; `check` rejects it | No public lowering path; use range indexing or `get(range)` |

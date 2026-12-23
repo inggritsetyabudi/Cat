@@ -1,0 +1,300 @@
+// Closure values stored in collections and payloads (PRD
+// section 22 points 5, 10, and 14): a stored closure is an owned
+// `fn(A) -> R` value -- non-capturing or `move` capture -- held
+// as a Vec/Array element, read through a Span, an Arena/Pool
+// payload, an Anchor cell, and a Maybe/Result/choice payload.
+// The element fat pointer drops its heap environment exactly
+// once (Vec growth, replace, index store, pop, reset, and scope
+// drop included); a mutated move capture persists through the
+// element across calls and reallocations. Returning a closure
+// binding or parameter and storing a parameter into a Vec move
+// the same owned value. A borrow-capture closure stored into a
+// collection stays rejected by name (separate fixtures), with
+// `move` as the hint. The default-matrix gate relinks this
+// fixture under ASan/UBSan/LSan: a leak or double drop fails it.
+shape Holder {
+    fs: Vec[fn(Int32) -> Int32]
+    name: String
+}
+
+shape Box[T] {
+    value: T
+}
+
+shape FieldHolder {
+    f: fn(Int32) -> Int32
+}
+
+choice Wrap {
+    active(fn(Int32) -> Int32)
+    idle
+}
+
+fn make_vec() -> Vec[fn(Int32) -> Int32] {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    var total = 0
+    fs.push(move |x: Int32| -> {
+        total = total + x
+        return total
+    })
+    val text = String.from("abcd")
+    fs.push(move |x: Int32| -> {
+        println(text.len())
+        return x + 10
+    })
+    return fs
+}
+
+fn store_param(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    fs.push(f)
+    return fs
+}
+
+fn identity(f: fn(Int32) -> Int32) -> fn(Int32) -> Int32 {
+    return f
+}
+
+fn make_move_binding() -> fn(Int32) -> Int32 {
+    val base = 40
+    val f: fn(Int32) -> Int32 = move |x: Int32| x + base
+    return f
+}
+
+fn take_pop(fs: Vec[fn(Int32) -> Int32]) -> fn(Int32) -> Int32 {
+    var owned = fs
+    val popped = owned.pop()
+    pick popped {
+        Some(f) { return f }
+        None { return |x: Int32| x }
+    }
+}
+
+fn generic_id[T](value: T) -> T {
+    return value
+}
+
+fn push_ref_mut(fs: ref mut Vec[fn(Int32) -> Int32]) {
+    fs.push(|x: Int32| x + 15)
+}
+
+fn call_ref(fs: ref Vec[fn(Int32) -> Int32]) -> Int32 {
+    return fs[0](1)
+}
+
+fn call_span(fs: Span[fn(Int32) -> Int32]) -> Int32 {
+    return fs[0](10) + fs[1](10)
+}
+
+fn make_array() -> Array[fn(Int32) -> Int32, 2] {
+    val base = 20
+    val fs: Array[fn(Int32) -> Int32, 2] =
+        [|x: Int32| x + 1, move |x: Int32| x + base]
+    return fs
+}
+
+fn make_arena() -> Arena[fn(Int32) -> Int32] {
+    var arena: Arena[fn(Int32) -> Int32] =
+        Arena[fn(Int32) -> Int32].new()
+    val base = 30
+    val _ = arena.alloc(move |x: Int32| x + base)
+    return arena
+}
+
+fn main() -> Int32 {
+    // Vec elements: non-capturing, mutated move, owned move.
+    var fs = make_vec()
+    println(fs.len())
+    println(fs[0](41))
+    println(fs[1](5))
+    println(fs[1](7))
+    println(fs[2](10))
+    println(call_span(fs.span()))
+    var scan_sum = 0
+    scan f over fs {
+        scan_sum = scan_sum + f(1)
+    }
+    println(scan_sum)
+    // Replace and index store move the old element out / drop it.
+    val old = fs.replace(0, |x: Int32| x + 100)
+    println(old(1))
+    println(fs[0](1))
+    val base = 50
+    fs[0] = move |x: Int32| x + base
+    println(fs[0](1))
+    // try_push stores (None) on the success path.
+    val tried = fs.try_push(|x: Int32| x + 3)
+    pick tried {
+        Some(f) { println(f(1)) }
+        None { println(0) }
+    }
+    println(fs.len())
+    println(fs[3](1))
+    // Pop moves the element to the caller.
+    val popped = fs.pop()
+    pick popped {
+        Some(f) { println(f(1)) }
+        None { println(0) }
+    }
+    println(fs.len())
+    // Growth: reallocating the buffer moves fat pointers, never
+    // environments; the mutated capture keeps its state.
+    var many: Vec[fn(Int32) -> Int32] = vec[]
+    var counter = 0
+    many.push(move |x: Int32| -> {
+        counter = counter + x
+        return counter
+    })
+    var i = 0
+    loop i < 9 {
+        val offset = i * 10
+        many.push(move |x: Int32| x + offset)
+        i = i + 1
+    }
+    println(many.len())
+    println(many[0](5))
+    println(many[0](6))
+    println(many[9](1))
+    // Parameter stored into a Vec, parameter/binding returned.
+    val stored = store_param(move |x: Int32| x + base)
+    println(stored[0](1))
+    println(identity(|x: Int32| x + 2)(1))
+    println(make_move_binding()(1))
+    println(take_pop(vec[|x: Int32| x + 4])(1))
+    // Array elements, replace, span over the array.
+    var arr = make_array()
+    println(arr[0](1))
+    println(arr[1](1))
+    println(call_span(arr.span()))
+    val old_arr = arr.replace(1, |x: Int32| x + 5)
+    println(old_arr(1))
+    println(arr[1](1))
+    var arr_sum = 0
+    scan f over arr {
+        arr_sum = arr_sum + f(1)
+    }
+    println(arr_sum)
+    // Shape field holding a Vec of closures; generic box.
+    val holder = Holder {
+        fs: vec[|x: Int32| x + 6, move |x: Int32| x + base],
+        name: String.from("holder")
+    }
+    println(holder.name.len())
+    println(holder.fs[0](1))
+    println(holder.fs[1](1))
+    val boxed: Box[fn(Int32) -> Int32] =
+        Box { value: move |x: Int32| x + base }
+    println(boxed.value(1))
+    val boxed_vec: Box[Vec[fn(Int32) -> Int32]] =
+        Box { value: vec[|x: Int32| x + 7] }
+    println(boxed_vec.value[0](1))
+    // Nested collections.
+    var outer: Vec[Vec[fn(Int32) -> Int32]] =
+        vec[vec[|x: Int32| x + 8]]
+    println(outer[0][0](1))
+    val rows: Array[Vec[fn(Int32) -> Int32], 2] =
+        [vec[|x: Int32| x + 9], vec[move |x: Int32| x + base]]
+    println(rows[0][0](1))
+    println(rows[1][0](1))
+    // Maybe / Result / choice payloads; Maybe default is None.
+    val maybe: Maybe[fn(Int32) -> Int32] =
+        Some(move |x: Int32| x + base)
+    pick maybe {
+        Some(f) { println(f(1)) }
+        None { println(0) }
+    }
+    val absent: Maybe[fn(Int32) -> Int32] =
+        Maybe[fn(Int32) -> Int32].default()
+    pick absent {
+        Some(f) { println(f(1)) }
+        None { println(0) }
+    }
+    val result: Result[fn(Int32) -> Int32, Int32] =
+        Ok(move |x: Int32| x + base)
+    pick result {
+        Ok(f) { println(f(1)) }
+        Fail(e) { println(e) }
+    }
+    val wrap: Wrap = active(move |x: Int32| x + base)
+    pick wrap {
+        active(f) { println(f(1)) }
+        idle { println(0) }
+    }
+    val idle_wrap: Wrap = idle
+    pick idle_wrap {
+        active(f) { println(f(1)) }
+        idle { println(0) }
+    }
+    // Anchor payload, and a Vec of closures inside an Anchor.
+    val anchor = Anchor.new(move |x: Int32| x + base)
+    println(anchor.get()(1))
+    val anchor_vec = Anchor.new(vec[|x: Int32| x + 10])
+    println(anchor_vec.get()[0](1))
+    // Arena payload: get/get_mut/try_get call through the slot,
+    // a mutated capture persists, reset drops exactly once.
+    var arena = make_arena()
+    println(arena.len())
+    var arena_total = 0
+    val arena_id = arena.alloc(move |x: Int32| -> {
+        arena_total = arena_total + x
+        return arena_total
+    })
+    println(arena.get(arena_id)(5))
+    println(arena.get_mut(arena_id)(6))
+    val tried_get = arena.try_get(arena_id)
+    pick tried_get {
+        Ok(f) { println(f(7)) }
+        Fail(_) { println(0) }
+    }
+    arena.reset()
+    println(arena.len())
+    val after_reset = arena.alloc(|x: Int32| x + 11)
+    println(arena.get(after_reset)(1))
+    // Pool payload with the identical API.
+    var pool: Pool[fn(Int32) -> Int32, 2] =
+        Pool[fn(Int32) -> Int32, 2].new()
+    val pool_id = pool.alloc(move |x: Int32| x + base)
+    println(pool.get(pool_id)(1))
+    val pool_tried = pool.try_alloc(|x: Int32| x + 12)
+    pick pool_tried {
+        Some(id) { println(pool.get(id)(1)) }
+        None { println(0) }
+    }
+    val pool_full = pool.try_alloc(move |x: Int32| x + base)
+    pick pool_full {
+        Some(id) { println(pool.get(id)(1)) }
+        None { println(0) }
+    }
+    pool.reset()
+    println(pool.len())
+    // Arena/Pool payloads containing a closure field.
+    var holder_arena: Arena[FieldHolder] = Arena[FieldHolder].new()
+    val holder_id = holder_arena.alloc(
+        FieldHolder { f: move |x: Int32| x + base })
+    println(holder_arena.get(holder_id).f(1))
+    var holder_pool: Pool[FieldHolder, 1] = Pool[FieldHolder, 1].new()
+    val holder_pool_id = holder_pool.alloc(
+        FieldHolder { f: |x: Int32| x + 14 })
+    println(holder_pool.get(holder_pool_id).f(1))
+    // A closure capturing a Vec of closures, by move and by
+    // borrow (the borrow stays local and only calls).
+    var captured: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 13]
+    val borrow_call = |x: Int32| captured[0](x)
+    println(borrow_call(1))
+    var captured_move: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 13]
+    val move_call = move |x: Int32| captured_move[0](x)
+    println(move_call(1))
+    // Generic instantiation at a closure type, ref/ref mut Vec
+    // parameters, and discarding a popped element.
+    val generic_f = generic_id[fn(Int32) -> Int32](
+        move |x: Int32| x + base)
+    println(generic_f(1))
+    var ref_fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 16]
+    println(call_ref(ref ref_fs))
+    push_ref_mut(ref mut ref_fs)
+    println(ref_fs.len())
+    println(ref_fs[1](1))
+    val _ = ref_fs.pop()
+    println(ref_fs.len())
+    return 0
+}

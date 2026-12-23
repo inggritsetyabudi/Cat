@@ -29,7 +29,13 @@ token yang sudah dibuang merge cabang tetap ditolak lexical.
 Cek MIR
 ini membuktikan properti level-liveness dan tidak menggantikan
 diagnostik tutor checker AST. Provenance yang tidak bisa diikuti (call yang
-mengembalikan borrow, cabang yang menggabung pemilik berbeda)
-dihitung untracked. Presisi path field tidak dilacak: borrow field
-berbeda dari pemilik yang sama berbagi root di sini, sedangkan
-checker AST melacak access path.
+mengembalikan borrow tanpa stamp sumber, cabang yang menggabung
+pemilik berbeda, token warisan pick/try, proyeksi dari temporary
+tanpa root bernama) dihitung untracked. Presisi path field dilacak
+sejak 23 Des 2026: borrow mencatat path dari root-nya
+(`holder.values`, indeks `*`), konflik hanya pada path yang
+tumpang tindih, jadi mutasi field disjoint selagi borrow/scan
+field lain hidup tetap sah; provenance proyeksi
+(`ref holder.values`, `ref mut local.db.port`) diikuti lewat
+temporary-nya, dan scan atas view inline mencatat root + path
+iterable-nya.

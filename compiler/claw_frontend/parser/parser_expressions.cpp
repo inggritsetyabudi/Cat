@@ -18,6 +18,8 @@ namespace {
 //   Name[p, q]      -> IndexExpr(IdentExpr(Name), TupleExpr(p, q))
 //   (p, q)          -> TupleExpr(encode(p), encode(q))
 //   ref T / ref mut T -> BorrowExpr(target = encode(T))
+//   fn(A, B) -> R   -> marker CallExpr __fn_type_args holding
+//                      encode(A), encode(B), encode(R) (return last)
 //   integer const   -> IntExpr (the Array[T, N] length)
 // Wrong arity at the Arena/Id head is a marker CallExpr named
 // __arena_type_args holding the encoded arguments.
@@ -37,6 +39,24 @@ std::unique_ptr<Expr> encodeTypeAsExpr(const TypeNode& type) {
             tuple->elements.push_back(encodeTypeAsExpr(*param));
         }
         encoded = std::move(tuple);
+    } else if (type.isFnType) {
+        // A stored closure payload spells its signature in the
+        // constructor type argument (`Arena[fn(Int32) -> Int32]
+        // .new()`); the name/params encoding below would lose the
+        // return type and decode as a bare `Fn` type argument.
+        auto marker = std::make_unique<CallExpr>();
+        marker->span = type.span;
+        auto markerName = std::make_unique<IdentExpr>();
+        markerName->span = type.span;
+        markerName->name = "__fn_type_args";
+        marker->callee = std::move(markerName);
+        for (const auto& param : type.params) {
+            marker->args.push_back(encodeTypeAsExpr(*param));
+        }
+        if (type.fnReturnType) {
+            marker->args.push_back(encodeTypeAsExpr(*type.fnReturnType));
+        }
+        encoded = std::move(marker);
     } else {
         auto ident = std::make_unique<IdentExpr>();
         ident->span = type.span;
@@ -403,9 +423,10 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             // with named type arguments, and `Box[Int32].default()`
             // is an associated call on a parameterized type. A
             // bracket group after a name is type arguments only when
-            // it starts with a type (uppercase name, `ref`, or a
-            // tuple type) and closes before `(` or `.`; indexing
-            // keeps its ordinary expression form (`xs[0]`, `xs[i]`).
+            // it starts with a type (uppercase name, `ref`, a tuple
+            // type, or an `fn(A) -> R` signature) and closes before
+            // `(` or `.`; indexing keeps its ordinary expression
+            // form (`xs[0]`, `xs[i]`).
             if (check(TokenKind::LBracket) && !ident->name.empty()) {
                 const bool lowercaseName =
                     ident->name.front() >= 'a' && ident->name.front() <= 'z';
@@ -415,6 +436,7 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                      tokens[pos + 1].text.front() >= 'A' &&
                      tokens[pos + 1].text.front() <= 'Z') ||
                     checkAhead(1, TokenKind::KwRef) ||
+                    checkAhead(1, TokenKind::KwFn) ||
                     checkAhead(1, TokenKind::LParen);
                 if (typeArgStart) {
                     size_t depth = 0;
