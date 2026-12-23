@@ -32,7 +32,7 @@ C@ is aiming for:
 Current non-negotiable design rules:
 - revised syntax only: `val`, `var`, `ref`, `ref mut`, `return`, `if`, `else`, `Result[T, E]`, `Maybe[T]`, `try`, `pick`
 - do not reintroduce legacy syntax such as `hold`, `slot`, `give`, `look`, `edit`, `when`, `otherwise`, or `realm`. Generic `of` is excepted by Setya (2026-12-20): it may still be used, with usage adjusted to the current design; the adjusted surface form is his open decision, so do not pin `of` as rejected and do not invent a form
-- byte-position methods on text (`byte_at`, `first_byte`, `last_byte`, `find_byte`, `count_byte`, `contains_byte`) are not part of Cat (Setya, 2026-12-20): text is UTF-8, bytes are walked with `scan byte over text`, ranges are byte-range views
+- Cat has no byte-position methods on text (Setya, 2026-12-20; the old names were removed from the active surface 2026-12-23 and must not be reintroduced in code, diagnostics, docs, or fixtures): text is UTF-8, whole text is compared with `starts_with`/`ends_with`/`contains`, bytes are walked with `scan byte over text`, ranges are byte-range views; an unknown method on text gets the generic unknown-method diagnostic tutoring those forms
 - normal `shape` declarations may not store borrowed fields
 - `Result[T, E]` and `Maybe[T]` are must-use
 - `Anchor[T]` is a stable owned heap cell, not a smart-pointer family
@@ -74,7 +74,7 @@ The outer `README.md` is the professional user-facing language overview. Keep it
 
 ## Build And Test
 
-The product build is the CMake default on GNU/Linux x86_64 (the only proven target): LLVM 23.1.3 is linked into Claw and `claw build` defaults to `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback). The legacy `--native-backend=clang` path and the C runtime were retired on 2026-12-20 (Fase 3); selecting that flag is rejected with `error[CAT0302]` naming the default backend — do not reintroduce either. Fase 4 slices 2-4 completed 2026-12-20: `llvm-direct`/`llvm-object` tokens retired with `error[CAT0302]` (no deprecation pause), external-`clang` link tail and text emitter removed, `claw llvm` prints the direct builder's verified IR (same admission as build), `emit-llvm` alias retired by name, frontend-only variant rejects `claw llvm` honestly. The only backend is `llvm-direct-lld` (no external `clang`). Do not reintroduce either token, the emitter, or the alias. Completeness work is frontend-first (sema/HIR/MIR/LIR) plus the default backend. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit frontend-only variant (check/fmt/doc/mir-check and hir/mir/lir inspection work; native build/run and `claw llvm` are rejected honestly, rebuild with the exact LLVM SDK 23.1.3). Windows has no native backend until a product Windows backend exists; Windows CI stays parked disabled.
+The product build is the CMake default on GNU/Linux x86_64 (the only proven target): LLVM 23.1.3 is linked into Claw and `claw build` defaults to `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback). The only backend is `llvm-direct-lld` (no external `clang`); `claw llvm` prints the direct builder's verified IR (same admission as build), and the frontend-only variant rejects `claw llvm` honestly. Do not reintroduce a C runtime, a text emitter, or an external-`clang` link tail. Completeness work is frontend-first (sema/HIR/MIR/LIR) plus the default backend. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit frontend-only variant (check/fmt/doc/mir-check and hir/mir/lir inspection work; native build/run and `claw llvm` are rejected honestly, rebuild with the exact LLVM SDK 23.1.3). Windows has no native backend until a product Windows backend exists; Windows CI stays parked disabled.
 
 Canonical commands live in `docs/getting_started/BUILDING.md` (build) and `docs/compiler/TESTING.md` (suites); do not copy them here. In short, from the repository root:
 
@@ -122,7 +122,7 @@ At the time of this file:
 - borrowed fields in normal `shape` are rejected
 - must-use for `Result` and `Maybe` statement values is enforced
 - LLVM IR and native executable generation exist for the supported subset
-- product default backend `llvm-direct-lld` (no external `clang`); legacy `--native-backend=clang` and the C runtime retired 2026-12-20 (Fase 3, flag rejected `error[CAT0302]`); Fase 4 slices 2-4 completed 2026-12-20 (both tokens rejected `error[CAT0302]`, text emitter + external-clang tail removed, `claw llvm` on the direct builder, `emit-llvm` retired)
+- product default backend `llvm-direct-lld` (no external `clang`), the only backend; `claw llvm` prints the direct builder's verified IR
 - Arena final `Arena[T]`/`Id[T]` is implemented (PRD section 21); `Pool[T, N]` native inline lowering is implemented on the default backend (PRD section 22 point 14; `static` Pool with a no-drop payload plus `take()` exclusive access implemented; `Pool[String, N]` static rejected by name); the 13 final decisions of 2026-12-19 (PRD section 22) are implemented or frontend-tracked per point, with native lowering staged by name where noted in STATUS
 - implementation status: `docs/compiler/STATUS.md` (dated); do not restate status here
 

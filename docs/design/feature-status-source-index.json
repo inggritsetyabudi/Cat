@@ -169,7 +169,7 @@
       "id": "G2-PRD-2-QUEUE",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "Penghapusan `.new()`/`.from()` untuk Vec/Set/Map tidak menghapus atau mengubah Queue: Queue tetap `Queue.new()` sampai bentuk literal ditentukan.",
+      "requirement_description": "Vec/Set/Map hanya dibangun lewat literal dan tidak punya nama konstruktor; itu tidak menghapus atau mengubah Queue: Queue tetap `Queue.new()` sampai bentuk literal ditentukan.",
       "source_excerpt": "Koleksi lain seperti `Queue` tetap `Queue.new()` sampai bentuk literalnya ditentukan."
     },
     {
@@ -204,8 +204,8 @@
       "id": "G2-PRD-2-COLLECTION-CONSTRUCTOR-REMOVAL",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "`.new()` dan `.from()` untuk Vec/Set/Map dihapus dari PRD dan contoh lama ditulis ulang; ini atom terpisah dari Queue yang tetap ditunda.",
-      "source_excerpt": "`.new()` dan `.from()` untuk Vec/Set/Map dihapus dari PRD."
+      "requirement_description": "Vec/Set/Map tidak punya nama konstruktor: konstruksi hanya lewat literal; ini atom terpisah dari Queue yang tetap ditunda.",
+      "source_excerpt": "Vec/Set/Map tidak punya nama konstruktor: konstruksi hanya lewat literal di atas."
     },
     {
       "id": "G2-PRD-2-SPAN-TYPE",
@@ -1468,13 +1468,6 @@
       "source_excerpt": "Hasil selalu **borrowed `Str` view** yang terikat otomatis ke owner sumbernya."
     },
     {
-      "id": "G2-PRD-14-LEGACY-SLICE",
-      "source": "PRD:14",
-      "source_anchor": "docs/design/prd/PRD.md#14-slice",
-      "requirement_description": "Method slice(start,length) dihapus dari API publik; acceptance hanya penolakan pemanggilan Str.slice pada fixture.",
-      "source_excerpt": "Method `slice(start, length)` dihapus dari API publik;"
-    },
-    {
       "id": "G2-PRD-14-BYTE-INDEX",
       "source": "PRD:14",
       "source_anchor": "docs/design/prd/PRD.md#14-slice",
@@ -1499,7 +1492,7 @@
       "id": "G2-PRD-14-LOWERING",
       "source": "PRD:14",
       "source_anchor": "docs/design/prd/PRD.md#14-slice",
-      "requirement_description": "Setelah cek batas, lowering menghitung ptr = base + a dan len = b - a dengan GEP/sub lalu membentuk struct view; slice(start,length) hanya target internal.",
+      "requirement_description": "Setelah cek batas, lowering menghitung ptr = base + a dan len = b - a dengan GEP/sub lalu membentuk struct view; bentuk sub-view publik hanya indexing range dan `get(range)`.",
       "source_excerpt": "LLVM menghitung `ptr = base + a` dan `len = b - a` setelah cek batas (GEP + `sub`), lalu membentuk struct view."
     },
     {

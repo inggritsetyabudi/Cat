@@ -1,0 +1,32 @@
+// Transient borrows of an anonymous temporary are legal: the
+// view is used only inside the statement (or pick/scan) that
+// created the temporary owner. Only storing such a view in a
+// named binding escapes (mir-temporary-borrow-escape.cat).
+// run_mir_check_tests.sh pins mir-check definite=0.
+shape Box {
+    text: String
+}
+
+implements Box {
+    fn view(self: ref) -> Str {
+        return self.text.as_str()
+    }
+}
+
+fn make() -> Box {
+    return Box { text: "hello".to_string() }
+}
+
+fn main() -> Int32 {
+    println(make().view())
+    val count = make().view().len()
+    println(count)
+    pick make().view().get(0..2) {
+        Some(slice) { println(slice) }
+        None { println("none") }
+    }
+    scan byte over make().view() {
+        println(byte)
+    }
+    return 0
+}

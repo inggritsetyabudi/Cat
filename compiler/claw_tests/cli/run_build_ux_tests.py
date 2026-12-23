@@ -2,10 +2,10 @@
 """Black-box tests for the native build progress and diagnostic contract.
 
 Successful native builds use the product default (llvm-direct-lld,
-no flag). The legacy --native-backend=clang backend was retired in
-Fase 3: selecting it is rejected with error[CAT0302] and no artifact
-is produced; the frontend-only no-LLVM build rejects build/run
-honestly while its help line stays variant-true.
+no flag; naming it explicitly is accepted too). It is the only
+backend: any other --native-backend value is an unknown build
+option and no artifact is produced. The frontend-only no-LLVM
+build rejects build/run honestly.
 """
 from __future__ import annotations
 
@@ -166,21 +166,6 @@ def run_dead_code_and_run_tests(root: Path) -> None:
         fail("claw run project must print Completed before Running", projected)
 
 
-def retired_header(token: str) -> str:
-    return (f"error[CAT0302]: the legacy '--native-backend={token}' "
-            "backend has been retired")
-
-
-def retired_help_product(token: str) -> str:
-    return (f" = help: remove '--native-backend={token}' to use the "
-            "default 'llvm-direct-lld' backend (no external clang)")
-RETIRED_HELP_FRONTEND_ONLY = (
-    " = help: the replacement is the product default "
-    "'llvm-direct-lld' backend (no external clang), which this "
-    "frontend-only build does not include; rebuild Claw with LLVM "
-    "SDK 23.1.3")
-
-
 def is_frontend_only_variant() -> bool:
     version = run("--version")
     if version.returncode != 0:
@@ -188,64 +173,61 @@ def is_frontend_only_variant() -> bool:
     return "no-LLVM frontend-only variant" in version.stdout
 
 
-def assert_retired_backend(result: subprocess.CompletedProcess[str],
-                           frontend_only: bool,
-                           token: str = "clang") -> None:
-    """Exactly one CAT0302 error, exact text, variant-honest help."""
+def assert_unknown_backend(result: subprocess.CompletedProcess[str],
+                           token: str) -> None:
+    """An unknown --native-backend value is the generic unknown-option
+    error: no special recognition, no artifact, no success summary."""
     if result.returncode != 1 or result.stdout:
-        fail("retired backend selection must fail on stderr only", result)
-    if result.stderr.count("CAT0302") != 1:
-        fail("retired backend must print CAT0302 exactly once", result)
-    help_line = (RETIRED_HELP_FRONTEND_ONLY if frontend_only
-                 else retired_help_product(token))
-    for expect in (retired_header(token), help_line):
-        if expect not in result.stderr:
-            fail(f"retired backend text changed, missing: {expect}", result)
+        fail("unknown backend selection must fail on stderr only", result)
+    expect = f"error: unknown build option --native-backend={token}"
+    if expect not in result.stderr:
+        fail(f"unknown backend must print the generic error: {expect}",
+             result)
     if "Completed" in result.stderr or "Output " in result.stderr:
-        fail("retired backend rejection produced a success summary", result)
+        fail("unknown backend rejection produced a success summary", result)
 
 
-def run_retired_backend_tests(root: Path) -> None:
-    """CAT0302: explicit legacy selection is rejected (build, build
-    --release, and run), prior artifacts stay byte-identical, and the
-    default build never prints CAT0302. On the frontend-only build
-    the default itself is rejected honestly, still without CAT0302,
-    because the retired flag was not selected."""
+def run_unknown_backend_tests(root: Path) -> None:
+    """Only llvm-direct-lld exists: every other --native-backend value
+    is an unknown build option (build, build --release, and run),
+    prior artifacts stay byte-identical, and the default plus the
+    explicitly named default build normally. On the frontend-only
+    build the default itself is rejected honestly, while an unknown
+    backend value still fails as an unknown option first."""
     frontend_only = is_frontend_only_variant()
-    hello = root / "retired-hello.cat"
-    hello.write_text('fn main() -> Int32 { println("retired-hello") return 0 }\n',
+    hello = root / "unknown-backend-hello.cat"
+    hello.write_text('fn main() -> Int32 { println("unknown-backend-hello") return 0 }\n',
                      encoding="utf-8")
 
-    retired_output = root / "retired-legacy.exe"
+    unknown_output = root / "unknown-backend.exe"
     sentinels = {
-        retired_output: b"sentinel-executable\n",
-        retired_output.with_suffix(".ll"): b"sentinel-llvm-ir\n",
-        Path(str(retired_output) + ".cat.o"): b"sentinel-object\n",
+        unknown_output: b"sentinel-executable\n",
+        unknown_output.with_suffix(".ll"): b"sentinel-llvm-ir\n",
+        Path(str(unknown_output) + ".cat.o"): b"sentinel-object\n",
     }
     for path, content in sentinels.items():
         path.write_bytes(content)
-    retired = run("build", "--native-backend=clang", hello, retired_output)
-    assert_retired_backend(retired, frontend_only)
+    unknown = run("build", "--native-backend=clang", hello, unknown_output)
+    assert_unknown_backend(unknown, "clang")
     for path, content in sentinels.items():
         if path.read_bytes() != content:
-            fail(f"retired backend rejection overwrote prior artifact: {path}",
-                 retired)
+            fail(f"unknown backend rejection overwrote prior artifact: {path}",
+                 unknown)
 
     release = run("build", "--native-backend=clang", "--release", hello,
-                  root / "retired-legacy-release.exe")
-    assert_retired_backend(release, frontend_only)
-    if (root / "retired-legacy-release.exe").exists():
-        fail("retired release rejection created an executable", release)
+                  root / "unknown-backend-release.exe")
+    assert_unknown_backend(release, "clang")
+    if (root / "unknown-backend-release.exe").exists():
+        fail("unknown backend release rejection created an executable",
+             release)
 
     ran = run("run", "--native-backend=clang", hello, cwd=root)
-    assert_retired_backend(ran, frontend_only)
+    assert_unknown_backend(ran, "clang")
 
-    # Default build (no flag): never CAT0302. Product builds and
-    # runs; frontend-only rejects build/run by name instead.
-    default_output = root / "retired-default.exe"
+    # Default build (no flag). Product builds and runs;
+    # frontend-only rejects build/run by name instead.
+    default_output = root / "unknown-backend-default.exe"
     default = run("build", hello, default_output)
-    if "CAT0302" in default.stderr:
-        fail("default build must not print the retired-backend error", default)
     if frontend_only:
         if default.returncode == 0 or "frontend-only" not in default.stderr:
             fail("frontend-only default build must be rejected honestly",
@@ -255,36 +237,39 @@ def run_retired_backend_tests(root: Path) -> None:
         executed = subprocess.run([native_arg(default_output)],
                                   executable=str(default_output),
                                   capture_output=True, text=True, timeout=30)
-        if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "retired-hello\n":
+        if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "unknown-backend-hello\n":
             fail("default build behavior changed", executed)
-        # Explicitly naming the default backend is not retired either.
-        explicit_output = root / "retired-explicit-default.exe"
+        # Explicitly naming the one backend is accepted too.
+        explicit_output = root / "explicit-default.exe"
         explicit = run("build", "--native-backend=llvm-direct-lld", hello,
                        explicit_output)
         assert_build(explicit, explicit_output, "debug + unoptimized")
-        if "CAT0302" in explicit.stderr:
-            fail("explicit llvm-direct-lld must not print CAT0302", explicit)
 
-    # A rejected command line never selected a backend for a build, so
-    # it must not print CAT0302: the duplicate-flag error stands alone.
-    duplicate = run("build", "--native-backend=clang",
-                    "--native-backend=clang", hello, root / "dup.exe")
-    if duplicate.returncode == 0 or "CAT0302" in duplicate.stderr:
-        fail("duplicate backend flag must fail without CAT0302", duplicate)
+    # The backend flag may be given only once: a wrapper appending
+    # its own must not silently change the toolchain asked for.
+    duplicate = run("build", "--native-backend=llvm-direct-lld",
+                    "--native-backend=llvm-direct-lld", hello,
+                    root / "dup.exe")
+    if (duplicate.returncode == 0
+            or "was given more than once" not in duplicate.stderr):
+        fail("duplicate backend flag must fail", duplicate)
 
-    # Fase 4: llvm-direct and llvm-object retired the same way, no
-    # deprecation pause; emit-llvm alias retired by name with hint.
-    for token in ("llvm-direct", "llvm-object"):
+    # Any other backend value is the same generic unknown option.
+    for token in ("llvm-direct", "llvm-object", "bogus"):
         rejected = run("build", f"--native-backend={token}", hello,
-                       root / f"retired-{token}.exe")
-        assert_retired_backend(rejected, frontend_only, token)
-        if (root / f"retired-{token}.exe").exists():
-            fail(f"retired {token} rejection created an executable", rejected)
+                       root / f"unknown-{token}.exe")
+        assert_unknown_backend(rejected, token)
+        if (root / f"unknown-{token}.exe").exists():
+            fail(f"unknown {token} rejection created an executable",
+                 rejected)
+    # An unknown command is the generic unknown-command error plus
+    # usage; `claw llvm` below is the one IR-printing name.
     alias = run("emit-llvm", hello)
     if (alias.returncode != 1 or alias.stdout
-            or "the 'emit-llvm' alias has been retired" not in alias.stderr
-            or "use 'claw llvm'" not in alias.stderr):
-        fail("emit-llvm must be rejected by name with claw llvm hint", alias)
+            or "error: unknown command 'emit-llvm'" not in alias.stderr
+            or "Usage:" not in alias.stderr):
+        fail("unknown command must print the generic error and usage",
+             alias)
     # claw llvm: product prints direct-builder IR; frontend-only
     # rejects honestly (inspection needs the builder).
     inspected = run("llvm", hello)
@@ -317,7 +302,7 @@ def main() -> int:
     workspace = FIXTURES / "revise_nested_scoped_workspace"
     with tempfile.TemporaryDirectory(prefix="claw-build-ux-") as directory:
         root = Path(directory)
-        run_retired_backend_tests(root)
+        run_unknown_backend_tests(root)
         default_output = root / "default.exe"
         default = run("build", single, default_output)
         assert_build(default, default_output, "debug + unoptimized")

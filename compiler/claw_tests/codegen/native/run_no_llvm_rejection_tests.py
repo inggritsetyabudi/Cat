@@ -8,11 +8,11 @@ Registered as ctest only in the explicit no-LLVM build
   `claw run` are rejected early and honestly: the diagnostic names
   the unavailable backend, says this binary is a frontend-only
   build without LLVM, and prior artifacts stay byte-identical.
-- The retired --native-backend=clang/llvm-direct/llvm-object tokens
-  are rejected with error[CAT0302] and the frontend-only help line
-  (it must not tell the user to simply drop the flag here).
-- `claw llvm` is rejected honestly (Fase 4: IR inspection uses the
-  direct builder); emit-llvm is rejected by name with a hint.
+- Any --native-backend value other than llvm-direct-lld is the
+  generic unknown-build-option error, on this variant too.
+- `claw llvm` is rejected honestly (IR inspection uses the direct
+  builder); an unknown command is the generic unknown-command
+  error plus usage.
 - Frontend commands keep working: check, fmt --check, doc, and
   mir-check all pass on a valid source.
 """
@@ -42,17 +42,6 @@ FRONTEND_ONLY_HELP = (
     "check/fmt/doc and hir/mir/lir inspection still work "
     "in this frontend-only build"
 )
-def retired_header(token: str) -> str:
-    return (f"error[CAT0302]: the legacy '--native-backend={token}' "
-            "backend has been retired")
-RETIRED_HELP = (
-    " = help: the replacement is the product default "
-    "'llvm-direct-lld' backend (no external clang), which this "
-    "frontend-only build does not include; rebuild Claw with LLVM "
-    "SDK 23.1.3"
-)
-
-
 def run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, cwd=str(cwd), shell=False, timeout=120,
                           text=True, stdout=subprocess.PIPE,
@@ -115,33 +104,28 @@ def main() -> int:
             assert needle in result.stderr, (
                 f"frontend-only {label} diagnostic does not pin "
                 f"{needle!r}: {result.stderr}")
-        assert "CAT0302" not in result.stderr, (
-            f"frontend-only {label} rejection must not print CAT0302: "
-            f"{result.stderr}")
         assert "Completed" not in result.stderr, (
             f"frontend-only {label} rejection reported success: "
             f"{result.stderr}")
         assert_sentinels_intact(sentinels, label)
 
-    # Retired legacy tokens: CAT0302 with frontend-only help.
-    for token in ("clang", "llvm-direct", "llvm-object"):
+    # Unknown backend values: the generic unknown-option error,
+    # even on this variant (no special recognition to reject).
+    for token in ("clang", "llvm-direct", "llvm-object", "bogus"):
         output = artifacts / f"rejected-{token}.exe"
         sentinels = sentinels_for(output)
         result = run([str(claw), "build", f"--native-backend={token}",
                       str(source), str(output)], artifacts)
         assert result.returncode == 1 and result.stdout == "", (
-            f"retired-flag build must fail on stderr only: {result!r}")
-        assert result.stderr.count("CAT0302") == 1, (
-            f"retired-flag build must print CAT0302 exactly once: "
+            f"unknown-backend build must fail on stderr only: {result!r}")
+        needle = f"error: unknown build option --native-backend={token}"
+        assert needle in result.stderr, (
+            f"unknown-backend diagnostic does not pin {needle!r}: "
             f"{result.stderr}")
-        for needle in (retired_header(token), RETIRED_HELP):
-            assert needle in result.stderr, (
-                f"retired-flag diagnostic does not pin {needle!r}: "
-                f"{result.stderr}")
         assert_sentinels_intact(sentinels, token)
 
-    # claw llvm: frontend-only rejection; emit-llvm: named alias
-    # rejection wins over the variant limit.
+    # claw llvm: frontend-only rejection; an unknown command is the
+    # generic unknown-command error plus usage.
     result = run([str(claw), "llvm", str(source)], artifacts)
     assert result.returncode == 1 and result.stdout == "", (
         f"frontend-only claw llvm must fail on stderr only: {result!r}")
@@ -152,11 +136,11 @@ def main() -> int:
             f"{needle!r}: {result.stderr}")
     result = run([str(claw), "emit-llvm", str(source)], artifacts)
     assert result.returncode == 1 and result.stdout == "", (
-        f"emit-llvm must fail on stderr only: {result!r}")
-    assert "the 'emit-llvm' alias has been retired" in result.stderr, (
-        f"emit-llvm rejection must name the alias: {result.stderr}")
-    assert "use 'claw llvm'" in result.stderr, (
-        f"emit-llvm rejection must hint claw llvm: {result.stderr}")
+        f"unknown command must fail on stderr only: {result!r}")
+    assert "error: unknown command 'emit-llvm'" in result.stderr, (
+        f"unknown-command diagnostic wrong: {result.stderr}")
+    assert "Usage:" in result.stderr, (
+        f"unknown-command rejection must print usage: {result.stderr}")
 
     # run: rejected the same honest way, no program output.
     result = run([str(claw), "run", str(source)], artifacts)
@@ -180,9 +164,9 @@ def main() -> int:
     assert mir.returncode == 0 and "mir-check result=ok" in mir.stdout, (
         f"frontend-only mir-check failed: {mir.stdout}{mir.stderr}")
 
-    print("[no-llvm/pass] frontend-only: build/run/default+llvm-* "
-          "rejected honest with sentinels intact, retired clang "
-          "CAT0302, check/fmt/doc/mir-check pass")
+    print("[no-llvm/pass] frontend-only: build/run/default rejected "
+          "honest with sentinels intact, unknown backend/command "
+          "generic, check/fmt/doc/mir-check pass")
     return 0
 
 

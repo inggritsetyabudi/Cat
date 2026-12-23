@@ -321,6 +321,11 @@ std::unique_ptr<IfExpr> Parser::parseIfExpression() {
 
     if (match(TokenKind::KwElse)) {
         if (match(TokenKind::KwIf)) {
+            // An else-if chain recurses here without entering a
+            // block, so the block depth guard never sees it; bound
+            // the chain itself or a long chain overflows the stack
+            // in the parser and every later recursive pass.
+            DepthGuard guard(*this);
             auto nested = parseIfExpression();
             auto block = std::make_unique<BlockStmt>();
             block->span = nested->span;

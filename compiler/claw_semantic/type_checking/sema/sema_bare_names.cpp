@@ -417,12 +417,6 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                 "source and accepts no source yet. Hint: for a "
                 "`Str` source write `value.to_string()`; that is "
                 "the one way from `Str` to owned `String`.");
-        } else if (name == "Vec" && memberName == "new") {
-            reportError(
-                spanOr(member->memberSpan, member->span),
-                "`Vec.new` is not how a Vec is constructed: Vec "
-                "is built with the `vec[...]` literal, not a "
-                "constructor.");
         } else if (knownAssociated) {
             reportError(
                 spanOr(member->memberSpan, member->span),

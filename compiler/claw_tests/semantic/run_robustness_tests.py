@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Malformed-input robustness regressions for `claw check`.
+
+The compiler must never crash, hang, or flood output on damaged or
+adversarial source: every case below must finish quickly with a
+coded CAT diagnostic (or pass, for the legal recursive-generic
+cases) and bounded output. Cases are generated in a temp directory
+because several are thousands of tokens long.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+CLAW = os.environ.get("CLAW_EXE")
+if not CLAW or not os.access(CLAW, os.X_OK):
+    print(f"missing compiler executable: {CLAW}", file=sys.stderr)
+    sys.exit(1)
+
+TIMEOUT = 10
+CASES = 0
+
+
+def check(label, source, expect_rc, expect_text=None, max_output=200_000):
+    global CASES
+    CASES += 1
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "case.cat")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(source)
+        try:
+            result = subprocess.run(
+                [CLAW, "check", path], capture_output=True,
+                timeout=TIMEOUT, cwd=td)
+        except subprocess.TimeoutExpired:
+            print(f"[robust/fail] {label}: timed out after {TIMEOUT}s",
+                  file=sys.stderr)
+            sys.exit(1)
+    output = (result.stdout + result.stderr).decode("utf-8", "replace")
+    if result.returncode != expect_rc:
+        print(f"[robust/fail] {label}: rc={result.returncode}, "
+              f"expected {expect_rc}\n{output[:2000]}", file=sys.stderr)
+        sys.exit(1)
+    if expect_text and expect_text not in output:
+        print(f"[robust/fail] {label}: missing {expect_text!r}\n"
+              f"{output[:2000]}", file=sys.stderr)
+        sys.exit(1)
+    if len(output) > max_output:
+        print(f"[robust/fail] {label}: output {len(output)} bytes "
+              f"exceeds {max_output}", file=sys.stderr)
+        sys.exit(1)
+    # The cap applies per diagnostic list (dead-code warnings,
+    # semantic warnings, errors are printed as separate lists), so
+    # the printed total stays within a few hundred, never thousands.
+    diagnostics = output.count("error[") + output.count("warning[")
+    if diagnostics > 303:
+        print(f"[robust/fail] {label}: {diagnostics} diagnostics "
+              f"printed, cap is 100 per list plus suppression notes",
+              file=sys.stderr)
+        sys.exit(1)
+    print(f"[robust/pass] {label}")
+
+
+MAIN = "fn main() -> Int32 {{ {} }}"
+
+# An else-if chain recursed past the parser depth guard and
+# segfaulted around 2000 branches.
+check("deep else-if chain is rejected, not a crash",
+      MAIN.format("if true { return 1 } else " * 2000 + "{ return 0 }"),
+      1, "Source nesting is too deep")
+
+# A call chain over a non-callable value re-analyzed the callee at
+# every level: exponential time and duplicated diagnostics.
+check("non-callable call chain terminates",
+      MAIN.format("val a = 1 return a" + "()" * 60),
+      1, "is not callable")
+check("non-callable member call chain terminates",
+      MAIN.format("val a = 1 return a" + ".b()" * 60),
+      1)
+
+# Growing generic recursion through an indirection is legal, but
+# type-expansion validators unfolded it forever.
+check("growing generic shape through Vec checks",
+      "shape S[T] { x: Vec[S[Vec[T]]] }\n"
+      + MAIN.format("val s: S[Int32] return 0"),
+      0)
+check("growing generic choice through Vec checks",
+      "choice C[T] { node(Vec[C[Vec[T]]]), leaf }\n"
+      + MAIN.format("val c: C[Int32] = leaf return 0"),
+      0)
+check("growing generic arena payload checks",
+      "shape S[T] { x: Vec[S[Vec[T]]] }\n"
+      + MAIN.format("val a: Arena[S[Int32]] return 0"),
+      0)
+check("growing generic Send bound checks",
+      "shape S[T] { x: Vec[S[Vec[T]]] }\n"
+      "fn f[T](v: T) -> Int32 with T: Send { return 0 }\n"
+      "fn g(s: S[Int32]) -> Int32 { return f(s) }\n"
+      + MAIN.format("return 0"),
+      0)
+check("growing generic anchor payload checks",
+      "shape S[T] { x: Vec[S[Vec[T]]] }\n"
+      + MAIN.format("val a: Anchor[S[Int32]] return 0"),
+      0)
+check("growing generic pool payload checks",
+      "shape S[T] { x: Vec[S[Vec[T]]] }\n"
+      + MAIN.format("val a: Pool[S[Int32], 4] return 0"),
+      0)
+# Pick over a growing generic choice: the owned-payload scan in
+# ownership and MIR unfolded the instantiation forever.
+check("pick over growing generic choice checks",
+      "choice C[T] { node(Vec[C[Vec[T]]]), leaf(String) }\n"
+      + MAIN.format(
+          'val c: C[Int32] = leaf("x".to_string()) '
+          "return pick c { node(v) { 1 } leaf(s) { 2 } }"),
+      0)
+# The direct (no-indirection) cycle stays a named layout error.
+check("direct generic layout cycle is named",
+      "shape S[T] { x: S[Vec[T]] }\n"
+      + MAIN.format("val s: S[Int32] return 0"),
+      1, "Owned type layout cycle")
+
+# Diagnostic floods: thousands of errors/warnings on one long line
+# produced tens of megabytes (every diagnostic echoed the line).
+check("error flood is capped with a suppression note",
+      MAIN.format(" ".join(["x"] * 5000) + " return 0"),
+      1, "further diagnostics suppressed")
+check("warning flood is capped",
+      "fn f(" + ",".join(f"a{i}: Int32" for i in range(2000))
+      + ") -> Int32 { return 0 }\n" + MAIN.format("return 0"),
+      0, "further diagnostics suppressed")
+check("move chain diagnostics are bounded",
+      MAIN.format("return " + "move " * 512 + "x"),
+      1)
+
+# Giant literals: arbitrary-precision conversion was quadratic and
+# the diagnostic echoed the whole literal.
+check("giant decimal literal is rejected quickly",
+      MAIN.format("return " + "9" * 100_000),
+      1, "does not fit", max_output=10_000)
+check("giant hex literal is rejected quickly",
+      MAIN.format("return 0x" + "f" * 100_000),
+      1, "does not fit", max_output=10_000)
+check("giant separated literal is rejected quickly",
+      MAIN.format("return " + "1" + "_1" * 50_000),
+      1, "does not fit", max_output=10_000)
+check("giant negated literal is rejected quickly",
+      MAIN.format("return -" + "9" * 50_000),
+      1, "does not fit", max_output=10_000)
+# Leading zeros are not significant: a long zero run still fits.
+check("giant leading-zero literal still fits",
+      MAIN.format("return " + "0" * 100_000 + "1"),
+      0)
+
+print(f"robustness: {CASES} cases passed")

@@ -984,4 +984,127 @@ void testClosureCallProvenance() {
            "static borrow binding tracked, not untracked");
 }
 
+void testTemporaryBorrowEscape() {
+    const std::string partKey = "$local.binding.1";
+    const std::string outKey = "$local.binding.2";
+    const std::string sliceKey = "$local.binding.3";
+    // val part = make().view(): a user method returns a borrow
+    // of its receiver, and the receiver is an anonymous
+    // temporary. Storing that borrow in a named binding lets it
+    // outlive the temporary owner, so the gate rejects it even
+    // though no named root exists to conflict with.
+    MirCallInst methodCall;
+    methodCall.result = "%t1";
+    methodCall.callee = "Box.view";
+    methodCall.args = {owned("%t0", "")};
+    methodCall.argParamKinds = {MirPlaceKind::Ref};
+    methodCall.borrowFromReceiver = true;
+    methodCall.type = "ref Str";
+    methodCall.span = IrSpan{8, 1};
+    const MirFunction bound = fn({block("entry", {
+        methodCall, carrierBind("part", partKey, "%t1", "ref Str"),
+        useCarrier("part", partKey), ret(),
+    })});
+    expect(hasCode(allFindings(bound), "temporary-borrow-escape",
+                   MirFindingSeverity::Definite),
+           "borrow of anonymous temporary stored in a binding escapes");
+
+    // The same borrow used only inside the statement that
+    // created the temporary is transient and legal:
+    // println(make().view()).
+    const MirFunction transient = fn({block("entry", {
+        methodCall, useRef("%t1", "", false), ret(),
+    })});
+    expect(definite(allFindings(transient)) == 0,
+           "transient borrow of anonymous temporary passes");
+
+    // Returning the borrow is an escape too (a closure literal
+    // returning make().view() reaches MIR in this shape).
+    MirReturnInst escapeReturn;
+    escapeReturn.value = refValue("%t1", "", false);
+    escapeReturn.span = IrSpan{9, 1};
+    const MirFunction returned = fn({block("entry", {
+        methodCall, escapeReturn,
+    })});
+    expect(hasCode(allFindings(returned), "temporary-borrow-escape",
+                   MirFindingSeverity::Definite),
+           "returned borrow of anonymous temporary escapes");
+
+    // Returning a keyless named root (a parameter downgrade
+    // `return ref xs`, a static `return ref version`) or a
+    // projection temp rooted at one (`return ref xs[0]`) is
+    // not a temporary escape: parameters and statics carry
+    // their identity in the name.
+    MirReturnInst paramReturn;
+    paramReturn.value = refValue("xs", "", false);
+    paramReturn.value.useKind = MirUseKind::Borrow;
+    paramReturn.span = IrSpan{9, 1};
+    const MirFunction paramReturned = fn({block("entry", {
+        paramReturn,
+    })});
+    expect(definite(allFindings(paramReturned)) == 0,
+           "returned parameter borrow passes");
+    MirReturnInst projectionReturn;
+    projectionReturn.value = refValue("%t0", "", false);
+    projectionReturn.value.useKind = MirUseKind::Borrow;
+    projectionReturn.value.borrowRootName = "xs";
+    projectionReturn.span = IrSpan{9, 1};
+    const MirFunction projectionReturned = fn({block("entry", {
+        projectionReturn,
+    })});
+    expect(definite(allFindings(projectionReturned)) == 0,
+           "returned projection of parameter passes");
+
+    // A pick payload over a temporary scrutinee carrier is a
+    // scoped carrier: using it (or copying it into a fresh
+    // binding) inside the pick is legal, while assigning it to
+    // a binding declared before the pick lets it escape.
+    MirPickInst pick;
+    pick.value = value("%t2");
+    pick.value.type = "Maybe[ref Str]";
+    MirPickCase some;
+    some.tag = "Some";
+    some.bindings = {"slice"};
+    some.targetLabel = "some";
+    some.bindingKeys = {sliceKey};
+    some.bindingPlaceKinds = {MirPlaceKind::Ref};
+    MirPickCase none;
+    none.tag = "None";
+    none.targetLabel = "none";
+    pick.cases = {some, none};
+    pick.span = IrSpan{10, 1};
+    MirBindingInst copy;
+    copy.name = "again";
+    copy.type = "ref Str";
+    copy.init = refValue("slice", sliceKey, false);
+    copy.bindingKey = partKey;
+    copy.placeKind = MirPlaceKind::Ref;
+    copy.span = IrSpan{11, 1};
+    const MirFunction scoped = fn({
+        block("entry", {pick}),
+        block("some", {copy, useRef("again", partKey, false),
+                       go("join")}),
+        block("none", {go("join")}),
+        block("join", {ret()}),
+    });
+    expect(definite(allFindings(scoped)) == 0,
+           "pick payload over temporary used inside pick passes");
+
+    MirStoreInst assignOut;
+    assignOut.target = "out";
+    assignOut.value = refValue("slice", sliceKey, false);
+    assignOut.targetBindingKey = outKey;
+    assignOut.span = IrSpan{12, 1};
+    const MirFunction escaped = fn({
+        block("entry", {
+            carrierBind("out", outKey, "\"static\"", "ref Str"), pick}),
+        block("some", {assignOut, go("join")}),
+        block("none", {go("join")}),
+        block("join", {useCarrier("out", outKey), ret()}),
+    });
+    expect(hasCode(allFindings(escaped), "temporary-borrow-escape",
+                   MirFindingSeverity::Definite),
+           "pick payload over temporary assigned to outer binding escapes");
+}
+
 } // namespace claw::frontend::mir_analysis_tests

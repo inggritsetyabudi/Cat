@@ -20,7 +20,7 @@ val different = r1 is r3
 
 ## Buffer dan Circle — modul pendefinisi
 
-Pengganti ekspresi constructor historis §14 mempertahankan field dan argumen posisional. Literal lokal di bawah sengaja tidak diganti menjadi pemanggilan `new` rekursif. `Vec.new()` historis diganti literal `vec[]` dengan tipe dari field `data`. Cuplikan ini tidak mengklaim seluruh metode/kontrak Buffer dan Circle sudah dimigrasikan atau diuji compiler.
+Pengganti ekspresi constructor historis §14 mempertahankan field dan argumen posisional. Literal lokal di bawah sengaja tidak diganti menjadi pemanggilan `new` rekursif. Konstruktor koleksi historis diganti literal `vec[]` dengan tipe dari field `data`. Cuplikan ini tidak mengklaim seluruh metode/kontrak Buffer dan Circle sudah dimigrasikan atau diuji compiler.
 
 ```cat proposal
 shape Buffer {

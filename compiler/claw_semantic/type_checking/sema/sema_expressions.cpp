@@ -113,7 +113,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             spanOr(negatedSpan, intExpr->span),
                             "Integer literal '" +
                                 std::string(allowNegativeIntegerMagnitude ? "-" : "") +
-                                literal.magnitude + "' does not fit target type " + type.name + "." +
+                                displayIntegerMagnitude(literal) + "' does not fit target type " + type.name + "." +
                                 integerRangeHint(type.name));
                     }
                 }
@@ -127,7 +127,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         spanOr(negatedSpan, intExpr->span),
                         "Integer literal '" +
                             std::string(allowNegativeIntegerMagnitude ? "-" : "") +
-                            literal.magnitude + "' " + detail + type.name + "." +
+                            displayIntegerMagnitude(literal) + "' " + detail + type.name + "." +
                             integerRangeHint(type.name));
                 }
             } else {
@@ -1068,7 +1068,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         if (!integerLiteralFitsNegatedTarget(literal.magnitude, "Int32", target)) {
                             reportError(
                                 spanOr(negatedSpan, negatedIntegerLiteral->span),
-                                "Integer literal '-" + literal.magnitude +
+                                "Integer literal '-" + displayIntegerMagnitude(literal) +
                                     "' does not fit target type Int32." +
                                     integerRangeHint("Int32"));
                         }

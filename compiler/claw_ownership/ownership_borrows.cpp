@@ -780,17 +780,23 @@ void OwnershipChecker::releaseClosureCaptureTokens(
 
 bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
     std::unordered_set<std::string> visiting;
-    const std::function<bool(const ResolvedType&)> contains =
-        [&](const ResolvedType& candidate) -> bool {
+    const std::function<bool(const ResolvedType&, int)> contains =
+        [&](const ResolvedType& candidate, int depth) -> bool {
         if (candidate.name == "Fn") {
             return true;
         }
         for (const ResolvedType& param : candidate.params) {
-            if (contains(param)) {
+            if (contains(param, depth)) {
                 return true;
             }
         }
-        if (!semantic || !visiting.insert(candidate.describeQualified()).second) {
+        // Growing generic recursion (`choice C[T] {
+        // node(Vec[C[Vec[T]]]) }`) yields a new instantiation key
+        // per level, so the visiting set alone never stops it;
+        // bound nominal expansion depth like the owned-payload
+        // scans in ownership_core/mir_helpers.
+        if (!semantic || depth >= 128 ||
+            !visiting.insert(candidate.describeQualified()).second) {
             return false;
         }
         if (const ShapeInfo* shape = semantic->lookupShapeForType(candidate)) {
@@ -798,7 +804,7 @@ bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
                 buildTypeBindings(shape->typeParams, candidate.params);
             for (const auto& [fieldName, fieldType] : shape->fields) {
                 (void)fieldName;
-                if (contains(substituteType(fieldType, bindings))) {
+                if (contains(substituteType(fieldType, bindings), depth + 1)) {
                     return true;
                 }
             }
@@ -810,7 +816,7 @@ bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
             for (const auto& [tag, variant] : choice->variants) {
                 (void)tag;
                 for (const ResolvedType& payload : variant.payloadTypes) {
-                    if (contains(substituteType(payload, bindings))) {
+                    if (contains(substituteType(payload, bindings), depth + 1)) {
                         return true;
                     }
                 }
@@ -818,7 +824,7 @@ bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
         }
         return false;
     };
-    return contains(type);
+    return contains(type, 0);
 }
 
 void OwnershipChecker::checkClosureCarrierScope(
