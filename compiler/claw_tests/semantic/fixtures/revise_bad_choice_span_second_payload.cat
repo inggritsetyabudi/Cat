@@ -1,0 +1,15 @@
+choice TaggedSpanView {
+    view(Int32, Span[Int32])
+    none
+}
+
+fn main() -> Int32 {
+    var v = vec[7, 8, 9]
+    val c: TaggedSpanView = view(1, v.span())
+    v.push(10)
+    pick c {
+        view(n, sp) { println(sp[0] + n) }
+        none { println(0) }
+    }
+    return 0
+}
