@@ -75,7 +75,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | ekspresi terakhir blok = nilai (implicit return) | tail expression adalah hasil blok | N | SFI (`revise_implicit_return.cat`) |
 | `val name = expr` / `val name: Type = expr` | binding immutable | N | SFI Statements; FFI F-STMT-01 |
 | `var name = expr` / `var name: Type = expr` | binding mutable | N | FFI F-STMT-03 |
-| `var name: Type` tanpa inisialisasi | definite assignment: wajib terisi di semua jalur sebelum baca, tanpa zero default | N | SPEC Bindings; STATUS Ownership; CL22 uninit (`revise_uninit_native.cat`) |
+| `var name: Type` tanpa inisialisasi | definite assignment: wajib terisi di semua jalur sebelum baca, tanpa zero default; assign di operand kanan `and`/`or` kondisional (mungkin tak dievaluasi), baca sesudahnya `CAT0200` | N | SPEC Bindings; STATUS Ownership; CL22 uninit (`revise_uninit_native.cat`); CL23 short-circuit DA |
 | `val name: Type;` deferred, diisi tepat sekali | tepat sekali di semua jalur lalu immutable; view deferred memperoleh borrow saat assignment itu | N | SPEC Bindings; STATUS Ownership (drop flag parsial) |
 | baca mungkin-belum-terisi / `val` diisi dua kali | `CAT0200` mungkin-belum-terisi, beda dari maybe-moved `CAT0201` | R | SPEC Bindings; STATUS Ownership |
 | deklarasi tanpa inisialisasi tak pernah diisi | `warning[CAT0301]`, error di `--release` | R | SPEC Bindings |
@@ -85,6 +85,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | `view shape Name[s] { field: ref[s] T }` | shape pembawa borrow ter-scope lokal | N | SFI; FFI F-DECL-06 |
 | `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja | N | SFI; FFI F-DECL-07 |
 | payload choice bernama (deklarasi/pattern/konstruksi) | ditolak + hint bungkus shape | R | SFI; FFI F-DECL-07 |
+| payload choice borrowed (`ref`/`Str`/`Span[T]`, termasuk `Maybe[Span[T]]`/`Maybe[Str]`/`Result[ref T, ArenaError]` bersarang dan payload kedua) | payload choice wajib owned seperti field shape biasa; borrow tidak dilacak masuk choice, jadi ditolak `CAT0006` bertutor simpan owned/keep local | R | CL23 choice-span-payload (`revise_bad_choice_span_payload.cat` + 3 fixture sejenis) |
 | `contract Name { fn ... }` signature saja | kontrak perilaku; body metode bukan default method | C | FFI F-DECL-08 (MIR tanpa representasi contract) |
 | body metode di dalam `contract` | implementasi tempatnya di `implements` | R | FFI F-DECL-08 |
 | `implements Name { fn ... }` (`self`/`self: ref`/`ref mut`) | metode inherent/contract, dispatch statis | N | SFI; FFI F-DECL-09 |
@@ -329,7 +330,9 @@ hand-written/ArenaError Show + irisan return
 + irisan literal shape generik di konteks generik
 + irisan nama builtin bebas kapital
 + irisan pasangan konversi `Str.as_str`/`Str.to_string`
-+ irisan `String.from` staged non-`Str` 23 Des 2026. Ini bukan
++ irisan `String.from` staged non-`Str`
++ irisan penolakan payload choice borrowed 23 Des 2026.
+Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
 ledger G2 (509 ID: 96 `[diterima compiler]` / 289 `[diputuskan]`
 / 124 `[diusulkan]` sesudah irisan `String.from` staged
@@ -341,7 +344,7 @@ dibaca sebagai persen kelengkapan bahasa.
 | Kelompok | N | C | R | ? | Total |
 |---|---|---|---|---|---|
 | 1 Modul/share/import | 7 | 0 | 9 | 1 | 17 |
-| 2 Deklarasi | 16 | 2 | 8 | 0 | 26 |
+| 2 Deklarasi | 16 | 2 | 9 | 0 | 27 |
 | 3 Tipe dan generik | 16 | 1 | 6 | 0 | 23 |
 | 4 Ekspresi/operator/auto-deref | 24 | 0 | 12 | 1 | 37 |
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
@@ -350,7 +353,7 @@ dibaca sebagai persen kelengkapan bahasa.
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **117** | **8** | **66** | **2** | **193** |
+| **Total** | **117** | **8** | **67** | **2** | **194** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -640,8 +643,9 @@ compiler tidak dijalankan lokal (bukti CI).
   entri R pada irisan pasangan konversi, lalu entri
   `String.from/...` dipecah jadi entri N `String.as_str/...`
   dan entri R `String.from(...)` staged pada irisan
-  `String.from` (total 117/8/66/2 dari 193, dihitung ulang
-  mekanis dari entri tree hasil). Keputusan Setya
+  `String.from` (total gabungan dengan irisan payload choice
+  117/8/67/2 dari 194, dihitung ulang mekanis dari entri
+  tree hasil). Keputusan Setya
   23 Des 2026: `as_str()` meminjam tanpa alokasi — pada
   `String` view owner, pada `Str` pinjaman identitas terikat
   sumber yang sama (`"".as_str()` sah; mengganti/memindahkan
@@ -673,3 +677,21 @@ compiler tidak dijalankan lokal (bukti CI).
   `[diterima compiler]` pada irisan ini (509 ID, 96
   diterima / 289 diputuskan / 124 diusulkan). Sumber CL23
   str-string-conversion + string-from-staged.
+
+### Payload choice borrowed ditolak (23 Des 2026)
+
+- **Delta entri**: kelompok 2 bertambah satu entri R (total
+  gabungan integrasi12 + irisan `String.from` + irisan ini 117/8/67/2 dari 194);
+  ledger G2 tidak berubah. Audit borrow
+  23 Des membuktikan `Span[T]` di payload choice buatan pengguna
+  lolos check dan lolos dari owner-nya (use-after-free baca):
+  `analyzeChoiceDecl` hanya menolak view top-level
+  (`ref`/`Str`), sedangkan shape biasa sudah menolak semua
+  borrowed storage termasuk `Span` bersarang. Sekarang payload
+  choice memakai cek yang sama (`typeContainsBorrowedStorage`),
+  jadi `Span[T]`, `Maybe[Span[T]]`, `Maybe[Str]`,
+  `Result[ref T, ArenaError]`, dan payload kedua borrowed
+  ditolak `CAT0006` bertutor di deklarasi. `Span` lokal dan
+  `Maybe[Span[T]]` lokal tetap terlacak borrow seperti
+  sebelumnya (`CAT0202` saat owner dimutasi). Sumber CL23
+  choice-span-payload.
