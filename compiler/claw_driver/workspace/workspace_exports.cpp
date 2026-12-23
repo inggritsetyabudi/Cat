@@ -9,6 +9,69 @@ namespace claw::workspace {
 using namespace claw::frontend;
 using namespace workspace_detail;
 
+namespace {
+
+// A return type that carries a borrow of some owner: a view
+// (`ref T`, `Str`), a `Span`, or the Maybe/Result wrappers the
+// borrow checker treats as carriers. Mirrors the ownership
+// checker's carrier classification.
+bool returnCarriesBorrow(const ResolvedType& type) {
+    if (type.isView() || type.name == "Span") {
+        return true;
+    }
+    if (type.name == "Maybe" && type.params.size() == 1) {
+        const ResolvedType& payload = type.params.front();
+        return (payload.name == "Str" && payload.isView()) ||
+            (payload.name == "Span" && payload.params.size() == 1 &&
+             payload.viewKind.empty());
+    }
+    return type.name == "Result" && type.params.size() == 2 &&
+        type.params.front().isView() &&
+        type.params[1].name == "ArenaError";
+}
+
+// The export summary is built from the defining module's AST,
+// before its bodies are analyzed, so it cannot copy the
+// body-proven borrow source (`viewReturnSourceParam`) the local
+// checker derives. Leaving it unset made a borrowed result of a
+// cross-module method ownerless at the call site: the caller
+// could mutate or replace the receiver while the view was live
+// (use-after-free, borrow re-audit 2026-12-24). Derive the
+// source conservatively from the signature instead: a method
+// with a borrowed receiver hands back a borrow of the receiver
+// (source 0, counting `self`); a free function hands back a
+// borrow of its one borrowed parameter. Borrow-carrier
+// arguments are additionally tracked at the call site, so an
+// argument-sourced result stays covered; the only cost is that
+// a cross-module method returning a static view keeps its
+// receiver borrowed until the view's last use.
+void deriveExportedViewReturnSource(FunctionSignature& signature) {
+    if (!returnCarriesBorrow(signature.returnType) ||
+        signature.viewReturnSourceParam.has_value()) {
+        return;
+    }
+    if (signature.receiverType.has_value()) {
+        if (signature.receiverType->isView()) {
+            signature.viewReturnSourceParam = 0;
+        }
+        return;
+    }
+    std::optional<size_t> source;
+    for (size_t i = 0; i < signature.paramTypes.size(); ++i) {
+        if (!signature.paramTypes[i].isView() &&
+            !returnCarriesBorrow(signature.paramTypes[i])) {
+            continue;
+        }
+        if (source.has_value()) {
+            return; // ambiguous: call-site arg tracking covers it
+        }
+        source = i;
+    }
+    signature.viewReturnSourceParam = source;
+}
+
+} // namespace
+
 ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit& unit) {
     const std::string key = unit.path.string();
     const auto cached = exportCache.find(key);
@@ -121,6 +184,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 ? catalog.resolveType(fn->returnType.get(), fnTypeParams, &diagnostics)
                 : makePlainResolvedType("Unit");
             populateFunctionScopeMetadata(signature);
+            deriveExportedViewReturnSource(signature);
             // Defining module qualifies the identity, matching the MIR
             // linkage symbol; import aliases must not rewrite it.
             signature.identity = moduleName + "::" + fn->name;
@@ -237,6 +301,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                                           methodTypeParams, &diagnostics)
                     : makePlainResolvedType("Unit");
                 populateFunctionScopeMetadata(signature);
+                deriveExportedViewReturnSource(signature);
                 signature.isDeprecated = method->hasAnnotation("deprecated");
                 info.methods[method->name] = signature;
                 info.methodOrder.push_back(method->name);
@@ -399,6 +464,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 }
             }
             populateFunctionScopeMetadata(signature);
+            deriveExportedViewReturnSource(signature);
             signature.isDeprecated = method->hasAnnotation("deprecated");
             signature.identity =
                 moduleName + "::" + impl->typeName + "." + method->name;

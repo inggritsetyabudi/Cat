@@ -85,27 +85,55 @@ program, ketiadaan leak pada semua jalur (abort/panic dan siklus
 memori, keamanan terhadap serangan side-channel, dan perilaku
 sesudah proses menerima sinyal eksternal.
 
-### 1.3 Status teorema pada 23 Desember 2026: belum berlaku tanpa syarat
+### 1.3 Status teorema pada 24 Desember 2026: belum berlaku tanpa syarat
 
-Teorema di atas adalah kontrak yang harus ditegakkan; implementasi
-pada basis yang dinilai **belum memenuhinya**, dan dokumen ini tidak
-boleh dibaca sebagai klaim sebaliknya. Counterexample terbukti
-(audit borrow 23 Des 2026, 6 dari 97 probe berbahaya, satu akar
-masalah): `Span[T]` di payload `choice` buatan pengguna tidak
-didaftarkan sebagai borrow dari pemiliknya, sehingga pemilik boleh
-di-`push` (realloc), di-drop, dan `Span` boleh di-return keluar
-fungsi pemilik lokal — program lolos `check`+`build` debug dan
-release lalu membaca memori yang sudah dibebaskan (UAF-baca
-terbukti; UAF-tulis lewat jalur ini belum terbukti karena tulis
-lewat hasil `pick` ditolak CAT0202). Lane perbaikan sedang berjalan
-di worktree terpisah saat dokumen ini ditulis dan **belum merge ke
-`main`**; sampai perbaikan itu merge dan counterexample-nya menjadi
-fixture penolakan bernama, pernyataan yang jujur adalah: *teorema
-adalah target desain dengan satu counterexample kelas-borrow yang
-diketahui terbuka*, bukan jaminan yang berlaku.
+Teorema di atas adalah kontrak yang harus ditegakkan; dokumen ini
+tidak boleh dibaca sebagai klaim bahwa implementasi sudah
+memenuhinya tanpa syarat. Dua counterexample kelas-borrow yang
+ditemukan audit sudah ditutup dan menjadi fixture regresi:
 
-Celah lain yang tidak menggugurkan teorema secara langsung tetapi
-melemahkan argumennya dirinci di §6.
+1. Audit borrow 23 Des 2026: `Span[T]` di payload `choice`
+   buatan pengguna tidak didaftarkan sebagai borrow pemiliknya,
+   sehingga program lolos `check`+`build` lalu membaca memori
+   yang sudah dibebaskan. Ditutup PR #101 (payload borrowed
+   ditolak CAT0006).
+2. Audit borrow ulang adversarial 24 Des 2026 di main
+   `cec4b64` (PR #115), 157 probe baru (122 berbahaya, 35 sah/konservatif): hasil borrow
+   (`Span`/`Str`/`ref`) dari metode yang didefinisikan di modul
+   lain tidak terikat ke owner-nya di sisi pemanggil, karena
+   ringkasan ekspor signature tidak membawa sumber borrow yang
+   dibuktikan analisis badan di modul pendefinisi. Pemanggil
+   boleh `push` sampai realloc atau mengganti owner selagi view
+   hidup; UAF-baca terbukti debug dan release (nilai sampah dan
+   byte UTF-8 invalid), termasuk metode generik dan
+   argument-sourced. Ditutup slice audit ulang ini: ringkasan
+   ekspor menurunkan sumber borrow secara konservatif
+   (receiver untuk metode ber-receiver borrow, parameter borrow
+   tunggal untuk fungsi bebas), dan ownership checker
+   mengumpulkan semua kandidat owner (receiver + argumen
+   carrier) untuk hasil panggilan eksternal/closure yang
+   sumbernya tidak terbukti lokal. Harga konservatifnya:
+   metode lintas modul yang mengembalikan view statis atau
+   bersumber argumen tetap mengikat receiver sampai pemakaian
+   terakhir view; pemakaian sebelum mutasi owner dan rebind
+   sesudahnya tetap sah. Fixture:
+   `revise_bad_cross_module_method_span_push`,
+   `revise_bad_cross_module_method_ref_reassign`,
+   `revise_bad_cross_module_method_arg_source`, pasangan sah
+   `revise_cross_module_method_borrow`.
+
+Sesudah slice itu, audit ulang tidak menemukan counterexample
+baru pada 157 probe-nya (88/89 probe berbahaya satu berkas
+ditolak di `check`, satu-satunya yang jalan adalah `get` Id
+basi yang berakhir panic terkendali sesuai kontrak; probe
+multi-modul dan transfer pick/scan/closure/cabang semuanya
+ditolak di `check`; program sah pasangan jalan exact debug dan
+release kecuali permukaan staged yang ditolak bernama). Itu
+bukti test pada korpus audit, bukan bukti formal mekanis:
+pernyataan yang jujur tetap *teorema adalah target desain yang
+counterexample diketahuinya sudah ditutup dan diaudit ulang
+bersih pada korpus tersebut*, bukan jaminan tanpa syarat untuk
+semua program. Celah pelemah argumen dirinci di §6.
 
 ## 2. Asumsi dan trusted base
 

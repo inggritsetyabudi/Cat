@@ -1,0 +1,12 @@
+import src.lib.{ Holder, make_holder }
+
+fn main() {
+    var h = make_holder()
+    var sp = h.view()
+    println(sp[0] + sp[2])
+    h.values.push(4)
+    sp = h.view()
+    println(sp[3])
+    val r = h.get()
+    println(r)
+}

@@ -300,8 +300,13 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         state.isStaticBorrow = bind->value && isStaticBorrowExpr(bind->value.get());
         if (isBorrowCarrierType(bindingType) && bind->value) {
             // The initializer moves a source Span binding, so a proven
-            // mutable Span keeps its proof on the copy.
-            if (auto token = resolveBorrowToken(bind->value.get(), bindingType, false, true)) {
+            // mutable Span keeps its proof on the copy. An
+            // external/closure call result has no proven single
+            // source, so it takes the multi-candidate path below
+            // even when a conservative token resolves.
+            std::optional<BorrowToken> token;
+            if (!callResultSourceUnproven(bind->value.get()) &&
+                (token = resolveBorrowToken(bind->value.get(), bindingType, false, true))) {
                 token->borrowId = nextBorrowId++;
                 token->carrierBindingKey = bind->backendBindingKey;
                 std::optional<std::pair<size_t, size_t>> targetPosition;
@@ -498,7 +503,9 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                         }
                     }
                     if (assign->value) {
-                        if (auto token = resolveBorrowToken(assign->value.get(), state.type)) {
+                        std::optional<BorrowToken> token;
+                        if (!callResultSourceUnproven(assign->value.get()) &&
+                            (token = resolveBorrowToken(assign->value.get(), state.type))) {
                             token->borrowId = nextBorrowId++;
                             token->carrierBindingKey = state.backendBindingKey;
                             const auto targetPosition = findBindingPosition(state.bindingIdentity);

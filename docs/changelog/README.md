@@ -2,8 +2,9 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (274 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (275 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-24-borrow-reaudit-cross-module-method.md`](./2026-12-24-borrow-reaudit-cross-module-method.md) — Audit borrow ulang: hasil borrow metode lintas modul terikat owner — 24 Des 2026
 - [`2026-12-23-legacy-soft-delete-gapfill.md`](./2026-12-23-legacy-soft-delete-gapfill.md) — Penghapusan soft-delete legacy: gap-fill A6/A10/A1-dokumen (23 Des 2026)
 - [`2026-12-23-oob-trap-message.md`](./2026-12-23-oob-trap-message.md) — Pesan trap OOB bernama — 23 Des 2026
 - [`2026-12-23-check-build-parity-closure-escape.md`](./2026-12-23-check-build-parity-closure-escape.md) — Paritas check-build: closure escape dan static take ditolak di check (23 Des 2026)
