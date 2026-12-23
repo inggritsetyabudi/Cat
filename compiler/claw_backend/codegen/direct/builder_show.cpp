@@ -405,7 +405,8 @@ llvm::Value* FunctionBuilder::emit_show_string(
 // `Empty { }`), a choice as its variant, `ok(1)` / `none`
 // (ArenaError included: `StaleId`), a tuple as `(1, true)`, a
 // Vec/Array/Span as its collection literal `[1, 2, 3]`, a Range
-// as `1..3` / `1..=3`. Field/payload/element text recurses
+// as `1..3` / `1..=3`, an Anchor as `Anchor.new(payload)`.
+// Field/payload/element text recurses
 // through each member's own Show with no extra quoting, so a
 // String or Char member appears as itself; a hand-written Show
 // member dispatches to its method.
@@ -475,6 +476,21 @@ llvm::Value* FunctionBuilder::emit_show_body(
         builder.SetInsertPoint(done_block);
         emit_show_buffer_append_literal(state, "]");
         return emit_show_buffer_finish(state);
+    }
+    if (info.kind == DirectTypeKind::Anchor) {
+        // The slot holds the heap cell pointer; the payload
+        // lives at the cell and is borrowed by the rendering,
+        // dropped exactly once with its Anchor, never here.
+        auto* pointer_type =
+            llvm::PointerType::getUnqual(module_builder.context);
+        llvm::LoadInst* cell = builder.CreateLoad(
+            pointer_type, address, temp_name("show.anchor.cell"));
+        cell->setAlignment(llvm::Align(8));
+        std::vector<ShowTextPart> parts;
+        append_show_literal(parts, "Anchor.new(");
+        append_show_part(parts, cell, info.element_type);
+        append_show_literal(parts, ")");
+        return assemble_show_string(parts);
     }
     if (info.kind == DirectTypeKind::Range) {
         std::vector<ShowTextPart> parts;

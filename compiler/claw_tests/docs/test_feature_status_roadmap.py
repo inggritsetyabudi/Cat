@@ -105,7 +105,9 @@ class TestRoadmapInventory(unittest.TestCase):
         # promoted decided -> accepted 2026-12-23 on the
         # revise_bad_string_from_* rejection fixtures:
         # 509 ID, 96/289/124)
-        self.assertEqual(counts['[diterima compiler]'], 96)
+        # (Anchor Show native G2-ANCHOR-SHOW-NATIVE added accepted
+        # 2026-12-23: 510 ID, 97/289/124)
+        self.assertEqual(counts['[diterima compiler]'], 97)
         self.assertEqual(counts['[diputuskan]'], 289)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

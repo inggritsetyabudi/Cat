@@ -1,0 +1,10 @@
+// Decision (Setya, 2026-12-23): f-string interpolation of an
+// `Arena` is rejected by name; show an element taken through
+// `get(id)` instead of the container itself.
+fn main() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(42)
+    println(f"arena={arena}")
+    println(arena.get(id))
+    return 0
+}

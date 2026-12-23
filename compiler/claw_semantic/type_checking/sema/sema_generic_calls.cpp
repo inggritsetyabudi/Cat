@@ -344,6 +344,10 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
                    " { ... } }` by hand and return that variant "
                    "(`@derive(Default)` on a choice is rejected by "
                    "design).";
+        } else if (const std::string builtin_hint =
+                       builtinNoShowDefaultHint(targetType, "Default");
+                   !builtin_hint.empty()) {
+            hint = builtin_hint;
         } else {
             hint = " Hint: add `@derive(Default)` to '" + typeName +
                    "', or write `implements " + targetType.describe() +

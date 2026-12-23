@@ -38,6 +38,59 @@ bool isBuiltinContractName(const std::string& name) {
            canonical == "Send" || canonical == "Sync";
 }
 
+std::string builtinNoShowDefaultHint(const ResolvedType& type,
+                                     const std::string& contract) {
+    if (type.name == "Anchor") {
+        // Anchor shows as its construction only when the payload
+        // shows, and has no Default at all; neither is fixed by
+        // an `implements` block the orphan rule would reject.
+        if (contract == "Show") {
+            return " Hint: `Anchor[T]` shows as "
+                   "`Anchor.new(payload)` only when the payload "
+                   "implements `Show`; give the payload type "
+                   "`Show`, wrap the value in your own shape, or "
+                   "show the payload obtained through `get` "
+                   "instead.";
+        }
+        return " Hint: `Anchor[T]` has no `Default`, so no "
+               "payload is chosen for you; construct "
+               "`Anchor.new(payload)` explicitly, or wrap the "
+               "value in your own shape and implement `Default` "
+               "for the wrapper.";
+    }
+    if (type.name != "Id" && type.name != "Arena" &&
+        type.name != "Pool") {
+        return "";
+    }
+    // Neither `@derive` nor a hand-written `implements` can fix
+    // these: the type and the contract are both builtin, so the
+    // orphan rule rejects the block. Decision (Setya,
+    // 2026-12-23): `Id`/`Arena`/`Pool` have no `Show` at all --
+    // the element is shown, never the handle or container.
+    if (contract == "Show") {
+        if (type.name == "Id") {
+            return " Hint: '" + type.describe() +
+                   "' is an opaque handle and does not implement "
+                   "`Show` by design; do not show the handle "
+                   "itself -- take the element through "
+                   "`get(id)` on its `Arena`/`Pool` (or "
+                   "`try_get(id)`) and show that element "
+                   "instead.";
+        }
+        return " Hint: '" + type.describe() +
+               "' does not implement `Show` by design; do not "
+               "show the container itself -- take an element "
+               "through `get(id)` (or `try_get(id)`) and show "
+               "that element instead.";
+    }
+    return " Hint: '" + type.describe() +
+           "' does not implement `" + contract +
+           "`; construct it explicitly (`Arena[T].new()` / "
+           "`Pool[T, N].new()`; an `Id` comes from `alloc`), "
+           "or wrap the value in your own shape and implement `" +
+           contract + "` for the wrapper.";
+}
+
 std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type) {
     auto copy = std::make_unique<TypeNode>();
     copy->span = type.span;
@@ -381,11 +434,19 @@ bool SemanticAnalyzer::satisfiesContract(
         if (type.name == "Span" || type.name == "Range") {
             return show && allParams(1);
         }
-        // `Id[T]` is opaque and has no text form (PRD section 21);
-        // `Arena[T]`/`Pool[T, N]`/`Anchor[T]` have no canonical
-        // Show/Default either. A wrapper shape is the way.
+        if (type.name == "Anchor") {
+            // Construction form (Setya, 2026-12-23): an Anchor
+            // prints as it is constructed, `Anchor.new(payload)`,
+            // so it shows exactly when its payload shows. It has
+            // no Default: no payload is chosen for the programmer.
+            return show && allParams(1);
+        }
+        // Decision (Setya, 2026-12-23): `Id[T]`/`Arena[T]`/
+        // `Pool[T, N]` have no `Show` -- the diagnostic tutors
+        // taking the element through `get` and showing that
+        // element, never the handle or container itself.
         if (type.name == "Id" || type.name == "Arena" ||
-            type.name == "Pool" || type.name == "Anchor") {
+            type.name == "Pool") {
             return false;
         }
     }
@@ -636,11 +697,16 @@ void SemanticAnalyzer::checkBoundChecks(
                    "' or the contract (`@derive(Default)` on a "
                    "choice is rejected by design).";
         } else if (check.contract == "Show" || check.contract == "Default") {
+            hint = builtinNoShowDefaultHint(check.actual, check.contract);
+            if (!hint.empty()) {
+                // fall through with the builtin tutor
+            } else {
             hint = " Hint: add `@derive(" + check.contract + ")` to '" +
                    check.actual.name + "', or write `implements " +
                    check.actual.describe() + " with " + check.contract +
                    " { ... }` in the module that defines '" +
                    check.actual.name + "' or the contract.";
+            }
         } else if (check.contract == "Send" || check.contract == "Sync") {
             hint = " Hint: '" + check.contract +
                    "' is derived automatically from the contents of '" +

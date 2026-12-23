@@ -1,0 +1,22 @@
+// PRD section 22 point 3, construction form decided
+// 2026-12-23: `Anchor[T]` implements `Show` exactly when `T`
+// does and prints as it is constructed, `Anchor.new(payload)`.
+// Native execution is pinned by revise_anchor_show_native.cat.
+@derive(Show)
+shape Holder {
+    cell: Anchor[Int32]
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    val cell = Anchor.new(42)
+    println(cell.show())
+    println(f"cell={cell}")
+    println(show_it(ref cell))
+    val holder = Holder { cell: Anchor.new(7) }
+    println(holder.show())
+    return cell.get() - 42
+}

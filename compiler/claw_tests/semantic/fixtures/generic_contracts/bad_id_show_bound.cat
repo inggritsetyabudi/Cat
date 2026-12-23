@@ -1,0 +1,13 @@
+// Decision (Setya, 2026-12-23): an `Id` does not satisfy a
+// `T: Show` bound; show the element taken through `get(id)`
+// on its arena instead of the handle itself.
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(42)
+    println(show_it(ref id))
+    return 0
+}

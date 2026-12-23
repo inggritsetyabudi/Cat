@@ -277,7 +277,7 @@ milik; f-string interpolasi wajib `Show` tanpa mini-bahasa format.
 | closure di fn/metode generik menyebut parameter tipe `T` (tangkapan pinjam/`move` nilai `T`, signature `fn(T) -> T`, `T.default()`/bound `Show`/`Default`/kontrak pengguna di badan, closure bersarang, return/simpan/mutasi tangkapan `move`) | satu salinan outlined per set argumen tipe konkret yang disebutnya, dedupe; tangkapan carrier `ref T` dan signature owned pada argumen owned tetap R bernama seperti padanan konkretnya | N | CL23 monomorph-closure-native (`revise_monomorph_closure.cat` exact + sanitizer, workspace lintas modul) |
 | f-string `f"...{expr}..."`, `{{`/`}}`, bersarang | interpolasi wajib `Show`, hasil `String` | N | STATUS Literals + matrix S12 (builtin Show native); SFI f-string row |
 | f-string interpolasi tipe `@derive(Show)` | bentuk konstruksi persis, rekursi field/payload tanpa pengutipan | N | CL23 derive-show-native (`revise_derive_show_native.cat` exact + sanitizer) |
-| f-string interpolasi tipe `Show` tulisan tangan/kontainer/`ArenaError` | dispatch metode manual (generik konkret termasuk) dan kontainer `[elemen, ...]` dari ekspansi, teks sama dengan `value.show()` | N | CL23 container-show-native (`revise_container_show_native.cat` exact + sanitizer) |
+| f-string interpolasi tipe `Show` tulisan tangan/kontainer/`ArenaError`/`Anchor` | dispatch metode manual (generik konkret termasuk), kontainer `[elemen, ...]`, dan `Anchor.new(payload)` dari ekspansi, teks sama dengan `value.show()` | N | CL23 container-show-native + anchor-show-native (`revise_container_show_native.cat`, `revise_anchor_show_native.cat` exact + sanitizer) |
 | format spec f-string `{x:spec}` | tanpa mini-bahasa format | R | SFI f-string row |
 
 ## 9. Foreign / raw
@@ -311,7 +311,7 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 | `@derive(Default)` shape (termasuk generik argumen konkret, lintas modul share) + `Type.default()` | bangun per field nilai nol/default field-nya | N | CL22 derive-default-native (`revise_derive_default_native.cat` exact + sanitizer) |
 | `Default` builtin scalar/teks/Unit + kontainer (`Vec` kosong, `Array` per elemen, `Maybe` `None`) | satu cara `Type.default()` untuk nilai yang sudah dipin kontrak | N | CL22 derive-default-native; STATUS Annotations |
 | `@derive(Show)` / `value.show()` derive | bentuk konstruksi: `Point { x: 1, y: 2 }`, `ok(1)`/`none`, String/Char apa adanya, bersarang/generik konkret/tuple/Maybe/Result rekursi | N | CL23 derive-show-native (`revise_derive_show_native.cat` + workspace exact) |
-| `Show` kontainer/tulisan tangan/`ArenaError` (field/payload/elemen/bound/f-string) | `Vec`/`Array`/`Span` sebagai literal koleksi `[elemen, ...]`, `Range` sebagai `1..3`/`1..=3`, dispatch metode manual generik konkret, `ArenaError` nama varian; `Set`/`Map`/`Queue` tetap R bernama | N | CL23 container-show-native (`revise_container_show_native.cat` exact + sanitizer, workspace exact) |
+| `Show` kontainer/tulisan tangan/`ArenaError`/`Anchor` (field/payload/elemen/bound/f-string) | `Vec`/`Array`/`Span` sebagai literal koleksi `[elemen, ...]`, `Range` sebagai `1..3`/`1..=3`, dispatch metode manual generik konkret, `ArenaError` nama varian, `Anchor` sebagai konstruksinya `Anchor.new(payload)`; `Set`/`Map`/`Queue` dan `Id`/`Arena`/`Pool` tetap R bernama (Id opaque tanpa pencetakan PRD §21 butir 2; Arena/Pool tanpa ekspresi konstruksi penama elemen) | N | CL23 container-show-native + anchor-show-native (`revise_container_show_native.cat`, `revise_anchor_show_native.cat` exact + sanitizer, workspace exact) |
 | `Show` builtin scalar/teks (lewat interpolasi f-string) | render builtin ke `String` owned | N | STATUS Annotations; FFI F-BUILTIN-09 |
 | `@derive(Default)` choice | ditolak by design di frontend pada deklarasi, dipakai atau tidak (keputusan Setya 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
 | `Default` tulisan tangan (field derive/elemen `Array`/impl generik konkret/bound `T: Default`/share lintas modul) | dispatch ke metode `default()` manual tepat sekali per nilai; `Vec`/`Maybe` elemen manual tetap kosong/`None` tanpa dispatch; derive choice `Default` tetap R by design | N | CL23 default-dispatch-native (`revise_default_dispatch_native.cat` exact + sanitizer, workspace exact) |
@@ -331,12 +331,12 @@ hand-written/ArenaError Show + irisan return
 + irisan nama builtin bebas kapital
 + irisan pasangan konversi `Str.as_str`/`Str.to_string`
 + irisan `String.from` staged non-`Str`
-+ irisan penolakan payload choice borrowed 23 Des 2026.
-Ini bukan
++ irisan penolakan payload choice borrowed
++ irisan `Anchor` Show
+23 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (509 ID: 96 `[diterima compiler]` / 289 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah irisan `String.from` staged
-23 Des 2026, CL23) —
+ledger G2 (510 ID: 97 `[diterima compiler]` / 289 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah irisan-irisan 23 Des 2026, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -718,3 +718,29 @@ compiler tidak dijalankan lokal (bukti CI).
   `Maybe[Span[T]]` lokal tetap terlacak borrow seperti
   sebelumnya (`CAT0202` saat owner dimutasi). Sumber CL23
   choice-span-payload.
+### Anchor Show; Id/Arena/Pool Show tetap R (23 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  117/8/67/2 dari 194 sesudah integrasi12 + payload choice borrowed + String.from staged); entri `Show` kontainer/tulisan
+  tangan/`ArenaError` (kelompok 10) dan entri f-string
+  interpolasi (kelompok 8) diperluas ke `Anchor[T]`, yang
+  mencetak persis bentuk konstruksinya `Anchor.new(payload)`
+  bila payload-nya `Show` — field derive, elemen kontainer,
+  payload `Maybe`, payload tulisan tangan/generik konkret,
+  bound `T: Show` cara yang sama
+  (`revise_anchor_show_native.cat` exact debug+release +
+  sanitizer, `anchor_show.cat` check-pass). `Id`/`Arena`/
+  `Pool` Show tetap R bernama by design — keputusan Setya
+  23 Des 2026: ketiganya tidak bisa di-`Show` di posisi
+  mana pun (`.show()`, f-string, field derive, bound
+  generik), diagnostiknya bertutor mengambil elemen lewat
+  `get(id)`/`try_get(id)` lalu men-`Show` elemen itu,
+  bukan handle/kontainernya dan bukan `implements` yang
+  ditolak orphan (`bad_id_arena_pool_show.cat`,
+  `bad_arena_show_fstring.cat`,
+  `bad_pool_show_derive_field.cat`,
+  `bad_id_show_bound.cat` check-fail). Ini keputusan
+  final, bukan residual menunggu keputusan. Ledger +1 baris `G2-ANCHOR-SHOW-NATIVE`
+  (510 ID, 97 diterima / 289 diputuskan /
+  124 diusulkan sesudah integrasi di atas integrasi12
+  as_str/to_string + docs self-hosting). Sumber CL23 anchor-show-native.
