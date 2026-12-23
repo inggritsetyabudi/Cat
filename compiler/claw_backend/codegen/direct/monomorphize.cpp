@@ -115,6 +115,36 @@ bool mentions_param(const std::string& text, const Substitution& subst) {
     return substitute_type(text, subst) != text;
 }
 
+// The subset of substitution parameters a type spelling (or a
+// callee spelled `T` / `T.method`) actually mentions, using the
+// same whole-token, unqualified rule as substitute_type. A
+// closure copy is keyed by only the parameters it mentions, so
+// instantiations that differ in an unmentioned parameter share
+// one outlined copy.
+void collect_mentioned_params(
+    const std::string& text, const Substitution& subst,
+    std::set<std::string>& mentioned) {
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (std::isalpha(static_cast<unsigned char>(text[i])) != 0 ||
+            text[i] == '_') {
+            std::size_t j = i;
+            while (j < text.size() && is_ident_char(text[j])) {
+                ++j;
+            }
+            const std::string token = text.substr(i, j - i);
+            const bool qualified =
+                i >= 2 && text[i - 1] == ':' && text[i - 2] == ':';
+            if (!qualified && subst.contains(token)) {
+                mentioned.insert(token);
+            }
+            i = j;
+        } else {
+            ++i;
+        }
+    }
+}
+
 void substitute_value(LirValue& value, const Substitution& subst) {
     value.type = substitute_type(value.type, subst);
 }
@@ -202,6 +232,99 @@ void substitute_inst(LirInst& inst, const Substitution& subst) {
             v.type = substitute_type(v.type, subst);
         },
         [&](LirDefectInst&) {},
+    }, inst);
+}
+
+// Every type spelling substitute_inst would rewrite, collected
+// instead: a closure whose signature and captures are concrete
+// can still mention a parameter only in its body (`T.default()`,
+// a drop of `T`, a bound call on a `T` temporary), and that
+// mention is what makes its outlined copy per-instantiation.
+void collect_inst_mentioned_params(
+    const LirInst& inst, const Substitution& subst,
+    std::set<std::string>& mentioned) {
+    const auto from_value = [&](const LirValue& value) {
+        collect_mentioned_params(value.type, subst, mentioned);
+    };
+    std::visit(Overloaded{
+        [&](const LirObjectInst& v) {
+            collect_mentioned_params(v.type, subst, mentioned);
+        },
+        [&](const LirPhiInst& v) {
+            collect_mentioned_params(v.type, subst, mentioned);
+            for (const auto& input : v.inputs) from_value(input.value);
+        },
+        [&](const LirBoundsCheckInst& v) {
+            if (v.receiver) from_value(*v.receiver);
+            for (const auto& arg : v.args) from_value(arg);
+        },
+        [&](const LirStoreInst& v) { from_value(v.value); },
+        [&](const LirStoreFieldInst& v) {
+            from_value(v.object);
+            from_value(v.value);
+        },
+        [&](const LirReturnInst& v) { from_value(v.value); },
+        [&](const LirDiscardInst& v) { from_value(v.value); },
+        [&](const LirDropInst& v) {
+            collect_mentioned_params(v.type, subst, mentioned);
+        },
+        [&](const LirDropFlagInst&) {},
+        [&](const LirBranchInst& v) { from_value(v.condition); },
+        [&](const LirGotoInst&) {},
+        [&](const LirIterNextInst& v) {
+            collect_mentioned_params(v.itemType, subst, mentioned);
+            from_value(v.iterable);
+        },
+        [&](const LirScanInitInst& v) {
+            collect_mentioned_params(v.itemType, subst, mentioned);
+            from_value(v.iterable);
+        },
+        [&](const LirSwitchInst& v) { from_value(v.value); },
+        [&](const LirTryInst& v) { from_value(v.value); },
+        [&](const LirChoiceMakeInst& v) {
+            collect_mentioned_params(v.type, subst, mentioned);
+            for (const auto& payload : v.payloads) from_value(payload);
+        },
+        [&](const LirBreakInst&) {},
+        [&](const LirContinueInst&) {},
+        [&](const LirCallInst& v) {
+            collect_mentioned_params(v.callee, subst, mentioned);
+            for (const auto& arg : v.args) from_value(arg);
+            collect_mentioned_params(v.type, subst, mentioned);
+            if (v.builtinReceiver) from_value(*v.builtinReceiver);
+            for (const auto& arg : v.typeArgs) {
+                collect_mentioned_params(arg, subst, mentioned);
+            }
+        },
+        [&](const LirFieldInst& v) {
+            from_value(v.object);
+            collect_mentioned_params(v.type, subst, mentioned);
+        },
+        [&](const LirIndexInst& v) {
+            from_value(v.object);
+            from_value(v.index);
+            collect_mentioned_params(v.type, subst, mentioned);
+        },
+        [&](const LirStrRangeViewInst& v) {
+            from_value(v.receiver);
+            from_value(v.range);
+            collect_mentioned_params(v.type, subst, mentioned);
+        },
+        [&](const LirStoreIndexInst& v) {
+            from_value(v.object);
+            from_value(v.index);
+            from_value(v.value);
+        },
+        [&](const LirUnaryInst& v) {
+            from_value(v.operand);
+            collect_mentioned_params(v.type, subst, mentioned);
+        },
+        [&](const LirBinaryInst& v) {
+            from_value(v.left);
+            from_value(v.right);
+            collect_mentioned_params(v.type, subst, mentioned);
+        },
+        [&](const LirDefectInst&) {},
     }, inst);
 }
 
@@ -394,12 +517,26 @@ struct Monomorphizer {
     // even when a function's moduleName spelling differs from
     // the module's own name.
     std::map<std::string, std::size_t> template_module;
+    // Outlined closure bodies (`closure#N`), indexed the same
+    // way, so a closure created inside a generic template can
+    // be instantiated per concrete type argument alongside it.
+    std::map<std::string, const LirFunction*> closures_by_symbol;
+    std::map<std::string, const LirFunction*> closures_by_name;
+    std::map<std::string, std::size_t> closure_module;
+    // (outlined symbol, mentioned type arguments) -> copy.
+    std::map<std::string, std::pair<std::string, std::string>>
+        closure_instantiations;
     std::set<std::string> existing_symbols;
     // (template symbol, type arguments) -> instantiation symbol.
     std::map<std::string, std::string> instantiations;
     std::map<std::string, std::string> instantiation_names;
     // Instantiated bodies, appended to the template's module.
+    // Closure copies append after template copies, mirroring
+    // the frontend outlining order (creator first, outlined
+    // body last), so admission names a staged capture at its
+    // creation site instead of inside the outlined body.
     std::map<std::size_t, std::vector<LirFunction>> emitted;
+    std::map<std::size_t, std::vector<LirFunction>> emitted_closures;
     std::size_t emitted_count = 0;
 
     explicit Monomorphizer(const LirProgram& program) : input(program) {
@@ -418,6 +555,15 @@ struct Monomorphizer {
                             templates_by_name[fn->name] = nullptr;
                         } else {
                             templates_by_name[fn->name] = fn;
+                        }
+                    }
+                    if (fn->name.starts_with("closure#")) {
+                        closures_by_symbol[fn->linkage.symbol] = fn;
+                        closure_module[fn->linkage.symbol] = m;
+                        if (closures_by_name.contains(fn->name)) {
+                            closures_by_name[fn->name] = nullptr;
+                        } else {
+                            closures_by_name[fn->name] = fn;
                         }
                     }
                 } else if (const auto* shape = std::get_if<LirShape>(&decl)) {
@@ -471,6 +617,206 @@ struct Monomorphizer {
         }
         const auto found = templates_by_name.find(call.callee);
         return found != templates_by_name.end() ? found->second : nullptr;
+    }
+
+    const LirFunction* resolve_closure(const LirCallInst& call) const {
+        if (!call.calleeSymbol.empty()) {
+            const auto found = closures_by_symbol.find(call.calleeSymbol);
+            if (found != closures_by_symbol.end()) {
+                return found->second;
+            }
+        }
+        const auto found = closures_by_name.find(call.callee);
+        return found != closures_by_name.end() ? found->second : nullptr;
+    }
+
+    // Parameters an outlined closure mentions in its signature
+    // or body, transitively through closures it creates: an
+    // outer closure with a concrete signature whose inner
+    // closure mentions `T` still needs a per-instantiation
+    // copy, or the inner body would keep the parameter type.
+    void collect_closure_mentioned(
+        const LirFunction& outlined, const Substitution& subst,
+        std::set<std::string>& mentioned,
+        std::set<std::string>& visited) const {
+        if (!visited.insert(outlined.linkage.symbol).second) {
+            return;
+        }
+        for (const LirParam& param : outlined.params) {
+            collect_mentioned_params(param.type, subst, mentioned);
+        }
+        collect_mentioned_params(outlined.returnType, subst, mentioned);
+        for (const LirBlock& block : outlined.blocks) {
+            for (const LirInst& inst : block.insts) {
+                collect_inst_mentioned_params(inst, subst, mentioned);
+                const auto* call = std::get_if<LirCallInst>(&inst);
+                if (call == nullptr) {
+                    continue;
+                }
+                const std::string tag = call->builtinTag.value_or("");
+                if (tag != "Closure.create" &&
+                    tag != "Closure.create_move") {
+                    continue;
+                }
+                if (const LirFunction* inner = resolve_closure(*call)) {
+                    collect_closure_mentioned(
+                        *inner, subst, mentioned, visited);
+                }
+            }
+        }
+    }
+
+    // Instantiate one outlined closure body at one substitution,
+    // returning the copy's (name, symbol). The copy keeps the
+    // `closure#N` name prefix admission requires, with the same
+    // mangled suffix discipline as a template copy, and is
+    // keyed by only the parameters it mentions. Capture pass
+    // kinds mirror the frontend outlining rule (a mutated
+    // capture arrives as `ref mut` into its environment slot, a
+    // scalar capture by value, anything else direct from the
+    // environment); closure-parameter and return pass kinds are
+    // recomputed like a template signature. Nested closures
+    // instantiate recursively and generic calls in the body
+    // resolve against the substituted types, so the copy goes
+    // through the exact admission/builder path a hand-written
+    // concrete closure takes -- including its named rejections
+    // (a `ref T` carrier capture, an owned signature at an
+    // owned type argument).
+    std::pair<std::string, std::string> instantiate_closure(
+        const LirFunction& caller, const LirCallInst& call,
+        const LirFunction* outlined, const Substitution& subst,
+        const std::set<std::string>& mentioned) {
+        std::string key = outlined->linkage.symbol;
+        std::string suffix = "$mono$";
+        for (const std::string& param : mentioned) {
+            key += "\n" + subst.at(param);
+            if (suffix.size() > 6) {
+                suffix += "$";
+            }
+            suffix += encode_type_arg(subst.at(param));
+        }
+        const auto existing = closure_instantiations.find(key);
+        if (existing != closure_instantiations.end()) {
+            return existing->second;
+        }
+        if (emitted_count >= kMaxInstantiations) {
+            reject_staged(caller, call,
+                "more than " + std::to_string(kMaxInstantiations) +
+                    " distinct instantiations (polymorphic "
+                    "recursion expands without bound)",
+                "make the recursion concrete at one type today.");
+        }
+        const std::string symbol = outlined->linkage.symbol + suffix;
+        const std::string name = outlined->name + suffix;
+        if (existing_symbols.contains(symbol)) {
+            reject_staged(caller, call,
+                "an instantiation symbol that collides with '" +
+                    symbol + "'",
+                "rename the generic function today.");
+        }
+        existing_symbols.insert(symbol);
+        // Register before rewriting the body so a generic call
+        // inside the closure that instantiates the enclosing
+        // template again dedupes onto this same copy.
+        closure_instantiations[key] = {name, symbol};
+        ++emitted_count;
+
+        const std::size_t capture_count = call.args.size();
+        LirFunction copy = *outlined;
+        copy.name = name;
+        copy.typeParams.clear();
+        copy.bounds.clear();
+        copy.linkage.symbol = symbol;
+        copy.linkage.linkage = LinkageKind::Internal;
+        // Nested closures first, while their creation sites
+        // still spell the parameter types mention detection
+        // reads; substitution below then rewrites every type
+        // spelling in this body, nested creation sites included.
+        instantiate_closures_in_body(copy, subst);
+        for (std::size_t i = 0; i < copy.params.size(); ++i) {
+            LirParam& param = copy.params[i];
+            const bool mentions = mentions_param(param.type, subst);
+            param.type = substitute_type(param.type, subst);
+            if (!mentions) {
+                continue;
+            }
+            if (i < capture_count) {
+                param.passKind =
+                    normalize_direct_type(param.type)
+                            .starts_with("ref mut ")
+                        ? AbiPassKind::Borrow
+                        : is_scalar_spelling(param.type)
+                              ? AbiPassKind::Scalar
+                              : AbiPassKind::Direct;
+            } else if (
+                const auto kind =
+                    substituted_pass_kind(types, param.type)) {
+                param.passKind = *kind;
+            }
+        }
+        const bool return_mentions =
+            mentions_param(copy.returnType, subst);
+        copy.returnType = substitute_type(copy.returnType, subst);
+        if (return_mentions) {
+            if (const auto kind =
+                    substituted_pass_kind(types, copy.returnType)) {
+                copy.returnPassKind = *kind;
+            }
+        }
+        for (LirBlock& block : copy.blocks) {
+            for (LirInst& inst : block.insts) {
+                substitute_inst(inst, subst);
+            }
+        }
+        rewrite_body(copy, subst);
+        emitted_closures[closure_module[outlined->linkage.symbol]]
+            .push_back(std::move(copy));
+        return {name, symbol};
+    }
+
+    // Rewrite every closure creation in one body whose outlined
+    // closure mentions a substitution parameter to its
+    // per-instantiation copy. A closure mentioning none is
+    // concrete already and stays shared. Runs before the body's
+    // own type substitution, while creation sites still spell
+    // the parameter types.
+    void instantiate_closures_in_body(
+        LirFunction& function, const Substitution& subst) {
+        if (subst.empty()) {
+            return;
+        }
+        for (LirBlock& block : function.blocks) {
+            for (LirInst& inst : block.insts) {
+                auto* call = std::get_if<LirCallInst>(&inst);
+                if (call == nullptr) {
+                    continue;
+                }
+                const std::string tag = call->builtinTag.value_or("");
+                if (tag != "Closure.create" &&
+                    tag != "Closure.create_move") {
+                    continue;
+                }
+                const LirFunction* outlined = resolve_closure(*call);
+                if (outlined == nullptr) {
+                    continue; // admission names it
+                }
+                std::set<std::string> mentioned;
+                collect_mentioned_params(call->type, subst, mentioned);
+                for (const LirValue& arg : call->args) {
+                    collect_mentioned_params(arg.type, subst, mentioned);
+                }
+                std::set<std::string> visited;
+                collect_closure_mentioned(
+                    *outlined, subst, mentioned, visited);
+                if (mentioned.empty()) {
+                    continue;
+                }
+                const auto [name, symbol] = instantiate_closure(
+                    function, *call, outlined, subst, mentioned);
+                call->callee = name;
+                call->calleeSymbol = symbol;
+            }
+        }
     }
 
     // Instantiate one template at one substitution, returning
@@ -542,11 +888,22 @@ struct Monomorphizer {
             }
             const std::string substituted = substitute_type(type, subst);
             if (!substituted_pass_kind(types, substituted).has_value()) {
+                const bool fn_type =
+                    substituted.find("fn(") != std::string::npos;
                 reject_staged(caller, call,
                     std::string("the ") + role + " type '" + type +
                         "' instantiated as '" + substituted +
-                        "' (it does not resolve natively in this slice)",
-                    "write the concrete function by hand today.");
+                        (fn_type
+                             ? "' (an owned/aggregate/borrowed closure "
+                               "signature is staged; only scalar/Str "
+                               "parameters and a scalar/Str/Unit "
+                               "return lower natively)"
+                             : "' (it does not resolve natively in "
+                               "this slice)"),
+                    fn_type
+                        ? "instantiate it at a scalar/Str type, or use "
+                          "a named `fn` today."
+                        : "write the concrete function by hand today.");
             }
         };
         for (const LirParam& param : templ->params) {
@@ -591,43 +948,13 @@ struct Monomorphizer {
             copy.returnPassKind =
                 *substituted_pass_kind(types, copy.returnType);
         }
-        // A closure mentioning a parameter must be named
-        // before substitution erases the mention: its
-        // outlined body is a separate function that still
-        // carries the parameter type, and instantiating it
-        // is the closure slice, not this one. A closure
-        // whose signature and captures are concrete lowers
-        // as-is.
-        for (const LirBlock& block : copy.blocks) {
-            for (const LirInst& inst : block.insts) {
-                const auto* inner = std::get_if<LirCallInst>(&inst);
-                if (inner == nullptr) {
-                    continue;
-                }
-                const std::string tag = inner->builtinTag.value_or("");
-                if (tag != "Closure.create" &&
-                    tag != "Closure.create_move") {
-                    continue;
-                }
-                bool mentions = mentions_param(inner->type, subst);
-                for (const LirValue& arg : inner->args) {
-                    mentions =
-                        mentions || mentions_param(arg.type, subst);
-                }
-                if (mentions) {
-                    reject_admission(
-                        "function '" + templ->name +
-                        "': a closure that mentions a type "
-                        "parameter is not supported by the "
-                        "native backend yet: generic "
-                        "monomorphization lowering is staged "
-                        "for closures that mention a type "
-                        "parameter (frontend tracking only); "
-                        "move the closure into a concrete "
-                        "function today.");
-                }
-            }
-        }
+        // A closure mentioning a parameter -- in its
+        // captures, its signature, or only its body -- gets
+        // its own outlined copy per instantiation, before
+        // substitution erases the mention. A closure
+        // mentioning none is concrete already and lowers
+        // as-is, shared between instantiations.
+        instantiate_closures_in_body(copy, subst);
         for (LirBlock& block : copy.blocks) {
             for (LirInst& inst : block.insts) {
                 substitute_inst(inst, subst);
@@ -771,6 +1098,104 @@ struct Monomorphizer {
         // carries it into admission unchanged.
     }
 
+    // Every concrete type a Show rendering of `type` recurses
+    // through: container elements, tuple/shape fields, and
+    // choice payloads, each once (a recursive type cycles
+    // through Vec, so the visited set is what terminates).
+    void collect_show_types(
+        const std::string& type, std::set<std::string>& visited,
+        std::vector<std::string>& out) const {
+        const std::string target = strip_ref_prefix(type);
+        if (!visited.insert(target).second) {
+            return;
+        }
+        out.push_back(target);
+        const auto resolved = resolve_direct_type(types, target);
+        if (!resolved.has_value()) {
+            return;
+        }
+        switch (resolved->kind) {
+        case DirectTypeKind::Vec:
+        case DirectTypeKind::Array:
+        case DirectTypeKind::Span:
+        case DirectTypeKind::Range:
+            collect_show_types(resolved->element_type, visited, out);
+            break;
+        case DirectTypeKind::Tuple:
+        case DirectTypeKind::Shape:
+            for (const DirectFieldInfo& field : resolved->fields) {
+                collect_show_types(field.type, visited, out);
+            }
+            break;
+        case DirectTypeKind::Choice:
+            for (const DirectCaseInfo& item : resolved->cases) {
+                for (const std::string& payload : item.payload_types) {
+                    collect_show_types(payload, visited, out);
+                }
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    // A hand-written generic `implements Wrap[T] with Show`
+    // reached only through a derived field/payload, a container
+    // element, an f-string, or a `T: Show` bound instantiation
+    // has no direct call to instantiate it: the rendering
+    // dispatch (builder_show.cpp) calls the concrete copy, so
+    // emit that copy here, deduplicated with any direct call.
+    // An ambiguous or undetermined match emits nothing and
+    // stays rejected by name at admission.
+    void instantiate_handwritten_show(
+        LirFunction& caller, LirCallInst& call, const std::string& type) {
+        std::set<std::string> visited;
+        std::vector<std::string> candidates;
+        collect_show_types(type, visited, candidates);
+        for (const std::string& candidate : candidates) {
+            const auto candidate_head = parse_type_head(candidate);
+            if (!candidate_head.has_value()) {
+                continue;
+            }
+            const LirFunction* chosen = nullptr;
+            Substitution chosen_subst;
+            bool ambiguous = false;
+            for (const LirFunction* fn : methods) {
+                if (fn->typeParams.empty() || fn->contractName != "Show" ||
+                    fn->params.size() != 1 ||
+                    normalize_direct_type(fn->returnType) != "String" ||
+                    tail_segment(fn->name) != "show") {
+                    continue;
+                }
+                const std::set<std::string> params(
+                    fn->typeParams.begin(), fn->typeParams.end());
+                const auto pattern_head = parse_type_head(
+                    strip_ref_prefix(fn->params.front().type));
+                if (!pattern_head.has_value() ||
+                    params.contains(pattern_head->base) ||
+                    base_tail(pattern_head->base) !=
+                        base_tail(candidate_head->base)) {
+                    continue;
+                }
+                Substitution subst;
+                if (!unify_self_pattern(
+                        fn->params.front().type, candidate, params, subst) ||
+                    subst.size() != fn->typeParams.size()) {
+                    continue;
+                }
+                if (chosen != nullptr && chosen != fn) {
+                    ambiguous = true;
+                    break;
+                }
+                chosen = fn;
+                chosen_subst = subst;
+            }
+            if (chosen != nullptr && !ambiguous) {
+                instantiate_template(caller, call, chosen, chosen_subst);
+            }
+        }
+    }
+
     // Rewrite every generic call in one concrete body. `subst`
     // is the enclosing instantiation's substitution (empty for a
     // hand-written function); the body's type spellings were
@@ -788,6 +1213,14 @@ struct Monomorphizer {
                     instantiate_call(function, *call);
                 } else if (tag == "Generic.method") {
                     instantiate_method_call(function, *call);
+                } else if (tag == "Show.show" &&
+                           call->builtinReceiver.has_value()) {
+                    instantiate_handwritten_show(
+                        function, *call, call->builtinReceiver->type);
+                } else if (tag == "FString.format") {
+                    for (const LirValue& arg : call->args) {
+                        instantiate_handwritten_show(function, *call, arg.type);
+                    }
                 }
             }
         }
@@ -843,18 +1276,26 @@ LirProgram monomorphize_direct_program(const LirProgram& program) {
     // per module already moved out, because rewriting a kept
     // closure body below can emit more.
     std::map<std::size_t, std::size_t> appended;
-    const auto append_emitted = [&]() {
+    std::map<std::size_t, std::size_t> appended_closures;
+    const auto append_from = [&](
+                                 std::map<std::size_t,
+                                          std::vector<LirFunction>>& source,
+                                 std::map<std::size_t, std::size_t>& done_map) {
         for (std::size_t m = 0; m < out.modules.size(); ++m) {
             LirModule& module = out.modules[m];
-            const auto found = mono.emitted.find(m);
-            if (found == mono.emitted.end()) {
+            const auto found = source.find(m);
+            if (found == source.end()) {
                 continue;
             }
-            std::size_t& done = appended[m];
+            std::size_t& done = done_map[m];
             while (done < found->second.size()) {
                 module.decls.push_back(std::move(found->second[done++]));
             }
         }
+    };
+    const auto append_emitted = [&]() {
+        append_from(mono.emitted, appended);
+        append_from(mono.emitted_closures, appended_closures);
     };
     append_emitted();
 

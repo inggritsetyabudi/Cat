@@ -6,8 +6,10 @@
 // String/Char field appears as itself). `.show()` and f-string
 // interpolation render the same text into an owned String;
 // nested derived types, generic types at concrete arguments,
-// tuples, and builtin Maybe/Result all recurse. Container/hand-written/generic-parameter
-// Show stays rejected by name (revise_fstring_derived_rejected,
+// tuples, and builtin Maybe/Result all recurse. Container,
+// hand-written, and ArenaError Show recurse the same way
+// (revise_container_show_native.cat); Set/Map/Queue Show stays
+// rejected by name (revise_fstring_derived_rejected,
 // revise_fstring_rejected, admission_derive_show).
 @derive(Show)
 shape Point {

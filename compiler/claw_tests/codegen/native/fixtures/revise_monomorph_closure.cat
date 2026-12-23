@@ -1,0 +1,246 @@
+// Monomorphization slice 3 (PRD section 22 points 1-2, 10): a
+// closure inside a generic function or generic-impl method that
+// mentions a type parameter -- in its captures, its signature,
+// or only its body (`T.default()`) -- is instantiated per
+// concrete type argument, one outlined copy per instantiation
+// set, deduplicated. Borrow captures stay local, `move`
+// captures own their environment (returned, stored in a Vec or
+// a field, mutated through the environment slot), nested
+// closures instantiate recursively, and bound method calls
+// (builtin Show/Default, a user contract, a generic-impl
+// contract) plus generic calls and f-strings inside the closure
+// resolve on the concrete copy through the exact
+// admission/builder path a hand-written concrete closure
+// takes. A closure capturing a `ref T` carrier stays staged
+// (revise_monomorph_staged.cat), as does an owned signature
+// instantiated at an owned type
+// (revise_monomorph_closure_owned_signature_rejected.cat).
+shape Box[T] {
+    value: T
+}
+
+shape Cat {
+    name: String
+}
+
+shape Holder {
+    f: fn() -> USize
+}
+
+shape Counter {
+    n: Int32
+}
+
+contract Bump {
+    fn bump(self: ref mut) -> Int32
+}
+
+implements Counter with Bump {
+    fn bump(self: ref mut) -> Int32 {
+        self.n = self.n + 1
+        return self.n
+    }
+}
+
+contract Describe {
+    fn describe(self: ref) -> String
+}
+
+implements Cat with Describe {
+    fn describe(self: ref) -> String {
+        return self.name.show()
+    }
+}
+
+implements Box[T] with Describe with T: Show {
+    fn describe(self: ref) -> String {
+        return self.value.show()
+    }
+}
+
+implements Box[T] with T: Show {
+    fn extra_len(self: ref, extra: T) -> USize {
+        val f = || extra.show().len()
+        return f()
+    }
+
+    fn consume_len(self) -> USize {
+        val f = || self.value.show().len()
+        return f()
+    }
+}
+
+share fn unused_closure[T](value: T) -> USize with T: Show {
+    val f = || value.show().len()
+    return f()
+}
+
+fn show_len[T](value: T) -> USize with T: Show {
+    val f = || value.show().len()
+    return f()
+}
+
+fn make_show_len[T](value: T) -> fn() -> USize with T: Show {
+    return move || value.show().len()
+}
+
+fn maker[T]() -> fn(T) -> T {
+    return |x| x
+}
+
+fn default_show_len[T]() -> USize with T: Default, T: Show {
+    val f = || T.default().show().len()
+    return f()
+}
+
+fn nested[T](value: T) -> USize with T: Show {
+    val outer = move || -> {
+        val inner = || value.show().len()
+        return inner()
+    }
+    return outer()
+}
+
+fn stored[T](value: T) -> USize with T: Show {
+    var fs: Vec[fn() -> USize] = vec[move || value.show().len()]
+    return fs[0]()
+}
+
+fn held[T](value: T) -> Holder with T: Show {
+    return Holder { f: move || value.show().len() }
+}
+
+fn resetter[T](start: T) -> USize with T: Show, T: Default {
+    var current = start
+    val f = move || -> {
+        val shown = current.show().len()
+        current = T.default()
+        return shown
+    }
+    println(f())
+    return f()
+}
+
+fn head_show_len[T](items: Vec[T]) -> USize with T: Show {
+    val f = || items[0].show().len()
+    return f()
+}
+
+fn pair_show_len[T, U](left: T, right: U) -> USize with T: Show, U: Show {
+    val f = || left.show().len() + right.show().len()
+    return f()
+}
+
+fn describe_len[T](value: T) -> USize with T: Describe {
+    val f = || value.describe().len()
+    return f()
+}
+
+fn via_fstring[T](value: T) -> USize with T: Show {
+    val f = || f"[{value}]".len()
+    return f()
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn via_generic_call[T](value: T) -> USize with T: Show {
+    val f = || show_it(ref value).len()
+    return f()
+}
+
+fn apply[T](f: fn(T) -> T, value: T) -> T {
+    return f(value)
+}
+
+fn wrap[T](f: fn(T) -> T) -> fn(T) -> T {
+    return move |x| f(x)
+}
+
+fn run_it(f: fn() -> USize) -> USize {
+    return f()
+}
+
+fn passed_len[T](value: T) -> USize with T: Show {
+    return run_it(|| value.show().len())
+}
+
+fn array_len[T](items: Array[T, 2]) -> USize with T: Show {
+    val f = || items[0].show().len() + items[1].show().len()
+    return f()
+}
+
+fn make_bumper[T](start: T) -> fn() -> Int32 with T: Bump {
+    var current = start
+    return move || current.bump()
+}
+
+fn countdown[T](n: Int32) -> USize with T: Default, T: Show {
+    val f = || T.default().show().len()
+    val shown = f()
+    if n <= 0 {
+        return shown
+    }
+    return shown + countdown[T](n - 1)
+}
+
+fn main() -> Int32 {
+    println(show_len(41))
+    println(show_len(41))
+    println(show_len(String.from("cat")))
+    println(show_len(true))
+    val made = make_show_len(41)
+    println(made())
+    println(made())
+    val made_text = make_show_len(String.from("dog"))
+    println(made_text())
+    println(made_text())
+    val ident_int = maker[Int32]()
+    println(ident_int(41))
+    val ident_bool = maker[Bool]()
+    println(ident_bool(true))
+    val ident_char = maker[Char]()
+    println(ident_char('z').show())
+    println(default_show_len[Int32]())
+    println(default_show_len[Bool]())
+    println(default_show_len[String]())
+    println(nested(41))
+    println(nested(String.from("cat")))
+    println(stored(41))
+    println(stored(String.from("cat")))
+    val holder = held(String.from("field"))
+    println(holder.f())
+    println(holder.f())
+    println(resetter(41))
+    println(resetter(String.from("a")))
+    println(head_show_len(vec[41, 42]))
+    println(head_show_len(vec[String.from("cat")]))
+    println(pair_show_len(41, true))
+    println(pair_show_len(String.from("cat"), 7))
+    println(describe_len(Cat { name: String.from("mochi") }))
+    val nine_box: Box[Int32] = Box { value: 9 }
+    println(describe_len(nine_box))
+    println(via_fstring(41))
+    println(via_fstring(String.from("cat")))
+    println(via_generic_call(41))
+    println(via_generic_call(String.from("cat")))
+    println(apply(|x: Int32| x + 1, 41))
+    println(countdown[Int32](2))
+    println(countdown[Bool](1))
+    val int_box: Box[Int32] = Box { value: 7 }
+    println(int_box.extra_len(41))
+    val text_box: Box[String] = Box { value: String.from("cat") }
+    println(text_box.extra_len(String.from("dog")))
+    val wrapped = wrap(|x: Int32| x + 1)
+    println(wrapped(41))
+    println(passed_len(String.from("cat")))
+    println(array_len([41, 7]))
+    println(array_len([String.from("a"), String.from("bb")]))
+    val consume_box: Box[String] = Box { value: String.from("cat") }
+    println(consume_box.consume_len())
+    val bumper = make_bumper(Counter { n: 41 })
+    println(bumper())
+    println(bumper())
+    return 0
+}

@@ -1,0 +1,16 @@
+// Monomorphization slice 3 boundary: a closure signature
+// mentioning a type parameter instantiates at scalar type
+// arguments (`fn(Int32) -> Int32` in
+// revise_monomorph_closure.cat), but at an owned type
+// argument the instantiated signature is an owned closure
+// signature, which stays rejected by name, exactly like a
+// hand-written `fn(String) -> String`.
+fn maker[T]() -> fn(T) -> T {
+    return |x| x
+}
+
+fn main() -> Int32 {
+    val f = maker[String]()
+    println(f(String.from("cat")))
+    return 0
+}

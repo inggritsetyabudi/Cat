@@ -1,0 +1,35 @@
+// Frontend tracking for closures mentioning a type parameter
+// (PRD section 22 points 1-2, 10): borrow and `move` captures
+// of a `T` value, a `fn(T) -> T` signature inferred from the
+// return type, `T.default()` in a closure body, and bound
+// method calls inside the closure all check at the definition
+// against the bounds. Native instantiation per concrete type
+// argument is revise_monomorph_closure.cat.
+fn show_len[T](value: T) -> USize with T: Show {
+    val f = || value.show().len()
+    return f()
+}
+
+fn make_show_len[T](value: T) -> fn() -> USize with T: Show {
+    return move || value.show().len()
+}
+
+fn maker[T]() -> fn(T) -> T {
+    return |x| x
+}
+
+fn default_show_len[T]() -> USize with T: Default, T: Show {
+    val f = || T.default().show().len()
+    return f()
+}
+
+fn main() -> Int32 {
+    println(show_len(41))
+    println(show_len(String.from("cat")))
+    val made = make_show_len(String.from("dog"))
+    println(made())
+    val ident_int = maker[Int32]()
+    println(ident_int(41))
+    println(default_show_len[Bool]())
+    return 0
+}

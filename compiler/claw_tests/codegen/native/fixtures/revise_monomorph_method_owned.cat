@@ -8,8 +8,10 @@
 // `Maybe[T]` return), and user contract bounds whose method
 // calls resolve to a concrete or generic-impl method all execute
 // through the same admission/builder path as hand-written
-// concrete code. Closures mentioning a type parameter stay
-// rejected by name (revise_monomorph_staged.cat).
+// concrete code. Closures mentioning a type parameter
+// instantiate in slice 3 (revise_monomorph_closure.cat); a
+// `ref T` carrier capture stays rejected by name
+// (revise_monomorph_staged.cat).
 shape Box[T] {
     value: T
 }

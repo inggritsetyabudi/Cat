@@ -3435,6 +3435,13 @@
       "source_excerpt": "Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization."
     },
     {
+      "id": "G2-MONOMORPH-CLOSURE-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Monomorphization native irisan 3: closure yang menyebut parameter tipe diinstansiasi satu salinan outlined per set argumen tipe konkret keputusan Setya 2026-12-19 butir 1-2 dan 10.",
+      "source_excerpt": "Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization."
+    },
+    {
       "id": "G2-DERIVE-DEFAULT-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
@@ -3446,6 +3453,13 @@
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
       "requirement_description": "Lowering native @derive(Show) bentuk konstruksi keputusan Setya 2026-12-23.",
+      "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
+    },
+    {
+      "id": "G2-CONTAINER-SHOW-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Lowering native Show kontainer, tulisan tangan, dan ArenaError bentuk konstruksi keputusan Setya 2026-12-23.",
       "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
     },
     {

@@ -1,0 +1,259 @@
+// Container, hand-written, and ArenaError `Show` native
+// lowering (PRD section 22 point 3, construction form decided
+// 2026-12-23): `Vec`/`Array`/`Span` print as the collection
+// literal `[element, ...]` with each element recursing through
+// its own Show and no extra quoting, a `Range` as it is
+// constructed (`1..3` / `1..=3`), a hand-written
+// `implements ... with Show` type dispatches to its `show`
+// method from derived fields/payloads, container elements, and
+// f-string interpolation (generic impls at concrete arguments
+// included), and `ArenaError` prints its variant name
+// (`StaleId` / `ForeignId` / `OutOfBounds`). `.show()` and
+// f-string interpolation render the same owned String; nested,
+// generic-concrete, recursive, tuple, Maybe/Result, and
+// `T: Show` bound forms recurse the same way. Set/Map/Queue
+// Show stays rejected by name (revise_fstring_rejected,
+// revise_fstring_derived_rejected, admission_derive_show).
+@derive(Show)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+shape Secret {
+    code: Int32
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        println(f"secret-show {self.code}")
+        return f"secret({self.code})"
+    }
+}
+
+choice Token {
+    ok(Int32)
+    none
+}
+
+implements Token with Show {
+    fn show(self: ref) -> String {
+        return String.from("token!")
+    }
+}
+
+shape Wrap[T] {
+    value: T
+}
+
+implements Wrap[T] with Show with T: Show {
+    fn show(self: ref) -> String {
+        return f"wrap({self.value})"
+    }
+}
+
+@derive(Show)
+shape Bag {
+    items: Vec[Point]
+    labels: Array[String, 2]
+    secret: Secret
+    token: Token
+    wrapped: Wrap[Vec[Int32]]
+}
+
+@derive(Show)
+shape Node {
+    value: Int32
+    kids: Vec[Node]
+}
+
+@derive(Show)
+choice Event {
+    batch(Vec[Secret])
+    idle
+}
+
+@derive(Show)
+choice Tree {
+    leaf(Int32)
+    branch(Vec[Tree])
+}
+
+@derive(Show)
+shape Box[T] {
+    value: T
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn show_interp[T](value: ref T) -> String with T: Show {
+    return f"interp={value}"
+}
+
+fn show_vec(values: ref Vec[Int32]) -> String {
+    return values.show()
+}
+
+fn show_span(values: Span[Int32]) -> String {
+    return f"span={values}"
+}
+
+fn show_array(values: ref mut Array[Int32, 3]) -> String {
+    return values.show()
+}
+
+fn main() -> Int32 {
+    val numbers = vec[1, 2, 3]
+    println(numbers.show())
+    println(f"numbers={numbers}")
+    println(show_vec(ref numbers))
+    println(show_it(ref numbers))
+    println(show_interp(ref numbers))
+    val empty: Vec[Int32] = vec[]
+    println(empty.show())
+    println(f"empty={empty}")
+    println(vec[4, 5].show())
+
+    val words = vec[String.from("cat dog"), String.from("bird")]
+    println(words.show())
+    val flags = vec[true, false]
+    println(flags.show())
+    val letters = vec['a', 'é']
+    println(letters.show())
+    val ratios = vec[1.5, 0.25]
+    println(ratios.show())
+    val units = vec[(), ()]
+    println(units.show())
+    val nested: Vec[Vec[Int32]] = vec[vec[1, 2], vec[], vec[3]]
+    println(nested.show())
+    val maybe_items: Maybe[Vec[Int32]] = Some(vec[7, 8])
+    println(maybe_items.show())
+
+    var grid: Array[Int32, 3] = [10, 20, 30]
+    println(grid.show())
+    println(f"grid={grid}")
+    println(show_array(ref mut grid))
+    val rows: Array[Vec[Int32], 2] = [vec[1], vec[2, 3]]
+    println(rows.show())
+    val matrix: Array[Array[Int32, 2], 2] = [[1, 2], [3, 4]]
+    println(matrix.show())
+
+    val view: Span[Int32] = numbers.span()
+    println(view.show())
+    println(show_span(view))
+    val sub = numbers.span(1, 3)
+    println(sub.show())
+    val word_view: Span[String] = words.span()
+    println(word_view.show())
+
+    val exclusive: Range[Int32] = 1..3
+    println(exclusive.show())
+    val inclusive: Range[Int32] = 1..=3
+    println(f"range={inclusive}")
+    val char_range: Range[Char] = 'a'..='c'
+    println(char_range.show())
+
+    val secret = Secret { code: 7 }
+    println(secret.show())
+    println(f"secret={secret}")
+    println(show_it(ref secret))
+    val secrets = vec[Secret { code: 1 }, Secret { code: 2 }]
+    println(secrets.show())
+    val token: Token = ok(5)
+    println(token.show())
+    println(f"token={token}")
+    val wrapped: Wrap[Int32] = Wrap { value: 3 }
+    println(wrapped.show())
+    println(f"wrapped={wrapped}")
+    println(show_it(ref wrapped))
+    val wrapped_secret: Wrap[Secret] = Wrap { value: Secret { code: 4 } }
+    println(wrapped_secret.show())
+
+    val bag = Bag {
+        items: vec[Point { x: 1, y: 2 }, Point { x: 3, y: 4 }],
+        labels: [String.from("cat"), String.from("dog")],
+        secret: Secret { code: 8 },
+        token: none,
+        wrapped: Wrap { value: vec[5, 6] }
+    }
+    println(bag.show())
+    println(f"bag={bag}")
+    println(show_it(ref bag))
+
+    val node = Node {
+        value: 1,
+        kids: vec[
+            Node { value: 2, kids: vec[] },
+            Node { value: 3, kids: vec[Node { value: 4, kids: vec[] }] }
+        ]
+    }
+    println(node.show())
+
+    val event: Event = batch(vec[Secret { code: 6 }])
+    println(event.show())
+    val idle: Event = idle
+    println(f"event={idle}")
+
+    val tree: Tree = branch(vec[leaf(1), branch(vec[leaf(2)])])
+    println(tree.show())
+    val nested_wrap: Wrap[Wrap[Int32]] = Wrap { value: Wrap { value: 13 } }
+    println(f"nested={nested_wrap}")
+    val secret_array: Array[Secret, 2] = [Secret { code: 14 }, Secret { code: 15 }]
+    println(secret_array.show())
+
+    val boxed: Box[Vec[Secret]] = Box { value: vec[Secret { code: 11 }] }
+    println(boxed.show())
+    val boxed_wrap: Box[Wrap[Int32]] = Box { value: Wrap { value: 12 } }
+    println(f"boxed={boxed_wrap}")
+
+    val stale: Result[Int32, ArenaError] = Fail(StaleId)
+    println(stale.show())
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(42)
+    val live = arena.try_get(id)
+    println(live.show())
+    arena.reset()
+    val gone = arena.try_get(id)
+    pick gone {
+        Ok(value) { println(value) }
+        Fail(error) {
+            println(error.show())
+            println(f"error={error}")
+            println(show_it(ref error))
+        }
+    }
+    var other: Arena[Int32] = Arena[Int32].new()
+    val other_id = other.alloc(1)
+    val foreign_result = arena.try_get(other_id)
+    pick foreign_result {
+        Ok(value) { println(value) }
+        Fail(error) { println(error.show()) }
+    }
+
+    // Growth: many elements force the rendering buffer to grow;
+    // the exact length pins every separator and element.
+    var many: Vec[Int32] = vec[]
+    scan i over 0..100 {
+        many.push(i)
+        if i < 0 {
+            println(i)
+        }
+    }
+    val rendered = many.show()
+    println(rendered.len())
+    println(f"many={many}".len())
+
+    // Repeated build/drop of owned results and nested temps.
+    var total: USize = 0
+    scan i over 0..50 {
+        val line = bag.show()
+        total = total + line.len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+    return numbers[0] - 1
+}

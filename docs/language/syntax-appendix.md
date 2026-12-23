@@ -101,9 +101,10 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 ## 3. Tipe dan generik
 
 Konsep kelompok: tipe eksplisit tanpa lifetime di permukaan; generik
-dicek di definisi; monomorphization irisan 1-2 native untuk fn bebas
+dicek di definisi; monomorphization irisan 1-3 native untuk fn bebas
 dan metode generik pada argumen tipe/penerima konkret termasuk
-owned/agregat, closure yang menyebut parameter tipe staged bernama.
+owned/agregat, dan closure yang menyebut parameter tipe
+diinstansiasi per argumen tipe konkret (kelompok 8).
 
 | Bentuk | Konsep | Status | Sumber |
 |---|---|---|---|
@@ -119,7 +120,7 @@ owned/agregat, closure yang menyebut parameter tipe staged bernama.
 | `Range[T]` integer/`Char` | rentang endpoint sejenis; float/campuran ditolak | N | SFI; FFI F-TYPE-11 |
 | `Anchor[T]` | sel heap owned stabil, payload terbatas | N | SFI; FFI F-TYPE-15 |
 | `shape Name[T]`, `choice Name[T]`, `Name[T]` pengguna | instansiasi generik konkret; literal bersarang butuh expected type | N | SFI; FFI F-TYPE-09 (batas expected type) |
-| `fn name[T](...) with T: Contract` | bound dicek di definisi; dipanggil pada argumen tipe konkret skalar/owned/agregat/teks + bound builtin maupun kontrak pengguna dimonomorfisasi native, closure yang menyebut parameter tipe staged bernama | N | CL22 monomorph-scalar-native, monomorph-method-owned-native; FFI F-DECL-03 |
+| `fn name[T](...) with T: Contract` | bound dicek di definisi; dipanggil pada argumen tipe konkret skalar/owned/agregat/teks + bound builtin maupun kontrak pengguna dimonomorfisasi native, closure yang menyebut parameter tipe diinstansiasi per argumen konkret | N | CL22 monomorph-scalar-native, monomorph-method-owned-native; CL23 monomorph-closure-native; FFI F-DECL-03 |
 | `implements Box[T] with Contract with T: Bound` | orphan rule + overlap ditolak, tanpa specialization; metode dipanggil pada penerima konkret dimonomorfisasi native (termasuk argumen impl tetap `Pair[T, Int32]`) | N | CL22 monomorph-method-owned-native; SFI; FFI F-DECL-10 |
 | `T.default()` pada parameter generik | di dalam fn/metode generik yang dimonomorfisasi jadi builtin Default konkret (termasuk `String`/`Vec[T]` hasil substitusi) | N | CL22 monomorph-scalar-native, monomorph-method-owned-native |
 | konstruktor generik `implements Box[T]` membangun literal / `@constructor` generik | jalan hari ini konstruktor konkret per instansiasi | R | CL22 tutor-share-import |
@@ -267,9 +268,10 @@ milik; f-string interpolasi wajib `Show` tanpa mini-bahasa format.
 | closure owned (non-capturing/`move`) disimpan di elemen `Vec`/`Array`, dibaca lewat `Span`, payload `Arena`/`Pool`/`Anchor`/`Maybe`/`Result`/choice, koleksi bersarang/generik | fat pointer adalah slot elemen/payload; drop glue koleksi men-drop environment tepat sekali, tangkapan mutasi persisten lewat elemen; closure pinjam yang disimpan tetap R (baris escape di atas) | N | CL23 closure-collection (`revise_closure_collection_native.cat` exact + sanitizer) |
 | return binding/parameter closure owned, return elemen `pop`/`replace`, simpan parameter closure ke koleksi | nilai owned berpindah ke pemanggil/koleksi; closure pinjam tak pernah sampai ke return/simpan karena bukti escape di titik pembuatan | N | CL23 closure-collection |
 | signature owned/agregat/borrowed/fn bersarang, closure owned di field tuple, tangkapan mutasi bersarang, tangkapan zero-size | di luar batas native hari ini | R | CL23 closure-collection still-rejected |
+| closure di fn/metode generik menyebut parameter tipe `T` (tangkapan pinjam/`move` nilai `T`, signature `fn(T) -> T`, `T.default()`/bound `Show`/`Default`/kontrak pengguna di badan, closure bersarang, return/simpan/mutasi tangkapan `move`) | satu salinan outlined per set argumen tipe konkret yang disebutnya, dedupe; tangkapan carrier `ref T` dan signature owned pada argumen owned tetap R bernama seperti padanan konkretnya | N | CL23 monomorph-closure-native (`revise_monomorph_closure.cat` exact + sanitizer, workspace lintas modul) |
 | f-string `f"...{expr}..."`, `{{`/`}}`, bersarang | interpolasi wajib `Show`, hasil `String` | N | STATUS Literals + matrix S12 (builtin Show native); SFI f-string row |
 | f-string interpolasi tipe `@derive(Show)` | bentuk konstruksi persis, rekursi field/payload tanpa pengutipan | N | CL23 derive-show-native (`revise_derive_show_native.cat` exact + sanitizer) |
-| f-string interpolasi tipe `Show` tulisan tangan/kontainer | dispatch metode manual/kontainer dari ekspansi belum dibangun; interpolasi `value.show()` jalan | R | CL23 derive-show-native (fixture rejected terpin) |
+| f-string interpolasi tipe `Show` tulisan tangan/kontainer/`ArenaError` | dispatch metode manual (generik konkret termasuk) dan kontainer `[elemen, ...]` dari ekspansi, teks sama dengan `value.show()` | N | CL23 container-show-native (`revise_container_show_native.cat` exact + sanitizer) |
 | format spec f-string `{x:spec}` | tanpa mini-bahasa format | R | SFI f-string row |
 
 ## 9. Foreign / raw
@@ -303,6 +305,7 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 | `@derive(Default)` shape (termasuk generik argumen konkret, lintas modul share) + `Type.default()` | bangun per field nilai nol/default field-nya | N | CL22 derive-default-native (`revise_derive_default_native.cat` exact + sanitizer) |
 | `Default` builtin scalar/teks/Unit + kontainer (`Vec` kosong, `Array` per elemen, `Maybe` `None`) | satu cara `Type.default()` untuk nilai yang sudah dipin kontrak | N | CL22 derive-default-native; STATUS Annotations |
 | `@derive(Show)` / `value.show()` derive | bentuk konstruksi: `Point { x: 1, y: 2 }`, `ok(1)`/`none`, String/Char apa adanya, bersarang/generik konkret/tuple/Maybe/Result rekursi | N | CL23 derive-show-native (`revise_derive_show_native.cat` + workspace exact) |
+| `Show` kontainer/tulisan tangan/`ArenaError` (field/payload/elemen/bound/f-string) | `Vec`/`Array`/`Span` sebagai literal koleksi `[elemen, ...]`, `Range` sebagai `1..3`/`1..=3`, dispatch metode manual generik konkret, `ArenaError` nama varian; `Set`/`Map`/`Queue` tetap R bernama | N | CL23 container-show-native (`revise_container_show_native.cat` exact + sanitizer, workspace exact) |
 | `Show` builtin scalar/teks (lewat interpolasi f-string) | render builtin ke `String` owned | N | STATUS Annotations; FFI F-BUILTIN-09 |
 | `@derive(Default)` choice | ditolak by design (keputusan Setya 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
 | derive shape berfield `Default` hand-written | dispatch ke metode manual dari konstruksi derive belum dibangun; call langsung jalan | R | CL22 derive-default-native |
@@ -314,10 +317,13 @@ Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
 dari kolom Status di atas pada basis `01bbd87` + irisan
 monomorphization 2 + irisan closure-koleksi/foreign-CStr/
-`@test`-signature + irisan derived Show 23 Des 2026. Ini bukan
+`@test`-signature + irisan derived Show + irisan
+monomorphization closure + irisan container/
+hand-written/ArenaError Show 23 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (504 ID: 89 `[diterima compiler]` / 291 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah kedua irisan 23 Des 2026, CL23) —
+ledger G2 (506 ID: 91 `[diterima compiler]` / 291 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah kedua irisan 23 Des 2026
+(monomorphization closure + container Show), CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -331,18 +337,19 @@ dibaca sebagai persen kelengkapan bahasa.
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 7 | 1 | 7 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 8 | 0 | 21 |
-| 8 Closure/f-string | 9 | 0 | 5 | 0 | 14 |
+| 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
-| 10 Anotasi/derive | 5 | 2 | 4 | 0 | 11 |
-| **Total** | **109** | **8** | **67** | **2** | **186** |
+| 10 Anotasi/derive | 6 | 2 | 4 | 0 | 12 |
+| **Total** | **112** | **8** | **66** | **2** | **188** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
 tercatat = diterima atau ditolak bernama), bukan karena bahasa
 gagal; C kecil karena banyak bentuk frontend-only lama sudah naik
 native atau memang ditolak bernama, dan entri campuran dipecah.
-Dua `?`: visibilitas field view lintas modul dan generic `of` —
-keduanya keputusan/cakupan terbuka, bukan status yang dikarang.
+Tiga `?`: visibilitas field view lintas modul, generic `of`, dead
+code shape/choice/static/method — ketiganya keputusan/cakupan
+terbuka, bukan status yang dikarang.
 
 ## Delta status
 
@@ -473,15 +480,55 @@ compiler tidak dijalankan lokal (bukti CI).
   lintas modul rekursi cara yang sama
   (`revise_derive_show_native.cat` exact debug+release +
   sanitizer, `revise_derive_show_workspace/` exact). Tetap R
-  bernama: field kontainer (`Vec`/`Array`/`Span`), field
-  `Show` tulisan tangan, parameter generik belum
+  bernama saat itu: field kontainer (`Vec`/`Array`/`Span`),
+  field `Show` tulisan tangan, parameter generik belum
   terinstansiasi. Ledger +1 baris `G2-DERIVE-SHOW-NATIVE`
   (504 ID, 89 diterima). Sumber CL23 derive-show-native.
-- **Gabungan integrasi7**: kedua delta di atas masuk bersama
-  (closure koleksi/payload + derived Show native); total akhir
-  lampiran 109/8/67/2 dari 186 entri, kelompok 8 menjadi
-  9/0/5/0 dari 14. Angka total pada masing-masing delta adalah
-  keadaan cabangnya sebelum gabungan.
+
+### Closure menyebut parameter tipe (23 Des 2026)
+
+- **Monomorphization irisan 3**: closure di dalam fn bebas
+  generik maupun metode `implements` generik yang menyebut
+  parameter tipe — di tangkapan pinjam/`move`, di signature
+  `fn(T) -> T`, atau hanya di badannya (`T.default()`, bound
+  `Show`/`Default`/kontrak pengguna, f-string, panggilan
+  generik) — diinstansiasi sebagai satu salinan outlined per
+  set argumen tipe konkret yang disebutnya, dedupe, closure
+  bersarang rekursif, lintas modul `share`. Return/simpan di
+  `Vec`/field dan mutasi tangkapan `move` (termasuk method
+  bound `ref mut self`) persisten seperti closure konkret;
+  method `ref self` pada tangkapan owned kini juga jalan pada
+  padanan konkretnya. Kelompok 8 bertambah satu entri N
+  (total gabungan integrasi9 112/8/66/2 dari 188). Tetap R bernama seperti
+  padanan konkretnya: tangkapan carrier `ref T`/`ref Box[T]`
+  (borrowed storage), signature owned pada argumen owned
+  (`fn(String) -> String`), anotasi lokal `|x: T|` /
+  `val f: fn(T) -> T` ditolak frontend bertutor inferensi.
+  Ledger +1 baris `G2-MONOMORPH-CLOSURE-NATIVE` (gabungan integrasi9: 506 ID, 91
+  diterima). Sumber CL23 monomorph-closure-native.
+
+### Container/hand-written/ArenaError Show (23 Des 2026)
+
+- **Delta entri**: f-string interpolasi tulisan
+  tangan/kontainer R→N (kelompok 8) dan kelompok 10 bertambah
+  satu entri N `Show` kontainer/tulisan tangan/`ArenaError`,
+  total gabungan integrasi9 112/8/66/2 dari 188. `Vec`/`Array`/`Span` mencetak
+  literal koleksi `[elemen, ...]`, `Range` mencetak
+  `1..3`/`1..=3`, field/payload/elemen `Show` tulisan tangan
+  dispatch ke metodenya (impl generik pada argumen konkret
+  termasuk, diinstansiasi scan Show monomorphizer bila hanya
+  dicapai lewat derive/kontainer/bound/f-string), dan
+  `ArenaError` mencetak nama variannya — semua bentuk
+  konstruksi keputusan Setya 23 Des 2026, tanpa format baru.
+  Bersarang/rekursif/generik konkret/tuple/Maybe/Result/bound
+  `T: Show` dan share lintas modul rekursi cara yang sama
+  (`revise_container_show_native.cat` exact debug+release +
+  sanitizer, `revise_derive_show_workspace/` exact). Tetap R
+  bernama: `Set`/`Map`/`Queue`, view, `Id`/`Arena`/`Pool`/
+  `Anchor`/closure, parameter generik belum terinstansiasi,
+  dispatch field `Default` tulisan tangan. Ledger +1 baris
+  `G2-CONTAINER-SHOW-NATIVE` (gabungan integrasi9: 506 ID, 91 diterima). Sumber
+  CL23 container-show-native.
 
 ## Yang belum terverifikasi / tertunda
 
@@ -497,6 +544,7 @@ compiler tidak dijalankan lokal (bukti CI).
   README root yang masih menyebut closure/f-string
   frontend-tracked — semuanya menunggu slice dokumen tersendiri
   agar tidak dicampur ke lampiran ini.
-- Dua entri `?` tetap terbuka: visibilitas field `view shape`
-  lintas modul dan generic `of`. Statusnya tidak dikarang di sini;
+- Tiga entri `?` tetap terbuka: visibilitas field `view shape`
+  lintas modul, generic `of`, dan dead code
+  shape/choice/static/method. Statusnya tidak dikarang di sini;
   keputusan/cakupannya milik Setya dan slice berikutnya.

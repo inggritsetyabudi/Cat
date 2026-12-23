@@ -302,11 +302,101 @@ ADMITTED = {
         "Point { x: 1, y: 2 }\nok(1)\nBox { value: 7 }\n7600\n"),
     # Cross-module `@derive(Show)`: a shared derived shape/choice
     # renders in the importing module in construction form.
+    # Cross-module container/hand-written Show: a shared derived
+    # shape over a Vec of a hand-written Show type renders in
+    # the importing module, dispatching across the boundary.
     "derive-show-workspace": (
         FIXTURES / "revise_derive_show_workspace" / "main.cat",
         "Point { x: 1, label: cat }\n"
         "pt=Point { x: 1, label: cat }\n"
-        "ok(Point { x: 2, label: dog })\nnone\n"),
+        "ok(Point { x: 2, label: dog })\nnone\n"
+        "Bag { items: [secret(1), secret(2)] }\n"
+        "bag=Bag { items: [secret(1), secret(2)] }\n"
+        "secret(3)\nsecret=secret(3)\n[secret(3)]\n"),
+    # Container, hand-written, and ArenaError `Show` native
+    # lowering (PRD section 22 point 3, construction form):
+    # Vec/Array/Span as `[element, ...]`, Range as `1..3` /
+    # `1..=3`, hand-written Show dispatch from derived
+    # fields/payloads, container elements, f-strings, and
+    # `T: Show` bounds (generic impls at concrete arguments),
+    # ArenaError variant names, recursive and nested forms,
+    # `.show()` and f-string rendering the same owned String.
+    # The repeated `secret-show 8` lines pin exactly one
+    # dispatch per rendering (50 in the drop loop).
+    "container-show-native": (
+        FIXTURES / "revise_container_show_native.cat",
+        "[1, 2, 3]\n"
+        "numbers=[1, 2, 3]\n"
+        "[1, 2, 3]\n"
+        "[1, 2, 3]\n"
+        "interp=[1, 2, 3]\n"
+        "[]\n"
+        "empty=[]\n"
+        "[4, 5]\n"
+        "[cat dog, bird]\n"
+        "[true, false]\n"
+        "[a, é]\n"
+        "[1.5, 0.25]\n"
+        "[(), ()]\n"
+        "[[1, 2], [], [3]]\n"
+        "Some([7, 8])\n"
+        "[10, 20, 30]\n"
+        "grid=[10, 20, 30]\n"
+        "[10, 20, 30]\n"
+        "[[1], [2, 3]]\n"
+        "[[1, 2], [3, 4]]\n"
+        "[1, 2, 3]\n"
+        "span=[1, 2, 3]\n"
+        "[2, 3]\n"
+        "[cat dog, bird]\n"
+        "1..3\n"
+        "range=1..=3\n"
+        "a..=c\n"
+        "secret-show 7\n"
+        "secret(7)\n"
+        "secret-show 7\n"
+        "secret=secret(7)\n"
+        "secret-show 7\n"
+        "secret(7)\n"
+        "secret-show 1\n"
+        "secret-show 2\n"
+        "[secret(1), secret(2)]\n"
+        "token!\n"
+        "token=token!\n"
+        "wrap(3)\n"
+        "wrapped=wrap(3)\n"
+        "wrap(3)\n"
+        "secret-show 4\n"
+        "wrap(secret(4))\n"
+        "secret-show 8\n"
+        "Bag { items: [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }], labels: [cat, dog], secret: secret(8), token: token!, wrapped: wrap([5, 6]) }\n"
+        "secret-show 8\n"
+        "bag=Bag { items: [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }], labels: [cat, dog], secret: secret(8), token: token!, wrapped: wrap([5, 6]) }\n"
+        "secret-show 8\n"
+        "Bag { items: [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }], labels: [cat, dog], secret: secret(8), token: token!, wrapped: wrap([5, 6]) }\n"
+        "Node { value: 1, kids: [Node { value: 2, kids: [] }, Node { value: 3, kids: [Node { value: 4, kids: [] }] }] }\n"
+        "secret-show 6\n"
+        "batch([secret(6)])\n"
+        "event=idle\n"
+        "branch([leaf(1), branch([leaf(2)])])\n"
+        "nested=wrap(wrap(13))\n"
+        "secret-show 14\n"
+        "secret-show 15\n"
+        "[secret(14), secret(15)]\n"
+        "secret-show 11\n"
+        "Box { value: [secret(11)] }\n"
+        "boxed=Box { value: wrap(12) }\n"
+        "Fail(StaleId)\n"
+        "Ok(42)\n"
+        "StaleId\n"
+        "error=StaleId\n"
+        "StaleId\n"
+        "ForeignId\n"
+        "390\n"
+        "395\n" +
+        "secret-show 8\n" * 50 +
+        "6800\n"),
+
     # Monomorphization slice 1 (PRD section 22 point 1): generic
     # free functions at concrete scalar type arguments (several
     # instantiations, deduplicated repeats, explicit type
@@ -324,7 +414,8 @@ ADMITTED = {
     # method, plain method recursion, ref/ref mut/owned self)
     # and owned/aggregate/text type arguments with nested
     # generic signature types and user contract bounds execute
-    # exact; a closure mentioning a type parameter stays
+    # exact; closures mentioning a type parameter execute in
+    # slice 3 below, with the carrier/owned-signature boundary
     # rejected below ("monomorph-closure-staged").
     "monomorph-method-owned": (
         FIXTURES / "revise_monomorph_method_owned.cat",
@@ -339,7 +430,23 @@ ADMITTED = {
         "7\n7\n7\n"),
     "monomorph-workspace": (
         FIXTURES / "revise_monomorph_workspace" / "main.cat",
-        "41\ntrue\n7\ncat\ndog\n"),
+        "41\ntrue\n7\ncat\ndog\n2\n3\n3\n3\n"),
+    # Monomorphization slice 3 (PRD section 22 points 1-2, 10):
+    # a closure inside a generic function or generic-impl
+    # method mentioning a type parameter in its captures, its
+    # signature, or only its body instantiates per concrete
+    # type argument (borrow/move captures, returned/stored/
+    # mutated move environments, nested closures, bound
+    # Show/Default/user-contract calls, generic calls and
+    # f-strings inside the closure) and executes exact; a
+    # `ref T` carrier capture and an owned signature at an
+    # owned type argument stay rejected below.
+    "monomorph-closure": (
+        FIXTURES / "revise_monomorph_closure.cat",
+        "2\n2\n3\n4\n2\n2\n3\n3\n41\ntrue\nz\n1\n5\n0\n"
+        "2\n3\n2\n3\n5\n5\n2\n1\n1\n0\n2\n3\n6\n4\n5\n1\n"
+        "4\n5\n2\n3\n42\n3\n10\n2\n3\n42\n3\n3\n3\n3\n"
+        "42\n43\n"),
     # Cheap-REJECTED slice: same-name bindings in disjoint branches,
     # zero/exponent float literals, and borrowed scalar objects. These
     # were the last sweep rejections outside Arena/view/ref[s].
@@ -698,16 +805,16 @@ REJECTED = {
         "main:4:13: function 'main' block 'entry': "
         "external call 'measure' linkage 'measure' (abi 'claw') is "
         "not supported by the native backend yet"),
-    # F-string interpolation of a hand-written Show type stays
-    # rejected by name at admission (builtin and `@derive(Show)`
-    # interpolation lower natively); sentinels byte-identical.
+    # F-string interpolation of a Set stays rejected by name at
+    # admission (Vec/Array/Span container Show and hand-written
+    # Show dispatch lower natively; Set/Map/Queue storage is
+    # staged); sentinels byte-identical.
     "fstring-user-show-staged": (
         FIXTURES / "revise_fstring_rejected.cat",
-        "builtin 'FString.format' interpolation of type "
-        "'revise_fstring_rejected::Point' is not supported by the "
-        "native backend yet: Show on 'revise_fstring_rejected::Point' "
-        "is staged; only builtin scalar/text/Unit Show and "
-        "`@derive(Show)` shape/choice Show lowers natively today"),
+        "parameter type 'Set[Int32]' is not supported by the "
+        "native backend yet (Vec[T] is admitted when its element "
+        "type resolves natively, owned drop elements included; "
+        "Set/Map/Queue storage lowering is staged)"),
     # Derived choice Default is rejected by design (Setya,
     # 2026-12-23: no variant chosen, not even the first;
     # shape/container Default executes above);
@@ -720,24 +827,30 @@ REJECTED = {
         "variant for you, not even the first; construct the variant "
         "you mean, or write `implements Token with Default { ... }` "
         "by hand"),
-    # Monomorphization slice 2 boundary: a closure mentioning
-    # a type parameter stays rejected by name; generic methods
-    # and owned/aggregate instantiations lower natively above.
-    # Sentinel byte-identical.
+    # Monomorphization slice 3 boundary: a closure mentioning
+    # a type parameter instantiates natively above, but
+    # capturing a `ref T` carrier stays rejected by name,
+    # exactly like a concrete `ref Int32` capture, and an
+    # owned closure signature at an owned type argument stays
+    # rejected by name. Sentinels byte-identical.
     "monomorph-closure-staged": (
         FIXTURES / "revise_monomorph_staged.cat",
-        "generic monomorphization lowering is staged for closures "
-        "that mention a type parameter"),
-    # A derived shape over a container field: container Show has
-    # no decided text form, so the derived rendering is rejected
-    # by name naming the container type; sentinel byte-identical.
+        "builtin 'Closure.create' capture type 'ref Int32' is "
+        "not supported by the native backend yet"),
+    "monomorph-closure-owned-signature-staged": (
+        FIXTURES / "revise_monomorph_closure_owned_signature_rejected.cat",
+        "generic monomorphization lowering is staged for the "
+        "return type 'fn(T) -> T' instantiated as "
+        "'fn(String) -> String' (an owned/aggregate/borrowed "
+        "closure signature is staged"),
+    # A derived shape over a Set field: Vec/Array/Span fields
+    # render in construction form, but Set/Map/Queue storage is
+    # staged, so admission rejects by name naming the blocking
+    # field; sentinel byte-identical.
     "fstring-derived-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
-        "builtin 'FString.format' interpolation of type "
-        "'revise_fstring_derived_rejected::Bag' is not supported "
-        "by the native backend yet: Show on 'Vec[Int32]' is staged; "
-        "only builtin scalar/text/Unit Show and `@derive(Show)` "
-        "shape/choice Show lowers natively today"),
+        "field 'revise_fstring_derived_rejected::Bag.items: "
+        "Set[Int32]' is what blocks this shape"),
     # Closure staged subsets (PRD section 22 point 10): a
     # borrow-capture closure that escapes its owner (stored
     # through a parameter or into a collection, or assigned to

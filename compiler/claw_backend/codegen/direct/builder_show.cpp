@@ -9,6 +9,7 @@
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Value.h>
 
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -211,12 +212,186 @@ void FunctionBuilder::append_show_part(
         parts.push_back(ShowTextPart{buffer, rendered, nullptr});
         return;
     }
-    llvm::Value* nested = emit_show_string(address, stripped);
+    // A hand-written Show type renders by dispatching to its
+    // method, exactly as a direct `value.show()` call does;
+    // everything else aggregate renders through its outlined
+    // Show function. Either way the result is one owned
+    // temporary the assembly frees after copying.
+    llvm::Value* nested =
+        direct_handwritten_show(module_builder.program, stripped) != nullptr
+            ? emit_handwritten_show(address, stripped)
+            : emit_show_string(address, stripped);
     llvm::Value* data = builder.CreateExtractValue(
         nested, {0}, temp_name("show.nested.ptr"));
     llvm::Value* length = builder.CreateExtractValue(
         nested, {1}, temp_name("show.nested.len"));
     parts.push_back(ShowTextPart{data, length, data});
+}
+
+llvm::Value* FunctionBuilder::emit_handwritten_show(
+    llvm::Value* address, std::string_view type_text) {
+    const LirFunction* decl =
+        direct_handwritten_show(module_builder.program, type_text);
+    llvm::Function* callee =
+        module_builder.functions_by_symbol.at(decl->linkage.symbol);
+    std::vector<llvm::Value*> arguments;
+    llvm::Value* result_slot = nullptr;
+    if (decl->returnPassKind == AbiPassKind::Indirect) {
+        result_slot = create_entry_alloca(
+            module_builder.buffer_type, 8, temp_name("show.manual.ret.addr"));
+        arguments.push_back(result_slot);
+    }
+    const LirParam& receiver = decl->params.front();
+    arguments.push_back(
+        param_is_address(module_builder.program, receiver)
+            ? address
+            : load_from(address, receiver.type, temp_name("show.manual.self")));
+    if (result_slot == nullptr) {
+        return builder.CreateCall(
+            callee, arguments, temp_name("show.manual"));
+    }
+    builder.CreateCall(callee, arguments);
+    llvm::LoadInst* loaded = builder.CreateLoad(
+        module_builder.buffer_type, result_slot, temp_name("show.manual.load"));
+    loaded->setAlignment(llvm::Align(8));
+    return loaded;
+}
+
+ShowBufferState FunctionBuilder::emit_show_buffer_init() {
+    auto* pointer_type =
+        llvm::PointerType::getUnqual(module_builder.context);
+    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    ShowBufferState state;
+    state.data_slot = create_entry_alloca(
+        pointer_type, 8, temp_name("show.buffer.data.addr"));
+    state.length_slot = create_entry_alloca(
+        i64_type, 8, temp_name("show.buffer.len.addr"));
+    state.capacity_slot = create_entry_alloca(
+        i64_type, 8, temp_name("show.buffer.cap.addr"));
+    llvm::Value* data = builder.CreateCall(
+        module_builder.runtime_function(
+            "claw.runtime.string.alloc", pointer_type, {i64_type}),
+        {builder.getInt64(16)}, temp_name("show.buffer.data"));
+    builder.CreateStore(data, state.data_slot);
+    builder.CreateStore(builder.getInt64(0), state.length_slot);
+    builder.CreateStore(builder.getInt64(16), state.capacity_slot);
+    return state;
+}
+
+// Append one byte range, growing (double, or exactly the need
+// when larger) with one alloc/copy/free. The part is copied
+// before the caller frees any owned temporary behind it, and
+// each element's Show runs exactly once: growth never
+// re-renders an element.
+void FunctionBuilder::emit_show_buffer_append(
+    const ShowBufferState& state, llvm::Value* data, llvm::Value* length) {
+    auto* pointer_type =
+        llvm::PointerType::getUnqual(module_builder.context);
+    auto* void_type = llvm::Type::getVoidTy(module_builder.context);
+    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    llvm::Value* current_length = builder.CreateLoad(
+        i64_type, state.length_slot, temp_name("show.buffer.len"));
+    llvm::Value* capacity = builder.CreateLoad(
+        i64_type, state.capacity_slot, temp_name("show.buffer.cap"));
+    llvm::Value* needed = builder.CreateAdd(
+        current_length, length, temp_name("show.buffer.needed"));
+    llvm::BasicBlock* grow_block = inline_block("show.buffer.grow");
+    llvm::BasicBlock* join_block = inline_block("show.buffer.join");
+    builder.CreateCondBr(
+        builder.CreateICmpSGT(needed, capacity, temp_name("show.buffer.full")),
+        grow_block, join_block);
+    builder.SetInsertPoint(grow_block);
+    llvm::Value* doubled = builder.CreateSelect(
+        builder.CreateICmpSGT(
+            capacity, builder.getInt64(INT64_MAX / 2),
+            temp_name("show.buffer.huge")),
+        needed,
+        builder.CreateMul(capacity, builder.getInt64(2),
+                          temp_name("show.buffer.doubled")),
+        temp_name("show.buffer.grown"));
+    llvm::Value* new_capacity = builder.CreateSelect(
+        builder.CreateICmpSGT(needed, doubled, temp_name("show.buffer.exact")),
+        needed, doubled, temp_name("show.buffer.new.cap"));
+    llvm::Value* new_data = builder.CreateCall(
+        module_builder.runtime_function(
+            "claw.runtime.string.alloc", pointer_type, {i64_type}),
+        {new_capacity}, temp_name("show.buffer.new.data"));
+    llvm::Value* old_data = builder.CreateLoad(
+        pointer_type, state.data_slot, temp_name("show.buffer.old.data"));
+    builder.CreateCall(
+        module_builder.runtime_function(
+            "claw.runtime.string.copy", void_type,
+            {pointer_type, pointer_type, i64_type}),
+        {new_data, old_data, current_length});
+    builder.CreateCall(
+        module_builder.runtime_function(
+            "claw.runtime.string.free", void_type, {pointer_type}),
+        {old_data});
+    builder.CreateStore(new_data, state.data_slot);
+    builder.CreateStore(new_capacity, state.capacity_slot);
+    builder.CreateBr(join_block);
+    builder.SetInsertPoint(join_block);
+    llvm::Value* buffer_data = builder.CreateLoad(
+        pointer_type, state.data_slot, temp_name("show.buffer.data.load"));
+    llvm::Value* destination = builder.CreateInBoundsGEP(
+        llvm::Type::getInt8Ty(module_builder.context), buffer_data,
+        {current_length}, temp_name("show.buffer.dst"));
+    builder.CreateCall(
+        module_builder.runtime_function(
+            "claw.runtime.string.copy", void_type,
+            {pointer_type, pointer_type, i64_type}),
+        {destination, data, length});
+    builder.CreateStore(needed, state.length_slot);
+}
+
+void FunctionBuilder::emit_show_buffer_append_literal(
+    const ShowBufferState& state, const std::string& text) {
+    std::vector<ShowTextPart> parts;
+    append_show_literal(parts, text);
+    for (const ShowTextPart& part : parts) {
+        emit_show_buffer_append(state, part.data, part.length);
+    }
+}
+
+void FunctionBuilder::emit_show_buffer_append_part(
+    const ShowBufferState& state, llvm::Value* address,
+    std::string_view type_text) {
+    std::vector<ShowTextPart> parts;
+    append_show_part(parts, address, type_text);
+    for (const ShowTextPart& part : parts) {
+        emit_show_buffer_append(state, part.data, part.length);
+    }
+    auto* pointer_type =
+        llvm::PointerType::getUnqual(module_builder.context);
+    auto* void_type = llvm::Type::getVoidTy(module_builder.context);
+    for (const ShowTextPart& part : parts) {
+        if (part.owned != nullptr) {
+            builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.string.free", void_type, {pointer_type}),
+                {part.owned});
+        }
+    }
+}
+
+llvm::Value* FunctionBuilder::emit_show_buffer_finish(
+    const ShowBufferState& state) {
+    auto* pointer_type =
+        llvm::PointerType::getUnqual(module_builder.context);
+    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    llvm::Value* data = builder.CreateLoad(
+        pointer_type, state.data_slot, temp_name("show.buffer.final.data"));
+    llvm::Value* length = builder.CreateLoad(
+        i64_type, state.length_slot, temp_name("show.buffer.final.len"));
+    llvm::Value* capacity = builder.CreateLoad(
+        i64_type, state.capacity_slot, temp_name("show.buffer.final.cap"));
+    llvm::Value* first = builder.CreateInsertValue(
+        llvm::PoisonValue::get(module_builder.buffer_type), data, {0},
+        temp_name("show.buffer.first"));
+    llvm::Value* second = builder.CreateInsertValue(
+        first, length, {1}, temp_name("show.buffer.second"));
+    return builder.CreateInsertValue(
+        second, capacity, {2}, temp_name("show.buffer.string"));
 }
 
 llvm::Value* FunctionBuilder::emit_show_string(
@@ -227,15 +402,110 @@ llvm::Value* FunctionBuilder::emit_show_string(
 
 // Construction form (Setya, 2026-12-23): a shape prints as it is
 // constructed, `Point { x: 1, y: 2 }` (an empty shape
-// `Empty { }`), a choice as its variant, `ok(1)` / `none`, a
-// tuple as `(1, true)`. Field/payload text recurses through
-// each member's own Show with no extra quoting, so a String or
-// Char field appears as itself.
+// `Empty { }`), a choice as its variant, `ok(1)` / `none`
+// (ArenaError included: `StaleId`), a tuple as `(1, true)`, a
+// Vec/Array/Span as its collection literal `[1, 2, 3]`, a Range
+// as `1..3` / `1..=3`. Field/payload/element text recurses
+// through each member's own Show with no extra quoting, so a
+// String or Char member appears as itself; a hand-written Show
+// member dispatches to its method.
 llvm::Value* FunctionBuilder::emit_show_body(
     llvm::Value* address, std::string_view type_text) {
     const std::string target =
         strip_direct_ref(normalize_direct_type(type_text));
+    if (direct_handwritten_show(module_builder.program, target) != nullptr) {
+        return emit_handwritten_show(address, target);
+    }
     const DirectTypeInfo info = type_info(target);
+    if (info.kind == DirectTypeKind::Vec ||
+        info.kind == DirectTypeKind::Array ||
+        info.kind == DirectTypeKind::Span) {
+        // Borrowed elements, rendered left to right exactly
+        // once into a growable buffer; the owner keeps every
+        // element and drops it exactly once, never here.
+        llvm::Value* base = address;
+        llvm::Value* count =
+            builder.getInt64(static_cast<std::int64_t>(info.array_length));
+        if (info.kind != DirectTypeKind::Array) {
+            llvm::Value* header =
+                load_from(address, target, temp_name("show.container.header"));
+            base = builder.CreateExtractValue(
+                header, {0}, temp_name("show.container.data"));
+            count = builder.CreateExtractValue(
+                header, {1}, temp_name("show.container.len"));
+        }
+        const ShowBufferState state = emit_show_buffer_init();
+        emit_show_buffer_append_literal(state, "[");
+        auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+        llvm::Value* index_slot = create_entry_alloca(
+            i64_type, 8, temp_name("show.container.index.addr"));
+        builder.CreateStore(builder.getInt64(0), index_slot);
+        llvm::BasicBlock* cond_block = inline_block("show.container.cond");
+        llvm::BasicBlock* body_block = inline_block("show.container.body");
+        llvm::BasicBlock* done_block = inline_block("show.container.done");
+        builder.CreateBr(cond_block);
+        builder.SetInsertPoint(cond_block);
+        llvm::Value* index = builder.CreateLoad(
+            i64_type, index_slot, temp_name("show.container.index"));
+        builder.CreateCondBr(
+            builder.CreateICmpSLT(index, count, temp_name("show.container.more")),
+            body_block, done_block);
+        builder.SetInsertPoint(body_block);
+        llvm::BasicBlock* separator_block =
+            inline_block("show.container.separator");
+        llvm::BasicBlock* element_block =
+            inline_block("show.container.element");
+        builder.CreateCondBr(
+            builder.CreateICmpSGT(
+                index, builder.getInt64(0), temp_name("show.container.later")),
+            separator_block, element_block);
+        builder.SetInsertPoint(separator_block);
+        emit_show_buffer_append_literal(state, ", ");
+        builder.CreateBr(element_block);
+        builder.SetInsertPoint(element_block);
+        llvm::Value* element = builder.CreateInBoundsGEP(
+            slot_abi_type(info.element_type), base, {index},
+            temp_name("show.container.element.addr"));
+        emit_show_buffer_append_part(state, element, info.element_type);
+        builder.CreateStore(
+            builder.CreateAdd(index, builder.getInt64(1),
+                              temp_name("show.container.next")),
+            index_slot);
+        builder.CreateBr(cond_block);
+        builder.SetInsertPoint(done_block);
+        emit_show_buffer_append_literal(state, "]");
+        return emit_show_buffer_finish(state);
+    }
+    if (info.kind == DirectTypeKind::Range) {
+        std::vector<ShowTextPart> parts;
+        llvm::Value* start = builder.CreateInBoundsGEP(
+            abi_type(target), address,
+            {builder.getInt32(0), builder.getInt32(0)},
+            temp_name("show.range.start.ptr"));
+        append_show_part(parts, start, info.element_type);
+        llvm::Value* aggregate =
+            load_from(address, target, temp_name("show.range"));
+        llvm::Value* inclusive = builder.CreateExtractValue(
+            aggregate, {2}, temp_name("show.range.inclusive"));
+        std::vector<ShowTextPart> exclusive_parts;
+        append_show_literal(exclusive_parts, "..");
+        std::vector<ShowTextPart> inclusive_parts;
+        append_show_literal(inclusive_parts, "..=");
+        parts.push_back(ShowTextPart{
+            builder.CreateSelect(inclusive, inclusive_parts.front().data,
+                                 exclusive_parts.front().data,
+                                 temp_name("show.range.separator")),
+            builder.CreateSelect(inclusive, builder.getInt64(3),
+                                 builder.getInt64(2),
+                                 temp_name("show.range.separator.len")),
+            nullptr});
+        llvm::Value* end = builder.CreateInBoundsGEP(
+            abi_type(target), address,
+            {builder.getInt32(0), builder.getInt32(1)},
+            temp_name("show.range.end.ptr"));
+        append_show_part(parts, end, info.element_type);
+        return assemble_show_string(parts);
+    }
     if (info.kind == DirectTypeKind::Shape ||
         info.kind == DirectTypeKind::Tuple) {
         std::vector<ShowTextPart> parts;

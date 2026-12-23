@@ -12,6 +12,15 @@ using namespace admission_detail;
 
 namespace {
 
+bool is_show_method_name(const std::string& name) {
+    const std::size_t dot = name.rfind('.');
+    if (dot == std::string::npos) {
+        return false;
+    }
+    const std::string member = name.substr(dot + 1);
+    return member == "show" || member.rfind("show$mono$", 0) == 0;
+}
+
 // Innermost type whose Show does not lower natively, or empty
 // when the whole type does (direct_show_supported).
 std::string show_blocker(
@@ -23,9 +32,13 @@ std::string show_blocker(
         target == "Unit" || is_direct_integer_type(target)) {
         return "";
     }
-    // A layout cycle through inline fields cannot reach here
-    // (the frontend rejects it), but never recurse forever on
-    // malformed LIR: a type already being checked holds.
+    // A recursive type cycles through a heap indirection
+    // (Node { kids: Vec[Node] }): the outlined Show glue is a
+    // real function call, so a type already being checked holds
+    // and recursion depth follows the data, not the type. A
+    // layout cycle through inline fields cannot reach here (the
+    // frontend rejects it), and this also never recurses
+    // forever on malformed LIR.
     if (active.contains(target)) {
         return "";
     }
@@ -33,7 +46,32 @@ std::string show_blocker(
     if (!resolved.has_value()) {
         return target;
     }
+    // A hand-written `implements ... with Show` method is the
+    // type's own Show: dispatch to it exactly as a direct
+    // `value.show()` call does. This wins over every builtin or
+    // derived rendering of the same type (the frontend overlap
+    // rule keeps the two from coexisting), and a generic impl
+    // reaches here as its concrete monomorphized copy.
+    if ((resolved->kind == DirectTypeKind::Shape ||
+         resolved->kind == DirectTypeKind::Choice) &&
+        direct_handwritten_show(program, target) != nullptr) {
+        return "";
+    }
     switch (resolved->kind) {
+    case DirectTypeKind::Vec:
+    case DirectTypeKind::Array:
+    case DirectTypeKind::Span:
+    case DirectTypeKind::Range: {
+        // Construction form (Setya, 2026-12-23): a collection
+        // prints as its literal `[element, ...]`, a range as
+        // `start..end` / `start..=end`, elements recursing
+        // through their own Show with no extra quoting.
+        active.insert(target);
+        const std::string blocker =
+            show_blocker(program, resolved->element_type, active);
+        active.erase(target);
+        return blocker;
+    }
     case DirectTypeKind::Tuple: {
         active.insert(target);
         for (const DirectFieldInfo& field : resolved->fields) {
@@ -69,7 +107,12 @@ std::string show_blocker(
     }
     case DirectTypeKind::Choice: {
         const std::string base = type_base_name(target);
-        const bool builtin_choice = base == "Maybe" || base == "Result";
+        // ArenaError is a builtin payload-less choice like
+        // Maybe/Result: it prints its variant name
+        // (`StaleId` / `ForeignId` / `OutOfBounds`), the
+        // construction form of a payload-less variant.
+        const bool builtin_choice =
+            base == "Maybe" || base == "Result" || base == "ArenaError";
         const LirChoice* choice = builtin_choice
             ? nullptr
             : find_direct_choice(program, base);
@@ -101,6 +144,32 @@ std::string show_blocker(
 
 } // namespace
 
+const LirFunction* direct_handwritten_show(
+    const DirectProgram& program, std::string_view type_text) {
+    const std::string target =
+        strip_direct_ref(normalize_direct_type(type_text));
+    const LirFunction* found = nullptr;
+    for (const LirFunction* function : program.functions) {
+        if (function->contractName != "Show" ||
+            function->params.size() != 1 ||
+            normalize_direct_type(function->returnType) != "String" ||
+            !is_show_method_name(function->name)) {
+            continue;
+        }
+        if (strip_direct_ref(normalize_direct_type(
+                function->params.front().type)) != target) {
+            continue;
+        }
+        if (found != nullptr && found != function) {
+            // Two implementations for one type cannot coexist
+            // (frontend overlap rule); never guess between them.
+            return nullptr;
+        }
+        found = function;
+    }
+    return found;
+}
+
 std::string direct_show_blocker(
     const DirectProgram& program, std::string_view type_text) {
     std::unordered_set<std::string> active;
@@ -112,6 +181,5 @@ bool direct_show_supported(
     const DirectProgram& program, std::string_view type_text) {
     return direct_show_blocker(program, type_text).empty();
 }
-
 
 } // namespace claw::codegen::direct
