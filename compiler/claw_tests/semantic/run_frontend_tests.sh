@@ -605,13 +605,14 @@ run_check_fail "qualified constructor call tutor names import by name" "$FIXTURE
 run_check_fail "qualified shape literal tutor names import by name" "$FIXTURE_DIR/revise_bad_qualified_shape_literal" "Qualified shape literals are not part of Cat"
 run_check_fail "generic literal without expected type tutor annotates the binding" "$FIXTURE_DIR/revise_bad_generic_literal_no_expected.cat" "annotate the binding with the concrete type, for example \`val value: Box[Int32] = Box { ... }\`"
 run_check_fail "spelled generic literal tutor moves type arguments to the binding" "$FIXTURE_DIR/revise_bad_generic_literal_spelled.cat" "type arguments do not go on the literal"
-run_check_fail "generic constructor literal tutor names the staged boundary" "$FIXTURE_DIR/revise_bad_generic_constructor_literal.cat" "constructing a generic shape inside a generic function or \`implements\` block is not supported yet"
+run_check_pass "generic constructor literal builds from the Box[T] return type" "$FIXTURE_DIR/revise_generic_constructor_literal.cat"
+run_check_pass "generic literal in closure checks from the fn() -> Box[T] expected type" "$FIXTURE_DIR/revise_generic_literal_closure.cat"
+run_check_fail "generic literal field mismatch is checked at the definition" "$FIXTURE_DIR/revise_bad_generic_literal_field_mismatch.cat" "Shape literal field type mismatch for 'value': expected T, got String"
 # The headline of each generic-literal rejection names the
 # same cause as its help; it must not suggest spelling the
 # type arguments on the literal (`Box[SomeType]`).
-run_check_fail "generic literal headline matches its help (no expected type)" "$FIXTURE_DIR/revise_bad_generic_literal_no_expected.cat" "Generic shape literal 'Box' cannot be built without a concrete type for its type arguments."
+run_check_fail "generic literal headline matches its help (no expected type)" "$FIXTURE_DIR/revise_bad_generic_literal_no_expected.cat" "Generic shape literal 'Box' cannot be built without a type for its type arguments."
 run_check_fail "generic literal headline matches its help (spelled type arguments)" "$FIXTURE_DIR/revise_bad_generic_literal_spelled.cat" "Generic shape literal 'Box[Int32]' cannot be built with type arguments on the literal."
-run_check_fail "generic literal headline matches its help (generic constructor)" "$FIXTURE_DIR/revise_bad_generic_constructor_literal.cat" "Generic shape literal 'Box' cannot be built inside a generic function or \`implements\` block yet."
 run_check_fail "generic @constructor tutor names the concrete constructor" "$FIXTURE_DIR/revise_bad_generic_constructor_annotation.cat" "write a concrete constructor by hand, for example \`implements Crate[Int32] { share fn new(...) -> Crate[Int32] { ... } }\`"
 run_check_fail "missing generic constructor tutor is not circular" "$FIXTURE_DIR/revise_bad_generic_new_missing.cat" "\`Box\` does not declare a constructor \`new\`"
 run_check_fail "unknown shape constructor tutor names spelling and import" "$FIXTURE_DIR/revise_bad_unknown_shape_constructor.cat" "Unknown shape constructor: Pont"
@@ -862,7 +863,7 @@ run_check_pass "test_frontend/revise_nested_scoped_workspace" "$FIXTURE_DIR/revi
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_mismatch.cat" "scope name 'borrow' refers to two different scopes here"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_field_mismatch.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_field_mismatch.cat" "Shape literal field type mismatch for 'value': expected Name[outer] (from revise_bad_nested_scoped_generic_field_mismatch), got Name[inner] (from revise_bad_nested_scoped_generic_field_mismatch)"
 run_check_fail "test_frontend/revise_bad_nested_scoped_generic_escape.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_escape.cat" "Return type mismatch in function 'leak': expected Box[Name[borrow]] (from revise_bad_nested_scoped_generic_escape), got Box[Name[inner]] (from revise_bad_nested_scoped_generic_escape)"
-run_check_fail "test_frontend/revise_bad_nested_scoped_generic_no_expected.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_no_expected.cat" "cannot be built without a concrete type for its type arguments"
+run_check_fail "test_frontend/revise_bad_nested_scoped_generic_no_expected.cat" "$FIXTURE_DIR/revise_bad_nested_scoped_generic_no_expected.cat" "cannot be built without a type for its type arguments"
 run_check_fail "test_frontend/revise_bad_implements_mut_on_val.cat" "$FIXTURE_DIR/revise_bad_implements_mut_on_val.cat" "Method receiver type mismatch: expected ref mut Buffer (from revise_bad_implements_mut_on_val), got Buffer (from revise_bad_implements_mut_on_val)"
 run_check_pass "test_native/revise_static.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_static.cat"
 run_check_fail "test_frontend/revise_bad_static.cat" "$FIXTURE_DIR/revise_bad_static.cat" "error[CAT0002]"
@@ -2017,6 +2018,12 @@ run_check_fail "mutating an owner while a returned ref Array is live is rejected
 run_check_fail "replacing an owner while a returned ref Array is live is rejected" \
   "$FIXTURE_DIR/revise_bad_ref_array_return_reassign_owner.cat" \
   "still borrowed"
+run_check_fail "mutating a receiver while its method-returned view is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_method_view_mutate_owner.cat" \
+  "still borrowed"
+run_check_fail "mutating an argument owner while a method-returned view is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_method_view_arg_mutate_owner.cat" \
+  "still borrowed"
 # Span range + unrestricted collection elements (Setya 2026-12-19,
 # PRD section 22 points 4-5), frontend tracking slice: span(a, b) /
 # try_span(a, b) / replace and Array[T, N]/Vec[T]/Span[T]/Set[T]/
@@ -2627,6 +2634,36 @@ run_check_fail "short-circuit right operand rebind may never run" \
 run_check_fail "live alias blocks merged-carrier rebind release" \
   "$FIXTURE_DIR/revise_bad_borrow_merge_alias_rebind.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+
+# Carrier rebind nested inside a must-enter Array scan body
+# (both branches, pick branches, inner loop/scan, stop/skip/
+# return after rebind) kills the old borrow on every path to
+# the read after the scan; the MIR gate must agree. A skip or
+# stop path that reaches that read without rebinding stays
+# rejected. A `ref mut` -> `ref` downgrade temporary nested in
+# another call is legal (the result borrow exists only after
+# the inner call returns); a downgrade under an already-live
+# shared view, or followed by a `ref mut` argument of the same
+# owner, stays rejected.
+run_check_pass "carrier rebind nested in must-enter scan body" \
+  "$FIXTURE_DIR/revise_borrow_scan_rebind_nested.cat"
+run_check_fail "scan skip before rebind stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_scan_skip_before_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "scan stop before rebind stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_scan_stop_before_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_pass "downgrade temporary nested in another call" \
+  "$FIXTURE_DIR/revise_downgrade_temporary_nested.cat"
+run_check_fail "downgrade under live shared argument stays rejected" \
+  "$FIXTURE_DIR/revise_bad_downgrade_under_live_shared.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`other\` while \`other\` is still borrowed."
+run_check_fail "downgrade under live alias stays rejected" \
+  "$FIXTURE_DIR/revise_bad_downgrade_live_alias.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`other\` while \`other\` is still borrowed."
+run_check_fail "downgrade then ref mut argument stays rejected" \
+  "$FIXTURE_DIR/revise_bad_downgrade_then_mut_arg.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`other\` while \`other\` is still borrowed."
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,

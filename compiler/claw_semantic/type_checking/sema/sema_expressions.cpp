@@ -440,21 +440,31 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                "from its module."));
         }
 
-        ResolvedType concreteShapeType = makeOwnedType(shapeInit->name);
+        ResolvedType shapeType = makeOwnedType(shapeInit->name);
         // The literal's type is the declaration the name resolved to,
         // alias included: LeftPoint { ... } is src.left::Point, so it
         // matches a Point parameter from that module and no other.
-        concreteShapeType.nominalIdentity = typeCatalog.nominalIdentityFor(shapeInit->name);
+        shapeType.nominalIdentity = typeCatalog.nominalIdentityFor(shapeInit->name);
         std::unordered_map<std::string, ResolvedType> genericBindings;
         if (!shapeInfo->typeParams.empty()) {
-            bool unresolvedExpectedType = false;
+            // The expected type supplies the type arguments. It may
+            // name type parameters (`Box[T]` as the return type of a
+            // generic `fn`/`implements` method, a nested field type,
+            // an assignment target): the literal is then checked
+            // against the bounds at the definition, field types are
+            // substituted with the parameters themselves, and
+            // monomorphization rewrites the object/store-field type
+            // spellings per concrete instantiation, exactly like a
+            // choice constructor payload. An unknown or opaque
+            // expected argument still cannot build the literal.
+            bool unusableExpectedType = false;
             if (expectedType) {
                 std::vector<const ResolvedType*> pendingTypes{expectedType};
                 while (!pendingTypes.empty()) {
                     const ResolvedType* current = pendingTypes.back();
                     pendingTypes.pop_back();
-                    if (current->isGeneric || current->isUnknown() || current->isOpaqueExternal()) {
-                        unresolvedExpectedType = true;
+                    if (current->isUnknown() || current->isOpaqueExternal()) {
+                        unusableExpectedType = true;
                         break;
                     }
                     for (const auto& param : current->params) {
@@ -464,24 +474,22 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
             const bool expectedIsThisShape = expectedType &&
                 ((!expectedType->nominalIdentity.empty() &&
-                  !concreteShapeType.nominalIdentity.empty())
-                     ? expectedType->nominalIdentity == concreteShapeType.nominalIdentity
+                  !shapeType.nominalIdentity.empty())
+                     ? expectedType->nominalIdentity == shapeType.nominalIdentity
                      : expectedType->name == shapeInit->name);
             if (!expectedType || !expectedIsThisShape ||
-                expectedType->params.size() != shapeInfo->typeParams.size() || unresolvedExpectedType) {
-                // Three different mistakes share this rejection, and
+                expectedType->params.size() != shapeInfo->typeParams.size() || unusableExpectedType) {
+                // Two different mistakes share this rejection, and
                 // each has a different fix, so name the one that
                 // happened instead of one generic requirement:
                 // (1) type arguments spelled on the literal itself
                 //     (`Box[Int32] { ... }`, parsed as a named scope),
-                // (2) a generic expected type (`Box[T]` inside a
-                //     generic `fn`/`implements` constructor), which
-                //     cannot build the literal yet, and
-                // (3) no concrete expected type to infer from.
-                // The headline names the same cause as the hint:
-                // a generic "requires `Box[SomeType]`" first line
-                // contradicted the hint below it, which correctly
-                // moves the type arguments onto the binding.
+                // (2) no expected type naming the type arguments to
+                //     build the literal from. The headline names the
+                // same cause as the hint: a generic "requires
+                // `Box[SomeType]`" first line contradicted the hint
+                // below it, which correctly moves the type arguments
+                // onto the binding or the expected type.
                 std::string headline;
                 std::string hint;
                 if (!shapeInit->scopeName.empty() && !shapeInfo->isViewShape) {
@@ -494,40 +502,30 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                            "instead, for example `val value: " +
                            shapeInit->name + "[" + shapeInit->scopeName +
                            "] = " + shapeInit->name + " { ... }`.";
-                } else if (expectedType && expectedIsThisShape &&
-                           unresolvedExpectedType) {
-                    headline = "Generic shape literal '" + shapeInit->name +
-                               "' cannot be built inside a generic "
-                               "function or `implements` block yet.";
-                    hint = "constructing a generic shape inside a "
-                           "generic function or `implements` block is "
-                           "not supported yet, so `" + shapeInit->name +
-                           "[T]` cannot build this literal. Write a "
-                           "concrete constructor, for example "
-                           "`implements " + shapeInit->name +
-                           "[Int32] { fn new(...) -> " + shapeInit->name +
-                           "[Int32] { ... } }`, or construct it where "
-                           "the type is concrete with an annotated "
-                           "binding, `val value: " + shapeInit->name +
-                           "[Int32] = " + shapeInit->name + " { ... }`.";
                 } else {
                     headline = "Generic shape literal '" + shapeInit->name +
-                               "' cannot be built without a concrete "
-                               "type for its type arguments.";
+                               "' cannot be built without a type for "
+                               "its type arguments.";
                     hint = "annotate the binding with the concrete "
                            "type, for example `val value: " +
                            shapeInit->name + "[Int32] = " +
-                           shapeInit->name + " { ... }`, so the type "
-                           "arguments are known.";
+                           shapeInit->name + " { ... }`, or build the "
+                           "literal where the expected type names the "
+                           "type arguments: as the returned value of a "
+                           "function returning `" + shapeInit->name +
+                           "[T]`, in a field of that type, or as an "
+                           "argument with explicit type arguments, for "
+                           "example `take[T](" + shapeInit->name +
+                           " { ... })`.";
                 }
                 reportError(shapeInit, headline + " Hint: " + hint);
                 analysisResult.exprTypes[expr] = type;
                 return type;
             }
-            concreteShapeType = *expectedType;
+            shapeType = *expectedType;
             genericBindings = buildTypeBindingsChecked(
                 shapeInfo->typeParams,
-                concreteShapeType.params,
+                shapeType.params,
                 "shape literal '" + shapeInit->name + "'");
         }
 
@@ -617,7 +615,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
         }
 
-        type = concreteShapeType;
+        type = shapeType;
         if (shapeInfo->isViewShape) {
             type.scopeName = actualScopeName;
         }

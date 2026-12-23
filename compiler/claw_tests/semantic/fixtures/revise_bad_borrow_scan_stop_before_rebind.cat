@@ -1,0 +1,19 @@
+// Guard: the stop path leaves the scan without rebinding,
+// so the read after the scan may still read the view from
+// before the push.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    val fixed = [10, 20]
+    scan n over fixed {
+        if n == 10 {
+            view = data.span()
+        } else {
+            stop
+        }
+        println(n)
+    }
+    println(view[3])
+}

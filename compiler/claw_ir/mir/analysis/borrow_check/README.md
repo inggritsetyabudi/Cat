@@ -40,13 +40,29 @@ dari receiver/argumen eksplisit dilacak sejak 23 Des 2026 (sweep
 korpus tree gabungan integrasi10 + provenance:
 `untracked-borrow-bindings` 0, borrow terlacak 837 atas 468 file
 mencapai MIR dari 1.224 file korpus, definite 1 = true positive
-escape closure yang diketahui); yang masih dihitung untracked
-hanya borrow hasil call closure (sumbernya mungkin argumen atau
-capture, tidak bisa dibuktikan dari tipe fn), proyeksi temporary
-anonim, dan scan literal/temporary tanpa root bernama, dan
-root yang diketahui dari provenance parsial tetap dicek konflik.
+escape closure yang diketahui); borrow hasil call closure
+dilacak sejak 23 Des 2026 sebagai may-set capture receiver +
+argumen bertipe borrow (tipe fn tidak menyebut sumbernya, jadi
+closure pengembali teks statis tetap konservatif), return
+statis fn/method di-stamp statis bukan borrow receiver, dan
+definite konflik borrow di gerbang ini adalah diagnostik
+pengguna `CAT0202` bertutor, bukan internal error (view hasil
+method pengguna juga ditolak checker AST lebih dulu). Yang
+masih dihitung untracked hanya proyeksi temporary anonim dan
+scan literal/temporary tanpa root bernama, dan root yang
+diketahui dari provenance parsial tetap dicek konflik. Sweep
+ulang slice closure-call: 1.223 file korpus, 465 mencapai MIR,
+untracked 0, terlacak 830, definite hanya fixture konflik
+yang disengaja + escape closure yang diketahui.
 Scan atas `Array[T, N]` N > 0 must-enter: rebind carrier di body
-membunuh borrow lama sebelum bacaan sesudah scan. Presisi path field dilacak
+membunuh borrow lama sebelum bacaan sesudah scan, termasuk rebind
+bersarang di kedua cabang `if`, semua cabang `pick`, loop/scan
+dalam, dan cabang stop/skip/return sesudah rebind. Liveness header
+dipisah per kedatangan: pendahulu entry hanya melihat kebutuhan
+body (edge exit tak pernah diambil pada kedatangan pertama),
+sedangkan back-edge dari dalam body melihat liveness header biasa
+termasuk bacaan sesudah scan, jadi jalur skip/stop yang mencapai
+bacaan itu tanpa rebind tetap konflik definite. Presisi path field dilacak
 sejak 23 Des 2026: borrow mencatat path dari root-nya
 (`holder.values`, indeks `*`), konflik hanya pada path yang
 tumpang tindih, jadi mutasi field disjoint selagi borrow/scan

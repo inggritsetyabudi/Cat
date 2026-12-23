@@ -126,32 +126,74 @@ std::string formatMirCheckReport(const MirCheckResult& result) {
     return out.str();
 }
 
+namespace {
+
+// Borrow conflicts are user errors the AST pass could not see
+// (a view returned from a method or a closure call): they get
+// the ownership diagnostic framing (CAT0202, tutor help), not
+// the internal-error framing structural findings keep.
+bool isBorrowConflict(const std::string& code) {
+    return code == "mutate-while-borrowed" ||
+        code == "move-while-borrowed" ||
+        code == "drop-while-borrowed" ||
+        code == "conflicting-borrows";
+}
+
+std::string borrowDiagnosticMessage(const std::string& message) {
+    // "'box' is changed while 'view' still borrows it; finish
+    // using 'view' first, ..." -> statement plus Hint help line.
+    const size_t split = message.find("; ");
+    if (split == std::string::npos) {
+        return message;
+    }
+    std::string help = message.substr(split + 2);
+    if (!help.empty() && help.front() >= 'a' && help.front() <= 'z') {
+        help.front() = static_cast<char>(help.front() - 'a' + 'A');
+    }
+    return message.substr(0, split) + ". Hint: " + help;
+}
+
+} // namespace
+
 void enforceMirCheck(const MirProgram& program) {
     const MirCheckResult result = checkMirProgram(program);
     if (result.definiteCount() == 0) {
         return;
     }
     std::vector<Diagnostic> diagnostics;
+    bool allBorrowConflicts = true;
     for (const MirFinding& finding : result.findings) {
         if (finding.severity != MirFindingSeverity::Definite) {
             continue;
         }
-        diagnostics.emplace_back(
-            "mir-check",
-            "internal error: MIR check failed (" + finding.code + ") in " +
-                finding.moduleName + "::" + finding.functionName +
-                (finding.blockLabel.empty()
-                     ? std::string{}
-                     : " block " + finding.blockLabel) +
-                ": " + finding.message +
-                ". This is a compiler bug, not a problem in your code; "
-                "please report it with the source that triggered it.",
-            SourceSpan{finding.span.line, finding.span.column, 1});
+        if (isBorrowConflict(finding.code)) {
+            diagnostics.emplace_back(
+                "ownership", borrowDiagnosticMessage(finding.message),
+                SourceSpan{finding.span.line, finding.span.column, 1});
+        } else {
+            allBorrowConflicts = false;
+            diagnostics.emplace_back(
+                "mir-check",
+                "internal error: MIR check failed (" + finding.code +
+                    ") in " + finding.moduleName + "::" +
+                    finding.functionName +
+                    (finding.blockLabel.empty()
+                         ? std::string{}
+                         : " block " + finding.blockLabel) +
+                    ": " + finding.message +
+                    ". This is a compiler bug, not a problem in your "
+                    "code; please report it with the source that "
+                    "triggered it.",
+                SourceSpan{finding.span.line, finding.span.column, 1});
+        }
         if (diagnostics.size() >= 8) {
             break;
         }
     }
-    throw DiagnosticError("internal error: MIR check failed", diagnostics);
+    throw DiagnosticError(
+        allBorrowConflicts ? "borrow check failed"
+                           : "internal error: MIR check failed",
+        diagnostics);
 }
 
 } // namespace claw::frontend::mir_analysis

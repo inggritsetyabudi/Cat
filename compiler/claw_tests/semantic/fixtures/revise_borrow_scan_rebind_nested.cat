@@ -1,0 +1,131 @@
+// Carrier rebind nested inside a must-enter Array scan body:
+// the rebind is not a top-level statement of the scan body
+// (both `if` branches, every `pick` branch, an inner
+// unconditional loop, a nested must-enter scan, a branch that
+// stops/skips/returns after rebinding), but every path that
+// reaches the read after the scan passes a rebind first, so
+// the owner mutation before the scan is legal and the MIR
+// borrow gate must not report a definite conflict. The
+// guards stay rejected: a skip/stop path that reaches the
+// read after the scan without rebinding
+// (revise_bad_borrow_scan_skip_before_rebind,
+// revise_bad_borrow_scan_stop_before_rebind).
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    val fixed = [10, 20]
+    scan n over fixed {
+        if n == 10 {
+            view = data.span()
+        } else {
+            view = data.span()
+        }
+        println(n)
+    }
+    println(view[3])
+
+    var loop_data = vec[1, 2, 3]
+    var loop_view: Span[Int32] = loop_data.span()
+    println(loop_view[0])
+    loop_data.push(4)
+    scan n over fixed {
+        loop {
+            loop_view = loop_data.span()
+            stop
+        }
+        println(n)
+    }
+    println(loop_view[3])
+
+    var nested_data = vec[1, 2, 3]
+    var nested_view: Span[Int32] = nested_data.span()
+    println(nested_view[0])
+    nested_data.push(4)
+    val inner = [1, 2]
+    scan n over fixed {
+        scan m over inner {
+            nested_view = nested_data.span()
+            println(m)
+        }
+        println(n)
+    }
+    println(nested_view[3])
+
+    var x = 1
+    var r: ref Int32 = ref x
+    println(r)
+    x = 10
+    scan n over fixed {
+        if n == 10 {
+            r = ref x
+        } else {
+            r = ref x
+        }
+        println(n)
+    }
+    println(r)
+
+    var pick_data = vec[1, 2, 3]
+    var pick_view: Span[Int32] = pick_data.span()
+    println(pick_view[0])
+    pick_data.push(4)
+    scan n over fixed {
+        val maybe: Maybe[Int32] = Some(n)
+        pick maybe {
+            Some(v) {
+                pick_view = pick_data.span()
+                println(v)
+            }
+            None {
+                pick_view = pick_data.span()
+            }
+        }
+    }
+    println(pick_view[3])
+
+    var stop_data = vec[1, 2, 3]
+    var stop_view: Span[Int32] = stop_data.span()
+    println(stop_view[0])
+    stop_data.push(4)
+    scan n over fixed {
+        if n == 10 {
+            stop_view = stop_data.span()
+            stop
+        } else {
+            stop_view = stop_data.span()
+        }
+        println(n)
+    }
+    println(stop_view[3])
+
+    var skip_data = vec[1, 2, 3]
+    var skip_view: Span[Int32] = skip_data.span()
+    println(skip_view[0])
+    skip_data.push(4)
+    scan n over fixed {
+        if n == 10 {
+            skip_view = skip_data.span()
+            skip
+        } else {
+            skip_view = skip_data.span()
+        }
+        println(n)
+    }
+    println(skip_view[3])
+
+    var return_data = vec[1, 2, 3]
+    var return_view: Span[Int32] = return_data.span()
+    println(return_view[0])
+    return_data.push(4)
+    scan n over fixed {
+        if n == 99 {
+            return
+        } else {
+            return_view = return_data.span()
+        }
+        println(n)
+    }
+    println(return_view[3])
+}

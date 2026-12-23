@@ -591,14 +591,26 @@ MirBorrowCheckResult checkMirBorrows(
         }
     };
     const size_t count = fn.blocks.size();
-    // Must-enter scan headers: exit-edge liveness flows into
-    // the header only for bindings the body does not redefine,
-    // because the first arrival cannot exit and later arrivals
-    // have run the body (and its rebind kill) already.
+    // Must-enter scan headers (Array[T, N], N > 0): the exit
+    // edge is never taken on the first arrival, only after an
+    // iteration has run. Liveness into the header therefore
+    // splits by arrival: an entry predecessor sees only what
+    // the body itself needs (liveInFirstArrival), while a
+    // back edge from inside the body (iteration end or skip)
+    // sees the ordinary header liveness, exit use included.
+    // A carrier rebound on every body path -- both branches,
+    // every pick branch, an inner loop/scan, a stop/skip/
+    // return after the rebind -- is then dead at an owner
+    // mutation before the scan, while a skip/stop path that
+    // reaches the exit read without rebinding keeps it live
+    // through the body's own liveness. The body region is
+    // every block reachable from the body without crossing
+    // this header or exit; edges from the region into the
+    // header are exactly the back edges.
     struct MustEnterScan {
         size_t body = 0;
         size_t exit = 0;
-        std::unordered_set<std::string> bodyKills;
+        std::unordered_set<size_t> region;
     };
     std::unordered_map<size_t, MustEnterScan> mustEnterScans;
     for (size_t b = 0; b < count; ++b) {
@@ -620,14 +632,23 @@ MirBorrowCheckResult checkMirBorrows(
                     foundExit = true;
                 }
             }
-            if (!foundBody || !foundExit) {
+            if (!foundBody || !foundExit || entry.body == b ||
+                entry.body == entry.exit) {
                 continue;
             }
-            for (const EventList& instEvents : blockEvents[entry.body]) {
-                for (const MirOperandEvent& event : instEvents) {
-                    if (event.kind == MirEventKind::Define &&
-                        !event.key.empty()) {
-                        entry.bodyKills.insert(event.key);
+            std::vector<size_t> stack{entry.body};
+            while (!stack.empty()) {
+                const size_t current = stack.back();
+                stack.pop_back();
+                if (current == b || current == entry.exit ||
+                    !cfg.reachable[current] ||
+                    !entry.region.insert(current).second) {
+                    continue;
+                }
+                for (const size_t edgeIndex : cfg.successors[current]) {
+                    const MirEdge& edge = cfg.edges[edgeIndex];
+                    if (edge.to.has_value()) {
+                        stack.push_back(*edge.to);
                     }
                 }
             }
@@ -635,38 +656,45 @@ MirBorrowCheckResult checkMirBorrows(
         }
     }
     std::vector<std::unordered_set<std::string>> liveIn(count), liveOut(count);
+    std::vector<std::unordered_set<std::string>> liveInFirstArrival(count);
     bool changed = true;
     while (changed) {
         changed = false;
         for (size_t ri = cfg.reversePostOrder.size(); ri-- > 0;) {
             const size_t b = cfg.reversePostOrder[ri];
             std::unordered_set<std::string> out;
-            const auto mustEnter = mustEnterScans.find(b);
-            if (mustEnter != mustEnterScans.end()) {
-                out.insert(liveIn[mustEnter->second.body].begin(),
-                           liveIn[mustEnter->second.body].end());
-                for (const std::string& key :
-                     liveIn[mustEnter->second.exit]) {
-                    if (!mustEnter->second.bodyKills.count(key)) {
-                        out.insert(key);
-                    }
+            for (const size_t edgeIndex : cfg.successors[b]) {
+                const MirEdge& edge = cfg.edges[edgeIndex];
+                if (!edge.to.has_value() || !cfg.reachable[*edge.to]) {
+                    continue;
                 }
-            } else {
-                for (const size_t edgeIndex : cfg.successors[b]) {
-                    const MirEdge& edge = cfg.edges[edgeIndex];
-                    if (edge.to.has_value() && cfg.reachable[*edge.to]) {
-                        out.insert(liveIn[*edge.to].begin(),
-                                   liveIn[*edge.to].end());
-                    }
-                }
+                const auto header = mustEnterScans.find(*edge.to);
+                const auto& successorLive =
+                    header != mustEnterScans.end() &&
+                            !header->second.region.count(b)
+                        ? liveInFirstArrival[*edge.to]
+                        : liveIn[*edge.to];
+                out.insert(successorLive.begin(), successorLive.end());
             }
             std::unordered_set<std::string> live = out;
             for (size_t ii = blockEvents[b].size(); ii-- > 0;) {
                 applyBackward(live, blockEvents[b][ii]);
             }
-            if (out != liveOut[b] || live != liveIn[b]) {
+            std::unordered_set<std::string> firstLive;
+            const auto mustEnter = mustEnterScans.find(b);
+            if (mustEnter != mustEnterScans.end()) {
+                // First arrival: only the body edge can be
+                // taken, so exit liveness does not flow here.
+                firstLive = liveIn[mustEnter->second.body];
+                for (size_t ii = blockEvents[b].size(); ii-- > 0;) {
+                    applyBackward(firstLive, blockEvents[b][ii]);
+                }
+            }
+            if (out != liveOut[b] || live != liveIn[b] ||
+                firstLive != liveInFirstArrival[b]) {
                 liveOut[b] = std::move(out);
                 liveIn[b] = std::move(live);
+                liveInFirstArrival[b] = std::move(firstLive);
                 changed = true;
             }
         }
@@ -674,6 +702,10 @@ MirBorrowCheckResult checkMirBorrows(
 
     // --- Conflict scan ---------------------------------------------
     std::unordered_set<std::string> reported;
+    // One destroy conflict per borrower/root/span: replacing an
+    // owner lowers to a drop plus a redefine at the same span,
+    // which is one user error, not two.
+    std::unordered_set<std::string> reportedDestroys;
     const auto report = [&](const std::string& code, size_t blockIndex,
                             const MirOperandEvent& event,
                             const std::string& message) {
@@ -816,6 +848,14 @@ MirBorrowCheckResult checkMirBorrows(
                             continue;
                         }
                         if (destroys) {
+                            const std::string destroyKey =
+                                borrowKey + "|" + root.key + "|" +
+                                std::to_string(event.span.line) + ":" +
+                                std::to_string(event.span.column);
+                            if (!reportedDestroys.insert(destroyKey)
+                                     .second) {
+                                continue;
+                            }
                             const char* verb =
                                 event.kind == MirEventKind::Move ? "moved"
                                 : event.kind == MirEventKind::Drop

@@ -165,6 +165,20 @@ ADMITTED = {
         FRONTEND / "revise_borrow_rebind_loop_flow.cat",
         "1\n4\n4\n4\n5\n6\n6\n1\n5\n6\n7\n8\n4\n1\n10\n20\n4\n"
         "1\n10\n1\n10\n1\n10\n1\n0\n"),
+    # Carrier rebind nested inside a must-enter Array scan body
+    # (branches/pick/inner loop/inner scan/stop/skip/return):
+    # the MIR borrow gate follows the first-iteration edge, so
+    # no false definite blocks the build. Exact debug+release.
+    "borrow-scan-rebind-nested": (
+        FRONTEND / "revise_borrow_scan_rebind_nested.cat",
+        "1\n10\n20\n4\n1\n10\n20\n4\n1\n1\n2\n10\n1\n2\n20\n4\n"
+        "1\n10\n20\n10\n1\n10\n20\n4\n1\n4\n1\n20\n4\n1\n10\n20\n4\n"),
+    # `ref mut` -> `ref` downgrade temporary nested in another
+    # call (direct, chained, shared second argument, scalar,
+    # Span carrier, method receiver), exact debug+release.
+    "downgrade-temporary-nested": (
+        FRONTEND / "revise_downgrade_temporary_nested.cat",
+        "60\n60\n20\n198\n42\n30\n15\n"),
     "fixed-array-index-assignment": (
         FIXTURES / "revise_fixed_array_index_assignment.cat",
         "index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254\n"),
@@ -489,6 +503,32 @@ ADMITTED = {
         "2\n3\n2\n3\n5\n5\n2\n1\n1\n0\n2\n3\n6\n4\n5\n1\n"
         "4\n5\n2\n3\n42\n3\n10\n2\n3\n42\n3\n3\n3\n3\n"
         "42\n43\n"),
+    # Generic shape literal in a generic context (PRD section
+    # 22 points 1-3): the expected type names the type
+    # arguments (`Box[T]` return, nested field, assignment
+    # target, explicit generic call argument),
+    # so the manual generic Default/Show shape impls, the
+    # generic constructor, nested literals, collection fields
+    # of `T`, and an owned `T` field execute exact per concrete
+    # instantiation; the derived holder dispatches into the
+    # literal-built manual Default impls.
+    "generic-shape-literal-native": (
+        FIXTURES / "revise_generic_shape_literal_native.cat",
+        "box(7)\nbox(cat)\nbox(0)\n0\nfalse\n0\n0\n"
+        "pair(0, )\npair(false, 0)\n"
+        "41\ndog\n41\n1\n0\ntrue\ncat\ndog\n0\n"
+        "pair(cat, 7)\npair(true, dog)\n"
+        "1\n1\n2\n0\ncat\ndog\n0\n"
+        "41\n0\n42\ndog\n2\n3\n"
+        "Holder { boxed: box(0), pair: pair(0, false), n: 0 }\n"
+        "0\n150\n"),
+    # Cross-module: the literal is built in the defining
+    # module inside a `share` generic function and the manual
+    # generic Default impls, instantiated from the importer.
+    "generic-shape-literal-workspace": (
+        FIXTURES / "revise_generic_shape_literal_workspace" / "main.cat",
+        "box(41)\nbox(cat)\nbox(0)\nbox()\n"
+        "pair(0, )\npair(false, 0)\n"),
     # Cheap-REJECTED slice: same-name bindings in disjoint branches,
     # zero/exponent float literals, and borrowed scalar objects. These
     # were the last sweep rejections outside Arena/view/ref[s].
@@ -917,10 +957,11 @@ REJECTED = {
     # The MIR borrow gate now tracks closure captures, so the
     # outer-assign escape is caught at the MIR -> LIR boundary
     # (owner dropped while the closure still borrows it) before
-    # admission's staged-escape rejection.
+    # admission's staged-escape rejection, framed as a CAT0202
+    # user diagnostic.
     "closure-borrow-outer-assign-staged": (
         FIXTURES / "revise_closure_borrow_outer_assign_rejected.cat",
-        "drop-while-borrowed"),
+        "error[CAT0202]: 'text' is dropped while 'f' still borrows it"),
     "closure-borrow-collection-staged": (
         FIXTURES / "revise_closure_borrow_collection_rejected.cat",
         "borrow-capture closure escapes its owner"),

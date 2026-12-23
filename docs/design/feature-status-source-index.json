@@ -3442,6 +3442,13 @@
       "source_excerpt": "Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization."
     },
     {
+      "id": "G2-GENERIC-SHAPE-LITERAL-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Literal shape generik di konteks generik yang expected type-nya menyebut argumen tipe dicek terhadap bound di definisi dan dimonomorfisasi native per instansiasi konkret, keputusan Setya 2026-12-19 butir 1-3.",
+      "source_excerpt": "Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu."
+    },
+    {
       "id": "G2-DERIVE-DEFAULT-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

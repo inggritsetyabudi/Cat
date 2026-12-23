@@ -1,0 +1,41 @@
+// Cross-module generic shape literal: the literal is built in
+// the defining module (shape-literal locality), inside a
+// `share` generic function and the manual generic
+// `Default` impl, and instantiated at concrete type
+// arguments from the importing module.
+share shape Box[T] {
+    value: T
+}
+
+implements Box[T] with Default with T: Default {
+    fn default() -> Box[T] {
+        return Box { value: T.default() }
+    }
+}
+
+implements Box[T] with Show with T: Show {
+    fn show(self: ref) -> String {
+        return f"box({self.value.show()})"
+    }
+}
+
+share shape Pair[T, U] {
+    first: T
+    second: U
+}
+
+implements Pair[T, U] with Default with T: Default, U: Default {
+    fn default() -> Pair[T, U] {
+        return Pair { first: T.default(), second: U.default() }
+    }
+}
+
+implements Pair[T, U] with Show with T: Show, U: Show {
+    fn show(self: ref) -> String {
+        return f"pair({self.first.show()}, {self.second.show()})"
+    }
+}
+
+share fn wrap[T](value: T) -> Box[T] {
+    return Box { value: value }
+}

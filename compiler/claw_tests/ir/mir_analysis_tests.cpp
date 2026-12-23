@@ -1,12 +1,15 @@
 // Unit tests for MIR CFG construction, structural validation, and
-// drop-state dataflow, over hand-built MIR. Valid Cat source cannot
-// produce definite findings (the AST ownership pass rejects those
-// programs first), so the definite paths are exercised here; the
-// shell suite (run_mir_check_tests.sh) covers real programs through
+// drop-state dataflow, over hand-built MIR. Structural definite
+// findings cannot come from valid Cat source, so those paths are
+// exercised here; borrow-conflict definites are user errors the
+// AST pass cannot always see. The shell suite
+// (run_mir_check_tests.sh) covers real programs through
 // `claw mir-check` and the pipeline gate. Borrow-conflict tests
 // live in mir_borrow_analysis_tests.cpp.
 
 #include "mir_analysis_test_helpers.h"
+
+#include "claw_frontend/diagnostics/diagnostics.h"
 
 namespace {
 
@@ -271,6 +274,48 @@ void testEnforceGate() {
         cleanThrew = true;
     }
     expect(!cleanThrew, "enforce passes clean program");
+
+    // A definite borrow conflict is a user error, not an
+    // internal error: the gate frames it as an ownership
+    // diagnostic (CAT0202) with tutor help.
+    MirProgram borrowBad;
+    borrowBad.entryModule = "test";
+    MirModule borrowModule;
+    borrowModule.name = "test";
+    const std::string xKey = "$local.binding.1";
+    const std::string rKey = "$local.binding.2";
+    borrowModule.decls.push_back(fn({block("entry", {
+        bindOwned("x", xKey), borrowBind("r", rKey, "x", xKey, false),
+        redefine("x", xKey), useRef("r", rKey, false), ret(),
+    })}));
+    borrowBad.modules.push_back(borrowModule);
+    bool borrowFramed = false;
+    try {
+        enforceMirCheck(borrowBad);
+    } catch (const DiagnosticError& error) {
+        const std::string formatted =
+            error.diagnostics().empty()
+                ? std::string{}
+                : formatDiagnostic(error.diagnostics().front(),
+                                   "test.cat", "");
+        borrowFramed =
+            std::string(error.what()).find("internal") ==
+                std::string::npos &&
+            formatted.find("error[CAT0202]") != std::string::npos &&
+            formatted.find("internal error") == std::string::npos &&
+            formatted.find("compiler bug") == std::string::npos &&
+            formatted.find("help:") != std::string::npos;
+        if (!borrowFramed) {
+            std::cerr << "enforce framing: " << error.what() << "\n"
+                      << formatted << "\n";
+        }
+    }
+    if (!borrowFramed) {
+        const MirCheckResult borrowResult = checkMirProgram(borrowBad);
+        std::cerr << formatMirCheckReport(borrowResult);
+    }
+    expect(borrowFramed,
+           "borrow definite is a CAT0202 user diagnostic, not internal");
 
     const MirCheckResult result = checkMirProgram(clean);
     expect(result.definiteCount() == 0 && result.stats.functions == 1,
@@ -659,6 +704,7 @@ int main() {
     claw::frontend::mir_analysis_tests::testBranchTempProvenance();
     claw::frontend::mir_analysis_tests::testStaticAndParamProvenance();
     claw::frontend::mir_analysis_tests::testMustEnterScanRebind();
+    claw::frontend::mir_analysis_tests::testClosureCallProvenance();
     testEnforceGate();
     testPlaceholderFindings();
     if (claw::frontend::mir_analysis_tests::failures != 0) {

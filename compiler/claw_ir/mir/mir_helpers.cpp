@@ -366,18 +366,15 @@ void appendTemporaryDrops(
 bool methodReturnsBorrowFromReceiver(const MethodSignature& method) {
     // A user method's view-return source index counts `self` as
     // parameter 0 (declaration analysis indexes fn->params,
-    // receiver included), so source 0 is the receiver itself;
-    // SIZE_MAX is a static/literal source, kept conservative.
+    // receiver included), so source 0 is the receiver itself.
+    // SIZE_MAX is a static/literal source: it borrows no owner,
+    // so it is not a receiver borrow (lowering stamps it static).
     const bool selfSource = method.function.receiverType.has_value() &&
         ((method.function.viewReturnSourceParam.has_value() &&
           *method.function.viewReturnSourceParam == 0) ||
          (method.function.scopeReturnSourceParam.has_value() &&
           *method.function.scopeReturnSourceParam == 0));
-    return method.viewReturnFromReceiver || selfSource ||
-        (method.function.viewReturnSourceParam.has_value() &&
-         *method.function.viewReturnSourceParam == std::numeric_limits<size_t>::max()) ||
-        (method.function.scopeReturnSourceParam.has_value() &&
-         *method.function.scopeReturnSourceParam == std::numeric_limits<size_t>::max());
+    return method.viewReturnFromReceiver || selfSource;
 }
 
 bool callReturnsBorrowFromArgument(
@@ -395,6 +392,16 @@ bool callReturnsBorrowFromArgument(
             ((signature->viewReturnSourceParam.has_value() && *signature->viewReturnSourceParam == sourceIndex) ||
              (signature->scopeReturnSourceParam.has_value() && *signature->scopeReturnSourceParam == sourceIndex))) ||
         (method && method->viewReturnSourceArg.has_value() && *method->viewReturnSourceArg == argumentIndex);
+}
+
+bool callReturnsStaticBorrow(const FunctionSignature* signature) {
+    return signature &&
+        ((signature->viewReturnSourceParam.has_value() &&
+          *signature->viewReturnSourceParam ==
+              std::numeric_limits<size_t>::max()) ||
+         (signature->scopeReturnSourceParam.has_value() &&
+          *signature->scopeReturnSourceParam ==
+              std::numeric_limits<size_t>::max()));
 }
 
 void appendDropForValue(

@@ -3438,6 +3438,33 @@
       }
     ]
   },
+  "G2-GENERIC-SHAPE-LITERAL-NATIVE": {
+    "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_generic_shape_literal_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_generic_shape_literal_workspace/main.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_generic_constructor_literal.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_generic_literal_field_mismatch.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"generic-shape-literal-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"generic-shape-literal-workspace\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"generic constructor literal builds from the Box[T] return type\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"generic literal field mismatch is checked at the definition\""
+      }
+    ]
+  },
   "G2-DERIVE-DEFAULT-NATIVE": {
     "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [

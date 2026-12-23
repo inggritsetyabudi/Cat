@@ -1,0 +1,183 @@
+// Generic shape literal in a generic context (PRD section 22
+// points 1-3): a literal whose expected type names the type
+// arguments (`Box[T]` as a return type, a nested field type,
+// an assignment target, an explicit generic call argument) is checked against the bounds at the
+// definition and monomorphized per concrete instantiation,
+// exactly like the hand-written concrete literal. The manual
+// `Default`/`Show` generic impls for a shape, the generic
+// constructor, nested literals, an owned `T` field moved in
+// and dropped once, and repeated construction all execute
+// exact in debug and release. A literal with no expected type
+// and type arguments spelled on the literal stay rejected by
+// name (revise_bad_generic_literal_no_expected.cat,
+// revise_bad_generic_literal_spelled.cat), as does naming
+// `Box[T]` in a local annotation
+// (revise_bad_type_param_annotation.cat).
+shape Box[T] {
+    value: T
+}
+
+implements Box[T] {
+    fn new(value: T) -> Box[T] {
+        return Box { value: value }
+    }
+}
+
+implements Box[T] with Default with T: Default {
+    fn default() -> Box[T] {
+        return Box { value: T.default() }
+    }
+}
+
+implements Box[T] with Show with T: Show {
+    fn show(self: ref) -> String {
+        return f"box({self.value.show()})"
+    }
+}
+
+implements Box[T] with T: Default {
+    fn reset(self: ref) -> Box[T] {
+        return Box { value: T.default() }
+    }
+}
+
+shape Pair[T, U] {
+    first: T
+    second: U
+}
+
+implements Pair[T, U] with Default with T: Default, U: Default {
+    fn default() -> Pair[T, U] {
+        return Pair { first: T.default(), second: U.default() }
+    }
+}
+
+implements Pair[T, U] with Show with T: Show, U: Show {
+    fn show(self: ref) -> String {
+        return f"pair({self.first.show()}, {self.second.show()})"
+    }
+}
+
+shape Outer[T] {
+    inner: Box[T]
+    items: Array[Box[T], 2]
+    maybe: Maybe[T]
+}
+
+shape Bag[T] {
+    items: Vec[T]
+    pair: Array[T, 2]
+}
+
+@derive(Default, Show)
+shape Holder {
+    boxed: Box[Int32]
+    pair: Pair[Int32, Bool]
+    n: Int32
+}
+
+fn wrap[T](value: T) -> Box[T] {
+    return Box { value: value }
+}
+
+fn outer[T](value: T, other: T) -> Outer[T] with T: Default {
+    return Outer {
+        inner: Box { value: value },
+        items: [Box { value: other }, Box { value: T.default() }],
+        maybe: Some(T.default())
+    }
+}
+
+fn bag[T](value: T, other: T) -> Bag[T] with T: Default {
+    return Bag { items: vec[value], pair: [other, T.default()] }
+}
+
+fn swap[T, U](first: T, second: U) -> Pair[U, T] {
+    return Pair { first: second, second: first }
+}
+
+fn via_if[T](value: T, flag: Bool) -> Box[T] with T: Default {
+    return if flag { Box { value: value } } else { Box { value: T.default() } }
+}
+
+fn via_assign[T](value: T, other: T) -> Box[T] with T: Default {
+    var boxed = via_if(value, true)
+    boxed = Box { value: other }
+    return boxed
+}
+
+fn take[T](box: Box[T]) -> USize with T: Show {
+    return box.value.show().len()
+}
+
+fn via_arg[T](value: T) -> USize with T: Show {
+    return take[T](Box { value: value })
+}
+
+fn main() -> Int32 {
+    // Generic constructor and manual generic Default/Show.
+    val made = Box.new(7)
+    println(made.show())
+    val named = Box.new(String.from("cat"))
+    println(named.show())
+    println(Box[Int32].default().show())
+    println(Box[String].default().value.len())
+    println(Box[Bool].default().value)
+    println(Box[Box[Int32]].default().value.value)
+    println(named.reset().value.len())
+    println(Pair[Int32, String].default().show())
+    println(Pair[Bool, Int32].default().show())
+
+    // Generic fn, owned T moved in, nested literal, swap.
+    println(wrap(41).value)
+    println(wrap(String.from("dog")).value)
+    val nested = outer(41, 1)
+    println(nested.inner.value)
+    println(nested.items[0].value)
+    println(nested.items[1].value)
+    println(nested.maybe is Some)
+    val nested_text = outer(String.from("cat"), String.from("dog"))
+    println(nested_text.inner.value)
+    println(nested_text.items[0].value)
+    println(nested_text.items[1].value.len())
+    println(swap(7, String.from("cat")).show())
+    println(swap(String.from("dog"), true).show())
+
+    // Collection fields of T built inside the literal.
+    val collected = bag(1, 2)
+    println(collected.items.len())
+    println(collected.items[0])
+    println(collected.pair[0])
+    println(collected.pair[1])
+    val collected_text = bag(String.from("cat"), String.from("dog"))
+    println(collected_text.items[0])
+    println(collected_text.pair[0])
+    println(collected_text.pair[1].len())
+
+    // If branches, assignment target, explicit generic call
+    // argument.
+    println(via_if(41, true).value)
+    println(via_if(String.from("cat"), false).value.len())
+    println(via_assign(1, 42).value)
+    println(via_assign(String.from("cat"), String.from("dog")).value)
+    println(via_arg(41))
+    println(via_arg(String.from("cat")))
+
+    // Derived holder dispatching to the manual generic
+    // Default impls, whose bodies build the literal.
+    val holder = Holder.default()
+    println(holder.show())
+    println(holder.n)
+
+    // Repeated construct/drop of an owned field.
+    var total: USize = 0
+    scan i over 0..50 {
+        val fresh = wrap(String.from("cat"))
+        total = total + fresh.value.len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+    return 0
+}

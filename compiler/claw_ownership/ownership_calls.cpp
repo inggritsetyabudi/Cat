@@ -89,9 +89,22 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         Expr* arg = call->args[i].get();
 
         if (isBorrowCarrierType(paramType)) {
+            // Evaluate the argument first, then acquire its
+            // borrow: the argument value (and the borrow it
+            // carries) only exists once evaluation finishes.
+            // A downgrade temporary nested in this call
+            // (`read_all(downgrade(ref mut other))`) therefore
+            // ends its inner `ref mut` source borrow before
+            // the result `ref` token is acquired, instead of
+            // conflicting with itself. The acquired token is
+            // still held across the remaining arguments and
+            // the call, so a later argument borrowing or
+            // mutating the same owner still conflicts, and a
+            // downgrade evaluated under an already-live shared
+            // argument still conflicts inside its own call.
+            checkExpr(arg, false);
             acquireView(arg, paramType);
             borrowedArgs.push_back({arg, paramType});
-            checkExpr(arg, false);
         } else {
             checkExpr(arg, paramType.isOwned());
         }

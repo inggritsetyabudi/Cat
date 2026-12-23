@@ -123,7 +123,8 @@ diinstansiasi per argumen tipe konkret (kelompok 8).
 | `fn name[T](...) with T: Contract` | bound dicek di definisi; dipanggil pada argumen tipe konkret skalar/owned/agregat/teks + bound builtin maupun kontrak pengguna dimonomorfisasi native, closure yang menyebut parameter tipe diinstansiasi per argumen konkret | N | CL22 monomorph-scalar-native, monomorph-method-owned-native; CL23 monomorph-closure-native; FFI F-DECL-03 |
 | `implements Box[T] with Contract with T: Bound` | orphan rule + overlap ditolak, tanpa specialization; metode dipanggil pada penerima konkret dimonomorfisasi native (termasuk argumen impl tetap `Pair[T, Int32]`) | N | CL22 monomorph-method-owned-native; SFI; FFI F-DECL-10 |
 | `T.default()` pada parameter generik | di dalam fn/metode generik yang dimonomorfisasi jadi builtin Default konkret (termasuk `String`/`Vec[T]` hasil substitusi) | N | CL22 monomorph-scalar-native, monomorph-method-owned-native |
-| konstruktor generik `implements Box[T]` membangun literal / `@constructor` generik | jalan hari ini konstruktor konkret per instansiasi | R | CL22 tutor-share-import |
+| literal shape generik di konteks generik (`Box { value: value }` dengan expected `Box[T]`) | expected type menyebut argumen tipe (return `fn`/`implements` generik, field bersarang, target assignment, argumen panggilan generik eksplisit); dicek terhadap bound di definisi, dimonomorfisasi native per instansiasi konkret termasuk field `T` owned, `Pair[T, U]`, koleksi `T`, share lintas modul; tanpa expected type atau argumen tipe dieja di literal tetap ditolak bernama | N | CL23 generic-shape-literal-native |
+| `@constructor` generik | jalan hari ini konstruktor konkret per instansiasi, atau `fn new` generik manual yang membangun literal | R | CL22 tutor-share-import |
 | anotasi lokal `val copy: T` / `Box[T]` di konteks generik | ditolak bernama + tutor inferensi | R | CL22 tutor-share-import |
 | `Self` di luar contract/implements; nama telanjang `Fn`/`Tuple` | bentuk sah `fn(A) -> R` dan `(A, B)` | R | FFI F-TYPE-20 |
 | `Never` ditulis pengguna | tipe internal cabang tak kembali | R | FFI F-TYPE-17 |
@@ -209,18 +210,18 @@ compiler yang membuktikan keamanan dan menutor perbaikan.
 | move nilai owned, use-after-move `CAT0201` | nilai berpindah sekali, pemakaian sesudahnya error tutor | N | STATUS Ownership; FFI F-TYPE-04 |
 | borrow bersama `ref` vs eksklusif `ref mut` konflik `CAT0202` | satu eksklusif atau banyak bersama, path-based | N | FFI F-TYPE-06; STATUS Ownership |
 | borrow berakhir di last use carrier (dataflow release) | mutasi owner/borrow kedua/`Vec.push` sesudah view terakhir dibaca sah | N | CL22 borrow-last-use (`revise_borrow_last_use.cat` exact debug+release) |
-| rebind carrier di semua jalur (kedua cabang `if`, semua cabang `pick`, loop/scan, cabang lain return/stop/mati, swapped-branch) | rebind membunuh borrow lama di jalur itu; mutasi owner sebelumnya sah bila tak ada jalur membaca view lama | N | CL22 borrow-reassign-kill; CL23 borrow-rebind-flow (`revise_borrow_rebind_flow.cat` + `revise_borrow_rebind_loop_flow.cat` exact debug+release) |
+| rebind carrier di semua jalur (kedua cabang `if`, semua cabang `pick`, loop/scan, cabang lain return/stop/mati, swapped-branch) | rebind membunuh borrow lama di jalur itu; mutasi owner sebelumnya sah bila tak ada jalur membaca view lama | N | CL22 borrow-reassign-kill; CL23 borrow-rebind-flow + scan-rebind-downgrade-temporary (`revise_borrow_rebind_flow.cat` + `revise_borrow_rebind_loop_flow.cat` + `revise_borrow_scan_rebind_nested.cat` exact debug+release) |
 | carrier disebut di closure / luar loop-scan / token warisan pick-try | tak pernah lepas dini (konservatif) | R | CL22 borrow-last-use |
 | shadowed carrier | tetap reject leksikal (residual jujur) | R | CL22 borrow-last-use residual |
 | tulis lewat carrier `ref mut` scalar | borrow tetap hidup selama carrier hidup | N | STATUS Ownership (carrier evidence) |
 | reborrow carrier lokal untuk satu call | bersarang di bawah borrow-nya sendiri | N | STATUS Ownership |
 | return `ref mut` view | ditolak sema `CAT0006` | R | STATUS Fixed arrays; FFI F-TYPE-06 |
-| return `ref Array[T, N]` | hasil membawa alamat owner caller (ABI ptr seperti parameter); owner tetap terpinjam selama view hidup, return view lokal ditolak sema, `ref mut` tetap `CAT0006` | N | STATUS Fixed arrays; CL23 ref-array-return (`revise_ref_array_return.cat` exact debug+release + sanitizer) |
+| return `ref Array[T, N]` | hasil membawa alamat owner caller (ABI ptr seperti parameter); owner tetap terpinjam selama view hidup, return view lokal ditolak sema, `ref mut` tetap `CAT0006`, temporary downgrade `ref mut`→`ref` bersarang di call lain sah | N | STATUS Fixed arrays; CL23 ref-array-return + scan-rebind-downgrade-temporary (`revise_ref_array_return.cat` + `revise_downgrade_temporary_nested.cat` exact debug+release) |
 | discard temporary owned / must-use tak dipakai | ikat atau `val _ = ...`, cegah bocor diam | R | SFI; FFI F-STMT-16 |
 | partial move field owned | proyeksi owned tak dipindah sebagian | R | FFI F-EXPR-16 |
 | `Span` hasil `ref Vec` menahan owner | ganti owner di bawah span hidup ditolak check | N | STATUS Vec/Span (`revise_vec_span_return.cat`) |
 | mutasi owner di dalam `scan` atas koleksi/Str | token borrow owner dipegang scan, `CAT0202` | R | STATUS Span range (tutup use-after-free Str) |
-| MIR move/borrow gate (dataflow CFG gerbang kedua) | cek liveness kedua; terlacak: argumen/receiver builtin-foreign-closure, scrutinee pick/try mengonsumsi, scan borrow termasuk root parameter, presisi field-path, carrier + copy-nya, token warisan pick/try, capture closure (multi-root), branch-merge may-set, borrow turunan parameter/static, rebind scan must-enter; residual untracked: borrow hasil call closure (sumber argumen vs capture ambigu), proyeksi temporary anonim, scan literal/temporary tanpa root bernama | C | STATUS Ownership (bukan checker utama); CL23 mir-dataflow-tracked-calls-scrutinee + mir-param-root-borrows + mir-borrow-provenance |
+| MIR move/borrow gate (dataflow CFG gerbang kedua) | cek liveness kedua; terlacak: argumen/receiver builtin-foreign-closure, scrutinee pick/try mengonsumsi, scan borrow termasuk root parameter, presisi field-path, carrier + copy-nya, token warisan pick/try, capture closure (multi-root), branch-merge may-set, borrow turunan parameter/static, rebind scan must-enter termasuk bersarang di cabang/pick/loop-scan dalam (liveness kedatangan pertama); borrow hasil call closure terlacak may-set capture+argumen borrow (konfliknya `CAT0202` di gerbang MIR, check AST masih menerima), view hasil method ditolak AST `CAT0202`, return statis tidak meminjam owner; residual untracked: proyeksi temporary anonim, scan literal/temporary tanpa root bernama | C | STATUS Ownership (bukan checker utama); CL23 mir-dataflow-tracked-calls-scrutinee + mir-param-root-borrows + mir-borrow-provenance + closure-call-borrow-provenance |
 
 ## 7. Koleksi: Array/Vec/Span/Set/Map/Queue/Arena/Pool
 
@@ -321,11 +322,12 @@ monomorphization 2 + irisan closure-koleksi/foreign-CStr/
 monomorphization closure + irisan container/
 hand-written/ArenaError Show + irisan return
 `ref Array[T, N]` + irisan dispatch `Default` tulisan tangan
++ irisan literal shape generik di konteks generik
 23 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (507 ID: 92 `[diterima compiler]` / 291 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah irisan dispatch `Default`
-tulisan tangan 23 Des 2026, CL23) —
+ledger G2 (508 ID: 93 `[diterima compiler]` / 291 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah irisan literal shape generik
+23 Des 2026, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -334,7 +336,7 @@ dibaca sebagai persen kelengkapan bahasa.
 |---|---|---|---|---|---|
 | 1 Modul/share/import | 7 | 0 | 9 | 1 | 17 |
 | 2 Deklarasi | 16 | 2 | 8 | 0 | 26 |
-| 3 Tipe dan generik | 14 | 1 | 6 | 0 | 21 |
+| 3 Tipe dan generik | 15 | 1 | 6 | 0 | 22 |
 | 4 Ekspresi/operator/auto-deref | 23 | 0 | 10 | 1 | 34 |
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
@@ -342,7 +344,7 @@ dibaca sebagai persen kelengkapan bahasa.
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **114** | **8** | **64** | **2** | **188** |
+| **Total** | **115** | **8** | **64** | **2** | **189** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -564,3 +566,44 @@ compiler tidak dijalankan lokal (bukti CI).
   belum terinstansiasi. Ledger +1 baris
   `G2-DEFAULT-DISPATCH-NATIVE` (507 ID, 92 diterima).
   Sumber CL23 default-dispatch-native.
+
+### Rebind bersarang di scan must-enter + downgrade temporary (23 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  114/8/64/2 dari 188; ledger G2 tetap 92/507). Dua false-reject
+  ditutup: rebind carrier bersarang di badan scan `Array`
+  must-enter (kedua cabang, `pick`, loop/scan dalam,
+  stop/skip/return sesudah rebind) tak lagi definite palsu di
+  gate MIR (liveness header kedatangan pertama), dan temporary
+  downgrade `ref mut`→`ref` bersarang di call lain
+  (`read_all(downgrade(ref mut other))`) tak lagi `CAT0202`
+  (token argumen di-acquire sesudah argumen dievaluasi). Guard
+  tetap R/`CAT0202`: skip/stop sebelum rebind, downgrade di bawah
+  view bersama yang sudah hidup, downgrade diikuti argumen
+  `ref mut` pemilik sama. Sumber CL23
+  scan-rebind-downgrade-temporary.
+
+### Literal shape generik di konteks generik (23 Des 2026)
+
+- **Delta entri**: kelompok 3 bertambah satu entri N (total
+  115/8/64/2 dari 189); entri `@constructor` generik tetap R
+  terpisah. Literal yang expected type-nya menyebut argumen
+  tipe (`Box[T]` return `fn`/`implements` generik termasuk
+  `Default`/`Show` manual dan konstruktor generik, field
+  bersarang, target assignment, cabang `if`, argumen
+  panggilan generik eksplisit) dicek terhadap bound di
+  definisi dan dimonomorfisasi native per instansiasi
+  konkret: field `T` owned pindah masuk dan di-drop sekali,
+  `Pair[T, U]`, koleksi `T`, dispatch dari holder derive,
+  share lintas modul (literal dibangun di modul pendefinisi)
+  exact debug+release
+  (`revise_generic_shape_literal_native.cat`,
+  `revise_generic_shape_literal_workspace/`). Tetap R
+  bernama: literal tanpa expected type (termasuk argumen
+  panggilan generik terinferensi implisit), argumen tipe
+  dieja di literal, anotasi lokal `Box[T]`, `@constructor`
+  generik; literal di closure lolos check dari expected
+  `fn() -> Box[T]`, lowering native signature closure
+  owned/agregat tetap staged bernama di admission. Ledger
+  +1 baris `G2-GENERIC-SHAPE-LITERAL-NATIVE` (508 ID, 93
+  diterima). Sumber CL23 generic-shape-literal-native.

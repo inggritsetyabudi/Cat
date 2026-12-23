@@ -1,0 +1,22 @@
+// Generic shape literal inside a closure whose expected type
+// is `fn() -> Box[T]`: the literal checks at the definition.
+// Native lowering of an owned/aggregate closure signature is
+// staged by name at admission (the monomorph closure slice
+// boundary), so this fixture is check-only.
+shape Box[T] {
+    value: T
+}
+
+fn apply[T](f: fn() -> Box[T]) -> Box[T] {
+    return f()
+}
+
+fn via_closure[T]() -> Box[T] with T: Default {
+    return apply[T](|| Box { value: T.default() })
+}
+
+fn main() -> Int32 {
+    println(via_closure[Int32]().value)
+    println(via_closure[String]().value.len())
+    return 0
+}

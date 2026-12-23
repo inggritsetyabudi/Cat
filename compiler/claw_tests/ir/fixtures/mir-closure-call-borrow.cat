@@ -1,0 +1,32 @@
+// Closure-call borrow provenance, valid form: the result of a
+// closure call returning a borrow is tracked (may-set of the
+// closure captures and borrow-typed arguments), and a method
+// returning static text borrows no owner, so mutating the
+// receiver afterwards is fine. run_mir_check_tests.sh pins
+// untracked-borrow-bindings=0.
+shape Box {
+    text: String
+}
+
+implements Box {
+    fn greeting(self: ref) -> Str {
+        println(self.text.len())
+        return "static"
+    }
+}
+
+fn main() -> Int32 {
+    var text = String.from("hello world")
+    val ident = |s: Str| s
+    val part = ident(text.as_str())
+    println(part)
+    text = String.from("x")
+    println(text)
+
+    var box = Box { text: String.from("hello") }
+    val greeting = box.greeting()
+    box.text = String.from("y")
+    println(greeting)
+    println(box.text)
+    return 0
+}

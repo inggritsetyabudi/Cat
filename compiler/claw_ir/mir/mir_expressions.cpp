@@ -1088,6 +1088,15 @@ MirValue lowerExpr(
         inst.contractName = callContract;
         inst.argParamKinds = std::move(argParamKinds);
         inst.receiverParamKind = receiverParamKind;
+        // Borrow provenance stamps the fn/method source index
+        // cannot express: a closure result may borrow a capture
+        // or a borrow-typed argument (may-set), and a callee
+        // whose returns are all static borrows no owner.
+        inst.borrowFromClosureInputs =
+            closureCall && callResultCarriesBorrowedStorage;
+        inst.borrowStaticResult = !closureCall &&
+            callResultCarriesBorrowedStorage &&
+            callReturnsStaticBorrow(callableSignature);
         appendInst(context, blockIndex, std::move(inst));
         appendPostCallDrops();
         MirValue resultValue{result, type, false};

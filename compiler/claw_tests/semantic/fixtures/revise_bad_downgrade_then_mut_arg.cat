@@ -1,0 +1,15 @@
+// Guard: the downgraded shared view is live for the outer
+// call, so a second `ref mut` argument of the same owner
+// still conflicts with it.
+fn downgrade(xs: ref mut Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return ref xs
+}
+
+fn pair_mut(a: ref Array[Int32, 3], b: ref mut Array[Int32, 3]) -> Int32 {
+    return a[0] + b[0]
+}
+
+fn main() {
+    var other: Array[Int32, 3] = [10, 20, 30]
+    println(pair_mut(downgrade(ref mut other), ref mut other))
+}
