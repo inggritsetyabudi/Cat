@@ -44,6 +44,11 @@ std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type) {
     copy->isIntegerConst = type.isIntegerConst;
     copy->integerConstValue = type.integerConstValue;
     copy->isTuple = type.isTuple;
+    copy->isRawForeign = type.isRawForeign;
+    copy->isFnType = type.isFnType;
+    if (type.fnReturnType) {
+        copy->fnReturnType = cloneTypeNode(*type.fnReturnType);
+    }
     copy->viewKind = type.viewKind;
     copy->scopeName = type.scopeName;
     copy->viewScope = type.viewScope;

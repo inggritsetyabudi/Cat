@@ -82,6 +82,14 @@ struct MirValue {
     // Temporary owners behind it ride in borrowedOwners and drop
     // after the projection's last use.
     bool projectionBorrow = false;
+    // Root owner + field/index path behind a projection temporary
+    // (`holder.values`, `rows[0].name`): when the projection is
+    // borrowed (`ref holder.values`), the borrow event names this
+    // root at this path instead of an anonymous temporary.
+    std::string borrowRootKey;
+    std::string borrowRootName;
+    MirPlaceKind borrowRootKind = MirPlaceKind::Unknown;
+    std::string borrowPath;
 };
 
 struct MirParam {
@@ -161,6 +169,12 @@ struct MirDropInst {
     // assignment, Setya 2026-12-22): drop only when its hidden
     // drop flag is set. Definite drops are unconditional.
     bool conditional = false;
+    // Disposal drop of a scrutinee a consuming pick already took
+    // ownership of (the wildcard leaf drops the whole choice
+    // because no payload was extracted): the move dataflow must
+    // not read it as drop-after-move. Set only by pick lowering
+    // on the leaf that discards the scrutinee.
+    bool afterConsume = false;
     IrSpan span;
 };
 
@@ -196,6 +210,25 @@ struct MirScanInst {
     std::string exitLabel;
     std::string itemBindingKey;
     std::string indexBindingKey;
+    // The scan borrows the iterable owner (shared) for the whole
+    // body: Vec/Array/Span/Str iterables, mirroring the AST scan
+    // borrow token. The item binding is the borrow carrier, so
+    // mutating/moving/dropping the owner while the item is still
+    // used is a borrow conflict at MIR level too.
+    bool borrowsIterable = false;
+    // Root owner binding behind an inline view iterable
+    // (`scan byte over text.as_str()`, `scan x over holder.values`,
+    // `scan x over values.span()`): the iterable value itself is
+    // a temporary, so lowering stamps the binding the scan borrow
+    // actually holds. Empty when the iterable is a plain binding
+    // (its own key is the root) or a temporary/literal owner.
+    std::string iterableRootKey;
+    std::string iterableRootName;
+    // Field/index path from the root to the iterable place
+    // ("values", "rows.*"), for field-path borrow precision:
+    // mutating a disjoint field of the root during the scan is
+    // legal and must not conflict with the scan borrow.
+    std::string iterablePath;
     IrSpan span;
 };
 
@@ -207,12 +240,23 @@ struct MirScanInitInst {
     MirValue iterable;
     std::string itemBindingKey;
     std::string indexBindingKey;
+    bool borrowsIterable = false;
+    std::string iterableRootKey;
+    std::string iterableRootName;
+    std::string iterablePath;
     IrSpan span;
 };
 
 struct MirPickInst {
     MirValue value;
     std::vector<MirPickCase> cases;
+    // Lowering proved this pick consumes its scrutinee (a choice
+    // whose payload owns data, mirroring the AST consume rule):
+    // the scrutinee place moves here, payload bindings own the
+    // extracted data, and a wildcard leaf drops the scrutinee
+    // with MirDropInst::afterConsume. Plain-payload picks and
+    // the `is` test leave this false and only read the scrutinee.
+    bool consumesScrutinee = false;
     IrSpan span;
 };
 
@@ -224,6 +268,10 @@ struct MirTryInst {
     bool autoPropagate = false;
     std::string okBindingKey;
     std::string failBindingKey;
+    // `try` consumes its outcome value (the AST pass checks the
+    // scrutinee in consuming position): an owned scrutinee place
+    // moves here and the ok/fail binding owns the payload.
+    bool consumesScrutinee = false;
     IrSpan span;
 };
 
@@ -279,6 +327,18 @@ struct MirCallInst {
     // Generic.call, Generic.method, Show.show, Default.default.
     std::vector<std::string> typeArgs;
     std::string contractName;
+    // Ownership category of each parameter, stamped at lowering
+    // from the resolved signature (builtin, foreign, closure,
+    // print/f-string, and user calls alike), aligned with args
+    // (a non-builtin method receiver is args[0]). This is what
+    // lets the move/borrow dataflow classify call arguments
+    // whose callee has no MirFunction in the program: an owned
+    // parameter moves, a ref/ref mut parameter borrows, a plain
+    // parameter (print, f-string interpolation) only reads.
+    // Unknown entries stay untracked and are counted as such.
+    std::vector<MirPlaceKind> argParamKinds;
+    // Same stamp for the builtin receiver position.
+    MirPlaceKind receiverParamKind = MirPlaceKind::Unknown;
 };
 
 struct MirFieldInst {

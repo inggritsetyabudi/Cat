@@ -1,0 +1,49 @@
+// Regression: picking a Maybe/Result whose payload is an Id (or
+// Span) handle over an owned element type does not consume the
+// scrutinee. Id[T] stores no T and Span[T] is a borrowed view, so
+// Maybe[Id[fn(...)]] owns nothing even though the closure in the
+// Pool is owned. The MIR pick lowering once recursed into the
+// phantom Id parameter, stamped the scrutinee consumed, and the
+// MIR gate then read the scheduled scope drop as drop-after-move
+// (and a second pick as use-after-move) while ownership allowed
+// both. run_mir_check_tests.sh pins scrutinee-consumes=0 here.
+fn wrap(id: Id[fn(Int32) -> Int32]) -> Result[Id[fn(Int32) -> Int32], ArenaError] {
+    return Ok(id)
+}
+
+fn main() -> Int32 {
+    var pool: Pool[fn(Int32) -> Int32, 2] = Pool[fn(Int32) -> Int32, 2].new()
+    val base = 10
+    val tried = pool.try_alloc(move |x: Int32| x + base)
+    pick tried {
+        Some(id) { println(pool.get(id)(1)) }
+        None { println(0) }
+    }
+    pick tried {
+        Some(id) { println(pool.get(id)(2)) }
+        None { println(0) }
+    }
+    val direct = pool.alloc(move |x: Int32| x + base)
+    val wrapped = wrap(direct)
+    pick wrapped {
+        Ok(id) { println(pool.get(id)(3)) }
+        Fail(_) { println(0) }
+    }
+    pick wrapped {
+        Ok(id) { println(pool.get(id)(4)) }
+        Fail(_) { println(0) }
+    }
+    pool.reset()
+
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val view = fs.try_span(0, 1)
+    pick view {
+        Some(s) { println(s[0](1)) }
+        None { println(0) }
+    }
+    pick view {
+        Some(s) { println(s[0](2)) }
+        None { println(0) }
+    }
+    return 0
+}

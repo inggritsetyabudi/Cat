@@ -84,6 +84,41 @@ std::string calleeIndexText(const Expr* expr) {
         }
         return text;
     }
+    if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        // `fn(A, B) -> R` type argument encoded by the parser as
+        // a __fn_type_args marker (parameters first, return last):
+        // `Arena[fn(Int32) -> Int32].new()`.
+        const auto* marker = dynamic_cast<const IdentExpr*>(call->callee.get());
+        if (marker && marker->name == "__fn_type_args" &&
+            !call->args.empty()) {
+            std::string text = "fn(";
+            for (std::size_t i = 0; i + 1 < call->args.size(); ++i) {
+                const std::string part = calleeIndexText(call->args[i].get());
+                if (part.empty()) {
+                    return {};
+                }
+                if (i != 0) {
+                    text += ", ";
+                }
+                text += part;
+            }
+            const std::string result =
+                calleeIndexText(call->args.back().get());
+            if (result.empty()) {
+                return {};
+            }
+            return text + ") -> " + result;
+        }
+        return {};
+    }
+    if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
+        const std::string inner = calleeIndexText(borrow->target.get());
+        if (!inner.empty()) {
+            return std::string(borrow->isMutable ? "ref mut " : "ref ") +
+                inner;
+        }
+        return {};
+    }
     return {};
 }
 

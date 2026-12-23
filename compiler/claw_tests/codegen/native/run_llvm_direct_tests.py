@@ -543,6 +543,20 @@ ADMITTED = {
         FIXTURES / "revise_closure_borrow_owned_native.cat",
         "3\n3\n3\n3\n3\n4\nhi\nhi!\n2\nhi\n8\nowned\n3\n3\nbb\n"
         "3\n2\n6\n6\n5\n5\n4\n4\n11\n5\n6\n6\n10\n5\n5\n6\n6\n27\n"),
+    # Closure collection/payload storage: an owned (non-capturing
+    # or `move`) closure as a Vec/Array element, Span read,
+    # Arena/Pool/Anchor/Maybe/Result/choice payload, nested and
+    # generic storage, growth/replace/pop/reset dropping each
+    # environment once, mutated captures persisting through the
+    # element, and a closure binding/parameter returned or stored
+    # through a parameter. Borrow storage rejects below.
+    "closure-collection-native": (
+        FIXTURES / "revise_closure_collection_native.cat",
+        "3\n42\n5\n12\n4\n20\n33\n4\n36\n2\n101\n51\n0\n4\n4\n4\n"
+        "3\n10\n5\n11\n81\n51\n3\n41\n5\n2\n21\n41\n21\n6\n8\n6\n"
+        "7\n51\n51\n8\n9\n10\n51\n51\n0\n51\n51\n0\n51\n11\n1\n5\n"
+        "11\n18\n0\n12\n51\n13\n0\n0\n51\n15\n14\n14\n51\n17\n2\n"
+        "16\n1\n"),
     # Compound indexed assignment on plain Array/Vec elements:
     # every compound operator, UInt8/Float64 elements, ref mut
     # Array/Vec parameters, Array/Vec fields (local owner and
@@ -683,22 +697,28 @@ REJECTED = {
         "lowering is staged"),
     # Closure staged subsets (PRD section 22 point 10): a
     # borrow-capture closure that escapes its owner (stored
-    # through a parameter, or assigned to a variable declared
-    # outside the owner's scope and called after the owner
-    # drops), returning a closure binding, and owned
-    # signatures (including a field signature) reject by name
-    # with sentinels intact. Borrow captures of owned values
-    # that stay local execute above.
+    # through a parameter or into a collection, or assigned to
+    # a variable declared outside the owner's scope and called
+    # after the owner drops) and owned signatures (including a
+    # field signature) reject by name with sentinels intact.
+    # Borrow captures of owned values that stay local and owned
+    # closure collection storage execute above.
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "borrow-capture closure escapes its owner"),
     "closure-borrow-outer-assign-staged": (
         FIXTURES / "revise_closure_borrow_outer_assign_rejected.cat",
         "borrow-capture closure escapes its owner"),
+    "closure-borrow-collection-staged": (
+        FIXTURES / "revise_closure_borrow_collection_rejected.cat",
+        "borrow-capture closure escapes its owner"),
+    "closure-borrow-param-store-staged": (
+        FIXTURES / "revise_closure_borrow_param_store_rejected.cat",
+        "borrow-capture closure escapes its owner"),
     "closure-field-owned-signature-staged": (
         FIXTURES / "revise_closure_field_owned_signature_rejected.cat",
         "has a closure signature that is staged"),
-    "closure-return-binding-staged": (
+    "closure-borrow-return-binding-staged": (
         FIXTURES / "revise_closure_return_binding_rejected.cat",
         "borrow-capture closure escapes its owner"),
     "closure-owned-signature-staged": (

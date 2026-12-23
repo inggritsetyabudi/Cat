@@ -55,6 +55,11 @@ struct MirCheckStats {
     // Move/borrow analysis coverage, same honesty contract.
     size_t movesInferred = 0;
     size_t untrackedCallArgs = 0;
+    size_t untrackedReceivers = 0;
+    // Stamped consuming pick/try scrutinees and scan borrows the
+    // dataflow now tracks (coverage, same honesty contract).
+    size_t scrutineeConsumes = 0;
+    size_t scanBorrows = 0;
     size_t trackedBorrows = 0;
     size_t untrackedBorrowBindings = 0;
 };

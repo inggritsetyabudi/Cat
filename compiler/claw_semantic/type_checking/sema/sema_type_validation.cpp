@@ -329,7 +329,11 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
 // collections over valid payloads, nested Arena[...] and Id[...]
 // (including Id[T] itself, for self-referential and cyclic payloads)
 // are valid, as is Unit (a full value since PRD section 22 point
-// 12); ref/ref mut/Span/Str/function types are not. A
+// 12) and an owned `fn(A) -> R` closure value (point 10: the
+// annotated signature type is owned, its parameters/result are
+// call-time views rather than stored storage, and a borrow-
+// capture closure carries View category, rejected above);
+// ref/ref mut/Span/Str are not. A
 // normal shape or choice can never store a borrowed field, so borrow
 // can only enter through the payload spelling itself or a generic
 // instantiation such as Box[Str], which the expansion below catches.
@@ -343,10 +347,6 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         const std::string message = base == "Float128"
             ? "`Float128` cannot be an arena payload in `" + display(type) +
                   "` yet; `Float128` is staged, so store `Float64` or an integer type for now."
-            : (base == "Fn")
-            ? "`" + display(current) + "` cannot be an arena payload in `" +
-                  display(type) +
-                  "`; store a real owned value, or use `Id[...]` to link payloads."
             : "arena payloads must be owned and cannot borrow (`" + display(current) +
                   "` in `" + display(type) +
                   "`); use `String` for owned text or `Id[...]` to link payloads";
@@ -376,7 +376,14 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         if (validLeaves.contains(base) && current.params.empty()) {
             return true;
         }
-        if (base == "Float128" || base == "Str" || base == "Span" || base == "Fn" ||
+        if (base == "Fn") {
+            // Owned closure value; do not recurse into the
+            // signature, whose Str/ref parameters are not stored.
+            // A view Fn (borrow capture, `ref fn(...)`) was
+            // rejected by the isView check above.
+            return true;
+        }
+        if (base == "Float128" || base == "Str" || base == "Span" ||
             base == "CStr" || base == "OwnedCStr" || isRawAddressTypeName(base)) {
             return reject(current);
         }

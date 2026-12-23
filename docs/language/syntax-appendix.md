@@ -264,7 +264,9 @@ milik; f-string interpolasi wajib `Show` tanpa mini-bahasa format.
 | tangkapan pinjam nilai owned/agregat yang tetap lokal (String, shape owned, Array/Vec owned, Anchor/Arena/Pool, closure bersarang) | environment stack melihat bit owner read-only, header drop null, owner tetap bisa dipakai dan drop sekali di akhir scope-nya; admission membuktikan closure tidak lolos dari owner | N | CL23 closure-borrow-owned (`revise_closure_borrow_owned_native.cat` exact + sanitizer) |
 | closure tangkapan pinjam yang lolos dari owner (disimpan lewat parameter, di-assign ke variabel di luar scope owner lalu dipanggil sesudah owner drop, return/simpan/capture) | ditolak bernama di admission, hint `move` | R | CL23 closure-borrow-owned (fixture escape + outer-assign terpin) |
 | closure disimpan di field shape / return literal `move` / parameter `fn(A) -> R` / dibuat di loop / ganti di `var` | nilai closure kelas satu dalam batas itu | N | CL22 closure-owned-captures |
-| signature owned/agregat/borrowed/fn bersarang, payload/collection storage, return binding/parameter closure, tangkapan mutasi bersarang, tangkapan zero-size | di luar batas native hari ini | R | CL22 closure-owned-captures still-rejected |
+| closure owned (non-capturing/`move`) disimpan di elemen `Vec`/`Array`, dibaca lewat `Span`, payload `Arena`/`Pool`/`Anchor`/`Maybe`/`Result`/choice, koleksi bersarang/generik | fat pointer adalah slot elemen/payload; drop glue koleksi men-drop environment tepat sekali, tangkapan mutasi persisten lewat elemen; closure pinjam yang disimpan tetap R (baris escape di atas) | N | CL23 closure-collection (`revise_closure_collection_native.cat` exact + sanitizer) |
+| return binding/parameter closure owned, return elemen `pop`/`replace`, simpan parameter closure ke koleksi | nilai owned berpindah ke pemanggil/koleksi; closure pinjam tak pernah sampai ke return/simpan karena bukti escape di titik pembuatan | N | CL23 closure-collection |
+| signature owned/agregat/borrowed/fn bersarang, closure owned di field tuple, tangkapan mutasi bersarang, tangkapan zero-size | di luar batas native hari ini | R | CL23 closure-collection still-rejected |
 | f-string `f"...{expr}..."`, `{{`/`}}`, bersarang | interpolasi wajib `Show`, hasil `String` | N | STATUS Literals + matrix S12 (builtin Show native); SFI f-string row |
 | f-string interpolasi tipe `Show` pengguna/derive | format teks derive belum diputuskan | R | STATUS matrix evidence; CL22 derive-default (derived Show staged) |
 | format spec f-string `{x:spec}` | tanpa mini-bahasa format | R | SFI f-string row |
@@ -278,7 +280,7 @@ di kode, `claw.toml` hanya penautan.
 |---|---|---|---|
 | `foreign c { fn ... }` signature scalar, dipanggil di `raw { }` | lowering native lawan libc default lewat external contract | N | SFI foreign row; FFI F-DECL-19; SPEC backend boundary |
 | `raw { ... }` berisi panggilan foreign scalar / isi lolos admission biasa | blok unsafe eksplisit ter-lower native dalam batas itu | N | FFI F-STMT-13; SFI raw row |
-| `raw CStr`, variadic, Bool/Char/integer kecil/agregat ABI foreign | di luar irisan scalar terbukti | R | SPEC backend boundary; SFI foreign row |
+| `raw CStr` (termasuk `as_c_str`, konversi teks implisit, callback `fn(...)`), variadic, Bool/Char/integer kecil/agregat ABI foreign | di luar irisan scalar terbukti; ditolak bernama bertutor, keputusan NUL/kepemilikan/callback/variadic menunggu Setya | R | SPEC backend boundary; SFI foreign row; changelog 2026-12-23-foreign-c-cstr-seal |
 | penautan pustaka non-libc (`claw.toml` linking keys) | kunci penautan belum dipin, hanya libc default teratasi | R | SPEC backend boundary; FFI F-DECL-19 |
 | signature legacy di `claw.toml` | deprecated `warning[CAT0303]`, masih bekerja menunggu slice penghapusan | C | SPEC decided-2026-12-19; FFI F-DECL-19 |
 | `foreign` bahasa selain c / body / `self` / `share` / annotation / blok kosong | ditolak parser bernama | R | FFI F-DECL-19 |
@@ -325,10 +327,10 @@ dibaca sebagai persen kelengkapan bahasa.
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 7 | 1 | 7 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 8 | 0 | 21 |
-| 8 Closure/f-string | 6 | 0 | 5 | 0 | 11 |
+| 8 Closure/f-string | 8 | 0 | 5 | 0 | 13 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
 | 10 Anotasi/derive | 4 | 2 | 5 | 0 | 11 |
-| **Total** | **105** | **8** | **68** | **2** | **183** |
+| **Total** | **107** | **8** | **68** | **2** | **185** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -431,6 +433,24 @@ compiler tidak dijalankan lokal (bukti CI).
   di closure/luar loop. Ledger G2 tak
   berubah; `G2-PLAN-M07` tetap `[diputuskan]`. Sumber CL23
   borrow-rebind-flow.
+
+### Closure di koleksi/payload (23 Des 2026)
+
+- **Simpan closure owned di koleksi/payload + return
+  binding/parameter**: elemen `Vec`/`Array`, bacaan `Span`,
+  payload `Arena`/`Pool`/`Anchor`/`Maybe`/`Result`/choice,
+  koleksi bersarang/generik, return binding/parameter dan elemen
+  `pop`/`replace`, serta simpan parameter ke koleksi naik menjadi
+  N (`revise_closure_collection_native.cat` exact debug+release +
+  sanitizer); kelompok 8 bertambah dua entri N (total
+  107/8/68/2 dari 185). Closure tangkapan pinjam yang disimpan
+  tetap R bernama hint `move` (literal di sema, rute
+  binding/parameter di bukti escape admission); tipe `fn` tetap
+  tidak membedakan pinjam/milik di tipenya sendiri, tak ada
+  sintaks baru. Tetap R: signature owned/agregat/borrowed/fn
+  bersarang, closure owned di field tuple, tangkapan mutasi
+  bersarang, tangkapan zero-size. Label `G2-CLOSURE-NATIVE` sama,
+  hitungan ledger tak berubah. Sumber CL23 closure-collection.
 
 ## Yang belum terverifikasi / tertunda
 

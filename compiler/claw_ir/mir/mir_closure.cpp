@@ -64,13 +64,22 @@ MirValue lowerClosureExpr(
     const std::string result = context.tempName();
     // Move captures leave their bindings here.
     appendDropFlagClears(context, blockIndex, closure);
-    appendInst(context, blockIndex, MirCallInst{
+    MirCallInst create{
         result, outlinedName, std::move(args), type,
         std::optional<std::string>{
             closure->isMove ? "Closure.create_move" : "Closure.create"},
         std::nullopt, std::nullopt,
         context.function.moduleName + "::" + outlinedName,
-        std::nullopt, false});
+        std::nullopt, false};
+    for (const MirValue& capture : create.args) {
+        create.argParamKinds.push_back(
+            capture.useKind == MirUseKind::Move
+                ? MirPlaceKind::Owned
+                : capture.useKind == MirUseKind::Borrow
+                      ? MirPlaceKind::Ref
+                      : MirPlaceKind::Plain);
+    }
+    appendInst(context, blockIndex, std::move(create));
     MirValue value{result, type, false};
     value.placeKind = mirPlaceKind(sema.lookupExprType(closure));
     return value;

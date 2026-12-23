@@ -228,6 +228,11 @@ std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type) {
     copy->isIntegerConst = type.isIntegerConst;
     copy->integerConstValue = type.integerConstValue;
     copy->isTuple = type.isTuple;
+    copy->isRawForeign = type.isRawForeign;
+    copy->isFnType = type.isFnType;
+    if (type.fnReturnType) {
+        copy->fnReturnType = cloneTypeNode(*type.fnReturnType);
+    }
     copy->viewKind = type.viewKind;
     copy->scopeName = type.scopeName;
     copy->viewScope = type.viewScope;
@@ -694,6 +699,21 @@ std::unique_ptr<FnDecl> Parser::parseFnDeclaration(bool allowGeneric) {
     consume(TokenKind::LParen, "Expected '(' for parameters");
     if (!check(TokenKind::RParen)) {
         do {
+            if (check(TokenKind::DotDot) && checkAhead(1, TokenKind::Dot)) {
+                // `...` (C variadic, e.g. printf): no variadic ABI
+                // is ratified for `foreign c` (default argument
+                // promotions, arity at the call site), and Cat
+                // functions are fixed-arity. Name it instead of a
+                // generic parameter-name error.
+                failAtCurrent(
+                    "Variadic parameters (`...`) are not supported: "
+                    "`foreign c` signatures are fixed-arity until the "
+                    "C variadic ABI (argument promotions, call-site "
+                    "arity) is decided, and Cat functions take a fixed "
+                    "parameter list. Hint: declare the exact fixed "
+                    "signature you call, for example "
+                    "`fn puts(s: raw CStr) -> Int32`.");
+            }
             FnParam param;
             if (match(TokenKind::KwSelf)) {
                 param.span = spanFromToken(previous());

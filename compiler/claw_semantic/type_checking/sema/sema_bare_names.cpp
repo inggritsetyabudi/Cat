@@ -123,6 +123,18 @@ std::string builtinTypeHint(const std::string& name) {
 }
 
 std::string spellTypeNode(const TypeNode& node) {
+    if (node.isFnType) {
+        std::string text = node.viewKind.empty() ? "fn(" : node.viewKind + " fn(";
+        for (size_t i = 0; i < node.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += spellTypeNode(*node.params[i]);
+        }
+        text += ") -> ";
+        text += node.fnReturnType ? spellTypeNode(*node.fnReturnType) : "Unit";
+        return text;
+    }
     if (node.isTuple) {
         std::string text = "(";
         for (size_t i = 0; i < node.params.size(); ++i) {

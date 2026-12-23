@@ -1,0 +1,32 @@
+// Stored closure types check in every storage position: the
+// annotated `fn(A) -> R` element/payload type is owned, so a
+// non-capturing or `move` closure may be stored in a Vec, an
+// Array, an Arena/Pool payload, and a Maybe payload, and read
+// back through a Span or an Id. Native execution is pinned by
+// revise_closure_collection_native.cat in the direct suite.
+fn call_first(fs: Span[fn(Int32) -> Int32]) -> Int32 {
+    return fs[0](10)
+}
+
+fn main() -> Int32 {
+    val base = 10
+    var fs: Vec[fn(Int32) -> Int32] =
+        vec[|x: Int32| x + 1, move |x: Int32| x + base]
+    println(call_first(fs.span()))
+    val arr: Array[fn(Int32) -> Int32, 1] = [|x: Int32| x + 2]
+    println(arr[0](1))
+    var arena: Arena[fn(Int32) -> Int32] =
+        Arena[fn(Int32) -> Int32].new()
+    val id = arena.alloc(move |x: Int32| x + base)
+    println(arena.get(id)(1))
+    var pool: Pool[fn(Int32) -> Int32, 1] =
+        Pool[fn(Int32) -> Int32, 1].new()
+    val pool_id = pool.alloc(|x: Int32| x + 3)
+    println(pool.get(pool_id)(1))
+    val maybe: Maybe[fn(Int32) -> Int32] = Some(|x: Int32| x + 4)
+    pick maybe {
+        Some(f) { println(f(1)) }
+        None { println(0) }
+    }
+    return 0
+}

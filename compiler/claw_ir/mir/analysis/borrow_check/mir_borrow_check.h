@@ -40,7 +40,13 @@
 //     means the root owner is involved; disjoint-field shapes that
 //     the AST pass accepts would surface in the corpus sweep and
 //     must be reported, not silently weakened.
-//   - Transient borrows in builtin receiver position are reads here.
+//   - Transient borrows in builtin receiver / call argument
+//     position follow the parameter kind lowering stamped, so a
+//     stamped ref receiver or argument conflicts with a live
+//     ref mut borrow like an explicit ref; an unstamped receiver
+//     is a read and counted untracked in `claw mir-check`.
+//   - A scan over a Vec/Array/Span/Str iterable borrows the owner
+//     shared for the body with the item binding as carrier.
 
 #include "claw_ir/mir/analysis/mir_cfg.h"
 #include "claw_ir/mir/analysis/mir_uses.h"

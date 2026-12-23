@@ -57,6 +57,9 @@ MirCheckResult checkMirProgram(const MirProgram& program) {
                 analyzeMirMoves(module.name, *fn, cfg, signatures);
             result.stats.movesInferred += moves.movesInferred;
             result.stats.untrackedCallArgs += moves.untrackedCallArgs;
+            result.stats.untrackedReceivers += moves.untrackedReceivers;
+            result.stats.scrutineeConsumes += moves.scrutineeConsumes;
+            result.stats.scanBorrows += moves.scanBorrows;
             result.findings.insert(
                 result.findings.end(), moves.findings.begin(),
                 moves.findings.end());
@@ -107,6 +110,9 @@ std::string formatMirCheckReport(const MirCheckResult& result) {
         << " untracked-drops=" << result.stats.untrackedDrops
         << " moves=" << result.stats.movesInferred
         << " untracked-call-args=" << result.stats.untrackedCallArgs
+        << " untracked-receivers=" << result.stats.untrackedReceivers
+        << " scrutinee-consumes=" << result.stats.scrutineeConsumes
+        << " scan-borrows=" << result.stats.scanBorrows
         << " tracked-borrows=" << result.stats.trackedBorrows
         << " untracked-borrow-bindings="
         << result.stats.untrackedBorrowBindings << "\n";

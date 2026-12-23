@@ -212,7 +212,8 @@ ROWS = [
     # its owner stays a pinned rejection above.
     ("S22 closure slice (v0.5 slice)",
      ["closure-basic", "closure-native", "closure-field-native",
-      "closure-owned-native", "closure-borrow-owned-native"]),
+      "closure-owned-native", "closure-borrow-owned-native",
+      "closure-collection-native"]),
     # PRD section 22 point 3 builtin Show/Default plus
     # `@derive(Default)` shape/container Default slice; derived
     # Show stays a pinned rejection above.
@@ -265,7 +266,8 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "monomorph-method-owned",
                    "pool-native", "pool-static-take", "closure-native",
                    "closure-field-native", "closure-owned-native",
-                   "closure-borrow-owned-native"]
+                   "closure-borrow-owned-native",
+                   "closure-collection-native"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]

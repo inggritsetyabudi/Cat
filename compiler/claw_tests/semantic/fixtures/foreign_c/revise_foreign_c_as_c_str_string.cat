@@ -1,0 +1,4 @@
+fn main() {
+    val s: String = String.from("cat")
+    println(s.as_c_str())
+}
