@@ -274,19 +274,20 @@ if [[ "$report" != *"untracked-borrow-bindings=0"* ]]; then
   exit 1
 fi
 
-# The conflicting form is a definite borrow finding, and the
-# pipeline gate frames it as a CAT0202 user diagnostic with
-# tutor help, never an internal error.
+# The conflicting form is now rejected by the frontend ownership
+# checker (check/build parity) before MIR runs, framed as a
+# CAT0201 user diagnostic with tutor help, never an internal
+# error. The MIR gate remains as a second layer behind it.
 conflict_fixture="$SCRIPT_DIR/fixtures/mir-closure-call-borrow-conflict.cat"
 if report="$("$CLAW_EXE" mir-check "$conflict_fixture" 2>&1)"; then
   echo "mir-check closure-call conflict unexpectedly passed" >&2
   echo "$report" >&2
   exit 1
 fi
-if [[ "$report" != *"-while-borrowed"* ||
-      "$report" != *"definite=1"* ||
-      "$report" != *"untracked-borrow-bindings=0"* ]]; then
-  echo "mir-check closure-call conflict missing definite finding" >&2
+if [[ "$report" != *"error[CAT0201]"* ||
+      "$report" != *"while \`text\` is still borrowed"* ||
+      "$report" == *"internal error"* ]]; then
+  echo "mir-check closure-call conflict not rejected at frontend" >&2
   echo "$report" >&2
   exit 1
 fi
@@ -295,10 +296,10 @@ if gate_output="$("$CLAW_EXE" lir "$conflict_fixture" 2>&1)"; then
   echo "$gate_output" >&2
   exit 1
 fi
-if [[ "$gate_output" != *"error[CAT0202]"* ||
+if [[ "$gate_output" != *"error[CAT0201]"* ||
       "$gate_output" == *"internal error"* ||
       "$gate_output" == *"compiler bug"* ]]; then
-  echo "lir gate closure-call conflict framing is not CAT0202 user error" >&2
+  echo "lir gate closure-call conflict framing is not CAT0201 user error" >&2
   echo "$gate_output" >&2
   exit 1
 fi
