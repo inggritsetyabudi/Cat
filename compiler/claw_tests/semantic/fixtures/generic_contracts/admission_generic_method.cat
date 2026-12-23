@@ -1,9 +1,8 @@
-// Frontend-complete, native-staged: a generic-impl method
-// called on a concrete receiver stays rejected by name in
-// monomorphization slice 1 (generic free functions at scalar
-// type arguments execute; see revise_monomorph_scalar.cat).
-// The same method left uncalled must not poison a build that
-// only reads the field.
+// A generic-impl method called on a concrete receiver
+// monomorphizes natively since slice 2 (see
+// revise_monomorph_method_owned.cat); the direct suite executes
+// this fixture exact. The same method left uncalled must not
+// poison a build that only reads the field.
 shape Box[T] {
     value: T
 }

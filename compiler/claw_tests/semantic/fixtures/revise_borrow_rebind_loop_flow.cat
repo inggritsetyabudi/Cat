@@ -1,0 +1,94 @@
+// Dataflow borrow through repetition: a rebind inside a
+// loop/scan kills the previous borrow on every path that
+// reads the carrier again. A conditional loop may run zero
+// times, so the carrier must be dead after it; an
+// unconditional loop and a scan over an Array always enter
+// once, so the rebind dominates the read after them. A
+// loop-local carrier is reborn each iteration.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    var i = 0
+    loop i < 2 {
+        view = data.span()
+        println(view[3])
+        i = i + 1
+    }
+    println(data[3])
+
+    data.push(5)
+    loop {
+        view = data.span()
+        stop
+    }
+    println(view[4])
+
+    // One branch rebinds, the other stops: the read after
+    // the branch only runs on the rebound path, and the
+    // carrier is dead after the loop.
+    data.push(6)
+    var j = 0
+    loop j < 2 {
+        if j == 0 {
+            view = data.span()
+        } else {
+            stop
+        }
+        println(view[5])
+        j = j + 1
+    }
+    println(data[5])
+
+    var scanned = vec[1, 2, 3]
+    var scanned_view: Span[Int32] = scanned.span()
+    println(scanned_view[0])
+    scanned.push(4)
+    scan n over scanned {
+        scanned_view = scanned.span()
+        println(scanned_view[3] + n)
+    }
+    println(scanned[3])
+
+    var array_data = vec[1, 2, 3]
+    var array_view: Span[Int32] = array_data.span()
+    println(array_view[0])
+    array_data.push(4)
+    val fixed = [10, 20]
+    scan n over fixed {
+        array_view = array_data.span()
+        println(n)
+    }
+    println(array_view[3])
+
+    var local_data = vec[1, 2, 3]
+    var k = 0
+    loop k < 2 {
+        var local_view: Span[Int32] = local_data.span()
+        println(local_view[0])
+        local_data.push(10 + k)
+        if k == 0 {
+            local_view = local_data.span()
+        } else {
+            local_view = local_data.span()
+        }
+        println(local_view[3])
+        k = k + 1
+    }
+
+    var once_data = vec[1, 2, 3]
+    var m = 0
+    loop m < 2 {
+        var once_view: Span[Int32] = once_data.span()
+        println(once_view[0])
+        once_data.push(10 + m)
+        if m == 0 {
+            once_view = once_data.span()
+            println(once_view[3])
+        } else {
+            println(0)
+        }
+        m = m + 1
+    }
+}

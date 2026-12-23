@@ -1,0 +1,166 @@
+// Dataflow borrow (PRD section 22 point 5): a rebind that
+// happens on every path through a branch kills the previous
+// borrow, so an owner mutation before the branch is legal
+// when no path reads the old view after it. Covers both
+// branches of an `if`/`else` (Span and scalar `ref`), a
+// nested branch, one branch rebound while the other returns
+// or never reads the carrier again, every `pick` branch
+// rebound (statement and expression form), an `if`
+// expression, a literal-true branch, and the swapped-branch
+// shape where the mutation and the last read sit on disjoint
+// branches.
+fn one_branch_returns(c: Bool) -> Int32 {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    if c {
+        view = data.span()
+    } else {
+        return 7
+    }
+    println(view[3])
+    return view[3]
+}
+
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    if data[0] == 1 {
+        view = data.span()
+    } else {
+        view = data.span()
+    }
+    println(view[3])
+
+    var x = 1
+    var y = 10
+    var r: ref Int32 = ref x
+    println(r)
+    x = 2
+    if x == 2 {
+        r = ref x
+    } else {
+        r = ref y
+    }
+    println(r)
+
+    data.push(5)
+    if data[0] == 1 {
+        if data[1] == 2 {
+            view = data.span()
+        } else {
+            view = data.span()
+        }
+    } else {
+        view = data.span()
+    }
+    println(view[4])
+
+    println(one_branch_returns(true))
+    println(one_branch_returns(false))
+
+    // One branch rebinds and reads the new view; the other
+    // never reads the carrier again, and nothing after the
+    // join does either.
+    var dead = vec[1, 2, 3]
+    var dead_view: Span[Int32] = dead.span()
+    println(dead_view[0])
+    dead.push(4)
+    if dead[0] == 1 {
+        dead_view = dead.span()
+        println(dead_view[3])
+    } else {
+        println(0)
+    }
+
+    data.push(6)
+    pick data.try_span(0, 2) {
+        Some(part) {
+            view = data.span()
+            println(part[0])
+        }
+        None {
+            view = data.span()
+        }
+    }
+    println(view[5])
+
+    data.push(7)
+    val picked = pick data.try_span(0, 2) {
+        Some(part) {
+            view = data.span()
+            part[1]
+        }
+        None {
+            view = data.span()
+            0
+        }
+    }
+    println(picked)
+    println(view[6])
+
+    data.push(8)
+    val chosen = if data[0] == 1 {
+        view = data.span()
+        10
+    } else {
+        view = data.span()
+        20
+    }
+    println(chosen)
+    println(view[7])
+
+    data.push(9)
+    if true {
+        view = data.span()
+    }
+    println(view[8])
+
+    // Swapped branches: the push and the view's last read are
+    // on disjoint paths, and the carrier is dead at the join.
+    var swapped = vec[1, 2, 3]
+    var swapped_view: Span[Int32] = swapped.span()
+    if swapped[0] == 1 {
+        swapped.push(4)
+        println(swapped[3])
+    } else {
+        println(swapped_view[0])
+    }
+
+    // A literal-true `and` always evaluates its right
+    // operand, so the branch rebinds inside it dominate.
+    data.push(10)
+    val both = true and if data[0] == 1 {
+        view = data.span()
+        true
+    } else {
+        view = data.span()
+        true
+    }
+    println(both)
+    println(view[9])
+
+    // A conditional rebind to another owner merges the
+    // carrier's lexical token away; the active tokens it
+    // acquired on each path still release through the
+    // carrier when both branches rebind it again.
+    var merge_data = vec[1, 2, 3]
+    var merge_other = vec[9, 8, 7]
+    var merge_view: Span[Int32] = merge_data.span()
+    println(merge_view[0])
+    if merge_data[0] == 1 {
+        merge_view = merge_other.span()
+    }
+    println(merge_view[0])
+    merge_data.push(4)
+    merge_other.push(6)
+    if merge_data[0] == 1 {
+        merge_view = merge_data.span()
+    } else {
+        merge_view = merge_data.span()
+    }
+    println(merge_view[3])
+}

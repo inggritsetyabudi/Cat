@@ -1,0 +1,19 @@
+// The rebinds sit in the right operand of `and`, which
+// may never evaluate: on that path the read after it
+// still sees the pre-push view.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    val flag = data[0] == 1
+    val b = flag and if flag {
+        view = data.span()
+        true
+    } else {
+        view = data.span()
+        true
+    }
+    println(b)
+    println(view[0])
+}

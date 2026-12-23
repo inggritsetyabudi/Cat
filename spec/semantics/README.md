@@ -33,7 +33,7 @@ mengubah keduanya.
 
 | Butir | Keputusan | Label atom ledger | Irisan diterima / sisa |
 | --- | --- | --- | --- |
-| 1 | Fungsi generik + `with` | `G2-PRD-22-GENERIC-FN`, `G2-MONOMORPH-SCALAR-NATIVE` [diterima compiler] | Frontend penuh; monomorphization native irisan 1 (fn bebas, argumen tipe skalar konkret, bound builtin) eksekusi; metode generik dan argumen owned/agregat staged bernama |
+| 1 | Fungsi generik + `with` | `G2-PRD-22-GENERIC-FN`, `G2-MONOMORPH-SCALAR-NATIVE`, `G2-MONOMORPH-METHOD-OWNED-NATIVE` [diterima compiler] | Frontend penuh; monomorphization native irisan 1-2 (fn bebas dan metode generik, argumen tipe konkret termasuk owned/agregat/teks, bound builtin dan kontrak pengguna) eksekusi; closure yang menyebut parameter tipe staged bernama |
 | 2 | `implements` generik + orphan | `G2-PRD-22-GENERIC-IMPLEMENTS` [diterima compiler] | Frontend; lowering native metode generik staged bernama |
 | 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend + lowering native Show bawaan skalar/teks dan Default bawaan/kontainer/`@derive(Default)` shape; derive Show dan derive choice Default staged bernama, threading sesudah v1 |
 | 4 | `Span[T]` | `G2-PRD-22-SPAN` [diterima compiler] | Frontend + native backend default elemen ter-resolve native; konflik `span()` terbuka |

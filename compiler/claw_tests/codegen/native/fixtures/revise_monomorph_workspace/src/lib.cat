@@ -1,9 +1,25 @@
-// Cross-module monomorphization slice 1: `share` generic
-// functions instantiate in their defining module and execute
-// from the importing module, debug+release.
+// Cross-module monomorphization slices 1-2: `share` generic
+// functions and a `share` generic-impl method instantiate in
+// their defining module and execute from the importing module
+// at scalar and owned type arguments, debug+release.
+share shape Box[T] {
+    value: T
+}
+
+implements Box[T] with T: Show {
+    share fn label(self: ref) -> String {
+        return self.value.show()
+    }
+}
+
+share fn make_box() -> Box[String] {
+    return Box { value: String.from("cat") }
+}
+
 share fn show_it[T](value: ref T) -> String with T: Show {
     return value.show()
 }
+
 share fn ident[T](value: T) -> T {
     return value
 }

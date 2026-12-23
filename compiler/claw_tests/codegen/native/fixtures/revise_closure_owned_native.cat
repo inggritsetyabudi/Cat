@@ -4,10 +4,9 @@
 // drops them exactly once in reverse capture order when the
 // closure value drops, and a mutated capture is written through
 // its environment slot so the mutation persists across calls.
-// Borrow captures stay plain-value only (scalar or plain
-// aggregate): the `fn(A) -> R` type does not distinguish borrow
-// from move captures, so a borrow capture of an owned value
-// stays rejected by name at admission.
+// Borrow captures of owned values that stay local execute in
+// revise_closure_borrow_owned_native.cat; a borrow closure
+// that escapes its owner stays rejected by name at admission.
 shape Label {
     text: String
     weight: USize

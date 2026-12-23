@@ -1,0 +1,202 @@
+// Monomorphization slice 2 (PRD section 22 points 1-2): generic
+// methods on a concrete receiver and owned/aggregate/text type
+// arguments lower natively, one deduplicated copy per concrete
+// instantiation. Inherent and contract generic-impl methods,
+// a fixed type argument in the impl (`Pair[T, Int32]`), method
+// calling method, plain method recursion, `ref`/`ref mut`/owned
+// `self`, nested generic signature types (`ref Vec[T]`,
+// `Maybe[T]` return), and user contract bounds whose method
+// calls resolve to a concrete or generic-impl method all execute
+// through the same admission/builder path as hand-written
+// concrete code. Closures mentioning a type parameter stay
+// rejected by name (revise_monomorph_staged.cat).
+shape Box[T] {
+    value: T
+}
+
+shape Pair[T, U] {
+    left: T
+    right: U
+}
+
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+shape Cat {
+    name: String
+}
+
+contract Describe {
+    fn describe(self: ref) -> String
+}
+
+contract Greeter {
+    fn greet(self: ref)
+}
+
+contract Double {
+    fn doubled(self: ref) -> Int32
+}
+
+implements Box[T] with Describe with T: Show {
+    fn describe(self: ref) -> String {
+        return self.value.show()
+    }
+}
+
+implements Box[T] with T: Show {
+    fn label(self: ref) -> String {
+        return self.value.show()
+    }
+
+    fn label_twice(self: ref) -> String {
+        return self.label()
+    }
+
+    fn with_suffix(self: ref, suffix: Str) -> String {
+        println(suffix)
+        return self.value.show()
+    }
+
+    fn peek(self: ref) -> ref T {
+        return ref self.value
+    }
+
+    fn countdown(self: ref, n: Int32) -> Int32 {
+        if n <= 0 {
+            return 0
+        }
+        return self.countdown(n - 1) + 1
+    }
+
+    fn bump(self: ref mut) {
+        println(self.value.show())
+    }
+
+    fn consume(self) -> String {
+        return self.value.show()
+    }
+}
+
+implements Pair[T, U] with T: Show, U: Show {
+    fn describe(self: ref) -> String {
+        println(self.right.show())
+        return self.left.show()
+    }
+}
+
+implements Pair[T, Int32] with T: Show {
+    fn fixed(self: ref) -> String {
+        return self.left.show()
+    }
+}
+
+implements Cat with Greeter {
+    fn greet(self: ref) {
+        println(self.name)
+    }
+}
+
+implements Int32 with Double {
+    fn doubled(self: ref) -> Int32 {
+        return self + self
+    }
+}
+
+fn ident[T](value: T) -> T {
+    return value
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn make_default[T]() -> T with T: Default {
+    return T.default()
+}
+
+fn head_or[T](items: ref Vec[T], fallback: T) -> T {
+    println(items.len())
+    return fallback
+}
+
+fn wrap[T](value: T) -> Maybe[T] {
+    return Some(value)
+}
+
+fn hello[T](value: ref T) with T: Greeter {
+    value.greet()
+}
+
+fn describe_it[T](value: ref T) -> String with T: Describe {
+    return value.describe()
+}
+
+fn use_double[T](value: ref T) -> Int32 with T: Double {
+    return value.doubled()
+}
+
+fn boxed_label[T](box: ref Box[T]) -> String with T: Show {
+    return box.label()
+}
+
+fn main() -> Int32 {
+    var box: Box[Int32] = Box { value: 7 }
+    println(box.label())
+    println(box.label())
+    val flag_box: Box[Bool] = Box { value: true }
+    println(flag_box.label())
+    val text_box: Box[String] = Box { value: String.from("cat") }
+    println(text_box.label())
+    println(box.describe())
+    println(box.label_twice())
+    println(box.with_suffix("!"))
+    println(box.peek())
+    println(box.countdown(3))
+    box.bump()
+    println(box.consume())
+
+    val pair: Pair[Int32, Bool] = Pair { left: 7, right: true }
+    println(pair.describe())
+    val fixed_pair: Pair[Bool, Int32] = Pair { left: true, right: 3 }
+    println(fixed_pair.fixed())
+
+    val text = String.from("cat")
+    println(show_it(ref text))
+    println(ident(text))
+    val point = ident(Point { x: 3, y: 4 })
+    println(point.x + point.y)
+    val dog_box: Box[String] = Box { value: String.from("dog") }
+    val owned_box = ident(dog_box)
+    println(owned_box.label())
+    val empty_text: String = make_default()
+    println(empty_text)
+    var items: Vec[Int32] = make_default()
+    items.push(41)
+    println(items.len())
+
+    val numbers = vec[1, 2, 3]
+    println(head_or(ref numbers, 41))
+    val wrapped = wrap(String.from("cat"))
+    pick wrapped {
+        Some(word) {
+            println(word)
+        }
+        None {
+            println("none")
+        }
+    }
+
+    val cat = Cat { name: String.from("mochi") }
+    hello(ref cat)
+    val nine_box: Box[Int32] = Box { value: 9 }
+    println(describe_it(ref nine_box))
+    val answer: Int32 = 21
+    println(use_double(ref answer))
+    println(boxed_label(ref nine_box))
+    val bird_box: Box[String] = Box { value: String.from("bird") }
+    println(boxed_label(ref bird_box))
+    return 0
+}

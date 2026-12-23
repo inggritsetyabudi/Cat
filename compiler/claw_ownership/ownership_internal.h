@@ -28,6 +28,18 @@ bool isBorrowedArenaResultType(const ResolvedType& type);
 
 bool isBorrowCarrierType(const ResolvedType& type);
 
+// Structured may-live proof over one carrier's recorded
+// use/kill/exit events (ownership_borrow_flow.cpp): true when
+// no path from just after the statement reads the carrier
+// before a kill of the exact binding.
+bool carrierNoUseBeforeKill(
+    const std::vector<CarrierLivenessEvent>& events,
+    const std::vector<CarrierExitEvent>& exits,
+    const std::unordered_map<const void*, CarrierContextInfo>& contexts,
+    const std::unordered_map<const void*, CarrierAltGroup>& altGroups,
+    const std::string& bindingKey, size_t stmtSequence,
+    const std::vector<const void*>& stmtContext);
+
 bool isBorrowRootType(const ResolvedType& type);
 
 StorageState mergeStorageState(StorageState left, StorageState right);

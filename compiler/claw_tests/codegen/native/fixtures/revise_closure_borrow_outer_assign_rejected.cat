@@ -1,0 +1,13 @@
+// A borrow-capture closure assigned to a variable declared
+// outside the owner's scope would be called after the owner
+// drops. Admission rejects the escape by name; `move` is the
+// spelling for a closure that may outlive the block.
+fn main() -> Int32 {
+    var f: fn() -> USize = || 0 as USize
+    if true {
+        val text = String.from("cat")
+        f = || text.len()
+    }
+    println(f())
+    return 0
+}

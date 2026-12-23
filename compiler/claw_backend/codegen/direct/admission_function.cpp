@@ -40,8 +40,9 @@ void validate_function(const DirectProgram& program, const LirFunction& function
             "function '" + function.name +
             "' is a generic template and is not supported by the "
             "native backend yet: generic monomorphization lowering "
-            "is staged outside the scalar instantiation slice "
-            "(frontend tracking only).");
+            "instantiates called templates before admission, so an "
+            "uninstantiated template never lowers as one shared "
+            "body (frontend tracking only).");
     }
 
     if (function.linkage.linkage != LinkageKind::Internal &&

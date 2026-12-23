@@ -1,0 +1,18 @@
+// Only one pick branch rebinds; on the other path the
+// read after the pick still sees the pre-push view.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    pick data.try_span(0, 2) {
+        Some(part) {
+            view = data.span()
+            println(part[0])
+        }
+        None {
+            println(0)
+        }
+    }
+    println(view[0])
+}

@@ -40,6 +40,16 @@ struct BorrowToken {
     size_t borrowId = 0;
     std::vector<size_t> reborrowAncestorIds;
 
+    // Backend binding key of the carrier binding that acquired
+    // this borrow, when a named carrier did. Branch/loop joins
+    // can carry an active token past the point where the
+    // carrier's own lexical token was merged away or replaced
+    // by another path's token; this key lets last-use release
+    // still find exactly that carrier's tokens (never an
+    // alias carrier's equal token). Excluded from operator==
+    // for the same join reason as borrowId.
+    std::string carrierBindingKey;
+
     // Diagnostic metadata travels with the active token through branch snapshots.
     // It is deliberately excluded from semantic borrow identity.
     SourceSpan originSpan;
@@ -154,14 +164,62 @@ struct BorrowProvenance {
     bool isStaticBorrow = false;
 };
 
-// One use or carrier-rebind kill in a function body, recorded
-// by the last-use walker in ownership_liveness.cpp. Context is
-// the stack of enclosing conditional/repeating bodies.
+// One use or carrier-rebind/define kill in a function body,
+// recorded by the last-use walker in ownership_liveness.cpp.
+// Context is the stack of enclosing structured bodies.
+enum class CarrierEventKind { Use, Kill };
+
 struct CarrierLivenessEvent {
     size_t sequence = 0;
-    bool isKill = false;
+    CarrierEventKind kind = CarrierEventKind::Use;
     std::string bindingKey;
     std::vector<const void*> context;
+};
+
+// One return/stop/skip exit in a function body, with the same
+// structured context. The flow proof tracks an exit until it
+// crosses the repeat it targets.
+enum class CarrierExitKind { Return, Stop, Skip };
+
+struct CarrierExitEvent {
+    size_t sequence = 0;
+    CarrierExitKind kind = CarrierExitKind::Return;
+    std::vector<const void*> context;
+};
+
+// One structured body the walker entered: a branch of an
+// `if`/`pick` group, a loop/scan body, a `try` fail block, a
+// short-circuit right operand, or a closure body. The
+// sequence interval is the contiguous textual region of the
+// body. For a repeat, maySkip means zero iterations are
+// possible (conditional loop, scan that may be empty) and
+// fallthroughExits means falling off the body can leave the
+// repeat (conditional loop, scan); an unconditional loop
+// leaves only through stop/return and `loop false` never
+// enters. For an optional right operand, maySkip means it
+// may never evaluate and neverEnters means a literal left
+// operand proves it never does.
+enum class CarrierContextKind { AltBranch, Repeat, TryFail, Optional, Closure };
+
+struct CarrierContextInfo {
+    CarrierContextKind kind = CarrierContextKind::AltBranch;
+    const void* group = nullptr;
+    size_t startSequence = 0;
+    size_t endSequence = 0;
+    bool maySkip = false;
+    bool fallthroughExits = false;
+    bool neverEnters = false;
+};
+
+// One `if`/`pick` branch group. Branches are context ids in
+// source order; a null branch is a missing `else`, which
+// keeps the borrow live at the join. A literal `if`
+// condition selects the one branch that can run.
+struct CarrierAltGroup {
+    std::vector<const void*> branches;
+    std::optional<bool> literal;
+    size_t startSequence = 0;
+    size_t endSequence = 0;
 };
 
 class OwnershipChecker {
@@ -189,24 +247,29 @@ private:
     // binding only ever keeps a borrow alive longer.
     std::unordered_map<std::string, SourceSpan> lastUseByName;
     std::unordered_set<std::string> closureMentionedNames;
-    // Kill-aware extension of the same analysis: every use of a
-    // name and every plain rebind (`view = data.span()`) of a
-    // borrow carrier, in walker sequence order. A rebind kills
-    // the carrier's previous borrow, so uses after it belong to
-    // the new borrow and must not keep the old one alive across
-    // an owner mutation before the rebind. The kill only counts
-    // when it targets the exact binding (backendBindingKey, so
-    // a shadowed same-name rebind never kills the outer
-    // carrier) and sits in the exact conditional/repeating
-    // context of the conflicting statement (context is the
-    // stack of enclosing branch/loop/scan/pick/try/closure
-    // bodies; plain blocks and `scope` are transparent). A
-    // conditional rebind therefore never releases: the path
-    // that skips it would still read the old view after the
-    // join. Uses recorded for a name are name-based, so a
-    // shadowed use between the statement and the kill only ever
-    // blocks the release.
+    // Flow-aware extension of the same analysis: every use of
+    // a name, every plain rebind (`view = data.span()`) and
+    // carrier define, and every return/stop/skip exit, in
+    // walker sequence order, each with its structured context
+    // (branch/loop/scan/pick/try/short-circuit/closure bodies;
+    // plain blocks and `scope` are transparent). A rebind
+    // kills the carrier's previous borrow, so uses after it
+    // belong to the new borrow and must not keep the old one
+    // alive across an owner mutation before the rebind. The
+    // release proof follows the structured flow from the
+    // conflicting statement: it releases only when no path
+    // reads the carrier again without passing a kill of the
+    // exact binding (backendBindingKey, so a shadowed
+    // same-name rebind never kills the outer carrier). A
+    // conditional rebind read after the join therefore never
+    // releases, while rebinds in both branches, every pick
+    // branch, or one branch while the other returns do. Uses
+    // recorded for a name are name-based, so a shadowed use
+    // after the statement only ever blocks the release.
     std::unordered_map<std::string, std::vector<CarrierLivenessEvent>> carrierEventsByName;
+    std::vector<CarrierExitEvent> carrierExits;
+    std::unordered_map<const void*, CarrierContextInfo> carrierContexts;
+    std::unordered_map<const void*, CarrierAltGroup> carrierAltGroups;
     std::unordered_map<const Stmt*, size_t> stmtSequence;
     std::unordered_map<const Stmt*, std::vector<const void*>> stmtContext;
     size_t loopDepth = 0;
@@ -227,9 +290,9 @@ private:
     // function body (ownership_liveness.cpp).
     void collectLastUses(const BlockStmt* body);
     // Release lexical borrows whose carrier binding has no use
-    // at or after `stmt`, or whose next event after `stmt` is a
-    // same-context rebind killing the current borrow with no
-    // use in between (borrow spec is dataflow; the lexical
+    // at or after `stmt`, or that no structured path from
+    // `stmt` reads again before a rebind/define kill of the
+    // exact binding (borrow spec is dataflow; the lexical
     // scope end is only the fallback). Conservative guards:
     // closure-mentioned names, carriers defined outside the
     // current repeating body, and tokens shared with another

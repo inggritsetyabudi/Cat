@@ -153,6 +153,18 @@ ADMITTED = {
     "borrow-reassign-kill": (
         FRONTEND / "revise_borrow_reassign_kill.cat",
         "1\n4\n8\n4\n1\n2\n5\n1\n1\n1\n1\n11\n"),
+    # Rebind on every structured path (both `if` branches,
+    # every `pick` branch, one branch while the other
+    # returns or is dead, swapped branches) and through
+    # loop/scan flow, exact in debug and release.
+    "borrow-rebind-flow": (
+        FRONTEND / "revise_borrow_rebind_flow.cat",
+        "1\n4\n1\n2\n5\n1\n4\n4\n1\n7\n1\n4\n1\n6\n2\n7\n10\n8\n9\n4\n"
+        "true\n10\n1\n9\n4\n"),
+    "borrow-rebind-loop-flow": (
+        FRONTEND / "revise_borrow_rebind_loop_flow.cat",
+        "1\n4\n4\n4\n5\n6\n6\n1\n5\n6\n7\n8\n4\n1\n10\n20\n4\n"
+        "1\n10\n1\n10\n1\n10\n1\n0\n"),
     "fixed-array-index-assignment": (
         FIXTURES / "revise_fixed_array_index_assignment.cat",
         "index-int\nrhs-int\n41\nindex-u8\nrhs-u8\n254\n"),
@@ -261,15 +273,33 @@ ADMITTED = {
     # arguments, two parameters, nested calls, plain recursion,
     # Show/Default bounds, ref mut parameter) execute exact;
     # an unused generic function and generic-impl method do not
-    # poison the build. Owned type arguments stay rejected
-    # below ("monomorph-owned-staged").
+    # poison the build.
     "monomorph-scalar": (
         FIXTURES / "revise_monomorph_scalar.cat",
         "7\n41\n41\ntrue\n40\n1.5\n41\n41\ntrue\nz\n0\nfalse\n0\n"
         "true\n41\n41\ntrue\n41\ntrue\n41\n41\n"),
+    # Monomorphization slice 2 (PRD section 22 points 1-2):
+    # generic methods on a concrete receiver (inherent and
+    # contract impls, fixed impl argument, method calling
+    # method, plain method recursion, ref/ref mut/owned self)
+    # and owned/aggregate/text type arguments with nested
+    # generic signature types and user contract bounds execute
+    # exact; a closure mentioning a type parameter stays
+    # rejected below ("monomorph-closure-staged").
+    "monomorph-method-owned": (
+        FIXTURES / "revise_monomorph_method_owned.cat",
+        "7\n7\ntrue\ncat\n7\n7\n!\n7\n7\n3\n7\n7\ntrue\n7\n"
+        "true\ncat\ncat\n7\ndog\n\n1\n3\n41\ncat\nmochi\n9\n"
+        "42\n9\nbird\n"),
+    "monomorph-generic-method": (
+        FRONTEND / "generic_contracts" / "admission_generic_method.cat",
+        "7\n"),
+    "monomorph-generic-implements": (
+        FRONTEND / "generic_contracts" / "generic_implements.cat",
+        "7\n7\n7\n"),
     "monomorph-workspace": (
         FIXTURES / "revise_monomorph_workspace" / "main.cat",
-        "41\ntrue\n7\n"),
+        "41\ntrue\n7\ncat\ndog\n"),
     # Cheap-REJECTED slice: same-name bindings in disjoint branches,
     # zero/exponent float literals, and borrowed scalar objects. These
     # were the last sweep rejections outside Arena/view/ref[s].
@@ -503,6 +533,16 @@ ADMITTED = {
         "3\n3\n3\nhi\nhi!\n2\nhi\nhi!\n2\n8\n8\n7\n7\n5\n5\n"
         "3\n3\n3\n3\n4\n4\n2\n3\n2\n3\n11\n12\n3\n4\n42\n41\n"
         "42\n30\n5\n5\n6\n6\n5\n4\n4\n11\n6\n15\n"),
+    # Closure borrow captures of owned values: String/shape/
+    # Array/Vec/Anchor/Arena/Pool owners read through a stack
+    # environment that owns nothing, owner still usable, local
+    # and non-escaping-parameter calls, nested borrow of an
+    # owned outer capture, branch and loop creation. Admission
+    # proves non-escape; escaping forms reject below.
+    "closure-borrow-owned-native": (
+        FIXTURES / "revise_closure_borrow_owned_native.cat",
+        "3\n3\n3\n3\n3\n4\nhi\nhi!\n2\nhi\n8\nowned\n3\n3\nbb\n"
+        "3\n2\n6\n6\n5\n5\n4\n4\n11\n5\n6\n6\n10\n5\n5\n6\n6\n27\n"),
     # Compound indexed assignment on plain Array/Vec elements:
     # every compound operator, UInt8/Float64 elements, ref mut
     # Array/Vec parameters, Array/Vec fields (local owner and
@@ -626,13 +666,14 @@ REJECTED = {
         "Array, None Maybe), and `@derive(Default)` shape Default "
         "lowers natively today; derived choice, generic-parameter, "
         "and hand-written-field Default lowering is staged"),
-    # Monomorphization slice 1 boundary: an owned (String) type
-    # argument stays rejected by name; only concrete scalar
-    # instantiations lower natively. Sentinel byte-identical.
-    "monomorph-owned-staged": (
+    # Monomorphization slice 2 boundary: a closure mentioning
+    # a type parameter stays rejected by name; generic methods
+    # and owned/aggregate instantiations lower natively above.
+    # Sentinel byte-identical.
+    "monomorph-closure-staged": (
         FIXTURES / "revise_monomorph_staged.cat",
-        "generic monomorphization lowering is staged for type "
-        "argument 'String'"),
+        "generic monomorphization lowering is staged for closures "
+        "that mention a type parameter"),
     "fstring-derived-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
         "builtin 'FString.format' interpolation of type "
@@ -640,22 +681,26 @@ REJECTED = {
         "by the native backend yet: only builtin scalar/text Show "
         "lowers natively today; user, derived, and container Show "
         "lowering is staged"),
-    # Closure staged subsets (PRD section 22 point 10): a borrow
-    # capture of an owned value (the `fn` type does not
-    # distinguish borrow from move captures, so it could escape
-    # its owner), returning a closure binding, and owned
+    # Closure staged subsets (PRD section 22 point 10): a
+    # borrow-capture closure that escapes its owner (stored
+    # through a parameter, or assigned to a variable declared
+    # outside the owner's scope and called after the owner
+    # drops), returning a closure binding, and owned
     # signatures (including a field signature) reject by name
-    # with sentinels intact. Owned/aggregate `move` captures,
-    # including in a field, execute above.
-    "closure-borrow-owned-capture-staged": (
-        FIXTURES / "revise_closure_borrow_owned_capture_rejected.cat",
-        "a borrow capture of an owned value is staged"),
+    # with sentinels intact. Borrow captures of owned values
+    # that stay local execute above.
+    "closure-borrow-escape-staged": (
+        FIXTURES / "revise_closure_borrow_escape_rejected.cat",
+        "borrow-capture closure escapes its owner"),
+    "closure-borrow-outer-assign-staged": (
+        FIXTURES / "revise_closure_borrow_outer_assign_rejected.cat",
+        "borrow-capture closure escapes its owner"),
     "closure-field-owned-signature-staged": (
         FIXTURES / "revise_closure_field_owned_signature_rejected.cat",
         "has a closure signature that is staged"),
     "closure-return-binding-staged": (
         FIXTURES / "revise_closure_return_binding_rejected.cat",
-        "only a `move` closure literal"),
+        "borrow-capture closure escapes its owner"),
     "closure-owned-signature-staged": (
         FIXTURES / "revise_closure_owned_signature_rejected.cat",
         "closure lowering admits a `fn(A) -> R` value with "),

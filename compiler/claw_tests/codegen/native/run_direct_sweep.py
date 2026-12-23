@@ -45,11 +45,13 @@ EXPECTED_BUILD_FAIL = {
     "revise_span_construction_rejected.cat",
     "revise_pool_static_rejected.cat",
     "revise_str_byte_at_discard_defect.cat",
-    "revise_closure_borrow_owned_capture_rejected.cat",
+    "revise_closure_borrow_escape_rejected.cat",
+    "revise_closure_borrow_outer_assign_rejected.cat",
     "revise_closure_field_owned_signature_rejected.cat",
     "revise_closure_owned_signature_rejected.cat",
     "revise_closure_return_binding_rejected.cat",
-    # Monomorphization slice 1 boundary: owned type argument.
+    # Monomorphization slice 2 boundary: closure mentioning a
+    # type parameter.
     "revise_monomorph_staged.cat",
 }
 

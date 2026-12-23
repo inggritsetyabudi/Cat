@@ -1,14 +1,16 @@
-// Monomorphization slice 1 boundary: an owned type argument is
-// outside the scalar slice and stays rejected by name at
-// admission (never one shared body, never a silent move/drop
-// guess). The scalar instantiation of the same template
-// executes in revise_monomorph_scalar.cat.
-fn ident[T](value: T) -> T {
-    return value
+// Monomorphization slice 2 boundary: a closure that mentions
+// a type parameter stays rejected by name at admission (its
+// outlined body still carries the parameter type; instantiating
+// it is the closure slice, not this one). Generic methods and
+// owned/aggregate type arguments execute in
+// revise_monomorph_method_owned.cat.
+fn apply[T](value: ref T) -> String with T: Show {
+    val show_it = || value.show()
+    return show_it()
 }
 
 fn main() -> Int32 {
-    val text = ident(String.from("cat"))
-    println(text)
+    val n: Int32 = 41
+    println(apply(ref n))
     return 0
 }

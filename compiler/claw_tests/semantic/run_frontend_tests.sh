@@ -986,10 +986,11 @@ if [[ "$static_take_lir" != *"hook builtin.Pool.take"* ||
 fi
 # Closure + f-string (PRD section 22 points 10-11): borrow/move
 # capture, fn type parameter, Show-checked interpolation without a
-# format mini-language. Scalar/plain borrow captures and
-# owned/aggregate move captures execute on the default backend
-# (direct/default-matrix gates); borrow captures of owned values
-# and owned signatures stay staged by name at admission.
+# format mini-language. Plain and owned/aggregate borrow
+# captures that stay local and owned/aggregate move captures
+# execute on the default backend (direct/default-matrix
+# gates); escaping borrow closures and owned signatures stay
+# staged by name at admission.
 closure_fstring_dir="$FIXTURE_DIR/closure_fstring"
 run_check_pass "closure/basic" "$closure_fstring_dir/revise_closure_basic.cat"
 run_check_pass "fstring/basic" "$closure_fstring_dir/revise_fstring_basic.cat"
@@ -2254,11 +2255,12 @@ run_check_fail "is binding form is rejected" \
 # definition, generic implements with the orphan rule and no
 # specialization, builtin Show/Default with `@derive`, and
 # auto-derived Send/Sync. Frontend tracking is complete through
-# HIR/MIR/LIR; native monomorphization slice 1 (generic free
-# functions at concrete scalar type arguments) and builtin
+# HIR/MIR/LIR; native monomorphization slices 1-2 (generic
+# free functions and generic methods at concrete type
+# arguments/receivers, owned/aggregate included) and builtin
 # scalar/text Show/Default execute on the default backend,
-# while generic methods, owned/aggregate type arguments, and
-# derived Show stay staged by name (default-matrix gate).
+# while derived Show stays staged by name (default-matrix
+# gate).
 generic_dir="$FIXTURE_DIR/generic_contracts"
 run_check_pass "generic fn bounds inference explicit expected" "$generic_dir/generic_fn_show.cat"
 run_check_pass "generic method admission fixture frontend complete" "$generic_dir/admission_generic_method.cat"
@@ -2531,6 +2533,57 @@ run_check_fail "live alias view blocks push before rebind" \
   "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
 run_check_fail "rebind reading the old view keeps it live until the rebind" \
   "$FIXTURE_DIR/revise_bad_borrow_rhs_old_reassign.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+
+# Rebind on every path (2026-12-23): the kill proof follows
+# the structured flow, so rebinds in both `if` branches,
+# every `pick` branch, a loop/scan body, or one branch while
+# the other returns/stops/never reads the carrier again all
+# release the old borrow before an owner mutation. The
+# guards stay rejected: a branch read before its rebind, a
+# right-hand side reading the old view, closure capture, a
+# pick branch that skips the rebind, a swapped-branch read
+# after the join, a loop read before its rebind, a live
+# alias, a conditional loop whose rebind may never run
+# before a read after it, a non-rebinding branch that
+# reads the old view before returning, and rebinds inside
+# a short-circuit right operand that may never evaluate.
+run_check_pass "carrier rebind on every branch path kills previous borrow" \
+  "$FIXTURE_DIR/revise_borrow_rebind_flow.cat"
+run_check_pass "carrier rebind through loop and scan flow kills previous borrow" \
+  "$FIXTURE_DIR/revise_borrow_rebind_loop_flow.cat"
+run_check_fail "branch read before its rebind stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_branch_use_before_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "branch rebind reading the old view stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_branch_rhs_old_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "closure capture blocks both-branch rebind release" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_both_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "pick branch skipping the rebind stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_pick_partial_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "swapped-branch read after the join stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_swapped_use_after_join.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "loop read before its rebind stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_loop_use_before_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "live alias blocks both-branch rebind release" \
+  "$FIXTURE_DIR/revise_bad_borrow_alias_both_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "conditional loop rebind before read after loop stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_loop_conditional_rebind_use_after.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "non-rebinding branch reading old view before return stays rejected" \
+  "$FIXTURE_DIR/revise_bad_borrow_other_branch_use_return.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "short-circuit right operand rebind may never run" \
+  "$FIXTURE_DIR/revise_bad_borrow_short_circuit_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "live alias blocks merged-carrier rebind release" \
+  "$FIXTURE_DIR/revise_bad_borrow_merge_alias_rebind.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`

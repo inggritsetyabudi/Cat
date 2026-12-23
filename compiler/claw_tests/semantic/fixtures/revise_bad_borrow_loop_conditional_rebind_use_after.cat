@@ -1,0 +1,14 @@
+// A conditional loop may run zero times, so the read
+// after it may still see the pre-push view.
+fn main() {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    var i = 0
+    loop i < 2 {
+        view = data.span()
+        i = i + 1
+    }
+    println(view[3])
+}

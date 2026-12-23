@@ -112,9 +112,10 @@ CASES = {**ADMITTED, **EXTRA}
 
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
-# user/derived Show f-string interpolation and borrow captures
-# of owned values are staged (builtin Show and scalar/plain
-# borrow plus owned/aggregate move captures execute),
+# user/derived Show f-string interpolation is staged and a
+# borrow-capture closure that escapes its owner is rejected
+# (builtin Show, scalar/plain and owned borrow captures that
+# stay local, and owned/aggregate move captures execute),
 # Arena.pool(...) is not a constructor (Pool[T, N] is its own type
 # with inline native lowering, executed in the S11 row).
 # Needles are substrings of the real diagnostics; sentinels must stay
@@ -126,24 +127,20 @@ EXTRA_REJECTED = {
     # type stays rejected by name with sentinel intact.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
                               "user, derived, and container Show lowering is staged"),
-    "closure-borrow-owned-capture-staged": (
-        FIXTURES / "revise_closure_borrow_owned_capture_rejected.cat",
-        "a borrow capture of an owned value is staged"),
+    "closure-borrow-escape-staged": (
+        FIXTURES / "revise_closure_borrow_escape_rejected.cat",
+        "borrow-capture closure escapes its owner"),
     "arena-pool-not-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_pool.cat",
         "is not a constructor"),
-    # PRD section 22 points 1-3: generic free functions at
-    # concrete scalar type arguments monomorphize natively
-    # (S22 row, "monomorph-scalar"; admission_generic_call.cat
-    # executes there through the direct suite sweep). Generic
-    # methods and derived Show stay staged and must be rejected
-    # by name, never silently shared or dispatched. Builtin and
+    # PRD section 22 points 1-3: generic free functions and
+    # generic methods monomorphize natively at concrete type
+    # arguments/receivers, owned/aggregate included (S22 row,
+    # "monomorph-scalar" + "monomorph-method-owned"). Derived
+    # Show stays staged and must be rejected by name, never
+    # silently shared or dispatched. Builtin and
     # `@derive(Default)` shape/container Default executes (S22
     # row); this fixture's derived Show is the pinned rejection.
-    "generic-method-staged": (
-        GENERIC_CONTRACTS / "admission_generic_method.cat",
-        "generic monomorphization lowering is staged for generic "
-        "methods"),
     "derive-show-staged": (
         GENERIC_CONTRACTS / "admission_derive_show.cat",
         "only builtin scalar/text Show lowers natively today; "
@@ -211,21 +208,24 @@ ROWS = [
      ["contract", "e2e-contract-bounds", "e2e-contract-self",
       "e2e-shape-multiple-contracts"]),
     # PRD section 22 point 10 closure slice is K v0.5; same
-    # no-credit rule. Borrow captures of owned values stay a
-    # pinned rejection above.
+    # no-credit rule. A borrow-capture closure that escapes
+    # its owner stays a pinned rejection above.
     ("S22 closure slice (v0.5 slice)",
      ["closure-basic", "closure-native", "closure-field-native",
-      "closure-owned-native"]),
+      "closure-owned-native", "closure-borrow-owned-native"]),
     # PRD section 22 point 3 builtin Show/Default plus
     # `@derive(Default)` shape/container Default slice; derived
     # Show stays a pinned rejection above.
     ("S22 builtin Show/Default slice (v0.5 slice)",
      ["builtin-show-default", "derive-default-native"]),
-    # PRD section 22 point 1 monomorphization slice 1: generic
-    # free functions at concrete scalar type arguments; generic
-    # methods and owned type arguments stay pinned rejections.
+    # PRD section 22 points 1-2 monomorphization slices 1-2:
+    # generic free functions at concrete scalar type arguments,
+    # then generic methods on concrete receivers and
+    # owned/aggregate/text type arguments; a closure mentioning
+    # a type parameter stays a pinned rejection.
     ("S22 monomorphization scalar slice (v0.5 slice)",
-     ["monomorph-scalar"]),
+     ["monomorph-scalar", "monomorph-method-owned",
+      "monomorph-generic-method", "monomorph-generic-implements"]),
     ("S15 operator A-B", ["operator-groups-ab"]),
     ("S18 cast as slice", ["nan-cast-char-from", "cast-literal"]),
     ("S21 numeric literal slice",
@@ -262,8 +262,10 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "vec-owned-elements", "span-owned-elements",
                    "ref-array-param", "fstring-native", "builtin-show-default",
                    "derive-default-native", "monomorph-scalar",
+                   "monomorph-method-owned",
                    "pool-native", "pool-static-take", "closure-native",
-                   "closure-field-native", "closure-owned-native"]
+                   "closure-field-native", "closure-owned-native",
+                   "closure-borrow-owned-native"]
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 SAN_FLAGS = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer", "-g"]
