@@ -208,24 +208,38 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                     const bool choiceDefault =
                         contract == "Default" &&
                         lookupChoice(fieldType.name) != nullptr;
+                    const std::string builtin_hint =
+                        builtinNoShowDefaultHint(fieldType, contract);
                     reportError(
                         span,
                         "Cannot derive '" + contract + "' for '" + typeName +
                             "': field '" + fieldName + "' has type '" +
                             fieldType.describe() +
                             "', which does not implement '" + contract +
-                            "'. Hint: " +
+                            "'." +
                             (choiceDefault
-                                 ? "write `implements " + fieldType.name +
+                                 ? " Hint: write `implements " +
+                                       fieldType.name +
                                        " with Default { ... }` by hand "
                                        "(`@derive(Default)` on a choice "
                                        "is rejected by design), "
-                                 : "implement or `@derive(" + contract +
-                                       ")` for '" + fieldType.name +
-                                       "', ") +
-                            "change the field type, or write "
-                            "`implements " + typeName + " with " + contract +
-                            " { ... }` by hand.");
+                                       "change the field type, or write "
+                                       "`implements " + typeName +
+                                       " with " + contract +
+                                       " { ... }` by hand."
+                                 : !builtin_hint.empty()
+                                       ? builtin_hint +
+                                             " Or change the field type, or "
+                                             "write `implements " +
+                                             typeName + " with " + contract +
+                                             " { ... }` by hand."
+                                       : " Hint: implement or `@derive(" +
+                                             contract + ")` for '" +
+                                             fieldType.name +
+                                             "', change the field type, or "
+                                             "write `implements " +
+                                             typeName + " with " + contract +
+                                             " { ... }` by hand."));
                 };
                 if (shape) {
                     const ShapeInfo* info = lookupShape(typeName);
