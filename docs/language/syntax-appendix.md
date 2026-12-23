@@ -266,7 +266,8 @@ milik; f-string interpolasi wajib `Show` tanpa mini-bahasa format.
 | closure disimpan di field shape / return literal `move` / parameter `fn(A) -> R` / dibuat di loop / ganti di `var` | nilai closure kelas satu dalam batas itu | N | CL22 closure-owned-captures |
 | signature owned/agregat/borrowed/fn bersarang, payload/collection storage, return binding/parameter closure, tangkapan mutasi bersarang, tangkapan zero-size | di luar batas native hari ini | R | CL22 closure-owned-captures still-rejected |
 | f-string `f"...{expr}..."`, `{{`/`}}`, bersarang | interpolasi wajib `Show`, hasil `String` | N | STATUS Literals + matrix S12 (builtin Show native); SFI f-string row |
-| f-string interpolasi tipe `Show` pengguna/derive | format teks derive belum diputuskan | R | STATUS matrix evidence; CL22 derive-default (derived Show staged) |
+| f-string interpolasi tipe `@derive(Show)` | bentuk konstruksi persis, rekursi field/payload tanpa pengutipan | N | CL23 derive-show-native (`revise_derive_show_native.cat` exact + sanitizer) |
+| f-string interpolasi tipe `Show` tulisan tangan/kontainer | dispatch metode manual/kontainer dari ekspansi belum dibangun; interpolasi `value.show()` jalan | R | CL23 derive-show-native (fixture rejected terpin) |
 | format spec f-string `{x:spec}` | tanpa mini-bahasa format | R | SFI f-string row |
 
 ## 9. Foreign / raw
@@ -288,7 +289,8 @@ di kode, `claw.toml` hanya penautan.
 ## 10. Anotasi / derive
 
 Konsep kelompok: anotasi `@` daftar tertutup; derive dicek per
-field/payload, format yang belum diputuskan tidak dikarang.
+field/payload, format derive Show bentuk konstruksi (keputusan
+Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 
 | Bentuk | Konsep | Status | Sumber |
 |---|---|---|---|
@@ -298,9 +300,9 @@ field/payload, format yang belum diputuskan tidak dikarang.
 | `@deprecated` fn/metode | warning di call site | C | SFI annotations; FFI F-DECL-20 |
 | `@derive(Default)` shape (termasuk generik argumen konkret, lintas modul share) + `Type.default()` | bangun per field nilai nol/default field-nya | N | CL22 derive-default-native (`revise_derive_default_native.cat` exact + sanitizer) |
 | `Default` builtin scalar/teks/Unit + kontainer (`Vec` kosong, `Array` per elemen, `Maybe` `None`) | satu cara `Type.default()` untuk nilai yang sudah dipin kontrak | N | CL22 derive-default-native; STATUS Annotations |
-| `@derive(Show)` / `value.show()` derive | format teks belum diputuskan, staged bernama | R | CL22 derive-default-native; SFI derive row |
+| `@derive(Show)` / `value.show()` derive | bentuk konstruksi: `Point { x: 1, y: 2 }`, `ok(1)`/`none`, String/Char apa adanya, bersarang/generik konkret/tuple/Maybe/Result rekursi | N | CL23 derive-show-native (`revise_derive_show_native.cat` + workspace exact) |
 | `Show` builtin scalar/teks (lewat interpolasi f-string) | render builtin ke `String` owned | N | STATUS Annotations; FFI F-BUILTIN-09 |
-| `@derive(Default)` choice | varian default belum diputuskan | R | CL22 derive-default-native |
+| `@derive(Default)` choice | ditolak by design (keputusan Setya 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
 | derive shape berfield `Default` hand-written | dispatch ke metode manual dari konstruksi derive belum dibangun; call langsung jalan | R | CL22 derive-default-native |
 | anotasi tak dikenal `@sparkle`/`@inline`, tanpa `@`, argumen nyasar, duplikat, target salah | daftar tertutup, error bernama tak diabaikan | R | SFI annotations; FFI F-DECL-20 |
 
@@ -309,10 +311,11 @@ field/payload, format yang belum diputuskan tidak dikarang.
 Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
 dari kolom Status di atas pada basis `01bbd87` + irisan
-monomorphization 2. Ini bukan hitungan
-110 baris FFI maupun 112 bentuk SFI seed, dan bukan ledger G2
-(503 ID: 88 `[diterima compiler]` / 291 `[diputuskan]` / 124
-`[diusulkan]` sesudah irisan monomorphization 2, CL22 lane A) — granularitas
+monomorphization 2 + irisan derived Show 23 Des 2026. Ini bukan
+hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
+ledger G2 (504 ID: 89 `[diterima compiler]` / 291 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah irisan derived Show, CL23) —
+granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
 
@@ -325,10 +328,10 @@ dibaca sebagai persen kelengkapan bahasa.
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 7 | 1 | 7 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 8 | 0 | 21 |
-| 8 Closure/f-string | 6 | 0 | 5 | 0 | 11 |
+| 8 Closure/f-string | 7 | 0 | 5 | 0 | 12 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
-| 10 Anotasi/derive | 4 | 2 | 5 | 0 | 11 |
-| **Total** | **105** | **8** | **68** | **2** | **183** |
+| 10 Anotasi/derive | 5 | 2 | 4 | 0 | 11 |
+| **Total** | **107** | **8** | **67** | **2** | **184** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -431,6 +434,29 @@ compiler tidak dijalankan lokal (bukti CI).
   di closure/luar loop. Ledger G2 tak
   berubah; `G2-PLAN-M07` tetap `[diputuskan]`. Sumber CL23
   borrow-rebind-flow.
+
+### Derived Show bentuk konstruksi (23 Des 2026)
+
+- **Keputusan Setya 23 Des 2026**: `@derive(Show)` mencetak
+  persis bentuk konstruksinya — shape `Point { x: 1, y: 2 }`,
+  choice `ok(1)` / `none` (nama varian seperti dideklarasikan),
+  field/payload rekursi lewat `Show`-nya sendiri tanpa
+  pengutipan khusus (field `String`/`Char` tampil apa adanya).
+  `@derive(Default)` pada choice tetap ditolak bernama dengan
+  tutor menulis implementasi manual; varian pertama tidak
+  dipilihkan.
+- **Delta entri**: `@derive(Show)`/`value.show()` R→N dan
+  f-string interpolasi derive R→N (entri f-string dipecah:
+  derive N, tulisan tangan/kontainer tetap R), kelompok 8
+  bertambah satu entri, total 107/8/67/2 dari 184. Bersarang,
+  generik argumen konkret, tuple, `Maybe`/`Result`, dan share
+  lintas modul rekursi cara yang sama
+  (`revise_derive_show_native.cat` exact debug+release +
+  sanitizer, `revise_derive_show_workspace/` exact). Tetap R
+  bernama: field kontainer (`Vec`/`Array`/`Span`), field
+  `Show` tulisan tangan, parameter generik belum
+  terinstansiasi. Ledger +1 baris `G2-DERIVE-SHOW-NATIVE`
+  (504 ID, 89 diterima). Sumber CL23 derive-show-native.
 
 ## Yang belum terverifikasi / tertunda
 

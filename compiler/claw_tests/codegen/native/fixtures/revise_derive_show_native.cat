@@ -1,0 +1,168 @@
+// `@derive(Show)` native lowering (PRD section 22 point 3,
+// format decided 2026-12-23): construction form exactly --
+// shape `Point { x: 1, y: 2 }`, choice `ok(1)` / `none` with
+// the variant name as declared, field/payload text recursing
+// through each member's own Show with no extra quoting (a
+// String/Char field appears as itself). `.show()` and f-string
+// interpolation render the same text into an owned String;
+// nested derived types, generic types at concrete arguments,
+// tuples, and builtin Maybe/Result all recurse. Container/hand-written/generic-parameter
+// Show stays rejected by name (revise_fstring_derived_rejected,
+// revise_fstring_rejected, admission_derive_show).
+@derive(Show)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+@derive(Show)
+shape Label {
+    text: String
+    letter: Char
+    visible: Bool
+    ratio: Float64
+}
+
+@derive(Show)
+shape Empty {
+}
+
+@derive(Show)
+shape WithUnit {
+    u: Unit
+    wide: Int128
+}
+
+@derive(Show)
+shape Box[T] {
+    value: T
+}
+
+@derive(Show)
+choice Token {
+    ok(Int32)
+    word(String)
+    pair(Int32, Bool)
+    none
+}
+
+@derive(Show)
+choice Wrapped[T] {
+    some(T)
+    none
+}
+
+@derive(Show)
+shape Outer {
+    point: Point
+    token: Token
+    boxed: Box[String]
+    maybe: Maybe[Point]
+    result: Result[Int32, Token]
+    coords: (Int32, Bool)
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn show_point(value: ref Point) -> String {
+    return value.show()
+}
+
+fn show_point_mut(value: ref mut Point) -> String {
+    return value.show()
+}
+
+fn make_label() -> Label {
+    return Label {
+        text: String.from("temp"),
+        letter: 'z',
+        visible: false,
+        ratio: 0.5
+    }
+}
+
+fn main() -> Int32 {
+    val pt = Point { x: 1, y: 2 }
+    println(pt.show())
+    println(f"pt={pt}")
+    println(show_point(ref pt))
+    var mutable_pt = Point { x: -3, y: 4 }
+    println(show_point_mut(ref mut mutable_pt))
+
+    val label = Label {
+        text: String.from("cat dog"),
+        letter: 'é',
+        visible: true,
+        ratio: 1.5
+    }
+    println(label.show())
+    println(label.text)
+    println(make_label().show())
+    println(f"temp={make_label()}")
+
+    val empty = Empty {}
+    println(empty.show())
+    val with_unit = WithUnit { u: (), wide: -170141183460469231731687303715884105728 }
+    println(with_unit.show())
+    println(Unit.default().show())
+
+    val boxed: Box[Int32] = Box { value: 7 }
+    println(boxed.show())
+    val boxed_text: Box[String] = Box { value: String.from("in") }
+    println(f"boxed={boxed_text}")
+    val boxed_point: Box[Point] = Box { value: Point { x: 5, y: 6 } }
+    println(boxed_point.show())
+
+    val ok_token: Token = ok(1)
+    val word_token: Token = word(String.from("hi there"))
+    val pair_token: Token = pair(2, true)
+    val none_token: Token = none
+    println(ok_token.show())
+    println(word_token.show())
+    println(pair_token.show())
+    println(f"none={none_token}")
+
+    val wrapped: Wrapped[Point] = some(Point { x: 8, y: 9 })
+    val wrapped_none: Wrapped[Point] = none
+    println(wrapped.show())
+    println(wrapped_none.show())
+
+    val outer = Outer {
+        point: Point { x: 1, y: 2 },
+        token: ok(3),
+        boxed: Box { value: String.from("cat") },
+        maybe: Some(Point { x: 4, y: 5 }),
+        result: Fail(none),
+        coords: (7, true)
+    }
+    println(outer.show())
+    println(f"outer={outer}")
+
+    val absent: Maybe[Point] = None
+    println(absent.show())
+    val present: Maybe[Int32] = Some(11)
+    println(present.show())
+    val failed: Result[Int32, String] = Fail(String.from("bad"))
+    println(failed.show())
+
+    val nested_maybe: Maybe[Maybe[Point]] = Some(Some(Point { x: 3, y: 3 }))
+    println(nested_maybe.show())
+
+    println(show_it(ref pt))
+    println(show_it(ref ok_token))
+    println(show_it(ref boxed))
+
+    // Repeated build/drop of owned results and nested temps.
+    var total: USize = 0
+    scan i over 0..50 {
+        val line = outer.show()
+        total = total + line.len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+    return pt.x - 1
+}

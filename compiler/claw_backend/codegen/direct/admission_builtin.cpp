@@ -140,14 +140,19 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // PRD section 22 point 3: the builtin scalar/text surface
         // lowers natively. Show renders exactly as f-string
         // interpolation renders the same value into an owned
-        // String; Default is the zero initial value (0, 0.0,
+        // String, extended to `@derive(Show)` shapes and choices
+        // in construction form (format decided 2026-12-23:
+        // `Point { x: 1, y: 2 }`, `ok(1)`, `none`, fields and
+        // payloads recursing through their own Show with no extra
+        // quoting); Default is the zero initial value (0, 0.0,
         // false, '\0', empty text, Unit), extended field-by-field
         // to `@derive(Default)` shapes and containers (empty Vec,
         // elementwise Array, None Maybe) whose value is already
-        // pinned by the frontend contract facts. Derived Show,
-        // derived choice Default (no decided default variant),
-        // generic-parameter, and ArenaError Show/Default stay
-        // staged by name: no derived format is invented here. A
+        // pinned by the frontend contract facts. Derived choice
+        // Default is rejected by design (decided 2026-12-23: no
+        // variant is chosen for the programmer, not even the
+        // first); container/hand-written/generic-parameter Show
+        // and ArenaError Show/Default stay staged by name. A
         // hand-written contract method still lowers as an ordinary
         // method call and never reaches this tag.
         const bool show = tag == "Show.show";
@@ -156,12 +161,6 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 "' takes no arguments, got " +
                 std::to_string(call.args.size()) + ".");
         }
-        const auto is_builtin_surface = [](const std::string& stripped) {
-            return stripped == "Bool" || stripped == "Char" ||
-                stripped == "Float32" || stripped == "Float64" ||
-                stripped == "Str" || stripped == "String" ||
-                is_direct_integer_type(stripped);
-        };
         if (show) {
             if (!call.builtinReceiver.has_value()) {
                 reject_admission(context.where() + ": builtin '" + tag +
@@ -170,16 +169,22 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             const LirValue& receiver = *call.builtinReceiver;
             const std::string stripped =
                 strip_direct_ref(normalize_direct_type(receiver.type));
-            if (!is_builtin_surface(stripped)) {
+            const std::string blocker =
+                direct_show_blocker(context.program, receiver.type);
+            if (!blocker.empty()) {
                 reject_admission(context.where() + ": builtin '" + tag +
                     "' on type '" + receiver.type +
                     "' is not supported by the native backend yet: "
-                    "only builtin scalar/text Show lowers natively "
-                    "today; derived, container, and generic Show "
-                    "lowering is staged (frontend tracking only); "
-                    "interpolate a field with builtin Show, or write "
-                    "the method by hand in an `implements ... with "
-                    "Show` block today.");
+                    "Show on '" + blocker + "' is staged; only "
+                    "builtin scalar/text/Unit Show and "
+                    "`@derive(Show)` shape/choice Show (construction "
+                    "form, recursing through field/payload Show) "
+                    "lowers natively today; container, "
+                    "hand-written-Show-field, and generic-parameter "
+                    "Show lowering is staged (frontend tracking "
+                    "only); call `show()` on a field that lowers "
+                    "today, or write the method by hand in an "
+                    "`implements ... with Show` block today.");
             }
             if (stripped == "Char" &&
                 parse_integer_literal_value(receiver.text).has_value()) {
@@ -203,13 +208,29 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         const std::string target = strip_direct_ref(normalize_direct_type(call.type));
         if (!direct_default_supported(context.program, target)) {
+            const LirChoice* choice =
+                find_direct_choice(context.program, type_base_name(target));
+            const bool derived_choice = choice != nullptr &&
+                std::find(choice->derivedContracts.begin(),
+                          choice->derivedContracts.end(),
+                          "Default") != choice->derivedContracts.end();
+            if (derived_choice) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' on type '" + call.type +
+                    "' is rejected by design: `@derive(Default)` on "
+                    "a choice chooses no variant for you, not even "
+                    "the first; construct the variant you mean, or "
+                    "write `implements " + choice->name +
+                    " with Default { ... }` by hand and return that "
+                    "variant from `default()`.");
+            }
             reject_admission(context.where() + ": builtin '" + tag +
                 "' on type '" + call.type +
                 "' is not supported by the native backend yet: only "
                 "builtin scalar/text/Unit, container (empty Vec, "
                 "elementwise Array, None Maybe), and "
                 "`@derive(Default)` shape Default lowers natively "
-                "today; derived choice, generic-parameter, and "
+                "today; generic-parameter and "
                 "hand-written-field Default lowering is staged "
                 "(frontend tracking only); construct the value "
                 "explicitly, or write the method by hand in an "
@@ -291,33 +312,34 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // F-string expansion (PRD section 22 point 11): literal
         // segments arrive as Str values, interpolated values keep
         // their own types, and the result is an owned String. The
-        // admitted subset is the builtin Show surface whose text
-        // conversion is already proven native through print (every
-        // integer width, Bool, Float32/Float64, Str, String) plus
-        // Char, which renders as itself. Interpolation borrows each
-        // value, so an owned String argument is read, never dropped
-        // here; owned temporaries are dropped by MIR after the call.
-        // A user or `@derive`d Show type stays rejected by name:
-        // dispatching to its `show` method is the staged builtin/
-        // derived Show lowering, not this expansion.
+        // admitted subset is the native Show surface
+        // (direct_show_supported): builtin scalar/text/Unit plus
+        // `@derive(Show)` shapes and choices in construction
+        // form. Interpolation borrows each value, so an owned
+        // String argument is read, never dropped here; owned
+        // temporaries are dropped by MIR after the call. A
+        // hand-written Show type stays rejected by name:
+        // dispatching to its `show` method from this expansion is
+        // staged, so interpolate `value.show()` instead.
         require_result_type("String");
         for (const LirValue& arg : call.args) {
             const std::string stripped =
                 strip_direct_ref(normalize_direct_type(arg.type));
-            const bool builtin_show = stripped == "Bool" || stripped == "Char" ||
-                stripped == "Str" || stripped == "String" ||
-                stripped == "Float32" || stripped == "Float64" ||
-                is_direct_integer_type(stripped) ||
-                is_literal_type_name(arg.type);
-            if (!builtin_show) {
+            const std::string blocker = is_literal_type_name(arg.type)
+                ? std::string{}
+                : direct_show_blocker(context.program, arg.type);
+            if (!blocker.empty()) {
                 reject_admission(context.where() + ": builtin 'FString.format' "
                     "interpolation of type '" + arg.type +
-                    "' is not supported by the native backend yet: only "
-                    "builtin scalar/text Show lowers natively today; user, "
-                    "derived, and container Show lowering is staged "
-                    "(frontend tracking only); interpolate a field with "
-                    "builtin Show, or call `show()` and interpolate the "
-                    "resulting String today.");
+                    "' is not supported by the native backend yet: "
+                    "Show on '" + blocker + "' is staged; only "
+                    "builtin scalar/text/Unit Show and "
+                    "`@derive(Show)` shape/choice Show lowers "
+                    "natively today; hand-written, container, and "
+                    "generic-parameter Show lowering is staged "
+                    "(frontend tracking only); interpolate a field "
+                    "that lowers today, or call `show()` and "
+                    "interpolate the resulting String today.");
             }
             if (stripped == "Char" &&
                 parse_integer_literal_value(arg.text).has_value()) {

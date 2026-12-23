@@ -193,6 +193,24 @@ inline std::size_t direct_slot_stride(const DirectTypeInfo& info) {
 bool direct_default_supported(
     const DirectProgram& program, std::string_view type_text);
 
+// Native `Show.show()` / f-string surface (PRD section 22 point
+// 3, format decided 2026-12-23): builtin scalar/text/Unit plus
+// `@derive(Show)` shapes and choices rendered in construction
+// form (`Point { x: 1, y: 2 }`, `ok(1)`, `none`), recursing
+// through each field/payload's own Show. Nested derived types,
+// generic types at concrete arguments, tuples, and the builtin
+// `Maybe`/`Result` choices recurse the same way. Container
+// (`Vec`/`Array`/`Span`/
+// `Set`/`Map`/`Queue`), hand-written-Show, view, and
+// generic-parameter forms stay staged by name. Admission and
+// builder share this one definition; the blocker names the
+// innermost unsupported type for the tutor diagnostic (empty
+// when supported).
+bool direct_show_supported(
+    const DirectProgram& program, std::string_view type_text);
+std::string direct_show_blocker(
+    const DirectProgram& program, std::string_view type_text);
+
 bool is_signed_direct_integer_type(std::string_view normalized_type);
 bool is_unsigned_direct_integer_type(std::string_view normalized_type);
 bool is_direct_integer_type(std::string_view normalized_type);

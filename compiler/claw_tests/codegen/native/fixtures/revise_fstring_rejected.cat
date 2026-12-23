@@ -1,7 +1,8 @@
-// Interpolating a user Show type is staged: admission rejects it
-// by name (builtin Show interpolation lowers natively; dispatching
-// to a hand-written or derived `show` does not yet). The program
-// must never build with a silent fallback.
+// Interpolating a hand-written Show type is staged: admission
+// rejects it by name (builtin and `@derive(Show)` interpolation
+// lower natively; dispatching to a hand-written `show` from an
+// f-string does not yet -- interpolate `pt.show()` instead).
+// The program must never build with a silent fallback.
 shape Point {
     x: Int32
     y: Int32

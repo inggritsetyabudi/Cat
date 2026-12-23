@@ -127,12 +127,35 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         return;
     }
     if (tag == "Show.show") {
-        // Builtin scalar/text Show (PRD section 22 point 3) is the
-        // f-string expansion over the single receiver: same runtime
-        // show helpers, same owned-String result the caller drops
-        // exactly once. Admission proved the receiver surface.
+        // Native Show (PRD section 22 point 3): builtin
+        // scalar/text is the f-string expansion over the single
+        // receiver; a `@derive(Show)` aggregate renders through
+        // its outlined Show function in construction form. Same
+        // owned-String result the caller drops exactly once.
+        // Admission proved the receiver surface
+        // (direct_show_supported).
+        const LirValue& receiver = *call.builtinReceiver;
+        const std::string stripped =
+            strip_direct_ref(normalize_direct_type(receiver.type));
+        const bool builtin_surface = stripped == "Bool" ||
+            stripped == "Char" || stripped == "Str" ||
+            stripped == "String" || stripped == "Float32" ||
+            stripped == "Float64" || is_direct_integer_type(stripped);
+        if (!builtin_surface && call.result.has_value()) {
+            std::vector<ShowTextPart> parts;
+            // materialize_address already reaches the owner's
+            // storage for a ref receiver, so render the pointee
+            // type (append_show_part's ref case is for a stored
+            // borrow field/payload).
+            append_show_part(
+                parts, materialize_address(receiver, receiver.type),
+                stripped);
+            values_by_identity[*call.result] = assemble_show_string(parts);
+            addresses_by_identity.erase(*call.result);
+            return;
+        }
         LirCallInst expanded = call;
-        expanded.args = {*call.builtinReceiver};
+        expanded.args = {receiver};
         build_fstring(expanded);
         return;
     }
