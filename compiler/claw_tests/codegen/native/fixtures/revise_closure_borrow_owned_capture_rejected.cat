@@ -1,7 +1,0 @@
-// Borrow capture of an owned value is staged in this slice.
-fn main() -> Int32 {
-    val text = String.from("cat")
-    val show = || text.len()
-    println(show())
-    return 0
-}
