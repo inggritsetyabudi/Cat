@@ -314,6 +314,23 @@ bool hasOwnedTupleField(const ResolvedType& type) {
     return type.isOwned();
 }
 
+void stampBorrowRoot(
+    MirValue& result, const MirValue& object, const std::string& segment) {
+    result.borrowRootKey = object.bindingKey.empty()
+        ? object.borrowRootKey
+        : object.bindingKey;
+    result.borrowRootName = !object.bindingKey.empty()
+        ? object.text
+        : (object.borrowRootName.empty() ? object.text
+                                         : object.borrowRootName);
+    result.borrowRootKind = object.bindingKey.empty()
+        ? object.borrowRootKind
+        : object.placeKind;
+    result.borrowPath = object.borrowPath.empty()
+        ? segment
+        : object.borrowPath + "." + segment;
+}
+
 bool hasBorrowedStorage(const ResolvedType& type) {
     if (type.isView() || !type.scopeName.empty() || !type.viewScope.empty() || type.name == "Span") {
         return true;
@@ -347,7 +364,16 @@ void appendTemporaryDrops(
 }
 
 bool methodReturnsBorrowFromReceiver(const MethodSignature& method) {
-    return method.viewReturnFromReceiver ||
+    // A user method's view-return source index counts `self` as
+    // parameter 0 (declaration analysis indexes fn->params,
+    // receiver included), so source 0 is the receiver itself;
+    // SIZE_MAX is a static/literal source, kept conservative.
+    const bool selfSource = method.function.receiverType.has_value() &&
+        ((method.function.viewReturnSourceParam.has_value() &&
+          *method.function.viewReturnSourceParam == 0) ||
+         (method.function.scopeReturnSourceParam.has_value() &&
+          *method.function.scopeReturnSourceParam == 0));
+    return method.viewReturnFromReceiver || selfSource ||
         (method.function.viewReturnSourceParam.has_value() &&
          *method.function.viewReturnSourceParam == std::numeric_limits<size_t>::max()) ||
         (method.function.scopeReturnSourceParam.has_value() &&
@@ -358,9 +384,16 @@ bool callReturnsBorrowFromArgument(
     const FunctionSignature* signature,
     const MethodSignature* method,
     size_t argumentIndex) {
+    // Same index space as above: for a self method, explicit
+    // argument i is parameter i + 1. A builtin method's
+    // viewReturnSourceArg already counts explicit arguments.
+    const size_t sourceIndex =
+        method && method->function.receiverType.has_value()
+            ? argumentIndex + 1
+            : argumentIndex;
     return (signature &&
-            ((signature->viewReturnSourceParam.has_value() && *signature->viewReturnSourceParam == argumentIndex) ||
-             (signature->scopeReturnSourceParam.has_value() && *signature->scopeReturnSourceParam == argumentIndex))) ||
+            ((signature->viewReturnSourceParam.has_value() && *signature->viewReturnSourceParam == sourceIndex) ||
+             (signature->scopeReturnSourceParam.has_value() && *signature->scopeReturnSourceParam == sourceIndex))) ||
         (method && method->viewReturnSourceArg.has_value() && *method->viewReturnSourceArg == argumentIndex);
 }
 
@@ -550,7 +583,8 @@ void lowerTupleBindingPattern(
                 element->name,
                 type,
                 MirValue{fieldValueName, type, false},
-                element->backendBindingKey});
+                element->backendBindingKey,
+                mirPlaceKind(&fieldType)});
         if (fieldType.isOwned() && !fieldType.isView()) {
             appendInst(
                 context, blockIndex,
@@ -578,6 +612,36 @@ std::pair<std::vector<std::string>, std::vector<std::string>> flatPickCaseBindin
         return {bindings, bindingKeys};
     }
     return {branch.bindings, branch.bindingKeys};
+}
+
+std::vector<MirPlaceKind> flatPickCaseBindingKinds(
+    const SemanticAnalyzer& sema,
+    const ResolvedType* pickedType,
+    const PickBranch& branch) {
+    const auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
+    std::vector<MirPlaceKind> kinds(
+        bindings.size(), MirPlaceKind::Unknown);
+    if (!pickedType) {
+        return kinds;
+    }
+    const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(*pickedType);
+    if (!choiceInfo) {
+        return kinds;
+    }
+    const auto variantIt = choiceInfo->variants.find(branch.tag);
+    if (variantIt == choiceInfo->variants.end()) {
+        return kinds;
+    }
+    const auto choiceBindings =
+        buildTypeBindings(choiceInfo->typeParams, pickedType->params);
+    for (size_t i = 0;
+         i < kinds.size() && i < variantIt->second.payloadTypes.size();
+         ++i) {
+        const ResolvedType payloadType = substituteType(
+            variantIt->second.payloadTypes[i], choiceBindings);
+        kinds[i] = mirPlaceKind(&payloadType);
+    }
+    return kinds;
 }
 
 
@@ -756,7 +820,8 @@ bool lowerPickDecisionTree(
                         pending.type.name == "Unit"
                             ? MirValue{"unit", "Unit", true}
                             : pending.source,
-                        pending.bindingKey});
+                        pending.bindingKey,
+                        mirPlaceKind(&pending.type)});
                 if (pending.type.isOwned() && !pending.type.isView()) {
                     appendInst(
                         context, currentBlock,
@@ -780,7 +845,8 @@ bool lowerPickDecisionTree(
                             column.type.name == "Unit"
                                 ? MirValue{"unit", "Unit", true}
                                 : column.value,
-                            pattern->backendBindingKey});
+                            pattern->backendBindingKey,
+                            mirPlaceKind(&column.type)});
                     if (column.type.isOwned() && !column.type.isView()) {
                         appendInst(
                             context, currentBlock,
@@ -895,7 +961,12 @@ bool lowerPickDecisionTree(
                     }
                 }
             }
-            cases.push_back(MirPickCase{plan.tag, plan.payloadTemps, plan.label, {}});
+            MirPickCase pickCase{plan.tag, plan.payloadTemps, plan.label, {}};
+            for (const ResolvedType& payloadType : plan.payloadTypes) {
+                pickCase.bindingPlaceKinds.push_back(
+                    mirPlaceKind(&payloadType));
+            }
+            cases.push_back(std::move(pickCase));
             plans.push_back(std::move(plan));
         }
         std::string wildcardLabel;

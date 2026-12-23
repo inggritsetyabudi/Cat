@@ -647,11 +647,18 @@ int main() {
     claw::frontend::mir_analysis_tests::testScanBorrowConflict();
     claw::frontend::mir_analysis_tests::testStampedReceiverBorrow();
     claw::frontend::mir_analysis_tests::testFieldPathPrecision();
+    claw::frontend::mir_analysis_tests::testParamRootBorrows();
     claw::frontend::mir_analysis_tests::testBorrowMutateConflict();
     claw::frontend::mir_analysis_tests::testTwoRefMut();
     claw::frontend::mir_analysis_tests::testBorrowAcrossBranch();
     claw::frontend::mir_analysis_tests::testBorrowRebindKill();
     claw::frontend::mir_analysis_tests::testReborrow();
+    claw::frontend::mir_analysis_tests::testCarrierProvenance();
+    claw::frontend::mir_analysis_tests::testPickTryTokenInheritance();
+    claw::frontend::mir_analysis_tests::testClosureCaptureProvenance();
+    claw::frontend::mir_analysis_tests::testBranchTempProvenance();
+    claw::frontend::mir_analysis_tests::testStaticAndParamProvenance();
+    claw::frontend::mir_analysis_tests::testMustEnterScanRebind();
     testEnforceGate();
     testPlaceholderFindings();
     if (claw::frontend::mir_analysis_tests::failures != 0) {

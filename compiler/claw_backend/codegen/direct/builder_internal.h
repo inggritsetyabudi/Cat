@@ -327,10 +327,11 @@ struct FunctionBuilder {
     void build_builtin(const LirCallInst& call);
     // Store the Default value of an admitted type (see
     // direct_default_supported) into `address`: zero scalars/text,
-    // empty Vec, elementwise Array, None Maybe, and
-    // `@derive(Default)` shapes field-by-field. Owned fields are
-    // constructed exactly once; the caller owns the result and
-    // drops it exactly once.
+    // empty Vec, elementwise Array, None Maybe,
+    // `@derive(Default)` shapes field-by-field, and hand-written
+    // `implements ... with Default` types by dispatching to
+    // their method. Owned fields are constructed exactly once;
+    // the caller owns the result and drops it exactly once.
     void emit_default_into(llvm::Value* address, std::string_view type_text);
     // FString.format expansion over the native Show surface
     // (builder_fstring.cpp).

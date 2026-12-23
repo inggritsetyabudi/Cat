@@ -234,6 +234,16 @@ llvm::Value* FunctionBuilder::materialize_address(
         found != addresses_by_identity.end()) {
         return found->second;
     }
+    if (direct_ref_array_is_address(module_builder.program, value.type)) {
+        // A `ref Array[T, N]` SSA value (a call result) already is
+        // the owner's address (pointer return ABI); spilling it
+        // would store the pointer into an Array slot and hand
+        // back the spill instead of the owner.
+        if (const auto found = values_by_identity.find(identity);
+            found != values_by_identity.end()) {
+            return found->second;
+        }
+    }
     if (value.bindingKey.empty() && !is_string_literal_text(value.text)) {
         if (llvm::GlobalVariable* global =
                 module_builder.static_global(function.moduleName, value.text)) {

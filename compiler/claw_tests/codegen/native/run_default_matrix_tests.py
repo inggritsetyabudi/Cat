@@ -174,6 +174,7 @@ ROWS = [
       "array-plain-scalar", "array-drop-element", "replace-owned",
       "array-len-is-empty", "array-owned-elements",
       "vec-owned-elements", "span-owned-elements", "ref-array-param",
+      "ref-array-return",
       "vec-owned-try-push-oom", "vec-owned-push-oom-abort"]),
     ("S5 try", ["try-contract", "try-owned-result", "try-result-shadowing"]),
     ("S6 module/workspace", ["composition-workspace", "duplicate-module-names",
@@ -221,11 +222,13 @@ ROWS = [
     # PRD section 22 point 3 builtin Show/Default plus
     # `@derive(Default)` shape/container Default and
     # `@derive(Show)` construction-form Show slice, container
-    # and hand-written Show dispatch and ArenaError included; a
+    # and hand-written Show dispatch and ArenaError included,
+    # hand-written Default dispatch included; a
     # derived shape over a Map field stays a pinned rejection
     # above.
     ("S22 builtin Show/Default slice (v0.5 slice)",
      ["builtin-show-default", "derive-default-native",
+      "default-dispatch-native", "default-dispatch-workspace",
       "derive-show-native", "derive-show-workspace",
       "container-show-native"]),
     # PRD section 22 points 1-2 monomorphization slices 1-3:
@@ -274,8 +277,11 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "tuple-owned-destructuring", "composition-owned-result-loops",
                    "vec-push-pop", "array-owned-elements", "replace-owned",
                    "vec-owned-elements", "span-owned-elements",
-                   "ref-array-param", "fstring-native", "builtin-show-default",
-                   "derive-default-native", "derive-show-native",
+                   "ref-array-param", "ref-array-return",
+                   "fstring-native", "builtin-show-default",
+                   "derive-default-native", "default-dispatch-native",
+                   "derive-show-native",
+                   "derive-show-native",
                    "container-show-native",
                    "monomorph-scalar",
                    "monomorph-method-owned", "monomorph-closure",

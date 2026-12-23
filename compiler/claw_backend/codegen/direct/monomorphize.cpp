@@ -1196,6 +1196,132 @@ struct Monomorphizer {
         }
     }
 
+    // Whether some `implements ... with Default` (concrete or
+    // generic) already provides this candidate's Default: its
+    // method body constructs the value, so collection stops
+    // here instead of recursing into fields the dispatch never
+    // constructs from outside.
+    bool has_default_impl(const std::string& candidate) const {
+        for (const LirFunction* fn : methods) {
+            if (fn->contractName != "Default" || !fn->params.empty() ||
+                tail_segment(fn->name) != "default") {
+                continue;
+            }
+            if (fn->typeParams.empty()) {
+                if (strip_ref_prefix(fn->returnType) == candidate) {
+                    return true;
+                }
+                continue;
+            }
+            const std::set<std::string> params(
+                fn->typeParams.begin(), fn->typeParams.end());
+            Substitution subst;
+            if (unify_self_pattern(
+                    fn->returnType, candidate, params, subst) &&
+                subst.size() == fn->typeParams.size()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Every concrete type a Default construction of `type`
+    // recurses through from outside: container elements,
+    // tuple/shape fields of a derived shape, each once (a
+    // recursive type cycles through Vec, so the visited set is
+    // what terminates). A hand-written type stops the walk
+    // (its method constructs it) and a choice stops it too
+    // (`Maybe` is `None`, a hand-written choice dispatches, a
+    // derived choice is rejected by design).
+    void collect_default_types(
+        const std::string& type, std::set<std::string>& visited,
+        std::vector<std::string>& out) const {
+        const std::string target = strip_ref_prefix(type);
+        if (!visited.insert(target).second) {
+            return;
+        }
+        out.push_back(target);
+        if (has_default_impl(target)) {
+            return;
+        }
+        const auto resolved = resolve_direct_type(types, target);
+        if (!resolved.has_value()) {
+            return;
+        }
+        switch (resolved->kind) {
+        case DirectTypeKind::Vec:
+        case DirectTypeKind::Array:
+            collect_default_types(resolved->element_type, visited, out);
+            break;
+        case DirectTypeKind::Tuple:
+        case DirectTypeKind::Shape:
+            for (const DirectFieldInfo& field : resolved->fields) {
+                collect_default_types(field.type, visited, out);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    // A hand-written generic `implements Wrap[T] with Default`
+    // reached only through a derived field, a container
+    // element, or a `T: Default` bound instantiation has no
+    // direct call to instantiate it: the construction dispatch
+    // (builder_builtin.cpp) calls the concrete copy, so emit
+    // that copy here, deduplicated with any direct call. The
+    // pattern is the method's return type (`fn default() ->
+    // Wrap[T]` has no receiver). An ambiguous or undetermined
+    // match emits nothing and stays rejected by name at
+    // admission.
+    void instantiate_handwritten_default(
+        LirFunction& caller, LirCallInst& call, const std::string& type) {
+        std::set<std::string> visited;
+        std::vector<std::string> candidates;
+        collect_default_types(type, visited, candidates);
+        for (const std::string& candidate : candidates) {
+            const auto candidate_head = parse_type_head(candidate);
+            if (!candidate_head.has_value()) {
+                continue;
+            }
+            const LirFunction* chosen = nullptr;
+            Substitution chosen_subst;
+            bool ambiguous = false;
+            for (const LirFunction* fn : methods) {
+                if (fn->typeParams.empty() || fn->contractName != "Default" ||
+                    !fn->params.empty() ||
+                    tail_segment(fn->name) != "default") {
+                    continue;
+                }
+                const std::set<std::string> params(
+                    fn->typeParams.begin(), fn->typeParams.end());
+                const auto pattern_head =
+                    parse_type_head(strip_ref_prefix(fn->returnType));
+                if (!pattern_head.has_value() ||
+                    params.contains(pattern_head->base) ||
+                    base_tail(pattern_head->base) !=
+                        base_tail(candidate_head->base)) {
+                    continue;
+                }
+                Substitution subst;
+                if (!unify_self_pattern(
+                        fn->returnType, candidate, params, subst) ||
+                    subst.size() != fn->typeParams.size()) {
+                    continue;
+                }
+                if (chosen != nullptr && chosen != fn) {
+                    ambiguous = true;
+                    break;
+                }
+                chosen = fn;
+                chosen_subst = subst;
+            }
+            if (chosen != nullptr && !ambiguous) {
+                instantiate_template(caller, call, chosen, chosen_subst);
+            }
+        }
+    }
+
     // Rewrite every generic call in one concrete body. `subst`
     // is the enclosing instantiation's substitution (empty for a
     // hand-written function); the body's type spellings were
@@ -1213,6 +1339,9 @@ struct Monomorphizer {
                     instantiate_call(function, *call);
                 } else if (tag == "Generic.method") {
                     instantiate_method_call(function, *call);
+                } else if (tag == "Default.default") {
+                    instantiate_handwritten_default(
+                        function, *call, call->type);
                 } else if (tag == "Show.show" &&
                            call->builtinReceiver.has_value()) {
                     instantiate_handwritten_show(

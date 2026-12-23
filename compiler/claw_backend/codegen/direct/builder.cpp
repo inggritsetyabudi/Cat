@@ -821,6 +821,12 @@ void FunctionBuilder::build() {
                     builder.CreateRetVoid();
                 } else if (return_type == "Unit") {
                     builder.CreateRetVoid();
+                } else if (direct_ref_array_is_address(
+                               module_builder.program, return_type)) {
+                    // Return the owner's address itself, never an
+                    // element copy (see the signature ABI above).
+                    builder.CreateRet(
+                        materialize_address(return_inst->value, return_type));
                 } else {
                     builder.CreateRet(materialize_for(return_inst->value, return_type));
                 }
@@ -1131,12 +1137,18 @@ std::unique_ptr<llvm::Module> build_direct_module(
                                       : module_builder.abi_type(param.type));
         }
         // A Unit return is void at the signature; the stored
-        // [0 x i8] form is only for Unit values in storage.
+        // [0 x i8] form is only for Unit values in storage. A
+        // `ref Array[T, N]` return is the owner's address (one
+        // pointer), like a `ref Array` parameter: Array is inline
+        // storage, so returning the aggregate would detach the
+        // view from the owner and share owned elements with it.
         llvm::Type* return_type =
             function->returnPassKind == AbiPassKind::Indirect ||
                     normalize_direct_type(function->returnType) == "Unit"
                 ? llvm::Type::getVoidTy(context)
-                : module_builder.abi_type(function->returnType);
+                : direct_ref_array_is_address(program, function->returnType)
+                    ? pointer_type
+                    : module_builder.abi_type(function->returnType);
         auto* function_type = llvm::FunctionType::get(return_type, param_types, false);
         auto* llvm_function = llvm::Function::Create(
             function_type, linkage_of(function->linkage.linkage), function->linkage.symbol,

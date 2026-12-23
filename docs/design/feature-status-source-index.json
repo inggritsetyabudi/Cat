@@ -3463,6 +3463,13 @@
       "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
     },
     {
+      "id": "G2-DEFAULT-DISPATCH-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Lowering native dispatch Default tulisan tangan dari field derive, elemen Array, impl generik konkret, bound T: Default, dan lintas modul keputusan Setya 2026-12-19 butir 3.",
+      "source_excerpt": "Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu."
+    },
+    {
       "id": "G2-PRD-22-SPAN",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

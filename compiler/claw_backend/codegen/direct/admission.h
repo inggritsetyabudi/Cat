@@ -172,6 +172,13 @@ bool is_direct_ref_mut_scalar_type(
 // pass by value. Admission and builder share this one definition.
 bool direct_param_is_address(
     const DirectProgram& program, const frontend::LirParam& param);
+// A returned `ref Array[T, N]` carries the owner's address, like
+// a `ref Array` parameter: Array is inline storage, so an
+// aggregate copy would detach the view from the owner (and share
+// owned elements with it). Admission and builder share this one
+// definition for the pointer return ABI.
+bool direct_ref_array_is_address(
+    const DirectProgram& program, std::string_view type_text);
 
 // Slot stride of a stored element/payload: the frontend layout
 // model's max(size, 1) rounded to alignment. Unit (size 0, align
@@ -184,13 +191,26 @@ inline std::size_t direct_slot_stride(const DirectTypeInfo& info) {
 
 // Native `Default.default()` surface (PRD section 22 point 3):
 // builtin scalar/text/Unit, containers (empty Vec, elementwise
-// Array, `None` Maybe, elementwise tuple), and `@derive(Default)`
-// shapes field-by-field, generic shapes at their concrete type
-// arguments. Derived choices (which variant is the default is not
-// decided), generic parameters, and shapes whose Default is
-// hand-written stay staged by name. Admission and builder share
-// this one definition so they cannot diverge.
+// Array, `None` Maybe, elementwise tuple), `@derive(Default)`
+// shapes field-by-field (generic shapes at their concrete type
+// arguments), and hand-written `implements ... with Default`
+// types dispatched to their method (generic impls at concrete
+// arguments) from a derived field, a container element, or a
+// `T: Default` bound instantiation. Derived choices (which
+// variant is the default is not decided) are rejected by
+// design; Set/Map/Queue, view, Id/Arena/Pool/Anchor/closure,
+// and uninstantiated generic-parameter Default stay staged by
+// name. Admission and builder share this one definition so
+// they cannot diverge.
 bool direct_default_supported(
+    const DirectProgram& program, std::string_view type_text);
+// The hand-written `Default.default` method for one concrete
+// type, or nullptr when the type's Default is builtin/derived/
+// absent (or, defensively, ambiguous). Identity is the return
+// type text: module-qualified, so same-named types in other
+// modules never match. Admission and builder share this one
+// definition.
+const frontend::LirFunction* direct_handwritten_default(
     const DirectProgram& program, std::string_view type_text);
 
 // Native `Show.show()` / f-string surface (PRD section 22 point

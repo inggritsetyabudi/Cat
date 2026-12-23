@@ -1,0 +1,20 @@
+import src.lib.{ Secret, Holder }
+
+@derive(Default, Show)
+shape Local {
+    s: Secret
+}
+
+fn make[T]() -> T with T: Default {
+    return T.default()
+}
+
+fn main() -> Int32 {
+    val holder = Holder.default()
+    println(holder.show())
+    val local = Local.default()
+    println(local.show())
+    val bound = make[Secret]()
+    println(bound.show())
+    return 0
+}

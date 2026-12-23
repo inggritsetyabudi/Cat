@@ -146,6 +146,13 @@ bool hasOwnedTupleField(const ResolvedType& type);
 
 bool hasBorrowedStorage(const ResolvedType& type);
 
+// Stamp the root owner + field/index path behind a projection
+// result value, for every projection (not only owned/borrowed
+// storage): `ref view[0]` and `ref cfg.db.port` must name their
+// root for borrow provenance even when the element is plain.
+void stampBorrowRoot(
+    MirValue& result, const MirValue& object, const std::string& segment);
+
 void appendUniqueTemporaryDrop(std::vector<MirTemporaryDrop>& drops, const MirTemporaryDrop& drop);
 
 void appendUniqueTemporaryDrop(std::vector<MirTemporaryDrop>& drops, const MirValue& value);
@@ -199,6 +206,15 @@ bool pickConsumesScrutinee(
 // Positional payload bindings for a flat variant branch: one entry
 // per payload pattern, "_" for a discarded payload.
 std::pair<std::vector<std::string>, std::vector<std::string>> flatPickCaseBindings(
+    const PickBranch& branch);
+
+// Ownership category of each flat payload binding of one branch,
+// aligned with flatPickCaseBindings: the variant payload types of
+// the picked type, substituted. Unknown when the variant or the
+// picked type cannot be resolved.
+std::vector<MirPlaceKind> flatPickCaseBindingKinds(
+    const SemanticAnalyzer& sema,
+    const ResolvedType* pickedType,
     const PickBranch& branch);
 
 // Lowers a pick with nested patterns as a decision tree of flat

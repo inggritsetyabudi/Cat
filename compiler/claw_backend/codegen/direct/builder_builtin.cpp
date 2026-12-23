@@ -30,6 +30,29 @@ void FunctionBuilder::emit_default_into(
     const std::string target =
         strip_direct_ref(normalize_direct_type(type_text));
     const DirectTypeInfo info = type_info(target);
+    // A hand-written `implements ... with Default` type is
+    // constructed by dispatching to its method exactly once,
+    // into the caller's slot: an indirect (sret) return
+    // constructs in place, a direct return is stored once.
+    // The caller owns the result and drops it exactly once;
+    // nothing here drops or copies it. Admission proved the
+    // method exists (direct_handwritten_default).
+    if (info.kind == DirectTypeKind::Shape ||
+        info.kind == DirectTypeKind::Choice) {
+        if (const LirFunction* decl = direct_handwritten_default(
+                module_builder.program, target)) {
+            llvm::Function* callee =
+                module_builder.functions_by_symbol.at(decl->linkage.symbol);
+            if (decl->returnPassKind == AbiPassKind::Indirect) {
+                builder.CreateCall(callee, {address});
+            } else {
+                llvm::Value* value = builder.CreateCall(
+                    callee, {}, temp_name("default.manual"));
+                store_to_align(address, target, info.align_bytes, value);
+            }
+            return;
+        }
+    }
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
     auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
     const auto store_buffer = [&](llvm::Value* data, std::int64_t length,
@@ -172,11 +195,11 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         // Admission proved the target surface
         // (direct_default_supported); derived choice and
         // generic-parameter Default never reach here. A result
-        // nobody binds constructs nothing: Default has no user
-        // side effect to preserve.
-        if (!call.result.has_value()) {
-            return;
-        }
+        // nobody binds still constructs exactly once -- a
+        // hand-written Default method may have side effects,
+        // exactly as an unbound direct call runs it -- into a
+        // slot nobody reads, mirroring an unbound ordinary
+        // call's result slot.
         const std::string target =
             strip_direct_ref(normalize_direct_type(call.type));
         const DirectTypeInfo info = type_info(target);
@@ -187,10 +210,21 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             info.kind == DirectTypeKind::Tuple) {
             llvm::Value* slot = create_entry_alloca(
                 abi_type(target), info.align_bytes,
-                temp_name(sanitize_local_name(*call.result) + ".default.addr"));
+                temp_name(call.result.has_value()
+                              ? sanitize_local_name(*call.result) +
+                                    ".default.addr"
+                              : "default.unbound.addr"));
             emit_default_into(slot, target);
-            addresses_by_identity[*call.result] = slot;
-            values_by_identity.erase(*call.result);
+            if (call.result.has_value()) {
+                addresses_by_identity[*call.result] = slot;
+                values_by_identity.erase(*call.result);
+            }
+            return;
+        }
+        if (!call.result.has_value()) {
+            // A scalar/text/Unit zero has no side effect to
+            // preserve; an unbound String default would only
+            // allocate a buffer nobody frees.
             return;
         }
         llvm::Value* value = nullptr;

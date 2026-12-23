@@ -1,0 +1,52 @@
+// MIR borrow provenance fixture: carrier bindings, pick/try
+// token inheritance, closure captures, branch-merged views,
+// static text, and parameter-derived borrows are tracked by
+// the MIR borrow gate, not counted untracked.
+// run_mir_check_tests.sh pins the mir-check statistics.
+shape Node {
+    value: Int32
+}
+
+fn first_of(view: Span[Int32]) -> ref Int32 {
+    val item: ref Int32 = ref view[0]
+    return item
+}
+
+fn main() {
+    var values: Vec[Int32] = vec[1, 2, 3]
+    val view = values.span()
+    val again = view
+    println(again[0])
+    println(first_of(again))
+    values.push(4)
+    println(values.len())
+
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 10 })
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println("stale") }
+    }
+    val node = try arena.try_get(id) else error {
+        println("stale")
+        return
+    }
+    println(node.value)
+    arena.reset()
+
+    var text = String.from("hello")
+    val part = text.as_str().get(0..2)
+    pick part {
+        Some(slice) { println(slice) }
+        None { println("none") }
+    }
+    val flag = text.len() > 2
+    val merged: Str = if flag { text.as_str() } else { text.as_str() }
+    println(merged)
+    val greeting: Str = "static"
+    println(greeting)
+
+    val factor = 3
+    val scale = |x: Int32| x * factor
+    println(scale(2))
+}

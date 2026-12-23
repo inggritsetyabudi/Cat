@@ -267,6 +267,48 @@ ADMITTED = {
         FIXTURES / "revise_derive_default_native.cat",
         "0\nfalse\n0\n0\n0\n0\n0\n0\ntrue\n0\ntrue\ntrue\n"
         "1\n7\n0\ncat\nfalse\nfalse\nabsent\n0\n0\n0\n1\n0\ntrue\ntrue\ntrue\n"),
+    # Hand-written `Default` dispatch native lowering (PRD
+    # section 22 point 3): `implements ... with Default`
+    # dispatch from derived fields, Array elements, a generic
+    # impl at concrete arguments, and `T: Default` bound
+    # instantiations, exactly once per constructed value;
+    # Vec/Maybe of a hand-written element dispatch nothing.
+    # The repeated dispatch lines pin the count (four Secret
+    # dispatches per Holder, three more Holders in the loop).
+    "default-dispatch-native": (
+        FIXTURES / "revise_default_dispatch_native.cat",
+        "secret-default\ntoken-default\n"
+        "secret-default\nsecret-default\nsecret-default\n"
+        "empty-default\n"
+        "Holder { s: secret(42), t: ok(3), "
+        "pair: [secret(42), secret(42)], items: [], "
+        "maybe: None, w: some(secret(42)), w2: some(0), "
+        "e: Empty { }, n: 0 }\n"
+        "cat\n0\n0\n"
+        "secret-default\nsecret-default\n42\ncat\n"
+        "0\nsecret-default\n1\n42\n"
+        "None\n"
+        "secret-default\n42\n"
+        "secret-default\nsome(secret(42))\n"
+        "secret-default\nsecret-default\n42\n"
+        "token-default\nok(3)\n"
+        "none\nempty\n"
+        + ("secret-default\ntoken-default\n"
+           "secret-default\nsecret-default\nsecret-default\n"
+           "empty-default\n") * 3
+        + "255\n"),
+    # Cross-module hand-written `Default` dispatch: a shared
+    # derived shape over a hand-written-Default field, a local
+    # derived shape over the imported type, and a bound
+    # instantiation all dispatch across the boundary.
+    "default-dispatch-workspace": (
+        FIXTURES / "revise_default_dispatch_workspace" / "main.cat",
+        "secret-default\nsecret-default\nsecret-default\n"
+        "Holder { s: secret(42), pair: [secret(42), secret(42)] }\n"
+        "secret-default\n"
+        "Local { s: secret(42) }\n"
+        "secret-default\n"
+        "secret(42)\n"),
     # `@derive(Show)` native lowering (PRD section 22 point 3,
     # format decided 2026-12-23): construction form exactly --
     # shape `Point { x: 1, y: 2 }`, choice `ok(1)` / `none`,
@@ -641,6 +683,16 @@ ADMITTED = {
         "3\n7\n12\n114\n121\n109\n5\n7\n7\n3\n40\n7\n40\n7\n60\n140\n7\n"
         "60\n3\nfalse\n140\n0\n1\n2\n3\n60\n67\n147\n207\n20\n3\n2\n"
         "false\n1\n2\n3\n2\n2\nfalse\n4\n3\n7\n4\n3\n20\n20\n30\n9\n2\n"),
+    # Returning ref Array[T, N] carries the owner's address back
+    # (pointer return ABI, like the parameter): identity/chained/
+    # implicit-tail/downgrade/generic/method-field/nested-row
+    # returns over plain and owned elements, index/len/is_empty/
+    # scan/span/Show through the returned view, owner mutation
+    # after the view's last use.
+    "ref-array-return": (
+        FIXTURES / "revise_ref_array_return.cat",
+        "3\nfalse\n4\n6\n5\n3\n2\n1\n[1, 2, 3]\n99\n20\n60\n"
+        "10\n99\n100\n15\n3\n6\n15\n2\n2\n3\n1\n"),
     # Control run only; the OOM paths execute in
     # run_alloc_fault_tests.py (native-alloc-fault).
     "vec-owned-try-push-oom": (
@@ -862,9 +914,13 @@ REJECTED = {
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "borrow-capture closure escapes its owner"),
+    # The MIR borrow gate now tracks closure captures, so the
+    # outer-assign escape is caught at the MIR -> LIR boundary
+    # (owner dropped while the closure still borrows it) before
+    # admission's staged-escape rejection.
     "closure-borrow-outer-assign-staged": (
         FIXTURES / "revise_closure_borrow_outer_assign_rejected.cat",
-        "borrow-capture closure escapes its owner"),
+        "drop-while-borrowed"),
     "closure-borrow-collection-staged": (
         FIXTURES / "revise_closure_borrow_collection_rejected.cat",
         "borrow-capture closure escapes its owner"),

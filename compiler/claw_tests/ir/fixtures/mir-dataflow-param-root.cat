@@ -1,0 +1,47 @@
+// MIR dataflow coverage fixture: scan items and reborrows whose
+// root is a function parameter (parameters carry no backend
+// binding key, so the root used to be unnamed and untracked).
+// run_mir_check_tests.sh pins the mir-check statistics.
+shape Holder {
+    values: Vec[Int32]
+}
+
+fn total_ref(values: ref Vec[Int32]) -> Int32 {
+    var sum = 0
+    scan item over values {
+        sum = sum + item
+    }
+    return sum
+}
+
+fn total_span(values: Span[Int32]) -> Int32 {
+    var sum = 0
+    scan item over values {
+        sum = sum + item
+    }
+    return sum
+}
+
+fn total_holder(holder: ref Holder) -> Int32 {
+    var sum = 0
+    scan item over holder.values {
+        sum = sum + item
+    }
+    return sum
+}
+
+fn first_ref(values: ref Vec[Int32]) -> Int32 {
+    val view = ref values
+    return view[0]
+}
+
+fn main() {
+    var values: Vec[Int32] = vec[1, 2, 3]
+    println(total_ref(ref values))
+    println(total_span(values.span()))
+    println(first_ref(ref values))
+    val holder = Holder { values: vec[4, 5] }
+    println(total_holder(ref holder))
+    values.push(6)
+    println(values.len())
+}

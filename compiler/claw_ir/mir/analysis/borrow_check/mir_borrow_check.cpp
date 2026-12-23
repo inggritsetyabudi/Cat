@@ -3,34 +3,53 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 
 namespace claw::frontend::mir_analysis {
 
 namespace {
 
+// One root owner a borrow may point into, at a field/index path
+// from that root (empty path = the whole root). A borrow can
+// have several roots: a borrow-capture closure holds every
+// capture, and a branch-merged carrier may borrow either
+// branch's owner. Conflict checking is a may-analysis over the
+// root set, mirroring the AST token set for the same shapes.
+struct Root {
+    std::string key;
+    std::string name;
+    std::string path;
+};
+
+struct ParentLink {
+    std::string key;
+    // Path segment from the parent borrow to this borrow.
+    std::string path;
+};
+
 struct Provenance {
-    // Root owner binding key (a non-borrow place, or a borrow
-    // parameter whose owner lives outside this function).
-    std::string rootKey;
-    std::string rootName;
-    // Immediate source borrow key when created from another borrow.
-    std::string parentKey;
+    std::vector<Root> roots;
+    std::vector<ParentLink> parents;
     bool mut = false;
     std::string name;
-    // Field/index path from the root to the borrowed place
-    // (empty = the whole root). ownPath is this creation's
-    // segment; path joins it under the parent borrow's path.
-    std::string ownPath;
+    // Some source could not be followed (a call returning a
+    // borrow without a source stamp, a projection of an
+    // anonymous temporary): counted untracked, while the roots
+    // that are known still conflict-check.
+    bool unresolved = false;
+};
+
+struct Source {
+    std::string key;
+    std::string name;
+    MirPlaceKind kind = MirPlaceKind::Unknown;
     std::string path;
 };
 
 struct Creation {
-    std::string sourceKey;
-    std::string sourceName;
-    MirPlaceKind sourceKind = MirPlaceKind::Unknown;
+    std::vector<Source> sources;
     bool mut = false;
     std::string name;
-    std::string path;
 };
 
 std::string joinPath(const std::string& parent, const std::string& child) {
@@ -72,6 +91,66 @@ std::string display(const std::string& name) {
     return name.empty() ? std::string("a binding") : "'" + name + "'";
 }
 
+bool isIdentifier(const std::string& name) {
+    if (name.empty() ||
+        !(name.front() == '_' ||
+          (name.front() >= 'a' && name.front() <= 'z') ||
+          (name.front() >= 'A' && name.front() <= 'Z'))) {
+        return false;
+    }
+    for (const char c : name) {
+        if (!(c == '_' || (c >= 'a' && c <= 'z') ||
+              (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+            return false;
+        }
+    }
+    return name != "true" && name != "false" && name != "unit";
+}
+
+// Scan over Array[T, N] with N > 0 always enters the body at
+// least once (the AST must-enter rule); the CFG header exit
+// edge is only taken after an iteration has run.
+bool scanMustEnter(const MirScanInst& scan) {
+    const std::string& type = scan.iterable.type;
+    if (type.find("Array[") == std::string::npos ||
+        type.empty() || type.back() != ']') {
+        return false;
+    }
+    const size_t comma = type.rfind(", ");
+    if (comma == std::string::npos) {
+        return false;
+    }
+    const std::string length =
+        type.substr(comma + 2, type.size() - comma - 3);
+    return !length.empty() &&
+        length.find_first_not_of("0123456789") == std::string::npos &&
+        length != "0";
+}
+
+bool isStaticLiteral(const std::string& text) {
+    return !text.empty() && text.front() == '"';
+}
+
+const char* staticRootKey = "$static";
+
+void addSource(Creation& creation, Source source) {
+    for (const Source& existing : creation.sources) {
+        if (existing.key == source.key && existing.path == source.path) {
+            return;
+        }
+    }
+    creation.sources.push_back(std::move(source));
+}
+
+void addRoot(Provenance& prov, Root root) {
+    for (const Root& existing : prov.roots) {
+        if (existing.key == root.key && existing.path == root.path) {
+            return;
+        }
+    }
+    prov.roots.push_back(std::move(root));
+}
+
 } // namespace
 
 MirBorrowCheckResult checkMirBorrows(
@@ -84,67 +163,140 @@ MirBorrowCheckResult checkMirBorrows(
         return result;
     }
 
-    // Events per block/instruction, computed once.
+    // Events per block/instruction, computed once. Parameters
+    // and statics carry no binding key in MIR (their identity is
+    // the name), so a plain identifier operand without a key
+    // gets a synthesized identity; locals always carry a real
+    // key and temporaries (%tN) never match.
     std::vector<std::vector<EventList>> blockEvents(fn.blocks.size());
     for (size_t b = 0; b < fn.blocks.size(); ++b) {
         for (const MirInst& inst : fn.blocks[b].insts) {
-            blockEvents[b].push_back(mirInstEvents(inst, signatures));
+            EventList events = mirInstEvents(inst, signatures);
+            for (MirOperandEvent& event : events) {
+                if (event.key.empty() && isIdentifier(event.name)) {
+                    event.key = "$name:" + event.name;
+                }
+            }
+            blockEvents[b].push_back(std::move(events));
+        }
+    }
+
+    // Ordinary fn parameters carry no backend binding key (their
+    // identity is the name; see MirParam), so their events arrive
+    // keyless (synthesized "$name:<name>" above) and a borrow
+    // rooted at a parameter (scan item over a ref/Span parameter,
+    // reborrow of a ref parameter) was untracked. Map those
+    // events to the "$place.<name>" identity lowering stamps as
+    // the scan root for a keyless root place, so the scan item's
+    // root and a mutation through the parameter itself are one
+    // identity. A local shadowing the parameter carries its own
+    // binding key, so its events never collide with the
+    // parameter place.
+    std::unordered_set<std::string> placeNames;
+    for (const MirParam& param : fn.params) {
+        if (param.bindingKey.empty() && !param.name.empty()) {
+            placeNames.insert(param.name);
+        }
+    }
+    // A scan root lowering stamped "$place.<name>" (keyless root
+    // place behind an inline view) names the same identity.
+    for (const auto& events : blockEvents) {
+        for (const EventList& instEvents : events) {
+            for (const MirOperandEvent& event : instEvents) {
+                if (event.key.rfind("$place.", 0) == 0 &&
+                    !event.name.empty()) {
+                    placeNames.insert(event.name);
+                }
+            }
+        }
+    }
+    if (!placeNames.empty()) {
+        for (auto& events : blockEvents) {
+            for (EventList& instEvents : events) {
+                for (MirOperandEvent& event : instEvents) {
+                    if ((event.key.empty() ||
+                         event.key == "$name:" + event.name) &&
+                        placeNames.count(event.name)) {
+                        event.key = "$place." + event.name;
+                    }
+                }
+            }
         }
     }
 
     // --- Provenance collection -------------------------------------
     // Borrow creations keyed by created binding key, and by temp
     // slot name for borrows that land in a result slot first.
+    // Several creations into one temp slot union their sources:
+    // a branch result slot may hold either branch's borrow.
     std::unordered_map<std::string, Creation> byKey;
     std::unordered_map<std::string, Creation> byTemp;
-    std::unordered_set<std::string> ambiguousTemp;
     std::unordered_map<std::string, std::string> bindingNames;
     std::unordered_set<std::string> borrowBindingKeys;
     std::unordered_set<std::string> definedInFunction;
 
+    const auto mergeTemp = [&](const std::string& temp,
+                               const Creation& creation) {
+        Creation& slot = byTemp[temp];
+        for (const Source& source : creation.sources) {
+            addSource(slot, source);
+        }
+        slot.mut = slot.mut || creation.mut;
+    };
+
     const auto noteCreation = [&](const MirOperandEvent& event) {
         Creation creation;
-        creation.sourceKey = event.key;
-        creation.sourceName = event.name;
-        creation.sourceKind = event.placeKind;
         creation.mut = event.kind == MirEventKind::BorrowMut;
         creation.name = event.createsName;
-        creation.path = event.path;
         // Binding init from a borrow temp (`val m = ref mut
-        // holder.other`): the init event names only the temp, so
-        // chain through the temp slot's creation (field-address
-        // projection, call-returned borrow) instead of recording
-        // an anonymous source.
-        if (creation.sourceKey.empty() && !event.createsKey.empty() &&
-            !ambiguousTemp.count(event.valueText)) {
-            const auto temp = byTemp.find(event.valueText);
-            if (temp != byTemp.end()) {
-                const bool mut = creation.mut;
-                creation = temp->second;
-                creation.mut = mut;
-                creation.name = event.createsName;
-                creation.path = joinPath(temp->second.path, event.path);
+        // holder.other`, `val f = |...| ...`): the init event
+        // names only the temp, so chain through the temp slot's
+        // creation instead of recording an anonymous source.
+        const auto temp = byTemp.find(event.valueText);
+        if (event.key.empty() || event.key.rfind("$name:", 0) == 0) {
+            if (temp != byTemp.end() && event.valueText != event.createsName) {
+                creation.sources = temp->second.sources;
+                creation.mut = creation.mut || temp->second.mut;
+                for (Source& source : creation.sources) {
+                    source.path = joinPath(source.path, event.path);
+                }
+            }
+        }
+        if (creation.sources.empty()) {
+            if (isStaticLiteral(event.valueText)) {
+                addSource(creation,
+                          Source{staticRootKey, "static text",
+                                 MirPlaceKind::Ref, {}});
+            } else {
+                addSource(creation,
+                          Source{event.key, event.name, event.placeKind,
+                                 event.path});
             }
         }
         if (!event.createsKey.empty()) {
-            byKey[event.createsKey] = creation;
+            // Provenance-only creations into an existing binding
+            // (view-shape fields stored one by one) union their
+            // sources; a fresh borrow creation replaces.
+            const auto existing = byKey.find(event.createsKey);
+            if (event.provenanceOnly && existing != byKey.end()) {
+                for (const Source& source : creation.sources) {
+                    addSource(existing->second, source);
+                }
+                existing->second.mut =
+                    existing->second.mut || creation.mut;
+            } else {
+                byKey[event.createsKey] = creation;
+            }
             borrowBindingKeys.insert(event.createsKey);
         } else if (!event.createsName.empty()) {
-            const auto existing = byTemp.find(event.createsName);
-            if (existing != byTemp.end() &&
-                (existing->second.sourceKey != creation.sourceKey ||
-                 existing->second.mut != creation.mut ||
-                 existing->second.path != creation.path)) {
-                ambiguousTemp.insert(event.createsName);
-            } else {
-                byTemp[event.createsName] = creation;
-            }
+            mergeTemp(event.createsName, creation);
         }
     };
 
     for (const auto& events : blockEvents) {
         for (const EventList& instEvents : events) {
-            for (const MirOperandEvent& event : instEvents) {
+            for (size_t ei = 0; ei < instEvents.size(); ++ei) {
+                const MirOperandEvent& event = instEvents[ei];
                 if (!event.key.empty() && bindingNames[event.key].empty()) {
                     bindingNames[event.key] = event.name;
                 }
@@ -154,31 +306,114 @@ MirBorrowCheckResult checkMirBorrows(
                      !event.createsName.empty())) {
                     noteCreation(event);
                 }
-                if (event.kind == MirEventKind::Define && !event.key.empty()) {
+                if (event.kind == MirEventKind::Define) {
+                    // The init/store value event leads the
+                    // instruction's event list.
+                    const MirOperandEvent* init =
+                        ei > 0 ? &instEvents.front() : nullptr;
+                    const auto temp = byTemp.find(event.valueText);
+                    if (event.key.empty()) {
+                        // Result slot store/binding: alias the
+                        // temp's provenance (branch merge), a
+                        // carrier/ref value stored into the slot,
+                        // or a static literal.
+                        if (temp != byTemp.end() &&
+                            event.valueText != event.name) {
+                            mergeTemp(event.name, temp->second);
+                        } else if (init && !init->key.empty() &&
+                                   (init->placeKind == MirPlaceKind::Ref ||
+                                    init->placeKind ==
+                                        MirPlaceKind::RefMut ||
+                                    init->placeKind ==
+                                        MirPlaceKind::Carrier)) {
+                            Creation creation;
+                            creation.mut =
+                                init->placeKind == MirPlaceKind::RefMut;
+                            addSource(
+                                creation,
+                                Source{init->key, init->name,
+                                       init->placeKind, init->path});
+                            mergeTemp(event.name, creation);
+                        } else if (isStaticLiteral(event.valueText)) {
+                            Creation creation;
+                            addSource(
+                                creation,
+                                Source{staticRootKey, "static text",
+                                       MirPlaceKind::Ref, {}});
+                            mergeTemp(event.name, creation);
+                        }
+                        continue;
+                    }
                     if (!event.redefine) {
                         definedInFunction.insert(event.key);
                     }
-                    if (event.placeKind == MirPlaceKind::Ref ||
-                        event.placeKind == MirPlaceKind::RefMut) {
-                        borrowBindingKeys.insert(event.key);
-                        // Init from a temp slot that received a borrow
-                        // (if/pick result, ref mut projection): adopt
-                        // the temp's creation when it is unambiguous.
-                        if (!byKey.count(event.key) &&
-                            !ambiguousTemp.count(event.valueText)) {
-                            const auto temp = byTemp.find(event.valueText);
-                            if (temp != byTemp.end()) {
-                                Creation creation = temp->second;
-                                creation.name = event.name;
-                                byKey[event.key] = creation;
-                            }
+                    const bool borrowTyped =
+                        event.placeKind == MirPlaceKind::Ref ||
+                        event.placeKind == MirPlaceKind::RefMut ||
+                        event.placeKind == MirPlaceKind::Carrier;
+                    // Adopt the init temp's creation for carrier
+                    // bindings (Span, Maybe[ref Str], the Arena
+                    // Result carrier) and any binding whose init
+                    // temp is a stamped borrow result; a carrier
+                    // copy inherits its source binding. A plain
+                    // store rebinds the same way: a rebind
+                    // (`view = identity(ref other)`) adopts the
+                    // new temp's creation over the carrier's first
+                    // owner, mirroring a Borrow rebind event
+                    // overwriting byKey. A branch-merged temp
+                    // carries the union of both branches' sources
+                    // (mergeTemp), so adoption needs no ambiguity
+                    // guard: the may-set roots all conflict-check.
+                    if ((borrowTyped || temp != byTemp.end() ||
+                         borrowBindingKeys.count(event.key)) &&
+                        (!byKey.count(event.key) || event.redefine)) {
+                        if (temp != byTemp.end() &&
+                            event.valueText != event.name) {
+                            Creation creation = temp->second;
+                            creation.name = event.name;
+                            creation.mut = creation.mut ||
+                                event.placeKind == MirPlaceKind::RefMut;
+                            byKey[event.key] = std::move(creation);
+                            borrowBindingKeys.insert(event.key);
+                        } else if (isStaticLiteral(event.valueText) &&
+                                   borrowTyped) {
+                            Creation creation;
+                            creation.name = event.name;
+                            addSource(
+                                creation,
+                                Source{staticRootKey, "static text",
+                                       MirPlaceKind::Ref, {}});
+                            byKey[event.key] = std::move(creation);
+                            borrowBindingKeys.insert(event.key);
+                        } else if (
+                            init && !init->key.empty() &&
+                            init->key != event.key &&
+                            (init->placeKind == MirPlaceKind::Ref ||
+                             init->placeKind == MirPlaceKind::RefMut ||
+                             init->placeKind == MirPlaceKind::Carrier) &&
+                            (borrowTyped ||
+                             borrowBindingKeys.count(event.key))) {
+                            Creation creation;
+                            creation.name = event.name;
+                            creation.mut =
+                                event.placeKind == MirPlaceKind::RefMut;
+                            addSource(
+                                creation,
+                                Source{init->key, init->name,
+                                       init->placeKind, init->path});
+                            byKey[event.key] = std::move(creation);
+                            borrowBindingKeys.insert(event.key);
+                        } else if (borrowTyped) {
+                            borrowBindingKeys.insert(event.key);
                         }
                     }
                 }
-                // A use of a ref/ref mut place that is never defined
-                // here is a borrow parameter: its own root.
+                // A use of a ref/ref mut/carrier place is a borrow
+                // binding; one never defined here is a borrow
+                // parameter whose owner lives outside.
                 if ((event.placeKind == MirPlaceKind::Ref ||
-                     event.placeKind == MirPlaceKind::RefMut) &&
+                     event.placeKind == MirPlaceKind::RefMut ||
+                     event.placeKind == MirPlaceKind::Carrier) &&
                     !event.key.empty() &&
                     event.kind != MirEventKind::Define) {
                     borrowBindingKeys.insert(event.key);
@@ -196,32 +431,37 @@ MirBorrowCheckResult checkMirBorrows(
         const auto creation = byKey.find(key);
         if (creation != byKey.end()) {
             prov.mut = creation->second.mut;
-            prov.ownPath = creation->second.path;
-            prov.path = creation->second.path;
             prov.name = creation->second.name.empty() ? prov.name
                                                       : creation->second.name;
-            const bool sourceIsBorrow =
-                creation->second.sourceKind == MirPlaceKind::Ref ||
-                creation->second.sourceKind == MirPlaceKind::RefMut ||
-                borrowBindingKeys.count(creation->second.sourceKey);
-            if (sourceIsBorrow && !creation->second.sourceKey.empty()) {
-                prov.parentKey = creation->second.sourceKey;
-                prov.rootKey = creation->second.sourceKey;
-                prov.rootName = creation->second.sourceName;
-            } else {
-                prov.rootKey = creation->second.sourceKey;
-                prov.rootName = creation->second.sourceName;
+            for (const Source& source : creation->second.sources) {
+                if (source.key.empty()) {
+                    prov.unresolved = true;
+                    continue;
+                }
+                const bool sourceIsBorrow =
+                    source.kind == MirPlaceKind::Ref ||
+                    source.kind == MirPlaceKind::RefMut ||
+                    source.kind == MirPlaceKind::Carrier ||
+                    borrowBindingKeys.count(source.key);
+                if (sourceIsBorrow && source.key != key &&
+                    source.key != staticRootKey) {
+                    prov.parents.push_back(
+                        ParentLink{source.key, source.path});
+                } else {
+                    addRoot(prov,
+                            Root{source.key, source.name, source.path});
+                }
             }
         } else if (!definedInFunction.count(key)) {
             // Borrow parameter: owner is outside this function.
-            prov.rootKey = key;
-            prov.rootName = prov.name;
+            addRoot(prov, Root{key, prov.name, {}});
             prov.mut = true; // refined below from use kinds if shared
             for (const auto& events : blockEvents) {
                 for (const EventList& instEvents : events) {
                     for (const MirOperandEvent& event : instEvents) {
                         if (event.key == key &&
-                            event.placeKind == MirPlaceKind::Ref) {
+                            (event.placeKind == MirPlaceKind::Ref ||
+                             event.placeKind == MirPlaceKind::Carrier)) {
                             prov.mut = false;
                         }
                     }
@@ -231,32 +471,37 @@ MirBorrowCheckResult checkMirBorrows(
             ++result.untrackedBorrowBindings;
             continue;
         }
-        if (prov.rootKey.empty()) {
+        if (prov.roots.empty() && prov.parents.empty()) {
             ++result.untrackedBorrowBindings;
             continue;
+        }
+        if (prov.unresolved) {
+            ++result.untrackedBorrowBindings;
         }
         provenance[key] = std::move(prov);
     }
     for (size_t round = 0; round < provenance.size() + 1; ++round) {
         bool changed = false;
         for (auto& [key, prov] : provenance) {
-            if (prov.parentKey.empty()) {
-                continue;
-            }
-            const auto parent = provenance.find(prov.parentKey);
-            if (parent == provenance.end()) {
-                continue;
-            }
-            if (parent->second.rootKey != prov.rootKey) {
-                prov.rootKey = parent->second.rootKey;
-                prov.rootName = parent->second.rootName;
-                changed = true;
-            }
-            const std::string joined =
-                joinPath(parent->second.path, prov.ownPath);
-            if (joined != prov.path) {
-                prov.path = joined;
-                changed = true;
+            for (const ParentLink& parent : prov.parents) {
+                const auto found = provenance.find(parent.key);
+                if (found == provenance.end()) {
+                    if (!prov.unresolved) {
+                        prov.unresolved = true;
+                        ++result.untrackedBorrowBindings;
+                    }
+                    continue;
+                }
+                if (found->second.unresolved && !prov.unresolved) {
+                    prov.unresolved = true;
+                    ++result.untrackedBorrowBindings;
+                }
+                for (const Root& root : found->second.roots) {
+                    const size_t before = prov.roots.size();
+                    addRoot(prov, Root{root.key, root.name,
+                                       joinPath(root.path, parent.path)});
+                    changed = changed || prov.roots.size() != before;
+                }
             }
         }
         if (!changed) {
@@ -268,21 +513,40 @@ MirBorrowCheckResult checkMirBorrows(
         return result;
     }
 
-    const auto rootOf = [&](const std::string& key) {
-        const auto found = provenance.find(key);
-        return found == provenance.end() ? key : found->second.rootKey;
+    // Roots an event acts on: the borrow's roots joined with the
+    // event's own field segment, or the event place itself.
+    const auto rootsOf = [&](const MirOperandEvent& event) {
+        std::vector<Root> roots;
+        const auto found = provenance.find(event.key);
+        if (found == provenance.end()) {
+            roots.push_back(Root{event.key, event.name, event.path});
+            return roots;
+        }
+        for (const Root& root : found->second.roots) {
+            roots.push_back(
+                Root{root.key, root.name, joinPath(root.path, event.path)});
+        }
+        return roots;
     };
     const auto isAncestor = [&](const std::string& maybeAncestor,
                                 const std::string& key) {
-        std::string current = key;
-        for (size_t depth = 0; depth < provenance.size() + 1; ++depth) {
-            const auto found = provenance.find(current);
-            if (found == provenance.end() || found->second.parentKey.empty()) {
-                return false;
+        std::vector<std::string> stack{key};
+        std::unordered_set<std::string> seen;
+        while (!stack.empty()) {
+            const std::string current = stack.back();
+            stack.pop_back();
+            if (!seen.insert(current).second) {
+                continue;
             }
-            current = found->second.parentKey;
-            if (current == maybeAncestor) {
-                return true;
+            const auto found = provenance.find(current);
+            if (found == provenance.end()) {
+                continue;
+            }
+            for (const ParentLink& parent : found->second.parents) {
+                if (parent.key == maybeAncestor) {
+                    return true;
+                }
+                stack.push_back(parent.key);
             }
         }
         return false;
@@ -315,7 +579,11 @@ MirBorrowCheckResult checkMirBorrows(
                 !provenance.count(event.key)) {
                 continue;
             }
-            if (event.kind == MirEventKind::Define) {
+            // Dropping a carrier (Span/closure view) ends its
+            // borrow; it is not a use that keeps it live across
+            // an owner mutation before the scheduled drop.
+            if (event.kind == MirEventKind::Define ||
+                event.kind == MirEventKind::Drop) {
                 live.erase(event.key);
             } else {
                 live.insert(event.key);
@@ -323,6 +591,49 @@ MirBorrowCheckResult checkMirBorrows(
         }
     };
     const size_t count = fn.blocks.size();
+    // Must-enter scan headers: exit-edge liveness flows into
+    // the header only for bindings the body does not redefine,
+    // because the first arrival cannot exit and later arrivals
+    // have run the body (and its rebind kill) already.
+    struct MustEnterScan {
+        size_t body = 0;
+        size_t exit = 0;
+        std::unordered_set<std::string> bodyKills;
+    };
+    std::unordered_map<size_t, MustEnterScan> mustEnterScans;
+    for (size_t b = 0; b < count; ++b) {
+        for (const MirInst& inst : fn.blocks[b].insts) {
+            const auto* scan = std::get_if<MirScanInst>(&inst);
+            if (!scan || !scanMustEnter(*scan)) {
+                continue;
+            }
+            MustEnterScan entry;
+            bool foundBody = false;
+            bool foundExit = false;
+            for (size_t t = 0; t < count; ++t) {
+                if (fn.blocks[t].label == scan->bodyLabel) {
+                    entry.body = t;
+                    foundBody = true;
+                }
+                if (fn.blocks[t].label == scan->exitLabel) {
+                    entry.exit = t;
+                    foundExit = true;
+                }
+            }
+            if (!foundBody || !foundExit) {
+                continue;
+            }
+            for (const EventList& instEvents : blockEvents[entry.body]) {
+                for (const MirOperandEvent& event : instEvents) {
+                    if (event.kind == MirEventKind::Define &&
+                        !event.key.empty()) {
+                        entry.bodyKills.insert(event.key);
+                    }
+                }
+            }
+            mustEnterScans[b] = std::move(entry);
+        }
+    }
     std::vector<std::unordered_set<std::string>> liveIn(count), liveOut(count);
     bool changed = true;
     while (changed) {
@@ -330,11 +641,23 @@ MirBorrowCheckResult checkMirBorrows(
         for (size_t ri = cfg.reversePostOrder.size(); ri-- > 0;) {
             const size_t b = cfg.reversePostOrder[ri];
             std::unordered_set<std::string> out;
-            for (const size_t edgeIndex : cfg.successors[b]) {
-                const MirEdge& edge = cfg.edges[edgeIndex];
-                if (edge.to.has_value() && cfg.reachable[*edge.to]) {
-                    out.insert(liveIn[*edge.to].begin(),
-                               liveIn[*edge.to].end());
+            const auto mustEnter = mustEnterScans.find(b);
+            if (mustEnter != mustEnterScans.end()) {
+                out.insert(liveIn[mustEnter->second.body].begin(),
+                           liveIn[mustEnter->second.body].end());
+                for (const std::string& key :
+                     liveIn[mustEnter->second.exit]) {
+                    if (!mustEnter->second.bodyKills.count(key)) {
+                        out.insert(key);
+                    }
+                }
+            } else {
+                for (const size_t edgeIndex : cfg.successors[b]) {
+                    const MirEdge& edge = cfg.edges[edgeIndex];
+                    if (edge.to.has_value() && cfg.reachable[*edge.to]) {
+                        out.insert(liveIn[*edge.to].begin(),
+                                   liveIn[*edge.to].end());
+                    }
                 }
             }
             std::unordered_set<std::string> live = out;
@@ -348,18 +671,6 @@ MirBorrowCheckResult checkMirBorrows(
             }
         }
     }
-
-    // Effective path of an event into its root: the path of the
-    // borrow it acts through, joined with the event's own field
-    // segment. Whole-root events keep the empty path and overlap
-    // every borrow of the root.
-    const auto effectivePath = [&](const MirOperandEvent& event) {
-        const auto found = provenance.find(event.key);
-        return joinPath(
-            found == provenance.end() ? std::string{}
-                                      : found->second.path,
-            event.path);
-    };
 
     // --- Conflict scan ---------------------------------------------
     std::unordered_set<std::string> reported;
@@ -405,9 +716,20 @@ MirBorrowCheckResult checkMirBorrows(
                     const MirOperandEvent& a = events[i];
                     const MirOperandEvent& c = events[j];
                     if (a.provenanceOnly || c.provenanceOnly ||
-                        a.key.empty() || c.key.empty() ||
-                        rootOf(a.key) != rootOf(c.key) ||
-                        !pathsOverlap(effectivePath(a), effectivePath(c))) {
+                        a.key.empty() || c.key.empty()) {
+                        continue;
+                    }
+                    std::string overlapName;
+                    for (const Root& aRoot : rootsOf(a)) {
+                        for (const Root& cRoot : rootsOf(c)) {
+                            if (aRoot.key == cRoot.key &&
+                                aRoot.key != staticRootKey &&
+                                pathsOverlap(aRoot.path, cRoot.path)) {
+                                overlapName = cRoot.name;
+                            }
+                        }
+                    }
+                    if (overlapName.empty()) {
                         continue;
                     }
                     const bool aMutBorrow =
@@ -429,11 +751,7 @@ MirBorrowCheckResult checkMirBorrows(
                         // A reborrow of a borrow in the same call is
                         // still two live views of one owner.
                         report("conflicting-borrows", b, c,
-                               display(rootOf(c.key) == c.key
-                                           ? c.name
-                                           : provenance.count(c.key)
-                                                 ? provenance[c.key].rootName
-                                                 : c.name) +
+                               display(overlapName) +
                                    " is borrowed and changed or borrowed "
                                    "again in the same call; split the call "
                                    "so one borrow finishes first");
@@ -449,9 +767,12 @@ MirBorrowCheckResult checkMirBorrows(
                 // borrows; redefining a borrow carrier itself is
                 // a rebind (the Borrow event beside it carries
                 // any conflict with other live borrows).
+                // Dropping a borrow carrier does not destroy
+                // the root storage it views.
                 const bool destroys = event.kind == MirEventKind::Mutate ||
                     event.kind == MirEventKind::Move ||
-                    event.kind == MirEventKind::Drop ||
+                    (event.kind == MirEventKind::Drop &&
+                     !provenance.count(event.key)) ||
                     (event.kind == MirEventKind::Define && event.redefine &&
                      !provenance.count(event.key));
                 // A borrow landing in a temp slot (projection
@@ -467,16 +788,13 @@ MirBorrowCheckResult checkMirBorrows(
                 if (!destroys && !createsBorrow) {
                     continue;
                 }
+                const std::vector<Root> eventRoots = rootsOf(event);
                 for (const std::string& borrowKey : liveBorrows) {
                     if (borrowKey == event.key ||
                         borrowKey == event.createsKey) {
                         continue;
                     }
                     const Provenance& prov = provenance[borrowKey];
-                    if (prov.rootKey != rootOf(event.key) ||
-                        !pathsOverlap(prov.path, effectivePath(event))) {
-                        continue;
-                    }
                     // Mutation/borrow through a reborrow nested
                     // under the live borrow is exempt; the reverse
                     // (touching the parent while the child is live)
@@ -484,34 +802,50 @@ MirBorrowCheckResult checkMirBorrows(
                     if (isAncestor(borrowKey, event.key)) {
                         continue;
                     }
-                    if (destroys) {
-                        const char* verb =
-                            event.kind == MirEventKind::Move ? "moved"
-                            : event.kind == MirEventKind::Drop ? "dropped"
-                                                               : "changed";
-                        const std::string code =
-                            event.kind == MirEventKind::Move
-                                ? "move-while-borrowed"
-                            : event.kind == MirEventKind::Drop
-                                ? "drop-while-borrowed"
-                                : "mutate-while-borrowed";
-                        report(code, b, event,
-                               display(prov.rootName) + " is " + verb +
-                                   " while " + display(prov.name) +
-                                   " still borrows it; finish using " +
-                                   display(prov.name) +
-                                   " first, or copy the value it needs "
-                                   "into its own variable");
-                    } else if (event.kind == MirEventKind::BorrowMut ||
-                               prov.mut) {
-                        report("conflicting-borrows", b, event,
-                               display(prov.rootName) +
-                                   " is borrowed again while " +
-                                   display(prov.name) +
-                                   " still borrows it; finish using " +
-                                   display(prov.name) +
-                                   " before borrowing " +
-                                   display(prov.rootName) + " again");
+                    for (const Root& root : prov.roots) {
+                        if (root.key == staticRootKey) {
+                            continue;
+                        }
+                        bool overlaps = false;
+                        for (const Root& eventRoot : eventRoots) {
+                            overlaps = overlaps ||
+                                (root.key == eventRoot.key &&
+                                 pathsOverlap(root.path, eventRoot.path));
+                        }
+                        if (!overlaps) {
+                            continue;
+                        }
+                        if (destroys) {
+                            const char* verb =
+                                event.kind == MirEventKind::Move ? "moved"
+                                : event.kind == MirEventKind::Drop
+                                    ? "dropped"
+                                    : "changed";
+                            const std::string code =
+                                event.kind == MirEventKind::Move
+                                    ? "move-while-borrowed"
+                                : event.kind == MirEventKind::Drop
+                                    ? "drop-while-borrowed"
+                                    : "mutate-while-borrowed";
+                            report(code, b, event,
+                                   display(root.name) + " is " + verb +
+                                       " while " + display(prov.name) +
+                                       " still borrows it; finish using " +
+                                       display(prov.name) +
+                                       " first, or copy the value it needs "
+                                       "into its own variable");
+                        } else if (event.kind ==
+                                       MirEventKind::BorrowMut ||
+                                   prov.mut) {
+                            report("conflicting-borrows", b, event,
+                                   display(root.name) +
+                                       " is borrowed again while " +
+                                       display(prov.name) +
+                                       " still borrows it; finish using " +
+                                       display(prov.name) +
+                                       " before borrowing " +
+                                       display(root.name) + " again");
+                        }
                     }
                 }
             }

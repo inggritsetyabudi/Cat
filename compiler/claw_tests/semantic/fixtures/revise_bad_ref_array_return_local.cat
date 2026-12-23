@@ -1,0 +1,12 @@
+// A returned `ref Array` must be derived from a borrowed
+// parameter; a local array dies with the call frame.
+fn bad() -> ref Array[Int32, 3] {
+    var local: Array[Int32, 3] = [1, 2, 3]
+    return ref local
+}
+
+fn main() -> Int32 {
+    val view = bad()
+    println(view[0])
+    return 0
+}
