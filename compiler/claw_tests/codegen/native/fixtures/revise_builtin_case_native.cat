@@ -1,0 +1,37 @@
+// Builtin names in any casing lower and run as the one
+// canonical type (Setya, 2026-12-23), including associated
+// heads; variables sharing a builtin spelling keep their
+// ordinary reading.
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn show(value: int32) -> int32 {
+    return value + 1
+}
+
+fn main() -> int32 {
+    var arena: arena[int32] = arena[int32].new()
+    val handle: id[int32] = arena.alloc(41)
+    var pool: pool[int32, 4] = pool[int32, 4].new()
+    val pool_handle: id[int32] = pool.alloc(1)
+    val text: string = string.from("cat")
+    val boxed: anchor[int32] = anchor.new(1)
+    val zero: int32 = int32.default()
+    val empty: vec[int32] = vec[int32].default()
+    val converted: maybe[int32] = 300_int64.to[int32]()
+    val string = "shadow"
+    val result = vec[10, 20]
+    val int32: usize = 1
+    val arena_values = vec[30, 40]
+    println(identity[int32](arena.get(handle) + pool.get(pool_handle)))
+    println(text)
+    println(string)
+    println(zero + empty.len() as int32 + boxed.get() + result[int32] +
+          arena_values[int32] + show(1))
+    pick converted {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    return 0
+}

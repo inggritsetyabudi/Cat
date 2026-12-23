@@ -94,8 +94,10 @@ class TestRoadmapInventory(unittest.TestCase):
         # (overflow point 13 parent atom accepted via PR #54;
         # other parent section 22 atoms stay decided where a child
         # slice carries acceptance).
-        self.assertEqual(counts['[diterima compiler]'], 93)
-        self.assertEqual(counts['[diputuskan]'], 291)
+        # (builtin type names case-insensitive + fmt lowercase
+        # G2-PRD-4-CONSTRUCTOR-CASE accepted 2026-12-23)
+        self.assertEqual(counts['[diterima compiler]'], 94)
+        self.assertEqual(counts['[diputuskan]'], 290)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)
         for label, count in counts.items():

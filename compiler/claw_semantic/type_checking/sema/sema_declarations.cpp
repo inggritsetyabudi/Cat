@@ -2,6 +2,7 @@
 #include "claw_semantic/type_checking/numeric_literals.h"
 
 #include "claw_frontend/ast/ast.h"
+#include "claw_frontend/ast/builtin_type_names.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -210,6 +211,24 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
             return;
         }
 
+        if (requireUppercase) {
+            if (const auto builtin = canonicalBuiltinTypeName(name);
+                builtin && *builtin != name) {
+                // Builtin names are case-insensitive (Setya,
+                // 2026-12-23), so a user type spelled like one in
+                // any non-canonical casing (ID, STRING, SHOW) would be the same
+                // name as the builtin; reject the declaration by
+                // name instead of silently folding it.
+                reportError(
+                    span,
+                    std::string(category) + " '" + name +
+                        "' is a built-in type name (builtin names ignore "
+                        "capitalization, so it is the same name as '" +
+                        *builtin + "'). Choose a different name, for example '" +
+                        name + "Value'.");
+                return;
+            }
+        }
         const bool valid = requireUppercase ? startsWithUppercase(name) : startsWithLowercase(name);
         if (!valid) {
             reportError(

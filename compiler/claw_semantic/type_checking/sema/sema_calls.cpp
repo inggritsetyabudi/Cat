@@ -89,7 +89,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         }
     }
 
-    if (isCharFromCall(call->callee.get())) {
+    if (auto* head = builtinHeadIdent(call->callee.get());
+        isCharFromCall(call->callee.get()) && head &&
+        !lookupSymbol(head->name)) {
+        head->name = "Char";
         // PRD section 20: UInt32 -> Char only through Char.from(n),
         // which returns Maybe[Char] (None for surrogates / > U+10FFFF).
         const ResolvedType expectedArg = makePlainType("UInt32");
@@ -111,7 +114,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         return true;
     }
 
-    if (isStringFromCall(call->callee.get())) {
+    if (auto* head = builtinHeadIdent(call->callee.get());
+        isStringFromCall(call->callee.get()) && head &&
+        !lookupSymbol(head->name)) {
+        head->name = "String";
         const ResolvedType expectedView = makeStrViewType();
         if (call->args.size() != 1) {
             reportError(call, "String.from(view) expects exactly one Str view argument. Hint: pass a string literal or call `owner.as_str()` to copy owned text.");
@@ -144,10 +150,16 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     // `to` field is untouched.
     if (const auto* index = dynamic_cast<IndexExpr*>(call->callee.get())) {
         const auto* member = dynamic_cast<MemberExpr*>(index->object.get());
-        const auto* target = dynamic_cast<IdentExpr*>(index->index.get());
+        auto* target = dynamic_cast<IdentExpr*>(index->index.get());
+        const std::string targetCanonical =
+            target ? canonicalTypeName(target->name) : std::string{};
         if (member && member->member == "to" && target &&
-            !target->name.empty() && target->name.front() >= 'A' &&
-            target->name.front() <= 'Z') {
+            !target->name.empty() &&
+            ((target->name.front() >= 'A' && target->name.front() <= 'Z') ||
+             (targetCanonical != target->name &&
+              !lookupSymbol(target->name)))) {
+            const std::string targetName = targetCanonical;
+            target->name = targetCanonical;
             const ResolvedType receiverType = analyzeExpr(member->object.get());
             for (auto& arg : call->args) {
                 analyzeExpr(arg.get());
@@ -163,14 +175,14 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (!call->args.empty()) {
                 reportError(
                     call,
-                    "`to[" + target->name +
+                    "`to[" + targetName +
                         "]()` takes no arguments; the receiver is the "
                         "value being converted. Hint: write `value.to[" +
-                        target->name + "]()` and handle the `Maybe[" +
-                        target->name + "]` result with `pick`.");
+                        targetName + "]()` and handle the `Maybe[" +
+                        targetName + "]` result with `pick`.");
                 ok = false;
             }
-            if (target->name == "Char") {
+            if (targetName == "Char") {
                 reportError(
                     call,
                     "`to[Char]()` is not part of Cat: a `Char` is a "
@@ -179,10 +191,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     "`Maybe[Char]`. Hint: convert to `UInt32` first if "
                     "needed, then call `Char.from(value)`.");
                 ok = false;
-            } else if (!isIntegerName(target->name)) {
+            } else if (!isIntegerName(targetName)) {
                 reportError(
                     call,
-                    "`to[" + target->name +
+                    "`to[" + targetName +
                         "]()` is not a decided conversion: `to[T]()` "
                         "converts between integer types and returns "
                         "`Maybe[T]`. Hint: use an integer target such as "
@@ -195,7 +207,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (!integerReceiver && !receiverType.isUnknown()) {
                 reportError(
                     call,
-                    "`to[" + target->name + "]()` needs an integer "
+                    "`to[" + targetName + "]()` needs an integer "
                     "receiver, got '" +
                         receiverType.describe() +
                         "'. Hint: `to[T]()` is the safe integer "
@@ -211,7 +223,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 return true;
             }
             type = makeOwnedType("Maybe");
-            type.params.push_back(makePlainType(target->name));
+            type.params.push_back(makePlainType(targetName));
             analysisResult.exprTypes[call] = type;
             return true;
         }
@@ -299,7 +311,15 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         std::string arenaHead;
         std::string arenaMember;
         const Expr* arenaPayloadExpr = nullptr;
-        if (arenaStaticCall(call->callee.get(), arenaHead, arenaMember, arenaPayloadExpr)) {
+        auto* arenaHeadIdent = builtinHeadIdent(call->callee.get());
+        const auto arenaHeadSymbol =
+            arenaHeadIdent ? lookupSymbol(arenaHeadIdent->name) : nullptr;
+        if (arenaStaticCall(call->callee.get(), arenaHead, arenaMember, arenaPayloadExpr) &&
+            !(arenaHeadSymbol &&
+              arenaHeadSymbol->kind == SymbolKind::Variable)) {
+            if (arenaHeadIdent) {
+                arenaHeadIdent->name = arenaHead;
+            }
             for (auto& arg : call->args) {
                 analyzeExpr(arg.get());
             }
@@ -457,9 +477,11 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
 
     if (const auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
         if (const auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
-            const std::string& owner = objectIdent->name;
+            const std::string owner = canonicalTypeName(objectIdent->name);
             const bool collectionOwner =
-                owner == "Vec" || owner == "Set" || owner == "Map" || owner == "Queue";
+                !lookupSymbol(objectIdent->name) &&
+                (owner == "Vec" || owner == "Set" || owner == "Map" ||
+                 owner == "Queue");
             if (collectionOwner && (member->member == "new" || member->member == "from")) {
                 // PRD section 2 removes Vec/Set/Map .new()/.from() in
                 // favour of literals, and keeps Queue.new() only until
@@ -489,7 +511,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         }
     }
 
-    if (isAnchorStaticConstructorCall(call->callee.get())) {
+    if (auto* head = builtinHeadIdent(call->callee.get());
+        isAnchorStaticConstructorCall(call->callee.get()) && head &&
+        !lookupSymbol(head->name)) {
+        head->name = "Anchor";
         const ResolvedType* expectedPayloadType = nullptr;
         if (expectedType && !expectedType->isUnknown() && !expectedType->isOpaqueExternal() &&
             expectedType->name == "Anchor" && expectedType->params.size() == 1) {
@@ -696,7 +721,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
 
         if (!signature && !externalCall && !skipCalleeAnalysis) {
             if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
-                if (objectIdent->name == "Anchor" && member->member == "new") {
+                if (canonicalTypeName(objectIdent->name) == "Anchor" &&
+                    member->member == "new" &&
+                    !lookupSymbol(objectIdent->name)) {
+                    objectIdent->name = "Anchor";
                     if (call->args.size() != 1) {
                         reportError(call, "Constructor 'Anchor.new' expects exactly 1 argument.");
                     } else {

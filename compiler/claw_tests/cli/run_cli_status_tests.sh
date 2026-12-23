@@ -271,6 +271,30 @@ grep -q '^return' "$strict_dir/ugly.cat" || fail "fmt --chek rewrote the file"
 if (cd "$strict_dir" && "$CLAW_EXE" fmt missing.cat >/dev/null 2>&1); then
   fail "fmt accepted a missing path"
 fi
+# fmt normalizes builtin type names to lowercase surface form
+# (Setya, 2026-12-23), preserving strings and comments, and is
+# idempotent; user type names never change.
+cat > "$strict_dir/builtin_case.cat" <<'CAT'
+// Int32 in a comment stays
+@derive(Show)
+shape Point { x: Int32, label: String }
+fn main() -> Int32 {
+    val values: Vec[Int32] = vec[255_UInt8 as Int32]
+    val text: String = String.from("Int32 Vec")
+    print(values[0])
+    print(text)
+    return 0
+}
+CAT
+"$CLAW_EXE" fmt "$strict_dir/builtin_case.cat" >/dev/null
+grep -q '^// Int32 in a comment stays$' "$strict_dir/builtin_case.cat" || fail "fmt rewrote a comment"
+grep -q '^@derive(show)$' "$strict_dir/builtin_case.cat" || fail "fmt did not lowercase derive contract"
+grep -q '^shape Point { x: int32, label: string }$' "$strict_dir/builtin_case.cat" || fail "fmt did not lowercase builtin field types or changed user type"
+grep -q 'val values: vec\[int32\] = vec\[255_uint8 as int32\]' "$strict_dir/builtin_case.cat" || fail "fmt did not lowercase container/suffix/cast"
+grep -q 'val text: string = string.from("Int32 Vec")' "$strict_dir/builtin_case.cat" || fail "fmt rewrote a string literal or missed associated head"
+if ! "$CLAW_EXE" fmt --check "$strict_dir/builtin_case.cat" >/dev/null 2>&1; then
+  fail "fmt is not idempotent for builtin type names"
+fi
 touch "$strict_dir/afile"
 if (cd "$strict_dir" && "$CLAW_EXE" init afile >/dev/null 2>&1); then
   fail "init reported success on an existing file"

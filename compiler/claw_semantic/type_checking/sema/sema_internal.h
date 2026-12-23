@@ -56,6 +56,13 @@ bool isArenaNewCall(const Expr* callee);
 // Decode a parser-encoded type expression back into a TypeNode;
 // nullptr when the expression is not a type encoding.
 std::unique_ptr<TypeNode> decodeTypeExpr(const Expr* expr);
+// The head identifier of an associated-call callee
+// (`String.from`, `Arena[T].new`), or nullptr. Sema uses it to
+// tell a builtin head from a same-named variable (builtin type
+// names are case-insensitive, variables may share the spelling)
+// and to rewrite a resolved builtin head to its canonical name
+// for every later pass.
+IdentExpr* builtinHeadIdent(Expr* callee);
 bool isAnchorStaticConstructorCall(const Expr* callee);
 bool isStringFromCall(const Expr* callee);
 bool isCharFromCall(const Expr* callee);

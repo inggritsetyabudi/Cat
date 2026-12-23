@@ -33,8 +33,9 @@ using namespace sema_detail;
 namespace sema_detail {
 
 bool isBuiltinContractName(const std::string& name) {
-    return name == "Show" || name == "Default" || name == "Send" ||
-           name == "Sync";
+    const std::string canonical = canonicalTypeName(name);
+    return canonical == "Show" || canonical == "Default" ||
+           canonical == "Send" || canonical == "Sync";
 }
 
 std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type) {

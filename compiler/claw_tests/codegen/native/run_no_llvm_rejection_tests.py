@@ -25,11 +25,11 @@ import sys
 
 SOURCE = (
     "/// The answer.\n"
-    "share fn answer() -> Int32 {\n"
+    "share fn answer() -> int32 {\n"
     "    return 42\n"
     "}\n"
     "\n"
-    "fn main() -> Int32 {\n"
+    "fn main() -> int32 {\n"
     "    println(answer())\n"
     "    return 0\n"
     "}\n"

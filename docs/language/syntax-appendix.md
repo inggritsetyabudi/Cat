@@ -109,6 +109,7 @@ diinstansiasi per argumen tipe konkret (kelompok 8).
 | Bentuk | Konsep | Status | Sumber |
 |---|---|---|---|
 | `Bool`, `Char`, integer Int8..Int128/UInt8..UInt128, `USize`, `Float32`, `Float64` | scalar daftar tertutup, varian kapital ASCII + alias `Int`/`UInt`/`Float` | N | SFI Types; FFI F-TYPE-01, F-LEX-04 |
+| nama builtin bebas kapital: `int32`, `string`, `vec[int32]`, `result[int32, string]`, `arena[int32].new()`, `with T: show`, `@derive(show)` | semua tipe/kontrak builtin daftar tertutup sama segala kapitalisasi, satu identitas; `claw fmt` menulis bentuk kecil; tipe buatan tetap PascalCase, import kapital tidak berubah (Setya 23 Des 2026) | N | CL23 builtin-type-case (`revise_builtin_type_case_all.cat`, `revise_builtin_case_native.cat` exact) |
 | `Float128` | nama dikenal, lowering staged v0.4 | R | SFI; FFI F-TYPE-03 (ditolak bernama di admission) |
 | `Unit` return + `()` nilai tersimpan (binding/field/elemen koleksi) | Unit nilai satu cara, slot dummy 1 byte di koleksi | N | FFI F-TYPE-02 (native exact 21 Des); STATUS Annotations |
 | `Str` borrowed vs `String` owned | literal borrowed statis vs owned move-only, tanpa konversi implisit | N | SFI; FFI F-TYPE-04 |
@@ -323,10 +324,11 @@ monomorphization closure + irisan container/
 hand-written/ArenaError Show + irisan return
 `ref Array[T, N]` + irisan dispatch `Default` tulisan tangan
 + irisan literal shape generik di konteks generik
++ irisan nama builtin bebas kapital
 23 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (508 ID: 93 `[diterima compiler]` / 291 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah irisan literal shape generik
+ledger G2 (508 ID: 94 `[diterima compiler]` / 290 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah irisan nama builtin bebas kapital
 23 Des 2026, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
@@ -336,7 +338,7 @@ dibaca sebagai persen kelengkapan bahasa.
 |---|---|---|---|---|---|
 | 1 Modul/share/import | 7 | 0 | 9 | 1 | 17 |
 | 2 Deklarasi | 16 | 2 | 8 | 0 | 26 |
-| 3 Tipe dan generik | 15 | 1 | 6 | 0 | 22 |
+| 3 Tipe dan generik | 16 | 1 | 6 | 0 | 23 |
 | 4 Ekspresi/operator/auto-deref | 23 | 0 | 10 | 1 | 34 |
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
@@ -344,14 +346,14 @@ dibaca sebagai persen kelengkapan bahasa.
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **115** | **8** | **64** | **2** | **189** |
+| **Total** | **116** | **8** | **64** | **2** | **190** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
 tercatat = diterima atau ditolak bernama), bukan karena bahasa
 gagal; C kecil karena banyak bentuk frontend-only lama sudah naik
 native atau memang ditolak bernama, dan entri campuran dipecah.
-Tiga `?`: visibilitas field view lintas modul, generic `of`, dead
+Dua `?`: visibilitas field view lintas modul, generic `of`, dead
 code shape/choice/static/method — ketiganya keputusan/cakupan
 terbuka, bukan status yang dikarang.
 
@@ -607,3 +609,23 @@ compiler tidak dijalankan lokal (bukti CI).
   owned/agregat tetap staged bernama di admission. Ledger
   +1 baris `G2-GENERIC-SHAPE-LITERAL-NATIVE` (508 ID, 93
   diterima). Sumber CL23 generic-shape-literal-native.
+
+### Nama tipe builtin bebas kapital (23 Des 2026)
+
+- **Delta entri**: kelompok 3 bertambah satu entri N (total
+  116/8/64/2 dari 190). Keputusan Setya 23 Des 2026: hanya tipe
+  bawaan bebas kapital (`int32`, `string`, `bool`, `vec`,
+  `result`, dan sejenisnya sama persis bentuk kapitalnya di
+  semua posisi tipe, bound kontrak builtin, `@derive`, cast,
+  `to[T]`, head associated `arena[int32].new()`/
+  `string.from(...)`/`int32.default()`); `claw fmt` merapikan
+  builtin ke bentuk kecil. Tipe buatan pengguna tetap
+  PascalCase (`point` ditolak bertutor), aturan import kapital
+  tidak berubah, varian `Ok`/`Fail`/`Some`/`None` tetap kapital.
+  Variabel/fungsi senama ejaan kecil builtin (`string`,
+  `result`, `show`) tetap sah dan menaungi head associated di
+  scope-nya. Ledger: atom `G2-PRD-4-CONSTRUCTOR-CASE` aturan
+  lama kapital wajib dibatalkan keputusan ini dan naik
+  `[diterima compiler]` (508 ID, 94 diterima / 290 diputuskan /
+  124 diusulkan). Sumber CL23 builtin-type-case.
+

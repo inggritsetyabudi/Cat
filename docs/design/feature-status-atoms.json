@@ -372,8 +372,20 @@
   },
   "G2-PRD-4-CONSTRUCTOR-CASE": {
     "source_anchor": "docs/design/prd/PRD.md#4-aturan-huruf-dan-grammar-pattern-pick",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/semantic/fixtures/revise_builtin_type_case_all.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_builtin_case_native.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"all builtin type and contract names accept any casing\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_native_tests.sh",
+        "text": "if [[ \"$builtin_case_native_stdout\" != $'42\\ncat\\nshadow\\n63\\n300' ]]; then"
+      }
+    ]
   },
   "G2-PRD-4-RESULT-VARIANTS": {
     "source_anchor": "docs/design/prd/PRD.md#4-aturan-huruf-dan-grammar-pattern-pick",

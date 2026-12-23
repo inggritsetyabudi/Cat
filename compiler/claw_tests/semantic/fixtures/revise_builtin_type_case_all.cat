@@ -1,0 +1,64 @@
+// Builtin type and contract names are case-insensitive (Setya,
+// 2026-12-23): every builtin below is the same type as its
+// PascalCase spelling, in every type position. User types stay
+// PascalCase (revise_bad_builtin_user_type_case.cat).
+foreign c {
+    fn strlen(s: raw cstr) -> usize
+}
+
+@derive(show, default)
+shape Point {
+    x: int32,
+    label: string,
+}
+
+shape Token {
+    value: INT32,
+}
+
+implements Token with show {
+    fn show(self: ref) -> string {
+        return string.from("token")
+    }
+}
+
+fn show_it[T](value: T) -> string with T: show {
+    return value.show()
+}
+
+fn send_it[T](value: T) -> T with T: send, T: sync {
+    return value
+}
+
+fn containers(
+    values: vec[int32],
+    fixed: array[string, 2],
+    view: span[int32],
+    text: ref str,
+    owned: STRING,
+    outcome: result[int32, string],
+    optional: maybe[char],
+    arena_value: arena[Point],
+    pool_value: pool[Point, 4],
+    handle: id[Point],
+    boxed: anchor[int32],
+    range_value: range[int32],
+    set_value: set[int32],
+    map_value: map[string, int32],
+    failure: arenaerror,
+    callback: fn(int32) -> bool,
+    pair: (int32, bool)
+) -> unit {
+    return ()
+}
+
+static counter: int32 = 0
+
+fn main() -> int32 {
+    val point = Point { x: send_it(41), label: string.from("p") }
+    val token = Token { value: 1 }
+    print(counter + point.x)
+    print(show_it(point))
+    print(token.show())
+    return 0
+}

@@ -242,8 +242,10 @@ ResolvedType TypeCatalog::resolveType(
             std::string hint;
             if (!node->name.empty() && node->name.front() >= 'a' &&
                 node->name.front() <= 'z') {
-                hint = " Hint: type names start with an uppercase "
-                       "letter; check the spelling and case.";
+                hint = " Hint: a type you declare is PascalCase, for "
+                       "example `Point`; only builtin types may be "
+                       "written in any casing, for example `int32` "
+                       "or `vec[int32]`. Check the spelling and case.";
             } else if (node->name.size() == 1) {
                 hint = " Hint: if '" + node->name +
                        "' is a type parameter, it cannot be named in "
