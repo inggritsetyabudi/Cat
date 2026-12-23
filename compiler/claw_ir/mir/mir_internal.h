@@ -169,6 +169,10 @@ bool callReturnsBorrowFromArgument(
     const MethodSignature* method,
     size_t argumentIndex);
 
+// Every return of the callee is a static borrow (source index
+// SIZE_MAX in declaration analysis): the result borrows no owner.
+bool callReturnsStaticBorrow(const FunctionSignature* signature);
+
 void appendDropForValue(
     FunctionLoweringContext& context,
     size_t blockIndex,

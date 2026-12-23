@@ -231,5 +231,6 @@ void testClosureCaptureProvenance();
 void testBranchTempProvenance();
 void testStaticAndParamProvenance();
 void testMustEnterScanRebind();
+void testClosureCallProvenance();
 
 } // namespace claw::frontend::mir_analysis_tests

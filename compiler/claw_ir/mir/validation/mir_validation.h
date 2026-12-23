@@ -5,8 +5,10 @@
 //
 // Severity contract:
 //   - Definite: the defect holds on every path / by construction.
-//     These are compiler bugs, never user errors; the pipeline gate
-//     at the MIR -> LIR boundary refuses to lower past them.
+//     Structural/move/drop definites are compiler bugs; borrow
+//     conflicts are user errors the AST pass could not see and
+//     are framed as ownership diagnostics. The pipeline gate at
+//     the MIR -> LIR boundary refuses to lower past either.
 //   - Note: possible defect, dead code, or a shape lowering tolerates
 //     today. Reported by `claw mir-check`, never enforced, so the
 //     honest boundary of what is proven stays visible.

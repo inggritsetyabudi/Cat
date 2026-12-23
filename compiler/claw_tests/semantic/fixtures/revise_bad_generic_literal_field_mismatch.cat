@@ -1,0 +1,11 @@
+shape Box[T] {
+    value: T
+}
+
+fn wrap[T](_: T) -> Box[T] {
+    return Box { value: String.from("cat") }
+}
+
+fn main() {
+    println(wrap(7).value)
+}

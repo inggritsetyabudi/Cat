@@ -35,10 +35,13 @@
 //     liveness-level property (no live borrow is invalidated) and
 //     does not replace the AST rule or its tutor diagnostics.
 //   - A borrow binding whose provenance cannot be followed (a
-//     closure call returning a borrow, whose source may be an
-//     argument or a capture; a projection of an anonymous
-//     temporary) is counted as untracked; roots that are known
-//     still conflict-check. Static text borrows no owner.
+//     projection of an anonymous temporary) is counted as
+//     untracked; roots that are known still conflict-check. A
+//     closure call returning a borrow is tracked as the
+//     may-set of its captures and borrow-typed arguments (the
+//     fn type does not name the source, so a closure returning
+//     static text is still conservative). Static text and
+//     static fn/method returns borrow no owner.
 //   - Field-path precision is tracked (root + path, index as
 //     wildcard): mutating a disjoint field while a borrow of
 //     another field is live is legal and does not conflict.

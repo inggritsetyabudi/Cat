@@ -1,0 +1,23 @@
+// A view returned from a user method can also borrow an
+// explicit argument (source index counts self as parameter 0):
+// mutating that argument's owner while the view is live is
+// rejected.
+shape Box {
+    values: Array[Int32, 3]
+}
+
+implements Box {
+    fn choose(self: ref, other: ref Array[Int32, 3]) -> ref Array[Int32, 3] {
+        println(self.values[0])
+        return other
+    }
+}
+
+fn main() -> Int32 {
+    var box = Box { values: [4, 5, 6] }
+    var other: Array[Int32, 3] = [7, 8, 9]
+    val view = box.choose(ref other)
+    other[0] = 99
+    println(view[0])
+    return 0
+}

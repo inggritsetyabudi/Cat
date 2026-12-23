@@ -1,0 +1,15 @@
+// A borrow returned from a closure call may come from a
+// borrow-typed argument: replacing the argument's owner while
+// the result is live is a borrow conflict. The AST pass cannot
+// name the single root, so the MIR gate rejects it as a user
+// diagnostic (CAT0202), never an internal error.
+// run_mir_check_tests.sh pins the mir-check definite finding
+// and the lir gate framing.
+fn main() -> Int32 {
+    var text = String.from("hello world")
+    val ident = |s: Str| s
+    val part = ident(text.as_str())
+    text = String.from("x")
+    println(part)
+    return 0
+}

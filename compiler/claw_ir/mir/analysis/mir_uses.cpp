@@ -469,6 +469,44 @@ std::vector<MirOperandEvent> mirInstEvents(
                     std::string{}, *call->result);
             }
         }
+        if (call->result.has_value() && call->borrowFromClosureInputs) {
+            // The fn type does not say whether the returned
+            // borrow came from a capture or from an argument,
+            // so the result may borrow either: one provenance
+            // source for the closure receiver (its captures,
+            // followed through the closure binding) and one per
+            // borrow-typed argument. An owned/plain argument
+            // cannot be the source of a returned borrow.
+            const bool mut =
+                call->type.find("ref mut") != std::string::npos;
+            if (call->builtinReceiver.has_value()) {
+                out.provenance(
+                    *call->builtinReceiver, mut, std::string{},
+                    *call->result);
+            }
+            for (size_t i = 0; i < call->args.size(); ++i) {
+                const MirPlaceKind paramKind =
+                    i < call->argParamKinds.size()
+                        ? call->argParamKinds[i]
+                        : MirPlaceKind::Unknown;
+                if (inheritsBorrow(paramKind) ||
+                    inheritsBorrow(call->args[i].placeKind) ||
+                    call->args[i].useKind == MirUseKind::Borrow ||
+                    call->args[i].useKind == MirUseKind::BorrowMut) {
+                    out.provenance(
+                        call->args[i], mut, std::string{},
+                        *call->result);
+                }
+            }
+        }
+        if (call->result.has_value() && call->borrowStaticResult) {
+            // Every return of the callee is static text: the
+            // result borrows no owner.
+            MirValue staticSource;
+            staticSource.text = "\"\"";
+            out.provenance(
+                staticSource, false, std::string{}, *call->result);
+        }
         if (call->result.has_value() && call->builtinTag.has_value() &&
             *call->builtinTag == "Closure.create") {
             // A borrow-capture closure holds a shared borrow of

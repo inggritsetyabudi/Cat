@@ -791,6 +791,181 @@ void testMustEnterScanRebind() {
     expect(hasCode(allFindings(bad), "mutate-while-borrowed",
                    MirFindingSeverity::Definite),
            "may-enter scan rebind keeps old carrier borrow live");
+
+    // Rebind nested in both branches of the scan body: no
+    // top-level body kill, but the first iteration always
+    // rebinds before the exit read, so the old borrow is dead
+    // at the mutation before the scan.
+    MirBranchInst branch;
+    branch.condition = value("flag");
+    branch.trueLabel = "then";
+    branch.falseLabel = "else";
+    branch.span = IrSpan{11, 1};
+    const MirFunction branchClean = fn({
+        block("entry", {
+            bindOwned("data", dataKey),
+            borrowCall("%t0", "data", dataKey, "Span[Int32]"),
+            carrierBind("view", viewKey, "%t0", "Span[Int32]"),
+            useCarrier("view", viewKey), redefine("data", dataKey),
+            bindOwned("fixed", fixedKey), go("head")}),
+        block("head", {scan}),
+        block("body", {branch}),
+        block("then", {borrowCall("%t1", "data", dataKey, "Span[Int32]"),
+                       rebind, go("join")}),
+        block("else", {borrowCall("%t2", "data", dataKey, "Span[Int32]"),
+                       rebind, go("join")}),
+        block("join", {go("head")}),
+        block("exit", {useCarrier("view", viewKey), ret()}),
+    });
+    expect(definite(allFindings(branchClean)) == 0,
+           "must-enter scan branch rebind kills old carrier borrow");
+
+    // A skip path that returns to the header without
+    // rebinding may repeat until the exit read, so the old
+    // borrow stays live at the mutation.
+    MirSkipInst skip;
+    skip.targetLabel = "head";
+    skip.span = IrSpan{12, 1};
+    MirBranchInst skipBranch = branch;
+    skipBranch.trueLabel = "skipBlock";
+    skipBranch.falseLabel = "rebindBlock";
+    const MirFunction skipBad = fn({
+        block("entry", {
+            bindOwned("data", dataKey),
+            borrowCall("%t0", "data", dataKey, "Span[Int32]"),
+            carrierBind("view", viewKey, "%t0", "Span[Int32]"),
+            useCarrier("view", viewKey), redefine("data", dataKey),
+            bindOwned("fixed", fixedKey), go("head")}),
+        block("head", {scan}),
+        block("body", {skipBranch}),
+        block("skipBlock", {skip}),
+        block("rebindBlock",
+              {borrowCall("%t1", "data", dataKey, "Span[Int32]"), rebind,
+               go("head")}),
+        block("exit", {useCarrier("view", viewKey), ret()}),
+    });
+    expect(hasCode(allFindings(skipBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "must-enter scan skip before rebind keeps old borrow live");
+
+    // A stop path that leaves the scan without rebinding
+    // reaches the exit read with the old borrow.
+    MirStopInst stop;
+    stop.targetLabel = "exit";
+    stop.span = IrSpan{13, 1};
+    MirBranchInst stopBranch = branch;
+    stopBranch.trueLabel = "rebindBlock";
+    stopBranch.falseLabel = "stopBlock";
+    const MirFunction stopBad = fn({
+        block("entry", {
+            bindOwned("data", dataKey),
+            borrowCall("%t0", "data", dataKey, "Span[Int32]"),
+            carrierBind("view", viewKey, "%t0", "Span[Int32]"),
+            useCarrier("view", viewKey), redefine("data", dataKey),
+            bindOwned("fixed", fixedKey), go("head")}),
+        block("head", {scan}),
+        block("body", {stopBranch}),
+        block("rebindBlock",
+              {borrowCall("%t1", "data", dataKey, "Span[Int32]"), rebind,
+               go("head")}),
+        block("stopBlock", {stop}),
+        block("exit", {useCarrier("view", viewKey), ret()}),
+    });
+    expect(hasCode(allFindings(stopBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "must-enter scan stop before rebind keeps old borrow live");
+}
+
+void testClosureCallProvenance() {
+    const std::string textKey = "$local.binding.1";
+    const std::string identKey = "$local.binding.2";
+    const std::string partKey = "$local.binding.3";
+    // val part = ident(text.as_str()); text = ...; use part:
+    // the fn type cannot say whether the returned borrow came
+    // from the argument or a capture, so both are may-sources.
+    MirCallInst call;
+    call.result = "%t0";
+    call.callee = "ident";
+    call.builtinTag = "Closure.call";
+    call.builtinReceiver = owned("ident", identKey);
+    MirValue arg = value("%t1");
+    arg.type = "ref Str";
+    arg.borrowRootKey = textKey;
+    arg.borrowRootName = "text";
+    arg.borrowRootKind = MirPlaceKind::Owned;
+    call.args = {arg};
+    call.argParamKinds = {MirPlaceKind::Carrier};
+    call.borrowFromClosureInputs = true;
+    call.type = "ref Str";
+    call.span = IrSpan{8, 1};
+    const MirFunction bad = fn({block("entry", {
+        bindOwned("text", textKey), bindOwned("ident", identKey), call,
+        carrierBind("part", partKey, "%t0", "ref Str"),
+        redefine("text", textKey), useCarrier("part", partKey), ret(),
+    })});
+    expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "closure call borrow conflicts with argument owner mutate");
+    expect(untrackedOf(bad) == 0,
+           "closure call borrow binding tracked, not untracked");
+
+    const MirFunction clean = fn({block("entry", {
+        bindOwned("text", textKey), bindOwned("ident", identKey), call,
+        carrierBind("part", partKey, "%t0", "ref Str"),
+        useCarrier("part", partKey), redefine("text", textKey),
+        use("text", textKey), drop("text", textKey), ret(),
+    })});
+    expect(definite(allFindings(clean)) == 0,
+           "owner mutate after closure result last use passes");
+
+    // Capture source: the closure binding holds the capture
+    // borrow, and the call result inherits it through the
+    // receiver even with no borrow-typed argument.
+    MirCallInst create;
+    create.result = "%t0";
+    create.callee = "closure";
+    create.builtinTag = "Closure.create";
+    create.args = {owned("text", textKey)};
+    create.type = "fn() -> ref Str";
+    create.span = IrSpan{8, 1};
+    MirCallInst captureCall = call;
+    captureCall.result = "%t2";
+    captureCall.args.clear();
+    captureCall.argParamKinds.clear();
+    const MirFunction captureBad = fn({block("entry", {
+        bindOwned("text", textKey), create,
+        carrierBind("ident", identKey, "%t0", "fn() -> ref Str"),
+        captureCall,
+        carrierBind("part", partKey, "%t2", "ref Str"),
+        redefine("text", textKey), useCarrier("part", partKey), ret(),
+    })});
+    expect(hasCode(allFindings(captureBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "closure call borrow conflicts with captured owner mutate");
+    expect(untrackedOf(captureBad) == 0,
+           "closure capture call borrow binding tracked");
+
+    // A static-borrow result borrows no owner: mutating the
+    // receiver owner while it is live is not a conflict, and
+    // the binding is tracked as static, not untracked.
+    MirCallInst staticCall;
+    staticCall.result = "%t0";
+    staticCall.callee = "Box.greeting";
+    staticCall.args = {owned("text", textKey)};
+    staticCall.argParamKinds = {MirPlaceKind::Ref};
+    staticCall.borrowStaticResult = true;
+    staticCall.type = "ref Str";
+    staticCall.span = IrSpan{8, 1};
+    const MirFunction staticClean = fn({block("entry", {
+        bindOwned("text", textKey), staticCall,
+        carrierBind("part", partKey, "%t0", "ref Str"),
+        redefine("text", textKey), useCarrier("part", partKey),
+        use("text", textKey), drop("text", textKey), ret(),
+    })});
+    expect(definite(allFindings(staticClean)) == 0,
+           "static borrow result does not conflict with owner mutate");
+    expect(untrackedOf(staticClean) == 0,
+           "static borrow binding tracked, not untracked");
 }
 
 } // namespace claw::frontend::mir_analysis_tests

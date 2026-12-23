@@ -501,8 +501,13 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             // by-value operand is consumed when its signature requires it.
             const ResolvedType receiverType = operatorSignature->receiverType.value_or(makeUnknownType());
             if (isBorrowCarrierType(receiverType)) {
-                acquireView(binary->left.get(), receiverType);
+                // Same evaluation order as call arguments: the
+                // operand borrow exists only after the operand
+                // evaluates (a nested downgrade temporary ends
+                // its `ref mut` source first), then stays live
+                // across the other operand and the implicit call.
                 checkExpr(binary->left.get(), false);
+                acquireView(binary->left.get(), receiverType);
             } else {
                 checkExpr(binary->left.get(), receiverType.isOwned());
             }
@@ -511,8 +516,8 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 ? makeUnknownType()
                 : operatorSignature->paramTypes.front();
             if (isBorrowCarrierType(parameterType)) {
-                acquireView(binary->right.get(), parameterType);
                 checkExpr(binary->right.get(), false);
+                acquireView(binary->right.get(), parameterType);
                 releaseView(binary->right.get(), parameterType);
             } else {
                 checkExpr(binary->right.get(), parameterType.isOwned());

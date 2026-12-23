@@ -1,0 +1,20 @@
+// A view returned from a user method borrows the receiver:
+// mutating the owner while the view is live is rejected by the
+// ownership pass, like a view returned from a free function.
+shape Box {
+    values: Array[Int32, 3]
+}
+
+implements Box {
+    fn view(self: ref) -> ref Array[Int32, 3] {
+        return ref self.values
+    }
+}
+
+fn main() -> Int32 {
+    var box = Box { values: [4, 5, 6] }
+    val view = box.view()
+    box.values[0] = 99
+    println(view[0])
+    return 0
+}

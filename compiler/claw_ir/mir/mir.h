@@ -334,6 +334,14 @@ struct MirCallInst {
     // result instead of counting it untracked.
     std::optional<size_t> borrowSourceArg;
     bool borrowFromReceiver = false;
+    // A closure call whose result carries borrowed storage: the
+    // fn type does not say whether the borrow came from a capture
+    // (the receiver's environment) or from a borrow-typed
+    // argument, so provenance is the may-set of both.
+    bool borrowFromClosureInputs = false;
+    // The result is a static borrow (a view-returning fn/method
+    // whose every return is static text): it borrows no owner.
+    bool borrowStaticResult = false;
     IrSpan span;
     // Monomorphization type arguments of a generic call, and the
     // contract a method call resolved through (PRD section 22

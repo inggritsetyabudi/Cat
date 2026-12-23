@@ -261,4 +261,46 @@ for expect in \
   fi
 done
 
+# Closure-call borrow provenance: a borrow returned from a
+# closure call is tracked as the may-set of captures and
+# borrow-typed arguments, and a static method return borrows
+# no owner. Neither counts untracked.
+closure_fixture="$SCRIPT_DIR/fixtures/mir-closure-call-borrow.cat"
+check_ok "mir-closure-call-borrow" "$closure_fixture"
+report="$("$CLAW_EXE" mir-check "$closure_fixture" 2>&1)"
+if [[ "$report" != *"untracked-borrow-bindings=0"* ]]; then
+  echo "mir-check closure-call fixture has untracked borrows" >&2
+  echo "$report" >&2
+  exit 1
+fi
+
+# The conflicting form is a definite borrow finding, and the
+# pipeline gate frames it as a CAT0202 user diagnostic with
+# tutor help, never an internal error.
+conflict_fixture="$SCRIPT_DIR/fixtures/mir-closure-call-borrow-conflict.cat"
+if report="$("$CLAW_EXE" mir-check "$conflict_fixture" 2>&1)"; then
+  echo "mir-check closure-call conflict unexpectedly passed" >&2
+  echo "$report" >&2
+  exit 1
+fi
+if [[ "$report" != *"-while-borrowed"* ||
+      "$report" != *"definite=1"* ||
+      "$report" != *"untracked-borrow-bindings=0"* ]]; then
+  echo "mir-check closure-call conflict missing definite finding" >&2
+  echo "$report" >&2
+  exit 1
+fi
+if gate_output="$("$CLAW_EXE" lir "$conflict_fixture" 2>&1)"; then
+  echo "lir gate closure-call conflict unexpectedly passed" >&2
+  echo "$gate_output" >&2
+  exit 1
+fi
+if [[ "$gate_output" != *"error[CAT0202]"* ||
+      "$gate_output" == *"internal error"* ||
+      "$gate_output" == *"compiler bug"* ]]; then
+  echo "lir gate closure-call conflict framing is not CAT0202 user error" >&2
+  echo "$gate_output" >&2
+  exit 1
+fi
+
 echo "mir-check tests passed"

@@ -4,6 +4,7 @@
 #include "claw_frontend/ast/ast.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace claw::frontend {
 
@@ -197,6 +198,33 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
                 const size_t sourceIndex = *methodSignature->viewReturnSourceArg;
                 if (sourceIndex < call->args.size()) {
                     return resolveBorrowPath(call->args[sourceIndex].get());
+                }
+                return std::nullopt;
+            }
+            // A user method's view-return source index counts
+            // `self` as parameter 0: source 0 borrows the
+            // receiver (`box.view() -> ref Array[T, N]`), source
+            // k > 0 borrows explicit argument k - 1, and
+            // SIZE_MAX is a static return borrowing no owner.
+            const std::optional<size_t> sourceParam =
+                methodSignature->function.viewReturnSourceParam.has_value()
+                    ? methodSignature->function.viewReturnSourceParam
+                    : methodSignature->function.scopeReturnSourceParam;
+            if (sourceParam.has_value()) {
+                if (*sourceParam ==
+                    std::numeric_limits<size_t>::max()) {
+                    return std::nullopt;
+                }
+                if (*sourceParam == 0) {
+                    if (auto* member =
+                            dynamic_cast<MemberExpr*>(call->callee.get())) {
+                        return resolveBorrowPath(member->object.get());
+                    }
+                    return std::nullopt;
+                }
+                if (*sourceParam - 1 < call->args.size()) {
+                    return resolveBorrowPath(
+                        call->args[*sourceParam - 1].get());
                 }
                 return std::nullopt;
             }

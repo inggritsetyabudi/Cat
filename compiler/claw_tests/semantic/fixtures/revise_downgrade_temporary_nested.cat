@@ -1,0 +1,75 @@
+// A `ref mut` -> `ref` downgrade temporary nested in another
+// call: the result borrow only exists after the inner call
+// returns (and its `ref mut` source borrow has ended), so
+// `read_all(downgrade(ref mut other))` is legal without
+// binding the downgrade first. A downgrade evaluated after a
+// shared borrow of the same owner is already live for the
+// outer call stays rejected, because the downgrading callee
+// may mutate through its `ref mut` parameter while that
+// shared view is live (revise_bad_downgrade_under_live_shared,
+// revise_bad_downgrade_live_alias,
+// revise_bad_downgrade_then_mut_arg).
+shape Box {
+    values: Array[Int32, 3]
+}
+
+implements Box {
+    fn view(self: ref mut) -> ref Array[Int32, 3] {
+        return ref self.values
+    }
+}
+
+fn downgrade(xs: ref mut Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return ref xs
+}
+
+fn identity(xs: ref Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return xs
+}
+
+fn evil(xs: ref mut Array[Int32, 3]) -> ref Array[Int32, 3] {
+    xs[0] = 99
+    return ref xs
+}
+
+fn read_all(values: ref Array[Int32, 3]) -> Int32 {
+    var total: Int32 = 0
+    scan item over values {
+        total += item
+    }
+    return total
+}
+
+fn pair(a: ref Array[Int32, 3], b: ref Array[Int32, 3]) -> Int32 {
+    return a[0] + b[0]
+}
+
+fn down_scalar(x: ref mut Int32) -> ref Int32 {
+    return ref x
+}
+
+fn take_scalar(x: ref Int32) -> Int32 {
+    return x
+}
+
+fn span_down(xs: ref mut Vec[Int32]) -> Span[Int32] {
+    return xs.span()
+}
+
+fn take_span(s: Span[Int32]) -> Int32 {
+    return s[0] + s[1]
+}
+
+fn main() {
+    var other: Array[Int32, 3] = [10, 20, 30]
+    println(read_all(downgrade(ref mut other)))
+    println(read_all(identity(downgrade(ref mut other))))
+    println(pair(downgrade(ref mut other), ref other))
+    println(pair(evil(ref mut other), ref other))
+    var n = 42
+    println(take_scalar(down_scalar(ref mut n)))
+    var data = vec[10, 20, 30]
+    println(take_span(span_down(ref mut data)))
+    var box = Box { values: [4, 5, 6] }
+    println(read_all(box.view()))
+}

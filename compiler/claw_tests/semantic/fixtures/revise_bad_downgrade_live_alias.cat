@@ -1,0 +1,20 @@
+// Guard: a named shared view is live across the nested
+// downgrade call, whose callee may mutate through `ref mut`.
+fn downgrade(xs: ref mut Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return ref xs
+}
+
+fn identity(xs: ref Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return xs
+}
+
+fn read_all(values: ref Array[Int32, 3]) -> Int32 {
+    return values[0] + values[1] + values[2]
+}
+
+fn main() {
+    var other: Array[Int32, 3] = [10, 20, 30]
+    val alias = identity(ref other)
+    println(read_all(downgrade(ref mut other)))
+    println(alias[0])
+}

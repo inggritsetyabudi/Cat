@@ -1,0 +1,19 @@
+// Generic constructor building the literal: the return type
+// `Box[T]` is the expected type naming the type arguments, so
+// the literal checks at the definition and monomorphizes per
+// concrete instantiation (native execution:
+// revise_generic_shape_literal_native.cat).
+shape Box[T] {
+    value: T
+}
+
+implements Box[T] {
+    fn new(value: T) -> Box[T] {
+        return Box { value: value }
+    }
+}
+
+fn main() {
+    val box: Box[Int32] = Box.new(7)
+    println(box.value)
+}
