@@ -1,0 +1,21 @@
+choice SpanView {
+    view(Span[Int32])
+    none
+}
+
+fn bad(flag: Bool) -> SpanView {
+    var v = vec[7, 8, 9]
+    if flag {
+        return view(v.span())
+    }
+    return none
+}
+
+fn main() -> Int32 {
+    val c = bad(true)
+    pick c {
+        view(sp) { println(sp[0]) }
+        none { println(0) }
+    }
+    return 0
+}

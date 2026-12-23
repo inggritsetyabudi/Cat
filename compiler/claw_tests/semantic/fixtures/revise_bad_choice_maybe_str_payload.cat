@@ -1,0 +1,20 @@
+choice MaybeStrView {
+    view(Maybe[Str])
+    none
+}
+
+fn main() -> Int32 {
+    var s = String.from("hello")
+    val c: MaybeStrView = view(Some(s.as_str()))
+    s = String.from("world world")
+    pick c {
+        view(m) {
+            pick m {
+                Some(t) { println(t) }
+                None { println(0) }
+            }
+        }
+        none { println(0) }
+    }
+    return 0
+}
