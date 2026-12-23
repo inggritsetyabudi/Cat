@@ -1,0 +1,6 @@
+// to_string takes no arguments.
+fn main() -> Int32 {
+    val copied = "x".to_string(1)
+    println(copied.as_str())
+    return 0
+}

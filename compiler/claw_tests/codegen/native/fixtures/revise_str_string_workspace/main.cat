@@ -1,0 +1,12 @@
+import src.lib.{ borrow, own }
+
+fn main() -> Int32 {
+    var owner = String.from("cross-module")
+    val copied = own(owner.as_str())
+    owner = String.from("replaced")
+    println(copied.as_str())
+    println(owner.as_str())
+    println(borrow("literal"))
+    println(own("").len())
+    return 0
+}

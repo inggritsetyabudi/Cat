@@ -163,6 +163,18 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addCapacityRefMethod("String");
         entries.push_back(BuiltinMethodSpec{"String", "as_str", "ref", {}, makeStrViewType(), std::nullopt, true});
         entries.push_back(BuiltinMethodSpec{"String", "clone", "ref", {}, makeOwnedType("String")});
+        // Str/String conversion pair (Setya, 2026-12-23): as_str
+        // borrows without allocating, to_string copies into an
+        // owned String (allocates). On a Str receiver as_str is
+        // the identity borrow: the result is bound to the same
+        // source as the receiver view, so mutating/moving the
+        // owner behind it is rejected exactly as for
+        // String.as_str (viewReturnFromReceiver). String has no
+        // to_string of its own: clone() is already the owned
+        // copy, and as_str().to_string() spells the borrow-then-
+        // copy path (nearMissMethodHint names both).
+        entries.push_back(BuiltinMethodSpec{"Str", "as_str", "ref", {}, makeStrViewType(), std::nullopt, true});
+        entries.push_back(BuiltinMethodSpec{"Str", "to_string", "ref", {}, makeOwnedType("String")});
 
         entries.push_back(BuiltinMethodSpec{"Str", "contains", "ref", {asViewType(makeOwnedType("Str"), "ref")}, makePlainType("Bool")});
         entries.push_back(BuiltinMethodSpec{"Str", "contains_byte", "ref", {makePlainType("UInt8")}, makePlainType("Bool"), std::nullopt, false, true});
@@ -311,6 +323,15 @@ std::string nearMissMethodHint(
     // Text search lives on the borrowed view, not the owner:
     // `String` has no starts_with/ends_with/contains/get of its
     // own, the `Str` from as_str() does.
+    // to_string copies a borrowed Str into an owned String
+    // (Setya, 2026-12-23); a String is already owned, so its
+    // copy is clone() -- one way per job, no second spelling.
+    if (receiverName == "String" && methodName == "to_string") {
+        return " Hint: `to_string` copies a borrowed `Str` into an "
+               "owned `String`; this value is already owned, so copy "
+               "it with `text.clone()`, or borrow first with "
+               "`text.as_str().to_string()`.";
+    }
     if (receiverName == "String" &&
         (methodName == "starts_with" || methodName == "ends_with" ||
          methodName == "contains" || methodName == "get")) {

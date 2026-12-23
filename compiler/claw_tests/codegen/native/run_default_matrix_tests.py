@@ -207,7 +207,8 @@ ROWS = [
     # Section 12 is a K v0.4 slice executed here for completeness;
     # it is not credited to v0.1-v0.3.
     ("S12 string escapes (v0.4 slice)",
-     ["string-escapes", "static-string-escapes", "fstring-native"]),
+     ["string-escapes", "static-string-escapes", "fstring-native",
+      "str-string-conversion", "str-string-workspace"]),
     # Section 14 is K v0.5; same no-credit rule as section 12.
     ("S14 contract (v0.5 slice)",
      ["contract", "e2e-contract-bounds", "e2e-contract-self",
@@ -272,7 +273,8 @@ ROWS = [
 # default too, not a representative pair.
 DEFECT_CASES = list(DEFECTS)
 # Ownership-heavy subset relinked under target ASan/UBSan/LSan.
-SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
+SANITIZER_CASES = ["try-owned-result", "string-owner",
+                   "str-string-conversion", "arena-heap",
                    "arena-final-owned-payload", "arena-final-try-get",
                    "tuple-owned-destructuring", "composition-owned-result-loops",
                    "vec-push-pop", "array-owned-elements", "replace-owned",

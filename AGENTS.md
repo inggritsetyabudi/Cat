@@ -128,4 +128,4 @@ At the time of this file:
 
 ## Near-Term Roadmap
 
-Follow the sequencing and acceptance criteria in `docs/design/prd/PRD-CHANGES-v0.1-to-v1.0.md` and `docs/design/roadmap/ROADMAP-v1-plus.md`. Do not treat post-v1 roadmap items as current implementation requirements. Record completed implementation work in `docs/changelog/` only after verifying the corresponding code and tests.
+Follow the sequencing and acceptance criteria in `docs/design/prd/PRD-CHANGES-v0.1-to-v1.0.md` and `docs/design/roadmap/ROADMAP-v1-plus.md`. Self-hosting staging is the PRD decision of 2026-12-23 (prerequisites at 0.4, lexer/parser in Cat from 0.5, fully self-hosted toward 1.0; LLVM/LLD stay foreign libraries, the C++ Claw stays bootstrap until stage2 is proven) — the roadmap's v1.1/v1.2 self-hosting placement is superseded archive. Do not treat post-v1 roadmap items as current implementation requirements. Record completed implementation work in `docs/changelog/` only after verifying the corresponding code and tests.

@@ -1,0 +1,9 @@
+// String has no to_string: it is already owned, so clone()
+// is the owned copy (one way per job). The diagnostic names
+// clone() and the borrow-then-copy spelling.
+fn main() -> Int32 {
+    val owner = String.from("owned")
+    val copied = owner.to_string()
+    println(copied.as_str())
+    return 0
+}

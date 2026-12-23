@@ -2,11 +2,13 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (259 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (263 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 
 ## 2026-12
 
 - [`2026-12-23-builtin-type-case.md`](./2026-12-23-builtin-type-case.md) — Nama tipe builtin bebas kapital + fmt huruf kecil — 23 Des 2026
+- [`2026-12-23-str-string-conversion.md`](./2026-12-23-str-string-conversion.md) — Pasangan konversi `Str.as_str` / `Str.to_string` (23 Des 2026)
+- [`2026-12-23-self-hosting-staging.md`](./2026-12-23-self-hosting-staging.md) — Self-hosting staging: mulai 0.5, penuh menuju 1.0 (23 Des 2026)
 - [`2026-12-23-closure-call-borrow-provenance.md`](./2026-12-23-closure-call-borrow-provenance.md) — Borrow hasil call closure + framing view-method — 23 Desember 2026 (lokal)
 - [`2026-12-23-scan-rebind-downgrade-temporary.md`](./2026-12-23-scan-rebind-downgrade-temporary.md) — Rebind bersarang di scan must-enter + downgrade temporary (23 Des 2026)
 - [`2026-12-23-generic-shape-literal-native.md`](./2026-12-23-generic-shape-literal-native.md) — Generic shape literal in a generic context native (23 Dec 2026)

@@ -556,6 +556,7 @@ Ringkas: Str adalah view borrowed dan String adalah owned move-only dengan konve
 - `Str`/`str` adalah alias tipe **view UTF-8 borrowed** `{ptr, len}` (konsepnya setara Rust `&str`), bukan string owned. `String`/`string` adalah alias tipe **owned, immutable, move-only** `{ptr, len, cap}`; pada target 64-bit ukurannya 24 byte dengan alignment 8.
 - Literal string bertipe `Str` dan menunjuk ke storage statis read-only. Literal tidak mengalokasikan heap dan tidak disalin; tidak ada konversi implisit dari `Str` ke `String`.
 - `String.from(str)` membuat salinan byte UTF-8 eksplisit ke storage owned. `value.as_str()` menghasilkan view yang hidupnya terikat otomatis ke owner; `value.clone()` adalah salinan owned eksplisit.
+- **Pasangan konversi (Setya, 23 Des 2026):** `Str` adalah teks borrowed/ref dan `String` teks owned. `as_str()` meminjam tanpa alokasi — pada `String` menghasilkan view owner-nya, pada `Str` pinjaman identitas yang terikat sumber yang sama (`"".as_str()` sah); `to_string()` pada `Str` menyalin byte yang dilihat menjadi `String` owned dengan alokasi (`"".to_string()` sah), bebas dari sumbernya dan di-drop tepat sekali. `String` tidak punya `to_string()` sendiri: salinan owned-nya `clone()`, atau pinjam dulu lewat `value.as_str().to_string()`. `String.from` tetap dipakai pada kondisi tertentu menurut keputusan yang sama. **[conflict]** Batas "kondisi tertentu" itu belum dirumuskan: hari ini `String.from` hanya menerima tepat satu `Str`, persis tumpang tindih dengan `Str.to_string()` untuk semua input yang ada dan tidak ada sumber non-`Str`, jadi kedua ejaan melakukan hal yang sama persis. Pembeda, pembatasan, atau penghapusan salah satunya menunggu keputusan Setya; sampai itu diputuskan keduanya dipertahankan apa adanya, tanpa deprekasi sepihak.
 - Move, parameter owned, dan return `String` mentransfer kepemilikan; setiap alokasi owned dibebaskan tepat sekali. `Str` tidak memiliki destructor dan tidak pernah membebaskan storage. OOM pada alokasi `String` menghentikan proses secara deterministik.
 - Borrow checker menyimpulkan hubungan view-owner tanpa anotasi lifetime pada source; view yang dapat lolos dari owner lokal atau dipakai setelah owner dipindahkan/diubah ditolak saat kompilasi. View dari owner temporary boleh dipakai langsung sampai akhir full-expression, tetapi tidak boleh disimpan, dikembalikan, atau dilewatkan melalui join nilai `if`; simpan owner `String` pada binding terlebih dahulu. Field pada shape normal tidak boleh menyimpan `Str`; gunakan `String` untuk teks yang harus dimiliki.
 - Payload borrowed `Str` ditolak di `Vec`/`Set`/`Map`/`Queue` (elemen borrowed tidak disimpan). Payload owned `String` diterima: `Vec[String]` ter-lowering native dengan element-drop glue (21 Des 2026); storage `Set`/`Map`/`Queue` tetap staged. Choice dan shape dengan payload/field owned `String` didukung bila recursive drop tersedia; `Maybe[ref Str]` adalah carrier terbatas untuk hasil opsional view.
@@ -624,7 +625,7 @@ val safe  = text.get(2..5)        // Maybe[ref Str], tidak defect
 
 - Ujung kiri `a`, kanan `b`, wajib `a <= b <= panjang`; melanggar = defect, kecuali lewat `get` yang mengembalikan `Maybe`.
 - Unit indeks `Str` = byte, dan kedua ujung harus jatuh di batas karakter UTF-8; kalau tidak, defect.
-- Hasil selalu **borrowed `Str` view** yang terikat otomatis ke owner sumbernya. Ingin salinan milik: `String.from(part)`; tidak ada konversi `Str.from` atau `.to_owned()`.
+- Hasil selalu **borrowed `Str` view** yang terikat otomatis ke owner sumbernya. Ingin salinan milik: `String.from(part)`; tidak ada konversi `Str.from` atau `.to_owned()`. Sejak keputusan Setya 23 Des 2026 (§12) salinan milik juga dieja `part.to_string()` dan pinjaman identitas `part.as_str()`; tumpang tindih `String.from`/`to_string` adalah konflik terbuka di §12.
 - Method `slice(start, length)` dihapus dari API publik; ia hanya menjadi target lowering internal.
 
 **Cara kerja compiler:** LLVM menghitung `ptr = base + a` dan `len = b - a` setelah cek batas (GEP + `sub`), lalu membentuk struct view. Ini juga menyelesaikan lowering `Span.slice` yang belum ada menurut `builtin-methods.md`.
@@ -716,7 +717,7 @@ Ringkas: Satu file menjadi modul dan folder namespace; share mengatur visibilita
 
 ## 18. Rencana milestone
 
-Ringkas: Milestone v0.1 hingga v1.0 mengurutkan konsistensi, ekspresi, data, teks, tipe lanjutan, FFI, borrow checking, optimasi, dan pengerasan; rewrite serta self-hosting berada di v1.x.
+Ringkas: Milestone v0.1–0.3 mematangkan bahasa dan lowering, 0.4 menyiapkan prasyarat stdlib Cat/IO/Set-Map/foreign, self-hosting dimulai pada 0.5 (lexer/parser dalam Cat) dan self-hosted penuh menuju 1.0 lewat sema/ownership/backend (keputusan Setya 23 Des 2026 di akhir dokumen); `rewrite` tetap v1.x, dan tabel lama di bawah dipertahankan sebagai arsip urutan awal.
 
 | Versi | Isi | Bukti selesai |
 | --- | --- | --- |
@@ -742,6 +743,8 @@ Ringkas: Milestone v0.1 hingga v1.0 mengurutkan konsistensi, ekspresi, data, tek
 ---
 
 **Superseded sebagian 19 Des 2026 (§22 butir 11 dan 13):** f-string bukan lagi sekadar jadwal v0.4 — bentuknya diputuskan tanpa mini-bahasa format; dan baris v0.8 serta gerbang Fast "release tanpa cek overflow" adalah kebijakan lama, karena cek overflow dipertahankan di semua mode termasuk release. Urutan milestone lain di tabel tidak diubah oleh keputusan ini.
+
+**Superseded sebagian 23 Des 2026 (keputusan self-hosting di akhir dokumen):** baris v1.x "self-hosting dimulai" dan butir prasyarat pustaka standar sebagai gerbang v1 digantikan staging baru — 0.1–0.3 pematangan bahasa dan lowering, 0.4 prasyarat stdlib Cat/IO/Set-Map/foreign, 0.5 lexer/parser dalam Cat, lanjut sema/ownership/backend, self-hosted penuh menuju 1.0. `rewrite` tetap v1.x. Tabel dan butir lama dipertahankan apa adanya sebagai arsip; acuan yang berlaku adalah bagian keputusan self-hosting 23 Des 2026 di akhir dokumen ini.
 
 ## 19. Keputusan dari celah di luar proposal
 
@@ -937,3 +940,22 @@ Setya memutuskan: `var test_var: Int32` tanpa inisialisasi itu sah dan tidak pun
 Ringkas: nama tipe/kontrak builtin bebas kapital dan artinya sama; tipe buatan pengguna tetap PascalCase, import kapital tidak berubah, `claw fmt` merapikan builtin ke bentuk kecil.
 
 Setya memutuskan: untuk tipe data, besar kecil hurufnya tidak masalah dan artinya sama, karena kapital terus-menerus menyulitkan programmer. Cakupannya dibatasi ke tipe bawaan: `int32`, `string`, `bool`, `vec`, `result`, dan sejenisnya (daftar tertutup §4) sama persis dengan bentuk kapitalnya di semua posisi tipe, termasuk bound kontrak builtin, `@derive(show)`, dan head associated (`arena[int32].new()`, `string.from(...)`, `int32.default()`, `x.to[int32]()`). Compiler menormalisasi ke satu identitas canonical; `claw fmt` menulis bentuk kecilnya. Tipe buatan pengguna tetap PascalCase (`point` ditolak bertutor), aturan import kapital tidak berubah, dan varian builtin `Ok`/`Fail`/`Some`/`None` tetap kapital. Nama variabel/fungsi yang sama dengan ejaan kecil builtin tetap sah dan tidak ambigu: binding menaungi head associated di scope-nya.
+---
+
+## Keputusan self-hosting 23 Des 2026: mulai 0.5, penuh menuju 1.0
+
+Ringkas: Self-hosting Cat dimulai pada 0.5 (lexer/parser ditulis dalam Cat sesudah prasyarat stdlib Cat/IO/Set-Map/foreign pada 0.4) dan self-hosted penuh menuju 1.0 lewat sema/ownership/backend; selesai bila stage1 hasil bootstrap meng-compile dirinya menjadi stage2, stage2 membangun stage3 yang setara, dan gate penuh hijau; LLVM/LLD tetap library asing dan Claw C++ tetap bootstrap sampai stage2 terbukti.
+
+Setya memutuskan pada 23 Des 2026: Cat self-hosting mulai versi 0.5 dan self-hosted penuh menuju 1.0. Keputusan ini supersedes penempatan lama self-hosting sesudah v1 — baris v1.x pada tabel §18, prasyarat pustaka standar sebagai gerbang v1, urutan v1.1 (pustaka standar/tooling) lalu v1.2 (bootstrap) pada roadmap pasca-v1, dan rumusan stdlib ditulis Cat sendiri "mendekati versi major". `rewrite` (macro) tidak diubah keputusan ini dan tetap v1.x. Ini keputusan staging, bukan bukti implementasi: tidak ada pekerjaan self-hosting yang dimulai oleh catatan ini, status sintaks/lampiran/ledger tidak berubah, dan tidak ada tanggal target yang dijanjikan.
+
+| Tahap | Isi | Bukti selesai |
+| --- | --- | --- |
+| 0.1–0.3 | Pematangan bahasa dan lowering | Gate bahasa/lowering yang berlaku hijau |
+| 0.4 | Prasyarat self-hosting: stdlib ditulis dalam Cat — file I/O, string builder, `Vec`, `Set`/`Map` — dan akses `foreign` yang cukup untuk kebutuhan compiler | Compiler Cat bisa ditulis hanya dengan stdlib dan foreign ini |
+| 0.5 | Self-hosting dimulai: lexer dan parser ditulis dalam Cat | Lexer/parser Cat lolos gate yang sama dengan padanan bootstrap-nya |
+| sesudah 0.5 menuju 1.0 | Lanjut sema/ownership, lalu backend, ditulis dalam Cat; stage1 self-compile dan stage2 setara terbukti sebelum 1.0 | Definisi selesai di bawah |
+| 1.0 | Self-hosted penuh | Definisi selesai di bawah terpenuhi |
+
+**Definisi selesai.** Stage0 adalah Claw C++ bootstrap yang meng-compile sumber compiler Cat menjadi stage1; stage1 hasil bootstrap itu meng-compile dirinya sendiri menjadi stage2; stage2 membangun stage3 yang setara dengan stage2; dan gate penuh hijau. Self-hosted penuh menuju 1.0 berarti definisi ini terpenuhi sebelum 1.0 dinyatakan, bukan sekadar sebagian compiler sudah ditulis dalam Cat.
+
+**Batas yang tetap.** LLVM dan LLD tetap library asing: yang ditulis dalam Cat adalah compiler Cat-nya, bukan pengganti LLVM/LLD, dan backend tetap memakai keduanya sebagai library asing lewat batas foreign yang sama. Claw C++ adalah bootstrap sampai stage2 terbukti dan tidak dihapus sebelum bukti itu ada; penghapusannya sesudah bukti adalah keputusan tersendiri, bukan akibat otomatis catatan ini.

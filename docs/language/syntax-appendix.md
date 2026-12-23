@@ -166,7 +166,9 @@ akses lewat `ref` tanpa operator `*`.
 | `print(x)` / `println(x)` satu argumen scalar/Str/String | output domain terbatas; agregat/Unit/Float128 ditolak di argumen | N | SFI Builtin; FFI F-BUILTIN-01 |
 | `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect | N | BM; FFI F-BUILTIN-04 |
 | `Str.byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte`, `Str.slice`, `Span.slice` | bukan bagian Cat / belum diratifikasi, hint scan/span | R | BM; SFI Builtin |
-| `String.from/as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit | N | SFI Builtin; FFI F-BUILTIN-02 |
+| `String.from/as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit; `String.from` tetap, tumpang tindih persis dengan `Str.to_string()` hari ini (konflik terbuka PRD §12) | N | SFI Builtin; FFI F-BUILTIN-02; CL23 str-string-conversion |
+| `Str.as_str()` pinjaman identitas, `Str.to_string()` salinan owned | as_str tanpa alokasi terikat sumber sama (mutasi/move owner ditolak); to_string alloc+copy bebas sumber, drop sekali | N | CL23 str-string-conversion (`revise_str_string_conversion.cat` + workspace exact debug+release) |
+| `String.to_string()` | bukan ejaan kedua clone; tutor `clone()` / `as_str().to_string()` | R | CL23 str-string-conversion |
 | `Char.from(UInt32) -> Maybe[Char]` | `None` untuk surrogate dan > U+10FFFF | N | SFI Builtin; FFI F-BUILTIN-03 |
 | postfix `x!` | rewrite/macro staged v1.x, penolakan generik | R | SFI; FFI F-EXPR-21 (generik, bukan bernama — dicatat apa adanya) |
 | raw string, multiline string | tidak ada di v1 | R | FFI F-LEX-10; SFI f-string row |
@@ -325,11 +327,11 @@ hand-written/ArenaError Show + irisan return
 `ref Array[T, N]` + irisan dispatch `Default` tulisan tangan
 + irisan literal shape generik di konteks generik
 + irisan nama builtin bebas kapital
++ irisan pasangan konversi `Str.as_str`/`Str.to_string`
 23 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (508 ID: 94 `[diterima compiler]` / 290 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah irisan nama builtin bebas kapital
-23 Des 2026, CL23) —
+ledger G2 (509 ID: 95 `[diterima compiler]` / 290 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah kedua irisan 23 Des 2026, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -339,14 +341,14 @@ dibaca sebagai persen kelengkapan bahasa.
 | 1 Modul/share/import | 7 | 0 | 9 | 1 | 17 |
 | 2 Deklarasi | 16 | 2 | 8 | 0 | 26 |
 | 3 Tipe dan generik | 16 | 1 | 6 | 0 | 23 |
-| 4 Ekspresi/operator/auto-deref | 23 | 0 | 10 | 1 | 34 |
+| 4 Ekspresi/operator/auto-deref | 24 | 0 | 11 | 1 | 36 |
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 8 | 0 | 21 |
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **116** | **8** | **64** | **2** | **190** |
+| **Total** | **117** | **8** | **65** | **2** | **192** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -613,7 +615,8 @@ compiler tidak dijalankan lokal (bukti CI).
 ### Nama tipe builtin bebas kapital (23 Des 2026)
 
 - **Delta entri**: kelompok 3 bertambah satu entri N (total
-  116/8/64/2 dari 190). Keputusan Setya 23 Des 2026: hanya tipe
+  gabungan integrasi12 117/8/65/2 dari 192, dihitung ulang
+  dari entri tree gabungan). Keputusan Setya 23 Des 2026: hanya tipe
   bawaan bebas kapital (`int32`, `string`, `bool`, `vec`,
   `result`, dan sejenisnya sama persis bentuk kapitalnya di
   semua posisi tipe, bound kontrak builtin, `@derive`, cast,
@@ -629,3 +632,31 @@ compiler tidak dijalankan lokal (bukti CI).
   `[diterima compiler]` (508 ID, 94 diterima / 290 diputuskan /
   124 diusulkan). Sumber CL23 builtin-type-case.
 
+### Pasangan konversi Str/String (23 Des 2026)
+
+- **Delta entri**: kelompok 4 bertambah satu entri N dan satu
+  entri R (total gabungan integrasi12 117/8/65/2 dari 192,
+  dihitung ulang dari entri tree gabungan). Keputusan Setya
+  23 Des 2026: `as_str()` meminjam tanpa alokasi — pada
+  `String` view owner, pada `Str` pinjaman identitas terikat
+  sumber yang sama (`"".as_str()` sah; mengganti/memindahkan
+  owner selagi view identitas hidup ditolak `CAT0201`, escape
+  dari owner lokal ditolak) — dan `Str.to_string()` menyalin
+  jadi `String` owned dengan alokasi (`"".to_string()` sah,
+  bebas dari sumber, drop tepat sekali) lewat jalur
+  alloc+copy yang sama dengan `String.from`. Penerima
+  literal/variabel/parameter `Str`/`ref Str`/`ref mut Str`
+  (share, hanya forwarding yang bisa membentuknya hari ini)/
+  field `String` lewat `as_str()`/field view-shape/fn generik
+  berparameter `Str`/temporary owner/lintas modul exact
+  debug+release (`revise_str_string_conversion.cat`,
+  `revise_str_string_workspace/`), subset sanitizer matrix.
+  `String.to_string()` tetap R bernama bertutor `clone()`
+  (satu cara per pekerjaan). **[conflict]** `String.from`
+  dipertahankan untuk "kondisi tertentu" menurut keputusan
+  yang sama, tetapi hari ini ia hanya menerima tepat satu
+  `Str` sehingga tumpang tindih persis dengan
+  `Str.to_string()` untuk semua input yang ada; pembedanya
+  menunggu keputusan Setya, tanpa deprekasi sepihak (PRD
+  §12). Ledger +1 baris `G2-PRD-12-STR-STRING-CONVERSION`
+  (509 ID, 94 diterima). Sumber CL23 str-string-conversion.

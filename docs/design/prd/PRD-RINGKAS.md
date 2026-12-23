@@ -81,7 +81,7 @@ Satu file menjadi modul dan folder namespace; share mengatur visibilitas, import
 
 ## 18. Rencana milestone
 
-Milestone v0.1 hingga v1.0 mengurutkan konsistensi, ekspresi, data, teks, tipe lanjutan, FFI, borrow checking, optimasi, dan pengerasan; rewrite serta self-hosting berada di v1.x.
+Milestone v0.1–0.3 mematangkan bahasa dan lowering, 0.4 menyiapkan prasyarat stdlib Cat/IO/Set-Map/foreign, self-hosting dimulai pada 0.5 (lexer/parser dalam Cat) dan self-hosted penuh menuju 1.0 lewat sema/ownership/backend (keputusan Setya 23 Des 2026 di akhir dokumen); `rewrite` tetap v1.x, dan tabel lama di bawah dipertahankan sebagai arsip urutan awal.
 
 ## 19. Keputusan dari celah di luar proposal
 
@@ -114,3 +114,7 @@ Cat tidak punya operator deref `*`; `ref` dan `ref mut` dereference otomatis, sa
 ## Keputusan nama tipe builtin 23 Des 2026: bebas kapital, fmt huruf kecil
 
 nama tipe/kontrak builtin bebas kapital dan artinya sama; tipe buatan pengguna tetap PascalCase, import kapital tidak berubah, `claw fmt` merapikan builtin ke bentuk kecil.
+
+## Keputusan self-hosting 23 Des 2026: mulai 0.5, penuh menuju 1.0
+
+Self-hosting Cat dimulai pada 0.5 (lexer/parser ditulis dalam Cat sesudah prasyarat stdlib Cat/IO/Set-Map/foreign pada 0.4) dan self-hosted penuh menuju 1.0 lewat sema/ownership/backend; selesai bila stage1 hasil bootstrap meng-compile dirinya menjadi stage2, stage2 membangun stage3 yang setara, dan gate penuh hijau; LLVM/LLD tetap library asing dan Claw C++ tetap bootstrap sampai stage2 terbukti.
