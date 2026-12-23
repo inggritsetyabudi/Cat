@@ -437,6 +437,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 validateInferredIntegerLiteral(assign->value.get(), inferredType.name);
                             }
                             sym->type = inferredType;
+                            // The assignment target was analyzed before
+                            // its type existed; record the inferred
+                            // type on it too, so HIR/MIR never render
+                            // the deferred binding as `<unknown>`.
+                            analysisResult.exprTypes[assign->target.get()] = inferredType;
                             if (sym->bindingDecl) {
                                 analysisResult.bindingTypes[sym->bindingDecl] = inferredType;
                             }

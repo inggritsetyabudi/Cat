@@ -11,8 +11,7 @@ implementation; it is not a second public surface. Start from the
   (check/fmt/doc/mir-check and IR inspection work; native build/run are
   rejected honestly — rebuild with the exact LLVM SDK 23.1.3). The legacy
   `--native-backend=clang` path and the C runtime were retired on
-  2026-12-20 (Fase 3); that flag is rejected with `error[CAT0302]` naming
-  the default backend. Windows has no native backend until a product
+  2026-12-20 (Fase 3); that flag is rejected as a generic unknown build option. Windows has no native backend until a product
   Windows backend exists. There is no silent fallback.
 - Commands: [CLI reference](../docs/getting_started/CLI.md).
 - What is implemented, and its limits: [implementation

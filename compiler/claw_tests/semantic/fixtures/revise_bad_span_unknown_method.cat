@@ -1,0 +1,7 @@
+fn span_unknown_method_len(values: Span[Int32]) -> USize {
+    return values.frobnicate(0, 1).len()
+}
+
+fn main() {
+    println(1)
+}

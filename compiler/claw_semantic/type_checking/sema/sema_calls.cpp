@@ -308,6 +308,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                    dynamic_cast<IndexExpr*>(call->callee.get())) {
             // A returned/chosen/indexed closure value: `make()(1)`.
             const ResolvedType calleeType = analyzeExpr(call->callee.get());
+            // The callee is analyzed exactly once, here. Falling
+            // through with an unknown type must not analyze it again
+            // below: a call chain `a()()()...` over a non-callable
+            // value otherwise re-analyzes the inner chain at every
+            // level, which is exponential in the chain length.
+            skipCalleeAnalysis = true;
             if (calleeType.name == "Fn" && !calleeType.params.empty()) {
                 fnType = calleeType;
             } else if (!calleeType.isUnknown()) {
@@ -398,24 +404,15 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 ? (arenaHead == "Pool" ? headType.describe()
                                        : arenaHead + "[" + payloadType.describe() + "]")
                 : arenaHead;
-            if (arenaHead == "Arena" &&
-                (arenaMember == "pool" || arenaMember == "bump")) {
+            if (arenaHead == "Arena" && arenaMember == "bump") {
                 reportError(
                     call,
-                    arenaMember == "pool"
-                        ? "`" + spelled +
-                              ".pool(...)` is not a constructor. Hint: the "
-                              "fixed-capacity profile is its own type: bind "
-                              "`var pool: Pool[T, N] = Pool[T, N].new()` with a "
-                              "compile-time capacity `N`; a full pool behaves like "
-                              "allocation failure (`alloc` aborts, `try_alloc` "
-                              "returns `None`)."
-                        : "`" + spelled +
-                              ".bump(...)` is not part of Cat: there is no "
-                              "mixed-type bump arena. Hint: use one `Arena[T]` "
-                              "(or `Pool[T, N]`) per payload type; `alloc` aborts "
-                              "on allocation failure and `try_alloc` returns "
-                              "`Maybe[Id[T]]`.");
+                    "`" + spelled +
+                        ".bump(...)` is not part of Cat: there is no "
+                        "mixed-type bump arena. Hint: use one `Arena[T]` "
+                        "(or `Pool[T, N]`) per payload type; `alloc` aborts "
+                        "on allocation failure and `try_alloc` returns "
+                        "`Maybe[Id[T]]`.");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -501,31 +498,25 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         if (const auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
             const std::string owner = canonicalTypeName(objectIdent->name);
             const bool collectionOwner =
-                !lookupSymbol(objectIdent->name) &&
-                (owner == "Vec" || owner == "Set" || owner == "Map" ||
-                 owner == "Queue");
+                !lookupSymbol(objectIdent->name) && owner == "Queue";
             if (collectionOwner && (member->member == "new" || member->member == "from")) {
-                // PRD section 2 removes Vec/Set/Map .new()/.from() in
-                // favour of literals, and keeps Queue.new() only until
-                // its literal is decided; none of them lower today, so
+                // PRD section 2 keeps Queue.new() only until its
+                // literal is decided; it does not lower today, so
                 // name the staged boundary instead of a generic
-                // unknown-method failure.
+                // unknown-method failure. Vec/Set/Map have no
+                // constructor names at all (literals only, PRD
+                // section 2): those calls fall through to the
+                // generic builtin-type diagnostic.
                 for (auto& arg : call->args) {
                     analyzeExpr(arg.get());
                 }
                 reportError(
                     call,
                     "`" + owner + "." + member->member +
-                        "(...)` cannot be used: " +
-                        (owner == "Vec"
-                             ? "Vec is constructed with the `vec[...]` literal, not a "
-                               "constructor"
-                             : owner == "Queue"
-                                 ? "Queue has no native lowering yet and its literal "
-                                   "form is still undecided"
-                                 : owner + " has no native lowering yet and its "
-                                           "collection literal form is staged") +
-                        ". Hint: use vec[...] for an owned Vec sequence today.");
+                        "(...)` cannot be used: Queue has no native "
+                        "lowering yet and its literal form is still "
+                        "undecided. Hint: use vec[...] for an owned "
+                        "Vec sequence today.");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -1070,6 +1061,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                        "so check the spelling or mark it "
                                        "`share` there."
                                  : ""));
+                    skipCalleeAnalysis = true;
+                } else if (receiverType.isUnknown()) {
+                    // The receiver was already analyzed above and its
+                    // own diagnostic reported; analyzing the member
+                    // callee as a value would re-analyze the receiver
+                    // (duplicated diagnostics, and exponential time
+                    // on a chain like `a.b().b().b()...`).
                     skipCalleeAnalysis = true;
                 }
             }

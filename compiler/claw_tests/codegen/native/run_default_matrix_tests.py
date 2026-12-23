@@ -117,8 +117,9 @@ CASES = {**ADMITTED, **EXTRA}
 # (builtin, `@derive(Show)`, container, and hand-written Show,
 # scalar/plain and owned borrow captures that stay local, and
 # owned/aggregate move captures execute),
-# Arena.pool(...) is not a constructor (Pool[T, N] is its own type
-# with inline native lowering, executed in the S11 row).
+# An unknown Arena associated name is not a constructor
+# (Pool[T, N] is its own type with inline native lowering,
+# executed in the S11 row).
 # Needles are substrings of the real diagnostics; sentinels must stay
 # byte-identical, so a silent fallback or partial artifact fails.
 EXTRA_REJECTED = {
@@ -132,9 +133,9 @@ EXTRA_REJECTED = {
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "borrow-capture closure escapes its owner"),
-    "arena-pool-not-constructor": (
-        ARENA_FINAL / "revise_bad_arena_final_pool.cat",
-        "is not a constructor"),
+    "arena-unknown-constructor": (
+        ARENA_FINAL / "revise_bad_arena_final_unknown_constructor.cat",
+        "has no constructor"),
     # PRD section 22 points 1-3: generic free functions and
     # generic methods monomorphize natively at concrete type
     # arguments/receivers, owned/aggregate included (S22 row,

@@ -136,7 +136,8 @@ bool isBorrowConflict(const std::string& code) {
     return code == "mutate-while-borrowed" ||
         code == "move-while-borrowed" ||
         code == "drop-while-borrowed" ||
-        code == "conflicting-borrows";
+        code == "conflicting-borrows" ||
+        code == "temporary-borrow-escape";
 }
 
 std::string borrowDiagnosticMessage(const std::string& message) {

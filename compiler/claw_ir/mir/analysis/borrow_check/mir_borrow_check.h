@@ -42,6 +42,16 @@
 //     fn type does not name the source, so a closure returning
 //     static text is still conservative). Static text and
 //     static fn/method returns borrow no owner.
+//   - Storing a borrow of an anonymous temporary where it
+//     outlives the creating statement is a definite
+//     temporary-borrow-escape user error: a fresh binding or
+//     rebind adopting it (`val part = make().view()`, branch
+//     merges and carrier chains included), a store into an
+//     aggregate declared earlier, assigning a scoped pick/try
+//     payload over a temporary scrutinee to an outer binding,
+//     or returning it (a closure literal returning
+//     `make().view()`). Transient use inside the creating
+//     statement, pick, or scan stays legal.
 //   - Field-path precision is tracked (root + path, index as
 //     wildcard): mutating a disjoint field while a borrow of
 //     another field is live is legal and does not conflict.

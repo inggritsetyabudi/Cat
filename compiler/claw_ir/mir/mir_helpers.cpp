@@ -652,7 +652,7 @@ namespace {
 
 bool pickTypeContainsOwnedImpl(
     const SemanticAnalyzer& sema, const ResolvedType& type,
-    std::unordered_set<std::string>& visiting) {
+    std::unordered_set<std::string>& visiting, int depth = 0) {
     if (type.name == "Id" || type.name == "Span") {
         // Plain handles, mirroring OwnershipChecker::pickTypeContainsOwned:
         // Id stores no payload and Span is a borrowed view, so
@@ -673,14 +673,17 @@ bool pickTypeContainsOwnedImpl(
             return true;
         }
     }
-    if (!choiceInfo || !visiting.insert(type.describeQualified()).second) {
+    // Growing generic recursion yields a new instantiation key per
+    // level; bound expansion depth (mirrors the ownership checker).
+    if (!choiceInfo || depth >= 128 ||
+        !visiting.insert(type.describeQualified()).second) {
         return false;
     }
     const auto choiceBindings = buildTypeBindings(choiceInfo->typeParams, type.params);
     for (const auto& [tag, variant] : choiceInfo->variants) {
         for (const auto& payloadType : variant.payloadTypes) {
             if (pickTypeContainsOwnedImpl(
-                    sema, substituteType(payloadType, choiceBindings), visiting)) {
+                    sema, substituteType(payloadType, choiceBindings), visiting, depth + 1)) {
                 return true;
             }
         }
