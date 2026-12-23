@@ -298,7 +298,7 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 |---|---|---|---|
 | `@constructor` shape non-generik → `new` | konstruktor bangkitan modul yang sama, ikut terekspor bila shape share | N | SFI annotations; FFI F-DECL-20; STATUS Modules |
 | `@constructor` shape generik/view | ditolak bernama, jalan konstruktor konkret | R | STATUS Annotations; CL22 tutor |
-| `@test` fn | root dead-code | C | SFI annotations (bentuk frontend, bukan native) |
+| `@test` fn | root dead-code; signature tanpa parameter, non-generik, return `Unit` (parameter/return nilai termasuk `Bool`/generik/`main` ditolak `CAT0002`, runner belum ada) | C | SFI annotations (bentuk frontend, bukan native); CL23 test-signature |
 | `@deprecated` fn/metode | warning di call site | C | SFI annotations; FFI F-DECL-20 |
 | `@derive(Default)` shape (termasuk generik argumen konkret, lintas modul share) + `Type.default()` | bangun per field nilai nol/default field-nya | N | CL22 derive-default-native (`revise_derive_default_native.cat` exact + sanitizer) |
 | `Default` builtin scalar/teks/Unit + kontainer (`Vec` kosong, `Array` per elemen, `Maybe` `None`) | satu cara `Type.default()` untuk nilai yang sudah dipin kontrak | N | CL22 derive-default-native; STATUS Annotations |
@@ -313,10 +313,11 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
 dari kolom Status di atas pada basis `01bbd87` + irisan
-monomorphization 2 + irisan derived Show 23 Des 2026. Ini bukan
+monomorphization 2 + irisan closure-koleksi/foreign-CStr/
+`@test`-signature + irisan derived Show 23 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
 ledger G2 (504 ID: 89 `[diterima compiler]` / 291 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah irisan derived Show, CL23) —
+/ 124 `[diusulkan]` sesudah kedua irisan 23 Des 2026, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.

@@ -1,0 +1,8 @@
+@test
+fn wrong(x: Int32) -> Int32 {
+    return x
+}
+
+fn main() {
+    println(42)
+}

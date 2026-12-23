@@ -259,7 +259,10 @@ dan
   benar disebut; argumen liar dan duplikat ditolak.
 - `@constructor` pada `shape` non-generik membangkitkan
   `Name.new(field, ...)` di modul yang sama (shape generik/view ditolak
-  bernama); `@test` pada `fn` tingkat atas adalah akar dead-code;
+  bernama); `@test` pada `fn` tingkat atas adalah akar dead-code dengan
+  signature tetap tanpa parameter, non-generik, return `Unit` (parameter,
+  generik, `@test` pada `main`, dan return nilai termasuk `Bool` ditolak
+  `CAT0002` karena runner dan arti pass/fail return belum diratifikasi);
   `@deprecated` pada `fn`/metode membuat tiap call site memperingatkan.
 
 Status: atom `G2-PRD-22-ANNOTATION` **[diputuskan]**; irisan

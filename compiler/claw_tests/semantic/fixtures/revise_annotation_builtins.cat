@@ -5,9 +5,9 @@ shape Point {
 }
 
 @test
-fn point_new_adds_fields() -> Bool {
+fn point_new_adds_fields() {
     val p = Point.new(3, 4)
-    return p.x + p.y == 7
+    println(p.x + p.y == 7)
 }
 
 fn main() -> Int32 {
