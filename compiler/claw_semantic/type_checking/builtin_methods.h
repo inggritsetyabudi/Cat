@@ -32,8 +32,8 @@ std::string unratifiedBuiltinMethodMessage(
     const std::string& methodName);
 
 // Near-miss hint for an unknown method that exists one step away
-// (a `Str` search method called on a `String`, `slice` on an
-// owning collection): appended to the generic unknown-method
+// (a `Str` search method called on a `String`, a sub-view
+// method on an owning collection): appended to the generic unknown-method
 // diagnostic. Empty when the method is not a known near miss.
 // Staged-boundary hint for Set/Map/Queue used as a value (method,
 // member, index, scan, membership): names why no such value can be

@@ -1,0 +1,4 @@
+fn main() {
+    val values = Vec.frobnicate()
+    println(1)
+}

@@ -3,14 +3,14 @@
 namespace claw::frontend::literal_escapes {
 
 DecodedScalar decodeUtf8Scalar(std::string_view source, size_t offset) {
-    const auto byteAt = [&](size_t index) {
+    const auto byteValueAt = [&](size_t index) {
         return static_cast<unsigned char>(source[index]);
     };
     if (offset >= source.size()) {
         return {};
     }
 
-    const unsigned char first = byteAt(offset);
+    const unsigned char first = byteValueAt(offset);
     if (first <= 0x7F) {
         return {true, first, 1};
     }
@@ -38,7 +38,7 @@ DecodedScalar decodeUtf8Scalar(std::string_view source, size_t offset) {
         return {false, 0, 1};
     }
     for (size_t i = 1; i < length; ++i) {
-        const unsigned char continuation = byteAt(offset + i);
+        const unsigned char continuation = byteValueAt(offset + i);
         if ((continuation & 0xC0) != 0x80) {
             return {false, 0, 1};
         }

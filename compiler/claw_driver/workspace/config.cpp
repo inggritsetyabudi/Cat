@@ -157,7 +157,7 @@ void pushConfigDiagnostic(
 // (PRD section 22.6, CAT0303): foreign signatures live only in code,
 // in `foreign c { ... }` blocks, and claw.toml keeps linking options
 // only. The legacy contract still works during the deprecation; the
-// warning is printed, never fatal, mirroring CAT0302.
+// warning is printed, never fatal.
 void pushLegacySignatureDeprecation(
     std::vector<Diagnostic>* diagnostics,
     const std::filesystem::path& path,

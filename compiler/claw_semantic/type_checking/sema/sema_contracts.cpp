@@ -557,6 +557,13 @@ bool SemanticAnalyzer::satisfiesSendSync(
         type.name == "Str") {
         return true;
     }
+    // Growing generic recursion (`shape S[T] { x: Vec[S[Vec[T]]] }`)
+    // produces a new instantiation key at every level, so the
+    // visiting stack alone never closes it; bound the expansion
+    // depth like the layout computer does.
+    if (visiting.size() >= 256) {
+        return true;
+    }
     const std::string key = contract + ":" + type.describeQualified();
     if (std::find(visiting.begin(), visiting.end(), key) != visiting.end()) {
         return true; // recursive type: the outer check decides

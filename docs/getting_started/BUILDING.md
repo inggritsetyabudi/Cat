@@ -15,7 +15,7 @@ Claw is the C++20 compiler for C@. Build the compiler first, then use it to chec
 
 The **product build is the CMake default**: LLVM is linked into Claw and `claw build` defaults to `llvm-direct-lld` with no external `clang`. It currently requires native GNU/Linux x86_64 (the only proven target) and an explicit exact LLVM 23.1.3 SDK (`-DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config`); configuring without that path fails with a message naming the alternative. The **explicit no-LLVM variant** (`-DCLAW_WITHOUT_LLVM=ON`) is frontend-only: `check`, `fmt`, `doc`, `mir-check`, and IR inspection work, while native `build`/`run` and every `llvm-*` backend are rejected honestly with a diagnostic naming the rebuild with the exact LLVM SDK 23.1.3 — never a silent fallback.
 
-**The legacy backend and the C runtime were retired on 2026-12-20 (Fase 3).** `--native-backend=clang` no longer builds anything: selecting it is rejected with `error[CAT0302]`, a coded tutor diagnostic naming the default `llvm-direct-lld` backend — remove the flag to use the default. Fase 4 slices 2-4 completed 2026-12-20: `llvm-direct`/`llvm-object` tokens retired with `error[CAT0302]` (no deprecation pause), external-`clang` link tail and text emitter removed, `claw llvm` prints the direct builder's verified IR (same admission as build), `emit-llvm` alias retired by name, frontend-only variant rejects `claw llvm` honestly. The only backend is `llvm-direct-lld` (no external `clang`). Windows has no native backend until a product Windows backend exists, and Windows CI stays parked disabled. See [CLI](CLI.md#build-output-and-runtime).
+The only backend is `llvm-direct-lld` (no external `clang`); `claw llvm` prints the direct builder's verified IR (same admission as build), and the frontend-only variant rejects `claw llvm` honestly. Windows has no native backend until a product Windows backend exists, and Windows CI stays parked disabled. See [CLI](CLI.md#build-output-and-runtime).
 
 The automated matrix in [ci.yml](../../.github/workflows/ci.yml) uses Ubuntu 24.04. Linux jobs build the explicit no-LLVM frontend-only variant (Release and sanitizers, plus its rejection ctest), the product LLVM backend (exact 23.1.3 SDK downloaded from the official LLVM release with a pinned SHA-256, full product ctest including the direct sweep), and the product backend under ASan/UBSan/LSan (Cat's own code instrumented; the prebuilt LLVM/LLD archives are not). Windows jobs are parked disabled and Windows has no native backend until a product Windows backend exists. Other hosts and compilers are not established by that matrix.
 
@@ -132,7 +132,7 @@ The manifest's project version is not the compiler's release version. See the [l
 
 ## Runtime
 
-There is no runtime bundle to package: the C runtime was retired on 2026-12-20 (Fase 3) together with the legacy `--native-backend=clang` path, and the default backend emits its runtime as LLVM IR inside the program module. Nothing needs to sit beside the compiler executable for native builds. This is a source-build workflow, not an installer or a claim of a supported release distribution.
+There is no runtime bundle to package: the default backend emits its runtime as LLVM IR inside the program module. Nothing needs to sit beside the compiler executable for native builds. This is a source-build workflow, not an installer or a claim of a supported release distribution.
 
 ## Common failures
 
@@ -140,9 +140,9 @@ There is no runtime bundle to package: the C runtime was retired on 2026-12-20 (
 | --- | --- |
 | CMake cannot find a C++ compiler | Install the toolchain, inspect `PATH`, and configure a fresh build directory. |
 | A test uses the wrong binary | Export an absolute `CLAW_EXE` pointing to this build, including `.exe` on Windows. |
-| Native build cannot launch `clang` | No backend needs it: the only backend is `llvm-direct-lld` (no external `clang`); retired `--native-backend=clang`/`=llvm-object`/`=llvm-direct` are rejected with `error[CAT0302]`. Test relinks may still use a clang from the LLVM SDK. |
+| Native build cannot launch `clang` | No backend needs it: the only backend is `llvm-direct-lld` (no external `clang`). Test relinks may still use a clang from the LLVM SDK. |
 | Configure fails asking for `CLAW_LLVM_CONFIG` | The product default needs the exact LLVM 23.1.3 SDK path, or configure the explicit no-LLVM variant with `-DCLAW_WITHOUT_LLVM=ON`. |
-| `claw build` rejects the default backend | That binary is the no-LLVM frontend-only variant; rebuild the product compiler with the exact LLVM SDK 23.1.3. There is no legacy rerun: `--native-backend=clang` was retired 2026-12-20 (`error[CAT0302]`). |
+| `claw build` rejects the default backend | That binary is the no-LLVM frontend-only variant; rebuild the product compiler with the exact LLVM SDK 23.1.3. |
 | `check` succeeds but `llvm` or `build` fails | Frontend acceptance is broader than the tested native subset; inspect [status](../compiler/STATUS.md) and the generated diagnostics/IR. |
 | Workspace has an entry error | Ensure root `main.cat` contains exactly one parameterless `main` returning `Unit` or `Int32`. |
 | Tests fail only on Windows output bytes | Preserve the existing platform-aware assertions; UCRT text stdout can expand LF to CRLF. Do not globally weaken byte checks. |

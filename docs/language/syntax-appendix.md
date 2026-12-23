@@ -166,7 +166,6 @@ akses lewat `ref` tanpa operator `*`.
 | shape literal `Name { field: value }` modul pendefinisi | konstruksi lengkap dicek sema | N | SFI; FFI F-EXPR-07 |
 | `print(x)` / `println(x)` satu argumen scalar/Str/String | output domain terbatas; agregat/Unit/Float128 ditolak di argumen | N | SFI Builtin; FFI F-BUILTIN-01 |
 | `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect | N | BM; FFI F-BUILTIN-04 |
-| `Str.byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte`, `Str.slice`, `Span.slice` | bukan bagian Cat / belum diratifikasi, hint scan/span | R | BM; SFI Builtin |
 | `String.as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit; salinan owned `clone()`, view `as_str()` | N | SFI Builtin; FFI F-BUILTIN-02; CL23 str-string-conversion |
 | `String.from(...)` | hanya sumber selain `Str` (Setya 2026-12-23); argumen `Str`/literal ditolak `CAT0006` bertutor `value.to_string()`, sumber non-`Str` (`Char`/`UInt8`/`Span[UInt8]`/`String`) belum diratifikasi jadi staged bernama, tidak diterima diam-diam | R | CL23 string-from-staged (`revise_bad_string_from_*`); PRD §12 |
 | `Str.as_str()` pinjaman identitas, `Str.to_string()` salinan owned | as_str tanpa alokasi terikat sumber sama (mutasi/move owner ditolak); to_string alloc+copy bebas sumber, drop sekali | N | CL23 str-string-conversion (`revise_str_string_conversion.cat` + workspace exact debug+release) |
@@ -174,7 +173,6 @@ akses lewat `ref` tanpa operator `*`.
 | `Char.from(UInt32) -> Maybe[Char]` | `None` untuk surrogate dan > U+10FFFF | N | SFI Builtin; FFI F-BUILTIN-03 |
 | postfix `x!` | rewrite/macro staged v1.x, penolakan generik | R | SFI; FFI F-EXPR-21 (generik, bukan bernama — dicatat apa adanya) |
 | raw string, multiline string | tidak ada di v1 | R | FFI F-LEX-10; SFI f-string row |
-| sintaks legacy realm/hold/look/edit/Rune/air/oir/Bits/lift dkk. | dihapus; kata itu identifier biasa, penolakan kontekstual | R | SFI Keywords; FFI F-LEX-11 (probe: `val hold` lolos sebagai nama) |
 | generic `of` | dikecualikan Setya, bentuk penyesuaian belum diputuskan | ? | SFI Keywords; FFI F-LEX-11 |
 | semicolon pemisah statement | bukan sintaks Cat | R | SFI Statements |
 
@@ -240,10 +238,10 @@ API identik tujuh metode lewat `Id[T]`.
 | `ref Array`/`ref mut Array` parameter (index/len/scan/span/store/replace) | parameter membawa alamat owner | N | STATUS Fixed arrays |
 | `vec[a, b, c]`, `vec[]` berkonteks tipe | literal Vec elemen ter-resolve native, satu alokasi heap | N | STATUS Vec; BM `vec[...]` |
 | `Vec[T]` `len/is_empty/capacity/span/push/try_push/pop` | tumbuh geometris; `try_push`/`pop` must-use `Maybe` | N | BM Vec push; STATUS Vec growth + OOM fault-injection |
-| `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity`, `Vec.new/from` | staged, hint push/try_push/pop atau `vec[...]` | R | BM; SFI Builtin |
+| `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | staged, hint push/try_push/pop; Vec/Set/Map tanpa nama konstruktor (literal saja), nama associated tak dikenal = error generik bertutor literal, `Queue.new()` tetap staged bernama | R | BM; SFI Builtin |
 | `Span[T]` view, `len/is_empty`, index, scan | view borrow tanpa drop elemen | N | BM Span; STATUS Vec/Span owned |
 | `x.span()` utuh dan `x.span(a, b)`/`x.try_span(a, b)` terbatas | view setengah terbuka; `span(a,b)` trap OOB, `try_span` tak pernah trap | N | BM span(a,b); STATUS Span range (trap = pilihan koordinator belum diratifikasi terpisah) |
-| sub-span `Span.span(...)` / `Span.slice` | sub-span dari owner, bukan dari Span | R | BM Span.slice; STATUS Span range |
+| sub-span `Span.span(...)` | sub-span dari owner, bukan dari Span; method tak dikenal lain di Span = error umum bertutor `span(a,b)`/`try_span(a,b)` dari owner | R | BM unknown Span method; STATUS Span range |
 | `replace(i, v)` Array/Vec `ref mut` | ambil elemen keluar, bounds-check semua mode | N | BM replace; STATUS Span range |
 | index sebagai borrow, move-out elemen owned | elemen owned dibaca lewat borrow, keluar lewat `replace`/`pop` | N | STATUS Span range collection elements |
 | elemen borrowed/`Float128` di Vec/Span | ditolak check bernama | R | SFI Vec/Span rows; BM |
@@ -255,7 +253,7 @@ API identik tujuh metode lewat `Id[T]`.
 | `Id[T]` simpan di Array/Vec/Span, `==`/`!=` | self-reference lewat id indeks+generasi+tag | N | STATUS Arena final; FFI F-BUILTIN-06 |
 | `ArenaError` pick exhaustive (`StaleId`/`ForeignId`/`OutOfBounds`) | sebab kegagalan `try_get`/`try_get_mut` tanpa panic | N | STATUS Arena final |
 | payload Arena/Pool borrowed/`Unit`/nested `Anchor` | payload owned bebas borrow saja | R | STATUS Arena final; BM Pool |
-| `Arena.pool(...)` / `Arena.bump(...)` | bukan konstruktor, bukan bagian Cat | R | STATUS Arena final Pool |
+| `Arena.bump(...)` | bukan bagian Cat; nama associated tak dikenal di Arena = error konstruktor generik bertutor `Arena[T].new()` | R | STATUS Arena final Pool |
 
 ## 8. Closure / f-string
 
@@ -334,9 +332,9 @@ hand-written/ArenaError Show + irisan return
 + irisan penolakan payload choice borrowed 23 Des 2026.
 Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (509 ID: 96 `[diterima compiler]` / 289 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah irisan `String.from` staged
-23 Des 2026, CL23) —
+ledger G2 (508 ID: 95 `[diterima compiler]` / 289 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah irisan `String.from` staged +
+pembersihan nama mati 23 Des 2026, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -346,14 +344,14 @@ dibaca sebagai persen kelengkapan bahasa.
 | 1 Modul/share/import | 7 | 0 | 9 | 1 | 17 |
 | 2 Deklarasi | 16 | 2 | 9 | 0 | 27 |
 | 3 Tipe dan generik | 16 | 1 | 6 | 0 | 23 |
-| 4 Ekspresi/operator/auto-deref | 24 | 0 | 12 | 1 | 37 |
+| 4 Ekspresi/operator/auto-deref | 24 | 0 | 10 | 1 | 35 |
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 8 | 0 | 21 |
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **117** | **8** | **67** | **2** | **194** |
+| **Total** | **117** | **8** | **65** | **2** | **192** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -718,3 +716,47 @@ compiler tidak dijalankan lokal (bukti CI).
   `Maybe[Span[T]]` lokal tetap terlacak borrow seperti
   sebelumnya (`CAT0202` saat owner dimutasi). Sumber CL23
   choice-span-payload.
+
+### Pembersihan permukaan method posisi byte (23 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  117/8/65/2 dari 192 sesudah pembersihan nama mati di bawah; 194 di atas main `b18d662` sebelum penghapusan dua entri R kelompok 4); entri R kelompok 8 yang dulu memuat nama
+  method posisi byte lama kini hanya entri sub-view bernama
+  (dihapus total pada pembersihan nama mati di bawah),
+  dengan catatan method tak dikenal lain di `Str`/`String` adalah
+  error umum bertutor `starts_with`/`ends_with`/`contains`,
+  `scan byte over text`, dan view range byte. Nama lama hilang
+  dari tabel builtin, cabang diagnostik khusus, docs aktif, dan
+  fixture penolakan bernama; penggantinya terbukti native exact
+  debug+release (`revise_str_text_walk.cat`: awal/akhir lewat
+  starts/ends + range view + scan, cari/hitung lewat scan,
+  mengandung lewat `contains`/scan) dan error umum terpin
+  (`revise_bad_str_unknown_method.cat`). Ledger tak berubah
+  (tanpa label G2 baru; baris `G2-SCALAR-FINAL` hanya dibersihkan
+  redaksinya). Sumber CL23 byte-method-surface-cleanup.
+### Penghapusan nama metode/konstruktor mati (23 Des 2026)
+
+- **Delta entri**: dua entri R kelompok 4 dihapus total (total
+  gabungan di atas main `b18d662` 117/8/65/2 dari 192, dari
+  117/8/67/2 dari 194): entri sub-view teks/Span bernama lama
+  dan entri sintaks legacy. Nama-nama itu bukan lagi permukaan
+  yang ditolak bernama: method tak dikenal di `Str`/`String`
+  adalah error umum bertutor search/scan/range view (near-miss
+  sub-view di `Vec`/`Array`/`String` tetap bertutor
+  `span`/`try_span`/range), method tak dikenal di `Span`
+  error umum bertutor `span(a, b)`/`try_span(a, b)` dari
+  owner, nama associated tak dikenal di Arena error
+  konstruktor generik bertutor `Arena[T].new()`
+  (`Arena.bump(...)` tetap R bernama, belum diputuskan
+  penghapusannya), dan Vec/Set/Map tidak punya nama
+  konstruktor (literal saja; `Queue.new()` tetap staged
+  bernama). Kata legacy adalah identifier biasa/penolakan
+  kontekstual generik; daftar guardrail internal di
+  `AGENTS.md` dipertahankan dan tidak lagi dicatat sebagai
+  entri sintaks. Entri anotasi kelompok 10 tidak berubah:
+  `@inline` tetap anotasi tak dikenal, sedangkan kata polos
+  di posisi deklarasi yang bukan nama anotasi builtin adalah
+  error deklarasi generik. Ledger -1 baris
+  `G2-PRD-14-LEGACY-SLICE` (508 ID, 95 diterima / 289
+  diputuskan / 124 diusulkan di tree gabungan). Sumber CL23
+  dead-name-surface-cleanup.

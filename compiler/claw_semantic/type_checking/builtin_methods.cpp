@@ -45,29 +45,6 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
             entries.push_back(BuiltinMethodSpec{receiverName, "len", "ref", {}, makePlainType("USize"), std::nullopt, false, staged});
             entries.push_back(BuiltinMethodSpec{receiverName, "is_empty", "ref", {}, makePlainType("Bool"), std::nullopt, false, staged});
         };
-        // Byte-position methods on text are not part of Cat (Setya,
-        // 20 Dec 2026): they force the caller to think in UTF-8
-        // bytes, against Simple and PRD section 22 point 12 (text
-        // is walked by explicit iteration, Char is a scalar).
-        // Registered only so sema rejects each by name with the
-        // scan hint; see unratifiedBuiltinMethodMessage.
-        auto addByteIndexMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{
-                receiverName,
-                "byte_at",
-                "ref",
-                {makePlainType("USize")},
-                makePlainType("UInt8"),
-                std::nullopt,
-                false,
-                true});
-        };
-        auto addByteEdgeMethods = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "first_byte", "ref", {}, makePlainType("UInt8"), std::nullopt, false, true});
-            entries.push_back(BuiltinMethodSpec{receiverName, "last_byte", "ref", {}, makePlainType("UInt8"), std::nullopt, false, true});
-            entries.push_back(BuiltinMethodSpec{receiverName, "find_byte", "ref", {makePlainType("UInt8")}, makePlainType("Int64"), std::nullopt, false, true});
-            entries.push_back(BuiltinMethodSpec{receiverName, "count_byte", "ref", {makePlainType("UInt8")}, makePlainType("USize"), std::nullopt, false, true});
-        };
         auto addTextSearchMethods = [&](const std::string& receiverName) {
             entries.push_back(BuiltinMethodSpec{receiverName, "starts_with", "ref", {asViewType(makeOwnedType(receiverName), "ref")}, makePlainType("Bool")});
             entries.push_back(BuiltinMethodSpec{receiverName, "ends_with", "ref", {asViewType(makeOwnedType(receiverName), "ref")}, makePlainType("Bool")});
@@ -113,21 +90,6 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
                     receiverName, family + "_neg", "", {}, returnType});
             }
         };
-        // Span.slice is not a Cat method: sub-spans are made with
-        // span(a, b)/try_span(a, b) on the owning Array/Vec (PRD
-        // section 22 point 4); rejected in sema with that hint.
-        auto addSliceViewMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{
-                receiverName,
-                "slice",
-                "ref",
-                {makePlainType("USize"), makePlainType("USize")},
-                asViewType(makeOwnedType(receiverName), "ref"),
-                std::nullopt,
-                true,
-                true});
-        };
-
         addSizedRefMethods("Str");
         addSizedRefMethods("String");
         addSizedRefMethods("Span");
@@ -156,8 +118,6 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
                 makePlainType("CStr"), std::nullopt, false, true});
         }
 
-        addByteIndexMethod("Str");
-        addByteEdgeMethods("Str");
         addTextSearchMethods("Str");
 
         addCapacityRefMethod("String");
@@ -177,7 +137,6 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         entries.push_back(BuiltinMethodSpec{"Str", "to_string", "ref", {}, makeOwnedType("String")});
 
         entries.push_back(BuiltinMethodSpec{"Str", "contains", "ref", {asViewType(makeOwnedType("Str"), "ref")}, makePlainType("Bool")});
-        entries.push_back(BuiltinMethodSpec{"Str", "contains_byte", "ref", {makePlainType("UInt8")}, makePlainType("Bool"), std::nullopt, false, true});
 
         ResolvedType int32Type = makePlainType("Int32");
         ResolvedType byteRange = makePlainType("Range");
@@ -186,8 +145,6 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         safeStrRange.params.push_back(asViewType(makeOwnedType("Str"), "ref"));
         entries.push_back(BuiltinMethodSpec{
             "Str", "get", "ref", {byteRange}, safeStrRange, std::nullopt, true});
-
-        addSliceViewMethod("Span");
 
         for (const std::string integerType :
              {"Int8", "Int16", "Int32", "Int64", "Int128",
@@ -224,12 +181,6 @@ std::string unratifiedBuiltinMethodMessage(
     const std::string& methodName) {
     const std::string call = "`" + receiverName + "." + methodName + "(...)`";
     std::string hint;
-    if (receiverName == "Arena" && methodName == "pool") {
-        return "`Arena.pool(...)` is not a constructor. Hint: the fixed-capacity "
-            "profile is its own type: bind `var pool: Pool[T, N] = Pool[T, N].new()` "
-            "with a compile-time capacity `N`; a full pool behaves like allocation "
-            "failure (`alloc` aborts, `try_alloc` returns `None`).";
-    }
     if (receiverName == "Arena" && methodName == "bump") {
         return "`Arena.bump(...)` is not part of Cat: there is no mixed-type bump "
             "arena. Hint: use one `Arena[T]` (or `Pool[T, N]`) per payload type; "
@@ -256,16 +207,7 @@ std::string unratifiedBuiltinMethodMessage(
                "across the `foreign c` boundary today; there is no "
                "implicit text-to-`raw CStr` conversion.";
     }
-    if (methodName == "byte_at" || methodName == "first_byte" ||
-        methodName == "last_byte" || methodName == "find_byte" ||
-        methodName == "count_byte" || methodName == "contains_byte") {
-        return call + " is not part of Cat: text is UTF-8, and a byte "
-               "position is not a character position. Hint: walk the "
-               "bytes explicitly with `scan byte over text { ... }` "
-               "(each item is a `UInt8`), take a byte-range view "
-               "`text[start..end]`, or compare whole text with "
-               "`starts_with`/`ends_with`/`contains`.";
-    } else if (receiverName == "Vec" &&
+    if (receiverName == "Vec" &&
                (methodName == "truncate" || methodName == "clear" ||
                 methodName == "reserve" || methodName == "shrink_to_fit")) {
         hint = "Hint: grow and shrink a Vec with push, try_push and pop today; "
@@ -280,10 +222,6 @@ std::string unratifiedBuiltinMethodMessage(
     } else if (methodName == "has_capacity") {
         hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "
                "has not been decided yet.";
-    } else if (methodName == "slice") {
-        hint = "Hint: make a sub-span from the owning collection with "
-               "`values.span(start, end)` or `values.try_span(start, end)`, "
-               "or index/`scan` this span directly.";
     } else {
         hint = "Hint: use the supported methods on `" + receiverName + "` instead.";
     }
@@ -341,8 +279,9 @@ std::string nearMissMethodHint(
                methodName + "(...)`.";
     }
     // Sub-views are spans, not slices (PRD section 22 point 4);
-    // Span.slice itself is registered staged above, so this
-    // covers the owning collections.
+    // this near-miss covers the owning collections and String.
+    // A Str receiver falls through to the generic text tutor
+    // below, and a Span receiver to the generic span tutor.
     if (methodName == "slice" &&
         (receiverName == "Vec" || receiverName == "Array")) {
         return " Hint: Cat has no `slice`; take a sub-span from "
@@ -350,12 +289,44 @@ std::string nearMissMethodHint(
                "out of range) or `values.try_span(start, end)` "
                "(returns `Maybe[Span[T]]`).";
     }
-    if (methodName == "slice" &&
-        (receiverName == "Str" || receiverName == "String")) {
+    if (methodName == "slice" && receiverName == "String") {
         return " Hint: Cat has no `slice` on text; take a "
-               "byte-range view with `text[start..end]`" +
+               "byte-range view with `text[start..end]` after "
+               "borrowing it with `text.as_str()`.";
+    }
+    // Any unknown method on a Span gets the same generic tutor:
+    // sub-spans are made from the owning collection, never from
+    // the span itself (PRD section 22 point 4).
+    if (receiverName == "Span") {
+        return " Hint: a `Span` is a borrowed view; take a "
+               "sub-span from the owning collection with "
+               "`values.span(start, end)` (traps out of range) "
+               "or `values.try_span(start, end)` (returns "
+               "`Maybe[Span[T]]`), or index/`scan` this span "
+               "directly.";
+    }
+    // Any other unknown method on text gets the same generic
+    // tutor: Cat has no byte-position methods on text (Setya,
+    // 2026-12-20, names removed from the active surface
+    // 2026-12-23), so the ways that exist are whole-text search,
+    // an explicit byte walk, and byte-range views. The hint
+    // never names a removed method as a feature; the diagnostic
+    // itself only echoes the caller's own spelling.
+    if (receiverName == "Str" || receiverName == "String") {
+        return " Hint: text is UTF-8 and a byte position is not a "
+               "character position, so Cat has no byte-position "
+               "methods on text. Compare whole text with "
+               "`starts_with`/`ends_with`/`contains` on a `Str` "
+               "view" +
                std::string(receiverName == "String"
-                               ? " after borrowing it with `text.as_str()`."
+                               ? " (borrow first with `text.as_str()`)"
+                               : "") +
+               ", walk the bytes explicitly with "
+               "`scan byte over text { ... }` (each item is a "
+               "`UInt8`), or take a byte-range view "
+               "`text[start..end]`" +
+               std::string(receiverName == "String"
+                               ? " on the borrowed view."
                                : ".");
     }
     return "";

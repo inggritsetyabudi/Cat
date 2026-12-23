@@ -263,8 +263,9 @@ panic: arena id is out of bounds for this arena
   tanpa heap; pool penuh diperlakukan seperti OOM (`alloc` abort,
   `try_alloc` mengembalikan `None`). Tidak ada `free` per slot, tidak
   ada arena campur tipe (`bump` bukan bagian desain; kebutuhan campur
-  tipe dipenuhi beberapa `Arena[T]`/`Pool[T, N]`), dan `Arena.pool(...)`
-  bukan konstruktor. Aturan borrow, payload owned, `Id[T]`
+  tipe dipenuhi beberapa `Arena[T]`/`Pool[T, N]`). Nama associated
+  tak dikenal di Arena adalah error konstruktor generik bertutor
+  `Arena[T].new()`. Aturan borrow, payload owned, `Id[T]`
   indeks+generasi+tag, `ArenaError`, drop urutan terbalik saat
   `reset`/drop, dan semantik `get`/`get_mut` (debug panic id
   basi/asing, release bounds check) serta `try_get`/`try_get_mut`

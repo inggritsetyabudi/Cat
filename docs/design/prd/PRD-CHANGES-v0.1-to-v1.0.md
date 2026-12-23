@@ -72,7 +72,7 @@ Kolom **Versi** dibagi dua: *D* = target perubahan teks PRD, *K* = target implem
 | 26 | Range | `Range[T]`; `..` eksklusif, `..=` inklusif; `in` | D v0.1, K v0.3 | `0..=255_UInt8` selesai |
 | 27 | `scan item, i` | `i: USize` dari 0 | D v0.1, K v0.3 | iterasi range dan array |
 | 28 | Chaining | Satu `try` = satu `Result` | D v0.1 | contoh lolos |
-| 31 | Built-in | Hapus `slice(...)` publik; indexing range + `get`; hapus `.new()/.from()` koleksi | D v0.1, K v0.3 | `text[2..5]`, `get` lolos |
+| 31 | Built-in | Indexing range + `get` sebagai satu bentuk sub-view publik; literal koleksi sebagai satu bentuk konstruksi | D v0.1, K v0.3 | `text[2..5]`, `get` lolos |
 | 33 | Implicit return | Hanya ekspresi terakhir blok | D v0.1, K v0.2 | ekspresi di tengah blok → peringatan |
 | 34 | `if`/`pick` ekspresi | Aturan tipe cabang, `Never` | D v0.1, K v0.2 | cabang tipe berbeda → error |
 | 35 | Bitwise | Presedensi di atas perbandingan; hanya integer | D v0.1, K v0.5 | `a & b == c` terbaca `(a & b) == c` |

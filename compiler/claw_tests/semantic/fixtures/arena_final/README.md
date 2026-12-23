@@ -73,7 +73,7 @@ release tidak diasertakan).
 | `revise_bad_arena_final_try_get_mut_borrowed.cat` | Borrow checker: `alloc` selagi hasil `try_get_mut` hidup |
 | `revise_bad_arena_final_get_mut_borrowed.cat` | Borrow checker: `get_mut` selagi borrow `get` hidup |
 | `revise_bad_arena_final_alloc_borrowed.cat` | Borrow checker: `alloc` selagi borrow `get` hidup |
-| `revise_bad_arena_final_pool.cat` | ``error: `Arena[Node].pool(...)` is not a constructor`` + hint `Pool[T, N].new()` |
+| `revise_bad_arena_final_unknown_constructor.cat` | ``error: `Arena[Node]` has no constructor `Arena[Node].frobnicate(...)` `` + hint `Arena[T].new()` |
 | `revise_bad_arena_final_bump.cat` | ``error: `arena.bump(...)` is not part of Cat: there is no mixed-type bump arena`` |
 | `revise_pool_basic.cat` / `revise_pool_field_param.cat` | Positif Pool end-to-end: frontend (check/HIR/MIR/LIR) dan lowering native inline backend default; output exact dipin runner native |
 | `revise_bad_pool_zero_capacity.cat` | ``error: Pool capacity must be a positive integer literal`` |

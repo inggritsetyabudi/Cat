@@ -18,7 +18,16 @@ struct ParsedIntegerLiteral {
     std::string magnitude;
     std::string suffix;
     unsigned radix = 10;
+    // True when the source literal has more significant digits than
+    // any integer type can hold: magnitude then holds a sentinel
+    // above the UInt128 range instead of the exact value, so a
+    // giant literal is rejected without quadratic conversion.
+    bool magnitudeTruncated = false;
+    size_t digitCount = 0;
 };
+
+// Literal text for diagnostics, bounded for giant literals.
+std::string displayIntegerMagnitude(const ParsedIntegerLiteral& literal);
 
 struct ParsedFloatLiteral {
     // Native target IEEE bits; Float32 occupies the low 32 bits, not LLVM's
