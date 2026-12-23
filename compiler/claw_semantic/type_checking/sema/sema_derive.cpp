@@ -76,6 +76,28 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                             contract + "` already sees the derived fact.");
                     continue;
                 }
+                if (choice && contract == "Default") {
+                    // Setya, 2026-12-23: `@derive(Default)` on a
+                    // choice is rejected by name in the frontend,
+                    // whether or not `default()` is ever called:
+                    // the compiler chooses no variant for the
+                    // programmer, not even the first. No derived
+                    // implementation is registered, so a later
+                    // `Type.default()` or bound check sees no
+                    // Default fact either.
+                    reportError(
+                        annotation.span,
+                        "`@derive(Default)` on choice '" + typeName +
+                            "' is rejected by design: a choice "
+                            "chooses no variant for you, not even the "
+                            "first. Hint: construct the variant you "
+                            "mean, or write `implements " + typeName +
+                            " with Default { fn default() -> " +
+                            typeName +
+                            " { ... } }` by hand and return that "
+                            "variant from `default()`.");
+                    continue;
+                }
                 if (contract != "Show" && contract != "Default") {
                     reportError(
                         annotation.span,
@@ -166,6 +188,11 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                 if (contract != "Show" && contract != "Default") {
                     continue;
                 }
+                if (choice && contract == "Default") {
+                    // Already rejected by name in registerDerives;
+                    // checking payloads would only cascade.
+                    continue;
+                }
                 std::vector<BoundInfo> activeBounds;
                 for (const auto& param :
                      (shape ? shape->typeParams : choice->typeParams)) {
@@ -178,15 +205,25 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                                           activeBounds)) {
                         return;
                     }
+                    const bool choiceDefault =
+                        contract == "Default" &&
+                        lookupChoice(fieldType.name) != nullptr;
                     reportError(
                         span,
                         "Cannot derive '" + contract + "' for '" + typeName +
                             "': field '" + fieldName + "' has type '" +
                             fieldType.describe() +
                             "', which does not implement '" + contract +
-                            "'. Hint: implement or `@derive(" + contract +
-                            ")` for '" + fieldType.name +
-                            "', change the field type, or write "
+                            "'. Hint: " +
+                            (choiceDefault
+                                 ? "write `implements " + fieldType.name +
+                                       " with Default { ... }` by hand "
+                                       "(`@derive(Default)` on a choice "
+                                       "is rejected by design), "
+                                 : "implement or `@derive(" + contract +
+                                       ")` for '" + fieldType.name +
+                                       "', ") +
+                            "change the field type, or write "
                             "`implements " + typeName + " with " + contract +
                             " { ... }` by hand.");
                 };

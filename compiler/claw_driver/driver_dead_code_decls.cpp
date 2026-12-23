@@ -68,10 +68,11 @@
 //   * a variant of a reachable private choice that reachable
 //     code never constructs. Handling a variant in `pick` or
 //     testing it with `is` is not construction. A choice with
-//     `@derive(Default)` is exempt: which variant a derived
-//     `default` builds is not decided yet. Variants of a `share`
-//     choice are exempt with the choice (another module that
-//     imports it constructs them by bare tag).
+//     `@derive(Default)` is exempt only to avoid cascading a
+//     dead-code warning on top of the frontend rejection of that
+//     derive (Setya, 2026-12-23: rejected by design). Variants
+//     of a `share` choice are exempt with the choice (another
+//     module that imports it constructs them by bare tag).
 // `share` declarations are entry points and are never reported.
 
 namespace claw::driver {
