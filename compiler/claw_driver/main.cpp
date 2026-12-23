@@ -11,6 +11,7 @@
 #include "claw_ir/lir/lir.h"
 #include "claw_ir/mir/mir.h"
 #include "claw_ir/mir/validation/mir_validation.h"
+#include "claw_frontend/ast/builtin_type_names.h"
 #include "claw_frontend/lexer/lexer.h"
 #include "claw_frontend/parser/parser.h"
 #include "claw_driver/workspace/workspace.h"
@@ -19,6 +20,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,6 +29,126 @@
 #include <fstream>
 
 using namespace claw::driver::driver_detail;
+
+namespace {
+
+// `claw fmt` writes builtin type/contract names in their
+// lowercase surface form (Setya, 2026-12-23): any casing of a
+// builtin name in code (`Int32`, `INT32`, `Vec`, `Show`) becomes
+// `int32` / `vec` / `show`, and a numeric literal suffix follows
+// (`255_UInt8` -> `255_uint8`). Strings, char literals, and
+// comments are preserved byte for byte; user type names are not
+// in the builtin table and never change. The scan is textual,
+// like the rest of fmt: it does not parse, so a builtin spelling
+// in a position the parser would reject is still normalized.
+std::string normalizeBuiltinTypeNames(const std::string& source) {
+    const auto isIdentStart = [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+    };
+    const auto isIdentChar = [&](char c) {
+        return isIdentStart(c) || (c >= '0' && c <= '9');
+    };
+    std::string out;
+    out.reserve(source.size());
+    size_t i = 0;
+    while (i < source.size()) {
+        const char c = source[i];
+        if (c == '/' && i + 1 < source.size() && source[i + 1] == '/') {
+            const size_t end = source.find('\n', i);
+            const size_t stop = end == std::string::npos ? source.size() : end;
+            out += source.substr(i, stop - i);
+            i = stop;
+            continue;
+        }
+        if (c == '/' && i + 1 < source.size() && source[i + 1] == '*') {
+            size_t depth = 0;
+            size_t j = i;
+            while (j < source.size()) {
+                if (source[j] == '/' && j + 1 < source.size() &&
+                    source[j + 1] == '*') {
+                    ++depth;
+                    j += 2;
+                } else if (source[j] == '*' && j + 1 < source.size() &&
+                           source[j + 1] == '/') {
+                    --depth;
+                    j += 2;
+                    if (depth == 0) {
+                        break;
+                    }
+                } else {
+                    ++j;
+                }
+            }
+            out += source.substr(i, j - i);
+            i = j;
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            size_t j = i + 1;
+            while (j < source.size() && source[j] != c &&
+                   source[j] != '\n') {
+                if (source[j] == '\\' && j + 1 < source.size()) {
+                    ++j;
+                }
+                ++j;
+            }
+            if (j < source.size() && source[j] == c) {
+                ++j;
+            }
+            out += source.substr(i, j - i);
+            i = j;
+            continue;
+        }
+        if (isIdentStart(c)) {
+            size_t j = i;
+            while (j < source.size() && isIdentChar(source[j])) {
+                ++j;
+            }
+            const std::string word = source.substr(i, j - i);
+            if (const auto canonical =
+                    claw::frontend::canonicalBuiltinTypeName(word)) {
+                out += *claw::frontend::builtinTypeSurfaceName(*canonical);
+            } else {
+                out += word;
+            }
+            i = j;
+            continue;
+        }
+        if (c >= '0' && c <= '9') {
+            size_t j = i;
+            while (j < source.size() &&
+                   (isIdentChar(source[j]) || source[j] == '.')) {
+                // A '.' only continues the literal when a digit
+                // follows (1.25), never a member access (1.to).
+                if (source[j] == '.' &&
+                    (j + 1 >= source.size() || source[j + 1] < '0' ||
+                     source[j + 1] > '9')) {
+                    break;
+                }
+                ++j;
+            }
+            std::string literal = source.substr(i, j - i);
+            const size_t underscore = literal.rfind('_');
+            if (underscore != std::string::npos && underscore + 1 < literal.size()) {
+                const std::string suffix = literal.substr(underscore + 1);
+                if (const auto canonical =
+                        claw::frontend::canonicalBuiltinTypeName(suffix)) {
+                    literal = literal.substr(0, underscore + 1) +
+                              *claw::frontend::builtinTypeSurfaceName(
+                                  *canonical);
+                }
+            }
+            out += literal;
+            i = j;
+            continue;
+        }
+        out += c;
+        ++i;
+    }
+    return out;
+}
+
+} // namespace
 
 int main(int argc, char** argv) {
     const bool requestedBuild = argc > 1 &&
@@ -101,7 +223,8 @@ int main(int argc, char** argv) {
             std::cout << "Removed " << removed << (removed == 1 ? " build artifact from " : " build artifacts from ") << buildDir.string() << "\n";
             return 0;
         }
-        // fmt: idempotent brace-indent formatter, preserves strings/comments text.
+        // fmt: idempotent brace-indent formatter, preserves strings/comments
+        // text, and writes builtin type names in lowercase surface form.
         bool checkOnly = false; bool fmtTargetSeen = false; target = ".";
         for (int i = 2; i < argc; ++i) {
             const std::string_view arg(argv[i]);
@@ -122,8 +245,10 @@ int main(int argc, char** argv) {
         } else files.push_back(target);
         int changed = 0;
         for (const auto& file : files) {
-            std::ifstream in(file);
-            if (!in) { std::cerr << "claw fmt: cannot read file: " << file.string() << "\n"; return 1; }
+            std::ifstream rawIn(file);
+            if (!rawIn) { std::cerr << "claw fmt: cannot read file: " << file.string() << "\n"; return 1; }
+            const std::string original((std::istreambuf_iterator<char>(rawIn)), std::istreambuf_iterator<char>());
+            std::istringstream in(normalizeBuiltinTypeNames(original));
             std::string line, out; int depth = 0; bool blank = false;
             auto braceDelta = [](const std::string& l) {
                 int d = 0; bool str = false;
@@ -147,7 +272,6 @@ int main(int argc, char** argv) {
                 depth += braceDelta(trimmed);
                 if (depth < 0) depth = 0;
             }
-            std::ifstream orig(file); std::string original((std::istreambuf_iterator<char>(orig)), std::istreambuf_iterator<char>());
             if (original != out) {
                 ++changed;
                 if (!checkOnly) { std::ofstream o(file); o << out; if (!o) { std::cerr << "claw fmt: cannot write file: " << file.string() << "\n"; return 1; } }

@@ -110,3 +110,7 @@ Cat tidak punya operator deref `*`; `ref` dan `ref mut` dereference otomatis, sa
 ## Keputusan uninit var/val 22 Des 2026: definite assignment dataflow
 
 `var` dan `val` boleh dideklarasikan tanpa inisialisasi, wajib diisi sebelum dipakai di mana pun, dan dataflow definite assignment yang membuktikannya di semua jalur; `val` tepat sekali di semua jalur lalu immutable.
+
+## Keputusan nama tipe builtin 23 Des 2026: bebas kapital, fmt huruf kecil
+
+nama tipe/kontrak builtin bebas kapital dan artinya sama; tipe buatan pengguna tetap PascalCase, import kapital tidak berubah, `claw fmt` merapikan builtin ke bentuk kecil.

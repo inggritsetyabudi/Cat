@@ -1,4 +1,4 @@
-fn use_lowercase_array(value: array[Int32]) {
+fn use_lowercase_array(value: array[int32, 2]) {
 }
 
 fn main() {

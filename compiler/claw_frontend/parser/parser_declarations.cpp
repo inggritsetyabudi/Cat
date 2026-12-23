@@ -284,7 +284,7 @@ std::vector<Annotation> Parser::parseAnnotations() {
             }
             do {
                 consumeNameToken("Expected a contract name inside '@derive(...)'");
-                const std::string arg = previous().text;
+                const std::string arg = canonicalTypeSpelling(previous().text);
                 for (const auto& existing : annotation.args) {
                     if (existing == arg) {
                         failAt(previous(),
@@ -720,7 +720,7 @@ std::vector<TypeBound> Parser::parseBoundClause() {
                     "' in the 'with' bound clause, for example `with " +
                     bound.param + ": Show`");
         consumeNameToken("Expected a contract name after ':' in the 'with' bound clause");
-        bound.contract = previous().text;
+        bound.contract = canonicalTypeSpelling(previous().text);
         rejectQualifiedTypeName(previous(), bound.contract);
         if (check(TokenKind::LBracket)) {
             bound.contractArgs = parseBracketTypeArguments();
@@ -881,7 +881,7 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
     impl->span = spanFromToken(previous());
 
     consumeNameToken("Expected shape name after 'implements'");
-    impl->typeName = previous().text;
+    impl->typeName = canonicalTypeSpelling(previous().text);
     rejectQualifiedTypeName(previous(), impl->typeName);
     if (check(TokenKind::LBracket)) {
         // Target type arguments as written: `Box[T]` declares the
@@ -911,7 +911,7 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
             impl->bounds = parseBoundClause();
         } else {
             consumeNameToken("Expected contract name after 'with'");
-            impl->contractName = previous().text;
+            impl->contractName = canonicalTypeSpelling(previous().text);
             rejectQualifiedTypeName(previous(), *impl->contractName);
             if (check(TokenKind::LBracket)) {
                 impl->contractArgs = parseBracketTypeArguments();
@@ -1064,7 +1064,8 @@ std::unique_ptr<TypeNode> Parser::parseType() {
         // `raw CStr` (PRD section 15 example): the only raw-prefixed
         // type spelling. Sema confines it to `foreign c` signatures.
         const Token rawToken = previous();
-        if (!check(TokenKind::Identifier) || peek().text != "CStr") {
+        if (!check(TokenKind::Identifier) ||
+            canonicalBuiltinTypeName(peek().text) != std::optional<std::string>("CStr")) {
             failAt(rawToken,
                    "`raw` may only prefix `CStr` in a type, for example "
                    "`fn strlen(s: raw CStr) -> USize` inside `foreign c`. "
@@ -1146,7 +1147,7 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     }
 
     consumeNameToken("Expected type name");
-    type->name = previous().text;
+    type->name = canonicalTypeSpelling(previous().text);
     rejectQualifiedTypeName(previous(), type->name);
 
     if (check(TokenKind::LBracket)) {

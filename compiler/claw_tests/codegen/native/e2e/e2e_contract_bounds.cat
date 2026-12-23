@@ -1,4 +1,4 @@
-shape ID {
+shape RecordId {
     value: Int32
 }
 
@@ -6,7 +6,7 @@ contract Validatable {
     fn is_valid(self: ref) -> Bool
 }
 
-implements ID with Validatable {
+implements RecordId with Validatable {
     fn is_valid(self: ref) -> Bool {
         return self.value > 0
     }
@@ -16,7 +16,7 @@ implements ID with Validatable {
 // generic `with T: Validatable` bound form is frontend-tracked
 // (tests/semantic/fixtures/generic_contracts/); native generic
 // monomorphization is staged, so this native case stays concrete.
-fn check_validity(item: ref ID) {
+fn check_validity(item: ref RecordId) {
     if item.is_valid() {
         println("Valid")
     } else {
@@ -25,7 +25,7 @@ fn check_validity(item: ref ID) {
 }
 
 fn main() -> Int32 {
-    val id = ID { value: 5 }
+    val id = RecordId { value: 5 }
     check_validity(ref id)
     return 0
 }

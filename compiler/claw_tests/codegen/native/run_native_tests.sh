@@ -148,6 +148,7 @@ indexed_scan_reject_output="$ARTIFACT_DIR/revise_indexed_scan_reject.exe"
 numeric_literals_output="$ARTIFACT_DIR/revise_numeric_literals.exe"
 radix_literals_output="$ARTIFACT_DIR/revise_integer_radix_literals.exe"
 builtin_type_case_output="$ARTIFACT_DIR/revise_builtin_type_case.exe"
+builtin_case_native_output="$ARTIFACT_DIR/revise_builtin_case_native.exe"
 choice_resolution_output="$ARTIFACT_DIR/revise_choice_resolution.exe"
 workspace_output="$ARTIFACT_DIR/revise_workspace.exe"
 same_name_cross_module_output="$ARTIFACT_DIR/revise_same_name_cross_module.exe"
@@ -767,6 +768,15 @@ expected_builtin_type_case_stdout=$'hex-f-separator-ok\nhex-alpha-separator-ok\n
 if [[ "$builtin_type_case_stdout" != "$expected_builtin_type_case_stdout" ]]; then
   echo "builtin type case-insensitivity native output was unexpected:" >&2
   printf '%s\n' "$builtin_type_case_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_native/revise_builtin_case_native.cat"
+"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_builtin_case_native.cat" "$builtin_case_native_output" >/dev/null
+expect_generated_ll "$builtin_case_native_output"
+builtin_case_native_stdout="$(normalize_stdout "$builtin_case_native_output")"
+if [[ "$builtin_case_native_stdout" != $'42\ncat\nshadow\n63\n300' ]]; then
+  echo "builtin case native output was unexpected: $builtin_case_native_stdout" >&2
   exit 1
 fi
 

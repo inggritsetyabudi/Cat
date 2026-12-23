@@ -282,7 +282,7 @@
       "source": "PRD:4",
       "source_anchor": "docs/design/prd/PRD.md#4-aturan-huruf-dan-grammar-pattern-pick",
       "requirement_description": "Hanya scalar builtin tertutup yang menerima variasi case ASCII; alias ikut diterima.",
-      "source_excerpt": "| Nama builtin scalar dari daftar tertutup di bawah | Ejaan canonical; pencocokan ASCII case-insensitive | `Int32`, `int32`, `INT32` |"
+      "source_excerpt": "| Nama tipe/kontrak builtin dari daftar tertutup di bawah | Bebas kapital; pencocokan ASCII case-insensitive, satu identitas | `int32`, `Int32`, `INT32`, `vec[int32]`, `result[int32, string]` |"
     },
     {
       "id": "G2-PRD-4-LAST-WILDCARD",
@@ -310,7 +310,7 @@
       "source": "PRD:4",
       "source_anchor": "docs/design/prd/PRD.md#4-aturan-huruf-dan-grammar-pattern-pick",
       "requirement_description": "Referensi tipe buatan pengguna tetap case-sensitive; penerimaan hanya penolakan point terhadap shape Point. Kewajiban kapital deklarasi dimiliki G2-PRD-4-TYPE-CAPITAL.",
-      "source_excerpt": "Ini tidak mengubah case sensitivity nama tipe buatan pengguna, parameter generic, constructor container, varian, field, fungsi, maupun identifier lain."
+      "source_excerpt": "Ini tidak mengubah case sensitivity nama tipe buatan pengguna, parameter generic, varian, field, fungsi, maupun identifier lain"
     },
     {
       "id": "G2-PRD-4-VARIANT",
@@ -323,8 +323,8 @@
       "id": "G2-PRD-4-CONSTRUCTOR-CASE",
       "source": "PRD:4",
       "source_anchor": "docs/design/prd/PRD.md#4-aturan-huruf-dan-grammar-pattern-pick",
-      "requirement_description": "Konstruktor tipe generic dan builtin non-scalar memerlukan kapital di awal dan tetap case-sensitive.",
-      "source_excerpt": "| Konstruktor tipe generic dan builtin non-scalar | Kapital di awal | `Array`, `Range`, `Vec`, `Result` |"
+      "requirement_description": "Nama tipe/kontrak builtin daftar tertutup bebas kapital di posisi tipe, satu identitas; fmt menulis bentuk kecil; tipe buatan tetap PascalCase.",
+      "source_excerpt": "| Nama tipe/kontrak builtin dari daftar tertutup di bawah | Bebas kapital; pencocokan ASCII case-insensitive, satu identitas | `int32`, `Int32`, `INT32`, `vec[int32]`, `result[int32, string]` |"
     },
     {
       "id": "G2-PRD-4-RESULT-VARIANTS",
@@ -380,7 +380,7 @@
       "source": "PRD:4",
       "source_anchor": "docs/design/prd/PRD.md#4-aturan-huruf-dan-grammar-pattern-pick",
       "requirement_description": "Alias Int menjadi Int64, UInt menjadi UInt64 dan Float menjadi Float64; ejaan internal tetap canonical.",
-      "source_excerpt": "ejaan internal tetap canonical, dengan alias `Int` → `Int64`, `UInt` → `UInt64`, dan `Float` → `Float64`."
+      "source_excerpt": "ejaan internal tetap canonical PascalCase, dengan alias `Int` → `Int64`, `UInt` → `UInt64`, dan `Float` → `Float64`"
     },
     {
       "id": "G2-PRD-5-ELSE",

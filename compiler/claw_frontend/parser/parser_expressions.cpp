@@ -322,13 +322,15 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             // types here keeps nested generics, tuples and Array[T, N]
             // payloads working. Pool takes a payload type plus an
             // integer capacity literal.
-            if ((ident->name == "Arena" || ident->name == "Pool" ||
-                 ident->name == "Id") &&
+            const auto headCanonical = canonicalBuiltinTypeName(ident->name);
+            if (headCanonical &&
+                (*headCanonical == "Arena" || *headCanonical == "Pool" ||
+                 *headCanonical == "Id") &&
                 check(TokenKind::LBracket)) {
                 const SourceSpan span = ident->span;
                 const std::string name = ident->name;
-                const size_t expectedArity = name == "Pool" ? 2 : 1;
-                auto params = parseBracketTypeArguments(name == "Pool");
+                const size_t expectedArity = *headCanonical == "Pool" ? 2 : 1;
+                auto params = parseBracketTypeArguments(*headCanonical == "Pool");
                 auto head = std::make_unique<IdentExpr>();
                 head->span = span;
                 head->name = name;
@@ -374,8 +376,9 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             // `(` keeps the associated-call path below
             // (`Set[T].default()`, `Map[K, V].new()`), which sema
             // already names.
-            if ((ident->name == "Set" || ident->name == "Map" ||
-                 ident->name == "Queue") &&
+            if (headCanonical &&
+                (*headCanonical == "Set" || *headCanonical == "Map" ||
+                 *headCanonical == "Queue") &&
                 check(TokenKind::LBracket)) {
                 size_t depth = 0;
                 size_t scan = pos;
@@ -430,7 +433,16 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             if (check(TokenKind::LBracket) && !ident->name.empty()) {
                 const bool lowercaseName =
                     ident->name.front() >= 'a' && ident->name.front() <= 'z';
-                const bool typeArgStart =
+                // A bracket group starting with a builtin type
+                // name in any casing (`f[int32](x)`,
+                // `vec[int32].default()`) is type arguments too
+                // (Setya, 2026-12-23). A lowercase builtin name
+                // alone is a weaker signal than an uppercase
+                // type: `values[int32]` may index by a variable
+                // named `int32`, so without a following call or
+                // an associated member on a builtin head it
+                // keeps the ordinary index reading below.
+                const bool strongTypeArgStart =
                     (checkAhead(1, TokenKind::Identifier) &&
                      !tokens[pos + 1].text.empty() &&
                      tokens[pos + 1].text.front() >= 'A' &&
@@ -438,6 +450,11 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                     checkAhead(1, TokenKind::KwRef) ||
                     checkAhead(1, TokenKind::KwFn) ||
                     checkAhead(1, TokenKind::LParen);
+                const bool typeArgStart =
+                    strongTypeArgStart ||
+                    (checkAhead(1, TokenKind::Identifier) &&
+                     canonicalBuiltinTypeName(tokens[pos + 1].text)
+                         .has_value());
                 if (typeArgStart) {
                     size_t depth = 0;
                     size_t scan = pos;
@@ -482,7 +499,8 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                         expr = std::move(call);
                         continue;
                     }
-                    if (!lowercaseName && afterBracket == TokenKind::Dot) {
+                    if ((!lowercaseName || headCanonical.has_value()) &&
+                        afterBracket == TokenKind::Dot) {
                         auto member = std::make_unique<MemberExpr>();
                         member->span = ident->span;
                         member->typeArgs = parseBracketTypeArguments(true);
@@ -498,7 +516,7 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                         expr = std::move(member);
                         continue;
                     }
-                    if (lowercaseName) {
+                    if (lowercaseName && strongTypeArgStart) {
                         failAtCurrent(
                             "Type arguments after '" + ident->name +
                             "' must be followed by a call, for example `" +
@@ -800,7 +818,41 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         // stay staged (Set/Map types are frontend-tracked, storage
         // lowering is not), named here instead of being misread as
         // a call or a shape literal.
-        if (identToken.text == "vec" && check(TokenKind::LBracket)) {
+        // `vec[int32].default()` is an associated call on the
+        // Vec type (builtin names are case-insensitive), not a
+        // one-element literal: a bracket group starting with a
+        // type and closing before `.` goes to the postfix
+        // associated-call path. A literal element that is a
+        // variable named like a builtin type keeps the literal
+        // reading in every other position (`vec[int32]`), and
+        // `vec[(int32)].len()` spells it before a member call.
+        const bool vecTypeAssociatedCall =
+            identToken.text == "vec" && check(TokenKind::LBracket) &&
+            pos + 1 < tokens.size() &&
+            ((tokens[pos + 1].kind == TokenKind::Identifier &&
+              (!tokens[pos + 1].text.empty() &&
+               ((tokens[pos + 1].text.front() >= 'A' &&
+                 tokens[pos + 1].text.front() <= 'Z') ||
+                canonicalBuiltinTypeName(tokens[pos + 1].text)
+                    .has_value()))) ||
+             tokens[pos + 1].kind == TokenKind::KwRef ||
+             tokens[pos + 1].kind == TokenKind::KwFn ||
+             tokens[pos + 1].kind == TokenKind::LParen) &&
+            [&] {
+                size_t depth = 0;
+                for (size_t scan = pos; scan < tokens.size(); ++scan) {
+                    if (tokens[scan].kind == TokenKind::LBracket) {
+                        ++depth;
+                    } else if (tokens[scan].kind == TokenKind::RBracket &&
+                               --depth == 0) {
+                        return scan + 1 < tokens.size() &&
+                               tokens[scan + 1].kind == TokenKind::Dot;
+                    }
+                }
+                return false;
+            }();
+        if (identToken.text == "vec" && check(TokenKind::LBracket) &&
+            !vecTypeAssociatedCall) {
             advance();
             auto vec = std::make_unique<ArrayExpr>();
             vec->span = spanFromToken(identToken);

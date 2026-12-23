@@ -242,21 +242,34 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
     if (!objectIdent) {
         return false;
     }
-    const std::string& typeName = objectIdent->name;
+    // Builtin type names are case-insensitive (Setya,
+    // 2026-12-23): `int32.default()` and `vec[int32].default()`
+    // name the same type as the capitalized spelling. A
+    // same-named variable keeps the ordinary method reading
+    // (checked below), and the resolved head is rewritten to
+    // the canonical name for later passes.
+    const std::string typeName = canonicalTypeName(objectIdent->name);
+    const bool builtinName = typeName != objectIdent->name ||
+                             typeCatalog.isBuiltinTypeName(typeName);
     const bool isTypeParam =
         std::find(currentTypeParams.begin(), currentTypeParams.end(),
-                  typeName) != currentTypeParams.end();
+                  objectIdent->name) != currentTypeParams.end();
     const bool uppercaseName =
-        !typeName.empty() && typeName.front() >= 'A' && typeName.front() <= 'Z';
-    if (!isTypeParam && !uppercaseName && member->typeArgs.empty()) {
+        !objectIdent->name.empty() && objectIdent->name.front() >= 'A' &&
+        objectIdent->name.front() <= 'Z';
+    if (!isTypeParam && !uppercaseName && !builtinName &&
+        member->typeArgs.empty()) {
         return false;
     }
-    const auto objectSymbol = lookupSymbol(typeName);
+    const auto objectSymbol = lookupSymbol(objectIdent->name);
     if (objectSymbol && objectSymbol->kind == SymbolKind::Variable) {
         return false; // a value named like a type: ordinary method call
     }
     if (objectSymbol && objectSymbol->kind == SymbolKind::Module) {
         return false;
+    }
+    if (builtinName && !isTypeParam) {
+        objectIdent->name = typeName;
     }
 
     // A hand-written `default` method (inherent or the Default

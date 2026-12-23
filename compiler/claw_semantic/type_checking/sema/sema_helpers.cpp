@@ -248,21 +248,26 @@ bool arenaStaticCall(
     }
     memberName = member->member;
     payloadExpr = nullptr;
+    const auto arenaHeadName = [](const std::string& name) {
+        const std::string canonical = canonicalTypeName(name);
+        return canonical == "Arena" || canonical == "Pool" ||
+                       canonical == "Id"
+                   ? canonical
+                   : std::string{};
+    };
     if (const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get())) {
-        if (objectIdent->name != "Arena" && objectIdent->name != "Pool" &&
-            objectIdent->name != "Id") {
-            return false;
-        }
-        headName = objectIdent->name;
-        return true;
+        headName = arenaHeadName(objectIdent->name);
+        return !headName.empty();
     }
     if (const auto* index = dynamic_cast<const IndexExpr*>(member->object.get())) {
         const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
-        if (!headIdent || (headIdent->name != "Arena" && headIdent->name != "Pool" &&
-            headIdent->name != "Id")) {
+        if (!headIdent) {
             return false;
         }
-        headName = headIdent->name;
+        headName = arenaHeadName(headIdent->name);
+        if (headName.empty()) {
+            return false;
+        }
         payloadExpr = index->index.get();
         return true;
     }
@@ -371,13 +376,28 @@ std::unique_ptr<TypeNode> decodeTypeExpr(const Expr* expr) {
     return nullptr;
 }
 
+IdentExpr* builtinHeadIdent(Expr* callee) {
+    auto* member = dynamic_cast<MemberExpr*>(callee);
+    if (!member) {
+        return nullptr;
+    }
+    if (auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
+        return objectIdent;
+    }
+    if (auto* index = dynamic_cast<IndexExpr*>(member->object.get())) {
+        return dynamic_cast<IdentExpr*>(index->object.get());
+    }
+    return nullptr;
+}
+
 bool isAnchorStaticConstructorCall(const Expr* callee) {
     const auto* member = dynamic_cast<const MemberExpr*>(callee);
     if (!member) {
         return false;
     }
     const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get());
-    return objectIdent && objectIdent->name == "Anchor" && member->member == "new";
+    return objectIdent && canonicalTypeName(objectIdent->name) == "Anchor" &&
+           member->member == "new";
 }
 
 bool isStringFromCall(const Expr* callee) {
@@ -386,7 +406,8 @@ bool isStringFromCall(const Expr* callee) {
         return false;
     }
     const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get());
-    return objectIdent && objectIdent->name == "String" && member->member == "from";
+    return objectIdent && canonicalTypeName(objectIdent->name) == "String" &&
+           member->member == "from";
 }
 
 bool isCharFromCall(const Expr* callee) {
@@ -395,7 +416,8 @@ bool isCharFromCall(const Expr* callee) {
         return false;
     }
     const auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get());
-    return objectIdent && objectIdent->name == "Char" && member->member == "from";
+    return objectIdent && canonicalTypeName(objectIdent->name) == "Char" &&
+           member->member == "from";
 }
 
 bool isStaticStringLiteral(const Expr* expr) {

@@ -1,0 +1,9 @@
+// Builtin names ignore capitalization, so a user type spelled
+// like one (ID is the same name as Id) is rejected by name.
+shape ID {
+    value: int32,
+}
+
+fn main() -> int32 {
+    return 0
+}

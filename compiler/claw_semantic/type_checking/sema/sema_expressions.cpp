@@ -4,6 +4,7 @@
 #include "claw_semantic/type_checking/numeric_literals.h"
 
 #include "claw_frontend/ast/ast.h"
+#include "claw_frontend/ast/builtin_type_names.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -657,7 +658,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             return type;
         }
         const auto sym = lookupSymbol(ident->name);
-        if (ident->name == "ArenaError" &&
+        if (canonicalTypeName(ident->name) == "ArenaError" &&
             (!sym || sym->kind == SymbolKind::Choice)) {
             // The injected builtin choice declaration makes the name
             // resolve; as a value it is still a type, not a case.
@@ -667,8 +668,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 "failure payload of `try_get` / `try_get_mut`, and its cases "
                 "(`StaleId`, `ForeignId`, `OutOfBounds`) are handled with `pick`.");
             type = makeUnknownType(ident->name);
-        } else if (!sym && (ident->name == "Arena" || ident->name == "Pool" ||
-                            ident->name == "Id")) {
+        } else if (!sym && (canonicalTypeName(ident->name) == "Arena" ||
+                            canonicalTypeName(ident->name) == "Pool" ||
+                            canonicalTypeName(ident->name) == "Id")) {
+            ident->name = canonicalTypeName(ident->name);
             reportError(
                 ident,
                 ident->name == "Pool"
@@ -683,8 +686,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                : "; handles only come from `arena.alloc(...)` or "
                                  "`arena.try_alloc(...)`."));
             type = makeUnknownType(ident->name);
-        } else if (!sym && (ident->name == "Set" || ident->name == "Map" ||
-                            ident->name == "Queue")) {
+        } else if (!sym && (canonicalTypeName(ident->name) == "Set" ||
+                            canonicalTypeName(ident->name) == "Map" ||
+                            canonicalTypeName(ident->name) == "Queue")) {
+            ident->name = canonicalTypeName(ident->name);
             // A known staged collection type spelled as a value is
             // not an undefined variable: name the type, its staged
             // literal/storage boundary, and the sequence that works
@@ -751,11 +756,15 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         // encoding. The staged collections `Set[T]` / `Map[K, V]` /
         // `Queue[T]` reach here the same way; without this they were
         // misread as indexing an undefined variable.
-        if (const auto* headIdent = dynamic_cast<const IdentExpr*>(index->object.get());
-            headIdent && (headIdent->name == "Arena" || headIdent->name == "Pool" ||
-                          headIdent->name == "Id" || headIdent->name == "Set" ||
-                          headIdent->name == "Map" || headIdent->name == "Queue") &&
+        if (auto* headIdent = dynamic_cast<IdentExpr*>(index->object.get());
+            headIdent && (canonicalTypeName(headIdent->name) == "Arena" ||
+                          canonicalTypeName(headIdent->name) == "Pool" ||
+                          canonicalTypeName(headIdent->name) == "Id" ||
+                          canonicalTypeName(headIdent->name) == "Set" ||
+                          canonicalTypeName(headIdent->name) == "Map" ||
+                          canonicalTypeName(headIdent->name) == "Queue") &&
             !lookupSymbol(headIdent->name)) {
+            headIdent->name = canonicalTypeName(headIdent->name);
             std::string spelled = headIdent->name + "[T]";
             if (headIdent->name == "Pool" || headIdent->name == "Map") {
                 spelled = headIdent->name == "Pool" ? "Pool[T, N]" : "Map[K, V]";
@@ -823,6 +832,25 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         // value; a variable head indexes normally below.
         if (rejectBareIndexValue(index, type)) {
             return type;
+        }
+        // `arena[int32]` with variables named `arena` and
+        // `int32` is an ordinary index: the parser encoded the
+        // bracket group as a type argument (canonical `Int32`),
+        // so restore the variable spelling when both names are
+        // bindings in scope. Without the bindings the type
+        // reading above already reported the staged boundary.
+        if (auto* headIdent = dynamic_cast<IdentExpr*>(index->object.get());
+            headIdent && lookupSymbol(headIdent->name) &&
+            lookupSymbol(headIdent->name)->kind == SymbolKind::Variable) {
+            if (auto* indexIdent = dynamic_cast<IdentExpr*>(index->index.get());
+                indexIdent && typeCatalog.isBuiltinTypeName(indexIdent->name)) {
+                if (const auto surface = builtinTypeSurfaceName(
+                        canonicalTypeName(indexIdent->name));
+                    surface && lookupSymbol(*surface) &&
+                    lookupSymbol(*surface)->kind == SymbolKind::Variable) {
+                    indexIdent->name = *surface;
+                }
+            }
         }
         const ResolvedType objectType = analyzeExpr(index->object.get());
         if (objectType.name == "Arena" || objectType.name == "Pool" ||

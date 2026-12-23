@@ -1,6 +1,7 @@
 #include "claw_semantic/type_checking/types/types_internal.h"
 
 #include "claw_frontend/ast/ast.h"
+#include "claw_frontend/ast/builtin_type_names.h"
 
 #include <algorithm>
 #include <limits>
@@ -13,27 +14,20 @@ namespace claw::frontend {
 using namespace types_detail;
 
 std::string canonicalTypeName(std::string_view name) {
-    if (name == "str") return "Str";
-    if (name == "string") return "String";
-    std::string folded(name);
-    for (char& character : folded) {
-        if (character >= 'A' && character <= 'Z') {
-            character = static_cast<char>(character - 'A' + 'a');
-        }
+    // Builtin type/contract names are case-insensitive (Setya,
+    // 2026-12-23): one table in the frontend is the identity map
+    // for parser, sema, and fmt. The parser already canonicalizes
+    // type positions; this keeps every other name path (bounds,
+    // associated heads, decoded type arguments) on the same map.
+    if (const auto builtin = canonicalBuiltinTypeName(name)) {
+        return *builtin;
     }
-
-    static const std::unordered_map<std::string, std::string> builtinScalarNames = {
-        {"bool", "Bool"}, {"char", "Char"}, {"unit", "Unit"},
-        {"int", "Int64"}, {"int8", "Int8"}, {"int16", "Int16"}, {"int32", "Int32"},
-        {"int64", "Int64"}, {"int128", "Int128"},
-        {"uint", "UInt64"}, {"uint8", "UInt8"}, {"uint16", "UInt16"}, {"uint32", "UInt32"},
-        {"uint64", "UInt64"}, {"uint128", "UInt128"}, {"usize", "USize"},
-        {"float", "Float64"}, {"float32", "Float32"}, {"float64", "Float64"},
-        {"float128", "Float128"}};
-    const auto builtin = builtinScalarNames.find(folded);
-    if (builtin != builtinScalarNames.end()) {
-        return builtin->second;
-    }
+    // Pre-existing width aliases, not case variants: `int` is
+    // Int64, `uint` is UInt64, `float` is Float64.
+    const std::string folded = foldBuiltinName(name);
+    if (folded == "int") return "Int64";
+    if (folded == "uint") return "UInt64";
+    if (folded == "float") return "Float64";
     return std::string(name);
 }
 
