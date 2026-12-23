@@ -1353,6 +1353,17 @@ if [[ "$uninit_stdout" != $'42\n3\n3\n10\n5\n1\n1\n6\n2\n6\n2\n4\n4\n4\n3\n3\n5\
   exit 1
 fi
 
+echo "[build/pass] definite assignment around short-circuit operators on the default backend"
+uninit_short_circuit_output="$ARTIFACT_DIR/revise_uninit_short_circuit_native.exe"
+rm -f "$uninit_short_circuit_output" "${uninit_short_circuit_output%.exe}.ll"
+"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_uninit_short_circuit_native.cat" "$uninit_short_circuit_output" >/dev/null
+expect_generated_ll "$uninit_short_circuit_output"
+uninit_short_circuit_stdout="$(normalize_stdout "$uninit_short_circuit_output")"
+if [[ "$uninit_short_circuit_stdout" != $'true\n1\nfalse\n2\ntrue\n3\nfalse\n4\ntrue\n5\ntrue\n6\ntrue\n9\ntrue\n10\ntrue\nfalse\ntrue\nfalse\ntrue\nfinal\nfalse\nfinal\ntrue\n15\nfalse\n15' ]]; then
+  echo "short-circuit definite-assignment native output was unexpected: $uninit_short_circuit_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] span returned from a ref Vec parameter on the default backend"
 vec_span_return_output="$ARTIFACT_DIR/revise_vec_span_return.exe"
 rm -f "$vec_span_return_output" "${vec_span_return_output%.exe}.ll"

@@ -1,0 +1,21 @@
+// A deferred `val` assigned in the right operand of `and`
+// may already be initialized when the assignment after the
+// operator runs, so that second assignment is an error.
+fn run(flag: Bool) {
+    val value: Int32
+    val both = flag and if flag {
+        value = 1
+        true
+    } else {
+        value = 2
+        true
+    }
+    println(both)
+    value = 0
+    println(value)
+}
+
+fn main() {
+    run(true)
+    run(false)
+}

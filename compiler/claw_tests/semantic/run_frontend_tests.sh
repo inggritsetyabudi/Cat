@@ -2718,6 +2718,32 @@ run_check_fail "reading a deferred val before assignment is an error" \
 run_check_fail "compound assignment cannot initialize a deferred val" \
   "$FIXTURE_DIR/revise_bad_uninit_val_compound.cat" \
   "Cannot assign to immutable binding: value"
+# Short-circuit definite assignment (2026-12-23 audit): an
+# assignment in the right operand of `and`/`or` is conditional,
+# because that operand may never evaluate. Reading the binding
+# after the operator is possibly-uninitialized for `var`,
+# deferred `val`, and owned values alike, and assigning a
+# deferred `val` again after the operator may be its second
+# assignment. The legal shapes (assigned before, in the left
+# operand, behind a literal left operand, on both sides, read
+# only inside the right operand, overwritten after, owned
+# conditional drop) run in the native fixture
+# revise_uninit_short_circuit_native.cat.
+run_check_fail "assigned only in short-circuit and right operand is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_short_circuit_and.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> value"
+run_check_fail "assigned only in short-circuit or right operand is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_short_circuit_or.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> value"
+run_check_fail "deferred val assigned only in short-circuit right operand is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_short_circuit.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> value"
+run_check_fail "owned value assigned only in short-circuit right operand is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_short_circuit_owned.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> text"
+run_check_fail "deferred val assigned in short-circuit right operand then again may be twice" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_short_circuit_reassign.cat" \
+  "may already be initialized"
 uninit_val_never_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_uninit_val_never_assigned.cat" 2>&1)"
 if [[ "$uninit_val_never_output" != *"warning[CAT0301]: variable 'value' is declared without an initializer and is never assigned"* ]]; then
   echo "never-assigned deferred val did not warn as expected" >&2
