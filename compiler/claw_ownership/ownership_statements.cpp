@@ -271,13 +271,24 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 return;
             }
         }
-        if (bind->value && typeContainsFn(bindingType)) {
+        if (bind->value && typeContainsFnDeep(bindingType)) {
             // The new binding is the closure carrier: captures of
             // a closure literal in the initializer, and of any
             // closure binding the initializer copies or returns,
             // guard their owners until this binding's last use.
+            // A container binding (Maybe/Array/choice/shape
+            // holding the closure) is a carrier the same way,
+            // and it may not be declared outside a captured
+            // owner's scope: the closure could be called after
+            // the owner drops, the escape the MIR gate rejects
+            // at build.
             adoptClosureValue(bind->value.get(),
                               bind->backendBindingKey, closureFrameDepth);
+            if (!scopeStack.empty()) {
+                checkClosureCarrierScope(
+                    bind, bind->backendBindingKey,
+                    scopeStack.size() - 1, bind->name);
+            }
         }
 
         TrackedVar state;
@@ -304,6 +315,15 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 } else if (acquireBorrowToken(*token, bind->value.get())) {
                     state.lexicalBorrow = token;
                 }
+            } else if (!scopeStack.empty()) {
+                // No single root resolves: a view handed back
+                // from a closure call may borrow any borrow
+                // argument or capture, so guard every candidate
+                // owner until this binding's last use.
+                state.lexicalBorrow = acquireClosureCallResultTokens(
+                    bind->value.get(), bindingType,
+                    bind->backendBindingKey, bind,
+                    scopeStack.size() - 1);
             }
         }
 
@@ -434,10 +454,20 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 if (writeThroughCarrier) {
                     checkWriteThroughCarrier(assign, state);
                 } else if (isBorrowCarrierType(state.type) ||
-                           state.type.name == "Fn") {
+                           typeContainsFnDeep(state.type)) {
                     releaseLexicalBorrow(state);
                     state.lexicalBorrow.reset();
-                    if (state.type.name == "Fn") {
+                    if (!typeContainsFnDeep(state.type)) {
+                        // A view carrier rebind kills every token
+                        // the previous value acquired, including
+                        // the multi-root tokens of a closure-call
+                        // result; a closure carrier's adopt below
+                        // clones before it kills, so `f = stash(f)`
+                        // stays guarded.
+                        releaseClosureCaptureTokens(
+                            state.backendBindingKey);
+                    }
+                    if (typeContainsFnDeep(state.type)) {
                         // A closure value owns its environment:
                         // replacing it drops the old environment
                         // exactly once, like any owned rebind.
@@ -450,10 +480,22 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                                 shouldScheduleConditionalDrop(state));
                         }
                     }
-                    if (state.type.name == "Fn" && assign->value) {
+                    if (typeContainsFnDeep(state.type) && assign->value) {
                         adoptClosureValue(assign->value.get(),
                                           state.backendBindingKey,
                                           closureFrameDepth);
+                        // The receiving binding may not sit in an
+                        // outer scope than a captured owner, or
+                        // the closure could be called after the
+                        // owner drops (the MIR build rejection,
+                        // pulled into `check`); a container
+                        // wrapper does not launder the escape.
+                        if (const auto targetPosition =
+                                findBindingPosition(state.bindingIdentity)) {
+                            checkClosureCarrierScope(
+                                assign, state.backendBindingKey,
+                                targetPosition->first, ident->name);
+                        }
                     }
                     if (assign->value) {
                         if (auto token = resolveBorrowToken(assign->value.get(), state.type)) {
@@ -466,6 +508,16 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                                     "Borrowed view `" + state.type.describe() + "` would still be in use after the value it refers to is gone. Hint: keep the view inside the block where its owner lives, or return a view only from a ref parameter.");
                             } else if (acquireBorrowToken(*token, assign->value.get())) {
                                 state.lexicalBorrow = token;
+                            }
+                        } else if (isBorrowCarrierType(state.type)) {
+                            if (const auto targetPosition =
+                                    findBindingPosition(
+                                        state.bindingIdentity)) {
+                                state.lexicalBorrow =
+                                    acquireClosureCallResultTokens(
+                                        assign->value.get(), state.type,
+                                        state.backendBindingKey, assign,
+                                        targetPosition->first);
                             }
                         }
                     }
@@ -486,11 +538,52 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             return;
         }
 
+        const size_t closureFrameDepth = pendingClosureCaptureFrames.size();
         if (assign->value) {
             checkExpr(assign->value.get(), typeOfExpr(assign->value.get()).isOwned());
         }
         if (!pathReachable) {
             return;
+        }
+        if (assign->value &&
+            typeContainsFnDeep(typeOfExpr(assign->value.get()))) {
+            // Storing a value that holds a borrow-capture
+            // closure into a field or element of an outer
+            // binding is the same escape as assigning it to
+            // that binding: adopt the capture guard on the
+            // root carrier and scope-check it there. (A direct
+            // closure store is already rejected by sema; a
+            // container payload is the route that slipped.)
+            const Expr* root = assign->target.get();
+            while (root) {
+                if (const auto* member =
+                        dynamic_cast<const MemberExpr*>(root)) {
+                    root = member->object.get();
+                } else if (const auto* index =
+                               dynamic_cast<const IndexExpr*>(root)) {
+                    root = index->object.get();
+                } else {
+                    break;
+                }
+            }
+            if (const auto* rootIdent =
+                    dynamic_cast<const IdentExpr*>(root)) {
+                const auto rootIt = varStates.find(rootIdent->name);
+                if (rootIt != varStates.end() &&
+                    !rootIt->second.backendBindingKey.empty()) {
+                    duplicateClosureCaptureTokens(
+                        assign->value.get(),
+                        rootIt->second.backendBindingKey);
+                    tagPendingClosureCaptures(
+                        rootIt->second.backendBindingKey, closureFrameDepth);
+                    if (const auto rootPosition = findBindingPosition(
+                            rootIt->second.bindingIdentity)) {
+                        checkClosureCarrierScope(
+                            assign, rootIt->second.backendBindingKey,
+                            rootPosition->first, rootIdent->name);
+                    }
+                }
+            }
         }
 
         // Path mutation conflicts with every active borrow of the target
@@ -635,10 +728,14 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
     }
     if (auto* returnStmt = dynamic_cast<ReturnStmt*>(stmt)) {
         if (returnStmt->value) {
+            const size_t closureFrameDepth =
+                pendingClosureCaptureFrames.size();
             checkExpr(returnStmt->value.get(), typeOfExpr(returnStmt->value.get()).isOwned());
             if (!pathReachable) {
                 return;
             }
+            checkReturnClosureEscape(
+                returnStmt, returnStmt->value.get(), closureFrameDepth);
         }
         for (const auto& drop : collectUnwindDrops(std::nullopt)) {
             recordDropBeforeStmt(returnStmt, drop.name, drop.type, drop.bindingKey, drop.conditional);
@@ -934,10 +1031,14 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 // the inserted `val` in the body instead. Nested
                 // patterns lower through the decision tree, which
                 // drops discarded payload temporaries itself.
+                const auto* scrutineeIdent =
+                    dynamic_cast<const IdentExpr*>(pick->value.get());
                 registerPickPatternBindings(
                     branch.pattern.get(), pickedType, 0,
                     !pickUsesDecisionTree,
-                    carrierBorrow.has_value() ? &*carrierBorrow : nullptr);
+                    carrierBorrow.has_value() ? &*carrierBorrow : nullptr,
+                    scrutineeIdent ? scrutineeIdent->backendBindingKey
+                                   : std::string{});
             }
 
             for (auto& stmtInBlock : branch.body->statements) {

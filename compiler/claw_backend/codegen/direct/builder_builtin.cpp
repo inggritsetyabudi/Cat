@@ -1178,8 +1178,9 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         tag == "Array.try_span" || tag == "Vec.try_span") {
         // Span views (PRD section 22 point 4): span() covers the
         // whole owner; span(a, b) is the half-open range [a, b)
-        // and traps when a > b or b > len in every mode (the same
-        // silent llvm.trap as index bounds); try_span(a, b)
+        // and traps when a > b or b > len in every mode (the
+        // named span bounds defect, like index bounds);
+        // try_span(a, b)
         // returns Maybe[Span[T]] and never traps.
         if (!call.result.has_value()) {
             return;
@@ -1223,7 +1224,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         };
         if (!fallible) {
             // The LIR bounds-check instruction before this call
-            // already trapped out-of-range bounds.
+            // already defected on out-of-range bounds.
             values_by_identity[*call.result] = make_span(start, length);
             addresses_by_identity.erase(*call.result);
             return;

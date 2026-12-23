@@ -61,6 +61,26 @@ if(BUILD_TESTING)
     add_test(NAME frontend-inventory-audit COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/compiler/claw_tests/semantic/audit_frontend_inventory.py"
         --root "${PROJECT_SOURCE_DIR}" --quiet)
+    # Diagnostic quality: exact span/caret/help assertions over
+    # `claw check`, so it runs in both build variants.
+    add_test(NAME diagnostic-quality COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/semantic/run_diagnostic_quality_tests.py"
+        "$<TARGET_FILE:claw>")
+    # Deterministic property/fuzz gate (fixed seed): structured
+    # valid/reject/trap programs plus seeded mutation and garbage
+    # inputs. The product build also builds and runs the structured
+    # families; the no-LLVM frontend-only variant runs check-only.
+    if(CLAW_WITH_LLVM)
+        set(claw_fuzz_gate_mode "")
+    else()
+        set(claw_fuzz_gate_mode "--check-only")
+    endif()
+    add_test(NAME property-fuzz-gate COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/fuzz/run_property_fuzz_gate.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/property-fuzz-gate-artifacts"
+        ${claw_fuzz_gate_mode})
+    set_tests_properties(property-fuzz-gate PROPERTIES TIMEOUT 600)
     # CI builds the claw target before ctest; keep the registered test
     # executable present for that workflow.
     add_dependencies(claw claw-mir-analysis-tests)

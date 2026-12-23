@@ -681,7 +681,7 @@ std::vector<Diagnostic> collectDeadDeclWarnings(
                 hint = "Hint: remove it, use it from reachable code, or "
                        "mark it 'share' if other modules should use it.";
             }
-            report(node.decl->span,
+            report(spanOr(node.decl->nameSpan, node.decl->span),
                    "unused private " + kind + " '" + node.name +
                        "': it is never referenced from 'main', a 'share' "
                        "declaration, or any other entry point in this "

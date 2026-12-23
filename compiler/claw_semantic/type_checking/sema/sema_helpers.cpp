@@ -102,6 +102,76 @@ std::string stringOwnershipHint(const ResolvedType& expected, const ResolvedType
     return {};
 }
 
+std::string mismatchHint(const ResolvedType& expected, const ResolvedType& actual,
+                         const std::string& alternative) {
+    if (const std::string ownership = stringOwnershipHint(expected, actual);
+        !ownership.empty()) {
+        // stringOwnershipHint carries its own leading period; the
+        // mismatch message already ends with one.
+        return ownership.substr(1);
+    }
+    return " Hint: make this value `" + expected.describe() + "`, or " +
+        alternative + ".";
+}
+
+std::string integerRangeHint(const std::string& typeName) {
+    // Exact bounds, written out: 128-bit bounds do not fit any
+    // host integer the compiler can print with std::to_string.
+    static const std::pair<const char*, const char*> ranges[] = {
+        {"Int8", "-128 to 127"},
+        {"Int16", "-32768 to 32767"},
+        {"Int32", "-2147483648 to 2147483647"},
+        {"Int64", "-9223372036854775808 to 9223372036854775807"},
+        {"Int128", "-170141183460469231731687303715884105728 to "
+                   "170141183460469231731687303715884105727"},
+        {"UInt8", "0 to 255"},
+        {"UInt16", "0 to 65535"},
+        {"UInt32", "0 to 4294967295"},
+        {"UInt64", "0 to 18446744073709551615"},
+        {"UInt128", "0 to 340282366920938463463374607431768211455"},
+    };
+    for (const auto& [name, range] : ranges) {
+        if (typeName == name) {
+            return " Hint: `" + typeName + "` holds " + range +
+                "; use a literal inside that range, or a wider target type.";
+        }
+    }
+    return {};
+}
+
+std::string memberListHint(const std::string& ownerName, const std::string& kind,
+                           const std::vector<std::string>& names,
+                           const std::string& addFix) {
+    if (names.empty()) {
+        return " Hint: '" + ownerName + "' declares no " + kind + "; " + addFix + ".";
+    }
+    std::string list;
+    const size_t shown = std::min<size_t>(names.size(), 8);
+    for (size_t i = 0; i < shown; ++i) {
+        if (i > 0) {
+            list += (i + 1 == shown && names.size() == shown) ? " and " : ", ";
+        }
+        list += "'" + names[i] + "'";
+    }
+    if (names.size() > shown) {
+        list += ", and " + std::to_string(names.size() - shown) + " more";
+    }
+    return " Hint: '" + ownerName + "' has " + kind + " " + list +
+        "; check the spelling, or " + addFix + ".";
+}
+
+std::string argumentCountHint(const std::string& calleeName,
+                              const std::vector<ResolvedType>& paramTypes) {
+    std::string params;
+    for (size_t i = 0; i < paramTypes.size(); ++i) {
+        if (i > 0) params += ", ";
+        params += paramTypes[i].describe();
+    }
+    return ". Hint: '" + calleeName + "' takes (" + params + "); pass exactly " +
+        std::to_string(paramTypes.size()) +
+        (paramTypes.size() == 1 ? " argument." : " arguments.");
+}
+
 void inheritMaybeStrViewScope(ResolvedType& maybeType, const ResolvedType& sourceType) {
     if (isBorrowedStrMaybeType(maybeType) &&
         maybeType.params.front().name == "Str" &&
@@ -649,5 +719,63 @@ ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind) {
 }
 
 } // namespace sema_detail
+
+std::string SemanticAnalyzer::undefinedNameHint(const std::string& name) {
+    // Legacy spellings keep exactly the rejection they already
+    // have; the legacy cleanup owns their tutor, so this generic
+    // one must not fire for them.
+    static const char* legacyNames[] = {
+        "hold", "slot", "give", "look", "edit", "when", "otherwise",
+        "realm", "air", "oir", "lift", "Rune", "Bits", "break", "continue",
+    };
+    for (const char* legacy : legacyNames) {
+        if (name == legacy) return {};
+    }
+    // Visible names, innermost scope first; sorted before scoring
+    // so the suggestion never depends on hash iteration order.
+    std::vector<std::string> candidates;
+    for (Scope* scope = scopes.currentScope(); scope != nullptr;
+         scope = scope->parent) {
+        for (const auto& [candidate, symbol] : scope->symbols) {
+            if (symbol && symbol->kind != SymbolKind::Module &&
+                candidate != name) {
+                candidates.push_back(candidate);
+            }
+        }
+    }
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()),
+                     candidates.end());
+    const auto distance = [](const std::string& a, const std::string& b) {
+        std::vector<size_t> row(b.size() + 1);
+        for (size_t j = 0; j <= b.size(); ++j) row[j] = j;
+        for (size_t i = 1; i <= a.size(); ++i) {
+            size_t diagonal = row[0];
+            row[0] = i;
+            for (size_t j = 1; j <= b.size(); ++j) {
+                const size_t above = row[j];
+                row[j] = std::min({row[j] + 1, row[j - 1] + 1,
+                                   diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)});
+                diagonal = above;
+            }
+        }
+        return row[b.size()];
+    };
+    std::string best;
+    size_t bestDistance = 3; // suggest only within edit distance 2
+    for (const std::string& candidate : candidates) {
+        const size_t d = distance(name, candidate);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = candidate;
+        }
+    }
+    if (!best.empty()) {
+        return ". Hint: did you mean '" + best + "'? Names are case-sensitive.";
+    }
+    return ". Hint: check the spelling; a variable must be declared with "
+           "`val` or `var` before this use, and a function or type from "
+           "another module must be `share`d there and imported by name.";
+}
 
 } // namespace claw::frontend

@@ -916,7 +916,7 @@ run_check_fail "arena_final/discard_try_alloc" "$arena_final_dir/revise_bad_aren
 run_check_fail "arena_final/discard_try_get" "$arena_final_dir/revise_bad_arena_final_discard_try_get.cat" "the \`Result\` from \`try_get\` must be used"
 run_check_fail "arena_final/immutable_alloc" "$arena_final_dir/revise_bad_arena_final_immutable_alloc.cat" "\`alloc\` needs a mutable arena"
 run_check_fail "arena_final/pool" "$arena_final_dir/revise_bad_arena_final_pool.cat" "is not a constructor"
-run_check_fail "arena_final/bump" "$arena_final_dir/revise_bad_arena_final_bump.cat" "is not part of Cat: there is no mixed-type bump arena"
+run_check_fail "arena_final/unknown_method" "$arena_final_dir/revise_bad_arena_final_unknown_method.cat" "Type 'Arena' does not provide method 'frobnicate'"
 run_check_fail "arena_final/id_order" "$arena_final_dir/revise_bad_arena_final_id_order.cat" "handles support \`==\` and \`!=\` only"
 run_check_fail "arena_final/arity" "$arena_final_dir/revise_bad_arena_final_arity.cat" "expects 1 argument, got 0"
 run_check_fail "arena_final/float128_payload" "$arena_final_dir/revise_bad_arena_final_float128_payload.cat" "\`Float128\` cannot be an arena payload"
@@ -2332,7 +2332,7 @@ run_check_fail "Pool Show derive field rejected, tutor get element" "$generic_di
 run_check_fail "Id Show bound rejected, tutor get element" "$generic_dir/bad_id_show_bound.cat" "show that element"
 run_check_pass "Send Sync auto-derived bounds" "$generic_dir/send_sync_bounds.cat"
 run_check_pass "generic operator through bound" "$generic_dir/generic_operator.cat"
-run_check_fail "old bound spelling rejected" "$generic_dir/bad_old_bound_spelling.cat" "Contract bounds do not go inside the brackets"
+run_check_fail "bound inside brackets generic parse error" "$generic_dir/bad_bound_in_brackets.cat" "Expected ']' after type parameters"
 run_check_fail "bound unknown parameter rejected" "$generic_dir/bad_bound_unknown_param.cat" "names type parameter 'U'"
 run_check_fail "bound unknown contract rejected" "$generic_dir/bad_bound_unknown_contract.cat" "Unknown contract 'Sparkle'"
 run_check_fail "duplicate bound rejected" "$generic_dir/bad_bound_duplicate.cat" "Duplicate bound 'T: Show'"
@@ -2755,6 +2755,55 @@ run_check_fail "escaped closure capture stays lexical" \
   "error[CAT0201]: Cannot assign to \`factor\` while \`factor\` is still borrowed."
 run_check_pass "field access through ref aggregate call result" \
   "$FIXTURE_DIR/revise_ref_aggregate_field_temp.cat"
+
+# Check/build parity for closure escape and static take
+# (audit 2026-12-23): six patterns passed `check` and were
+# rejected only at build (MIR drop-while-borrowed /
+# borrowed-again). A borrow-capture closure assigned to a
+# binding outside its owner's scope is an escape however it
+# is wrapped (plain, Maybe, Array, choice payload, generic
+# identity, a storing push), returning it in a container is
+# the same escape, a second live static `take()` handle
+# borrows the pool again, and a view handed back from a
+# closure call guards its argument's owner. The legal pairs
+# (local borrow closure, call-only parameter, stored `move`
+# closure, one take handle, closure-call view used before
+# the owner changes) stay accepted.
+run_check_pass "closure escape legal pairs stay accepted" \
+  "$FIXTURE_DIR/revise_closure_escape_local_pairs.cat"
+run_check_fail "closure escape to outer variable rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_outer_assign.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through Maybe to outer variable rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_maybe_outer.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through Array to outer variable rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_array_outer.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through choice payload to outer variable rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_choice_outer.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through generic identity to outer variable rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_generic_outer.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through generic identity return rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_generic_return.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through returned container rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_return_container.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through push to outer Vec rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_push_outer.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape from branch-local owner rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_if_branch.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "second live static take handle rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_take_twice_live.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "closure-call view owner replacement rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_call_borrow_conflict.cat" \
+  "Cannot assign to \`text\` while \`text\` is still borrowed."
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,

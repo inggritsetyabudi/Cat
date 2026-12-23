@@ -866,34 +866,78 @@ ADMITTED = {
         FRONTEND / "revise_ref_aggregate_field_temp.cat",
         "7\n8\n8\n"),
 }
-# Bounds defects trap (llvm.trap + unreachable, no message): the default
-# run must trap exactly, including the signal exit.
+# Bounds defects are named traps in every mode, like integer
+# overflow: the runtime defect function prints the exact fatal
+# message (index/range and length) to stderr and aborts
+# (SIGABRT), with empty stdout. Debug and release must match
+# byte for byte.
+def _index_oob(index, length):
+    return (
+        f"fatal: index out of bounds: index {index} is not within "
+        f"length {length}; the index must be smaller than the length.\n"
+    )
+
+
+def _span_oob(start, end, length):
+    return (
+        f"fatal: span range out of bounds: span({start}, {end}) is not "
+        f"within length {length}; keep start <= end <= length, or use "
+        "try_span(...) for a checked span.\n"
+    )
+
+
+def _str_range_oob(start, end, length):
+    return (
+        f"fatal: string range out of bounds: range {start}..{end} is "
+        f"not within length {length} or not on a UTF-8 boundary; keep "
+        "both ends on UTF-8 boundaries within the length, or use "
+        "get(range) for a checked Maybe[Str] view.\n"
+    )
+
+
 DEFECTS = {
-    "fixed-array-oob": FIXTURES / "revise_fixed_array_oob.cat",
-    "vec-literal-oob": FIXTURES / "revise_vec_literal_oob.cat",
-    "span-float64-param-oob":
-        FIXTURES / "revise_span_float64_param_oob.cat",
-    "span-range-oob": FIXTURES / "revise_span_range_oob.cat",
-    "fixed-array-uint8-oob": FIXTURES / "revise_fixed_array_uint8_oob.cat",
-    "fixed-array-index-assignment-oob":
+    "fixed-array-oob": (FIXTURES / "revise_fixed_array_oob.cat", _index_oob(3, 3)),
+    "vec-literal-oob": (FIXTURES / "revise_vec_literal_oob.cat", _index_oob(3, 3)),
+    "span-float64-param-oob": (
+        FIXTURES / "revise_span_float64_param_oob.cat", _index_oob(5, 1)),
+    "span-range-oob": (FIXTURES / "revise_span_range_oob.cat", _span_oob(1, 9, 3)),
+    "span-range-reversed-oob": (
+        FIXTURES / "revise_span_range_reversed_oob.cat", _span_oob(3, 1, 3)),
+    "fixed-array-uint8-oob": (
+        FIXTURES / "revise_fixed_array_uint8_oob.cat", _index_oob(3, 3)),
+    "fixed-array-index-assignment-oob": (
         FIXTURES / "revise_fixed_array_index_assignment_oob.cat",
-    "array-compound-assign-oob":
-        FIXTURES / "revise_array_compound_assign_oob.cat",
-    "str-range-negative": FIXTURES / "revise_str_range_negative_defect.cat",
-    "str-range-reversed": FIXTURES / "revise_str_range_reversed_defect.cat",
-    "str-range-oob": FIXTURES / "revise_str_range_oob_defect.cat",
-    "str-range-utf8": FIXTURES / "revise_str_range_utf8_defect.cat",
-    "str-range-inclusive-overflow":
+        _index_oob(2, 2)),
+    "array-compound-assign-oob": (
+        FIXTURES / "revise_array_compound_assign_oob.cat", _index_oob(2, 2)),
+    "vec-store-oob": (FIXTURES / "revise_vec_store_oob.cat", _index_oob(2, 2)),
+    "span-store-oob": (FIXTURES / "revise_span_store_oob.cat", _index_oob(2, 2)),
+    # "A\u00e9B" is 4 bytes; the reported end is the exclusive end.
+    "str-range-negative": (
+        FIXTURES / "revise_str_range_negative_defect.cat",
+        _str_range_oob(-1, 1, 4)),
+    "str-range-reversed": (
+        FIXTURES / "revise_str_range_reversed_defect.cat",
+        _str_range_oob(2, 1, 4)),
+    "str-range-oob": (
+        FIXTURES / "revise_str_range_oob_defect.cat", _str_range_oob(0, 5, 4)),
+    "str-range-utf8": (
+        FIXTURES / "revise_str_range_utf8_defect.cat", _str_range_oob(0, 2, 4)),
+    "str-range-inclusive-overflow": (
         FIXTURES / "revise_str_range_inclusive_overflow_defect.cat",
-    "string-view-utf8": FIXTURES / "revise_string_view_utf8_defect.cat",
-    "replace-oob": FIXTURES / "revise_replace_oob.cat",
-    "replace-owned-oob": FIXTURES / "revise_replace_owned_oob.cat",
-    "array-owned-store-oob":
-        FIXTURES / "revise_array_owned_store_oob.cat",
-    "vec-owned-store-oob":
-        FIXTURES / "revise_vec_owned_store_oob.cat",
-    "vec-owned-replace-oob":
-        FIXTURES / "revise_vec_owned_replace_oob.cat",
+        _str_range_oob(0, 2147483648, 4)),
+    "string-view-utf8": (
+        FIXTURES / "revise_string_view_utf8_defect.cat",
+        _str_range_oob(0, 2, 4)),
+    "replace-oob": (FIXTURES / "revise_replace_oob.cat", _index_oob(3, 3)),
+    "replace-owned-oob": (
+        FIXTURES / "revise_replace_owned_oob.cat", _index_oob(2, 2)),
+    "array-owned-store-oob": (
+        FIXTURES / "revise_array_owned_store_oob.cat", _index_oob(2, 2)),
+    "vec-owned-store-oob": (
+        FIXTURES / "revise_vec_owned_store_oob.cat", _index_oob(2, 2)),
+    "vec-owned-replace-oob": (
+        FIXTURES / "revise_vec_owned_replace_oob.cat", _index_oob(1, 1)),
 }
 # Pool fatal paths: alloc on a full pool aborts like Arena OOM;
 # debug get panics on stale/foreign ids, release get keeps only
@@ -1012,14 +1056,14 @@ REJECTED = {
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "borrow-capture closure escapes its owner"),
-    # The MIR borrow gate now tracks closure captures, so the
-    # outer-assign escape is caught at the MIR -> LIR boundary
-    # (owner dropped while the closure still borrows it) before
-    # admission's staged-escape rejection, framed as a CAT0202
-    # user diagnostic.
+    # The frontend ownership check now catches the outer-assign
+    # escape at `check` (audit 2026-12-23 check/build parity),
+    # framed as a CAT0202 user diagnostic; the MIR borrow gate
+    # still tracks closure captures behind it as a second layer.
     "closure-borrow-outer-assign-staged": (
         FIXTURES / "revise_closure_borrow_outer_assign_rejected.cat",
-        "error[CAT0202]: 'text' is dropped while 'f' still borrows it"),
+        "error[CAT0202]: This borrow-capture closure escapes its "
+        "owner: `f` may still be called after `text` is gone."),
     "closure-borrow-collection-staged": (
         FIXTURES / "revise_closure_borrow_collection_rejected.cat",
         "borrow-capture closure escapes its owner"),
@@ -1204,17 +1248,23 @@ def main() -> int:
                 assert candidate_run == (0, expected, ""), (
                     f"{mode}/{name} default run mismatch: {candidate_run!r}")
 
-        # Bounds defects: default builds, run traps cleanly.
-        for name, source in DEFECTS.items():
-            candidate = artifacts / f"default-defect-{name}.exe"
-            remove_outputs(candidate)
-            result = build(runner, claw, None, source, candidate)
-            assert result.returncode == 0, (
-                f"defect/{name} default backend failed: {result.stdout}{result.stderr}")
-            candidate_run = execute(runner, candidate, f"defect/{name} default")
-            # llvm.trap lowers to ud2: SIGILL (or SIGTRAP), no output.
-            assert candidate_run[0] in (-4, -5) and candidate_run[1:] == ("", ""), (
-                f"defect/{name} default run did not trap cleanly: {candidate_run!r}")
+        # Bounds defects: named fatal message and abort (SIGABRT),
+        # exact stderr and empty stdout in debug and release.
+        for release in (False, True):
+            mode = "release" if release else "debug"
+            for name, (source, expected_stderr) in DEFECTS.items():
+                candidate = artifacts / f"default-defect-{mode}-{name}.exe"
+                remove_outputs(candidate)
+                result = build(
+                    runner, claw, None, source, candidate, release=release)
+                assert result.returncode == 0, (
+                    f"defect/{mode}/{name} default backend failed: "
+                    f"{result.stdout}{result.stderr}")
+                candidate_run = execute(
+                    runner, candidate, f"defect/{mode}/{name} default")
+                assert candidate_run == (-6, "", expected_stderr), (
+                    f"defect/{mode}/{name} run mismatch: {candidate_run!r} "
+                    f"expected stderr {expected_stderr!r}")
 
         # Pool fatal paths: default builds, run aborts with the
         # pinned diagnostic.

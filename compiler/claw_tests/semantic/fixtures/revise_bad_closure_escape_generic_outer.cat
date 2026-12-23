@@ -1,0 +1,14 @@
+// Audit 2026-12-23 (e04): the same escape through a generic
+// identity call assigned to an outer variable; the call
+// handing the closure back does not launder the capture.
+fn identity[T](value: T) -> T { return value }
+
+fn main() -> Int32 {
+    var f: fn() -> USize = || 0 as USize
+    if true {
+        val text = "cat".to_string()
+        f = identity(|| text.len())
+    }
+    println(f())
+    return 0
+}

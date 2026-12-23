@@ -4,7 +4,6 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
-#include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Value.h>
@@ -751,10 +750,12 @@ void FunctionBuilder::build_str_range_view(const LirStrRangeViewInst& view) {
     }
     builder.CreateBr(join_block);
     builder.SetInsertPoint(invalid_block);
-    llvm::Function* trap = llvm::Intrinsic::getOrInsertDeclaration(
-        module_builder.module.get(), llvm::Intrinsic::trap);
-    builder.CreateCall(trap, {});
-    builder.CreateUnreachable();
+    // Named defect with the range and length already materialized
+    // for the checks above (end is the exclusive end).
+    emit_defect_call(
+        module_builder.str_range_out_of_bounds_function(),
+        {start_i64, effective_end, length});
+
     builder.SetInsertPoint(join_block);
     values_by_identity[view.result] = slice;
     addresses_by_identity.erase(view.result);

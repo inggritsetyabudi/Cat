@@ -126,6 +126,11 @@ private:
     int lexicalScopeDepth = 0;
     std::vector<NamedBorrowScope> namedBorrowScopes;
 
+    // Tutor tail for an undefined name: a did-you-mean over the
+    // visible names when one is close, else how a name becomes
+    // visible. Empty for legacy spellings, whose rejection is
+    // owned by the legacy cleanup, not by this generic tutor.
+    std::string undefinedNameHint(const std::string& name);
     void reportError(const std::string& msg);
     void reportError(const SourceSpan& span, const std::string& msg);
     void reportError(const AstNode* node, const std::string& msg);
@@ -267,7 +272,10 @@ private:
         Expr* expr,
         const ResolvedType* expectedType = nullptr,
         bool allowNegativeIntegerMagnitude = false,
-        bool valueRequired = true);
+        bool valueRequired = true,
+        // Span of the unary '-' when allowNegativeIntegerMagnitude,
+        // so a negated-literal range error underlines `-1`, not `1`.
+        SourceSpan negatedSpan = {});
     ResolvedType analyzeIfExpr(IfExpr* ifExpr, const ResolvedType* expectedType, bool valueRequired);
     // Closure / f-string (PRD section 22 points 10-11), implemented
     // in sema_closure_fstring.cpp.

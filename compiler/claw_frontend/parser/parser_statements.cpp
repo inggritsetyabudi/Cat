@@ -123,6 +123,7 @@ std::unique_ptr<Stmt> Parser::parseBinding(bool isMutable) {
     }
     consumeNameToken("Expected variable name");
     const std::string bindingName = previous().text;
+    const SourceSpan bindingNameSpan = spanFromToken(previous());
 
     std::unique_ptr<TypeNode> bindingType;
     if (match(TokenKind::Colon)) {
@@ -135,12 +136,14 @@ std::unique_ptr<Stmt> Parser::parseBinding(bool isMutable) {
             stmt->span = bindingSpan;
             stmt->isMutable = isMutable;
             stmt->name = bindingName;
+            stmt->nameSpan = bindingNameSpan;
             stmt->type = std::move(bindingType);
             stmt->expr = parseExpression();
 
             if (match(TokenKind::KwElse)) {
                 consumeNameToken("Expected failure binding name after 'else'");
                 stmt->failName = previous().text;
+                stmt->failNameSpan = spanFromToken(previous());
                 stmt->failBlock = parseBlock();
             } else {
                 stmt->autoPropagate = true;
@@ -152,6 +155,7 @@ std::unique_ptr<Stmt> Parser::parseBinding(bool isMutable) {
         binding->span = bindingSpan;
         binding->isMutable = isMutable;
         binding->name = bindingName;
+        binding->nameSpan = bindingNameSpan;
         binding->type = std::move(bindingType);
         binding->value = parseExpression();
         return binding;
@@ -161,6 +165,7 @@ std::unique_ptr<Stmt> Parser::parseBinding(bool isMutable) {
     binding->span = bindingSpan;
     binding->isMutable = isMutable;
     binding->name = bindingName;
+    binding->nameSpan = bindingNameSpan;
     binding->type = std::move(bindingType);
     return binding;
 }
@@ -194,9 +199,11 @@ std::unique_ptr<ScanStmt> Parser::parseScan() {
     stmt->span = spanFromToken(previous());
     consumeNameToken("Expected iteration variable name");
     stmt->itemName = previous().text;
+    stmt->itemSpan = spanFromToken(previous());
     if (match(TokenKind::Comma)) {
         consumeNameToken("Expected scan index variable name after ','");
         stmt->indexName = previous().text;
+        stmt->indexSpan = spanFromToken(previous());
     }
     consume(TokenKind::KwOver, "Expected 'over' after scan variable");
     stmt->iterable = parseBlockHeaderExpression();
@@ -209,6 +216,7 @@ std::unique_ptr<ScopeStmt> Parser::parseScope() {
     stmt->span = spanFromToken(previous());
     consumeNameToken("Expected scope name after 'scope'");
     stmt->name = previous().text;
+    stmt->nameSpan = spanFromToken(previous());
     stmt->body = parseBlock();
     return stmt;
 }

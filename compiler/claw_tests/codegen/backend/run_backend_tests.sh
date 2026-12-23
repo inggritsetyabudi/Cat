@@ -407,7 +407,7 @@ array_last_factory_call_line="$(printf '%s\n' "$fixed_array_main" | grep -n 'cal
 array_scan_header_line="$(printf '%s\n' "$fixed_array_main" | awk -v call_line="$array_last_factory_call_line" '/^scan_header_[0-9]+:/ && NR > call_line { print NR; exit }' || true)"
 if [[ "$fixed_array_output" != *'define internal [3 x i32] @"revise_fixed_array::make_array"()'* ]] ||
    [[ "$fixed_array_output" != *'define internal i32 @"revise_fixed_array::select"([3 x i32] %arg.array, i64 %arg.index)'* ]] ||
-   [[ "$fixed_array_output" != *'call void @llvm.trap()'* ]] ||
+   [[ "$fixed_array_output" != *'call void @claw.runtime.defect.index_out_of_bounds(i64'* ]] ||
    [[ -z "$array_index_guard_line" || -z "$array_index_gep_line" || "$array_index_guard_line" -ge "$array_index_gep_line" ]] ||
    [[ -z "$array_scan_guard_line" || -z "$array_scan_gep_line" || "$array_scan_guard_line" -ge "$array_scan_gep_line" ]] ||
    [[ "$array_factory_call_count" != "2" || -z "$array_scan_header_line" || "$array_last_factory_call_line" -ge "$array_scan_header_line" ]]; then
@@ -489,7 +489,7 @@ fixed_array_assignment_main="$(sed -n '/define internal i32 @"revise_fixed_array
 if [[ -z "$fixed_array_assignment_main" ]] || ! printf '%s\n' "$fixed_array_assignment_main" | awk '
   /array\.index\.in_bounds.* = icmp ult i64/ { guard = NR; branch = 0; trap = 0 }
   /br i1 %array\.index\.in_bounds/ && guard && NR > guard { branch = NR }
-  /call void @llvm\.trap\(\)/ && guard && NR > guard { trap = NR }
+  /call void @claw\.runtime\.defect\.index_out_of_bounds\(i64/ && guard && NR > guard { trap = NR }
   /getelementptr inbounds \[2 x i32\], ptr %values\.addr/ { int_gep = NR }
   /getelementptr inbounds \[2 x i8\], ptr %bytes\.addr/ { uint8_gep = NR }
   /store i32 .*ptr %array\.index\.element_ptr/ {
@@ -502,7 +502,7 @@ if [[ -z "$fixed_array_assignment_main" ]] || ! printf '%s\n' "$fixed_array_assi
   }
   END { if (failed || int_stores != 1 || uint8_stores != 1) exit 1 }
 '; then
-  echo "fixed Array indexed stores must be preceded by a dynamic bounds guard/trap and bounds-checked GEP for both i32 and i8" >&2
+  echo "fixed Array indexed stores must be preceded by a dynamic bounds guard/named defect and bounds-checked GEP for both i32 and i8" >&2
   echo "$fixed_array_assignment_main" >&2
   exit 1
 fi

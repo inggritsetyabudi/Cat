@@ -62,7 +62,8 @@ void SemanticAnalyzer::validateInferredIntegerLiteral(const Expr* expr, const st
         !integerLiteralFitsTarget(literal.magnitude, targetName, target)) {
         reportError(
             integerExpr,
-            "Integer literal '" + literal.magnitude + "' does not fit target type " + targetName + ".");
+            "Integer literal '" + literal.magnitude + "' does not fit target type " + targetName + "." +
+                integerRangeHint(targetName));
     }
 }
 
@@ -107,10 +108,14 @@ ResolvedType SemanticAnalyzer::unifyBranchTypes(
                 ? canBorrowAsView(branchType, *expectedType)
                 : canAssignType(branchType, *expectedType);
             if (!compatible) {
+                const Expr* branchTail = branchValue(branchIndex);
                 reportError(
-                    owner,
+                    branchTail ? static_cast<const AstNode*>(branchTail) : owner,
                     "Branch type mismatch in " + std::string(construct) + ": expected " +
-                        expectedType->describeWithOrigin() + ", got " + branchType.describeWithOrigin() + ".");
+                        expectedType->describeWithOrigin() + ", got " + branchType.describeWithOrigin() + "." +
+                        mismatchHint(*expectedType, branchType,
+                                     "change the type this " + std::string(construct) +
+                                         " is checked against"));
             }
             commonType = *expectedType;
             hasValueBranch = true;
@@ -135,10 +140,16 @@ ResolvedType SemanticAnalyzer::unifyBranchTypes(
             continue;
         }
 
+        const Expr* branchTail = branchValue(branchIndex);
         reportError(
-            owner,
+            branchTail ? static_cast<const AstNode*>(branchTail) : owner,
             "Incompatible branch types in " + std::string(construct) + ": " +
-                commonType.describe() + " and " + candidate.describe() + ".");
+                commonType.describe() + " and " + candidate.describe() +
+                ". Hint: every branch of a value " + std::string(construct) +
+                " must produce the same type; make this branch `" +
+                commonType.describe() + "`, or change the other branches to `" +
+                candidate.describe() + "`.");
+
         commonType = makeUnknownType();
     }
 

@@ -282,8 +282,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     call->args[i].get(),
                     "Argument type mismatch: expected " +
                         paramType->describeWithOrigin() + ", got " +
-                        argType.describeWithOrigin() +
-                        stringOwnershipHint(*paramType, argType));
+                        argType.describeWithOrigin() + "." +
+                        mismatchHint(*paramType, argType,
+                                     "change the closure parameter type"));
             }
         }
         type = fnType.params.back();
@@ -398,24 +399,16 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 ? (arenaHead == "Pool" ? headType.describe()
                                        : arenaHead + "[" + payloadType.describe() + "]")
                 : arenaHead;
-            if (arenaHead == "Arena" &&
-                (arenaMember == "pool" || arenaMember == "bump")) {
+            if (arenaHead == "Arena" && arenaMember == "pool") {
                 reportError(
                     call,
-                    arenaMember == "pool"
-                        ? "`" + spelled +
-                              ".pool(...)` is not a constructor. Hint: the "
-                              "fixed-capacity profile is its own type: bind "
-                              "`var pool: Pool[T, N] = Pool[T, N].new()` with a "
-                              "compile-time capacity `N`; a full pool behaves like "
-                              "allocation failure (`alloc` aborts, `try_alloc` "
-                              "returns `None`)."
-                        : "`" + spelled +
-                              ".bump(...)` is not part of Cat: there is no "
-                              "mixed-type bump arena. Hint: use one `Arena[T]` "
-                              "(or `Pool[T, N]`) per payload type; `alloc` aborts "
-                              "on allocation failure and `try_alloc` returns "
-                              "`Maybe[Id[T]]`.");
+                    "`" + spelled +
+                        ".pool(...)` is not a constructor. Hint: the "
+                        "fixed-capacity profile is its own type: bind "
+                        "`var pool: Pool[T, N] = Pool[T, N].new()` with a "
+                        "compile-time capacity `N`; a full pool behaves like "
+                        "allocation failure (`alloc` aborts, `try_alloc` "
+                        "returns `None`).");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -568,7 +561,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(
                     call->args.front().get(),
                     "Anchor payload type mismatch: expected " + expectedPayloadType->describeWithOrigin() +
-                        ", got " + payloadType.describeWithOrigin());
+                        ", got " + payloadType.describeWithOrigin() + "." +
+                        mismatchHint(*expectedPayloadType, payloadType,
+                                     "change the Anchor payload type"));
             }
         }
 
@@ -595,11 +590,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 if (const auto variantInfo = choice_utils::resolveChoiceVariantInfo(*choiceInfo, *expectedType, calleeIdent->name)) {
                     if (call->args.size() != variantInfo->payloadTypes.size()) {
                         reportError(
-                            call,
+                            call->callee.get(),
                             "Constructor '" + calleeIdent->name + "' expects " +
                                 std::to_string(variantInfo->payloadTypes.size()) +
                                 (variantInfo->payloadTypes.size() == 1 ? " argument, got " : " arguments, got ") +
-                                std::to_string(call->args.size()));
+                                std::to_string(call->args.size()) +
+                                argumentCountHint(calleeIdent->name, variantInfo->payloadTypes));
                     }
 
                     for (size_t i = 0; i < call->args.size(); ++i) {
@@ -615,7 +611,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             reportError(
                                 call->args[i].get(),
                                 "Constructor argument type mismatch: expected " + payloadType->describeWithOrigin() +
-                                    ", got " + argType.describeWithOrigin() + stringOwnershipHint(*payloadType, argType));
+                                    ", got " + argType.describeWithOrigin() + "." +
+                                    mismatchHint(*payloadType, argType,
+                                                 "change the variant payload type"));
                         }
                     }
 
@@ -1013,7 +1011,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     // Definition checking: a parameter only has the
                     // methods its bounds promise.
                     reportError(
-                        call,
+                        spanOr(member->memberSpan, member->span),
                         "Type parameter '" + receiverType.name +
                             "' has no method '" + member->member +
                             "' from its bounds. Hint: add a bound that "
@@ -1030,7 +1028,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     const std::string builtin_hint =
                         builtinNoShowDefaultHint(receiverType, "Show");
                     reportError(
-                        call,
+                        spanOr(member->memberSpan, member->span),
                         "Type '" + receiverType.describe() +
                             "' does not implement contract 'Show', so "
                             "`show()` is not available." +
@@ -1054,13 +1052,21 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     // callee analysis instead.
                     const ShapeInfo* receiverShape =
                         lookupShapeForType(receiverType);
+                    const std::string nearMiss =
+                        builtin_methods::nearMissMethodHint(
+                            receiverType.name, member->member);
+                    const bool legacyByteMethod =
+                        member->member == "byte_at" ||
+                        member->member == "first_byte" ||
+                        member->member == "last_byte" ||
+                        member->member == "find_byte" ||
+                        member->member == "count_byte" ||
+                        member->member == "contains_byte";
                     reportError(
-                        call,
+                        spanOr(member->memberSpan, member->span),
                         "Type '" + receiverType.name +
                             "' does not provide method '" + member->member +
-                            "'." +
-                            builtin_methods::nearMissMethodHint(
-                                receiverType.name, member->member) +
+                            "'." + nearMiss +
                             (receiverShape && receiverShape->isForeign
                                  ? " Hint: only `share fn` methods of '" +
                                        receiverType.name +
@@ -1069,7 +1075,21 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                        "private to its defining module, "
                                        "so check the spelling or mark it "
                                        "`share` there."
-                                 : ""));
+                                 : (!nearMiss.empty() || legacyByteMethod
+                                        ? ""
+                                        : receiverShape
+                                              ? " Hint: check the spelling, or "
+                                                "define it in an `implements " +
+                                                    receiverType.name +
+                                                    " { fn " + member->member +
+                                                    "(self: ref) { ... } }` block."
+                                              : " Hint: check the spelling; "
+                                                "methods come from the receiver "
+                                                "type '" +
+                                                    receiverType.name +
+                                                    "', so this call needs a "
+                                                    "receiver that provides '" +
+                                                    member->member + "'.")));
                     skipCalleeAnalysis = true;
                 }
             }
@@ -1159,11 +1179,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     ? dynamic_cast<IdentExpr*>(call->callee.get())->name
                     : describeCalleeExpr(call->callee.get());
                 reportError(
-                    call,
+                    call->callee.get(),
                     "Call to '" + calleeName + "' expects " +
                         std::to_string(signature->paramTypes.size()) +
                         (signature->paramTypes.size() == 1 ? " argument, got " : " arguments, got ") +
-                        std::to_string(call->args.size()));
+                        std::to_string(call->args.size()) +
+                        argumentCountHint(calleeName, signature->paramTypes));
             }
         }
 
@@ -1269,7 +1290,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     reportError(
                         call->args[i].get(),
                         "Call argument type mismatch: expected " + instantiatedParam.describeWithOrigin() +
-                            ", got " + argType.describeWithOrigin() + stringOwnershipHint(instantiatedParam, argType));
+                            ", got " + argType.describeWithOrigin() + "." +
+                            mismatchHint(instantiatedParam, argType,
+                                         "change the parameter type"));
                 }
             }
         }

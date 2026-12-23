@@ -249,9 +249,9 @@ panic: arena id is out of bounds for this arena
   `free` per slot, dan alamat tetap lewat `static`. Lowering native
   inline-nya **terimplementasi** sejak 21 Des 2026 (G2-POOL-NATIVE),
   dan `static` Pool payload tanpa drop beserta `take()` sejak
-  keputusan Setya 21 Des 2026 (G2-STATIC-TAKE). Bump
-  campur tipe dan ref yang disimpan di dalam arena/pool tetap ditolak
-  sebagai keputusan desain, bukan penundaan. `try_get_mut` ada
+  keputusan Setya 21 Des 2026 (G2-STATIC-TAKE). Arena/pool
+  campur tipe tidak ada, dan ref yang disimpan di dalam arena/pool
+  tetap ditolak sebagai keputusan desain, bukan penundaan. `try_get_mut` ada
   (ditegaskan Setya 19 Des 2026 19:13 WIB) sebagai cermin `try_get`:
   tidak pernah panic, `Result[ref mut T, ArenaError]`, cek
   generasi+tag semua mode; `get_mut` panic pada id basi di debug
@@ -262,8 +262,8 @@ panic: arena id is out of bounds for this arena
   sebanyak `N` slot (konstanta compile-time positif, bagian dari tipe)
   tanpa heap; pool penuh diperlakukan seperti OOM (`alloc` abort,
   `try_alloc` mengembalikan `None`). Tidak ada `free` per slot, tidak
-  ada arena campur tipe (`bump` bukan bagian desain; kebutuhan campur
-  tipe dipenuhi beberapa `Arena[T]`/`Pool[T, N]`), dan `Arena.pool(...)`
+  ada arena campur tipe (kebutuhan campur tipe dipenuhi beberapa
+  `Arena[T]`/`Pool[T, N]`), dan `Arena.pool(...)`
   bukan konstruktor. Aturan borrow, payload owned, `Id[T]`
   indeks+generasi+tag, `ArenaError`, drop urutan terbalik saat
   `reset`/drop, dan semantik `get`/`get_mut` (debug panic id

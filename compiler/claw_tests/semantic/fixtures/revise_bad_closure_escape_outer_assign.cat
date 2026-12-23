@@ -1,0 +1,13 @@
+// Audit 2026-12-23 (d16): a borrow-capture closure assigned
+// to a variable declared outside the owner's scope may be
+// called after the owner drops. The MIR gate rejected this
+// at build (drop-while-borrowed); `check` rejects it too.
+fn main() -> Int32 {
+    var f: fn() -> USize = || 0 as USize
+    if true {
+        val text = "cat".to_string()
+        f = || text.len()
+    }
+    println(f())
+    return 0
+}

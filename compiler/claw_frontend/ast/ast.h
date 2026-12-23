@@ -39,6 +39,10 @@ struct TypeNode : public AstNode {
 struct ImportItem {
     std::string name;
     std::string alias;
+    // Spans of the item name and of the alias when written, so an
+    // unused-import diagnostic points at the item, not at `import`.
+    SourceSpan span;
+    SourceSpan aliasSpan;
 };
 
 struct BlockStmt;
@@ -110,6 +114,10 @@ struct CallExpr : public Expr {
 struct MemberExpr : public Expr {
     std::unique_ptr<Expr> object;
     std::string member;
+    // Span of the member name token after '.', so an unknown
+    // field/method diagnostic points at the member, not at the
+    // receiver. Invalid on synthetic member expressions.
+    SourceSpan memberSpan;
     // Type arguments of an associated call on a parameterized type,
     // `Box[Int32].default()` (PRD section 22 point 3). Empty for an
     // ordinary member access.
@@ -229,6 +237,8 @@ struct PickPattern {
 struct BindingStmt : public Stmt {
     bool isMutable = false;
     std::string name;
+    // Span of the binding name token (the node span is `val`/`var`).
+    SourceSpan nameSpan;
     std::unique_ptr<PickPattern> tuplePattern;
     std::unique_ptr<TypeNode> type;
     std::unique_ptr<Expr> value;
@@ -238,6 +248,8 @@ struct BindingStmt : public Stmt {
 struct TryStmt : public Stmt {
     bool isMutable = false;
     std::string name;
+    SourceSpan nameSpan;
+    SourceSpan failNameSpan;
     std::unique_ptr<TypeNode> type;
     std::unique_ptr<Expr> expr;
     bool autoPropagate = false;
@@ -267,6 +279,8 @@ struct LoopStmt : public Stmt {
 struct ScanStmt : public Stmt {
     std::string itemName;
     std::string indexName;
+    SourceSpan itemSpan;
+    SourceSpan indexSpan;
     std::string itemBindingKey;
     std::string indexBindingKey;
     std::unique_ptr<Expr> iterable;
@@ -275,6 +289,7 @@ struct ScanStmt : public Stmt {
 
 struct ScopeStmt : public Stmt {
     std::string name;
+    SourceSpan nameSpan;
     std::unique_ptr<BlockStmt> body;
 };
 
@@ -338,6 +353,11 @@ struct TypeBound {
 };
 
 struct Decl : public AstNode {
+    // Span of the declaration name token (the node span is the
+    // `fn`/`shape`/`choice`/`contract`/`static` keyword), so
+    // duplicate, casing, and dead-code diagnostics point at the
+    // name. Invalid on synthetic declarations.
+    SourceSpan nameSpan;
     bool isShared = false;
     std::vector<Annotation> annotations;
     bool hasAnnotation(const std::string& name) const {

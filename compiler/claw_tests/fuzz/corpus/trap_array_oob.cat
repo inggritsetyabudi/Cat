@@ -1,0 +1,10 @@
+// Corpus anchor: out-of-bounds index is a named fatal trap, never
+// a silent crash; the marker after the defect must not print.
+fn main() -> Int32 {
+    val values = [1, 2, 3]
+    var idx: USize = 3
+    println("before")
+    println(values[idx])
+    println("after")
+    return 0
+}
