@@ -2,6 +2,7 @@
 
 #include "claw_semantic/type_checking/sema.h"
 #include "claw_frontend/ast/ast.h"
+#include "claw_frontend/ast/range_literal.h"
 
 #include <algorithm>
 
@@ -43,7 +44,8 @@
 // that same bit; a conditional loop or a scan that may be
 // empty also keeps the borrow live past it, an unconditional
 // loop leaves only through `stop`/`return`, `loop false`
-// never enters, and a scan over an Array always enters. A
+// never enters, and a scan over an Array or a provably
+// non-empty range literal always enters. A
 // `try` fail block may run and then diverges (the terminal
 // fail block sema enforces), while the success path skips
 // it. A short-circuit right operand may be skipped unless a
@@ -95,6 +97,7 @@ bool spanBefore(const SourceSpan& left, const SourceSpan& right) {
 struct LastUseWalker {
     std::unordered_map<std::string, SourceSpan>& lastUseByName;
     std::unordered_set<std::string>& closureMentionedNames;
+    std::unordered_set<std::string>& escapingUseNames;
     std::unordered_map<std::string, std::vector<CarrierLivenessEvent>>& eventsByName;
     std::vector<CarrierExitEvent>& exits;
     std::unordered_map<const void*, CarrierContextInfo>& contexts;
@@ -103,6 +106,15 @@ struct LastUseWalker {
     std::unordered_map<const Stmt*, std::vector<const void*>>& stmtContext;
     const SemanticAnalyzer* semantic = nullptr;
     bool inClosure = false;
+    // Escape classification for closure carriers: an identifier
+    // use is non-escaping only in the positions expr()/stmt()
+    // explicitly allow (direct call callee, a call argument the
+    // callee cannot keep, a copy/call-result binding or rebind
+    // whose new binding adopts the capture tokens). Every other
+    // use may store, return, or capture the closure, so its
+    // capture borrow stays lexical.
+    bool identUseAllowed = false;
+    bool callArgUseAllowed = false;
     size_t nextSequence = 0;
     // Enclosing conditional/repeating bodies, outermost first.
     std::vector<const void*> context;
@@ -146,6 +158,9 @@ struct LastUseWalker {
     void noteUse(const IdentExpr* ident) {
         if (inClosure) {
             closureMentionedNames.insert(ident->name);
+        }
+        if (!identUseAllowed) {
+            escapingUseNames.insert(ident->name);
         }
         const auto existing = lastUseByName.find(ident->name);
         if (existing == lastUseByName.end() ||
@@ -191,7 +206,9 @@ struct LastUseWalker {
             return false;
         }
         const ResolvedType* targetType = semantic->lookupExprType(assign->target.get());
-        if (!targetType || !ownership_detail::isBorrowCarrierType(*targetType)) {
+        if (!targetType ||
+            (!ownership_detail::isBorrowCarrierType(*targetType) &&
+             targetType->name != "Fn")) {
             return false;
         }
         const ResolvedType* valueType =
@@ -212,10 +229,32 @@ struct LastUseWalker {
     void noteDefine(const std::string& name, const std::string& bindingKey,
                     const ResolvedType* type) {
         if (bindingKey.empty() || !type ||
-            !ownership_detail::isBorrowCarrierType(*type)) {
+            (!ownership_detail::isBorrowCarrierType(*type) &&
+             type->name != "Fn")) {
             return;
         }
         noteKill(name, bindingKey);
+    }
+
+    // Walk a binding/rebind value: a plain copy or a call whose
+    // result the new binding holds adopts the closure's capture
+    // tokens there, so closure uses inside it do not escape.
+    // Any other shape (a container, a choice payload, a field)
+    // may store the closure where no binding adopts it.
+    void adoptedValue(const Expr* node) {
+        if (dynamic_cast<const IdentExpr*>(node)) {
+            const bool saved = identUseAllowed;
+            identUseAllowed = true;
+            expr(node);
+            identUseAllowed = saved;
+        } else if (dynamic_cast<const CallExpr*>(node)) {
+            const bool saved = callArgUseAllowed;
+            callArgUseAllowed = true;
+            expr(node);
+            callArgUseAllowed = saved;
+        } else {
+            expr(node);
+        }
     }
 
     void expr(const Expr* node) {
@@ -256,8 +295,51 @@ struct LastUseWalker {
         } else if (const auto* unary = dynamic_cast<const UnaryExpr*>(node)) {
             expr(unary->operand.get());
         } else if (const auto* call = dynamic_cast<const CallExpr*>(node)) {
-            expr(call->callee.get());
-            for (const auto& arg : call->args) expr(arg.get());
+            // A direct call of the closure binding cannot keep
+            // it. A closure passed as an argument to a plain
+            // function whose result holds no closure and which
+            // receives no `ref mut` it could store it through
+            // (`apply(mul, 14)`) likewise ends with the call,
+            // the same trust a `ref` argument gets. A method
+            // argument may be stored by the receiver
+            // (`fs.push(mul)`, `arena.alloc(mul)`), and a result
+            // holding a closure may be the argument itself, so
+            // those escape unless a binding adopts the result
+            // (callArgUseAllowed, set by adoptedValue).
+            if (dynamic_cast<const IdentExpr*>(call->callee.get())) {
+                const bool saved = identUseAllowed;
+                identUseAllowed = true;
+                expr(call->callee.get());
+                identUseAllowed = saved;
+            } else {
+                expr(call->callee.get());
+            }
+            const ResolvedType* resultType =
+                semantic ? semantic->lookupExprType(node) : nullptr;
+            bool hasRefMutArg = false;
+            for (const auto& arg : call->args) {
+                if (const auto* borrow =
+                        dynamic_cast<const BorrowExpr*>(arg.get())) {
+                    hasRefMutArg = hasRefMutArg || borrow->isMutable;
+                }
+            }
+            const bool argCannotEscape =
+                callArgUseAllowed ||
+                (dynamic_cast<const IdentExpr*>(call->callee.get()) &&
+                 resultType &&
+                 !ownership_detail::typeContainsFn(*resultType) &&
+                 !hasRefMutArg);
+            for (const auto& arg : call->args) {
+                if (argCannotEscape &&
+                    dynamic_cast<const IdentExpr*>(arg.get())) {
+                    const bool saved = identUseAllowed;
+                    identUseAllowed = true;
+                    expr(arg.get());
+                    identUseAllowed = saved;
+                } else {
+                    expr(arg.get());
+                }
+            }
         } else if (const auto* member = dynamic_cast<const MemberExpr*>(node)) {
             expr(member->object.get());
         } else if (const auto* index = dynamic_cast<const IndexExpr*>(node)) {
@@ -338,7 +420,7 @@ struct LastUseWalker {
                 // rebind kills the old borrow, so its uses are
                 // recorded first: `view = view` reads the old
                 // view and must keep it live until the kill.
-                expr(assign->value.get());
+                adoptedValue(assign->value.get());
                 const auto* target =
                     dynamic_cast<const IdentExpr*>(assign->target.get());
                 noteKill(target->name, target->backendBindingKey);
@@ -349,7 +431,7 @@ struct LastUseWalker {
                 expr(assign->value.get());
             }
         } else if (const auto* binding = dynamic_cast<const BindingStmt*>(node)) {
-            expr(binding->value.get());
+            adoptedValue(binding->value.get());
             if (semantic && !binding->tuplePattern) {
                 const auto typeIt =
                     semantic->result().bindingTypes.find(binding);
@@ -404,9 +486,12 @@ struct LastUseWalker {
                 semantic ? semantic->lookupExprType(scan->iterable.get())
                          : nullptr;
             // A scan over an Array always has an element to
-            // enter with; any other scan may be empty. Every
-            // scan ends after its last item.
-            info.maySkip = !iterableType || iterableType->name != "Array";
+            // enter with, and so does a scan over a provably
+            // non-empty range literal; any other scan may be
+            // empty. Every scan ends after its last item.
+            info.maySkip = (!iterableType ||
+                            iterableType->name != "Array") &&
+                           !rangeLiteralIsNonEmpty(scan->iterable.get());
             info.fallthroughExits = true;
             inContext(scan->body.get(), info, [&] {
                 if (semantic) {
@@ -447,6 +532,7 @@ struct LastUseWalker {
 void OwnershipChecker::collectLastUses(const BlockStmt* body) {
     lastUseByName.clear();
     closureMentionedNames.clear();
+    escapingUseNames.clear();
     carrierEventsByName.clear();
     carrierExits.clear();
     carrierContexts.clear();
@@ -454,6 +540,7 @@ void OwnershipChecker::collectLastUses(const BlockStmt* body) {
     stmtSequence.clear();
     stmtContext.clear();
     LastUseWalker walker{lastUseByName, closureMentionedNames,
+                         escapingUseNames,
                          carrierEventsByName, carrierExits, carrierContexts,
                          carrierAltGroups, stmtSequence, stmtContext,
                          semantic};
@@ -488,10 +575,18 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
     std::vector<DeadCarrier> dead;
     for (const auto& [name, state] : varStates) {
         if (state.isClosureCapture || state.backendBindingKey.empty() ||
-            !ownership_detail::isBorrowCarrierType(state.type)) {
+            (!ownership_detail::isBorrowCarrierType(state.type) &&
+             state.type.name != "Fn")) {
             continue;
         }
         if (closureMentionedNames.count(name)) {
+            continue;
+        }
+        // A closure binding with an escaping use may be called
+        // after any later statement through the place it escaped
+        // to; its capture borrows stay lexical. (Ordinary
+        // carriers already guard their aliases by token.)
+        if (state.type.name == "Fn" && escapingUseNames.count(name)) {
             continue;
         }
         if (state.definedLoopDepth < loopDepth) {

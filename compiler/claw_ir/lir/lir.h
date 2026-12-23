@@ -153,6 +153,11 @@ struct LirIterNextInst {
     std::string exitLabel;
     std::string itemBindingKey;
     std::string indexBindingKey;
+    // Provably enters at least once (non-empty range literal),
+    // stamped from MIR; admission's ownership-state join then
+    // reaches the exit only through a body iteration, exactly
+    // like a scan over an Array.
+    bool mustEnter = false;
     IrSpan span;
 };
 

@@ -1,0 +1,31 @@
+// A scan over a provably non-empty range literal always enters
+// its body, like a scan over an Array: it definite-assigns an
+// uninitialized binding and a carrier rebind inside it kills
+// the previous borrow on every path to the read after the scan.
+fn main() -> Int32 {
+    var text: String
+    scan i over 0..3 {
+        text = f"step{i}"
+    }
+    println(text)
+
+    var count: Int32
+    scan i over -2..=2 {
+        count = i
+    }
+    println(count)
+
+    var a: Int32 = 10
+    var b: Int32 = 20
+    var r: ref Int32 = ref a
+    var sum: Int32 = 0
+    scan i over 0..3 {
+        r = ref b
+        sum += r + i
+    }
+    println(sum)
+    a = 99
+    println(a)
+    println(r)
+    return 0
+}

@@ -272,6 +272,22 @@ private:
     std::unordered_map<const void*, CarrierAltGroup> carrierAltGroups;
     std::unordered_map<const Stmt*, size_t> stmtSequence;
     std::unordered_map<const Stmt*, std::vector<const void*>> stmtContext;
+    // Names with a use that may let the value escape the
+    // binding's own last use (stored, returned, captured, or
+    // handed to a call that may keep it). Only consulted for
+    // borrow-capture closure carriers: their capture borrows
+    // release at the closure binding's last use exactly like a
+    // `ref` carrier, but only while every use is a direct call
+    // or a call argument that cannot keep the closure (or a
+    // copy/call result whose new binding adopts the capture
+    // tokens). An escaping use keeps the capture borrow lexical.
+    std::unordered_set<std::string> escapingUseNames;
+    // Borrow ids of the capture tokens each closure expression
+    // currently being checked acquired, one frame per closure.
+    // A binding/assignment whose value creates the closure tags
+    // those tokens with its own binding key, which is what
+    // makes the closure binding the borrow carrier.
+    std::vector<std::vector<size_t>> pendingClosureCaptureFrames;
     size_t loopDepth = 0;
     // The synthetic capture-use expression has no AST node MIR
     // lowering could key a flag clear on; the closure expression
@@ -300,6 +316,26 @@ private:
     // early. Branch joins union active borrows, so a release on
     // one path cannot hide a borrow still live on another.
     void releaseDeadLexicalBorrows(const Stmt* stmt);
+    // Borrow-capture closure carriers (ownership_borrows.cpp):
+    // tag the capture tokens created since `frameDepth` with
+    // `carrierKey`; duplicate the capture tokens of every
+    // closure binding mentioned in `source` onto `carrierKey`
+    // (a copy or a call result that may return the closure);
+    // drop every capture token tagged `carrierKey` (a rebind
+    // kills the previous closure's captures).
+    void tagPendingClosureCaptures(const std::string& carrierKey,
+                                   size_t frameDepth);
+    void duplicateClosureCaptureTokens(const Expr* source,
+                                       const std::string& carrierKey);
+    void releaseClosureCaptureTokens(const std::string& carrierKey);
+    // One binding/assignment receiving a closure value: clone
+    // the source closure bindings' capture tokens, kill the
+    // carrier's previous captures (a rebind), then tag the
+    // captures a closure literal in the value created. Cloning
+    // before the kill keeps `f = stash(f)` guarded.
+    void adoptClosureValue(const Expr* source,
+                           const std::string& carrierKey,
+                           size_t frameDepth);
     // How control can leave a loop/scan, for definite assignment:
     // MaySkipBody merges the zero-iteration path into the exit
     // state; StopOnlyExit (unconditional `loop`, `loop true`)

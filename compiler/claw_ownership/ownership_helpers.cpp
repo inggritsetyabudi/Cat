@@ -65,6 +65,18 @@ bool isBorrowCarrierType(const ResolvedType& type) {
         isBorrowedSpanMaybeType(type) || isBorrowedArenaResultType(type);
 }
 
+bool typeContainsFn(const ResolvedType& type) {
+    if (type.name == "Fn") {
+        return true;
+    }
+    for (const ResolvedType& param : type.params) {
+        if (typeContainsFn(param)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool isBorrowRootType(const ResolvedType& type) {
     // Any concrete local can be the root of a ref view, including plain
     // values such as Int32: the owner must not be mutated or moved while

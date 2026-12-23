@@ -1,0 +1,14 @@
+// A closure stored where no binding adopts its capture tokens
+// keeps the capture borrow lexical: mutating the owner before
+// the stored closure is called stays rejected.
+fn main() -> Int32 {
+    var factor: Int32 = 3
+    val mul = |x: Int32| x * factor
+    val m: Maybe[fn(Int32) -> Int32] = Some(mul)
+    factor = 4
+    pick m {
+        Some(f) { println(f(14)) }
+        None { println(0) }
+    }
+    return 0
+}
