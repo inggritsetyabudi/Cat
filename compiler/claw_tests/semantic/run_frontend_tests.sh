@@ -919,12 +919,13 @@ run_check_fail "arena_final/float128_payload" "$arena_final_dir/revise_bad_arena
 run_check_fail "arena_final/index" "$arena_final_dir/revise_bad_arena_final_index.cat" "indexing \`arena[id]\` is not supported"
 # foreign c (PRD section 22.6): signatures only in code, tracked as
 # raw-only external contracts; calls confined to raw { } behind a
-# safe wrapper. Native lowering/linking is staged and rejected by
-# name at admission (pinned in the native runners), so these are
-# check-level cases only.
+# safe wrapper. Scalar signatures lower natively; a `raw CStr`
+# parameter or return is rejected by name in the frontend at the
+# declaration, used or not (admission only sees reachable calls).
 foreign_c_dir="$FIXTURE_DIR/foreign_c"
 run_check_pass "foreign_c/basic" "$foreign_c_dir/revise_foreign_c_basic.cat"
-run_check_pass "foreign_c/cstr" "$foreign_c_dir/revise_foreign_c_cstr.cat"
+run_check_fail "foreign_c/cstr_unused_param" "$foreign_c_dir/revise_foreign_c_cstr.cat" "parameter type \`raw CStr\` is rejected by name"
+run_check_fail "foreign_c/cstr_unused_return" "$foreign_c_dir/revise_foreign_c_cstr_return.cat" "return type \`raw CStr\` is rejected by name"
 run_check_fail "foreign_c/outside_raw" "$foreign_c_dir/revise_foreign_c_outside_raw.cat" "Foreign call 'abs' may only be called inside a \`raw { }\` block"
 run_check_fail "foreign_c/wrong_arg" "$foreign_c_dir/revise_foreign_c_wrong_arg.cat" "Call argument type mismatch: expected Int32"
 run_check_fail "foreign_c/arity" "$foreign_c_dir/revise_foreign_c_arity.cat" "Call to 'abs' expects 1 argument, got 2"
@@ -2317,7 +2318,8 @@ run_check_pass "generic method admission fixture frontend complete" "$generic_di
 run_check_pass "generic implements contract and inherent" "$generic_dir/generic_implements.cat"
 run_check_pass "closure mentioning a type parameter frontend complete" "$generic_dir/closure_type_param.cat"
 run_check_pass "orphan rule local contract builtin type" "$generic_dir/orphan_local_contract.cat"
-run_check_pass "derive Show Default shape generic choice" "$generic_dir/derive_show_default.cat"
+run_check_pass "derive Show Default shape generic, Show choice" "$generic_dir/derive_show_default.cat"
+run_check_fail "derive Default choice rejected unused" "$generic_dir/bad_derive_default_choice.cat" "\`@derive(Default)\` on choice 'Color' is rejected by design"
 run_check_pass "derive Show construction form nested generic" "$generic_dir/derive_show_format.cat"
 run_check_pass "Send Sync auto-derived bounds" "$generic_dir/send_sync_bounds.cat"
 run_check_pass "generic operator through bound" "$generic_dir/generic_operator.cat"

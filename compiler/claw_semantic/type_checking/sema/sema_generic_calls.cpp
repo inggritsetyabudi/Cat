@@ -334,6 +334,16 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
             hint = " Hint: add the bound to the enclosing declaration, "
                    "for example `with " + typeName + ": Default`, so the "
                    "definition is checked against it.";
+        } else if (lookupChoice(typeName) != nullptr) {
+            // `@derive(Default)` on a choice is rejected by
+            // design (Setya, 2026-12-23); tutor the manual
+            // implementation only, never the derive.
+            hint = " Hint: construct the variant you mean, or write "
+                   "`implements " + targetType.describe() +
+                   " with Default { fn default() -> " + targetType.describe() +
+                   " { ... } }` by hand and return that variant "
+                   "(`@derive(Default)` on a choice is rejected by "
+                   "design).";
         } else {
             hint = " Hint: add `@derive(Default)` to '" + typeName +
                    "', or write `implements " + targetType.describe() +

@@ -2,8 +2,11 @@
 // 2026-12-23): every builtin below is the same type as its
 // PascalCase spelling, in every type position. User types stay
 // PascalCase (revise_bad_builtin_user_type_case.cat).
+// (`raw cstr` canonicalizes too, but a `raw CStr` signature is
+// rejected by name at the declaration; see foreign_c fixtures.)
 foreign c {
-    fn strlen(s: raw cstr) -> usize
+    fn abs(value: int32) -> int32
+    fn labs(value: int64) -> usize
 }
 
 @derive(show, default)
