@@ -21,7 +21,7 @@ shape Token {
 
 implements Token with show {
     fn show(self: ref) -> string {
-        return string.from("token")
+        return "token".to_string()
     }
 }
 
@@ -58,7 +58,7 @@ fn containers(
 static counter: int32 = 0
 
 fn main() -> int32 {
-    val point = Point { x: send_it(41), label: string.from("p") }
+    val point = Point { x: send_it(41), label: "p".to_string() }
     val token = Token { value: 1 }
     print(counter + point.x)
     print(show_it(point))
