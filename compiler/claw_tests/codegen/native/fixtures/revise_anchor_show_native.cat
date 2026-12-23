@@ -1,0 +1,104 @@
+// Anchor `Show` native lowering (PRD section 22 point 3,
+// construction form decided 2026-12-23): an `Anchor[T]` prints
+// exactly as it is constructed, `Anchor.new(payload)`, the
+// payload recursing through its own Show with no extra quoting
+// -- the one builtin heap cell whose construction expression
+// already names its whole contents. `.show()` and f-string
+// interpolation render the same owned String; derived fields,
+// container elements, Maybe payloads, hand-written and generic
+// hand-written payloads, and a `T: Show` bound recurse the same way
+// (a payload containing another Anchor stays rejected by
+// design, so there is no recursion through Anchor). `Id`/`Arena`/
+// `Pool` Show stays rejected by name in the frontend
+// (bad_id_arena_pool_show.cat): `Id` is opaque with no printing
+// (PRD section 21 point 2) and Arena/Pool have no construction
+// expression naming their elements, so their text form is
+// Setya's decision, not an invented one.
+@derive(Show)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+shape Secret {
+    code: Int32
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        println(f"secret-show {self.code}")
+        return f"secret({self.code})"
+    }
+}
+
+shape Wrap[T] {
+    value: T
+}
+
+implements Wrap[T] with Show with T: Show {
+    fn show(self: ref) -> String {
+        return f"wrap({self.value})"
+    }
+}
+
+@derive(Show)
+shape Holder {
+    cell: Anchor[Point]
+    cells: Vec[Anchor[Int32]]
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn show_anchor(value: ref Anchor[Int32]) -> String {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    val number = Anchor.new(42)
+    println(number.show())
+    println(f"number={number}")
+    println(show_anchor(ref number))
+    println(show_it(ref number))
+
+    val text = Anchor.new(String.from("cat dog"))
+    println(text.show())
+    val items = Anchor.new(vec[1, 2, 3])
+    println(items.show())
+    val point = Anchor.new(Point { x: 1, y: 2 })
+    println(point.show())
+    val secret = Anchor.new(Secret { code: 7 })
+    println(secret.show())
+    val wrapped: Anchor[Wrap[Vec[Int32]]] = Anchor.new(Wrap { value: vec[5, 6] })
+    println(wrapped.show())
+    println(f"wrapped={wrapped}")
+
+    val holder = Holder {
+        cell: Anchor.new(Point { x: 3, y: 4 }),
+        cells: vec[Anchor.new(10), Anchor.new(20)]
+    }
+    println(holder.show())
+    println(f"holder={holder}")
+    println(show_it(ref holder))
+
+    val maybe_cell: Maybe[Anchor[Int32]] = Some(Anchor.new(9))
+    println(maybe_cell.show())
+    val absent: Maybe[Anchor[Int32]] = None
+    println(absent.show())
+
+
+    // Repeated build/drop of owned results: the payload is
+    // borrowed by the rendering and dropped exactly once with
+    // its Anchor, never by the Show text.
+    var total: USize = 0
+    scan i over 0..50 {
+        val line = holder.show()
+        total = total + line.len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+    return number.get() - 42
+}
