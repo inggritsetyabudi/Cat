@@ -1,0 +1,20 @@
+// A deferred `val` assigned only in the right operand of
+// `and` is not assigned on every path, so the read after the
+// operator is possibly uninitialized.
+fn run(flag: Bool) {
+    val value: Int32
+    val both = flag and if flag {
+        value = 1
+        true
+    } else {
+        value = 2
+        true
+    }
+    println(both)
+    println(value)
+}
+
+fn main() {
+    run(true)
+    run(false)
+}

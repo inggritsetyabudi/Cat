@@ -1,0 +1,20 @@
+choice MaybeSpanView {
+    view(Maybe[Span[Int32]])
+    none
+}
+
+fn main() -> Int32 {
+    var v = vec[7, 8, 9]
+    val c: MaybeSpanView = view(Some(v.span()))
+    v.push(10)
+    pick c {
+        view(m) {
+            pick m {
+                Some(sp) { println(sp[0]) }
+                None { println(0) }
+            }
+        }
+        none { println(0) }
+    }
+    return 0
+}

@@ -1,0 +1,20 @@
+// The assignment sits in the right operand of `and`, which
+// may never evaluate: on the skipped path the read after the
+// operator still sees the uninitialized `var`.
+fn run(flag: Bool) {
+    var value: Int32
+    val both = flag and if flag {
+        value = 1
+        true
+    } else {
+        value = 2
+        true
+    }
+    println(both)
+    println(value)
+}
+
+fn main() {
+    run(true)
+    run(false)
+}

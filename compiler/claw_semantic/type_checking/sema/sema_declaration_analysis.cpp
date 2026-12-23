@@ -372,12 +372,21 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
                 variantInfo.payloadTypes.push_back(std::move(payloadType));
                 continue;
             }
-            if (payloadType.isView() && payloadType.viewScope.empty()) {
+            // A user choice is owned storage like a normal shape:
+            // it can be kept, returned, and stored after the
+            // borrowed data is gone, and borrow tracking does not
+            // follow a borrow into a choice payload. Reject every
+            // borrowed payload, not only a top-level view: Span[T]
+            // (and the tracked Maybe[Span[T]] / Maybe[Str] /
+            // Result[ref T, ArenaError] carriers) nested in a
+            // payload would otherwise escape untracked, the same
+            // rule analyzeShapeDecl applies to shape fields.
+            if (typeContainsBorrowedStorage(payloadType)) {
                 reportError(
                     payload.span,
                     "Choice '" + choice->name + "' cannot store `" + payloadType.describe() +
-                        "` directly in variant '" + variant.tag +
-                        "'. Store an owned value, use Anchor[T] for stable storage, or keep the view inside a scope block.");
+                        "` in variant '" + variant.tag +
+                        "': a choice payload must be owned, because the choice can be kept after the borrowed data is gone. Store an owned value (the collection itself instead of a Span, String instead of Str), use Anchor[T] for stable storage, or keep the borrow local and pass it directly.");
             }
             variantInfo.payloadTypes.push_back(std::move(payloadType));
         }

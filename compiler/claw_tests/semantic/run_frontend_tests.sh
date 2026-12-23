@@ -826,6 +826,10 @@ run_check_fail "test_frontend/revise_bad_shape_ref_field.cat" "$FIXTURE_DIR/revi
 run_check_fail "test_frontend/revise_bad_shape_nested_ref_field.cat" "$FIXTURE_DIR/revise_bad_shape_nested_ref_field.cat" "cannot store borrowed field 'next'"
 run_check_fail "test_frontend/revise_bad_shape_scoped_aggregate_field.cat" "$FIXTURE_DIR/revise_bad_shape_scoped_aggregate_field.cat" "cannot store borrowed field 'value'"
 run_check_fail "test_frontend/revise_bad_choice_ref_payload.cat" "$FIXTURE_DIR/revise_bad_choice_ref_payload.cat" "Choice 'MaybeRef' cannot store"
+run_check_fail "choice Span payload escape is rejected" "$FIXTURE_DIR/revise_bad_choice_span_payload.cat" "Choice 'SpanView' cannot store \`Span[Int32]\`"
+run_check_fail "choice Maybe[Span] payload is rejected" "$FIXTURE_DIR/revise_bad_choice_maybe_span_payload.cat" "Choice 'MaybeSpanView' cannot store \`Maybe[Span[Int32]]\`"
+run_check_fail "choice second Span payload is rejected" "$FIXTURE_DIR/revise_bad_choice_span_second_payload.cat" "Choice 'TaggedSpanView' cannot store \`Span[Int32]\`"
+run_check_fail "choice Maybe[Str] payload is rejected" "$FIXTURE_DIR/revise_bad_choice_maybe_str_payload.cat" "Choice 'MaybeStrView' cannot store \`Maybe[ref Str]\`"
 run_check_fail "test_frontend/revise_bad_return_local_ref.cat" "$FIXTURE_DIR/revise_bad_return_local_ref.cat" "Returned ref value must come from one of the function's ref parameters."
 
 run_check_pass "test_frontend/revise_scope_refs.cat" "$FIXTURE_DIR/revise_scope_refs.cat"
@@ -2771,6 +2775,32 @@ run_check_fail "reading a deferred val before assignment is an error" \
 run_check_fail "compound assignment cannot initialize a deferred val" \
   "$FIXTURE_DIR/revise_bad_uninit_val_compound.cat" \
   "Cannot assign to immutable binding: value"
+# Short-circuit definite assignment (2026-12-23 audit): an
+# assignment in the right operand of `and`/`or` is conditional,
+# because that operand may never evaluate. Reading the binding
+# after the operator is possibly-uninitialized for `var`,
+# deferred `val`, and owned values alike, and assigning a
+# deferred `val` again after the operator may be its second
+# assignment. The legal shapes (assigned before, in the left
+# operand, behind a literal left operand, on both sides, read
+# only inside the right operand, overwritten after, owned
+# conditional drop) run in the native fixture
+# revise_uninit_short_circuit_native.cat.
+run_check_fail "assigned only in short-circuit and right operand is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_short_circuit_and.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> value"
+run_check_fail "assigned only in short-circuit or right operand is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_short_circuit_or.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> value"
+run_check_fail "deferred val assigned only in short-circuit right operand is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_short_circuit.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> value"
+run_check_fail "owned value assigned only in short-circuit right operand is possibly uninitialized" \
+  "$FIXTURE_DIR/revise_bad_uninit_short_circuit_owned.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> text"
+run_check_fail "deferred val assigned in short-circuit right operand then again may be twice" \
+  "$FIXTURE_DIR/revise_bad_uninit_val_short_circuit_reassign.cat" \
+  "may already be initialized"
 uninit_val_never_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_uninit_val_never_assigned.cat" 2>&1)"
 if [[ "$uninit_val_never_output" != *"warning[CAT0301]: variable 'value' is declared without an initializer and is never assigned"* ]]; then
   echo "never-assigned deferred val did not warn as expected" >&2

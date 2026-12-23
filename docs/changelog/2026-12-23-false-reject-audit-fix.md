@@ -2,9 +2,11 @@
 
 Empat temuan audit program sah 23 Des 2026 (basis main
 `80c39a6` / PR #94), semuanya ditutup tanpa sintaks atau
-semantik baru; diintegrasikan di atas main `13091d2`
-(integrasi12 + safety-doc), lampiran sintaks tetap 192 entri
-(117 N / 8 C / 65 R / 2 ?) dan ledger G2 tetap 94/509.
+semantik baru; diintegrasikan di atas main `4065597`
+(#101 choice-Span + #98 short-circuit definite assignment);
+irisan ini sendiri tak mengubah lampiran sintaks
+(193 entri, 117 N / 8 C / 66 R / 2 ?) maupun ledger G2
+(95/509).
 
 ## 1. Parser: elemen literal `vec[...]` senama tipe builtin
 
@@ -97,9 +99,13 @@ tetap menolak (`fs.push(mul)` lalu mutasi `CAT0201`, scan
 batas variabel `CAT0200`, `vec[api.Point].default()` tutor
 `CAT0002`).
 
-Gate lokal tree gabungan (Linux x86_64, LLVM SDK 23.1.3,
-clang SDK): build produk 0 warning, frontend 987 kasus,
-ctest produk 12/12, build no-LLVM 0 warning + ctest 4/4.
+Gate lokal tree gabungan di atas main `4065597` (Linux
+x86_64, LLVM SDK 23.1.3, clang SDK): build produk +
+no-LLVM 0 warning, frontend 996 kasus, ctest no-LLVM 4/4,
+ctest produk 11/12 dalam satu run (satu-satunya gagal
+timeout 240 dtk `native-direct-integration` di bawah beban
+lane paralel; suite yang sama lolos rc=0 dijalankan
+sendiri).
 
 Residual jujur: batas range bukan literal (variabel,
 aritmetika konstan) tetap mungkin-kosong; closure yang

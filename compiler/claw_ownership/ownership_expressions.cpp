@@ -473,16 +473,30 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
 
         if (binary->op == "and" || binary->op == "or") {
             checkExpr(binary->left.get(), false);
-            if (auto* literal = dynamic_cast<BoolExpr*>(binary->left.get())) {
-                const bool evaluatesRight = binary->op == "and" ? literal->value : !literal->value;
+            if (const auto literal = literalBoolCondition(binary->left.get())) {
+                const bool evaluatesRight = binary->op == "and" ? *literal : !*literal;
                 if (evaluatesRight) {
                     checkExpr(binary->right.get(), false);
                 }
                 return;
             }
 
+            // The right operand may never evaluate, so the state
+            // after the operator is the join of the skipped path
+            // (state before the right operand) and the evaluated
+            // path (state after it) -- the same merge an `if`
+            // without `else` performs. Keeping only the evaluated
+            // state treated an assignment in the right operand as
+            // definite, so a read of a still-uninitialized `var`
+            // or deferred `val` after the operator passed `check`
+            // and only failed in the backend. The join makes it
+            // maybe-uninitialized (CAT0200 at the read) and makes
+            // an owned value assigned only there drop
+            // conditionally at scope exit.
             const auto beforeRight = varStates;
+            const bool beforeReachable = pathReachable;
             checkExpr(binary->right.get(), false);
+            const bool rightReachable = pathReachable;
             bool hasConditionalMove = false;
             for (const auto& [name, before] : beforeRight) {
                 const auto after = varStates.find(name);
@@ -495,9 +509,21 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                     hasConditionalMove = true;
                 }
             }
-            if (hasConditionalMove) {
+            if (hasConditionalMove || !rightReachable) {
+                // A conditional move is already an error; a right
+                // operand that never falls through (every evaluated
+                // path returns/stops) leaves only the skipped path.
                 varStates = beforeRight;
+            } else {
+                auto merged = retainExistingStates(beforeRight, varStates);
+                for (auto& [name, state] : merged) {
+                    mergeTrackedState(state, beforeRight.at(name));
+                }
+                varStates = std::move(merged);
             }
+            // The skipped path always flows out of a non-literal
+            // short-circuit, even when the evaluated path diverges.
+            pathReachable = beforeReachable;
             return;
         }
 
