@@ -8,9 +8,8 @@
 // revise_container_show_native.cat (container fields render as
 // the collection literal, hand-written Show fields dispatch to
 // their method, ArenaError prints its variant name).
-// `@derive(Default)` on a
-// choice stays a frontend-tracked derive whose `default()`
-// call is rejected by design at admission.
+// `@derive(Default)` on a choice is rejected by design in
+// the frontend at the declaration (bad_derive_default_choice.cat).
 @derive(Show)
 shape Point {
     x: Int32
