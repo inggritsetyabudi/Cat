@@ -1,0 +1,8 @@
+import src.lib.{ Holder, make_holder }
+
+fn main() {
+    var h = make_holder()
+    val r = h.get()
+    h = make_holder()
+    println(r)
+}

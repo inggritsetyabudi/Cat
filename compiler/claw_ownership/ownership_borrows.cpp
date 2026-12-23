@@ -1004,6 +1004,37 @@ void OwnershipChecker::checkReturnClosureEscape(
     }
 }
 
+bool OwnershipChecker::callResultSourceUnproven(Expr* source) const {
+    auto* call = dynamic_cast<CallExpr*>(source);
+    if (!call || !isBorrowCarrierType(typeOfExpr(call))) {
+        return false;
+    }
+    const FunctionSignature* signature =
+        resolveCallSignature(call->callee.get());
+    const auto methodSignature =
+        resolveMethodSignature(call->callee.get());
+    const std::optional<size_t> sourceParam =
+        signature && signature->viewReturnSourceParam.has_value()
+            ? signature->viewReturnSourceParam
+            : methodSignature.has_value()
+                ? methodSignature->function.viewReturnSourceParam
+                : std::nullopt;
+    if (sourceParam.has_value() &&
+        *sourceParam == std::numeric_limits<size_t>::max()) {
+        return false; // proven static: borrows no owner
+    }
+    if (methodSignature.has_value() && methodSignature->isBuiltin &&
+        (methodSignature->viewReturnFromReceiver ||
+         methodSignature->viewReturnSourceArg.has_value())) {
+        return false; // builtin receiver/arg source is exact
+    }
+    const bool provenLocal = sourceParam.has_value() &&
+        !(signature && signature->isExternal) &&
+        !(methodSignature.has_value() &&
+          methodSignature->function.isExternal);
+    return !provenLocal;
+}
+
 std::optional<BorrowToken>
 OwnershipChecker::acquireClosureCallResultTokens(
     Expr* source, const ResolvedType& carrierType,
@@ -1044,9 +1075,11 @@ OwnershipChecker::acquireClosureCallResultTokens(
         if (!current) {
             return;
         }
-        if (const auto path = resolveBorrowPath(current)) {
-            addCandidate(*path);
-            return;
+        if (!dynamic_cast<CallExpr*>(current)) {
+            if (const auto path = resolveBorrowPath(current)) {
+                addCandidate(*path);
+                return;
+            }
         }
         if (auto* call = dynamic_cast<CallExpr*>(current)) {
             // A named function or method whose view return is
@@ -1067,15 +1100,47 @@ OwnershipChecker::acquireClosureCallResultTokens(
                 *sourceParam == std::numeric_limits<size_t>::max()) {
                 return;
             }
+            if (const auto path = resolveBorrowPath(current)) {
+                addCandidate(*path);
+            }
             if (auto* calleeIdent =
                     dynamic_cast<IdentExpr*>(call->callee.get())) {
                 addCarrierTokens(calleeIdent->backendBindingKey);
             }
-            for (auto& arg : call->args) {
-                const ResolvedType argType = typeOfExpr(arg.get());
-                if (isBorrowCarrierType(argType) ||
-                    typeContainsFnDeep(argType)) {
-                    collect(arg.get());
+            // A locally analyzed callee proves its one borrow
+            // source, and the path above names it exactly. An
+            // external callee (another module, a contract
+            // method) carries only the conservative source the
+            // export summary derived, and a closure proves
+            // nothing: the result may borrow the receiver, any
+            // borrow-typed argument, or both, so collect every
+            // candidate owner. Collecting only the derived
+            // receiver source would miss an argument-sourced
+            // result and let the caller mutate that argument's
+            // owner under the view (borrow re-audit 2026-12-24).
+            const bool sourceProven =
+                (methodSignature.has_value() &&
+                 methodSignature->isBuiltin &&
+                 (methodSignature->viewReturnFromReceiver ||
+                  methodSignature->viewReturnSourceArg.has_value())) ||
+                (sourceParam.has_value() &&
+                 !(signature && signature->isExternal) &&
+                 !(methodSignature.has_value() &&
+                   methodSignature->function.isExternal));
+            if (!sourceProven) {
+                if (methodSignature.has_value() &&
+                    isBorrowCarrierType(typeOfExpr(call))) {
+                    if (auto* member =
+                            dynamic_cast<MemberExpr*>(call->callee.get())) {
+                        collect(member->object.get());
+                    }
+                }
+                for (auto& arg : call->args) {
+                    const ResolvedType argType = typeOfExpr(arg.get());
+                    if (isBorrowCarrierType(argType) ||
+                        typeContainsFnDeep(argType)) {
+                        collect(arg.get());
+                    }
                 }
             }
             return;

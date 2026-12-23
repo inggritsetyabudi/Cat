@@ -400,6 +400,15 @@ private:
         Expr* source, const ResolvedType& carrierType,
         const std::string& carrierKey, const AstNode* node,
         size_t targetDepth);
+    // True when a call handing back a borrowed view has no
+    // body-proven single source in this module: an external
+    // (cross-module or contract) callee, whose signature source
+    // is only the export summary's conservative derivation, or
+    // a closure. Such a result may borrow the receiver and/or
+    // any borrow-typed argument, so carrier bindings must take
+    // the multi-candidate path above instead of the single
+    // resolved token.
+    bool callResultSourceUnproven(Expr* source) const;
     // How control can leave a loop/scan, for definite assignment:
     // MaySkipBody merges the zero-iteration path into the exit
     // state; StopOnlyExit (unconditional `loop`, `loop true`)
