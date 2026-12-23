@@ -14,6 +14,11 @@ std::string diagnosticCode(const Diagnostic& d) {
     if (d.stage == "module") return "CAT0003";
     if (d.stage == "entry") return "CAT0004";
     if (d.stage == "ownership") {
+        // A borrow-capture closure escape is a borrow conflict
+        // (CAT0202, the code the MIR gate gives the same escape
+        // at build), even though its tutor hint names the
+        // `move` spelling that would make it legal.
+        if (d.message.find("borrow-capture closure escapes") != std::string::npos) return "CAT0202";
         if (d.message.find("mov") != std::string::npos || d.message.find("Move") != std::string::npos) return "CAT0201";
         if (d.message.find("borrow") != std::string::npos) return "CAT0202";
         return "CAT0200";

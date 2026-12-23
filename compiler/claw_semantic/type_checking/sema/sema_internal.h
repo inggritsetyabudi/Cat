@@ -29,6 +29,25 @@ bool isBorrowedSpanMaybeType(const ResolvedType& type);
 bool isBorrowedArenaResultType(const ResolvedType& type);
 bool hasBorrowedStorageType(const ResolvedType& type);
 std::string stringOwnershipHint(const ResolvedType& expected, const ResolvedType& actual);
+// Tutor tail for a type mismatch, in the " Hint: ..." form the
+// diagnostic formatter splits into an `= help:` line. The
+// String/Str ownership tutor wins when it applies; otherwise the
+// caller names the alternative fix (change the declared type, the
+// return type, ...) so the help teaches both legal directions.
+std::string mismatchHint(const ResolvedType& expected, const ResolvedType& actual,
+                         const std::string& alternative);
+// " Hint: `Int32` holds -2147483648 to 2147483647; ..." for an
+// integer literal that does not fit its target type; empty for
+// non-integer targets.
+std::string integerRangeHint(const std::string& typeName);
+// " Hint: 'Point' has fields 'x' and 'y'; check the spelling, or
+// add the field to 'Point'." (kind is "fields" or "variants").
+std::string memberListHint(const std::string& ownerName, const std::string& kind,
+                           const std::vector<std::string>& names,
+                           const std::string& addFix);
+// " Hint: 'add' takes (Int32, Int32); pass exactly 2 arguments."
+std::string argumentCountHint(const std::string& calleeName,
+                              const std::vector<ResolvedType>& paramTypes);
 void inheritMaybeStrViewScope(ResolvedType& maybeType, const ResolvedType& sourceType);
 bool isPlainTupleDestructuringField(const ResolvedType& type);
 bool isSupportedTupleDestructuringField(const ResolvedType& type);

@@ -199,12 +199,11 @@ Every keyword token is accounted for above or here: `fn` `val`
 `choice` `view` `scope` `import` `share` `super` `as` `over`
 `pick` `raw` `and` `or` `not` `in` `ref` `mut` `try`
 `foreign` `static` `contract` `implements` `with` `self` `true`
-`false`. `fail` is an ordinary identifier: the dead keyword was
-removed 2026-12-21 (`revise_fail_identifier.cat`). Legacy words
-(`realm`, `hold`, `slot`, `give`, `look`,
-`edit`, `when`, `otherwise`, `Rune`, `air`, `oir`, `Bits`, `lift`)
-are honestly rejected: they are not keywords and using them as the
-old syntax is a diagnostic, not a fallback. Generic `of` is excepted
+`false`. Words outside this vocabulary are ordinary identifiers
+(`revise_fail_identifier.cat` pins one former keyword living as a
+plain name); using a non-keyword where a declaration or type is
+expected is a generic contextual diagnostic, not a reserved-word
+rejection. Generic `of` is excepted
 by Setya (2026-12-20): it may still be used with usage adjusted to
 the current design; the adjusted surface form is his open decision.
 

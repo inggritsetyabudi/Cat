@@ -84,6 +84,7 @@ private:
     SourceSpan spanFromToken(const Token& token) const;
     [[noreturn]] void failAtCurrent(const std::string& message);
     [[noreturn]] void failAt(const Token& token, const std::string& message);
+    [[noreturn]] void failAtSpan(SourceSpan span, const std::string& message);
 
     ImportDecl parseImportDeclaration();
     ImportItem parseImportItem();

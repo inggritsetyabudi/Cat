@@ -172,9 +172,13 @@ SourceSpan Parser::spanFromToken(const Token& token) const {
 }
 
 [[noreturn]] void Parser::failAt(const Token& token, const std::string& message) {
+    failAtSpan(spanFromToken(token), message);
+}
+
+[[noreturn]] void Parser::failAtSpan(SourceSpan span, const std::string& message) {
     throw DiagnosticError(
         "Parsing failed.",
-        std::vector<Diagnostic>{Diagnostic{"parse", message, spanFromToken(token)}});
+        std::vector<Diagnostic>{Diagnostic{"parse", message, span}});
 }
 
 } // namespace claw::frontend

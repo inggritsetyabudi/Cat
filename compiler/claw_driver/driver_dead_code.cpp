@@ -269,7 +269,7 @@ public:
             if (reachable[i] || !work.reportable) continue;
             const FnDecl* fn = work.fn;
             if (!work.isMethod) {
-                report(fn->span,
+                report(spanOr(fn->nameSpan, fn->span),
                        "unused private function '" + fn->name +
                            "': it is not reachable from 'main', a 'share' function, "
                            "or any other entry point in this module. Hint: remove it, "
@@ -285,7 +285,7 @@ public:
                 hint = "Hint: remove it, call it from reachable code, or mark "
                        "it 'share' if other modules should use it";
             }
-            report(fn->span,
+            report(spanOr(fn->nameSpan, fn->span),
                    std::string("unused private ") +
                        (hasSelf ? "method '" : "associated function '") + fn->name +
                        "' on '" + work.typeName +
@@ -554,7 +554,7 @@ private:
                 // An initializer that always leaves the block never
                 // produces a value to read; the unreachable-code
                 // diagnostic for what follows is the one to fix.
-                define(binding->name, binding->span,
+                define(binding->name, spanOr(binding->nameSpan, binding->span),
                        !exprDiverges(binding->value.get()),
                        exprIsBorrow(binding->value.get()) ||
                            (binding->type && !binding->type->viewKind.empty()),
@@ -565,12 +565,12 @@ private:
             walkExpr(tryStmt->expr.get());
             if (tryStmt->failBlock) {
                 scopes_.emplace_back();
-                define(tryStmt->failName, tryStmt->span, true, false,
+                define(tryStmt->failName, spanOr(tryStmt->failNameSpan, tryStmt->span), true, false,
                        "try failure binding");
                 walkBlock(tryStmt->failBlock.get());
                 scopes_.pop_back();
             }
-            define(tryStmt->name, tryStmt->span, true, false,
+            define(tryStmt->name, spanOr(tryStmt->nameSpan, tryStmt->span), true, false,
                    "try binding");
         } else if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
             walkIf(ifStmt->condition.get(), ifStmt->thenBlock.get(),
@@ -586,9 +586,9 @@ private:
         } else if (const auto* scan = dynamic_cast<const ScanStmt*>(stmt)) {
             walkExpr(scan->iterable.get());
             scopes_.emplace_back();
-            define(scan->itemName, scan->span, true, false,
+            define(scan->itemName, spanOr(scan->itemSpan, scan->span), true, false,
                    "scan binding");
-            define(scan->indexName, scan->span, true, false,
+            define(scan->indexName, spanOr(scan->indexSpan, scan->span), true, false,
                    "scan index binding");
             walkBlock(scan->body.get());
             scopes_.pop_back();

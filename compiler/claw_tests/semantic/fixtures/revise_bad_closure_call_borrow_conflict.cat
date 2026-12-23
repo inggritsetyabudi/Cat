@@ -1,0 +1,12 @@
+// A view handed back from a closure call may borrow the
+// borrow-typed argument, so replacing the argument's owner
+// while the result is live conflicts. The MIR gate rejected
+// this at build; `check` rejects it too.
+fn main() -> Int32 {
+    var text = "hello world".to_string()
+    val ident = |s: Str| s
+    val part = ident(text.as_str())
+    text = "x".to_string()
+    println(part)
+    return 0
+}

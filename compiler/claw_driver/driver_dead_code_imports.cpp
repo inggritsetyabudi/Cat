@@ -355,7 +355,9 @@ std::vector<Diagnostic> collectUnusedImportWarnings(
     for (const auto& imp : unit.ast->imports) {
         if (!imp.items.empty()) {
             for (const auto& item : imp.items) {
-                check(imp.span, item.alias.empty() ? item.name : item.alias,
+                check(item.alias.empty() ? spanOr(item.span, imp.span)
+                                         : spanOr(item.aliasSpan, imp.span),
+                      item.alias.empty() ? item.name : item.alias,
                       true);
             }
             continue;

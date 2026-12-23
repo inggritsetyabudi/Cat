@@ -1,0 +1,15 @@
+// Audit 2026-12-23 (e02): the same escape through a
+// `Maybe[fn(..)]` container assigned to an outer variable;
+// the wrapper does not launder the capture borrow.
+fn main() -> Int32 {
+    var m: Maybe[fn() -> USize] = None
+    if true {
+        val text = "cat".to_string()
+        m = Some(|| text.len())
+    }
+    pick m {
+        Some(g) { println(g()) }
+        None { println(0) }
+    }
+    return 0
+}

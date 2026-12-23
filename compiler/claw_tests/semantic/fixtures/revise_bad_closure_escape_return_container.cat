@@ -1,0 +1,16 @@
+// Returning a container that holds a borrow-capture closure
+// escapes its owner, exactly like returning the closure
+// directly; the implicit tail form is the same escape.
+fn make() -> Maybe[fn() -> USize] {
+    val text = "cat".to_string()
+    return Some(|| text.len())
+}
+
+fn main() -> Int32 {
+    val m = make()
+    pick m {
+        Some(g) { println(g()) }
+        None { println(0) }
+    }
+    return 0
+}

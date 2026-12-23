@@ -230,12 +230,6 @@ std::string unratifiedBuiltinMethodMessage(
             "with a compile-time capacity `N`; a full pool behaves like allocation "
             "failure (`alloc` aborts, `try_alloc` returns `None`).";
     }
-    if (receiverName == "Arena" && methodName == "bump") {
-        return "`Arena.bump(...)` is not part of Cat: there is no mixed-type bump "
-            "arena. Hint: use one `Arena[T]` (or `Pool[T, N]`) per payload type; "
-            "`alloc` aborts on allocation failure and `try_alloc` returns "
-            "`Maybe[Id[T]]`.";
-    }
     if (methodName.starts_with("checked_") || methodName.starts_with("wrapping_") ||
         methodName.starts_with("saturating_")) {
         return call + " is only available on integer types: `" + receiverName +

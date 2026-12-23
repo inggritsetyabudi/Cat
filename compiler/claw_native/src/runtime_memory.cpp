@@ -4,6 +4,7 @@
 #include <llvm/IR/Function.h>
 
 #include <cstdint>
+#include <vector>
 
 namespace claw::native::runtime::detail {
 namespace {
@@ -72,6 +73,65 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.CreateCall(rt.abortFn, {});
         rt.builder.CreateUnreachable();
     }
+    // Bounds defects carry the offending values: fprintf with the
+    // index/range and length, fflush(stderr), abort. Same fatal
+    // style as the overflow/division/shift defects above; the
+    // success path pays only the bounds compare it already had,
+    // because the values are already materialized for that compare.
+    const auto defineBoundsDefect = [&rt](const char* symbol,
+                                          unsigned i64Params,
+                                          const char* format) {
+        std::vector<llvm::Type*> params(i64Params, rt.i64Ty);
+        auto* fn = rt.defineRuntime(symbol, rt.voidTy, params);
+        fn->addFnAttr(llvm::Attribute::NoReturn);
+        rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));
+        std::vector<llvm::Value*> args{rt.loadStderr(), rt.cstr(format)};
+        for (unsigned i = 0; i < i64Params; ++i) {
+            args.push_back(fn->getArg(i));
+        }
+        rt.builder.CreateCall(rt.fprintfFn, args);
+        rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
+        rt.builder.CreateCall(rt.abortFn, {});
+        rt.builder.CreateUnreachable();
+    };
+    // defect.index_out_of_bounds(index, length): Array/Vec/Span
+    // indexing and replace(i, v) in every mode.
+    defineBoundsDefect(
+        "claw.runtime.defect.index_out_of_bounds", 2,
+        "fatal: index out of bounds: index %llu is not within length %llu; "
+        "the index must be smaller than the length.\n");
+    // defect.span_out_of_bounds(start, end, length): span(a, b).
+    defineBoundsDefect(
+        "claw.runtime.defect.span_out_of_bounds", 3,
+        "fatal: span range out of bounds: span(%llu, %llu) is not within "
+        "length %llu; keep start <= end <= length, or use try_span(...) "
+        "for a checked span.\n");
+    // defect.slice_out_of_bounds(start, count, length): the LIR
+    // slice bounds check (no public slice surface today).
+    defineBoundsDefect(
+        "claw.runtime.defect.slice_out_of_bounds", 3,
+        "fatal: slice range out of bounds: slice(%llu, %llu) is not within "
+        "length %llu; keep start and start + count within the length.\n");
+    // defect.str_range_out_of_bounds(start, end, length): text
+    // byte-range view text[a..b]; end is the exclusive end, so an
+    // inclusive a..=b reports b + 1. Also fires for a reversed or
+    // negative range and for ends off a UTF-8 boundary.
+    defineBoundsDefect(
+        "claw.runtime.defect.str_range_out_of_bounds", 3,
+        "fatal: string range out of bounds: range %lld..%lld is not within "
+        "length %llu or not on a UTF-8 boundary; keep both ends on UTF-8 "
+        "boundaries within the length, or use get(range) for a checked "
+        "Maybe[Str] view.\n");
+    // defect.bounds: generic fallback for a bounds defect block
+    // whose index/length values were not stashed (still named).
+    defineBoundsDefect(
+        "claw.runtime.defect.bounds", 0,
+        "fatal: index out of bounds; the access is not within the length.\n");
+    // defect.unreachable_choice: pick switch reached no case; an
+    // internal invariant, named instead of a silent trap.
+    defineBoundsDefect(
+        "claw.runtime.defect.unreachable_choice", 0,
+        "fatal: internal defect: pick reached no matching case.\n");
     { // anchor.alloc(size): at least one byte, fatal on failure.
         auto* fn = rt.defineRuntime("claw.runtime.anchor.alloc", rt.ptrTy, {rt.i64Ty});
         rt.builder.SetInsertPoint(llvm::BasicBlock::Create(rt.context, "entry", fn));

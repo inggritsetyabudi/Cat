@@ -1,5 +1,6 @@
 // replace(i, v) bounds-checks like indexing: an out-of-range
-// index traps (llvm.trap) instead of writing past the Array.
+// index defects by name (fatal index message, abort) instead
+// of writing past the Array.
 fn main() -> Int32 {
     var values: Array[Int32, 3] = [10, 20, 30]
     var index: USize = 3

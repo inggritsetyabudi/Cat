@@ -269,8 +269,9 @@ ROWS = [
      ["composition-core", "composition-ownership-ranges",
       "composition-implicit-result", "composition-workspace"]),
 ]
-# Every bounds defect pinned by the direct suite traps on the
-# default too, not a representative pair.
+# Every bounds defect pinned by the direct suite aborts with its
+# named fatal message on the default too, not a representative
+# pair.
 DEFECT_CASES = list(DEFECTS)
 # Ownership-heavy subset relinked under target ASan/UBSan/LSan.
 SANITIZER_CASES = ["try-owned-result", "string-owner",
@@ -378,17 +379,24 @@ def main() -> int:
             print(f"[default-matrix/pass] {key}: exact stdout", flush=True)
 
         for key in DEFECT_CASES:
+            source, expected_stderr = DEFECTS[key]
             output = artifacts / f"default-matrix-defect-{key}.exe"
             output.unlink(missing_ok=True)
-            result = run([claw, "build", DEFECTS[key], output], env=spy_env)
+            result = run([claw, "build", source, output], env=spy_env)
             check_spy(f"default-defect/{key} build")
             if result.returncode != 0:
                 raise Failure(f"default-defect/{key} build failed:\n"
                               f"{result.stdout}{result.stderr}")
             proc = run([output], env=spy_env, timeout=30)
-            if proc.returncode == 0 or proc.stdout:
-                raise Failure(f"default-defect/{key} must trap with empty stdout: "
-                              f"rc={proc.returncode} stdout={proc.stdout!r}")
+            # Named bounds defect: SIGABRT, empty stdout, exact
+            # fatal stderr pinned by the direct suite.
+            if (proc.returncode != -6 or proc.stdout
+                    or proc.stderr != expected_stderr):
+                raise Failure(
+                    f"default-defect/{key} must abort with the named "
+                    f"bounds message: rc={proc.returncode} "
+                    f"stdout={proc.stdout!r} stderr={proc.stderr!r} "
+                    f"expected={expected_stderr!r}")
             print(f"[default-matrix/defect-pass] {key}: rc={proc.returncode}",
                   flush=True)
 

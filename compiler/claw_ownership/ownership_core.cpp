@@ -17,6 +17,17 @@ void OwnershipChecker::reportError(const std::string& msg) {
 }
 
 void OwnershipChecker::reportError(const SourceSpan& span, const std::string& msg) {
+    // One conflict can be seen twice at the same span (the
+    // transient receiver borrow of `pool.take()` and the
+    // carrier acquiring its `ref mut` result); the tutor says
+    // it once.
+    for (const Diagnostic& existing : diagnostics) {
+        if (existing.message == msg && existing.span.line == span.line &&
+            existing.span.column == span.column &&
+            existing.span.length == span.length) {
+            return;
+        }
+    }
     diagnostics.push_back(Diagnostic{"ownership", msg, span});
 }
 
@@ -45,6 +56,23 @@ void OwnershipChecker::check(ModuleDecl* module, const SemanticAnalyzer& semanti
     nextBindingIdentity = 0;
     nextBorrowId = 1;
     ownershipResult = OwnershipResult{};
+    orphanedCaptureTokens.clear();
+    staticPoolTypes.clear();
+    for (auto& decl : module->declarations) {
+        // Read the declared type node directly: sema has exited
+        // its module scope by the time ownership runs, so the
+        // static's symbol is no longer reachable through it.
+        // Ownership only needs the root to be a Pool; the payload
+        // shape was already validated by sema.
+        if (auto* stat = dynamic_cast<StaticDecl*>(decl.get());
+            stat && stat->type && stat->type->name == "Pool" &&
+            stat->type->viewKind.empty()) {
+            ResolvedType type;
+            type.name = "Pool";
+            type.category = TypeCategory::Owned;
+            staticPoolTypes[stat->name] = std::move(type);
+        }
+    }
 
     for (auto& decl : module->declarations) {
         checkDecl(decl.get());
@@ -72,10 +100,24 @@ void OwnershipChecker::checkDecl(Decl* decl) {
 
 void OwnershipChecker::checkFnDecl(FnDecl* fn) {
     varStates.clear();
+    orphanedCaptureTokens.clear();
     pathReachable = true;
     scopeStack.clear();
     loopDepth = 0;
     collectLastUses(fn ? fn->body.get() : nullptr);
+    // Seed static Pool roots outside every scope frame: the
+    // state exists only so `take()` handles borrow a tracked
+    // root (see staticPoolTypes); it is never dropped, moved,
+    // or assigned through this entry, and a parameter or local
+    // of the same name shadows it through the usual
+    // previous-state record.
+    for (const auto& [name, type] : staticPoolTypes) {
+        TrackedVar state;
+        state.type = type;
+        state.storageState = StorageState::Initialized;
+        state.bindingIdentity = "static:" + name;
+        varStates[name] = std::move(state);
+    }
     enterScope(fn ? fn->body.get() : nullptr, ScopeKind::FunctionBoundary);
 
     const FunctionSignature* signature = semantic->lookupFunctionSignature(fn);
@@ -103,7 +145,16 @@ void OwnershipChecker::checkFnDecl(FnDecl* fn) {
                 if (auto* tail = dynamic_cast<ExprStmt*>(stmt); tail && tail->expr) {
                     const ResolvedType tailType = typeOfExpr(tail->expr.get());
                     if (tailType.isOwned()) {
+                        const size_t closureFrameDepth =
+                            pendingClosureCaptureFrames.size();
                         checkExpr(tail->expr.get(), true);
+                        // An implicit tail return escapes exactly
+                        // like `return`: a borrow-capture closure
+                        // inside the returned value (a container
+                        // payload, a generic identity result)
+                        // cannot outlive this frame.
+                        checkReturnClosureEscape(
+                            tail, tail->expr.get(), closureFrameDepth);
                         continue;
                     }
                 }
@@ -192,7 +243,7 @@ void OwnershipChecker::registerTuplePatternBindings(const PickPattern* pattern, 
 
 void OwnershipChecker::registerPickPatternBindings(
     const PickPattern* pattern, const ResolvedType& type, int depth, bool dropFlatWildcards,
-    const BorrowToken* carrierBorrow) {
+    const BorrowToken* carrierBorrow, const std::string& scrutineeCarrierKey) {
     if (!pattern) {
         return;
     }
@@ -215,6 +266,30 @@ void OwnershipChecker::registerPickPatternBindings(
             state.lexicalBorrow = *carrierBorrow;
         }
         defineTrackedVar(pattern->name, state);
+        // A payload holding a borrow-capture closure adopts the
+        // scrutinee carrier's capture tokens, so assigning the
+        // payload to an outer binding or returning it is the
+        // same escape as assigning the container itself.
+        if (!scrutineeCarrierKey.empty() &&
+            !pattern->backendBindingKey.empty() &&
+            pattern->backendBindingKey != scrutineeCarrierKey &&
+            typeContainsFnDeep(type)) {
+            std::vector<std::pair<std::string, BorrowToken>> clones;
+            for (const auto& [ownerName, ownerState] : varStates) {
+                for (const BorrowToken& active : ownerState.activeBorrows) {
+                    if (active.carrierBindingKey == scrutineeCarrierKey) {
+                        BorrowToken clone = active;
+                        clone.borrowId = nextBorrowId++;
+                        clone.carrierBindingKey = pattern->backendBindingKey;
+                        clones.emplace_back(ownerName, std::move(clone));
+                    }
+                }
+            }
+            for (auto& [ownerName, clone] : clones) {
+                varStates[ownerName].activeBorrows.push_back(
+                    std::move(clone));
+            }
+        }
         return;
     }
     if (pattern->kind == PickPatternKind::Tuple) {
@@ -222,7 +297,7 @@ void OwnershipChecker::registerPickPatternBindings(
             return;
         }
         for (size_t i = 0; i < pattern->elements.size() && i < type.params.size(); ++i) {
-            registerPickPatternBindings(pattern->elements[i].get(), type.params[i], depth + 1, dropFlatWildcards, carrierBorrow);
+            registerPickPatternBindings(pattern->elements[i].get(), type.params[i], depth + 1, dropFlatWildcards, carrierBorrow, scrutineeCarrierKey);
         }
         return;
     }
@@ -239,7 +314,7 @@ void OwnershipChecker::registerPickPatternBindings(
     for (size_t i = 0; i < pattern->elements.size() && i < payloadTypes.size(); ++i) {
         registerPickPatternBindings(
             pattern->elements[i].get(), substituteType(payloadTypes[i], choiceBindings), depth + 1,
-            dropFlatWildcards, carrierBorrow);
+            dropFlatWildcards, carrierBorrow, scrutineeCarrierKey);
     }
 }
 

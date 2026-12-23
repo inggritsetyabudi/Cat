@@ -10,9 +10,11 @@ ImportItem Parser::parseImportItem() {
     ImportItem item;
     consumeNameToken("Expected import item name");
     item.name = previous().text;
+    item.span = spanFromToken(previous());
     if (match(TokenKind::KwAs)) {
         consumeNameToken("Expected import alias after 'as'");
         item.alias = previous().text;
+        item.aliasSpan = spanFromToken(previous());
     }
     return item;
 }
@@ -260,7 +262,7 @@ std::vector<Annotation> Parser::parseAnnotations() {
         annotation.span.length = 1 + nameToken.text.size();
         annotation.name = nameToken.text;
         if (!isBuiltinAnnotation(annotation.name)) {
-            failAt(atToken,
+            failAtSpan(annotation.span,
                    "Unknown annotation '@" + annotation.name +
                        "'. Cat has only the compiler-builtin annotations "
                        "`@constructor`, `@test`, `@deprecated`, and "
@@ -305,7 +307,7 @@ std::vector<Annotation> Parser::parseAnnotations() {
         }
         for (const auto& existing : annotations) {
             if (existing.name == annotation.name) {
-                failAt(atToken,
+                failAtSpan(annotation.span,
                        "Duplicate annotation '@" + annotation.name +
                            "'. Hint: keep one `@" + annotation.name + "`.");
             }
@@ -689,6 +691,7 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         stat->span = spanFromToken(previous());
         consumeNameToken("Expected static name");
         stat->name = previous().text;
+        stat->nameSpan = spanFromToken(previous());
         consume(TokenKind::Colon, "Expected ':' after static name");
         stat->type = parseType();
         consume(TokenKind::Equal, "Expected '=' for static initializer");
@@ -736,6 +739,7 @@ std::unique_ptr<FnDecl> Parser::parseFnDeclaration(bool allowGeneric) {
 
     consumeNameToken("Expected function name");
     fn->name = previous().text;
+    fn->nameSpan = spanFromToken(previous());
 
     if (check(TokenKind::LBracket)) {
         if (!allowGeneric) {
@@ -747,9 +751,8 @@ std::unique_ptr<FnDecl> Parser::parseFnDeclaration(bool allowGeneric) {
                 "or move the logic to a generic top-level `fn`.");
         }
         // `fn print_all[T](items: Span[T]) with T: Show` (PRD section
-        // 22 point 1). The superseded spelling put the bound inside
-        // the brackets, `[T with Show]`; name it instead of failing
-        // on the `with` generically.
+        // 22 point 1): bounds live in the `with` clause after the
+        // parameter list, never inside the brackets.
         advance();
         if (check(TokenKind::RBracket)) {
             failAtCurrent(
@@ -761,14 +764,6 @@ std::unique_ptr<FnDecl> Parser::parseFnDeclaration(bool allowGeneric) {
         do {
             consumeNameToken("Expected type parameter");
             fn->typeParams.push_back(previous().text);
-            if (check(TokenKind::KwWith)) {
-                failAtCurrent(
-                    "Contract bounds do not go inside the brackets: write "
-                    "`fn " + fn->name + "[" + fn->typeParams.front() +
-                    "](...) with " + fn->typeParams.front() +
-                    ": Show`, with the `with` clause after the parameter "
-                    "list, not `[" + fn->typeParams.front() + " with Show]`.");
-            }
         } while (match(TokenKind::Comma));
         consume(TokenKind::RBracket, "Expected ']' after type parameters");
     }
@@ -851,6 +846,7 @@ std::unique_ptr<ShapeDecl> Parser::parseShapeDeclaration(bool isViewShape) {
 
     consumeNameToken("Expected shape name");
     shape->name = previous().text;
+    shape->nameSpan = spanFromToken(previous());
     if (isViewShape) {
         consume(TokenKind::LBracket, "Expected '[' after view shape name.");
         consumeNameToken("Expected a scope name like [s] for the view shape.");
@@ -949,6 +945,7 @@ std::unique_ptr<ContractDecl> Parser::parseContractDeclaration() {
 
     consumeNameToken("Expected contract name");
     contract->name = previous().text;
+    contract->nameSpan = spanFromToken(previous());
     parseTypeParameterList(&contract->typeParams);
 
     consume(TokenKind::LBrace, "Expected '{' to start contract body");
@@ -984,6 +981,7 @@ std::unique_ptr<ChoiceDecl> Parser::parseChoiceDeclaration() {
 
     consumeNameToken("Expected choice name");
     choice->name = previous().text;
+    choice->nameSpan = spanFromToken(previous());
     parseTypeParameterList(&choice->typeParams);
 
     consume(TokenKind::LBrace, "Expected '{' to start choice body");

@@ -1,0 +1,16 @@
+// Audit 2026-12-23 (f09): the same escape through a user
+// choice payload assigned to an outer variable.
+choice Holder { held(fn() -> USize), empty }
+
+fn main() -> Int32 {
+    var h: Holder = empty
+    if true {
+        val text = "cat".to_string()
+        h = held(|| text.len())
+    }
+    pick h {
+        held(g) { println(g()) }
+        empty { println(0) }
+    }
+    return 0
+}

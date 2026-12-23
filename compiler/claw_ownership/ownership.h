@@ -288,6 +288,24 @@ private:
     // those tokens with its own binding key, which is what
     // makes the closure binding the borrow carrier.
     std::vector<std::vector<size_t>> pendingClosureCaptureFrames;
+    // Capture tokens whose owner binding left its scope before
+    // any carrier adopted the closure (a branch-local owner
+    // whose container value flows out of an `if`/`pick`
+    // expression): the token would vanish with the owner's
+    // state, laundering the escape. Kept with the owner's
+    // scope depth so the adopting binding's scope check and
+    // the return check still see it.
+    std::vector<std::pair<BorrowToken, size_t>> orphanedCaptureTokens;
+    // Static Pool declarations of the module being checked, by
+    // name. A static has no local binding, so each function
+    // seeds a root state for it (outside every scope frame, so
+    // no drop is ever scheduled for it): `pool.take()` then
+    // mints a real `ref mut` borrow token rooted at the static,
+    // and a second live handle conflicts at `check` exactly as
+    // the MIR gate rejects it at build. Shadowing the name with
+    // a parameter or local restores the seeded state on scope
+    // exit through the usual previous-state record.
+    std::unordered_map<std::string, ResolvedType> staticPoolTypes;
     size_t loopDepth = 0;
     // The synthetic capture-use expression has no AST node MIR
     // lowering could key a flag clear on; the closure expression
@@ -336,6 +354,52 @@ private:
     void adoptClosureValue(const Expr* source,
                            const std::string& carrierKey,
                            size_t frameDepth);
+    // True when a value of this type may hold a closure anywhere
+    // inside it, following shape fields and choice payloads as
+    // well as type parameters (`Holder`, `Maybe[fn(..)]`,
+    // `Array[fn(..), 1]`, a user choice with an `fn` payload).
+    bool typeContainsFnDeep(const ResolvedType& type) const;
+    // Check/build parity for closure escape (audit 2026-12-23):
+    // a borrow-capture closure adopted by a binding declared in
+    // an outer scope than a captured owner may be called after
+    // that owner drops, which the MIR gate rejects at build as
+    // drop-while-borrowed. The same proof at `check`: every
+    // capture token tagged `carrierKey` whose owner binding
+    // sits deeper than `targetDepth` is an escape. A container
+    // binding (`Maybe[fn(..)]`, `Array[fn(..), 1]`, a choice or
+    // shape holding the closure) is a carrier exactly like a
+    // plain `fn` binding, so the wrapper cannot launder it.
+    void checkClosureCarrierScope(const AstNode* node,
+                                  const std::string& carrierKey,
+                                  size_t targetDepth,
+                                  const std::string& targetName);
+    // Returning a value that holds a borrow-capture closure
+    // (directly, in a container, or through a call that hands
+    // it back, generic identity included) escapes every
+    // capture: the closure environment lives in this frame.
+    // `frameDepth` is the pending-capture depth recorded
+    // before the returned value was checked, so captures a
+    // closure literal inside it created are seen even though
+    // no binding adopted them; captures of a carrier the value
+    // mentions are seen through its tagged tokens. A `move`
+    // or non-capturing closure holds no capture token and
+    // returns freely.
+    void checkReturnClosureEscape(const AstNode* node, const Expr* value,
+                                  size_t frameDepth);
+    // A view returned from a closure call may borrow any
+    // borrow-typed argument or any capture of the closure
+    // itself (the MIR may-set). When no single-root token
+    // resolves for a carrier binding/assignment initialized
+    // from such a call, acquire one token per candidate root,
+    // tagged with the carrier key so last-use release and
+    // scope exit drop them together; the first acquired token
+    // is returned as the carrier's lexical borrow. Mutating
+    // any candidate owner while the result is live then
+    // conflicts at `check`, as the MIR gate rejects at build.
+    std::optional<BorrowToken> acquireClosureCallResultTokens(
+        Expr* source, const ResolvedType& carrierType,
+        const std::string& carrierKey, const AstNode* node,
+        size_t targetDepth);
     // How control can leave a loop/scan, for definite assignment:
     // MaySkipBody merges the zero-iteration path into the exit
     // state; StopOnlyExit (unconditional `loop`, `loop true`)
@@ -362,7 +426,8 @@ private:
     void registerPickPatternBindings(
         const PickPattern* pattern, const ResolvedType& type, int depth = 0,
         bool dropFlatWildcards = true,
-        const BorrowToken* carrierBorrow = nullptr);
+        const BorrowToken* carrierBorrow = nullptr,
+        const std::string& scrutineeCarrierKey = {});
     // True when a value of this type owns data anywhere inside it
     // (including a nested choice payload such as Maybe[String]).
     bool pickTypeContainsOwned(const ResolvedType& type, std::unordered_set<std::string>& visiting);

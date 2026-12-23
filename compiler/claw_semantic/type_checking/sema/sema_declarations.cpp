@@ -1,4 +1,6 @@
 #include "claw_semantic/type_checking/sema/sema_internal.h"
+
+#include <cctype>
 #include "claw_semantic/type_checking/numeric_literals.h"
 
 #include "claw_frontend/ast/ast.h"
@@ -230,11 +232,22 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
             }
         }
         const bool valid = requireUppercase ? startsWithUppercase(name) : startsWithLowercase(name);
-        if (!valid) {
+        if (!valid && !name.empty()) {
+            std::string renamed = name;
+            renamed.front() = requireUppercase
+                ? static_cast<char>(std::toupper(static_cast<unsigned char>(renamed.front())))
+                : static_cast<char>(std::tolower(static_cast<unsigned char>(renamed.front())));
             reportError(
                 span,
                 std::string(category) + " '" + name + "' must start with " +
-                    (requireUppercase ? "an uppercase" : "a lowercase") + " letter.");
+                    (requireUppercase ? "an uppercase" : "a lowercase") +
+                    " letter. Hint: rename it to '" + renamed +
+                    "' (and update its uses); " +
+                    (requireUppercase
+                         ? "type names are PascalCase, so a type is never "
+                           "confused with a value."
+                         : "value and function names are snake_case, so a "
+                           "value is never confused with a type."));
         }
     };
 
@@ -286,15 +299,15 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
         for (const auto& stmt : block->statements) {
             if (const auto* binding = dynamic_cast<const BindingStmt*>(stmt.get())) {
                 if (!binding->tuplePattern) {
-                    requireCase(binding->name, binding->span, false, "Variable name", true);
+                    requireCase(binding->name, spanOr(binding->nameSpan, binding->span), false, "Variable name", true);
                 } else {
                     requireTuplePattern(binding->tuplePattern.get());
                 }
                 requireExpr(binding->value.get());
             } else if (const auto* tryStmt = dynamic_cast<const TryStmt*>(stmt.get())) {
-                requireCase(tryStmt->name, tryStmt->span, false, "Variable name", true);
+                requireCase(tryStmt->name, spanOr(tryStmt->nameSpan, tryStmt->span), false, "Variable name", true);
                 if (!tryStmt->failName.empty()) {
-                    requireCase(tryStmt->failName, tryStmt->span, false, "Variable name", true);
+                    requireCase(tryStmt->failName, spanOr(tryStmt->failNameSpan, tryStmt->span), false, "Variable name", true);
                 }
                 requireExpr(tryStmt->expr.get());
                 requireBlock(tryStmt->failBlock.get());
@@ -306,14 +319,14 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                 requireExpr(loop->condition.get());
                 requireBlock(loop->body.get());
             } else if (const auto* scan = dynamic_cast<const ScanStmt*>(stmt.get())) {
-                requireCase(scan->itemName, scan->span, false, "Variable name", true);
+                requireCase(scan->itemName, spanOr(scan->itemSpan, scan->span), false, "Variable name", true);
                 if (!scan->indexName.empty()) {
-                    requireCase(scan->indexName, scan->span, false, "Variable name", true);
+                    requireCase(scan->indexName, spanOr(scan->indexSpan, scan->span), false, "Variable name", true);
                 }
                 requireExpr(scan->iterable.get());
                 requireBlock(scan->body.get());
             } else if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt.get())) {
-                requireCase(scope->name, scope->span, false, "Scope name");
+                requireCase(scope->name, spanOr(scope->nameSpan, scope->span), false, "Scope name");
                 requireBlock(scope->body.get());
             } else if (const auto* pick = dynamic_cast<const PickStmt*>(stmt.get())) {
                 requireExpr(pick->value.get());
@@ -371,7 +384,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
         if (!fn) {
             return;
         }
-        requireCase(fn->name, fn->span, false, "Function name");
+        requireCase(fn->name, spanOr(fn->nameSpan, fn->span), false, "Function name");
         for (const auto& param : fn->params) {
             requireCase(param.name, param.span, false, "Parameter name", true);
         }
@@ -380,7 +393,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
 
     for (const auto& decl : module->declarations) {
         if (const auto* shape = dynamic_cast<const ShapeDecl*>(decl.get())) {
-            requireCase(shape->name, shape->span, true, "Type name");
+            requireCase(shape->name, spanOr(shape->nameSpan, shape->span), true, "Type name");
             requireTypeParameters(shape->typeParams, shape->span);
             if (shape->isViewShape) {
                 requireCase(shape->scopeParamName, shape->span, false, "Scope name");
@@ -389,7 +402,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                 requireCase(field.name, field.span, false, "Field name");
             }
         } else if (const auto* choice = dynamic_cast<const ChoiceDecl*>(decl.get())) {
-            requireCase(choice->name, choice->span, true, "Type name");
+            requireCase(choice->name, spanOr(choice->nameSpan, choice->span), true, "Type name");
             requireTypeParameters(choice->typeParams, choice->span);
             for (const auto& variant : choice->variants) {
                 if (variant.tag == "true" || variant.tag == "false") {
@@ -400,7 +413,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                 }
             }
         } else if (const auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
-            requireCase(contract->name, contract->span, true, "Type name");
+            requireCase(contract->name, spanOr(contract->nameSpan, contract->span), true, "Type name");
             requireTypeParameters(contract->typeParams, contract->span);
             for (const auto& method : contract->methods) {
                 requireFunction(method.get());
@@ -412,7 +425,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
             }
             requireFunction(fn);
         } else if (const auto* stat = dynamic_cast<const StaticDecl*>(decl.get())) {
-            requireCase(stat->name, stat->span, false, "Variable name");
+            requireCase(stat->name, spanOr(stat->nameSpan, stat->span), false, "Variable name");
         } else if (const auto* impl = dynamic_cast<const ImplementsDecl*>(decl.get())) {
             requireCase(impl->typeName, impl->span, true, "Type name");
             if (impl->contractName.has_value()) {

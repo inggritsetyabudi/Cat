@@ -1,0 +1,20 @@
+// Corpus anchor: owned values moved into a shape and a container,
+// dropped at scope end; exact stdout pinned. (Partial move out of
+// a shape field and pick over a temporary owned payload are both
+// rejected by design, so the pop result is bound first.)
+shape Box {
+    text: String
+}
+fn main() -> Int32 {
+    val boxed = Box { text: "corpus".to_string() }
+    println(boxed.text.as_str())
+    var bag: Vec[String] = vec[]
+    bag.push("roundtrip".to_string())
+    println(bag.len())
+    val popped = bag.pop()
+    pick popped {
+        Some(text) { println(text.as_str()) }
+        None { println("empty") }
+    }
+    return 0
+}

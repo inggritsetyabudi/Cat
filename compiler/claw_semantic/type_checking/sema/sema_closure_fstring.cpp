@@ -580,7 +580,7 @@ std::optional<ResolvedType> SemanticAnalyzer::closureFieldType(
             if (shape->isForeign && !shape->isViewShape &&
                 !shape->sharedFields.contains(member->member)) {
                 reportError(
-                    member,
+                    spanOr(member->memberSpan, member->span),
                     "Field '" + member->member + "' of " +
                         receiverType.describeWithOrigin() +
                         " is private to its defining module: only "

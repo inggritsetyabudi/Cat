@@ -4,7 +4,6 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
-#include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Value.h>
@@ -265,24 +264,28 @@ llvm::Value* FunctionBuilder::index_address(
     const LirValue& object, const LirValue& index, std::string_view element_type) {
     const std::string stripped = strip_direct_ref(normalize_direct_type(object.type));
     const DirectTypeInfo object_info = type_info(stripped);
-    const auto trap_branch = [&](llvm::Value* in_bounds) {
+    // Named bounds defect: the fail block calls the runtime
+    // defect function with the index and length already
+    // materialized for the compare (no success-path cost), which
+    // prints "fatal: index out of bounds: ..." and aborts in
+    // every mode, like integer overflow.
+    const auto trap_branch = [&](llvm::Value* in_bounds, llvm::Value* index_value,
+                                 llvm::Value* length) {
         llvm::BasicBlock* fail_block = inline_block("index.bounds_fail");
         llvm::BasicBlock* ok_block = inline_block("index.bounds_ok");
         builder.CreateCondBr(in_bounds, ok_block, fail_block);
         builder.SetInsertPoint(fail_block);
-        llvm::Function* trap = llvm::Intrinsic::getOrInsertDeclaration(
-            module_builder.module.get(), llvm::Intrinsic::trap);
-        builder.CreateCall(trap, {});
-        builder.CreateUnreachable();
+        emit_defect_call(
+            module_builder.index_out_of_bounds_function(), {index_value, length});
         builder.SetInsertPoint(ok_block);
     };
     if (object_info.kind == DirectTypeKind::Array) {
         llvm::Value* object_address = materialize_address(object, object.type);
         llvm::Value* index_value = materialize_for(index, "USize");
+        llvm::Value* length = builder.getInt64(object_info.array_length);
         llvm::Value* in_bounds = builder.CreateICmpULT(
-            index_value, builder.getInt64(object_info.array_length),
-            temp_name("array.index.in_bounds"));
-        trap_branch(in_bounds);
+            index_value, length, temp_name("array.index.in_bounds"));
+        trap_branch(in_bounds, index_value, length);
         return builder.CreateInBoundsGEP(
             abi_type(stripped), object_address, {builder.getInt64(0), index_value},
             temp_name("array.index.element_ptr"));
@@ -292,7 +295,7 @@ llvm::Value* FunctionBuilder::index_address(
     llvm::Value* index_value = materialize_for(index, "USize");
     llvm::Value* in_bounds =
         builder.CreateICmpULT(index_value, length, temp_name("index.in_bounds"));
-    trap_branch(in_bounds);
+    trap_branch(in_bounds, index_value, length);
     llvm::Value* pointer = builder.CreateExtractValue(object_value, {0}, temp_name("str.ptr"));
     return builder.CreateInBoundsGEP(
         slot_abi_type(element_type), pointer, {index_value},
@@ -338,8 +341,9 @@ void FunctionBuilder::build_bounds_check(const LirBoundsCheckInst& check) {
     const LirValue& receiver = *check.receiver;
     if (check.kind == "replace") {
         // replace(index, value): index < length, checked in every
-        // mode; the fail block is the bounds defect trap. Array
-        // length is static, Vec length is header field {1}.
+        // mode; the fail block calls the named index defect with
+        // the stashed index and length. Array length is static,
+        // Vec length is header field {1}.
         const DirectTypeInfo owner_info =
             type_info(strip_direct_ref(normalize_direct_type(receiver.type)));
         llvm::Value* length = nullptr;
@@ -350,6 +354,8 @@ void FunctionBuilder::build_bounds_check(const LirBoundsCheckInst& check) {
             length = builder.CreateExtractValue(receiver_value, {1}, temp_name("vec.len"));
         }
         llvm::Value* index_value = materialize_for(check.args[0], "USize");
+        defect_calls_by_label[check.failLabel] = PendingDefectCall{
+            module_builder.index_out_of_bounds_function(), {index_value, length}};
         llvm::Value* in_bounds = builder.CreateICmpULT(
             index_value, length, temp_name("bounds.replace.in_bounds"));
         llvm::BasicBlock* fail_block = blocks_by_label.at(check.failLabel);
@@ -360,7 +366,8 @@ void FunctionBuilder::build_bounds_check(const LirBoundsCheckInst& check) {
     }
     if (check.kind == "span") {
         // span(a, b): a <= b <= owner length, checked in every
-        // mode; the fail block is the bounds defect trap.
+        // mode; the fail block calls the named span defect with
+        // the stashed start, end and length.
         const DirectTypeInfo owner_info =
             type_info(strip_direct_ref(normalize_direct_type(receiver.type)));
         llvm::Value* length = nullptr;
@@ -372,6 +379,9 @@ void FunctionBuilder::build_bounds_check(const LirBoundsCheckInst& check) {
         }
         llvm::Value* start_value = materialize_for(check.args[0], "USize");
         llvm::Value* end_value = materialize_for(check.args[1], "USize");
+        defect_calls_by_label[check.failLabel] = PendingDefectCall{
+            module_builder.span_out_of_bounds_function(),
+            {start_value, end_value, length}};
         llvm::Value* ordered =
             builder.CreateICmpULE(start_value, end_value, temp_name("bounds.span.ordered"));
         llvm::Value* within =
@@ -388,9 +398,14 @@ void FunctionBuilder::build_bounds_check(const LirBoundsCheckInst& check) {
     llvm::Value* length = builder.CreateExtractValue(receiver_value, {1}, temp_name("str.len"));
     llvm::BasicBlock* fail_block = blocks_by_label.at(check.failLabel);
     llvm::BasicBlock* continue_block = inline_block("bounds.ok");
-    // slice: start <= length, then count <= length - start.
+    // slice: start <= length, then count <= length - start. The
+    // fail block calls the named slice defect with the stashed
+    // start, count and length.
     llvm::Value* start_value = materialize_for(check.args[0], "USize");
     llvm::Value* count_value = materialize_for(check.args[1], "USize");
+    defect_calls_by_label[check.failLabel] = PendingDefectCall{
+        module_builder.slice_out_of_bounds_function(),
+        {start_value, count_value, length}};
     llvm::Value* start_ok =
         builder.CreateICmpULE(start_value, length, temp_name("bounds.slice.start"));
     llvm::BasicBlock* start_ok_block = inline_block("bounds.slice.start_ok");

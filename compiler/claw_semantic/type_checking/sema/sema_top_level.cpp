@@ -199,7 +199,12 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             sym->isExternal = fn->isForeignC;
             sym->type = makeUnknownType(fn->name);
             if (!scopes.define(fn->name, sym)) {
-                reportError(fn, "Duplicate declaration: " + fn->name);
+                reportError(spanOr(fn->nameSpan, fn->span),
+                            "Duplicate declaration: " + fn->name +
+                                ". Hint: '" + fn->name +
+                                "' is already declared in this module; rename "
+                                "one of them, or remove the duplicate. Cat has "
+                                "no overloading, so one name means one function.");
             }
         } else if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, nullptr)) {
@@ -210,7 +215,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             sym->kind = SymbolKind::Shape;
             sym->type = makeOwnedType(shape->name);
             if (!scopes.define(shape->name, sym)) {
-                reportError(shape, "Duplicate type declaration: " + shape->name);
+                reportError(spanOr(shape->nameSpan, shape->span),
+                            "Duplicate type declaration: " + shape->name +
+                                ". Hint: '" + shape->name +
+                                "' is already declared in this module; rename "
+                                "one of them, or remove the duplicate.");
             }
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, choice)) {
@@ -221,7 +230,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             sym->kind = SymbolKind::Choice;
             sym->type = makeOwnedType(choice->name);
             if (!scopes.define(choice->name, sym)) {
-                reportError(choice, "Duplicate type declaration: " + choice->name);
+                reportError(spanOr(choice->nameSpan, choice->span),
+                            "Duplicate type declaration: " + choice->name +
+                                ". Hint: '" + choice->name +
+                                "' is already declared in this module; rename "
+                                "one of them, or remove the duplicate.");
             }
         } else if (auto* stat = dynamic_cast<StaticDecl*>(decl.get())) {
             sym->name = stat->name;
@@ -229,7 +242,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             sym->isStatic = true;
             sym->type = makeUnknownType(stat->name);
             if (!scopes.define(stat->name, sym)) {
-                reportError(stat, "Duplicate static declaration: " + stat->name);
+                reportError(spanOr(stat->nameSpan, stat->span),
+                            "Duplicate static declaration: " + stat->name +
+                                ". Hint: '" + stat->name +
+                                "' is already declared in this module; rename "
+                                "one of them, or remove the duplicate.");
             }
         } else if (auto* contract = dynamic_cast<ContractDecl*>(decl.get())) {
             if (isBuiltinContractName(contract->name)) {
@@ -255,7 +272,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             sym->kind = SymbolKind::Contract;
             sym->type = makePlainType(contract->name);
             if (!scopes.define(contract->name, sym)) {
-                reportError(contract, "Duplicate contract declaration: " + contract->name);
+                reportError(spanOr(contract->nameSpan, contract->span),
+                            "Duplicate contract declaration: " + contract->name +
+                                ". Hint: '" + contract->name +
+                                "' is already declared in this module; rename "
+                                "one of them, or remove the duplicate.");
             }
         }
     }
@@ -319,7 +340,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             if (stat->init) {
                 const ResolvedType initType = analyzeExpr(stat->init.get(), sym ? &sym->type : nullptr);
                 if (sym && !canAssignType(initType, sym->type)) {
-                    reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeWithOrigin() + ", got " + initType.describeWithOrigin());
+                    reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeWithOrigin() + ", got " + initType.describeWithOrigin() + "." + mismatchHint(sym->type, initType, "change the declared type of '" + stat->name + "'"));
                 }
                 const bool isPoolStatic = sym && sym->type.name == "Pool" &&
                     sym->type.viewKind.empty();

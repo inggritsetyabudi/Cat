@@ -255,7 +255,7 @@ API identik tujuh metode lewat `Id[T]`.
 | `Id[T]` simpan di Array/Vec/Span, `==`/`!=` | self-reference lewat id indeks+generasi+tag | N | STATUS Arena final; FFI F-BUILTIN-06 |
 | `ArenaError` pick exhaustive (`StaleId`/`ForeignId`/`OutOfBounds`) | sebab kegagalan `try_get`/`try_get_mut` tanpa panic | N | STATUS Arena final |
 | payload Arena/Pool borrowed/`Unit`/nested `Anchor` | payload owned bebas borrow saja | R | STATUS Arena final; BM Pool |
-| `Arena.pool(...)` / `Arena.bump(...)` | bukan konstruktor, bukan bagian Cat | R | STATUS Arena final Pool |
+| `Arena.pool(...)` | bukan konstruktor; method tak dikenal lain di Arena = error generik | R | STATUS Arena final Pool |
 
 ## 8. Closure / f-string
 
@@ -718,3 +718,27 @@ compiler tidak dijalankan lokal (bukti CI).
   `Maybe[Span[T]]` lokal tetap terlacak borrow seperti
   sebelumnya (`CAT0202` saat owner dimutasi). Sumber CL23
   choice-span-payload.
+
+### Penghapusan nama mati Arena/bound + dokumen legacy (23 Des 2026)
+
+- **Delta entri**: tidak ada entri baru/hilang (total tetap
+  117/8/67/2 dari 194 di atas main `d2004ef`, dihitung ulang
+  mekanis dari entri tree hasil): entri R kelompok 7 kini hanya
+  `Arena.pool(...)` — nama method arena campur tipe dihapus
+  total dari kode khusus (registrasi penolakan, cabang associated,
+  pesan bernama), jadi method tak dikenal di `Arena` adalah error
+  generik `does not provide method` bertutor permukaan sah, dan
+  nama associated tak dikenal jatuh ke error konstruktor generik
+  bertutor `Arena[T].new()`. Ejaan bound di dalam kurung siku
+  `[T with Show]` kehilangan cabang parser khususnya: kini parse
+  error generik `Expected ']' after type parameters`
+  (`bad_bound_in_brackets.cat`), bound sah tetap klausa `with`
+  sesudah daftar parameter. Daftar nama kata legacy dihapus dari
+  dokumen aktif (SPEC, FFI F-LEX-11, SFI Keywords, invariant P3):
+  kata non-keyword adalah identifier biasa, penolakan kontekstual
+  generik; entri R sintaks legacy di lampiran ini dihapus lane
+  integrasi13, bukan di sini, agar tidak duplikasi. Signature
+  legacy `claw.toml` + `CAT0303` belum dihapus: masih berfungsi
+  penuh dan breaking, menunggu keputusan/pengumuman Setya.
+  Ledger G2 tidak berubah. Sumber CL23
+  legacy-soft-delete-gapfill.

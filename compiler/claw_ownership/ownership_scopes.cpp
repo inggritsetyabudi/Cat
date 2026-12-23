@@ -23,7 +23,37 @@ void OwnershipChecker::exitScope() {
     }
 
     auto frame = std::move(scopeStack.back());
+    const size_t frameDepth = scopeStack.size() - 1;
     scopeStack.pop_back();
+
+    // Preserve still-pending capture tokens rooted at bindings
+    // of this frame: their owner is gone, but the closure value
+    // may still flow to an outer carrier or a return, and that
+    // escape must stay visible (see orphanedCaptureTokens).
+    {
+        std::unordered_set<size_t> pendingIds;
+        for (const auto& pending : pendingClosureCaptureFrames) {
+            pendingIds.insert(pending.begin(), pending.end());
+        }
+        if (!pendingIds.empty()) {
+            for (const auto& binding : frame.bindings) {
+                const auto current = varStates.find(binding.name);
+                if (current == varStates.end() ||
+                    current->second.bindingIdentity !=
+                        binding.bindingIdentity) {
+                    continue;
+                }
+                for (const BorrowToken& active :
+                     current->second.activeBorrows) {
+                    if (pendingIds.count(active.borrowId) &&
+                        active.carrierBindingKey.empty()) {
+                        orphanedCaptureTokens.emplace_back(
+                            active, frameDepth);
+                    }
+                }
+            }
+        }
+    }
 
     std::vector<DropAction> drops;
     for (auto it = frame.bindings.rbegin(); it != frame.bindings.rend(); ++it) {
@@ -40,6 +70,16 @@ void OwnershipChecker::exitScope() {
                     shouldScheduleConditionalDrop(current->second)});
             }
             releaseLexicalBorrow(current->second);
+            // Every other token this carrier acquired (closure
+            // captures adopted by a container binding, the
+            // multi-root tokens of a closure-call result) ends
+            // with the carrier's scope too; an escaped clone
+            // adopted by an outer binding carries that
+            // binding's key and stays guarded.
+            if (current->second.bindingIdentity == it->bindingIdentity) {
+                releaseClosureCaptureTokens(
+                    current->second.backendBindingKey);
+            }
         }
 
         if (it->previousState.has_value()) {
@@ -91,6 +131,13 @@ std::optional<std::pair<size_t, size_t>> OwnershipChecker::findBindingPosition(s
 bool OwnershipChecker::borrowFitsBindingScope(
     const BorrowToken& token,
     const std::pair<size_t, size_t>& target) const {
+    // A static Pool root lives for the whole program, so a
+    // `take()` handle fits any local binding scope; the
+    // exclusivity conflict between two live handles is the
+    // borrow-token check, not a scope escape.
+    if (token.rootBindingIdentity.rfind("static:", 0) == 0) {
+        return true;
+    }
     const auto owner = findBindingPosition(token.rootBindingIdentity);
     if (!owner.has_value()) {
         return false;

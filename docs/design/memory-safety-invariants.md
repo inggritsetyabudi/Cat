@@ -75,9 +75,9 @@ yang harus diperbaiki.
 > debug, Pool penuh, OOM pada operasi infallible — berakhir sebagai
 > **trap terkendali**: proses berhenti sebelum akses tak sah
 > terjadi, bukan melanjutkan dengan memori rusak. Trap yang bernama
-> mencetak pesan `fatal:`/`panic:` ke stderr lalu `abort()`;
-> pengecualian kualitas yang diketahui (trap indeks tanpa pesan)
-> dicatat di §6, bukan disembunyikan.
+> mencetak pesan `fatal:`/`panic:` ke stderr lalu `abort()`,
+> termasuk trap indeks/span/range yang menyebut indeks/range dan
+> panjangnya (irisan pesan trap OOB, 23 Des 2026).
 
 Yang **tidak** diklaim teorema ini: terminasi, kebenaran logika
 program, ketiadaan leak pada semua jalur (abort/panic dan siklus
@@ -149,8 +149,9 @@ digantungkan padanya.
   invariant UTF-8 di §1.2 butir 6: tidak ada jalan aman membuat
   `String`/`Str`/`Char` invalid dari literal.
 - **P3 — Hanya sintaks yang diratifikasi yang membentuk AST.**
-  Sintaks legacy (`hold`, `realm`, `*deref`, dan sejenisnya) ditolak
-  bernama bertutor; annotation tak dikenal adalah error. Parser
+  Bentuk di luar sintaks teratifikasi ditolak — generik untuk kata
+  non-keyword di posisi yang salah, bertutor untuk bentuk terlarang
+  desain seperti `*deref`; annotation tak dikenal adalah error. Parser
   tidak menerima bentuk yang semantik keamanannya belum diputuskan
   lalu menebak artinya.
 
@@ -317,9 +318,17 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
 ### 3.6 Builder LLVM + runtime IR (`claw_backend/codegen/direct/builder_*.cpp`, `compiler/claw_native/`)
 
 - **B1 — Trap sebelum akses tak sah, semua mode.** Indeks/`span(a,b)`/
-  `replace` diperiksa batas di debug dan release
-  (`builder_iteration.cpp::build_bounds_check`); kegagalan menuju
-  blok defect `llvm.trap` (SIGILL, saat ini tanpa pesan — §6).
+  `replace` dan range teks `text[a..b]` diperiksa batas di debug
+  dan release (`builder_iteration.cpp::build_bounds_check`,
+  `index_address`, `builder_ownership.cpp::build_str_range_view`);
+  kegagalan menuju fungsi defect runtime bernama
+  (`claw.runtime.defect.index_out_of_bounds` /
+  `span_out_of_bounds` / `str_range_out_of_bounds`) yang mencetak
+  `fatal: …` berisi indeks/range dan panjang ke stderr lalu
+  `abort()` (SIGABRT), gaya yang sama dengan overflow. Nilai yang
+  dicetak sudah termaterialisasi untuk compare batasnya, jadi
+  jalur sukses tidak membayar apa pun di luar compare yang sudah
+  ada.
   Overflow integer, bagi/modulo nol, shift ≥ lebar/negatif, dan
   cast integer menyempit/berubah tanda menuju fungsi defect runtime
   bernama (`fatal: …` + `abort()`, `runtime_memory.cpp`) di semua
@@ -406,11 +415,21 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    (LLD dan arsip LLVM prebuilt tidak). Sanitizer menemukan bug pada
    korpus yang dijalankan; ia tidak membuktikan ketiadaan bug di
    luar korpus.
-6. **Property/fuzz** — belum ada kampanye fuzzing acak/mutasi yang
-   berjalan sebagai gate. Yang ada: fixture regresi dari seed fuzz
-   lama (mis. input yang dulu membuat `claw check` hang, seed
-   20261217, kini fixture di suite frontend) dan probe terarah
-   audit. Jangan menyebut ini fuzzing berkelanjutan.
+6. **Property/fuzz** — gate deterministik
+   `compiler/claw_tests/fuzz/run_property_fuzz_gate.py` (ctest
+   `property-fuzz-gate`, juga di `run_all_tests.sh`): generator
+   terstruktur berseed tetap untuk program sah (stdout exact),
+   program berbahaya yang wajib ditolak berkode, dan program trap
+   bernama (overflow/OOB/div-nol), ditambah mutasi berseed
+   (truncation, byte acak, nesting, literal raksasa moderat, UTF-8
+   rusak) dan input sampah yang wajib berakhir cepat tanpa crash
+   compiler, hang, atau banjir diagnostik; korpus regresi seed
+   yang pernah gagal disimpan di `compiler/claw_tests/fuzz/corpus/`.
+   Ini bukan kampanye fuzzing coverage-guided/berkelanjutan: seed
+   dan jumlah kasus tetap agar selesai di CI dan kegagalan dapat
+   direproduksi persis; cakupan di luar keluarga generator dan
+   mutasi moderat itu tidak diklaim. Fixture regresi seed lama juga
+   tetap ada di suite frontend (mis. input hang seed 20261217).
 7. **Test case biasa** — fixture frontend terhitung (suite
    `compiler/claw_tests/semantic/run_frontend_tests.sh`), fixture
    native exact debug+release, matriks penerimaan
@@ -436,7 +455,7 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 | M1–M4 | Gerbang definite tiap build | Tes analisis MIR; `claw mir-check` melaporkan definite vs note |
 | L1, L4 | Admission menolak bernama | Matriks penolakan staged terpaku; direct sweep fixture native |
 | L2 | Must-analysis admission | Menangkap 6 pola lolos-`check` + celah O2 pada audit; fixture native |
-| B1 | Bounds/trap runtime semua mode | 25 trap bernama + 11 trap SIGILL tanpa pesan pada audit false-accept; matriks trap batas |
+| B1 | Bounds/trap runtime semua mode | Audit false-accept: 25 trap bernama + 11 trap SIGILL tanpa pesan — 11 itu kini bernama berisi indeks/panjang (irisan 23 Des 2026); matriks trap batas stderr eksak debug+release |
 | B2 | `mallocOrFatal` / `try_*` | `native-alloc-fault` fault injection; Pool-penuh audit. OOM sungguhan skala besar tidak diprobe |
 | B3 | Cek generasi/tag/batas runtime | Fixture arena_final + native; audit `try_get` Fail semua mode, `get` release bounds-only sesuai kontrak |
 | B5 | Jadwal drop + L2 | Fixture native exact; subset sanitizer target. Drop tepat-sekali belum teramati lewat destructor pengguna (tidak ada permukaan itu); leak halus hanya teruji tidak-crash/tidak-double-free |
@@ -548,10 +567,15 @@ counterexample-nya menjadi fixture regresi bernama.
    lolos check+build (admission hanya memeriksa panggilan
    terjangkau), bertentangan bunyi SPEC; tidak ada jalur soundness
    darinya. Keduanya cacat konsistensi seal, bukan UAF.
-5. **Trap indeks/span tanpa pesan (B1).** 11 probe OOB berakhir
-   SIGILL output kosong di semua mode: berhenti sebelum akses tak
-   sah (aman), tetapi tidak bernama seperti trap lain dan melanggar
-   semangat diagnostik bertutor. Kualitas trap, bukan soundness.
+5. **Trap indeks/span tanpa pesan (B1) — tertutup irisan 23 Des
+   2026.** Dulu 11 probe OOB berakhir SIGILL output kosong di semua
+   mode. Kini indeks Array/Vec/Span (baca/tulis/compound),
+   `replace`, `span(a,b)`, dan range teks `text[a..b]` berakhir
+   `fatal: … out of bounds: …` berisi indeks/range dan panjang di
+   stderr lalu `abort()`, debug dan release, terpaku stderr eksak
+   di suite direct + matriks (21 fixture defect). Rekursi sangat
+   dalam tetap SIGSEGV tanpa pesan (§5): guard stack butuh
+   keputusan Setya soal batas/perilaku, belum dikarang.
 6. **Gerbang MIR hanya definite (M2).** Temuan "maybe" tidak
    memblokir build; argumen bergantung pada checker AST dan
    admission menangkap yang mungkin. Setiap kelas pelanggaran yang

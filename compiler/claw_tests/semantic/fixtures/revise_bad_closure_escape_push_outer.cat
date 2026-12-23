@@ -1,0 +1,12 @@
+// Storing a borrow-capture closure into a Vec declared
+// outside the owner's scope escapes its owner, exactly like
+// assigning it to that variable.
+fn main() -> Int32 {
+    var fs: Vec[fn() -> USize] = vec[]
+    if true {
+        val text = "cat".to_string()
+        fs.push(|| text.len())
+    }
+    println(fs[0]())
+    return 0
+}

@@ -154,9 +154,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             : canAssignType(valueType, finalType);
         if (bind->type && bind->value && !opaqueInitializer && !bindingTypeMatches) {
             reportError(
-                bind,
+                bind->value.get(),
                 "Initializer type mismatch for '" + bind->name + "': expected " +
-                    finalType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                    finalType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
+                    mismatchHint(finalType, valueType,
+                                 "change the declared type of '" + bind->name + "'"));
         }
 
         if (!bind->type && bind->value && isIntegerLiteralType(valueType)) {
@@ -246,9 +248,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 : canAssignType(okType, finalType);
             if (!matches) {
                 reportError(
-                    tryStmt,
+                    tryStmt->expr.get(),
                     "`try` binding type mismatch for '" + tryStmt->name + "': expected " +
-                        finalType.describeWithOrigin() + ", got " + okType.describeWithOrigin());
+                        finalType.describeWithOrigin() + ", got " + okType.describeWithOrigin() + "." +
+                        mismatchHint(finalType, okType,
+                                     "change the declared type of '" + tryStmt->name + "'"));
             }
         }
 
@@ -259,9 +263,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 const ResolvedType& currentFailType = currentSignature->returnType.params[1];
                 if (!sameType(failType, currentFailType)) {
                     reportError(
-                        tryStmt,
+                        tryStmt->expr.get(),
                         "`try` shorthand error type mismatch: expected " +
-                            currentFailType.describeWithOrigin() + ", got " + failType.describeWithOrigin());
+                            currentFailType.describeWithOrigin() + ", got " + failType.describeWithOrigin() +
+                            ". Hint: `try` propagates the Fail value unchanged, so "
+                            "this function's error type must match it; change the "
+                            "function's `Result[T, E]` error type, or handle the "
+                            "failure here with `try ... else` instead.");
                 }
             }
         } else {
@@ -383,7 +391,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 valueType.viewKind == "ref mut";
             if (!sym) {
                 if (ident->name != "_") {
-                    reportError(ident, "Undefined variable: " + ident->name);
+                    reportError(ident, "Undefined variable: " + ident->name +
+                                           undefinedNameHint(ident->name));
                 }
                 // `_` was already reported by the target analysis above:
                 // it never binds, so there is nothing to assign to.
@@ -487,9 +496,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                     ident->name + " = value`.");
                         } else {
                             reportError(
-                                assign,
+                                assign->value.get(),
                                 "Assigned value type mismatch for '" + ident->name + "': expected " +
-                                    sym->type.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                                    sym->type.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
+                                    mismatchHint(sym->type, valueType,
+                                                 "bind the new value with a new `val` of the other type ('" +
+                                                     ident->name + "' keeps its declared type)"));
                         }
                     }
                     if (!writeThroughRefMutScalar && sym->type.isView() && !sym->type.viewScope.empty()) {
@@ -564,9 +576,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(assign->value.get(), opaqueExternalValueUseMessage(valueType, "member assignment"));
             } else if (!canAssignType(valueType, targetType)) {
                 reportError(
-                    assign,
+                    assign->value.get(),
                     "Assigned value type mismatch for member access: expected " +
-                        targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                        targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
+                        mismatchHint(targetType, valueType,
+                                     "change the field's declared type in its shape"));
             }
         } else if (auto* index = dynamic_cast<IndexExpr*>(assign->target.get())) {
             const auto* indexObjectType = lookupExprType(index->object.get());
@@ -620,9 +634,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(assign->value.get(), opaqueExternalValueUseMessage(valueType, "index assignment"));
             } else if (!canAssignType(valueType, targetType)) {
                 reportError(
-                    assign,
+                    assign->value.get(),
                     "Assigned value type mismatch for index access: expected " +
-                        targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                        targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
+                        mismatchHint(targetType, valueType,
+                                     "use a collection of the other element type"));
             }
         } else {
             reportError(assign, "Unsupported assignment target.");
@@ -677,9 +693,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 : canAssignType(valueType, currentSignature->returnType);
             if (!returnTypeMatches) {
                 reportError(
-                    returnStmt,
+                    returnStmt->value ? static_cast<const AstNode*>(returnStmt->value.get())
+                                      : static_cast<const AstNode*>(returnStmt),
                     "Return type mismatch in function '" + currentFunction->name + "': expected " +
-                        currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                        currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
+                        mismatchHint(currentSignature->returnType, valueType,
+                                     "change the return type of '" + currentFunction->name + "'"));
             }
             const auto sourceParamIndex = returnStmt->value ? resolveViewSourceParam(returnStmt->value.get()) : std::nullopt;
             if (!sourceParamIndex.has_value()) {
@@ -697,9 +716,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         } else if (currentSignature && currentFunction && !canAssignType(valueType, currentSignature->returnType)) {
             reportError(
-                returnStmt,
+                returnStmt->value ? static_cast<const AstNode*>(returnStmt->value.get())
+                                  : static_cast<const AstNode*>(returnStmt),
                 "Return type mismatch in function '" + currentFunction->name + "': expected " +
-                    currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                    currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
+                    mismatchHint(currentSignature->returnType, valueType,
+                                 "change the return type of '" + currentFunction->name + "'"));
         }
 
         if (rawDepth == 0 && isRawAddressType(valueType)) {
@@ -810,10 +832,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     }
                 }
                 reportError(
-                    exprStmt,
+                    exprStmt->expr.get(),
                     arenaMustUse.empty()
                         ? "Unused " + exprType.describe() +
-                              " value. Handle it with `try`, `pick`, or bind it to `_` explicitly if you intend to ignore it."
+                              " value. Hint: handle it with `try` or `pick`, "
+                              "or bind it to `_` explicitly if you intend to "
+                              "ignore it; a `Result`/`Maybe` carries a failure "
+                              "that must not be dropped silently."
                         : arenaMustUse);
             }
         }
@@ -825,7 +850,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         if (conditionType.isOpaqueExternal()) {
             reportError(ifStmt->condition.get(), opaqueExternalValueUseMessage(conditionType, "'if' condition"));
         } else if (!isConditionLike(conditionType)) {
-            reportError(ifStmt->condition.get(), "'if' condition must be Bool, got " + conditionType.describe());
+            reportError(ifStmt->condition.get(), "'if' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.");
         }
 
         enterSemanticScope();
@@ -846,7 +871,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             if (conditionType.isOpaqueExternal()) {
                 reportError(loop->condition.get(), opaqueExternalValueUseMessage(conditionType, "'loop' condition"));
             } else if (!isConditionLike(conditionType)) {
-                reportError(loop->condition.get(), "'loop' condition must be Bool, got " + conditionType.describe());
+                reportError(loop->condition.get(), "'loop' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.");
             }
         }
 

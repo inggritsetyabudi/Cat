@@ -225,7 +225,9 @@ std::string borrowKindLabel(std::string_view viewKind) {
 std::string borrowConflictMessage(const BorrowToken& requested, const BorrowToken& existing) {
     return "Cannot create " + borrowKindLabel(requested.viewKind) + " of `" +
         formatBorrowTarget(requested) + "` while `" + formatBorrowTarget(existing) +
-        "` is still borrowed.";
+        "` is still borrowed. Hint: end the existing view's scope before "
+        "creating this one; a `ref mut` view cannot be alive together with "
+        "any other view of the same value, so take the views one at a time.";
 }
 
 std::string ownerMutationConflictMessage(std::string_view ownerName, const BorrowToken& existing, std::string_view action) {
@@ -234,7 +236,13 @@ std::string ownerMutationConflictMessage(std::string_view ownerName, const Borro
 }
 
 std::string pathMutationConflictMessage(std::string_view target, const BorrowToken& existing) {
-    return "Cannot mutate `" + std::string(target) + "` while `" + formatBorrowTarget(existing) + "` is still borrowed.";
+    return "Cannot mutate `" + std::string(target) + "` while `" + formatBorrowTarget(existing) +
+        "` is still borrowed. Hint: end the view's scope before mutating its "
+        "owner" +
+        (existing.viewKind == "ref mut"
+             ? ", or mutate through the `ref mut` view you already hold."
+             : "; a read-only `ref` view must be finished before the value "
+               "changes under it.");
 }
 
 bool isArenaStaticCall(const Expr* callee) {
