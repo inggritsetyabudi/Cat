@@ -350,82 +350,6 @@ void Parser::validateAnnotations(
     }
 }
 
-namespace {
-
-// `@test` signature contract. PRD section 15 and SPEC name `@test`
-// on a top-level `fn` as a test entry point (a dead-code root) but
-// ratify no runner and no pass/fail meaning for a returned value,
-// so the only accepted shape is the one a runner could call with
-// no invented semantics: no parameters, no type parameters, and a
-// `Unit` return (written `-> Unit`, `-> ()`, or omitted). A `Bool`
-// return is rejected like any other value: nothing yet defines
-// what `false` would do, and silently ignoring it is the bug this
-// closes. `main` is the program entry point, not a test.
-void validateTestSignature(const std::vector<Annotation>& annotations,
-                           const FnDecl& fn) {
-    const Annotation* test = nullptr;
-    for (const auto& annotation : annotations) {
-        if (annotation.name == "test") {
-            test = &annotation;
-        }
-    }
-    if (test == nullptr) {
-        return;
-    }
-    const std::string form =
-        "Hint: write it as `@test fn " +
-        (fn.name == "main" ? std::string("check_something") : fn.name) +
-        "() { ... }` with no parameters and no return value.";
-    auto fail = [&](const std::string& message, const SourceSpan& span) {
-        throw DiagnosticError(
-            "Parsing failed.",
-            std::vector<Diagnostic>{Diagnostic{"parse", message, span}});
-    };
-    if (fn.name == "main") {
-        fail("Annotation '@test' cannot be used on 'main': 'main' is "
-             "the program entry point, not a test. " +
-                 form,
-             test->span);
-    }
-    if (!fn.typeParams.empty()) {
-        fail("A '@test' function cannot be generic: '" + fn.name +
-                 "' declares type parameters, and a test entry point "
-                 "is called with no type arguments. " +
-                 form,
-             test->span);
-    }
-    if (!fn.params.empty()) {
-        fail("A '@test' function cannot take parameters: '" + fn.name +
-                 "' declares '" + fn.params.front().name +
-                 "', and a test entry point is called with no "
-                 "arguments. " +
-                 form,
-             fn.params.front().span);
-    }
-    if (fn.returnType) {
-        const TypeNode& ret = *fn.returnType;
-        const bool isUnit =
-            (ret.name == "Unit" && ret.params.empty() &&
-             ret.viewKind.empty() && !ret.isFnType) ||
-            (ret.isTuple && ret.params.empty());
-        if (!isUnit) {
-            const std::string shown =
-                ret.isTuple ? std::string("a tuple")
-                            : (ret.viewKind.empty()
-                                   ? ret.name
-                                   : ret.viewKind + " " + ret.name);
-            fail("A '@test' function cannot return '" + shown +
-                     "': a test entry point returns 'Unit', and no "
-                     "returned value (not even 'Bool') has a defined "
-                     "pass/fail meaning yet. " +
-                     form,
-                 ret.span);
-        }
-    }
-}
-
-} // namespace
-
 std::unique_ptr<Decl> Parser::parseDeclaration() {
     std::vector<Annotation> annotations = parseAnnotations();
     if (annotations.empty() && check(TokenKind::Identifier)) {
@@ -553,7 +477,6 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         }
         validateAnnotations(annotations, "fn");
         auto fn = parseFnDeclaration();
-        validateTestSignature(annotations, *fn);
         fn->isShared = isShared;
         fn->annotations = std::move(annotations);
         return fn;
@@ -1148,6 +1071,47 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     consumeNameToken("Expected type name");
     type->name = previous().text;
     rejectQualifiedTypeName(previous(), type->name);
+
+    if (check(TokenKind::Identifier) && peek().text == "of" &&
+        peek().line == previous().line &&
+        peekAhead(1).kind != TokenKind::Colon) {
+        // `Vec of Int32`: generic `of` is excepted by Setya
+        // (2026-12-20) with its adjusted surface form still his
+        // open decision, so this spelling is not accepted and no
+        // form is invented here; the diagnostic tutors the one
+        // generic spelling Cat has today, brackets. The guards
+        // keep a field or parameter actually named `of` (the
+        // next token is its `:`) and a next-line declaration
+        // named `of` parsing as before.
+        const Token ofToken = advance();
+        const std::unique_ptr<TypeNode> argument = parseType();
+        const auto render = [](const TypeNode& node, const auto& self)
+            -> std::string {
+            std::string text = node.viewKind.empty()
+                ? node.name
+                : node.viewKind + " " + node.name;
+            if (!node.params.empty()) {
+                text += "[";
+                for (size_t i = 0; i < node.params.size(); ++i) {
+                    if (i != 0) {
+                        text += ", ";
+                    }
+                    text += self(*node.params[i], self);
+                }
+                text += "]";
+            }
+            return text;
+        };
+        const std::string argumentText = render(*argument, render);
+        failAt(ofToken,
+               "Generic type arguments are written in brackets in "
+               "Cat today: write `" +
+                   type->name + "[" + argumentText + "]`, not `" +
+                   type->name + " of " + argumentText +
+                   "`. Hint: every generic type takes its arguments "
+                   "the same way, for example `Vec[Int32]`, "
+                   "`Maybe[String]`, and `Result[Int32, String]`.");
+    }
 
     if (check(TokenKind::LBracket)) {
         if (type->name == "Array") {

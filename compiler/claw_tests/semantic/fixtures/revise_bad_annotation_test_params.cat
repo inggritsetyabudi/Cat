@@ -1,0 +1,10 @@
+// A `@test` entry point is called with nothing: parameters no
+// runner could supply are rejected by name, not silently kept.
+@test
+fn wrong(x: Int32) -> Int32 {
+    return x
+}
+
+fn main() -> Int32 {
+    return 0
+}

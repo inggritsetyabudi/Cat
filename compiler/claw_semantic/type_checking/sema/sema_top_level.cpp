@@ -584,6 +584,58 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 }
             }
 
+            if (fn->hasAnnotation("test")) {
+                // `@test` marks a test entry point (PRD section 15;
+                // today it is a dead-code root, and the `claw test`
+                // runner contract is not ratified yet, roadmap
+                // section 2). Like `main`, an entry point is called
+                // with nothing: parameters or type parameters no
+                // runner could supply, and a return type that
+                // cannot say pass or fail, are rejected by name
+                // instead of passing `check` silently. `Bool`
+                // (the form the existing fixtures use) and `Unit`
+                // (no return type) both stay accepted until the
+                // runner contract chooses between them.
+                const bool validReturn = signature.returnType.viewKind.empty() &&
+                    signature.returnType.params.empty() &&
+                    (signature.returnType.name == "Bool" ||
+                     signature.returnType.name == "Unit");
+                if (!signature.paramTypes.empty() ||
+                    !fn->typeParams.empty() || !validReturn) {
+                    std::string params;
+                    for (size_t i = 0; i < signature.paramTypes.size(); ++i) {
+                        if (i != 0) {
+                            params += ", ";
+                        }
+                        params += signature.paramTypes[i].describe();
+                    }
+                    std::string typeParams;
+                    if (!fn->typeParams.empty()) {
+                        typeParams = "[";
+                        for (size_t i = 0; i < fn->typeParams.size(); ++i) {
+                            if (i != 0) {
+                                typeParams += ", ";
+                            }
+                            typeParams += fn->typeParams[i];
+                        }
+                        typeParams += "]";
+                    }
+                    reportError(
+                        fn,
+                        "`@test` function '" + fn->name +
+                            "' must take no parameters and no type "
+                            "parameters and return Bool or Unit. Got `" +
+                            fn->name + typeParams + "(" + params + ") -> " +
+                            signature.returnType.describe() +
+                            "`. Hint: a test is an entry point like "
+                            "`main`, so build its inputs inside the body "
+                            "or call a helper function with them, and "
+                            "return `true` or `false` (Bool) or nothing "
+                            "(Unit); drop `@test` if this is an ordinary "
+                            "helper.");
+                }
+            }
+
             analysisResult.functionSignatures[fn] = signature;
             analysisResult.functionsByName[fn->name] = signature;
         } else if (auto* impl = dynamic_cast<ImplementsDecl*>(decl.get())) {

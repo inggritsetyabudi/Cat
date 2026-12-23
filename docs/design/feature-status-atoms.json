@@ -3297,11 +3297,11 @@
       },
       {
         "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
-        "text": "\"fstring-user-show-staged\": ("
+        "text": "\"fstring-set-show-staged\": ("
       },
       {
         "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
-        "text": "\"fstring-derived-show-staged\": ("
+        "text": "\"fstring-derived-set-show-staged\": ("
       }
     ]
   },
@@ -3433,6 +3433,7 @@
     "fixtures": [
       "compiler/claw_tests/codegen/native/fixtures/revise_derive_show_native.cat",
       "compiler/claw_tests/codegen/native/fixtures/revise_derive_show_workspace/main.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_show_composition_native.cat",
       "compiler/claw_tests/codegen/native/fixtures/revise_fstring_derived_rejected.cat",
       "compiler/claw_tests/semantic/fixtures/generic_contracts/admission_derive_show.cat",
       "compiler/claw_tests/semantic/fixtures/generic_contracts/derive_show_format.cat"
@@ -3448,15 +3449,99 @@
       },
       {
         "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
-        "text": "\"fstring-derived-show-staged\": ("
+        "text": "\"fstring-derived-set-show-staged\": ("
       },
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
         "text": "run_check_pass \"derive Show construction form nested generic\""
       },
       {
-        "path": "compiler/claw_tests/codegen/native/run_default_matrix_tests.py",
-        "text": "\"derive-show-staged\": ("
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"show-composition-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"derive Show hand-written field dispatch\""
+      }
+    ]
+  },
+  "G2-SHOW-MANUAL-DISPATCH-NATIVE": {
+    "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_show_manual_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_show_manual_workspace/main.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_show_composition_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_fstring_rejected.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/admission_derive_show.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"show-manual-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"show-manual-workspace\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"fstring-set-show-staged\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"derive Show hand-written field dispatch\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"show-composition-native\": ("
+      }
+    ]
+  },
+  "G2-SHOW-CONTAINER-NATIVE": {
+    "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_show_container_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_show_composition_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_derive_show_workspace/main.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_fstring_derived_rejected.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/derive_show_format.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"show-container-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"show-composition-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"fstring-derived-set-show-staged\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"derive Show construction form nested generic\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"derive-show-workspace\": ("
+      }
+    ]
+  },
+  "G2-ARENA-ERROR-SHOW-NATIVE": {
+    "source_anchor": "docs/design/prd/PRD.md#21-arena-final-arenat-dan-idt",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_arena_error_show.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"arena-error-show\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"ArenaError Show direct f-string derive field payload\""
       }
     ]
   },

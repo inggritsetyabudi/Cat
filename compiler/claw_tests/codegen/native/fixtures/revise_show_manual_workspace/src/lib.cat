@@ -1,0 +1,27 @@
+// Cross-module hand-written `Show`: the manual implementation
+// travels with the share shape, and a share derived shape in
+// this module renders its hand-written field by dispatching
+// to that method in the importing module too.
+share shape Secret {
+    label: String
+    code: Int32
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        return f"secret({self.label}:{self.code})"
+    }
+}
+
+@derive(Show)
+share shape Holder {
+    secret: Secret
+}
+
+share fn make_secret() -> Secret {
+    return Secret { label: String.from("cat"), code: 7 }
+}
+
+share fn make_holder() -> Holder {
+    return Holder { secret: Secret { label: String.from("dog"), code: 8 } }
+}

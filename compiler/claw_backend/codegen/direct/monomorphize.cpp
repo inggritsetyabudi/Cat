@@ -771,6 +771,133 @@ struct Monomorphizer {
         // carries it into admission unchanged.
     }
 
+    // A `Show.show` / `FString.format` rendering dispatches to a
+    // hand-written `Show` method for a field, payload, container
+    // element, interpolation, or bound-generic receiver type. A
+    // concrete implementation already stays in the program; a
+    // generic one (`implements Wrap[T] with Show`) is a template
+    // the drop below would erase, so instantiate it here at the
+    // concrete type the rendering names, walking derived
+    // fields/payloads, tuples, containers (Vec/Array/Span/Range
+    // elements), and builtin Maybe/Result/ArenaError the same
+    // way admission's Show predicate recurses. A manual type is
+    // a leaf (its body is rewritten on its own), a
+    // Set/Map/Queue/view type stays admission's named blocker,
+    // and overlap/orphan were frontend errors, so at most one
+    // implementation unifies with a well-formed type.
+    void ensure_manual_show(
+        LirFunction& caller, LirCallInst& call,
+        const std::string& type_text, std::set<std::string>& active) {
+        const std::string target = strip_ref_prefix(type_text);
+        if (target == "Bool" || target == "Char" ||
+            target == "Float32" || target == "Float64" ||
+            target == "Str" || target == "String" ||
+            target == "Unit" || is_scalar_spelling(target)) {
+            return;
+        }
+        if (!active.insert(target).second) {
+            return;
+        }
+        const auto head = parse_type_head(target);
+        if (head.has_value()) {
+            const std::string wanted_name =
+                base_tail(head->base) + ".show";
+            const std::string wanted_symbol = head->base + ".show";
+            const LirFunction* chosen = nullptr;
+            Substitution chosen_subst;
+            bool ambiguous = false;
+            for (const LirFunction* fn : methods) {
+                if (fn->name != wanted_name ||
+                    fn->contractName != "Show" ||
+                    fn->params.size() != 1) {
+                    continue;
+                }
+                const std::set<std::string> params(
+                    fn->typeParams.begin(), fn->typeParams.end());
+                Substitution subst;
+                if (!unify_self_pattern(
+                        fn->params.front().type, target, params, subst)) {
+                    continue;
+                }
+                if (fn->linkage.symbol == wanted_symbol) {
+                    if (chosen != nullptr &&
+                        chosen->linkage.symbol == wanted_symbol) {
+                        ambiguous = true;
+                    } else {
+                        chosen = fn;
+                        chosen_subst = subst;
+                        ambiguous = false;
+                    }
+                } else if (chosen == nullptr) {
+                    chosen = fn;
+                    chosen_subst = subst;
+                } else if (chosen->linkage.symbol != wanted_symbol) {
+                    ambiguous = true;
+                }
+            }
+            if (ambiguous) {
+                reject_staged(caller, call,
+                    "hand-written Show dispatch for type '" + target +
+                        "' (the implementation is ambiguous across "
+                        "modules)",
+                    "call `show()` on the value directly today.");
+            }
+            if (chosen != nullptr) {
+                if (!chosen->typeParams.empty()) {
+                    instantiate_template(caller, call, chosen, chosen_subst);
+                }
+                active.erase(target);
+                return;
+            }
+        }
+        const auto resolved = resolve_direct_type(types, target);
+        if (resolved.has_value()) {
+            if (resolved->kind == DirectTypeKind::Vec ||
+                resolved->kind == DirectTypeKind::Array ||
+                resolved->kind == DirectTypeKind::Span ||
+                resolved->kind == DirectTypeKind::Range) {
+                ensure_manual_show(
+                    caller, call, resolved->element_type, active);
+            } else if (resolved->kind == DirectTypeKind::Tuple) {
+                for (const DirectFieldInfo& field : resolved->fields) {
+                    ensure_manual_show(caller, call, field.type, active);
+                }
+            } else if (resolved->kind == DirectTypeKind::Shape) {
+                const LirShape* shape =
+                    find_direct_shape(types, type_base_name(target));
+                if (shape != nullptr && !shape->isViewShape &&
+                    std::find(shape->derivedContracts.begin(),
+                              shape->derivedContracts.end(),
+                              "Show") != shape->derivedContracts.end()) {
+                    for (const DirectFieldInfo& field : resolved->fields) {
+                        ensure_manual_show(caller, call, field.type, active);
+                    }
+                }
+            } else if (resolved->kind == DirectTypeKind::Choice) {
+                const std::string base = type_base_name(target);
+                const bool builtin_choice = base == "Maybe" ||
+                    base == "Result" || base == "ArenaError";
+                const LirChoice* choice = builtin_choice
+                    ? nullptr
+                    : find_direct_choice(types, base);
+                if (builtin_choice ||
+                    (choice != nullptr &&
+                     std::find(choice->derivedContracts.begin(),
+                               choice->derivedContracts.end(),
+                               "Show") != choice->derivedContracts.end())) {
+                    for (const DirectCaseInfo& item : resolved->cases) {
+                        for (const std::string& payload :
+                             item.payload_types) {
+                            ensure_manual_show(
+                                caller, call, payload, active);
+                        }
+                    }
+                }
+            }
+        }
+        active.erase(target);
+    }
+
     // Rewrite every generic call in one concrete body. `subst`
     // is the enclosing instantiation's substitution (empty for a
     // hand-written function); the body's type spellings were
@@ -788,6 +915,17 @@ struct Monomorphizer {
                     instantiate_call(function, *call);
                 } else if (tag == "Generic.method") {
                     instantiate_method_call(function, *call);
+                } else if (tag == "Show.show" &&
+                           call->builtinReceiver.has_value()) {
+                    std::set<std::string> active;
+                    ensure_manual_show(
+                        function, *call, call->builtinReceiver->type,
+                        active);
+                } else if (tag == "FString.format") {
+                    for (const LirValue& arg : call->args) {
+                        std::set<std::string> active;
+                        ensure_manual_show(function, *call, arg.type, active);
+                    }
                 }
             }
         }

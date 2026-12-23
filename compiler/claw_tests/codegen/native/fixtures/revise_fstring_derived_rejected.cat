@@ -1,16 +1,20 @@
 // Interpolating a `@derive(Show)` shape whose field is a
-// container stays rejected by name: derived Show lowers
-// natively in construction form, but container Show
-// (`Vec[Int32]`) has no decided text form and is staged, so
-// the derived rendering cannot recurse through it. Admission
-// names the container type; no format is invented.
+// `Set` stays rejected by name: derived and container Show
+// lower natively in construction form and a hand-written
+// element dispatches to its method
+// (`revise_show_composition_native.cat`), but `Set`/`Map`/
+// `Queue` storage is staged, so the derived rendering cannot
+// recurse through it. Admission names the blocking field; no
+// format is invented.
 @derive(Show)
 shape Bag {
-    items: Vec[Int32]
+    items: Set[Int32]
+}
+
+share fn render(bag: ref Bag) -> String {
+    return f"bag={bag}"
 }
 
 fn main() -> Int32 {
-    val bag = Bag { items: vec[1, 2] }
-    println(f"bag={bag}")
     return 0
 }

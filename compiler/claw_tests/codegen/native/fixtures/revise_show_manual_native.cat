@@ -1,0 +1,214 @@
+// Hand-written `Show` dispatch (PRD section 22 points 3 and
+// 11): a `@derive(Show)` shape/choice renders a field/payload
+// whose `Show` is hand-written by calling that method, an
+// f-string interpolates a hand-written-Show value the same
+// way, and a bound generic (`with T: Show`) instantiated at a
+// hand-written type dispatches to it -- exactly the text the
+// direct `value.show()` call produces, never the construction
+// form. A hand-written method may itself render a derived
+// type (and vice versa), a generic hand-written implementation
+// instantiates at the concrete field/interpolation type, and
+// the receiver is borrowed: owned fields are not dropped by
+// rendering, and every nested result is freed exactly once.
+shape Secret {
+    label: String
+    code: Int32
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        return f"secret({self.label}:{self.code})"
+    }
+}
+
+@derive(Show)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+// Hand-written Show rendering a derived field: the manual
+// method interpolates the derived construction form.
+shape Tagged {
+    point: Point
+}
+
+implements Tagged with Show {
+    fn show(self: ref) -> String {
+        return f"tagged@{self.point}"
+    }
+}
+
+@derive(Show)
+choice Token {
+    ok(Secret)
+    none
+}
+
+@derive(Show)
+shape Box[T] {
+    value: T
+}
+
+// Derived rendering dispatching to hand-written fields and
+// payloads, including through Maybe and a generic
+// derived box.
+@derive(Show)
+shape Holder {
+    secret: Secret
+    tagged: Tagged
+    token: Token
+    maybe: Maybe[Secret]
+    boxed: Box[Secret]
+}
+
+// Hand-written Show on a choice, dispatched from a derived
+// field and from f-string interpolation.
+choice Mood {
+    happy(Int32)
+    sad
+}
+
+implements Mood with Show {
+    fn show(self: ref) -> String {
+        pick self {
+            happy(level) {
+                return f"happy:{level}"
+            }
+            sad {
+                return String.from("sad")
+            }
+        }
+    }
+}
+
+@derive(Show)
+shape Envelope {
+    mood: Mood
+}
+
+// Generic hand-written implementation: instantiated at the
+// concrete type a derived field or an interpolation names,
+// including over a derived and a hand-written element.
+shape Wrap[T] {
+    value: T
+}
+
+implements Wrap[T] with Show with T: Show {
+    fn show(self: ref) -> String {
+        return f"wrap<{self.value}>"
+    }
+}
+
+@derive(Show)
+shape HolderWrap {
+    wrapped: Wrap[Point]
+}
+
+// Generic hand-written implementation with a fixed argument,
+// dispatched from a derived field beside a Result payload.
+shape Pair[T, U] {
+    left: T
+    right: U
+}
+
+implements Pair[T, Int32] with Show with T: Show {
+    fn show(self: ref) -> String {
+        return f"pair<{self.left}|{self.right}>"
+    }
+}
+
+@derive(Show)
+shape PairHolder {
+    pair: Pair[Secret, Int32]
+    result: Result[Secret, Int32]
+}
+
+// Hand-written Show interpolating another hand-written type.
+shape Outer {
+    secret: Secret
+}
+
+implements Outer with Show {
+    fn show(self: ref) -> String {
+        return f"outer[{self.secret}]"
+    }
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn wrap_it[T](value: ref T) -> String with T: Show {
+    return f"[{value}]"
+}
+
+fn make_secret() -> Secret {
+    return Secret { label: String.from("temp"), code: 5 }
+}
+
+fn main() -> Int32 {
+    val secret = Secret { label: String.from("cat"), code: 7 }
+    println(secret.show())
+    println(f"secret={secret}")
+    println(secret.label)
+    println(f"temp={make_secret()}")
+
+    val holder = Holder {
+        secret: Secret { label: String.from("a"), code: 1 },
+        tagged: Tagged { point: Point { x: 2, y: 3 } },
+        token: ok(Secret { label: String.from("b"), code: 4 }),
+        maybe: Some(Secret { label: String.from("d"), code: 6 }),
+        boxed: Box { value: Secret { label: String.from("e"), code: 7 } }
+    }
+    println(holder.show())
+    println(f"holder={holder}")
+    println(holder.secret.label)
+
+    val no_token: Token = none
+    println(f"token={no_token}")
+    val envelope = Envelope { mood: happy(3) }
+    println(envelope.show())
+    val sad: Mood = sad
+    println(f"mood={sad}")
+
+    val wrapped_int: Wrap[Int32] = Wrap { value: 11 }
+    println(f"wrapped={wrapped_int}")
+    val holder_wrap = HolderWrap { wrapped: Wrap { value: Point { x: 8, y: 9 } } }
+    println(holder_wrap.show())
+    val wrapped_secret: Wrap[Secret] = Wrap {
+        value: Secret { label: String.from("f"), code: 12 }
+    }
+    println(show_it(ref wrapped_secret))
+
+    println(show_it(ref secret))
+    println(wrap_it(ref secret))
+    println(show_it(ref holder))
+
+    val pair_holder = PairHolder {
+        pair: Pair { left: Secret { label: String.from("g"), code: 13 }, right: 14 },
+        result: Ok(Secret { label: String.from("h"), code: 15 })
+    }
+    println(pair_holder.show())
+    val outer = Outer { secret: Secret { label: String.from("i"), code: 16 } }
+    println(f"{outer}")
+    val items = vec[
+        Secret { label: String.from("j"), code: 17 },
+        Secret { label: String.from("k"), code: 18 }
+    ]
+    scan item over items.span() {
+        println(f"item={item}")
+    }
+
+    // Repeated build/drop of owned results and nested temps.
+    var total: USize = 0
+    scan i over 0..50 {
+        val line = holder.show()
+        total = total + line.len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+    return secret.code - 7
+}

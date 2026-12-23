@@ -301,12 +301,142 @@ ADMITTED = {
         "Some(Some(Point { x: 3, y: 3 }))\n"
         "Point { x: 1, y: 2 }\nok(1)\nBox { value: 7 }\n7600\n"),
     # Cross-module `@derive(Show)`: a shared derived shape/choice
-    # renders in the importing module in construction form.
+    # renders in the importing module in construction form,
+    # container field included.
     "derive-show-workspace": (
         FIXTURES / "revise_derive_show_workspace" / "main.cat",
         "Point { x: 1, label: cat }\n"
         "pt=Point { x: 1, label: cat }\n"
-        "ok(Point { x: 2, label: dog })\nnone\n"),
+        "ok(Point { x: 2, label: dog })\nnone\n"
+        "Bag { items: vec[1, 2] }\n"
+        "bag=Bag { items: vec[1, 2] }\n"),
+    # Container Show native lowering (PRD section 22 point 3,
+    # construction form): Vec `vec[1, 2]`, Array/Span `[1, 2]`
+    # (Span renders the elements it views; it has no literal of
+    # its own), Range `1..4` / `1..=4`, ArenaError variant name,
+    # elements recursing unquoted through derive field/payload,
+    # Maybe/Result, tuple, generic bound, and recursive
+    # Vec[Node]; `.show()` and f-string render the same text.
+    "show-container-native": (
+        FIXTURES / "revise_show_container_native.cat",
+        "vec[1, 2, 3]\nnumbers=vec[1, 2, 3]\nvec[1, 2, 3]\n"
+        "vec[10]\nvec[10, 20]\n3\nvec[]\nempty=vec[]\n"
+        "vec[a b, c]\na b\nvec[true, false]\nvec[x, \u00e9]\n"
+        "vec[(), ()]\nvec[vec[1, 2], vec[], vec[3]]\n"
+        "vec[Point { x: 1, y: 2 }, Point { x: 3, y: 4 }]\n"
+        "vec[Some(1), None]\nvec[(1, true), (2, false)]\n"
+        "vec[7, 8]\ntemp=vec[9]\n"
+        "[1, 2, 3]\nfixed=[1, 2, 3]\n[1, 2, 3]\n[in, out]\n"
+        "[Point { x: 5, y: 6 }]\n[vec[1], vec[2, 3]]\n([1, 2], 3)\n"
+        "[1, 2, 3]\nspan=[1, 2, 3]\n[2, 3]\n[]\n[a b, c]\n"
+        "some([1, 2, 3])\nnone\n"
+        "Bag { items: vec[4, 5], fixed: [a, b], window: 2..5, "
+        "maybe: Some(vec[true]) }\n"
+        "bag=Bag { items: vec[4, 5], fixed: [a, b], window: 2..5, "
+        "maybe: Some(vec[true]) }\n"
+        "GenericBag { items: vec[6, 7] }\n"
+        "GenericBag { items: vec[g] }\n"
+        "listed(vec[Point { x: 8, y: 9 }])\ncelled([10, 11])\nblank\n"
+        "Some(vec[12])\nNone\nOk(vec[13])\nFail(bad)\n"
+        "1..4\nrange=1..4\n1..=4\n-5..5\n"
+        "Node { name: root, kids: vec[Node { name: leaf, kids: vec[] }, "
+        "Node { name: branch, kids: vec[Node { name: deep, "
+        "kids: vec[] }] }] }\n"
+        "vec[1, 2, 3]\n[1, 2, 3]\n[1, 2, 3]\n"
+        "Bag { items: vec[4, 5], fixed: [a, b], window: 2..5, "
+        "maybe: Some(vec[true]) }\n"
+        "vec[1, 2, 3]\nvec[a b, c]\n"
+        "Ok(7)\nFail(ForeignId)\nFail(StaleId)\n"
+        "vec[" + ", ".join(str(i) for i in range(100)) + "]\n"
+        "100\n99\n3850\n"),
+    # Hand-written `Show` dispatch (PRD section 22 points 3 and
+    # 11): derived fields/payloads, f-string interpolation, and
+    # bound generics dispatch to the manual method (never the
+    # construction form); a manual method rendering a derived
+    # type and a generic manual implementation instantiate the
+    # same way; the receiver's owned fields survive rendering.
+    "show-manual-native": (
+        FIXTURES / "revise_show_manual_native.cat",
+        "secret(cat:7)\n"
+        "secret=secret(cat:7)\n"
+        "cat\n"
+        "temp=secret(temp:5)\n"
+        "Holder { secret: secret(a:1), tagged: tagged@Point { x: 2, y: 3 }, "
+        "token: ok(secret(b:4)), maybe: Some(secret(d:6)), "
+        "boxed: Box { value: secret(e:7) } }\n"
+        "holder=Holder { secret: secret(a:1), tagged: tagged@Point { x: 2, y: 3 }, "
+        "token: ok(secret(b:4)), maybe: Some(secret(d:6)), "
+        "boxed: Box { value: secret(e:7) } }\n"
+        "a\n"
+        "token=none\n"
+        "Envelope { mood: happy:3 }\n"
+        "mood=sad\n"
+        "wrapped=wrap<11>\n"
+        "HolderWrap { wrapped: wrap<Point { x: 8, y: 9 }> }\n"
+        "wrap<secret(f:12)>\n"
+        "secret(cat:7)\n"
+        "[secret(cat:7)]\n"
+        "Holder { secret: secret(a:1), tagged: tagged@Point { x: 2, y: 3 }, "
+        "token: ok(secret(b:4)), maybe: Some(secret(d:6)), "
+        "boxed: Box { value: secret(e:7) } }\n"
+        "PairHolder { pair: pair<secret(g:13)|14>, "
+        "result: Ok(secret(h:15)) }\n"
+        "outer[secret(i:16)]\n"
+        "item=secret(j:17)\n"
+        "item=secret(k:18)\n"
+        "7600\n"),
+    # Cross-module hand-written `Show`: the manual implementation
+    # travels with the share shape; a share derived shape and a
+    # local derived shape over the imported manual field both
+    # dispatch across the module edge.
+    "show-manual-workspace": (
+        FIXTURES / "revise_show_manual_workspace" / "main.cat",
+        "secret(cat:7)\n"
+        "secret=secret(cat:7)\n"
+        "secret(cat:7)\n"
+        "Holder { secret: secret(dog:8) }\n"
+        "holder=Holder { secret: secret(dog:8) }\n"
+        "Local { secret: secret(cat:7) }\n"),
+    # Show composition: container construction form and
+    # hand-written dispatch compose -- `Vec[Secret]` renders
+    # `vec[secret(cat:7)]` by dispatching to the element
+    # method (never its construction form), a derived field
+    # over such a container and over `Vec[ArenaError]` does
+    # the same, a generic hand-written implementation
+    # instantiates at the element type, and Array/Span/Maybe/
+    # Result/bound-generic rendering recurses the same way.
+    "show-composition-native": (
+        FIXTURES / "revise_show_composition_native.cat",
+        "vec[secret(cat:7), secret(dog:8)]\n"
+        "items=vec[secret(cat:7), secret(dog:8)]\n"
+        "vec[]\nvec[vec[secret(in:1)], vec[]]\n"
+        "Bag { items: vec[secret(a:1)], wrapped: vec[wrap<11>, wrap<12>], "
+        "errors: vec[StaleId, ForeignId], error: OutOfBounds }\n"
+        "bag=Bag { items: vec[secret(a:1)], wrapped: vec[wrap<11>, wrap<12>], "
+        "errors: vec[StaleId, ForeignId], error: OutOfBounds }\n"
+        "failed(vec[StaleId, OutOfBounds])\ndone\n"
+        "[secret(b:2)]\n[secret(b:2)]\nspan=[secret(b:2)]\n"
+        "Some(vec[secret(c:3)])\nOk(vec[ForeignId])\n"
+        "vec[secret(cat:7), secret(dog:8)]\n"
+        "Bag { items: vec[secret(a:1)], wrapped: vec[wrap<11>, wrap<12>], "
+        "errors: vec[StaleId, ForeignId], error: OutOfBounds }\n"
+        "cat\n1\n5900\n"),
+    # Builtin ArenaError Show (PRD sections 21 and 22 point 3):
+    # the try_get/try_get_mut failure choice renders its
+    # variant's construction form through `.show()` and f-string
+    # interpolation, recursing as a `@derive(Show)` field/payload
+    # and inside Maybe/Result, from constructed values and from
+    # real foreign/stale Arena and Pool failures.
+    "arena-error-show": (
+        FIXTURES / "revise_arena_error_show.cat",
+        "StaleId\nForeignId\nOutOfBounds\nerr=StaleId\n"
+        "ForeignId\nOutOfBounds\n"
+        "Report { code: 7, error: ForeignId }\n"
+        "report=Report { code: 7, error: ForeignId }\n"
+        "failed(StaleId)\ndone\n"
+        "Fail(OutOfBounds)\nOk(StaleId)\nSome(ForeignId)\nNone\n"
+        "ForeignId\nmut: ForeignId\nafter reset: StaleId\n30\n"
+        "StaleId\n1800\n"),
     # Monomorphization slice 1 (PRD section 22 point 1): generic
     # free functions at concrete scalar type arguments (several
     # instantiations, deduplicated repeats, explicit type
@@ -698,16 +828,17 @@ REJECTED = {
         "main:4:13: function 'main' block 'entry': "
         "external call 'measure' linkage 'measure' (abi 'claw') is "
         "not supported by the native backend yet"),
-    # F-string interpolation of a hand-written Show type stays
-    # rejected by name at admission (builtin and `@derive(Show)`
-    # interpolation lower natively); sentinels byte-identical.
-    "fstring-user-show-staged": (
+    # F-string interpolation of a `Set` stays rejected by
+    # name at admission (builtin, container, `@derive(Show)`,
+    # and hand-written Show interpolation lower natively;
+    # Set/Map/Queue storage is staged, so no text form is
+    # invented); sentinels byte-identical.
+    "fstring-set-show-staged": (
         FIXTURES / "revise_fstring_rejected.cat",
-        "builtin 'FString.format' interpolation of type "
-        "'revise_fstring_rejected::Point' is not supported by the "
-        "native backend yet: Show on 'revise_fstring_rejected::Point' "
-        "is staged; only builtin scalar/text/Unit Show and "
-        "`@derive(Show)` shape/choice Show lowers natively today"),
+        "parameter type 'ref Set[Int32]' is not supported by "
+        "the native backend yet (Vec[T] is admitted when its "
+        "element type resolves natively, owned drop elements "
+        "included; Set/Map/Queue storage lowering is staged)"),
     # Derived choice Default is rejected by design (Setya,
     # 2026-12-23: no variant chosen, not even the first;
     # shape/container Default executes above);
@@ -728,16 +859,15 @@ REJECTED = {
         FIXTURES / "revise_monomorph_staged.cat",
         "generic monomorphization lowering is staged for closures "
         "that mention a type parameter"),
-    # A derived shape over a container field: container Show has
-    # no decided text form, so the derived rendering is rejected
-    # by name naming the container type; sentinel byte-identical.
-    "fstring-derived-show-staged": (
+    # A derived shape over a `Set` field: derived/container
+    # Show and hand-written element dispatch lower natively
+    # (show-composition-native above), but Set/Map/Queue
+    # storage is staged, rejected by name naming the blocking
+    # field; sentinel byte-identical.
+    "fstring-derived-set-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
-        "builtin 'FString.format' interpolation of type "
-        "'revise_fstring_derived_rejected::Bag' is not supported "
-        "by the native backend yet: Show on 'Vec[Int32]' is staged; "
-        "only builtin scalar/text/Unit Show and `@derive(Show)` "
-        "shape/choice Show lowers natively today"),
+        "field 'revise_fstring_derived_rejected::Bag.items: "
+        "Set[Int32]' is what blocks this shape"),
     # Closure staged subsets (PRD section 22 point 10): a
     # borrow-capture closure that escapes its owner (stored
     # through a parameter or into a collection, or assigned to

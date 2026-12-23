@@ -168,7 +168,7 @@ akses lewat `ref` tanpa operator `*`.
 | postfix `x!` | rewrite/macro staged v1.x, penolakan generik | R | SFI; FFI F-EXPR-21 (generik, bukan bernama — dicatat apa adanya) |
 | raw string, multiline string | tidak ada di v1 | R | FFI F-LEX-10; SFI f-string row |
 | sintaks legacy realm/hold/look/edit/Rune/air/oir/Bits/lift dkk. | dihapus; kata itu identifier biasa, penolakan kontekstual | R | SFI Keywords; FFI F-LEX-11 (probe: `val hold` lolos sebagai nama) |
-| generic `of` | dikecualikan Setya, bentuk penyesuaian belum diputuskan | ? | SFI Keywords; FFI F-LEX-11 |
+| generic `of` | dikecualikan Setya, bentuk penyesuaian belum diputuskan; ejaan `Vec of Int32` ditolak bernama bertutor bentuk kurung `Vec[Int32]` hari ini, `of` tetap identifier biasa (field/parameter bernama `of` sah) | ? | SFI Keywords; FFI F-LEX-11; CL23 arena-error-show-test-signature |
 | semicolon pemisah statement | bukan sintaks Cat | R | SFI Statements |
 
 ## 5. Kontrol alur dan pattern
@@ -247,6 +247,7 @@ API identik tujuh metode lewat `Id[T]`.
 | `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot | N | STATUS Arena final Pool; BM Pool |
 | `Id[T]` simpan di Array/Vec/Span, `==`/`!=` | self-reference lewat id indeks+generasi+tag | N | STATUS Arena final; FFI F-BUILTIN-06 |
 | `ArenaError` pick exhaustive (`StaleId`/`ForeignId`/`OutOfBounds`) | sebab kegagalan `try_get`/`try_get_mut` tanpa panic | N | STATUS Arena final |
+| `ArenaError` Show (`error.show()`, f-string, field/payload derive, `Maybe`/`Result`) | bentuk konstruksi varian persis; diskriminasi tetap pick saja, `ArenaError.default()` staged bernama | N | CL23 arena-error-show-test-signature (`revise_arena_error_show.cat` exact + sanitizer) |
 | payload Arena/Pool borrowed/`Unit`/nested `Anchor` | payload owned bebas borrow saja | R | STATUS Arena final; BM Pool |
 | `Arena.pool(...)` / `Arena.bump(...)` | bukan konstruktor, bukan bagian Cat | R | STATUS Arena final Pool |
 
@@ -269,7 +270,8 @@ milik; f-string interpolasi wajib `Show` tanpa mini-bahasa format.
 | signature owned/agregat/borrowed/fn bersarang, closure owned di field tuple, tangkapan mutasi bersarang, tangkapan zero-size | di luar batas native hari ini | R | CL23 closure-collection still-rejected |
 | f-string `f"...{expr}..."`, `{{`/`}}`, bersarang | interpolasi wajib `Show`, hasil `String` | N | STATUS Literals + matrix S12 (builtin Show native); SFI f-string row |
 | f-string interpolasi tipe `@derive(Show)` | bentuk konstruksi persis, rekursi field/payload tanpa pengutipan | N | CL23 derive-show-native (`revise_derive_show_native.cat` exact + sanitizer) |
-| f-string interpolasi tipe `Show` tulisan tangan/kontainer | dispatch metode manual/kontainer dari ekspansi belum dibangun; interpolasi `value.show()` jalan | R | CL23 derive-show-native (fixture rejected terpin) |
+| f-string interpolasi tipe `Show` tulisan tangan | dispatch ke metode manual dari ekspansi, persis teks `value.show()`; bound generik `T: Show` ke tipe manual sama; elemen kontainer tulisan tangan sama (`vec[secret(cat:7)]`) | N | CL23 show-manual-dispatch + show-composition (`revise_show_manual_native.cat`, `revise_show_composition_native.cat` exact + sanitizer) |
+| f-string interpolasi `Set`/`Map`/`Queue` | storage staged, kontrak hash/equality belum diratifikasi; ditolak bernama bertutor `vec[...]` | R | CL23 show-container-native + show-manual-dispatch (fixture rejected terpin) |
 | format spec f-string `{x:spec}` | tanpa mini-bahasa format | R | SFI f-string row |
 
 ## 9. Foreign / raw
@@ -298,11 +300,13 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 |---|---|---|---|
 | `@constructor` shape non-generik → `new` | konstruktor bangkitan modul yang sama, ikut terekspor bila shape share | N | SFI annotations; FFI F-DECL-20; STATUS Modules |
 | `@constructor` shape generik/view | ditolak bernama, jalan konstruktor konkret | R | STATUS Annotations; CL22 tutor |
-| `@test` fn | root dead-code; signature tanpa parameter, non-generik, return `Unit` (parameter/return nilai termasuk `Bool`/generik/`main` ditolak `CAT0002`, runner belum ada) | C | SFI annotations (bentuk frontend, bukan native); CL23 test-signature |
+| `@test` fn | root dead-code; signature divalidasi seperti `main` (tanpa parameter/parameter tipe, return `Bool`/`Unit`), runner `claw test` belum diratifikasi | C | SFI annotations (bentuk frontend, bukan native); CL23 arena-error-show-test-signature |
 | `@deprecated` fn/metode | warning di call site | C | SFI annotations; FFI F-DECL-20 |
 | `@derive(Default)` shape (termasuk generik argumen konkret, lintas modul share) + `Type.default()` | bangun per field nilai nol/default field-nya | N | CL22 derive-default-native (`revise_derive_default_native.cat` exact + sanitizer) |
 | `Default` builtin scalar/teks/Unit + kontainer (`Vec` kosong, `Array` per elemen, `Maybe` `None`) | satu cara `Type.default()` untuk nilai yang sudah dipin kontrak | N | CL22 derive-default-native; STATUS Annotations |
 | `@derive(Show)` / `value.show()` derive | bentuk konstruksi: `Point { x: 1, y: 2 }`, `ok(1)`/`none`, String/Char apa adanya, bersarang/generik konkret/tuple/Maybe/Result rekursi | N | CL23 derive-show-native (`revise_derive_show_native.cat` + workspace exact) |
+| `Show` kontainer `Vec`/`Array`/`Span`/`Range` (`.show()`, f-string, field/payload derive) | bentuk konstruksi: `vec[1, 2]`, `[1, 2]` Array/Span (Span tanpa literal sendiri, render elemen yang dilihat), `1..4`/`1..=4`; elemen `ArenaError`/tulisan tangan rekursi sama; elemen rekursi tanpa pengutipan, kosong `vec[]`/`[]`, rekursi `Vec[Node]`, bound generik `T: Show` | N | CL23 show-container-native (`revise_show_container_native.cat` exact + sanitizer) |
+| derive shape/choice berfield/payload `Show` tulisan tangan | dispatch ke metode manual dari rendering derive (termasuk impl manual generik terinstansiasi + share lintas modul); manual memanggil derive dan sebaliknya | N | CL23 show-manual-dispatch (`revise_show_manual_native.cat` + workspace exact + sanitizer) |
 | `Show` builtin scalar/teks (lewat interpolasi f-string) | render builtin ke `String` owned | N | STATUS Annotations; FFI F-BUILTIN-09 |
 | `@derive(Default)` choice | ditolak by design (keputusan Setya 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
 | derive shape berfield `Default` hand-written | dispatch ke metode manual dari konstruksi derive belum dibangun; call langsung jalan | R | CL22 derive-default-native |
@@ -313,11 +317,13 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
 dari kolom Status di atas pada basis `01bbd87` + irisan
-monomorphization 2 + irisan closure-koleksi/foreign-CStr/
-`@test`-signature + irisan derived Show 23 Des 2026. Ini bukan
-hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (504 ID: 89 `[diterima compiler]` / 291 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah kedua irisan 23 Des 2026, CL23) —
+monomorphization 2 + irisan derived Show + irisan Show
+kontainer + dispatch Show tulisan tangan + ArenaError Show
+23 Des 2026. Ini bukan hitungan 110 baris FFI maupun 112
+bentuk SFI seed, dan bukan ledger G2 (507 ID: 92
+`[diterima compiler]` / 291 `[diputuskan]` / 124
+`[diusulkan]` sesudah irisan Show kontainer + dispatch
+tulisan tangan + ArenaError Show, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -330,20 +336,19 @@ dibaca sebagai persen kelengkapan bahasa.
 | 4 Ekspresi/operator/auto-deref | 23 | 0 | 10 | 1 | 34 |
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 7 | 1 | 7 | 0 | 15 |
-| 7 Koleksi | 12 | 1 | 8 | 0 | 21 |
-| 8 Closure/f-string | 9 | 0 | 5 | 0 | 14 |
+| 7 Koleksi | 13 | 1 | 8 | 0 | 22 |
+| 8 Closure/f-string | 10 | 0 | 5 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
-| 10 Anotasi/derive | 5 | 2 | 4 | 0 | 11 |
-| **Total** | **109** | **8** | **67** | **2** | **186** |
+| 10 Anotasi/derive | 7 | 2 | 4 | 0 | 13 |
+| **Total** | **113** | **8** | **67** | **2** | **190** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
 tercatat = diterima atau ditolak bernama), bukan karena bahasa
 gagal; C kecil karena banyak bentuk frontend-only lama sudah naik
 native atau memang ditolak bernama, dan entri campuran dipecah.
-Tiga `?`: visibilitas field view lintas modul, generic `of`, dead
-code shape/choice/static/method — ketiganya keputusan/cakupan
-terbuka, bukan status yang dikarang.
+Dua `?`: visibilitas field view lintas modul dan generic `of` —
+keduanya keputusan/cakupan terbuka, bukan status yang dikarang.
 
 ## Delta status
 
@@ -478,6 +483,56 @@ compiler tidak dijalankan lokal (bukti CI).
   `Show` tulisan tangan, parameter generik belum
   terinstansiasi. Ledger +1 baris `G2-DERIVE-SHOW-NATIVE`
   (504 ID, 89 diterima). Sumber CL23 derive-show-native.
+- **Gabungan integrasi7**: kedua delta di atas masuk bersama
+  (closure koleksi/payload + derived Show native); total akhir
+  lampiran 109/8/67/2 dari 186 entri, kelompok 8 menjadi
+  9/0/5/0 dari 14. Angka total pada masing-masing delta adalah
+  keadaan cabangnya sebelum gabungan.
+
+### Show kontainer bentuk konstruksi (23 Des 2026)
+
+- **Format mengikuti literal konstruksi** (keputusan bentuk
+  konstruksi Setya 23 Des 2026 diperluas): `Vec` mencetak
+  `vec[1, 2]`, `Array` mencetak `[1, 2]`, `Span` — tanpa
+  literal sendiri — mencetak elemen yang dilihatnya dalam
+  bentuk elemen kurung yang sama `[1, 2]` (owner/kapasitas
+  bukan bagian nilai; literal semu `span[...]` tidak
+  dikarang), `Range` mencetak `1..4`/`1..=4`, `ArenaError`
+  nama variannya. Elemen rekursi lewat `Show`-nya tanpa
+  pengutipan; `.show()`, f-string, field/payload derive,
+  bersarang, kosong, generik konkret, bound `T: Show`, dan
+  rekursi `Vec[Node]` jalan
+  (`revise_show_container_native.cat` exact debug+release +
+  sanitizer, workspace exact).
+- **Delta entri**: kelompok 10 bertambah satu entri N `Show`
+  kontainer, baris f-string R dipersempit ke tulisan
+  tangan/Set/Map/Queue; total cabang 110/8/67/2 dari 187.
+  Tetap R bernama sesudah gabungan dispatch tulisan tangan:
+  `Set`/`Map`/`Queue`/view, elemen closure, parameter generik
+  belum terinstansiasi; `Arena`/`Pool`/`Id`/`Anchor` tidak
+  punya `Show` di frontend (handle opaque). Ledger +1 baris
+  `G2-SHOW-CONTAINER-NATIVE`. Sumber CL23 show-container-native.
+
+### ArenaError Show + signature `@test` + tutor `of` (23 Des 2026)
+
+- **`ArenaError` Show native**: `.show()`/f-string mencetak
+  bentuk konstruksi varian (`StaleId`/`ForeignId`/
+  `OutOfBounds`), rekursi field/payload `@derive(Show)` dan
+  `Maybe`/`Result` (`revise_arena_error_show.cat` exact
+  debug+release + sanitizer); kelompok 7 bertambah satu entri
+  N (total cabang 110/8/67/2 dari 187). Diskriminasi sebab tetap
+  `pick` saja; `ArenaError.default()` tetap R staged bernama.
+  Ledger +1 baris `G2-ARENA-ERROR-SHOW-NATIVE`.
+- **Signature `@test` + tutor generic `of`**: bukan sintaks
+  baru dan status entri tak berubah (`@test` tetap C, `of`
+  tetap `?`); yang berubah kualitas penolakannya — signature
+  `@test` yang tak bisa dipanggil runner (parameter, parameter
+  tipe, return bukan `Bool`/`Unit`) kini R bernama bertutor,
+  dan `Vec of Int32` ditolak bertutor `Vec[Int32]` tanpa
+  menerima ejaan `of` (bentuk finalnya tetap keputusan Setya;
+  field/parameter bernama `of` tetap sah). Kontrak runner
+  `claw test` (Bool vs Unit vs Result, discovery) belum
+  diratifikasi. Sumber CL23 arena-error-show-test-signature.
 
 ## Yang belum terverifikasi / tertunda
 
@@ -493,7 +548,35 @@ compiler tidak dijalankan lokal (bukti CI).
   README root yang masih menyebut closure/f-string
   frontend-tracked — semuanya menunggu slice dokumen tersendiri
   agar tidak dicampur ke lampiran ini.
-- Tiga entri `?` tetap terbuka: visibilitas field `view shape`
-  lintas modul, generic `of`, dan dead code
-  shape/choice/static/method. Statusnya tidak dikarang di sini;
+- Dua entri `?` tetap terbuka: visibilitas field `view shape`
+  lintas modul dan generic `of`. Statusnya tidak dikarang di sini;
   keputusan/cakupannya milik Setya dan slice berikutnya.
+
+### Dispatch Show tulisan tangan (23 Des 2026)
+
+- **Delta entri**: f-string interpolasi `Show` tulisan tangan
+  R→N (entri dipecah: tulisan tangan N, `Set`/`Map`/`Queue`
+  tetap R sesudah gabungan kontainer, kelompok 8 +1 entri) dan
+  derive berfield/payload `Show` tulisan tangan entri N baru
+  (kelompok 10 +1 entri); total cabang 111/8/67/2 dari 188.
+  Dispatch persis teks `value.show()`: field/payload derive,
+  elemen kontainer, interpolasi f-string, receiver generik
+  ter-bound `T: Show`, impl manual generik terinstansiasi pada
+  tipe konkret (termasuk elemen kontainer), share lintas modul,
+  manual memanggil derive dan sebaliknya
+  (`revise_show_manual_native.cat` +
+  `revise_show_manual_workspace/` +
+  `revise_show_composition_native.cat` exact debug+release +
+  sanitizer). Tetap R bernama: Show `Set`/`Map`/`Queue`/view,
+  elemen closure, parameter generik belum terinstansiasi.
+  Ledger +1 baris `G2-SHOW-MANUAL-DISPATCH-NATIVE`. Sumber CL23
+  show-manual-dispatch.
+- **Gabungan Show kontainer + dispatch**: kedua delta di atas
+  masuk bersama dan komposisinya native (`Vec[Secret]` →
+  `vec[secret(cat:7)]`, field derive `Vec[manual]`, f-string
+  `Vec[manual]`, `ArenaError` di `Vec`/derive) dan irisan
+  ArenaError Show + signature `@test` + tutor `of`; total
+  akhir lampiran 113/8/67/2 dari 190 entri, kelompok 7
+  13/1/8/0 dari 22, kelompok 8 10/0/5/0 dari 15, kelompok 10
+  7/2/4/0 dari 13. Angka total pada masing-masing delta adalah
+  keadaan cabangnya sebelum gabungan.

@@ -1,0 +1,25 @@
+import src.lib.{ Secret, Holder, make_secret, make_holder }
+
+// A derived shape in the importing module over an imported
+// hand-written-Show field dispatches across the module edge.
+@derive(Show)
+shape Local {
+    secret: Secret
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    val secret = make_secret()
+    println(secret.show())
+    println(f"secret={secret}")
+    println(show_it(ref secret))
+    val holder = make_holder()
+    println(holder.show())
+    println(f"holder={holder}")
+    val local = Local { secret: make_secret() }
+    println(local.show())
+    return 0
+}

@@ -65,6 +65,8 @@ private:
     };
 
     const Token& peek() const;
+    // Token `offset` positions ahead, clamped to the final token.
+    const Token& peekAhead(size_t offset) const;
     const Token& previous() const;
     Token advance();
     bool check(TokenKind kind) const;

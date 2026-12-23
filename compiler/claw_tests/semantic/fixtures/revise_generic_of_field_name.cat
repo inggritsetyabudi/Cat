@@ -1,0 +1,20 @@
+// `of` stays an ordinary identifier: a field or parameter
+// named `of` is not the generic-`of` spelling and parses as
+// before.
+shape Pair {
+    count: Int32
+    of: Bool
+}
+
+fn choose(count: Int32, of: Bool) -> Int32 {
+    if of {
+        return count
+    }
+    return 0
+}
+
+fn main() -> Int32 {
+    val pair = Pair { count: 3, of: true }
+    println(choose(pair.count, pair.of))
+    return 0
+}

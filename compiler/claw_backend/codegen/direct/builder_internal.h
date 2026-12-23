@@ -60,10 +60,14 @@ struct ModuleBuilder {
     std::unordered_map<std::string, llvm::Function*> vec_drop_functions;
     std::vector<std::pair<DropGlueKind, std::string>> drop_function_queue;
 
-    // Outlined derived-Show glue, keyed by type text: one
+    // Outlined Show glue, keyed by type text: one
     // `buffer(ptr)` function per `@derive(Show)` shape/choice,
-    // tuple, and builtin Maybe/Result instantiation rendered,
-    // so nested rendering is a call, not inline expansion.
+    // tuple, builtin Maybe/Result/ArenaError, and container
+    // (Vec/Array/Span/Range) instantiation rendered, so nested
+    // and recursive rendering is a call, not inline expansion.
+    // A hand-written Show needs no glue: dispatch calls the
+    // method directly (builder_show.cpp), including for a
+    // container element.
     std::unordered_map<std::string, llvm::Function*> show_functions;
     std::vector<std::string> show_function_queue;
     llvm::Function* show_function(std::string_view type_text);
@@ -175,6 +179,17 @@ struct ShowTextPart {
     llvm::Value* data = nullptr;
     llvm::Value* length = nullptr;
     llvm::Value* owned = nullptr;
+};
+
+// Growable Show text buffer (builder_show.cpp) for renderings
+// whose part count is dynamic (container elements): stack
+// slots holding the owned {data, length, capacity} triple,
+// appended through runtime alloc/copy/free, finished into the
+// owned String the caller drops exactly once.
+struct ShowBufferState {
+    llvm::Value* data_slot = nullptr;
+    llvm::Value* length_slot = nullptr;
+    llvm::Value* capacity_slot = nullptr;
 };
 
 struct PendingIterBinding {
@@ -336,8 +351,24 @@ struct FunctionBuilder {
         std::string_view type_text);
     llvm::Value* emit_show_string(
         llvm::Value* address, std::string_view type_text);
-    // The outlined Show function body for one aggregate type:
-    // construction form, field/payload recursion.
+    // One admitted value's Show text as an owned String: scalar/
+    // text/Unit assemble from one part, aggregates and
+    // containers render through their outlined Show function.
+    llvm::Value* emit_show_owned(
+        llvm::Value* address, std::string_view type_text);
+    ShowBufferState create_show_buffer();
+    void append_show_buffer(
+        ShowBufferState& state, llvm::Value* data, llvm::Value* length);
+    void append_show_buffer_literal(
+        ShowBufferState& state, const std::string& text);
+    // Append an owned Show result, then free its buffer exactly
+    // once after the copy.
+    void append_show_buffer_owned(
+        ShowBufferState& state, llvm::Value* owned_string);
+    llvm::Value* finish_show_buffer(ShowBufferState& state);
+    // The outlined Show function body for one aggregate or
+    // container type: construction form, field/payload/element
+    // recursion.
     llvm::Value* emit_show_body(
         llvm::Value* address, std::string_view type_text);
     void build_closure_builtin(const LirCallInst& call, const std::string& tag);

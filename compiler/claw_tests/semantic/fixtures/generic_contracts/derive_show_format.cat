@@ -4,9 +4,10 @@
 // through field/payload Show with no extra quoting. The
 // frontend tracks the derive on nested and generic
 // types; native execution is pinned by
-// revise_derive_show_native.cat. A container field still
-// satisfies Show in the frontend (its native text form is
-// staged by name at admission), and `@derive(Default)` on a
+// revise_derive_show_native.cat; container fields recurse in
+// construction form too (`vec[Point { x: 1, y: 2 }]`, native
+// execution pinned by revise_show_container_native.cat), and
+// `@derive(Default)` on a
 // choice stays a frontend-tracked derive whose `default()`
 // call is rejected by design at admission.
 @derive(Show)
@@ -46,5 +47,12 @@ fn main() -> Int32 {
     println(absent.show())
     val bag = Bag { items: vec[Point { x: 1, y: 2 }] }
     println(bag.show())
+    println(f"bag={bag}")
+    val fixed = [1, 2]
+    println(fixed.show())
+    val span = fixed.span()
+    println(span.show())
+    val range = 1..=3
+    println(range.show())
     return pt.x - 1
 }

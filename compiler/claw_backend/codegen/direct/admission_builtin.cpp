@@ -144,17 +144,31 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // in construction form (format decided 2026-12-23:
         // `Point { x: 1, y: 2 }`, `ok(1)`, `none`, fields and
         // payloads recursing through their own Show with no extra
-        // quoting); Default is the zero initial value (0, 0.0,
+        // quoting) and to containers in construction form
+        // (`vec[1, 2]`, `[1, 2]` for Array/Span, `1..4` /
+        // `1..=4` for Range, ArenaError variant name, elements
+        // recursing unquoted); Default is the zero initial
+        // value (0, 0.0,
         // false, '\0', empty text, Unit), extended field-by-field
         // to `@derive(Default)` shapes and containers (empty Vec,
         // elementwise Array, None Maybe) whose value is already
         // pinned by the frontend contract facts. Derived choice
         // Default is rejected by design (decided 2026-12-23: no
         // variant is chosen for the programmer, not even the
-        // first); container/hand-written/generic-parameter Show
-        // and ArenaError Show/Default stay staged by name. A
-        // hand-written contract method still lowers as an ordinary
-        // method call and never reaches this tag.
+        // first); Set/Map/Queue, view, closure-element, and
+        // generic-parameter Show stay staged by name, and so
+        // does ArenaError Default (no variant is chosen for the
+        // programmer). The builtin ArenaError Show renders its
+        // variant's construction form
+        // (`StaleId`/`ForeignId`/`OutOfBounds`), recursing as a
+        // container element or derived field/payload like
+        // Maybe/Result. A direct hand-written contract method
+        // call lowers as an ordinary method call and never
+        // reaches this tag, but a derived field/payload, a
+        // container element, an interpolation, or a
+        // bound-generic receiver whose Show is hand-written
+        // dispatches to that method from this expansion
+        // (direct_manual_show_function).
         const bool show = tag == "Show.show";
         if (!call.args.empty()) {
             reject_admission(context.where() + ": builtin '" + tag +
@@ -176,15 +190,20 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     "' on type '" + receiver.type +
                     "' is not supported by the native backend yet: "
                     "Show on '" + blocker + "' is staged; only "
-                    "builtin scalar/text/Unit Show and "
+                    "builtin scalar/text/Unit/ArenaError Show, "
+                    "container Show (Vec/Array/Span/Range in "
+                    "construction form, recursing through element "
+                    "Show), "
                     "`@derive(Show)` shape/choice Show (construction "
-                    "form, recursing through field/payload Show) "
-                    "lowers natively today; container, "
-                    "hand-written-Show-field, and generic-parameter "
+                    "form, recursing through field/payload Show), and "
+                    "hand-written `Show` dispatch "
+                    "lowers natively today; Set/Map/Queue, view, "
+                    "closure-element, and generic-parameter "
                     "Show lowering is staged (frontend tracking "
-                    "only); call `show()` on a field that lowers "
-                    "today, or write the method by hand in an "
-                    "`implements ... with Show` block today.");
+                    "only); call `show()` on a field or element "
+                    "that lowers today, or write the method by "
+                    "hand in an `implements ... with Show` block "
+                    "today.");
             }
             if (stripped == "Char" &&
                 parse_integer_literal_value(receiver.text).has_value()) {
@@ -313,14 +332,15 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // segments arrive as Str values, interpolated values keep
         // their own types, and the result is an owned String. The
         // admitted subset is the native Show surface
-        // (direct_show_supported): builtin scalar/text/Unit plus
-        // `@derive(Show)` shapes and choices in construction
-        // form. Interpolation borrows each value, so an owned
+        // (direct_show_supported): builtin scalar/text/Unit
+        // and ArenaError, containers, `@derive(Show)` shapes
+        // and choices in construction form, and hand-written
+        // Show dispatch. Interpolation borrows each value, so
+        // an owned
         // String argument is read, never dropped here; owned
         // temporaries are dropped by MIR after the call. A
-        // hand-written Show type stays rejected by name:
-        // dispatching to its `show` method from this expansion is
-        // staged, so interpolate `value.show()` instead.
+        // hand-written Show type dispatches to its `show` method
+        // from this expansion, exactly as `value.show()` lowers.
         require_result_type("String");
         for (const LirValue& arg : call.args) {
             const std::string stripped =
@@ -333,13 +353,16 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     "interpolation of type '" + arg.type +
                     "' is not supported by the native backend yet: "
                     "Show on '" + blocker + "' is staged; only "
-                    "builtin scalar/text/Unit Show and "
-                    "`@derive(Show)` shape/choice Show lowers "
-                    "natively today; hand-written, container, and "
-                    "generic-parameter Show lowering is staged "
-                    "(frontend tracking only); interpolate a field "
-                    "that lowers today, or call `show()` and "
-                    "interpolate the resulting String today.");
+                    "builtin scalar/text/Unit/ArenaError Show, "
+                    "container Show (Vec/Array/Span/Range in "
+                    "construction form), `@derive(Show)` "
+                    "shape/choice Show, and hand-written `Show` "
+                    "dispatch lowers natively today; Set/Map/Queue, "
+                    "view, closure-element, and generic-parameter "
+                    "Show lowering is staged (frontend tracking "
+                    "only); interpolate a field or element that "
+                    "lowers today, or call `show()` and interpolate "
+                    "the resulting String today.");
             }
             if (stripped == "Char" &&
                 parse_integer_literal_value(arg.text).has_value()) {

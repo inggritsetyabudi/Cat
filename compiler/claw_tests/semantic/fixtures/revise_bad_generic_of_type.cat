@@ -1,0 +1,8 @@
+// Generic `of` is excepted (Setya, 2026-12-20) with its
+// adjusted form still undecided: the spelling is not accepted
+// today, and the diagnostic tutors the bracket form Cat has.
+fn main() -> Int32 {
+    val xs: Vec of Int32 = vec[1, 2, 3]
+    println(xs.len())
+    return 0
+}

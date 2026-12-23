@@ -129,8 +129,11 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
     if (tag == "Show.show") {
         // Native Show (PRD section 22 point 3): builtin
         // scalar/text is the f-string expansion over the single
-        // receiver; a `@derive(Show)` aggregate renders through
-        // its outlined Show function in construction form. Same
+        // receiver; a `@derive(Show)` aggregate, a container,
+        // and the builtin ArenaError choice render through the
+        // outlined Show function in construction form, and a
+        // hand-written receiver (a bound generic instantiated at
+        // a manual type) dispatches to its method. Same
         // owned-String result the caller drops exactly once.
         // Admission proved the receiver surface
         // (direct_show_supported).

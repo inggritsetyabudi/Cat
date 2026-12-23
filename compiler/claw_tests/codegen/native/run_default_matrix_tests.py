@@ -112,9 +112,9 @@ CASES = {**ADMITTED, **EXTRA}
 
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
-# hand-written Show f-string interpolation is staged and a
+# Set Show f-string interpolation is staged (storage) and a
 # borrow-capture closure that escapes its owner is rejected
-# (builtin and `@derive(Show)` Show, scalar/plain and owned
+# (builtin, container, `@derive(Show)`, and hand-written Show, scalar/plain and owned
 # borrow captures that stay local, and owned/aggregate move
 # captures execute),
 # Arena.pool(...) is not a constructor (Pool[T, N] is its own type
@@ -124,12 +124,11 @@ CASES = {**ADMITTED, **EXTRA}
 EXTRA_REJECTED = {
     "float128-lowering": (FIXTURES / "revise_float128_rejected.cat",
                           "Float128 is planned for v0.4"),
-    # Builtin and derived Show interpolation execute (S12/S22
-    # rows); a hand-written Show type stays rejected by name
-    # with sentinel intact.
+    # Builtin, container, derived, and hand-written Show
+    # interpolation execute (S12/S22 rows); a `Set` stays
+    # rejected by name (storage staged) with sentinel intact.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
-                              "hand-written, container, and "
-                              "generic-parameter Show lowering is staged"),
+                              "Set/Map/Queue storage lowering is staged"),
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "borrow-capture closure escapes its owner"),
@@ -140,18 +139,13 @@ EXTRA_REJECTED = {
     # generic methods monomorphize natively at concrete type
     # arguments/receivers, owned/aggregate included (S22 row,
     # "monomorph-scalar" + "monomorph-method-owned"). Derived
-    # Show executes in construction form (S22 row,
-    # "derive-show-native"); a derived shape over a
-    # hand-written-Show field stays rejected by name, never
-    # silently dispatched. Builtin and `@derive(Default)`
-    # shape/container Default executes (S22 row); this
-    # fixture's hand-written field is the pinned rejection.
-    "derive-show-staged": (
-        GENERIC_CONTRACTS / "admission_derive_show.cat",
-        "Show on 'admission_derive_show::Secret' is staged; only "
-        "builtin scalar/text/Unit Show and `@derive(Show)` "
-        "shape/choice Show (construction form, recursing through "
-        "field/payload Show) lowers natively today"),
+    # Show executes in construction form, dispatches to
+    # hand-written fields/elements, and renders containers
+    # (S22 row, "derive-show-native" + "show-manual-native" +
+    # "show-container-native" + "show-composition-native");
+    # a derived shape over a `Set` field stays rejected by
+    # name in the direct suite
+    # ("fstring-derived-set-show-staged").
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 
@@ -222,13 +216,17 @@ ROWS = [
       "closure-owned-native", "closure-borrow-owned-native",
       "closure-collection-native"]),
     # PRD section 22 point 3 builtin Show/Default plus
-    # `@derive(Default)` shape/container Default and
-    # `@derive(Show)` construction-form Show slice; a derived
-    # shape over a hand-written-Show field stays a pinned
-    # rejection above.
+    # `@derive(Default)` shape/container Default,
+    # `@derive(Show)` construction-form Show, container Show,
+    # and hand-written Show dispatch slice; a derived shape
+    # over a hand-written-Show field or a container of
+    # hand-written elements dispatches natively (S22 row).
     ("S22 builtin Show/Default slice (v0.5 slice)",
      ["builtin-show-default", "derive-default-native",
-      "derive-show-native", "derive-show-workspace"]),
+      "derive-show-native", "derive-show-workspace",
+      "show-container-native", "show-manual-native",
+      "show-manual-workspace", "show-composition-native",
+      "arena-error-show"]),
     # PRD section 22 points 1-2 monomorphization slices 1-2:
     # generic free functions at concrete scalar type arguments,
     # then generic methods on concrete receivers and
@@ -273,6 +271,9 @@ SANITIZER_CASES = ["try-owned-result", "string-owner", "arena-heap",
                    "vec-owned-elements", "span-owned-elements",
                    "ref-array-param", "fstring-native", "builtin-show-default",
                    "derive-default-native", "derive-show-native",
+                   "show-container-native", "show-manual-native",
+                   "show-manual-workspace", "show-composition-native",
+                   "arena-error-show",
                    "monomorph-scalar",
                    "monomorph-method-owned",
                    "pool-native", "pool-static-take", "closure-native",

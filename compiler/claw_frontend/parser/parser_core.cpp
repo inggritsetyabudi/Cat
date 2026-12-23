@@ -35,6 +35,13 @@ const Token& Parser::peek() const {
     return tokens[pos];
 }
 
+const Token& Parser::peekAhead(size_t offset) const {
+    const size_t index = pos + offset < tokens.size()
+        ? pos + offset
+        : tokens.size() - 1;
+    return tokens[index];
+}
+
 const Token& Parser::previous() const {
     return pos > 0 ? tokens[pos - 1] : tokens[0];
 }

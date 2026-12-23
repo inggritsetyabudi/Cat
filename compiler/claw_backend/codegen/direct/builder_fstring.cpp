@@ -18,9 +18,11 @@ namespace claw::codegen::direct {
 // byte range -- Str/String parts point at their existing bytes
 // (interpolation borrows, the owner is never dropped here),
 // scalar parts are rendered by the claw.runtime.show.* helpers
-// into a stack buffer with the same formats print uses, and a
-// `@derive(Show)` aggregate renders through its outlined Show
-// function into a temporary the assembly frees after copying.
+// into a stack buffer with the same formats print uses, a
+// `@derive(Show)` aggregate, a container, or the builtin
+// ArenaError renders through its outlined Show function, and
+// a hand-written Show dispatches to its method -- both into a
+// temporary the assembly frees after copying.
 // The result is an owned String the caller drops exactly once.
 // No format parser runs at runtime.
 void FunctionBuilder::build_fstring(const LirCallInst& call) {
@@ -39,9 +41,10 @@ void FunctionBuilder::build_fstring(const LirCallInst& call) {
             stripped == "String" || stripped == "Float32" ||
             stripped == "Float64" || is_direct_integer_type(stripped);
         if (!builtin_surface) {
-            // Derived aggregate (or Unit/tuple/Maybe/Result):
-            // borrow the value's address and render its Show
-            // text as one owned temporary part.
+            // Derived or hand-written aggregate (or
+            // Unit/tuple/Maybe/Result): borrow the value's
+            // address and render its Show text as one owned
+            // temporary part.
             append_show_part(
                 parts, materialize_address(arg, arg.type), stripped);
             continue;

@@ -1,0 +1,10 @@
+// A `@test` entry point takes no type parameters either:
+// nothing would choose the concrete type.
+@test
+fn wrong[T](value: T) -> Bool {
+    return true
+}
+
+fn main() -> Int32 {
+    return 0
+}

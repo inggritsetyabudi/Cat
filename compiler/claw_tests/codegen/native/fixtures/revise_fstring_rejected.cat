@@ -1,21 +1,15 @@
-// Interpolating a hand-written Show type is staged: admission
-// rejects it by name (builtin and `@derive(Show)` interpolation
-// lower natively; dispatching to a hand-written `show` from an
-// f-string does not yet -- interpolate `pt.show()` instead).
-// The program must never build with a silent fallback.
-shape Point {
-    x: Int32
-    y: Int32
-}
-
-implements Point with Show {
-    fn show(self: ref) -> String {
-        return f"({self.x}, {self.y})"
-    }
+// Interpolating a `Set` stays rejected by name: builtin,
+// container (`Vec`/`Array`/`Span`/`Range`), `@derive(Show)`,
+// and hand-written `Show` interpolation lower natively, but
+// `Set`/`Map`/`Queue` storage is staged (their hash/equality
+// contract is not ratified), so no text form is invented for
+// them. Admission names the staged storage and tutors the
+// `vec[...]` route; the program must never build with a
+// silent fallback.
+share fn render(values: ref Set[Int32]) -> String {
+    return f"values={values}"
 }
 
 fn main() -> Int32 {
-    val pt = Point { x: 1, y: 2 }
-    println(f"point={pt}")
     return 0
 }

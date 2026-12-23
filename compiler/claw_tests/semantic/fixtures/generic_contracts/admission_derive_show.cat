@@ -1,8 +1,7 @@
-// `@derive(Show)` lowers natively in construction form, but a
-// derived shape whose field's Show is hand-written stays
-// rejected by name at admission: dispatching to that method
-// from the derived rendering is not built (calling it
-// directly still lowers as an ordinary method).
+// `@derive(Show)` lowers natively in construction form, and a
+// derived shape whose field's Show is hand-written dispatches
+// to that method from the derived rendering: the field prints
+// exactly what its direct `show()` call produces.
 shape Secret {
     code: Int32
 }

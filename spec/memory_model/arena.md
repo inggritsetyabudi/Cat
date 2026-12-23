@@ -125,7 +125,13 @@ pick arena.try_get(id) {
 ```
 
 `pick` atas `ArenaError` wajib exhaustive seperti `choice` lain: kasus
-yang hilang disebut dalam diagnostik. Nilai `ArenaError` adalah nilai
+yang hilang disebut dalam diagnostik. `Show` bawaan `ArenaError`
+(`error.show()` dan interpolasi f-string) mencetak persis bentuk
+konstruksi variannya — `StaleId`, `ForeignId`, `OutOfBounds` — dan
+rekursi sebagai field/payload `@derive(Show)` serta di dalam
+`Maybe`/`Result`; itu hanya menamai varian untuk teks, bukan jalan
+kedua mendiskriminasi sebab kegagalan. `ArenaError.default()` tetap
+ditolak bernama staged: varian tidak dipilihkan untuk pemakai. Nilai `ArenaError` adalah nilai
 polos biasa — boleh disimpan, disalin, diteruskan ke fungsi berparameter
 `ArenaError`, dan di-`pick` di sana; kasusnya juga boleh dikonstruksi
 dengan tipe yang diharapkan (`val e: ArenaError = StaleId`), sama seperti

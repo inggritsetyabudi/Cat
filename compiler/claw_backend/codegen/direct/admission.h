@@ -199,16 +199,39 @@ bool direct_default_supported(
 // form (`Point { x: 1, y: 2 }`, `ok(1)`, `none`), recursing
 // through each field/payload's own Show. Nested derived types,
 // generic types at concrete arguments, tuples, and the builtin
-// `Maybe`/`Result` choices recurse the same way. Container
-// (`Vec`/`Array`/`Span`/
-// `Set`/`Map`/`Queue`), hand-written-Show, view, and
-// generic-parameter forms stay staged by name. Admission and
-// builder share this one definition; the blocker names the
-// innermost unsupported type for the tutor diagnostic (empty
-// when supported).
+// `Maybe`/`Result`/`ArenaError` choices recurse the same way,
+// as do containers in their construction form: `Vec[T]` as
+// `vec[1, 2]`, `Array[T, N]` and `Span[T]` as `[1, 2]` (a Span
+// has no literal of its own; it renders the elements it views,
+// owner and capacity are not part of the value), and
+// `Range[T]` as `1..4` / `1..=4`, elements recursing unquoted.
+// A field, payload, element, interpolation, or bound-generic
+// receiver whose `Show` is hand-written dispatches to that
+// method (the exact text a direct `value.show()` call
+// produces); a generic hand-written implementation is
+// instantiated at the concrete type before admission
+// (monomorphize.cpp), including inside a container element.
+// `Set`/`Map`/`Queue` (storage staged), view, closure-element,
+// and generic-parameter forms stay staged by name;
+// `Arena`/`Pool`/`Id`/`Anchor` have no Show at all in the
+// frontend (opaque handles, wrapper shape is the way).
+// Admission and builder share this one definition; the
+// blocker names the innermost unsupported type for the tutor
+// diagnostic (empty when supported).
 bool direct_show_supported(
     const DirectProgram& program, std::string_view type_text);
 std::string direct_show_blocker(
+    const DirectProgram& program, std::string_view type_text);
+// The hand-written `implements ... with Show` method for one
+// concrete type, or nullptr when the type's Show is builtin,
+// derived, staged, or ambiguous. Identity is exact: contract
+// provenance `Show`, one borrowed `self` parameter whose type
+// is the type itself (module-qualified spelling included), and
+// a `String` return. An inherent `show` method without the
+// contract never matches (it does not satisfy `Show`), and
+// overlap/orphan were already rejected by the frontend, so at
+// most one implementation can match a well-formed program.
+const frontend::LirFunction* direct_manual_show_function(
     const DirectProgram& program, std::string_view type_text);
 
 bool is_signed_direct_integer_type(std::string_view normalized_type);

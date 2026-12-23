@@ -1,0 +1,24 @@
+// `@test` signature (PRD section 15): a test is an entry point
+// like `main`, called with nothing. The `claw test` runner
+// contract is not ratified yet (roadmap section 2), so both
+// return forms in use stay accepted: `Bool` (true passes) and
+// `Unit` (no return type). Inputs are built inside the body or
+// passed to an ordinary helper.
+fn add(left: Int32, right: Int32) -> Int32 {
+    return left + right
+}
+
+@test
+fn add_works() -> Bool {
+    return add(1, 2) == 3
+}
+
+@test
+fn smoke() {
+    println(add(2, 2))
+}
+
+fn main() -> Int32 {
+    println(add(3, 4))
+    return 0
+}

@@ -1,0 +1,9 @@
+// A `@test` return type must say pass or fail: Bool or Unit.
+@test
+fn wrong() -> Int32 {
+    return 1
+}
+
+fn main() -> Int32 {
+    return 0
+}

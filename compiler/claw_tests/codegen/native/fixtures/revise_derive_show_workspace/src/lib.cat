@@ -1,7 +1,8 @@
 // Cross-module `@derive(Show)`: a shared derived shape/choice
 // renders in the importing module in construction form, even
 // though its fields stay private to this module; construction
-// goes through the share factories.
+// goes through the share factories. A container field recurses
+// the same way (`Bag { items: vec[1, 2] }`).
 @derive(Show)
 share shape Point {
     x: Int32
@@ -24,4 +25,13 @@ share fn make_token() -> Token {
 
 share fn make_none() -> Token {
     return none
+}
+
+@derive(Show)
+share shape Bag {
+    items: Vec[Int32]
+}
+
+share fn make_bag() -> Bag {
+    return Bag { items: vec[1, 2] }
 }

@@ -3449,6 +3449,27 @@
       "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
     },
     {
+      "id": "G2-SHOW-CONTAINER-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Lowering native Show kontainer bentuk konstruksi keputusan Setya 2026-12-23.",
+      "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
+    },
+    {
+      "id": "G2-SHOW-MANUAL-DISPATCH-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Dispatch native Show tulisan tangan dari field/payload derive, interpolasi f-string, dan bound generik.",
+      "source_excerpt": "field/payload rekursi lewat `Show`-nya sendiri"
+    },
+    {
+      "id": "G2-ARENA-ERROR-SHOW-NATIVE",
+      "source": "PRD:21",
+      "source_anchor": "docs/design/prd/PRD.md#21-arena-final-arenat-dan-idt",
+      "requirement_description": "Show bawaan ArenaError native: varian dicetak persis bentuk konstruksinya, rekursi field/payload derive dan Maybe/Result; diskriminasi sebab tetap pick exhaustive.",
+      "source_excerpt": "`ArenaError` adalah `choice` bawaan tanpa payload dengan tepat tiga kasus"
+    },
+    {
       "id": "G2-PRD-22-SPAN",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

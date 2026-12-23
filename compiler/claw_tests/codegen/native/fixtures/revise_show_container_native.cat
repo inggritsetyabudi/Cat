@@ -1,0 +1,222 @@
+// Container `Show` native lowering (PRD section 22 point 3,
+// construction form decided 2026-12-23): a container prints as
+// it is constructed -- `vec[1, 2]` for Vec, `[1, 2]` for Array
+// and for Span (a Span has no literal of its own; it renders
+// the elements it views in the bracket element form, owner and
+// capacity are not part of the value), `1..4` / `1..=4` for
+// Range, and the variant name for the builtin ArenaError
+// choice. Elements recurse through their own Show with no
+// extra quoting, so String/Char elements appear as themselves.
+// `.show()` and f-string interpolation render the same owned
+// String; the receiver is borrowed, never dropped by the
+// rendering. A hand-written-Show element dispatches to its
+// method (revise_show_composition_native.cat); Set/Map/Queue
+// storage and closure elements stay rejected by name
+// (revise_fstring_derived_rejected, frontend staged literals).
+@derive(Show)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+@derive(Show)
+shape Bag {
+    items: Vec[Int32]
+    fixed: Array[String, 2]
+    window: Range[Int32]
+    maybe: Maybe[Vec[Bool]]
+}
+
+@derive(Show)
+shape GenericBag[T] {
+    items: Vec[T]
+}
+
+@derive(Show)
+choice Payload {
+    listed(Vec[Point])
+    celled(Array[Int32, 2])
+    blank
+}
+
+@derive(Show)
+choice View {
+    some(Span[Int32])
+    none
+}
+
+@derive(Show)
+shape Node {
+    name: String
+    kids: Vec[Node]
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn show_vec[T](value: ref Vec[T]) -> String with T: Show {
+    return value.show()
+}
+
+fn show_ref_vec(value: ref Vec[Int32]) -> String {
+    return value.show()
+}
+
+fn show_ref_mut_vec(value: ref mut Vec[Int32]) -> String {
+    return value.show()
+}
+
+fn show_ref_array(value: ref Array[Int32, 3]) -> String {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    val numbers = vec[1, 2, 3]
+    println(numbers.show())
+    println(f"numbers={numbers}")
+    println(show_ref_vec(ref numbers))
+    var growing = vec[10]
+    println(show_ref_mut_vec(ref mut growing))
+    growing.push(20)
+    println(growing.show())
+    println(numbers.len())
+
+    val empty: Vec[Int32] = vec[]
+    println(empty.show())
+    println(f"empty={empty}")
+    val words = vec[String.from("a b"), String.from("c")]
+    println(words.show())
+    println(words[0])
+    val flags = vec[true, false]
+    println(flags.show())
+    val letters = vec['x', 'é']
+    println(letters.show())
+    val units = vec[(), ()]
+    println(units.show())
+    val nested: Vec[Vec[Int32]] = vec[vec[1, 2], vec[], vec[3]]
+    println(nested.show())
+    val points = vec[Point { x: 1, y: 2 }, Point { x: 3, y: 4 }]
+    println(points.show())
+    val maybes: Vec[Maybe[Int32]] = vec[Some(1), None]
+    println(maybes.show())
+    val pairs = vec[(1, true), (2, false)]
+    println(pairs.show())
+    println(vec[7, 8].show())
+    println(f"temp={vec[9]}")
+
+    val fixed = [1, 2, 3]
+    println(fixed.show())
+    println(f"fixed={fixed}")
+    println(show_ref_array(ref fixed))
+    val fixed_words = [String.from("in"), String.from("out")]
+    println(fixed_words.show())
+    val fixed_points = [Point { x: 5, y: 6 }]
+    println(fixed_points.show())
+    val fixed_vecs = [vec[1], vec[2, 3]]
+    println(fixed_vecs.show())
+    val tuple_fixed = ([1, 2], 3)
+    println(tuple_fixed.show())
+
+    val whole = numbers.span()
+    println(whole.show())
+    println(f"span={whole}")
+    val part = numbers.span(1, 3)
+    println(part.show())
+    val empty_span = empty.span()
+    println(empty_span.show())
+    val word_span = words.span()
+    println(word_span.show())
+    val view: View = some(numbers.span())
+    println(view.show())
+    val no_view: View = none
+    println(no_view.show())
+
+    val bag = Bag {
+        items: vec[4, 5],
+        fixed: [String.from("a"), String.from("b")],
+        window: 2..5,
+        maybe: Some(vec[true])
+    }
+    println(bag.show())
+    println(f"bag={bag}")
+    val generic_bag: GenericBag[Int32] = GenericBag { items: vec[6, 7] }
+    println(generic_bag.show())
+    val generic_words: GenericBag[String] =
+        GenericBag { items: vec[String.from("g")] }
+    println(generic_words.show())
+
+    val listed: Payload = listed(vec[Point { x: 8, y: 9 }])
+    println(listed.show())
+    val fixed_payload: Payload = celled([10, 11])
+    println(fixed_payload.show())
+    val empty_payload: Payload = blank
+    println(empty_payload.show())
+
+    val maybe_vec: Maybe[Vec[Int32]] = Some(vec[12])
+    println(maybe_vec.show())
+    val no_vec: Maybe[Vec[Int32]] = None
+    println(no_vec.show())
+    val result_vec: Result[Vec[Int32], String] = Ok(vec[13])
+    println(result_vec.show())
+    val failed_vec: Result[Vec[Int32], String] =
+        Fail(String.from("bad"))
+    println(failed_vec.show())
+
+    val range = 1..4
+    println(range.show())
+    println(f"range={range}")
+    val inclusive = 1..=4
+    println(inclusive.show())
+    val wide: Range[Int128] = -5..5
+    println(wide.show())
+
+    val tree = Node {
+        name: String.from("root"),
+        kids: vec[
+            Node { name: String.from("leaf"), kids: vec[] },
+            Node {
+                name: String.from("branch"),
+                kids: vec[Node { name: String.from("deep"), kids: vec[] }]
+            }
+        ]
+    }
+    println(tree.show())
+
+    println(show_it(ref numbers))
+    println(show_it(ref fixed))
+    println(show_it(ref whole))
+    println(show_it(ref bag))
+    println(show_vec(ref numbers))
+    println(show_vec(ref words))
+
+    var arena = Arena[Int32].new()
+    val id = arena.alloc(7)
+    println(arena.try_get(id).show())
+    var other = Arena[Int32].new()
+    println(other.try_get(id).show())
+    arena.reset()
+    println(arena.try_get(id).show())
+
+    // Growth: rendering a long Vec exercises the dynamic text
+    // buffer past its initial capacity; the owner stays intact.
+    var long: Vec[Int32] = vec[]
+    scan i over 0..100 {
+        long.push(i)
+    }
+    println(long.show())
+    println(long.len())
+    println(long[99])
+
+    // Repeated build/drop of owned results and element temps.
+    var total: USize = 0
+    scan i over 0..50 {
+        val line = bag.show()
+        total = total + line.len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+    return numbers[0] - 1
+}

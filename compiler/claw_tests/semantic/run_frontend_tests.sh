@@ -2214,23 +2214,29 @@ run_check_fail "constructor on fn is rejected" \
 run_check_fail "annotation arguments are rejected" \
   "$FIXTURE_DIR/revise_bad_annotation_arguments.cat" \
   "takes no arguments"
-run_check_pass "test signature unit form" \
-  "$FIXTURE_DIR/revise_test_signature_ok.cat"
-run_check_fail "test function with parameters is rejected" \
-  "$FIXTURE_DIR/revise_bad_test_signature_param.cat" \
-  "cannot take parameters"
-run_check_fail "test function returning a value is rejected" \
-  "$FIXTURE_DIR/revise_bad_test_signature_return.cat" \
-  "cannot return 'Int32'"
-run_check_fail "test function returning Bool is rejected" \
-  "$FIXTURE_DIR/revise_bad_test_signature_bool.cat" \
-  "cannot return 'Bool'"
-run_check_fail "generic test function is rejected" \
-  "$FIXTURE_DIR/revise_bad_test_signature_generic.cat" \
-  "cannot be generic"
-run_check_fail "test annotation on main is rejected" \
-  "$FIXTURE_DIR/revise_bad_test_signature_main.cat" \
-  "cannot be used on 'main'"
+# `@test` is an entry point like `main`: parameters, type
+# parameters, and a return type that cannot say pass or fail
+# are rejected by name; Bool and Unit returns both stay
+# accepted while the `claw test` runner contract is unratified.
+run_check_pass "test annotation Bool and Unit signatures" \
+  "$FIXTURE_DIR/revise_annotation_test_signature.cat"
+run_check_fail "test annotation parameters are rejected" \
+  "$FIXTURE_DIR/revise_bad_annotation_test_params.cat" \
+  "must take no parameters and no type parameters and return Bool or Unit. Got \`wrong(Int32) -> Int32\`"
+run_check_fail "test annotation return type is rejected" \
+  "$FIXTURE_DIR/revise_bad_annotation_test_return.cat" \
+  "must take no parameters and no type parameters and return Bool or Unit. Got \`wrong() -> Int32\`"
+run_check_fail "test annotation type parameters are rejected" \
+  "$FIXTURE_DIR/revise_bad_annotation_test_generic.cat" \
+  "must take no parameters and no type parameters and return Bool or Unit. Got \`wrong[T](T) -> Bool\`"
+# Generic `of` (excepted by Setya, adjusted form undecided) is
+# not accepted today; the diagnostic tutors brackets, and a
+# field/parameter named `of` still parses.
+run_check_fail "generic of spelling tutors brackets" \
+  "$FIXTURE_DIR/revise_bad_generic_of_type.cat" \
+  "Generic type arguments are written in brackets in Cat today: write \`Vec[Int32]\`, not \`Vec of Int32\`"
+run_check_pass "field and parameter named of still parse" \
+  "$FIXTURE_DIR/revise_generic_of_field_name.cat"
 run_check_pass "positional choice payload" \
   "$FIXTURE_DIR/revise_choice_positional_payload.cat"
 run_check_fail "named choice payload declaration is rejected" \
@@ -2287,9 +2293,10 @@ run_check_fail "is binding form is rejected" \
 # HIR/MIR/LIR; native monomorphization slices 1-2 (generic
 # free functions and generic methods at concrete type
 # arguments/receivers, owned/aggregate included), builtin
-# scalar/text Show/Default, and `@derive(Show)` in
-# construction form (format decided 2026-12-23) execute on
-# the default backend (default-matrix gate).
+# scalar/text Show/Default, `@derive(Show)` in construction
+# form (format decided 2026-12-23), and hand-written Show
+# dispatch from derived fields/f-strings/bound generics
+# execute on the default backend (default-matrix gate).
 generic_dir="$FIXTURE_DIR/generic_contracts"
 run_check_pass "generic fn bounds inference explicit expected" "$generic_dir/generic_fn_show.cat"
 run_check_pass "generic method admission fixture frontend complete" "$generic_dir/admission_generic_method.cat"
@@ -2297,6 +2304,9 @@ run_check_pass "generic implements contract and inherent" "$generic_dir/generic_
 run_check_pass "orphan rule local contract builtin type" "$generic_dir/orphan_local_contract.cat"
 run_check_pass "derive Show Default shape generic choice" "$generic_dir/derive_show_default.cat"
 run_check_pass "derive Show construction form nested generic" "$generic_dir/derive_show_format.cat"
+run_check_pass "derive Show hand-written field dispatch" "$generic_dir/admission_derive_show.cat"
+run_check_pass "ArenaError Show direct f-string derive field payload" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_arena_error_show.cat"
 run_check_pass "Send Sync auto-derived bounds" "$generic_dir/send_sync_bounds.cat"
 run_check_pass "generic operator through bound" "$generic_dir/generic_operator.cat"
 run_check_fail "old bound spelling rejected" "$generic_dir/bad_old_bound_spelling.cat" "Contract bounds do not go inside the brackets"

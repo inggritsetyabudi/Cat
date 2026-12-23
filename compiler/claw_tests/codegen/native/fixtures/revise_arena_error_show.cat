@@ -1,0 +1,103 @@
+// Builtin `ArenaError` Show (PRD sections 21 and 22 point 3):
+// the payload-less failure choice of `try_get`/`try_get_mut`
+// renders in its variant's construction form -- `StaleId`,
+// `ForeignId`, `OutOfBounds` -- through `.show()` and f-string
+// interpolation, recursing as a `@derive(Show)` field/payload
+// and inside `Maybe`/`Result` exactly like the builtin
+// Maybe/Result choices. Discriminating the cause stays
+// `pick`-only; Show only names the variant.
+@derive(Show)
+shape Report {
+    code: Int32
+    error: ArenaError
+}
+
+@derive(Show)
+choice Outcome {
+    failed(ArenaError)
+    done
+}
+
+shape Node {
+    value: Int32
+}
+
+fn show_error(error: ref ArenaError) -> String {
+    return error.show()
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    val stale: ArenaError = StaleId
+    val foreign_error: ArenaError = ForeignId
+    val bounds: ArenaError = OutOfBounds
+    println(stale.show())
+    println(foreign_error.show())
+    println(bounds.show())
+    println(f"err={stale}")
+    println(show_error(ref foreign_error))
+    println(show_it(ref bounds))
+
+    val report = Report { code: 7, error: ForeignId }
+    println(report.show())
+    println(f"report={report}")
+    val outcome: Outcome = failed(StaleId)
+    println(outcome.show())
+    val done_outcome: Outcome = done
+    println(done_outcome.show())
+
+    val failed_result: Result[Int32, ArenaError] = Fail(OutOfBounds)
+    println(failed_result.show())
+    val ok_result: Result[ArenaError, String] = Ok(StaleId)
+    println(ok_result.show())
+    val present: Maybe[ArenaError] = Some(ForeignId)
+    println(present.show())
+    val absent: Maybe[ArenaError] = None
+    println(absent.show())
+
+    var arena: Arena[Node] = Arena[Node].new()
+    var other: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 10 })
+    val other_id = other.alloc(Node { value: 20 })
+    pick arena.try_get(other_id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println(error.show()) }
+    }
+    pick arena.try_get_mut(other_id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println(f"mut: {error}") }
+    }
+    arena.reset()
+    pick arena.try_get(id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println(f"after reset: {error}") }
+    }
+    val fresh = arena.alloc(Node { value: 30 })
+    pick arena.try_get(fresh) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println(error.show()) }
+    }
+
+    var pool: Pool[Node, 2] = Pool[Node, 2].new()
+    val pool_id = pool.alloc(Node { value: 40 })
+    pool.reset()
+    pick pool.try_get(pool_id) {
+        Ok(node) { println(node.value) }
+        Fail(error) { println(error.show()) }
+    }
+
+    // Repeated build/drop of owned results.
+    var total: USize = 0
+    scan i over 0..50 {
+        val line = report.show()
+        total = total + line.len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+    return 0
+}

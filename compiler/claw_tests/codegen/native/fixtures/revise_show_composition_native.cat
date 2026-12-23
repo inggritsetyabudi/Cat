@@ -1,0 +1,106 @@
+// Show composition (PRD section 22 points 3 and 11): the
+// container construction form and hand-written dispatch
+// compose -- a container element whose Show is hand-written
+// renders by dispatching to its method (`vec[secret(cat:7)]`,
+// never the shape's construction form), a derived field over
+// such a container does the same, and the builtin ArenaError
+// choice recurses inside containers and derived fields like
+// any other element. A generic hand-written implementation
+// instantiates at the container element type even when
+// nothing calls the method directly. Receivers are borrowed:
+// owned element fields survive rendering, and every nested
+// result is freed exactly once.
+shape Secret {
+    label: String
+    code: Int32
+}
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        return f"secret({self.label}:{self.code})"
+    }
+}
+
+shape Wrap[T] {
+    value: T
+}
+
+implements Wrap[T] with Show with T: Show {
+    fn show(self: ref) -> String {
+        return f"wrap<{self.value}>"
+    }
+}
+
+@derive(Show)
+shape Bag {
+    items: Vec[Secret]
+    wrapped: Vec[Wrap[Int32]]
+    errors: Vec[ArenaError]
+    error: ArenaError
+}
+
+@derive(Show)
+choice Outcome {
+    failed(Vec[ArenaError])
+    done
+}
+
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() -> Int32 {
+    val items = vec[
+        Secret { label: String.from("cat"), code: 7 },
+        Secret { label: String.from("dog"), code: 8 }
+    ]
+    println(items.show())
+    println(f"items={items}")
+    val empty: Vec[Secret] = vec[]
+    println(empty.show())
+    val nested: Vec[Vec[Secret]] =
+        vec[vec[Secret { label: String.from("in"), code: 1 }], vec[]]
+    println(nested.show())
+
+    val bag = Bag {
+        items: vec[Secret { label: String.from("a"), code: 1 }],
+        wrapped: vec[Wrap { value: 11 }, Wrap { value: 12 }],
+        errors: vec[StaleId, ForeignId],
+        error: OutOfBounds
+    }
+    println(bag.show())
+    println(f"bag={bag}")
+    val outcome: Outcome = failed(vec[StaleId, OutOfBounds])
+    println(outcome.show())
+    val done_outcome: Outcome = done
+    println(done_outcome.show())
+
+    val fixed = [Secret { label: String.from("b"), code: 2 }]
+    println(fixed.show())
+    println(fixed.span().show())
+    println(f"span={fixed.span()}")
+
+    val maybe: Maybe[Vec[Secret]] =
+        Some(vec[Secret { label: String.from("c"), code: 3 }])
+    println(maybe.show())
+    val result: Result[Vec[ArenaError], String] = Ok(vec[ForeignId])
+    println(result.show())
+    println(show_it(ref items))
+    println(show_it(ref bag))
+
+    // Receiver and owned element fields survive rendering.
+    println(items[0].label)
+    println(bag.items[0].code)
+
+    // Repeated build/drop of owned results and element temps.
+    var total: USize = 0
+    scan i over 0..50 {
+        val line = bag.show()
+        total = total + line.len()
+        if i < 0 {
+            total = total + 1
+        }
+    }
+    println(total)
+    return 0
+}
