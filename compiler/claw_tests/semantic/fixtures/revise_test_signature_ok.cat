@@ -1,0 +1,13 @@
+@test
+fn smoke() {
+    println(1)
+}
+
+@test
+fn explicit_unit() -> Unit {
+    println(2)
+}
+
+fn main() {
+    println(42)
+}

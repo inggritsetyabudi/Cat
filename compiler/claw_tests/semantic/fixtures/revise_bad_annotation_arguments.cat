@@ -1,6 +1,6 @@
 @test(smoke)
-fn smoke() -> Bool {
-    return true
+fn smoke() {
+    println(1)
 }
 
 fn main() -> Int32 {

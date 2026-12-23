@@ -75,9 +75,9 @@ implements Tagged {
 }
 
 @test
-fn tagged_via_test() -> Bool {
+fn tagged_via_test() {
     val t = Tagged { value: 3 }
-    return t.via_test() == 3
+    println(t.via_test() == 3)
 }
 
 fn use_doubled[T](value: ref T) -> Int32 with T: Doubled {

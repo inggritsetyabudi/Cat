@@ -127,16 +127,13 @@ dan negatif orphan/overlap di direktori yang sama.
   roadmap sesudah v1, jadi aturan ini belum dieksekusi thread mana pun.
 
 Status: `G2-PRD-22-BUILTIN-CONTRACTS` **[diterima compiler]** untuk irisan
-frontend terbatas plus lowering native `Show` bawaan skalar/teks/`Unit`
-(dirender seperti interpolasi f-string), `@derive(Show)` bentuk konstruksi
-persis seperti ditulis (keputusan Setya 23 Des 2026,
-`G2-DERIVE-SHOW-NATIVE`), dan `Default` bawaan skalar/teks/`Unit`
+frontend terbatas plus lowering native `Show` bawaan skalar/teks (dirender
+seperti interpolasi f-string) dan `Default` bawaan skalar/teks/`Unit`
 (nilai awal nol), kontainer (`Vec` kosong, `Array` per elemen, `Maybe`
 `None`), dan shape `@derive(Default)` per field — shape generik pada
 argumen tipe konkretnya — di backend default
-(`G2-DERIVE-DEFAULT-NATIVE`); derive `choice` `Default` ditolak by design
-(varian tidak dipilihkan, tutor impl manual), `Show` kontainer dan field
-tulisan tangan staged bernama di admission;
+(`G2-DERIVE-DEFAULT-NATIVE`); lowering derive `Show` dan derive `choice`
+`Default` (varian default belum diputuskan) staged bernama di admission;
 metode kontrak tulisan tangan pada tipe konkret tetap lowering biasa. Daftar tipe bawaan yang `Show`/`Default` dan aturan
 `Send`/`Sync` untuk borrow/raw adalah pin implementasi, menunggu
 ratifikasi bila Setya ingin mengubahnya. Bukti: fixture
@@ -259,7 +256,10 @@ dan
   benar disebut; argumen liar dan duplikat ditolak.
 - `@constructor` pada `shape` non-generik membangkitkan
   `Name.new(field, ...)` di modul yang sama (shape generik/view ditolak
-  bernama); `@test` pada `fn` tingkat atas adalah akar dead-code;
+  bernama); `@test` pada `fn` tingkat atas adalah akar dead-code dengan
+  signature tetap tanpa parameter, non-generik, return `Unit` (parameter,
+  generik, `@test` pada `main`, dan return nilai termasuk `Bool` ditolak
+  `CAT0002` karena runner dan arti pass/fail return belum diratifikasi);
   `@deprecated` pada `fn`/metode membuat tiap call site memperingatkan.
 
 Status: atom `G2-PRD-22-ANNOTATION` **[diputuskan]**; irisan
@@ -368,12 +368,9 @@ interpolasi `Show` bawaan di backend default: semua lebar integer,
 (dirender persis seperti `print`: `%.9g`/`%.17g`), serta `Str`/`String`
 yang dipinjam; hasil `String` milik pemanggil di-drop tepat sekali dan
 temporary owned yang diinterpolasi di-drop tepat sekali sesudah
-ekspansi. Interpolasi tipe `@derive(Show)` ikut native dalam bentuk
-konstruksi (keputusan Setya 23 Des 2026, `G2-DERIVE-SHOW-NATIVE`,
-fixture `revise_derive_show_native.cat` exact debug+release);
-interpolasi `Show` tulisan tangan/kontainer masih staged dan ditolak
-bernama di admission (panggil `show()` lalu interpolasi `String`
-hasilnya). Bukti: fixture
+ekspansi. Interpolasi tipe `Show` tulisan tangan atau `@derive` masih
+staged dan ditolak bernama di admission (panggil `show()` lalu
+interpolasi `String` hasilnya). Bukti: fixture
 [`compiler/claw_tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat`](../../compiler/claw_tests/semantic/fixtures/closure_fstring/revise_fstring_basic.cat),
 negatif `revise_bad_fstring_*.cat` di direktori yang sama, dan
 [`compiler/claw_tests/codegen/native/fixtures/revise_fstring_native.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_fstring_native.cat)

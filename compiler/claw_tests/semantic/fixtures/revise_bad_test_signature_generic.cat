@@ -1,0 +1,8 @@
+@test
+fn wrong[T](x: T) {
+    println(1)
+}
+
+fn main() {
+    println(42)
+}

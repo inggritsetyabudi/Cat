@@ -2214,6 +2214,23 @@ run_check_fail "constructor on fn is rejected" \
 run_check_fail "annotation arguments are rejected" \
   "$FIXTURE_DIR/revise_bad_annotation_arguments.cat" \
   "takes no arguments"
+run_check_pass "test signature unit form" \
+  "$FIXTURE_DIR/revise_test_signature_ok.cat"
+run_check_fail "test function with parameters is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_param.cat" \
+  "cannot take parameters"
+run_check_fail "test function returning a value is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_return.cat" \
+  "cannot return 'Int32'"
+run_check_fail "test function returning Bool is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_bool.cat" \
+  "cannot return 'Bool'"
+run_check_fail "generic test function is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_generic.cat" \
+  "cannot be generic"
+run_check_fail "test annotation on main is rejected" \
+  "$FIXTURE_DIR/revise_bad_test_signature_main.cat" \
+  "cannot be used on 'main'"
 run_check_pass "positional choice payload" \
   "$FIXTURE_DIR/revise_choice_positional_payload.cat"
 run_check_fail "named choice payload declaration is rejected" \
