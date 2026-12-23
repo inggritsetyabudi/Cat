@@ -150,7 +150,7 @@ fn main() -> Int32 {
     println(box.label())
     val flag_box: Box[Bool] = Box { value: true }
     println(flag_box.label())
-    val text_box: Box[String] = Box { value: String.from("cat") }
+    val text_box: Box[String] = Box { value: "cat".to_string() }
     println(text_box.label())
     println(box.describe())
     println(box.label_twice())
@@ -165,12 +165,12 @@ fn main() -> Int32 {
     val fixed_pair: Pair[Bool, Int32] = Pair { left: true, right: 3 }
     println(fixed_pair.fixed())
 
-    val text = String.from("cat")
+    val text = "cat".to_string()
     println(show_it(ref text))
     println(ident(text))
     val point = ident(Point { x: 3, y: 4 })
     println(point.x + point.y)
-    val dog_box: Box[String] = Box { value: String.from("dog") }
+    val dog_box: Box[String] = Box { value: "dog".to_string() }
     val owned_box = ident(dog_box)
     println(owned_box.label())
     val empty_text: String = make_default()
@@ -181,7 +181,7 @@ fn main() -> Int32 {
 
     val numbers = vec[1, 2, 3]
     println(head_or(ref numbers, 41))
-    val wrapped = wrap(String.from("cat"))
+    val wrapped = wrap("cat".to_string())
     pick wrapped {
         Some(word) {
             println(word)
@@ -191,14 +191,14 @@ fn main() -> Int32 {
         }
     }
 
-    val cat = Cat { name: String.from("mochi") }
+    val cat = Cat { name: "mochi".to_string() }
     hello(ref cat)
     val nine_box: Box[Int32] = Box { value: 9 }
     println(describe_it(ref nine_box))
     val answer: Int32 = 21
     println(use_double(ref answer))
     println(boxed_label(ref nine_box))
-    val bird_box: Box[String] = Box { value: String.from("bird") }
+    val bird_box: Box[String] = Box { value: "bird".to_string() }
     println(boxed_label(ref bird_box))
     return 0
 }

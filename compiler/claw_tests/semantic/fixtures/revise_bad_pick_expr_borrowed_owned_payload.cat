@@ -1,9 +1,9 @@
 fn main() -> Int32 {
-    val maybe: Maybe[String] = Some(String.from("hi"))
+    val maybe: Maybe[String] = Some("hi".to_string())
     val borrowed = ref maybe
     val text = pick borrowed {
         Some(value) { value }
-        None { String.from("none") }
+        None { "none".to_string() }
     }
     println(text.as_str())
     return 0

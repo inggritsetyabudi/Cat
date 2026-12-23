@@ -162,14 +162,14 @@ mir.fn pick_statement_with_wildcard(route: revise_if_pick_values::Route [direct]
     return selected : Int32
 mir.fn ownership_join(flag: Bool [scalar]) -> String [indirect] [abi=claw link=internal symbol=revise_if_pick_values::ownership_join ffi=false]
   block entry:
-    %t0 = call String.from("outer") : String [builtin=String.from]
+    %t0 = call "outer".to_string() : String [builtin=Str.to_string]
     val x: String = %t0
     var %t1: String
     branch flag -> if_then_0, if_else_1
   block if_then_0:
     return x : String
   block if_else_1:
-    %t2 = call String.from("inner") : String [builtin=String.from]
+    %t2 = call "inner".to_string() : String [builtin=Str.to_string]
     store %t1 <- %t2 : String
     goto if_join_2
   block if_join_2:
@@ -178,7 +178,7 @@ mir.fn ownership_join(flag: Bool [scalar]) -> String [indirect] [abi=claw link=i
     return y : String
 mir.fn anchor_ownership_join(flag: Bool [scalar]) -> Anchor[String] [direct] [abi=claw link=internal symbol=revise_if_pick_values::anchor_ownership_join ffi=false]
   block entry:
-    %t0 = call String.from("outer") : String [builtin=String.from]
+    %t0 = call "outer".to_string() : String [builtin=Str.to_string]
     %t1 = call Anchor.new(%t0) : Anchor[String] [builtin=Anchor.new]
     val x: Anchor[String] = %t1
     var %t2: Anchor[String]
@@ -186,7 +186,7 @@ mir.fn anchor_ownership_join(flag: Bool [scalar]) -> Anchor[String] [direct] [ab
   block if_then_0:
     return x : Anchor[String]
   block if_else_1:
-    %t3 = call String.from("inner") : String [builtin=String.from]
+    %t3 = call "inner".to_string() : String [builtin=Str.to_string]
     %t4 = call Anchor.new(%t3) : Anchor[String] [builtin=Anchor.new]
     store %t2 <- %t4 : Anchor[String]
     goto if_join_2

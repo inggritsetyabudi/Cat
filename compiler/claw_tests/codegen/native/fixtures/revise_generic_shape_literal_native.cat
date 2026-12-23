@@ -118,7 +118,7 @@ fn main() -> Int32 {
     // Generic constructor and manual generic Default/Show.
     val made = Box.new(7)
     println(made.show())
-    val named = Box.new(String.from("cat"))
+    val named = Box.new("cat".to_string())
     println(named.show())
     println(Box[Int32].default().show())
     println(Box[String].default().value.len())
@@ -130,18 +130,18 @@ fn main() -> Int32 {
 
     // Generic fn, owned T moved in, nested literal, swap.
     println(wrap(41).value)
-    println(wrap(String.from("dog")).value)
+    println(wrap("dog".to_string()).value)
     val nested = outer(41, 1)
     println(nested.inner.value)
     println(nested.items[0].value)
     println(nested.items[1].value)
     println(nested.maybe is Some)
-    val nested_text = outer(String.from("cat"), String.from("dog"))
+    val nested_text = outer("cat".to_string(), "dog".to_string())
     println(nested_text.inner.value)
     println(nested_text.items[0].value)
     println(nested_text.items[1].value.len())
-    println(swap(7, String.from("cat")).show())
-    println(swap(String.from("dog"), true).show())
+    println(swap(7, "cat".to_string()).show())
+    println(swap("dog".to_string(), true).show())
 
     // Collection fields of T built inside the literal.
     val collected = bag(1, 2)
@@ -149,7 +149,7 @@ fn main() -> Int32 {
     println(collected.items[0])
     println(collected.pair[0])
     println(collected.pair[1])
-    val collected_text = bag(String.from("cat"), String.from("dog"))
+    val collected_text = bag("cat".to_string(), "dog".to_string())
     println(collected_text.items[0])
     println(collected_text.pair[0])
     println(collected_text.pair[1].len())
@@ -157,11 +157,11 @@ fn main() -> Int32 {
     // If branches, assignment target, explicit generic call
     // argument.
     println(via_if(41, true).value)
-    println(via_if(String.from("cat"), false).value.len())
+    println(via_if("cat".to_string(), false).value.len())
     println(via_assign(1, 42).value)
-    println(via_assign(String.from("cat"), String.from("dog")).value)
+    println(via_assign("cat".to_string(), "dog".to_string()).value)
     println(via_arg(41))
-    println(via_arg(String.from("cat")))
+    println(via_arg("cat".to_string()))
 
     // Derived holder dispatching to the manual generic
     // Default impls, whose bodies build the literal.
@@ -172,7 +172,7 @@ fn main() -> Int32 {
     // Repeated construct/drop of an owned field.
     var total: USize = 0
     scan i over 0..50 {
-        val fresh = wrap(String.from("cat"))
+        val fresh = wrap("cat".to_string())
         total = total + fresh.value.len()
         if i < 0 {
             total = total + 1

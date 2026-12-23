@@ -7,7 +7,7 @@ fn borrow(anchor: ref Anchor[String]) -> ref Str {
 }
 
 fn main() {
-    val cache = Cache { stored: Anchor.new(String.from("anchor")) }
+    val cache = Cache { stored: Anchor.new("anchor".to_string()) }
     val text = borrow(ref cache.stored)
     println(text)
 }

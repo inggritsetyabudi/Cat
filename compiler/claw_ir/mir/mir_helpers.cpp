@@ -277,10 +277,6 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
         return std::string("Char.from");
     }
 
-    if (objectIdent->name == "String" && member->member == "from") {
-        return std::string("String.from");
-    }
-
     return std::nullopt;
 }
 

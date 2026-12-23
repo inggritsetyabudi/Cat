@@ -5,10 +5,10 @@ shape S {
     right: String,
 }
 fn make() -> S {
-    S { plain: 7, left: String.from("left"), middle: String.from("middle"), right: String.from("right") }
+    S { plain: 7, left: "left".to_string(), middle: "middle".to_string(), right: "right".to_string() }
 }
 fn main() -> Int32 {
-    val x = if true { make().left } else { String.from("else") }
+    val x = if true { make().left } else { "else".to_string() }
         println(x.as_str())
     return 0
 }

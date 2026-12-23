@@ -4,9 +4,9 @@ choice MaybeStrView {
 }
 
 fn main() -> Int32 {
-    var s = String.from("hello")
+    var s = "hello".to_string()
     val c: MaybeStrView = view(Some(s.as_str()))
-    s = String.from("world world")
+    s = "world world".to_string()
     pick c {
         view(m) {
             pick m {

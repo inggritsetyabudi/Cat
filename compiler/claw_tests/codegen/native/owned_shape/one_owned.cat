@@ -1,6 +1,6 @@
 shape One { text: String }
 fn main() -> Int32 {
-    val one = One { text: String.from("one") }
+    val one = One { text: "one".to_string() }
     val x = one.text
     println(x.as_str())
     return 0

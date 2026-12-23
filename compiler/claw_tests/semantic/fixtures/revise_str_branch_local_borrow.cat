@@ -1,5 +1,5 @@
 fn use_owner_after_branch(flag: Bool) {
-    val owner = String.from("branch")
+    val owner = "branch".to_string()
     if flag {
         val view = owner.as_str()
         println(view)

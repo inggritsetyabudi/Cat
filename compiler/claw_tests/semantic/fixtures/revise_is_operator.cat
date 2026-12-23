@@ -30,7 +30,7 @@ fn main() -> Int32 {
     val result: Result[Int32, String] = Ok(7)
     println(result is Ok)
     println(result is Fail)
-    val wrapped: Wrapped = some(String.from("owned"))
+    val wrapped: Wrapped = some("owned".to_string())
     println(wrapped is some)
     pick wrapped {
         some(text) {

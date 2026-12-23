@@ -3,7 +3,7 @@ shape Holder {
 }
 
 fn make_holder() -> Holder {
-    Holder { anchor: Anchor.new(String.from("nested")) }
+    Holder { anchor: Anchor.new("nested".to_string()) }
 }
 
 fn main() -> Int32 {

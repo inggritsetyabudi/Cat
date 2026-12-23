@@ -1,5 +1,5 @@
 fn main() -> Int32 {
-    val text = String.from("owned")
+    val text = "owned".to_string()
     val show = move |x: Int32| -> {
         println(text.as_str())
         return x

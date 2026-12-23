@@ -9,7 +9,7 @@ shape Label {
 
 fn main() -> Int32 {
     var arena: Arena[Label] = Arena[Label].new()
-    val id = arena.alloc(Label { text: String.from("cat"), weight: 42 })
+    val id = arena.alloc(Label { text: "cat".to_string(), weight: 42 })
     println(arena.get(id).weight)
     return 0
 }

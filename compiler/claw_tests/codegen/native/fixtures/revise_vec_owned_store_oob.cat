@@ -2,8 +2,8 @@
 // an out-of-range index traps in every mode and the old element
 // is never dropped on the trap path.
 fn main() -> Int32 {
-    var words: Vec[String] = vec[String.from("a"), String.from("bb")]
-    words[2] = String.from("ccc")
+    var words: Vec[String] = vec["a".to_string(), "bb".to_string()]
+    words[2] = "ccc".to_string()
     println(words.len())
     return 0
 }

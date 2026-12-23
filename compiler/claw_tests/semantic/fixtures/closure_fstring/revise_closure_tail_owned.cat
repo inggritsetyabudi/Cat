@@ -3,29 +3,29 @@
 // read or cloned without moving them out.
 fn main() -> Int32 {
     val identity = |text: String| text
-    println(identity(String.from("a")).len())
-    println(identity(String.from("bb")).len())
+    println(identity("a".to_string()).len())
+    println(identity("bb".to_string()).len())
 
-    val pick_text = |text: String, keep: Bool| if keep { text } else { String.from("fallback") }
-    println(pick_text(String.from("kept"), true).len())
-    println(pick_text(String.from("dropped"), false).len())
+    val pick_text = |text: String, keep: Bool| if keep { text } else { "fallback".to_string() }
+    println(pick_text("kept".to_string(), true).len())
+    println(pick_text("dropped".to_string(), false).len())
 
     val fresh = |x: Int32| -> {
-        val text = String.from("fresh")
+        val text = "fresh".to_string()
         return text
     }
     println(fresh(1).len())
     println(fresh(2).len())
 
-    var names: Vec[String] = vec[String.from("clone-me")]
+    var names: Vec[String] = vec["clone-me".to_string()]
     val cloned = move || names[0].clone()
     println(cloned().len())
     println(cloned().len())
 
-    val text = String.from("shadowed")
+    val text = "shadowed".to_string()
     println(text.len())
     val shadow = move |x: Int32| -> {
-        val text = String.from("local")
+        val text = "local".to_string()
         return text
     }
     println(shadow(1).len())

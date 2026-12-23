@@ -5,16 +5,16 @@ choice Step {
 }
 
 fn make_step(index: Int32, fail_at: Int32) -> Result[Step, String] {
-    if index == fail_at { return Fail(String.from("failure")) }
-    if index == 1 { return Ok(bypass(String.from("bypass"))) }
-    if index == 3 { return Ok(halt(String.from("halt"))) }
-    return Ok(next(String.from("next")))
+    if index == fail_at { return Fail("failure".to_string()) }
+    if index == 1 { return Ok(bypass("bypass".to_string())) }
+    if index == 3 { return Ok(halt("halt".to_string())) }
+    return Ok(next("next".to_string()))
 }
 
 fn scan_steps(fail_at: Int32) -> Result[Int32, String] {
     var total: Int32 = 0
     scan index over 0..5 {
-        val guard = String.from("scan-guard")
+        val guard = "scan-guard".to_string()
         val result = make_step(index, fail_at)
         val step = try result
         pick step {
@@ -38,7 +38,7 @@ fn scan_steps(fail_at: Int32) -> Result[Int32, String] {
 fn loop_steps(fail_at: Int32) -> Result[Int32, String] {
     var index: Int32 = 0
     loop index < 5 {
-        val guard = String.from("loop-guard")
+        val guard = "loop-guard".to_string()
         val result = make_step(index, fail_at)
         val step = try result else error {
             println("loop-error")

@@ -63,7 +63,7 @@ fn main() -> Int32 {
     println(letter.show())
     val text: Str = "cat"
     println(text.show())
-    val owned_text = String.from("owned")
+    val owned_text = "owned".to_string()
     println(owned_text.show())
     println(owned_text)
     println(f"interp={negative} show={negative.show()}")

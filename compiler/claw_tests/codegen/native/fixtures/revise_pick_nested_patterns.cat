@@ -44,7 +44,7 @@ fn deep(value: Result[Maybe[(Int32, Int32)], Int32]) -> Int32 {
 fn owned_nested(value: Result[Maybe[String], String]) -> String {
     pick value {
         Ok(Some(text)) { text }
-        Ok(None) { String.from("none") }
+        Ok(None) { "none".to_string() }
         Fail(error) { error }
     }
 }
@@ -89,23 +89,23 @@ fn main() {
     println(deep(Ok(Some((6, 7)))))
     println(deep(Ok(None)))
     println(deep(Fail(0)))
-    val owned_text = owned_nested(Ok(Some(String.from("owned"))))
+    val owned_text = owned_nested(Ok(Some("owned".to_string())))
     println(owned_text.as_str())
     val none_text = owned_nested(Ok(None))
     println(none_text.as_str())
-    val failed_text = owned_nested(Fail(String.from("failed")))
+    val failed_text = owned_nested(Fail("failed".to_string()))
     println(failed_text.as_str())
-    println(owned_discard(Ok(Some(String.from("drop-me")))))
-    println(owned_discard(Fail(String.from("drop-error"))))
+    println(owned_discard(Ok(Some("drop-me".to_string()))))
+    println(owned_discard(Fail("drop-error".to_string())))
     println(whole_payload(Ok(Some(8))))
     println(whole_payload(Ok(None)))
     println(nested_value(make_nested()))
-    val catchall_value: Result[Maybe[String], String] = Fail(String.from("catchall"))
+    val catchall_value: Result[Maybe[String], String] = Fail("catchall".to_string())
     pick catchall_value {
         Ok(Some(text)) { println(text.as_str()) }
         _ { println(66) }
     }
-    val discarded_value: Result[String, Int32] = Ok(String.from("discarded"))
+    val discarded_value: Result[String, Int32] = Ok("discarded".to_string())
     pick discarded_value {
         _ { println(77) }
     }

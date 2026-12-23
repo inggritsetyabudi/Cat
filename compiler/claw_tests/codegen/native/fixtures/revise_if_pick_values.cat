@@ -108,21 +108,21 @@ fn pick_statement_with_wildcard(route: Route) -> Int32 {
 }
 
 fn ownership_join(flag: Bool) -> String {
-    val x = String.from("outer")
+    val x = "outer".to_string()
     val y = if flag {
         return x
     } else {
-        String.from("inner")
+        "inner".to_string()
     }
     return y
 }
 
 fn anchor_ownership_join(flag: Bool) -> Anchor[String] {
-    val x = Anchor.new(String.from("outer"))
+    val x = Anchor.new("outer".to_string())
     val y = if flag {
         return x
     } else {
-        Anchor.new(String.from("inner"))
+        Anchor.new("inner".to_string())
     }
     return y
 }

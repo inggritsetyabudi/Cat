@@ -4,11 +4,11 @@ choice Wrapped[T] {
 }
 
 fn make_anchor_choice() -> Wrapped[Anchor[String]] {
-    return some(Anchor.new(String.from("inner")))
+    return some(Anchor.new("inner".to_string()))
 }
 
 fn main() -> Int32 {
-    val anchored = Anchor.new(String.from("outer"))
+    val anchored = Anchor.new("outer".to_string())
     val selected = make_anchor_choice()
     pick selected {
         some(anchored) {
@@ -24,7 +24,7 @@ fn main() -> Int32 {
             anchored
         }
         none {
-            Anchor.new(String.from("missing"))
+            Anchor.new("missing".to_string())
         }
     }
     println(expression_anchor.get().as_str())

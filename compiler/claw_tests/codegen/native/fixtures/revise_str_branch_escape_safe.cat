@@ -7,15 +7,15 @@ fn choose_view(flag: Bool, outer: ref Str) -> Str {
 }
 fn choose_owned(flag: Bool) -> String {
     if flag {
-        String.from("owned true")
+        "owned true".to_string()
     } else {
-        String.from("owned false")
+        "owned false".to_string()
     }
 }
 fn main() -> Int32 {
     val yes: Bool = true
     val no: Bool = false
-    val outer = String.from("outer owner")
+    val outer = "outer owner".to_string()
     val outer_view = choose_view(true, outer.as_str())
     println(outer_view)
     val borrowed_view = choose_view(false, outer.as_str())
@@ -45,7 +45,7 @@ fn main() -> Int32 {
     }
     println(nested)
     val safe = if yes {
-        val local = String.from("dropped local")
+        val local = "dropped local".to_string()
         val literal = "literal safe"
         val _ = local
         literal

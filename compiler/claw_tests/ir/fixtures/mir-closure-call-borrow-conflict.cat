@@ -6,10 +6,10 @@
 // run_mir_check_tests.sh pins the mir-check definite finding
 // and the lir gate framing.
 fn main() -> Int32 {
-    var text = String.from("hello world")
+    var text = "hello world".to_string()
     val ident = |s: Str| s
     val part = ident(text.as_str())
-    text = String.from("x")
+    text = "x".to_string()
     println(part)
     return 0
 }

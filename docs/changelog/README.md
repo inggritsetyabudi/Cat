@@ -12,6 +12,8 @@ Indeks ini digenerate dari nama berkas (267 entri, terbaru dulu; judul diambil d
 - [`2026-12-23-memory-safety-invariants.md`](./2026-12-23-memory-safety-invariants.md) — Dokumen invariant keamanan memori — 23 Des 2026
 - [`2026-12-23-builtin-type-case.md`](./2026-12-23-builtin-type-case.md) — Nama tipe builtin bebas kapital + fmt huruf kecil — 23 Des 2026
 - [`2026-12-23-str-string-conversion.md`](./2026-12-23-str-string-conversion.md) — Pasangan konversi `Str.as_str` / `Str.to_string` (23 Des 2026)
+- [`2026-12-23-string-from-staged.md`](./2026-12-23-string-from-staged.md) — `String.from` staged untuk sumber non-`Str` (23 Des 2026)
+- [`2026-12-23-short-circuit-definite-assignment.md`](./2026-12-23-short-circuit-definite-assignment.md) — Definite assignment operand kanan short-circuit (23 Des 2026)
 - [`2026-12-23-self-hosting-staging.md`](./2026-12-23-self-hosting-staging.md) — Self-hosting staging: mulai 0.5, penuh menuju 1.0 (23 Des 2026)
 - [`2026-12-23-closure-call-borrow-provenance.md`](./2026-12-23-closure-call-borrow-provenance.md) — Borrow hasil call closure + framing view-method — 23 Desember 2026 (lokal)
 - [`2026-12-23-scan-rebind-downgrade-temporary.md`](./2026-12-23-scan-rebind-downgrade-temporary.md) — Rebind bersarang di scan must-enter + downgrade temporary (23 Des 2026)

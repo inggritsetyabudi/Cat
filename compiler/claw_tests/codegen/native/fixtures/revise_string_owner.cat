@@ -3,7 +3,7 @@ fn identity_view(text: Str) -> str {
 }
 
 fn make_owned() -> String {
-    String.from("owned return")
+    "owned return".to_string()
 }
 
 fn relay_owned(value: string) -> String {
@@ -20,7 +20,7 @@ fn main() -> Int32 {
     val view = identity_view(static_text)
     println(view)
 
-    val owner: string = String.from(view)
+    val owner: string = view.to_string()
     if true {
         val owner_view = identity_view(owner.as_str())
         println(owner_view)
@@ -37,7 +37,7 @@ fn main() -> Int32 {
     val explicit_return = relay_explicit(make_owned())
     println(explicit_return.as_str())
 
-    val unicode = String.from("AéB")
+    val unicode = "AéB".to_string()
     println(unicode.as_str()[1..3])
     return 0
 }

@@ -1,4 +1,4 @@
 fn main() {
-    String.from("hi")
+    "hi".to_string()
     println(1)
 }

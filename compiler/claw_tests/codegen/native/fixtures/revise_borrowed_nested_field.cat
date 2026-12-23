@@ -56,8 +56,8 @@ fn main() -> Int32 {
     var source = Outer {
         inner: Pair { left: 7, right: 8 },
         text: TextPair {
-            left: String.from("left"),
-            right: String.from("right")
+            left: "left".to_string(),
+            right: "right".to_string()
         },
         bag: Bag { items: vec[10, 20] },
         middle: Middle { inner: Inner { value: 42 } },

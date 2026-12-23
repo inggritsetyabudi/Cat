@@ -1,4 +1,4 @@
 fn main() -> Int32 {
-    Anchor.new(String.from("borrowed-temporary")).get()
+    Anchor.new("borrowed-temporary".to_string()).get()
     0
 }

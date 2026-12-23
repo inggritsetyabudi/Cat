@@ -2,9 +2,9 @@
 // assignment; it stays immutable.
 fn main() -> Int32 {
     val text: String
-    text = String.from("cat")
+    text = "cat".to_string()
     val moved: String = text
-    text = String.from("dog")
+    text = "dog".to_string()
     println(moved.len())
     return 0
 }

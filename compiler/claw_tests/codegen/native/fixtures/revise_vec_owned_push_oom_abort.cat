@@ -3,8 +3,8 @@
 // cap 8), so the infallible push aborts with its fatal
 // diagnostic instead of storing or dropping anything.
 fn main() -> Int32 {
-    var words: Vec[String] = vec[String.from("a"), String.from("bb"), String.from("ccc"), String.from("dddd")]
-    words.push(String.from("eeeee"))
+    var words: Vec[String] = vec["a".to_string(), "bb".to_string(), "ccc".to_string(), "dddd".to_string()]
+    words.push("eeeee".to_string())
     println(words.len())
     println(words[4].len())
     return 0

@@ -77,10 +77,10 @@ fn read_inside_right(flag: Bool) {
 fn owned_conditional_drop(flag: Bool) {
     var text: String
     val both = flag and if flag {
-        text = String.from("yes-path")
+        text = "yes-path".to_string()
         text.len() == 8
     } else {
-        text = String.from("no-path")
+        text = "no-path".to_string()
         text.len() == 7
     }
     println(both)
@@ -89,13 +89,13 @@ fn owned_conditional_drop(flag: Bool) {
 fn owned_reassigned_after(flag: Bool) {
     var text: String
     val both = flag and if flag {
-        text = String.from("yes-path")
+        text = "yes-path".to_string()
         true
     } else {
-        text = String.from("no-path")
+        text = "no-path".to_string()
         true
     }
-    text = String.from("final")
+    text = "final".to_string()
     println(both)
     println(text.as_str())
 }

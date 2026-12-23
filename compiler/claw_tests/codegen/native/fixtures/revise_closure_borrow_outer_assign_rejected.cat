@@ -5,7 +5,7 @@
 fn main() -> Int32 {
     var f: fn() -> USize = || 0 as USize
     if true {
-        val text = String.from("cat")
+        val text = "cat".to_string()
         f = || text.len()
     }
     println(f())

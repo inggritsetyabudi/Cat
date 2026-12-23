@@ -25,8 +25,8 @@ fn default_show_len[T]() -> USize with T: Default, T: Show {
 
 fn main() -> Int32 {
     println(show_len(41))
-    println(show_len(String.from("cat")))
-    val made = make_show_len(String.from("dog"))
+    println(show_len("cat".to_string()))
+    val made = make_show_len("dog".to_string())
     println(made())
     val ident_int = maker[Int32]()
     println(ident_int(41))

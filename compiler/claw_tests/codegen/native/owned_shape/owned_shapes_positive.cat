@@ -10,7 +10,7 @@ choice Route {
     right
 }
 fn make() -> Triple {
-    Triple { third: String.from("third"), first: String.from("first"), second: String.from("second") }
+    Triple { third: "third".to_string(), first: "first".to_string(), second: "second".to_string() }
 }
 fn take(value: Triple) -> Triple {
     println(value.first.as_str())
@@ -44,12 +44,12 @@ fn main() -> Int32 {
     }
     val moved_source = source
     println(moved_source.second.as_str())
-    val nested = Outer { label: String.from("outer"), inner: Inner { text: String.from("inner") } }
+    val nested = Outer { label: "outer".to_string(), inner: Inner { text: "inner".to_string() } }
     println(nested.inner.text.as_str())
     println(nested.label.as_str())
-    val moved = take(Triple { first: String.from("param"), second: String.from("p2"), third: String.from("p3") })
+    val moved = take(Triple { first: "param".to_string(), second: "p2".to_string(), third: "p3".to_string() })
     println(moved.first.as_str())
-    val branch = if true { Triple { first: String.from("branch"), second: String.from("b2"), third: String.from("b3") } } else { make() }
+    val branch = if true { Triple { first: "branch".to_string(), second: "b2".to_string(), third: "b3".to_string() } } else { make() }
     println(branch.first.as_str())
     val route: Route = right()
     val picked = pick route { left { make() } right { make() } }
@@ -71,8 +71,8 @@ fn main() -> Int32 {
         println(loop_owner.second.as_str())
         stop
     }
-    var replacement = Outer { inner: Inner { text: String.from("old") }, label: String.from("kept") }
-    replacement.inner = Inner { text: String.from("new") }
+    var replacement = Outer { inner: Inner { text: "old".to_string() }, label: "kept".to_string() }
+    replacement.inner = Inner { text: "new".to_string() }
     println(replacement.inner.text.as_str())
     println(replacement.label.as_str())
     return 0

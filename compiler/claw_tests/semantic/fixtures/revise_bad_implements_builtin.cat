@@ -1,8 +1,8 @@
 implements String {
-    fn clone(self: ref) -> String { return String.from("evil") }
+    fn clone(self: ref) -> String { return "evil".to_string() }
 }
 fn main() -> Int32 {
-    val s = String.from("hi")
+    val s = "hi".to_string()
     println(s.clone().as_str())
     return 0
 }

@@ -1051,7 +1051,7 @@
       "id": "G2-PRD-12-STR-STRING-CONVERSION",
       "source": "PRD:12",
       "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-      "requirement_description": "Pasangan konversi Setya 23 Des 2026: as_str meminjam tanpa alokasi (identitas pada Str, terikat sumber sama), Str.to_string menyalin menjadi String owned dengan alokasi bebas sumber; String.from dipertahankan tetapi tumpang tindih persis hari ini (konflik terbuka).",
+      "requirement_description": "Pasangan konversi Setya 23 Des 2026: as_str meminjam tanpa alokasi (identitas pada Str, terikat sumber sama), Str.to_string menyalin menjadi String owned dengan alokasi bebas sumber; String.from hanya sumber non-Str dan staged bernama (konflik tumpang tindih selesai).",
       "source_excerpt": "`as_str()` meminjam tanpa alokasi"
     },
     {
@@ -1177,8 +1177,8 @@
       "id": "G2-PRD-12-STRING-FROM",
       "source": "PRD:12",
       "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-      "requirement_description": "String.from(str) membuat salinan byte UTF-8 eksplisit ke storage owned.",
-      "source_excerpt": "`String.from(str)` membuat salinan byte UTF-8 eksplisit ke storage owned."
+      "requirement_description": "String.from diperluas ke sumber selain Str saja (Setya 23 Des 2026): argumen Str ditolak bertutor value.to_string(), sumber non-Str belum diratifikasi sehingga staged bernama.",
+      "source_excerpt": "`String.from` bukan jalur `Str`: ia diperluas ke sumber selain `Str` saja (keputusan Setya 23 Des 2026) dan staged bernama sampai sumber non-`Str` pertama diratifikasi."
     },
     {
       "id": "G2-PRD-12-STRING-PARAM",
@@ -1485,15 +1485,15 @@
       "id": "G2-PRD-14-NO-STR-FROM",
       "source": "PRD:14",
       "source_anchor": "docs/design/prd/PRD.md#14-slice",
-      "requirement_description": "API Str.from tidak disediakan untuk salinan owned; String.from(part) merujuk pemilik konversi owned §12.",
-      "source_excerpt": "Ingin salinan milik: `String.from(part)`; tidak ada konversi `Str.from` atau `.to_owned()`."
+      "requirement_description": "API Str.from tidak disediakan untuk salinan owned; salinan milik dieja part.to_string() dan String.from(part) ditolak bertutor itu.",
+      "source_excerpt": "Ingin salinan milik: `part.to_string()`; tidak ada konversi `Str.from` atau `.to_owned()`."
     },
     {
       "id": "G2-PRD-14-NO-TO-OWNED",
       "source": "PRD:14",
       "source_anchor": "docs/design/prd/PRD.md#14-slice",
-      "requirement_description": "API .to_owned() tidak disediakan; salinan owned eksplisit memakai String.from sesuai §12.",
-      "source_excerpt": "Ingin salinan milik: `String.from(part)`; tidak ada konversi `Str.from` atau `.to_owned()`."
+      "requirement_description": "API .to_owned() tidak disediakan; salinan owned eksplisit memakai part.to_string() (String.from hanya sumber non-Str staged).",
+      "source_excerpt": "Ingin salinan milik: `part.to_string()`; tidak ada konversi `Str.from` atau `.to_owned()`."
     },
     {
       "id": "G2-PRD-14-LOWERING",

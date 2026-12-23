@@ -35,13 +35,13 @@ fn make_holder() -> Holder {
     return Holder { f: move |x: Int32| -> {
         total = total + x
         return total
-    }, name: String.from("holder") }
+    }, name: "holder".to_string() }
 }
 
 fn make_outer() -> Outer {
     return Outer {
         inner: Inner { f: move |x| x * 2 },
-        name: String.from("outer")
+        name: "outer".to_string()
     }
 }
 
@@ -55,9 +55,9 @@ fn call_ref_mut(h: ref mut Holder) -> Int32 {
 
 fn choose(first: Bool) -> Holder {
     if first {
-        return Holder { f: |x| x + 9, name: String.from("first") }
+        return Holder { f: |x| x + 9, name: "first".to_string() }
     }
-    return Holder { f: |x| x + 10, name: String.from("second") }
+    return Holder { f: |x| x + 10, name: "second".to_string() }
 }
 
 fn consume(h: Holder) -> Int32 {
@@ -95,19 +95,19 @@ fn main() -> Int32 {
     // Consuming the holder by value calls, then drops, the field.
     println(consume(holder))
     // Array and Vec element receivers.
-    val holders = [Holder { f: |x| x + 1, name: String.from("a") },
-                   Holder { f: |x| x + 2, name: String.from("b") }]
+    val holders = [Holder { f: |x| x + 1, name: "a".to_string() },
+                   Holder { f: |x| x + 2, name: "b".to_string() }]
     println(holders[0].f(10))
     println(holders[1].f(10))
-    var vec_holders = vec[Holder { f: |x| x + 3, name: String.from("c") }]
+    var vec_holders = vec[Holder { f: |x| x + 3, name: "c".to_string() }]
     println(vec_holders[0].f(10))
     // Anchor payload receiver (borrowed payload). Arena/Pool
     // payloads containing a closure are pinned by the
     // closure-collection fixture.
-    val anchor = Anchor.new(Holder { f: |x| x + 5, name: String.from("e") })
+    val anchor = Anchor.new(Holder { f: |x| x + 5, name: "e".to_string() })
     println(anchor.get().f(10))
     // Maybe payload binding receiver.
-    val maybe: Maybe[Holder] = Some(Holder { f: |x| x + 7, name: String.from("f") })
+    val maybe: Maybe[Holder] = Some(Holder { f: |x| x + 7, name: "f".to_string() })
     pick maybe {
         Some(h) { println(h.f(10)) }
         None { println(0) }
@@ -141,7 +141,7 @@ fn main() -> Int32 {
         val offset = i * 10
         val loop_holder = Holder {
             f: move |x: Int32| x + offset,
-            name: String.from("loop")
+            name: "loop".to_string()
         }
         sum = sum + loop_holder.f(1)
         i = i + 1

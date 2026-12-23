@@ -5,10 +5,10 @@ implements Inner {
     }
 }
 fn make_with_owned_arg(value: String) -> Inner {
-    Inner { left: value, right: String.from("right") }
+    Inner { left: value, right: "right".to_string() }
 }
 fn main() -> Int32 {
-    val local_string = String.from("temporary")
+    val local_string = "temporary".to_string()
     val result = make_with_owned_arg(local_string).consume()
     println(result.as_str())
     return 0

@@ -2,8 +2,8 @@
 // out-of-range index traps in every mode, dropping neither the
 // old element nor storing the new one.
 fn main() -> Int32 {
-    var words: Vec[String] = vec[String.from("a")]
-    val old = words.replace(1, String.from("bb"))
+    var words: Vec[String] = vec["a".to_string()]
+    val old = words.replace(1, "bb".to_string())
     println(old.len())
     return 0
 }

@@ -14,7 +14,7 @@ fn recurse(value: Int32) -> Int32 {
 }
 fn classify(value: Int32) -> Result[Int32, String] {
     if value == 0 {
-        return Fail(String.from("zero"))
+        return Fail("zero".to_string())
     }
     return Ok(value)
 }

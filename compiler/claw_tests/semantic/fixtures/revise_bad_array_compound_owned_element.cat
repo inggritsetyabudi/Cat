@@ -1,4 +1,4 @@
 fn main() {
-    var values: Array[String, 1] = [String.from("x")]
+    var values: Array[String, 1] = ["x".to_string()]
     values[0] += 1
 }

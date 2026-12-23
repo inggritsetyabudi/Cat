@@ -4,10 +4,10 @@
 fn run(flag: Bool) {
     var text: String
     val both = flag and if flag {
-        text = String.from("yes-path")
+        text = "yes-path".to_string()
         true
     } else {
-        text = String.from("no-path")
+        text = "no-path".to_string()
         true
     }
     println(both)

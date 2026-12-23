@@ -3,11 +3,11 @@ fn produce() -> Result[Int32, String] {
 }
 
 fn fail_produce() -> Result[Int32, String] {
-    return Fail(String.from("inner"))
+    return Fail("inner".to_string())
 }
 
 fn read_failure() -> Int32 {
-    val err: String = String.from("outer")
+    val err: String = "outer".to_string()
     if err.as_str() == "outer" {
     }
     val result = try fail_produce() else err {

@@ -1,0 +1,8 @@
+// String.from does not take a Str source (Setya, 2026-12-23):
+// Str to owned String is spelled value.to_string(), one way.
+// String.from is staged for a future non-Str source.
+fn main() -> Int32 {
+    val owned = String.from("literal")
+    println(owned.as_str())
+    return 0
+}

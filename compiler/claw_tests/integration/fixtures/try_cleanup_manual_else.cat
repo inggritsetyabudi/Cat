@@ -1,9 +1,9 @@
 fn make_failure() -> Result[Int32, String] {
-    return Fail(String.from("failure"))
+    return Fail("failure".to_string())
 }
 
 fn propagate() -> Result[Int32, String] {
-    val guard = String.from("scan-guard")
+    val guard = "scan-guard".to_string()
     val value = try make_failure() else error { return Fail(error) }
     println(guard)
     return Ok(value)

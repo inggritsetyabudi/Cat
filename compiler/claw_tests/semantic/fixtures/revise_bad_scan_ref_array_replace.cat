@@ -2,9 +2,9 @@
 // each element, so replacing an element of the owner mid-scan is
 // rejected even though the iterable itself is read-only.
 fn main() {
-    var names: Array[String, 2] = [String.from("a"), String.from("b")]
+    var names: Array[String, 2] = ["a".to_string(), "b".to_string()]
     scan name over ref names {
-        val old = names.replace(0, String.from("z"))
+        val old = names.replace(0, "z".to_string())
         println(name)
         println(old)
     }

@@ -1,5 +1,5 @@
 fn main() {
-    val owner = String.from("borrowed")
+    val owner = "borrowed".to_string()
     val view = owner.as_str()
     val stored = Anchor.new(view)
 }

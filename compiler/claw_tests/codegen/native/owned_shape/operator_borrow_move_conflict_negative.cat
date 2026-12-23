@@ -6,7 +6,7 @@ implements Part with AddBorrowedOwned {
     fn add(self: ref, other: Part) -> Int32 { 0 }
 }
 fn main() -> Int32 {
-    val root = Part { text: String.from("root") }
+    val root = Part { text: "root".to_string() }
     val bad = root + root
     println(bad)
     return 0

@@ -1,5 +1,5 @@
 fn main() -> Int32 {
-    val owner = String.from("outer owner")
+    val owner = "outer owner".to_string()
     val view: Str = if true {
         val alias = owner.as_str()
         alias

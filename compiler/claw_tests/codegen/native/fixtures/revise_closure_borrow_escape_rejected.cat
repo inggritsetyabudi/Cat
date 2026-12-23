@@ -12,7 +12,7 @@ fn stash(f: fn() -> USize) -> Holder {
 }
 
 fn make() -> Holder {
-    val text = String.from("cat")
+    val text = "cat".to_string()
     return stash(|| text.len())
 }
 

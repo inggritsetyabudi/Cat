@@ -3,7 +3,7 @@ foreign c {
 }
 
 fn main() {
-    val s: String = String.from("cat")
+    val s: String = "cat".to_string()
     raw {
         println(strlen(s))
     }

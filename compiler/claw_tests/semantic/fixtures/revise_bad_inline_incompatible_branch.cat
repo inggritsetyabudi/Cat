@@ -2,6 +2,6 @@ fn main() {
     println(if true {
         1
     } else {
-        String.from("wrong")
+        "wrong".to_string()
     })
 }

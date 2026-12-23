@@ -6,9 +6,9 @@ fn identity(xs: ref Array[String, 2]) -> ref Array[String, 2] {
 }
 
 fn main() -> Int32 {
-    var words: Array[String, 2] = [String.from("a"), String.from("bb")]
+    var words: Array[String, 2] = ["a".to_string(), "bb".to_string()]
     val view = identity(ref words)
-    words = [String.from("ccc"), String.from("d")]
+    words = ["ccc".to_string(), "d".to_string()]
     println(view[0].len())
     return 0
 }

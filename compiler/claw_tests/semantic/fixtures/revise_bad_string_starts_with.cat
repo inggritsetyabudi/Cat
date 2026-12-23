@@ -1,5 +1,5 @@
 // starts_with is a Str method; a String borrows first.
 fn main() {
-    val text = String.from("abc")
+    val text = "abc".to_string()
     println(text.starts_with("a"))
 }

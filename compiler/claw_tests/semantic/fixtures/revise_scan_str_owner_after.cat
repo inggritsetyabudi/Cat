@@ -3,20 +3,20 @@
 // ends with the loop. A literal and a temporary owner need no
 // borrow token at all.
 fn main() {
-    var text = String.from("abc")
+    var text = "abc".to_string()
     scan byte over text.as_str() {
         println(byte)
         println(text.len())
         stop
     }
-    text = String.from("xyz")
+    text = "xyz".to_string()
     scan byte over text.as_str() {
         println(byte)
     }
     scan byte over "hi" {
         println(byte)
     }
-    scan byte over String.from("ok").as_str() {
+    scan byte over "ok".to_string().as_str() {
         println(byte)
     }
     println(text.as_str())

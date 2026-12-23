@@ -14,7 +14,7 @@ implements Config {
 }
 
 fn main() -> Int32 {
-    val cfg = Config.new(String.from("localhost"), 8080)
+    val cfg = Config.new("localhost".to_string(), 8080)
     cfg.show_host()
     return 0
 }

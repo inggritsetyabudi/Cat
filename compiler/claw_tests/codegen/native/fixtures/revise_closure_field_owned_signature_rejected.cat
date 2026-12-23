@@ -6,6 +6,6 @@ shape Holder {
 
 fn main() -> Int32 {
     val holder = Holder { f: |s: String| s }
-    println(holder.f(String.from("abc")))
+    println(holder.f("abc".to_string()))
     return 0
 }

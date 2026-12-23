@@ -16,20 +16,20 @@ fn main() -> Int32 {
     val plain: Array[Int32, 3] = [10, 20, 30]
     println(plain.len())
     println(plain.is_empty())
-    var owned: Array[String, 2] = [String.from("a"), String.from("bb")]
+    var owned: Array[String, 2] = ["a".to_string(), "bb".to_string()]
     println(owned.len())
     println(owned.is_empty())
     val view: ref Array[String, 2] = ref owned
     println(view.len())
     println(view.is_empty())
-    var holder: Holder = Holder { names: [String.from("x"), String.from("yy")], values: [1, 2, 3] }
+    var holder: Holder = Holder { names: ["x".to_string(), "yy".to_string()], values: [1, 2, 3] }
     println(holder.names.len())
     println(holder.values.len())
     println(holder.values.is_empty())
-    println(sized([String.from("m"), String.from("nn")]))
+    println(sized(["m".to_string(), "nn".to_string()]))
     println([1, 2, 3, 4].len())
-    println([String.from("q")].len())
-    var nested: Array[Array[String, 2], 2] = [[String.from("a"), String.from("b")], [String.from("c"), String.from("d")]]
+    println(["q".to_string()].len())
+    var nested: Array[Array[String, 2], 2] = [["a".to_string(), "b".to_string()], ["c".to_string(), "d".to_string()]]
     scan row over nested {
         println(row.len())
         println(row.is_empty())

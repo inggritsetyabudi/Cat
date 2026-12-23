@@ -8,18 +8,18 @@ foreign c {
 
 fn make(flag: Bool) -> Result[String, String] {
     if flag {
-        return Ok(String.from("ok"))
+        return Ok("ok".to_string())
     }
-    return Fail(String.from("err"))
+    return Fail("err".to_string())
 }
 
 fn main() {
     var names: Vec[String] = vec[]
-    val pushed = String.from("hello")
+    val pushed = "hello".to_string()
     names.push(pushed)
     println(names.len())
 
-    val anchored = String.from("world")
+    val anchored = "world".to_string()
     println(anchored)
     val anchor = Anchor.new(anchored)
     println(anchor.get().as_str())
@@ -31,7 +31,7 @@ fn main() {
     }
     println(value.as_str())
 
-    val maybe: Maybe[String] = Some(String.from("some"))
+    val maybe: Maybe[String] = Some("some".to_string())
     pick maybe {
         Some(item) { println(item.as_str()) }
         None { println("none") }
@@ -43,14 +43,14 @@ fn main() {
     }
     println(values.len())
 
-    var text = String.from("abc")
+    var text = "abc".to_string()
     scan byte over text.as_str() {
         println(byte)
     }
     println(text.len())
 
     val take = |s: String| s.len()
-    val owned = String.from("closure")
+    val owned = "closure".to_string()
     println(take(owned))
 
     raw {

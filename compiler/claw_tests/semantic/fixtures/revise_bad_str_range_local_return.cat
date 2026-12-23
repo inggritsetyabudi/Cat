@@ -1,5 +1,5 @@
 fn bad() -> Maybe[ref Str] {
-    val owner = String.from("abc")
+    val owner = "abc".to_string()
     return owner.as_str().get(0..1)
 }
 

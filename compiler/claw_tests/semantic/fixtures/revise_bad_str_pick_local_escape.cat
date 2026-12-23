@@ -6,7 +6,7 @@ fn main() -> Int32 {
     val route: Route = left()
     val view: Str = pick route {
         left {
-            val owner = String.from("pick local")
+            val owner = "pick local".to_string()
             owner.as_str()
         }
         right {

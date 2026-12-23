@@ -38,7 +38,7 @@ choice Token {
 
 implements Token with Show {
     fn show(self: ref) -> String {
-        return String.from("token!")
+        return "token!".to_string()
     }
 }
 
@@ -116,7 +116,7 @@ fn main() -> Int32 {
     println(f"empty={empty}")
     println(vec[4, 5].show())
 
-    val words = vec[String.from("cat dog"), String.from("bird")]
+    val words = vec["cat dog".to_string(), "bird".to_string()]
     println(words.show())
     val flags = vec[true, false]
     println(flags.show())
@@ -173,7 +173,7 @@ fn main() -> Int32 {
 
     val bag = Bag {
         items: vec[Point { x: 1, y: 2 }, Point { x: 3, y: 4 }],
-        labels: [String.from("cat"), String.from("dog")],
+        labels: ["cat".to_string(), "dog".to_string()],
         secret: Secret { code: 8 },
         token: none,
         wrapped: Wrap { value: vec[5, 6] }

@@ -7,7 +7,7 @@ fn read(flag: Bool) -> Result[Int32, String] {
     if flag {
         return Ok(7)
     }
-    return Fail(String.from("missing"))
+    return Fail("missing".to_string())
 }
 
 fn unwrap(flag: Bool) -> Result[Int32, String] {

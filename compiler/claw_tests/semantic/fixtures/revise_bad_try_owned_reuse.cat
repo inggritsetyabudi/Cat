@@ -1,5 +1,5 @@
 fn make_anchor() -> Result[Anchor[String], String] {
-    return Ok(Anchor.new(String.from("owned")))
+    return Ok(Anchor.new("owned".to_string()))
 }
 
 fn consume_result(result: Result[Anchor[String], String]) {

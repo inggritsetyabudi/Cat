@@ -4,8 +4,8 @@
 // Owned Vec elements replace natively too
 // (revise_vec_owned_elements.cat).
 fn main() {
-    var names: Array[String, 2] = [String.from("a"), String.from("bb")]
-    val old = names.replace(0, String.from("z"))
+    var names: Array[String, 2] = ["a".to_string(), "bb".to_string()]
+    val old = names.replace(0, "z".to_string())
     println(old.len())
     println(names[0].len())
     println(names[1].len())

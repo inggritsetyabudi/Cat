@@ -5,7 +5,7 @@ implements Inner {
     }
 }
 fn main() -> Int32 {
-    val source = Inner { left: String.from("left"), right: String.from("right") }
+    val source = Inner { left: "left".to_string(), right: "right".to_string() }
     println(source.take().as_str())
     return 0
 }

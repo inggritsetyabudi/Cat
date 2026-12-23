@@ -1,7 +1,7 @@
 fn main() -> Int32 {
     var outside: Str = "static"
     if true {
-        val owner = String.from("inner")
+        val owner = "inner".to_string()
         outside = owner.as_str()
     }
     println(outside)

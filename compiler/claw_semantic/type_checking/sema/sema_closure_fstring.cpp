@@ -370,7 +370,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 "`move` closure cannot take ownership of '" + name +
                     "' because it is a borrowed `" + symbol->type.describe() +
                     "` view. Hint: capture the owning value, or store an "
-                    "owned copy (for example `String.from(...)`) first.");
+                    "owned copy (for example `view.to_string()`) first.");
         }
         if (!closure->isMove &&
             std::find(collector.mutations.begin(), collector.mutations.end(), name) !=

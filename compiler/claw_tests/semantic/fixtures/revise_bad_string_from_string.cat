@@ -1,0 +1,8 @@
+// String.from does not clone an owned String either; the
+// one owned copy is clone() (Setya, 2026-12-23).
+fn main() -> Int32 {
+    val owner = "owned".to_string()
+    val copied = String.from(owner)
+    println(copied.as_str())
+    return 0
+}

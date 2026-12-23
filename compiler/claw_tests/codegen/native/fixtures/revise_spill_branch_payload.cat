@@ -9,7 +9,7 @@ choice SpillWrapped[T] {
 }
 
 fn inspect_spill(flag: Bool) {
-    val selected: SpillWrapped[SpillConfig] = some(SpillConfig { host: String.from("payload-ok"), port: 42 })
+    val selected: SpillWrapped[SpillConfig] = some(SpillConfig { host: "payload-ok".to_string(), port: 42 })
     pick selected {
         some(payload) {
             if flag {

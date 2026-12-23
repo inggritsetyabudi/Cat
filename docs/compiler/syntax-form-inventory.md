@@ -177,11 +177,12 @@ declarations, with non-fatal warnings carried on the module).
 | --- | --- | --- |
 | `print(x)` / `println(x)` | accepted+validated | exactly one argument, scalar/Str/String domains; aggregates/Unit/Float128 rejected at the argument |
 | `Str.len/is_empty/starts_with/ends_with/contains` | accepted+validated | byte-based; search argument is `ref Str` |
-| `Str.as_str/to_string` | accepted+validated | conversion pair (Setya, 2026-12-23): as_str identity borrow without allocation bound to the same source, to_string alloc+copy into owned String free of its source; `String.to_string` honestly rejected with clone tutor; `String.from` overlaps to_string exactly today (open conflict, PRD section 12) |
+| `Str.as_str/to_string` | accepted+validated | conversion pair (Setya, 2026-12-23): as_str identity borrow without allocation bound to the same source, to_string alloc+copy into owned String free of its source; `String.to_string` honestly rejected with clone tutor; `String.from` is non-`Str`-only and staged by name (Setya 2026-12-23) |
 | `Str.byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte` | honestly rejected | not part of Cat (Setya, 2026-12-20); `check` rejects by name with scan hint; no lowering |
 | `Str[a..b]`, `Str.get(range)` | accepted+validated | UTF-8 boundary rules; `get` never defects |
 | `Str.slice`, `Span.slice` | honestly rejected | removed/unratified; `check` rejects by name |
-| `String.from/as_str/clone/len/is_empty/capacity` | accepted+validated | owned storage, recursive cleanup within tested bounds |
+| `String.as_str/clone/len/is_empty/capacity` | accepted+validated | owned storage, recursive cleanup within tested bounds |
+| `String.from(...)` | rejected by name (staged) | non-`Str` sources only (Setya 2026-12-23); `Str` tutored to `value.to_string()`, no non-`Str` source ratified yet (`Char`/`UInt8`/`Span[UInt8]`/`String` named staged), fixtures `revise_bad_string_from_*` |
 | `Vec.len/is_empty/capacity/span/push/try_push/pop` | accepted+validated | plain scalar/Id[T] elements; growth ratified 2026-12-19 |
 | `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity`, `Vec.new/from` | honestly rejected | staged; hint points at push/try_push/pop or `vec[...]` |
 | `Span.len/is_empty`, `Array.span()` | accepted+validated | Array.span only Int32/UInt8/Id[T]; no implicit Array-to-Span coercion |
