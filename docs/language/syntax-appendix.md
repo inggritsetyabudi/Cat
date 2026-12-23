@@ -632,6 +632,29 @@ compiler tidak dijalankan lokal (bukti CI).
   `[diterima compiler]` (508 ID, 94 diterima / 290 diputuskan /
   124 diusulkan). Sumber CL23 builtin-type-case.
 
+### Perbaikan false-reject audit (23 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  gabungan integrasi12 117/8/65/2 dari 192; ledger G2 tetap
+  94/509). Empat
+  false-reject audit ditutup tanpa sintaks/semantik baru:
+  elemen literal `vec[...]` yang diawali variabel senama tipe
+  builtin (`vec[arena.get(id).qty, 1].show()`) tak lagi
+  dibaca type arguments (grup bracket hanya type arguments
+  bila seluruhnya tepat satu tipe untuk head `vec`);
+  `scan` atas literal range yang terbukti tak-kosong
+  (`0..3`, `-2..=2`) must-enter seperti `Array` untuk
+  definite-assignment dan rebind-kill di checker AST maupun
+  gate MIR, sedangkan range mungkin-kosong tetap tak
+  membuktikan apa pun; borrow capture closure berakhir di
+  last-use binding closure-nya seperti carrier `ref`
+  (panggilan langsung, argumen fungsi polos yang tak bisa
+  menyimpan closure, copy, dan hasil call yang mungkin
+  mengembalikannya), sedangkan closure yang escape
+  (disimpan/dikembalikan/dicapture) tetap leksikal; akses
+  field menembus hasil call `ref T` (`inner.peek().value`)
+  jalan native. Sumber CL23 false-reject-audit-fix.
+
 ### Pasangan konversi Str/String (23 Des 2026)
 
 - **Delta entri**: kelompok 4 bertambah satu entri N dan satu

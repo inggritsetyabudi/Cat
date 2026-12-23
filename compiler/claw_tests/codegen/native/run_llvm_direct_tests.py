@@ -821,6 +821,24 @@ ADMITTED = {
         FIXTURES / "revise_array_vec_compound_assign.cat",
         "index\n22\n12\n1\n150\n12\n3.25\n0.5\n11\n40\n122\n24\n33\n"
         "11\n25\n12\n60\n42\n12\n1\n4\n42\n15\n3\n99\n100\n"),
+    # False-reject audit fixes (23 Des 2026), exact debug and
+    # release: vec literal with builtin-named elements, scan
+    # over a non-empty range literal definite-assigning and
+    # killing a carrier rebind, closure capture borrow ending
+    # at the closure's last use, and field access through a
+    # `ref T` call result.
+    "vec-literal-builtin-named-element": (
+        FRONTEND / "revise_vec_literal_builtin_named_element.cat",
+        "[3, 1]\n1\n[41, 1]\n[42]\n[7, 1]\n7\n0\n2\nfalse\n"),
+    "scan-range-must-enter": (
+        FRONTEND / "revise_scan_range_must_enter.cat",
+        "step2\n2\n63\n99\n20\n"),
+    "closure-capture-last-use": (
+        FRONTEND / "revise_closure_capture_last_use.cat",
+        "42\n30\n4\n42\n100\n2\n42\n41\n42\n"),
+    "ref-aggregate-field-temp": (
+        FRONTEND / "revise_ref_aggregate_field_temp.cat",
+        "7\n8\n8\n"),
 }
 # Bounds defects trap (llvm.trap + unreachable, no message): the default
 # run must trap exactly, including the signal exit.

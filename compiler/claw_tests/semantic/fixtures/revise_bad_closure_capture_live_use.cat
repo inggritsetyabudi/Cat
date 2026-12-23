@@ -1,0 +1,10 @@
+// Mutating the captured owner while the closure is still used
+// afterwards stays rejected.
+fn main() -> Int32 {
+    var factor: Int32 = 3
+    val mul = |x: Int32| x * factor
+    println(mul(14))
+    factor = 4
+    println(mul(10))
+    return 0
+}

@@ -791,6 +791,22 @@ void testMustEnterScanRebind() {
     expect(hasCode(allFindings(bad), "mutate-while-borrowed",
                    MirFindingSeverity::Definite),
            "may-enter scan rebind keeps old carrier borrow live");
+    // A scan over a provably non-empty range literal is
+    // must-enter the same way (lowering stamps mustEnter from
+    // the AST predicate); without the stamp it may be empty.
+    MirScanInst rangeScan = scan;
+    rangeScan.iterable.type = "Range[Int32]";
+    rangeScan.mustEnter = true;
+    MirFunction rangeClean = clean;
+    rangeClean.blocks[1].insts = {rangeScan};
+    expect(definite(allFindings(rangeClean)) == 0,
+           "must-enter range scan rebind kills old carrier borrow");
+    rangeScan.mustEnter = false;
+    MirFunction rangeBad = clean;
+    rangeBad.blocks[1].insts = {rangeScan};
+    expect(hasCode(allFindings(rangeBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "maybe-empty range scan rebind keeps old carrier borrow live");
 
     // Rebind nested in both branches of the scan body: no
     // top-level body kill, but the first iteration always

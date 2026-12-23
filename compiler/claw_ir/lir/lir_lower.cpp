@@ -202,6 +202,7 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         value.exitLabel,
                         value.itemBindingKey,
                         value.indexBindingKey,
+                        value.mustEnter,
                         value.span});
                 },
                 [&](const MirPickInst& value) {

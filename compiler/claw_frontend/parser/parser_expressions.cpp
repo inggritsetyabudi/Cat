@@ -90,6 +90,222 @@ std::unique_ptr<Expr> encodeTypeAsExpr(const TypeNode& type) {
     return encoded;
 }
 
+// Token-level scan: is the bracket group at `start` (a `[`)
+// exactly a type-argument list -- one or more types and nothing
+// else? A bracket group after a name is ambiguous (`vec[...]`
+// literal vs `Vec[T].default()`, indexing vs generic type
+// arguments), and builtin type names are case-insensitive, so a
+// variable may be spelled like a builtin type (`arena`, `pool`,
+// `int32`). Guessing from the first token alone misread
+// `vec[arena.get(id).qty, 1].show()` as type arguments
+// `Vec[Arena.get ...]` and rejected it as a qualified type.
+// The whole group must scan as types: a method/field call, an
+// index, an operator, or (for the one-argument `vec` head) a
+// second element makes it an expression again. A dotted name
+// ending in an uppercase segment (`api.Point`) still counts, so
+// the qualified-type tutor fires instead of an element error.
+// Returns the token index just past the closing `]`.
+bool scanTypeTokens(const std::vector<Token>& tokens, size_t& index,
+                    int depth);
+
+bool scanTypeArgumentTokens(const std::vector<Token>& tokens, size_t& index,
+                            const std::string& headCanonical, int depth) {
+    if (index >= tokens.size()) {
+        return false;
+    }
+    // Integer const arguments belong to Array[T, N] / Pool[T, N]
+    // only; `arena[0]` is indexing a variable, not a type.
+    if ((headCanonical == "Array" || headCanonical == "Pool") &&
+        tokens[index].kind == TokenKind::IntLiteral) {
+        ++index;
+        return true;
+    }
+    return scanTypeTokens(tokens, index, depth);
+}
+
+bool scanTypeTokens(const std::vector<Token>& tokens, size_t& index,
+                    int depth) {
+    if (depth > 64 || index >= tokens.size()) {
+        return false;
+    }
+    const auto kindAt = [&](size_t at) {
+        return at < tokens.size() ? tokens[at].kind : TokenKind::Eof;
+    };
+    if (kindAt(index) == TokenKind::KwRaw) {
+        // `raw CStr`, the only raw-prefixed type spelling.
+        if (kindAt(index + 1) != TokenKind::Identifier ||
+            canonicalBuiltinTypeName(tokens[index + 1].text) !=
+                std::optional<std::string>("CStr")) {
+            return false;
+        }
+        index += 2;
+        return true;
+    }
+    if (kindAt(index) == TokenKind::KwRef) {
+        ++index;
+        if (kindAt(index) == TokenKind::KwMut) {
+            ++index;
+        }
+        if (kindAt(index) == TokenKind::LBracket) {
+            // Scoped view `ref[s] T`.
+            if (kindAt(index + 1) != TokenKind::Identifier ||
+                kindAt(index + 2) != TokenKind::RBracket) {
+                return false;
+            }
+            index += 3;
+        }
+        // After `ref` a type is a name, tuple, or fn signature;
+        // a second `ref` is not a type.
+        if (kindAt(index) == TokenKind::KwRef ||
+            kindAt(index) == TokenKind::KwRaw) {
+            return false;
+        }
+        return scanTypeTokens(tokens, index, depth + 1);
+    }
+    if (kindAt(index) == TokenKind::KwFn) {
+        ++index;
+        if (kindAt(index) != TokenKind::LParen) {
+            return false;
+        }
+        ++index;
+        if (kindAt(index) != TokenKind::RParen) {
+            while (true) {
+                if (!scanTypeTokens(tokens, index, depth + 1)) {
+                    return false;
+                }
+                if (kindAt(index) != TokenKind::Comma) {
+                    break;
+                }
+                ++index;
+            }
+        }
+        if (kindAt(index) != TokenKind::RParen) {
+            return false;
+        }
+        ++index;
+        if (kindAt(index) == TokenKind::Arrow) {
+            ++index;
+            return scanTypeTokens(tokens, index, depth + 1);
+        }
+        return true;
+    }
+    if (kindAt(index) == TokenKind::LParen) {
+        ++index;
+        if (kindAt(index) == TokenKind::RParen) {
+            ++index;
+            return true;
+        }
+        while (true) {
+            if (!scanTypeTokens(tokens, index, depth + 1)) {
+                return false;
+            }
+            if (kindAt(index) != TokenKind::Comma) {
+                break;
+            }
+            ++index;
+        }
+        if (kindAt(index) != TokenKind::RParen) {
+            return false;
+        }
+        ++index;
+        return true;
+    }
+    if (kindAt(index) != TokenKind::Identifier &&
+        kindAt(index) != TokenKind::KwView) {
+        return false;
+    }
+    const std::string name = tokens[index].text;
+    const auto canonical = canonicalBuiltinTypeName(name);
+    // A type name is PascalCase (user type or parameter) or a
+    // builtin in any casing; a plain lowercase name is a variable.
+    if (!canonical.has_value() &&
+        (name.empty() || name.front() < 'A' || name.front() > 'Z')) {
+        return false;
+    }
+    ++index;
+    if (kindAt(index) == TokenKind::LBracket) {
+        ++index;
+        if (kindAt(index) == TokenKind::RBracket) {
+            return false;
+        }
+        while (true) {
+            if (!scanTypeArgumentTokens(tokens, index,
+                                        canonical.value_or(""), depth + 1)) {
+                return false;
+            }
+            if (kindAt(index) != TokenKind::Comma) {
+                break;
+            }
+            ++index;
+        }
+        if (kindAt(index) != TokenKind::RBracket) {
+            return false;
+        }
+        ++index;
+    }
+    return true;
+}
+
+std::optional<size_t> bracketGroupTypeArguments(
+    const std::vector<Token>& tokens, size_t start, bool singleOnly,
+    const std::string& headCanonical = "") {
+    if (start >= tokens.size() ||
+        tokens[start].kind != TokenKind::LBracket) {
+        return std::nullopt;
+    }
+    size_t index = start + 1;
+    if (index < tokens.size() &&
+        tokens[index].kind == TokenKind::RBracket) {
+        return std::nullopt;
+    }
+    size_t count = 0;
+    while (true) {
+        if (!scanTypeArgumentTokens(tokens, index, headCanonical, 0)) {
+            // Qualified type spelling `api.Point`: keep the type
+            // reading so rejectQualifiedTypeName tutors it. A
+            // dotted path ending lowercase is a field/method
+            // expression on a variable (`arena.get(id).qty`).
+            size_t scan = start + 1;
+            bool dotted = false;
+            std::string lastSegment;
+            while (scan < tokens.size() &&
+                   tokens[scan].kind == TokenKind::Identifier) {
+                lastSegment = tokens[scan].text;
+                ++scan;
+                if (scan < tokens.size() &&
+                    tokens[scan].kind == TokenKind::Dot) {
+                    dotted = true;
+                    ++scan;
+                    continue;
+                }
+                break;
+            }
+            if (count == 0 && dotted && !lastSegment.empty() &&
+                lastSegment.front() >= 'A' && lastSegment.front() <= 'Z' &&
+                scan < tokens.size() &&
+                tokens[scan].kind == TokenKind::RBracket) {
+                return scan + 1;
+            }
+            return std::nullopt;
+        }
+        ++count;
+        if (index < tokens.size() &&
+            tokens[index].kind == TokenKind::Comma) {
+            if (singleOnly) {
+                return std::nullopt;
+            }
+            ++index;
+            continue;
+        }
+        break;
+    }
+    if (index >= tokens.size() ||
+        tokens[index].kind != TokenKind::RBracket) {
+        return std::nullopt;
+    }
+    return index + 1;
+}
+
 } // namespace
 
 std::unique_ptr<Expr> Parser::parseBlockHeaderExpression() {
@@ -426,22 +642,22 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             // with named type arguments, and `Box[Int32].default()`
             // is an associated call on a parameterized type. A
             // bracket group after a name is type arguments only when
-            // it starts with a type (uppercase name, `ref`, a tuple
-            // type, or an `fn(A) -> R` signature) and closes before
-            // `(` or `.`; indexing keeps its ordinary expression
-            // form (`xs[0]`, `xs[i]`).
+            // the whole group scans as types (see
+            // bracketGroupTypeArguments) and closes before `(` or
+            // `.`; indexing keeps its ordinary expression form
+            // (`xs[0]`, `xs[i]`, `xs[arena.get(id).qty]`).
             if (check(TokenKind::LBracket) && !ident->name.empty()) {
                 const bool lowercaseName =
                     ident->name.front() >= 'a' && ident->name.front() <= 'z';
-                // A bracket group starting with a builtin type
-                // name in any casing (`f[int32](x)`,
-                // `vec[int32].default()`) is type arguments too
-                // (Setya, 2026-12-23). A lowercase builtin name
-                // alone is a weaker signal than an uppercase
-                // type: `values[int32]` may index by a variable
-                // named `int32`, so without a following call or
-                // an associated member on a builtin head it
-                // keeps the ordinary index reading below.
+                // A bracket group holding a builtin type name in
+                // any casing (`f[int32](x)`, `vec[int32].default()`)
+                // is type arguments too (Setya, 2026-12-23). A
+                // lowercase builtin name alone is a weaker signal
+                // than an uppercase type: `values[int32]` may index
+                // by a variable named `int32`, so without a
+                // following call or an associated member on a
+                // builtin head it keeps the ordinary index reading
+                // below.
                 const bool strongTypeArgStart =
                     (checkAhead(1, TokenKind::Identifier) &&
                      !tokens[pos + 1].text.empty() &&
@@ -450,26 +666,13 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                     checkAhead(1, TokenKind::KwRef) ||
                     checkAhead(1, TokenKind::KwFn) ||
                     checkAhead(1, TokenKind::LParen);
-                const bool typeArgStart =
-                    strongTypeArgStart ||
-                    (checkAhead(1, TokenKind::Identifier) &&
-                     canonicalBuiltinTypeName(tokens[pos + 1].text)
-                         .has_value());
-                if (typeArgStart) {
-                    size_t depth = 0;
-                    size_t scan = pos;
-                    while (scan < tokens.size()) {
-                        if (tokens[scan].kind == TokenKind::LBracket) {
-                            ++depth;
-                        } else if (tokens[scan].kind == TokenKind::RBracket &&
-                                   --depth == 0) {
-                            break;
-                        }
-                        ++scan;
-                    }
+                const auto typeArgGroup = bracketGroupTypeArguments(
+                    tokens, pos, false, headCanonical.value_or(""));
+                if (typeArgGroup.has_value()) {
                     const TokenKind afterBracket =
-                        scan + 1 < tokens.size() ? tokens[scan + 1].kind
-                                                 : TokenKind::Eof;
+                        *typeArgGroup < tokens.size()
+                            ? tokens[*typeArgGroup].kind
+                            : TokenKind::Eof;
                     if (lowercaseName && afterBracket == TokenKind::LParen) {
                         auto call = std::make_unique<CallExpr>();
                         call->span = ident->span;
@@ -820,37 +1023,24 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         // a call or a shape literal.
         // `vec[int32].default()` is an associated call on the
         // Vec type (builtin names are case-insensitive), not a
-        // one-element literal: a bracket group starting with a
-        // type and closing before `.` goes to the postfix
-        // associated-call path. A literal element that is a
-        // variable named like a builtin type keeps the literal
-        // reading in every other position (`vec[int32]`), and
+        // one-element literal: a bracket group holding exactly
+        // one type (Vec takes one type argument) and closing
+        // before `.` goes to the postfix associated-call path.
+        // Anything else is the literal: an element expression
+        // that merely starts with a variable named like a
+        // builtin type (`vec[arena.get(id).qty, 1].show()`,
+        // `vec[arena, pool].show()`) stays an element. A bare
+        // builtin-named variable keeps the literal reading in
+        // every other position (`vec[int32]`), and
         // `vec[(int32)].len()` spells it before a member call.
+        const auto vecTypeArgGroup =
+            identToken.text == "vec" && check(TokenKind::LBracket)
+                ? bracketGroupTypeArguments(tokens, pos, true)
+                : std::nullopt;
         const bool vecTypeAssociatedCall =
-            identToken.text == "vec" && check(TokenKind::LBracket) &&
-            pos + 1 < tokens.size() &&
-            ((tokens[pos + 1].kind == TokenKind::Identifier &&
-              (!tokens[pos + 1].text.empty() &&
-               ((tokens[pos + 1].text.front() >= 'A' &&
-                 tokens[pos + 1].text.front() <= 'Z') ||
-                canonicalBuiltinTypeName(tokens[pos + 1].text)
-                    .has_value()))) ||
-             tokens[pos + 1].kind == TokenKind::KwRef ||
-             tokens[pos + 1].kind == TokenKind::KwFn ||
-             tokens[pos + 1].kind == TokenKind::LParen) &&
-            [&] {
-                size_t depth = 0;
-                for (size_t scan = pos; scan < tokens.size(); ++scan) {
-                    if (tokens[scan].kind == TokenKind::LBracket) {
-                        ++depth;
-                    } else if (tokens[scan].kind == TokenKind::RBracket &&
-                               --depth == 0) {
-                        return scan + 1 < tokens.size() &&
-                               tokens[scan + 1].kind == TokenKind::Dot;
-                    }
-                }
-                return false;
-            }();
+            vecTypeArgGroup.has_value() &&
+            *vecTypeArgGroup < tokens.size() &&
+            tokens[*vecTypeArgGroup].kind == TokenKind::Dot;
         if (identToken.text == "vec" && check(TokenKind::LBracket) &&
             !vecTypeAssociatedCall) {
             advance();

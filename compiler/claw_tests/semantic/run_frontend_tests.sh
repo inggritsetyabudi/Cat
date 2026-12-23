@@ -2693,6 +2693,34 @@ run_check_fail "downgrade then ref mut argument stays rejected" \
   "$FIXTURE_DIR/revise_bad_downgrade_then_mut_arg.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`other\` while \`other\` is still borrowed."
 
+# False-reject audit fixes (23 Des 2026): a vec literal element
+# starting with a builtin-named variable is not type arguments;
+# a scan over a provably non-empty range literal must-enters
+# (definite assignment and carrier-rebind kill, like Array),
+# while a maybe-empty range proves nothing; a borrow-capture
+# closure releases its capture borrow at the closure binding's
+# last use, but a live later call or an escaping store stays
+# rejected; field access through a `ref T` call result checks.
+run_check_pass "vec literal builtin-named element before member call" \
+  "$FIXTURE_DIR/revise_vec_literal_builtin_named_element.cat"
+run_check_pass "scan range literal must-enter definite assignment and rebind" \
+  "$FIXTURE_DIR/revise_scan_range_must_enter.cat"
+run_check_fail "scan maybe-empty range does not definite-assign" \
+  "$FIXTURE_DIR/revise_bad_scan_range_maybe_empty.cat" \
+  "Use of possibly uninitialized value -> text"
+run_check_pass "closure capture borrow ends at closure last use" \
+  "$FIXTURE_DIR/revise_closure_capture_last_use.cat"
+run_check_pass "returned closure capture guard adopts on receiver" \
+  "$FIXTURE_DIR/revise_closure_capture_returned_check.cat"
+run_check_fail "closure capture owner mutate before last call stays rejected" \
+  "$FIXTURE_DIR/revise_bad_closure_capture_live_use.cat" \
+  "error[CAT0201]: Cannot assign to \`factor\` while \`factor\` is still borrowed."
+run_check_fail "escaped closure capture stays lexical" \
+  "$FIXTURE_DIR/revise_bad_closure_capture_escape.cat" \
+  "error[CAT0201]: Cannot assign to \`factor\` while \`factor\` is still borrowed."
+run_check_pass "field access through ref aggregate call result" \
+  "$FIXTURE_DIR/revise_ref_aggregate_field_temp.cat"
+
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,
 # literal branches/loops that must enter initialize for real,

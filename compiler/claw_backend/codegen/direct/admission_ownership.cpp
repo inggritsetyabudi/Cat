@@ -260,8 +260,9 @@ void validate_ownership_flow(FunctionContext& context) {
     // as CFG edges, so the join must follow the edges that can
     // actually run: a literal branch condition (`if true { x =
     // 1 }`) never takes its dead edge, and a scan over an Array
-    // (always at least one element) reaches its exit only after
-    // a body iteration, i.e. with the back-edge state, not the
+    // (always at least one element) or a provably non-empty
+    // range literal reaches its exit only after a body
+    // iteration, i.e. with the back-edge state, not the
     // zero-iteration header state. Reachability/dominators and
     // the builder keep every edge; only this join prunes.
     std::unordered_map<std::string, std::size_t> block_index;
@@ -299,7 +300,7 @@ void validate_ownership_flow(FunctionContext& context) {
                 std::string type = iter->iterable.type;
                 if (type.starts_with("ref mut ")) type = type.substr(8);
                 if (type.starts_with("ref ")) type = type.substr(5);
-                if (type.starts_with("Array[")) {
+                if (iter->mustEnter || type.starts_with("Array[")) {
                     const auto exit_found = block_index.find(iter->exitLabel);
                     if (exit_found != block_index.end()) {
                         scan_exit_of_header[i] = exit_found->second;

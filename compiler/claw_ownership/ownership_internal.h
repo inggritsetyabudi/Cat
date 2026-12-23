@@ -28,6 +28,10 @@ bool isBorrowedArenaResultType(const ResolvedType& type);
 
 bool isBorrowCarrierType(const ResolvedType& type);
 
+// True when a value of this type may hold a closure anywhere
+// inside it (the type itself, a container element, a payload).
+bool typeContainsFn(const ResolvedType& type);
+
 // Structured may-live proof over one carrier's recorded
 // use/kill/exit events (ownership_borrow_flow.cpp): true when
 // no path from just after the statement reads the carrier

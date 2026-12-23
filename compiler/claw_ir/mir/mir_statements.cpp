@@ -1,5 +1,7 @@
 #include "claw_ir/mir/mir_internal.h"
 
+#include "claw_frontend/ast/range_literal.h"
+
 #include <algorithm>
 
 namespace claw::frontend {
@@ -385,7 +387,8 @@ std::optional<size_t> lowerStmt(
                 scanBorrowsIterable,
                 iterableRootKey,
                 iterableRootName,
-                iterablePath});
+                iterablePath,
+                rangeLiteralIsNonEmpty(scan->iterable.get())});
         // Temporary owners behind the iterable (a view of a
         // temporary, or an owned temporary iterable itself) live
         // for the whole scan and drop at exit/unwind, never leak.
