@@ -1,12 +1,25 @@
-// Derived Default lowers natively field-by-field; derived Show
-// stays rejected by name at admission (no format is invented).
-@derive(Show, Default)
-shape Point {
-    x: Int32
-    y: Int32
+// `@derive(Show)` lowers natively in construction form, but a
+// derived shape whose field's Show is hand-written stays
+// rejected by name at admission: dispatching to that method
+// from the derived rendering is not built (calling it
+// directly still lowers as an ordinary method).
+shape Secret {
+    code: Int32
 }
+
+implements Secret with Show {
+    fn show(self: ref) -> String {
+        return f"secret({self.code})"
+    }
+}
+
+@derive(Show)
+shape Holder {
+    secret: Secret
+}
+
 fn main() -> Int32 {
-    val p = Point.default()
-    println(p.show())
-    return p.x
+    val holder = Holder { secret: Secret { code: 7 } }
+    println(holder.show())
+    return 0
 }

@@ -150,8 +150,17 @@ struct FlowChecker {
             const LirInst& inst = block.insts[j];
             context.set_inst_span(inst);
             if (const auto* object = std::get_if<LirObjectInst>(&inst)) {
+                // A zero-size object (an empty shape literal's
+                // temporary) has no bytes and no field stores to
+                // initialize it: its one value is present at
+                // allocation, so it starts Live.
+                const auto info = resolve_direct_type(
+                    context.program,
+                    strip_direct_ref(normalize_direct_type(object->type)));
                 state[binding_identity(object->bindingKey, object->name)] =
-                    OwnState::Uninit;
+                    info.has_value() && info->size_bytes == 0
+                        ? OwnState::Live
+                        : OwnState::Uninit;
             } else if (const auto* store = std::get_if<LirStoreInst>(&inst)) {
                 move_value(state, store->value, "store");
                 state[binding_identity(store->targetBindingKey, store->target)] =

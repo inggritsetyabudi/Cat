@@ -60,6 +60,15 @@ struct ModuleBuilder {
     std::unordered_map<std::string, llvm::Function*> vec_drop_functions;
     std::vector<std::pair<DropGlueKind, std::string>> drop_function_queue;
 
+    // Outlined derived-Show glue, keyed by type text: one
+    // `buffer(ptr)` function per `@derive(Show)` shape/choice,
+    // tuple, and builtin Maybe/Result instantiation rendered,
+    // so nested rendering is a call, not inline expansion.
+    std::unordered_map<std::string, llvm::Function*> show_functions;
+    std::vector<std::string> show_function_queue;
+    llvm::Function* show_function(std::string_view type_text);
+    void build_show_functions();
+
     // One outlined closure body: capture environment layout plus
     // the uniform-ABI thunk stored as the closure value's code
     // pointer and the environment drop function stored in the
@@ -157,6 +166,15 @@ struct IntegerArithmeticResult {
     // Set only in Maybe mode: true when the exact result is out of
     // range (or, for div/rem, the divisor is zero).
     llvm::Value* overflow = nullptr;
+};
+
+// One byte range of Show text being assembled (builder_show.cpp).
+// `owned` is a nested Show result buffer freed after the
+// assembly copies its bytes; borrowed ranges own nothing here.
+struct ShowTextPart {
+    llvm::Value* data = nullptr;
+    llvm::Value* length = nullptr;
+    llvm::Value* owned = nullptr;
 };
 
 struct PendingIterBinding {
@@ -303,9 +321,25 @@ struct FunctionBuilder {
     // constructed exactly once; the caller owns the result and
     // drops it exactly once.
     void emit_default_into(llvm::Value* address, std::string_view type_text);
-    // FString.format expansion over the builtin Show surface
+    // FString.format expansion over the native Show surface
     // (builder_fstring.cpp).
     void build_fstring(const LirCallInst& call);
+    // Derived Show (builder_show.cpp): assemble parts into one
+    // owned String, freeing owned temporary buffers after the
+    // copy; append one value's Show text as parts; render one
+    // aggregate value through its outlined Show function.
+    llvm::Value* assemble_show_string(const std::vector<ShowTextPart>& parts);
+    void append_show_literal(
+        std::vector<ShowTextPart>& parts, const std::string& text);
+    void append_show_part(
+        std::vector<ShowTextPart>& parts, llvm::Value* address,
+        std::string_view type_text);
+    llvm::Value* emit_show_string(
+        llvm::Value* address, std::string_view type_text);
+    // The outlined Show function body for one aggregate type:
+    // construction form, field/payload recursion.
+    llvm::Value* emit_show_body(
+        llvm::Value* address, std::string_view type_text);
     void build_closure_builtin(const LirCallInst& call, const std::string& tag);
     // Drop a closure value at `address`: call the environment
     // header's drop function when present, no-op otherwise.

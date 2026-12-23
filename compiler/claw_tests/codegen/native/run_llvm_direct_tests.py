@@ -267,6 +267,46 @@ ADMITTED = {
         FIXTURES / "revise_derive_default_native.cat",
         "0\nfalse\n0\n0\n0\n0\n0\n0\ntrue\n0\ntrue\ntrue\n"
         "1\n7\n0\ncat\nfalse\nfalse\nabsent\n0\n0\n0\n1\n0\ntrue\ntrue\ntrue\n"),
+    # `@derive(Show)` native lowering (PRD section 22 point 3,
+    # format decided 2026-12-23): construction form exactly --
+    # shape `Point { x: 1, y: 2 }`, choice `ok(1)` / `none`,
+    # String/Char fields unquoted, nested/generic/recursive
+    # derived types, tuple and Maybe/Result recursion, `.show()`
+    # and f-string rendering the same owned String.
+    "derive-show-native": (
+        FIXTURES / "revise_derive_show_native.cat",
+        "Point { x: 1, y: 2 }\n"
+        "pt=Point { x: 1, y: 2 }\n"
+        "Point { x: 1, y: 2 }\n"
+        "Point { x: -3, y: 4 }\n"
+        "Label { text: cat dog, letter: \u00e9, visible: true, ratio: 1.5 }\n"
+        "cat dog\n"
+        "Label { text: temp, letter: z, visible: false, ratio: 0.5 }\n"
+        "temp=Label { text: temp, letter: z, visible: false, ratio: 0.5 }\n"
+        "Empty { }\n"
+        "WithUnit { u: (), wide: -170141183460469231731687303715884105728 }\n"
+        "()\n"
+        "Box { value: 7 }\n"
+        "boxed=Box { value: in }\n"
+        "Box { value: Point { x: 5, y: 6 } }\n"
+        "ok(1)\nword(hi there)\npair(2, true)\nnone=none\n"
+        "some(Point { x: 8, y: 9 })\nnone\n"
+        "Outer { point: Point { x: 1, y: 2 }, token: ok(3), "
+        "boxed: Box { value: cat }, maybe: Some(Point { x: 4, y: 5 }), "
+        "result: Fail(none), coords: (7, true) }\n"
+        "outer=Outer { point: Point { x: 1, y: 2 }, token: ok(3), "
+        "boxed: Box { value: cat }, maybe: Some(Point { x: 4, y: 5 }), "
+        "result: Fail(none), coords: (7, true) }\n"
+        "None\nSome(11)\nFail(bad)\n"
+        "Some(Some(Point { x: 3, y: 3 }))\n"
+        "Point { x: 1, y: 2 }\nok(1)\nBox { value: 7 }\n7600\n"),
+    # Cross-module `@derive(Show)`: a shared derived shape/choice
+    # renders in the importing module in construction form.
+    "derive-show-workspace": (
+        FIXTURES / "revise_derive_show_workspace" / "main.cat",
+        "Point { x: 1, label: cat }\n"
+        "pt=Point { x: 1, label: cat }\n"
+        "ok(Point { x: 2, label: dog })\nnone\n"),
     # Monomorphization slice 1 (PRD section 22 point 1): generic
     # free functions at concrete scalar type arguments (several
     # instantiations, deduplicated repeats, explicit type
@@ -658,28 +698,28 @@ REJECTED = {
         "main:4:13: function 'main' block 'entry': "
         "external call 'measure' linkage 'measure' (abi 'claw') is "
         "not supported by the native backend yet"),
-    # F-string interpolation of a user or `@derive`d Show type stays
-    # rejected by name at admission (builtin Show lowers natively);
-    # sentinels must stay byte-identical.
+    # F-string interpolation of a hand-written Show type stays
+    # rejected by name at admission (builtin and `@derive(Show)`
+    # interpolation lower natively); sentinels byte-identical.
     "fstring-user-show-staged": (
         FIXTURES / "revise_fstring_rejected.cat",
         "builtin 'FString.format' interpolation of type "
         "'revise_fstring_rejected::Point' is not supported by the "
-        "native backend yet: only builtin scalar/text Show lowers "
-        "natively today; user, derived, and container Show lowering "
-        "is staged"),
-    # Derived choice Default stays staged by name (no decided
-    # default variant; shape/container Default executes above);
+        "native backend yet: Show on 'revise_fstring_rejected::Point' "
+        "is staged; only builtin scalar/text/Unit Show and "
+        "`@derive(Show)` shape/choice Show lowers natively today"),
+    # Derived choice Default is rejected by design (Setya,
+    # 2026-12-23: no variant chosen, not even the first;
+    # shape/container Default executes above);
     # sentinel must stay byte-identical.
     "derive-choice-default-staged": (
         FIXTURES / "revise_builtin_show_default_rejected.cat",
         "builtin 'Default.default' on type "
-        "'revise_builtin_show_default_rejected::Token' is not "
-        "supported by the native backend yet: only builtin "
-        "scalar/text/Unit, container (empty Vec, elementwise "
-        "Array, None Maybe), and `@derive(Default)` shape Default "
-        "lowers natively today; derived choice, generic-parameter, "
-        "and hand-written-field Default lowering is staged"),
+        "'revise_builtin_show_default_rejected::Token' is rejected "
+        "by design: `@derive(Default)` on a choice chooses no "
+        "variant for you, not even the first; construct the variant "
+        "you mean, or write `implements Token with Default { ... }` "
+        "by hand"),
     # Monomorphization slice 2 boundary: a closure mentioning
     # a type parameter stays rejected by name; generic methods
     # and owned/aggregate instantiations lower natively above.
@@ -688,13 +728,16 @@ REJECTED = {
         FIXTURES / "revise_monomorph_staged.cat",
         "generic monomorphization lowering is staged for closures "
         "that mention a type parameter"),
+    # A derived shape over a container field: container Show has
+    # no decided text form, so the derived rendering is rejected
+    # by name naming the container type; sentinel byte-identical.
     "fstring-derived-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
         "builtin 'FString.format' interpolation of type "
-        "'revise_fstring_derived_rejected::Point' is not supported "
-        "by the native backend yet: only builtin scalar/text Show "
-        "lowers natively today; user, derived, and container Show "
-        "lowering is staged"),
+        "'revise_fstring_derived_rejected::Bag' is not supported "
+        "by the native backend yet: Show on 'Vec[Int32]' is staged; "
+        "only builtin scalar/text/Unit Show and `@derive(Show)` "
+        "shape/choice Show lowers natively today"),
     # Closure staged subsets (PRD section 22 point 10): a
     # borrow-capture closure that escapes its owner (stored
     # through a parameter or into a collection, or assigned to

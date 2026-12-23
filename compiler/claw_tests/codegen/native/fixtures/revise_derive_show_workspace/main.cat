@@ -1,0 +1,12 @@
+import src.lib.{ Point, Token, make_point, make_token, make_none }
+
+fn main() -> Int32 {
+    val pt = make_point()
+    println(pt.show())
+    println(f"pt={pt}")
+    val token = make_token()
+    println(token.show())
+    val absent = make_none()
+    println(absent.show())
+    return 0
+}

@@ -3442,6 +3442,13 @@
       "source_excerpt": "Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu."
     },
     {
+      "id": "G2-DERIVE-SHOW-NATIVE",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
+      "requirement_description": "Lowering native @derive(Show) bentuk konstruksi keputusan Setya 2026-12-23.",
+      "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
+    },
+    {
       "id": "G2-PRD-22-SPAN",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",

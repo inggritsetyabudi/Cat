@@ -2,40 +2,50 @@
 #include "claw_backend/codegen/direct/types.h"
 
 #include <llvm/IR/Attributes.h>
-#include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Type.h>
 #include <llvm/IR/Value.h>
 
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace claw::codegen::direct {
 
 // F-string expansion (PRD section 22 point 11): admission proved
-// every argument is a literal Str segment or a builtin-Show value.
-// Each part becomes a (pointer, length) byte range -- Str/String
-// parts point at their existing bytes (interpolation borrows, the
-// owner is never dropped here), scalar parts are rendered by the
-// claw.runtime.show.* helpers into a stack buffer with the same
-// formats print uses. One allocation sized to the exact total,
-// then a copy per part: the result is an owned String the caller
-// drops exactly once. No format parser runs at runtime.
+// every argument is a literal Str segment or a native-Show value
+// (direct_show_supported). Each part becomes a (pointer, length)
+// byte range -- Str/String parts point at their existing bytes
+// (interpolation borrows, the owner is never dropped here),
+// scalar parts are rendered by the claw.runtime.show.* helpers
+// into a stack buffer with the same formats print uses, and a
+// `@derive(Show)` aggregate renders through its outlined Show
+// function into a temporary the assembly frees after copying.
+// The result is an owned String the caller drops exactly once.
+// No format parser runs at runtime.
 void FunctionBuilder::build_fstring(const LirCallInst& call) {
     if (!call.result.has_value()) {
         return;
     }
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
-    auto* void_type = llvm::Type::getVoidTy(module_builder.context);
     auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
 
-    std::vector<std::pair<llvm::Value*, llvm::Value*>> parts;
-    llvm::Value* total = builder.getInt64(0);
+    std::vector<ShowTextPart> parts;
     for (const LirValue& arg : call.args) {
         const std::string stripped =
             strip_direct_ref(effective_value_type(arg));
+        const bool builtin_surface = stripped == "Bool" ||
+            stripped == "Char" || stripped == "Str" ||
+            stripped == "String" || stripped == "Float32" ||
+            stripped == "Float64" || is_direct_integer_type(stripped);
+        if (!builtin_surface) {
+            // Derived aggregate (or Unit/tuple/Maybe/Result):
+            // borrow the value's address and render its Show
+            // text as one owned temporary part.
+            append_show_part(
+                parts, materialize_address(arg, arg.type), stripped);
+            continue;
+        }
         llvm::Value* data = nullptr;
         llvm::Value* length = nullptr;
         if (stripped == "Str" || stripped == "String") {
@@ -74,39 +84,10 @@ void FunctionBuilder::build_fstring(const LirCallInst& call) {
             data = buffer;
             length = rendered;
         }
-        parts.emplace_back(data, length);
-        total = builder.CreateAdd(total, length, temp_name("fstring.total"));
+        parts.push_back(ShowTextPart{data, length, nullptr});
     }
 
-    // Empty text still allocates one byte, like String.from, so the
-    // buffer pointer is always freeable and never null.
-    llvm::Value* is_empty = builder.CreateICmpEQ(
-        total, builder.getInt64(0), temp_name("fstring.empty"));
-    llvm::Value* capacity = builder.CreateSelect(
-        is_empty, builder.getInt64(1), total, temp_name("fstring.capacity"));
-    llvm::Value* data = builder.CreateCall(
-        module_builder.runtime_function(
-            "claw.runtime.string.alloc", pointer_type, {i64_type}),
-        {capacity}, temp_name("fstring.data"));
-    llvm::Value* offset = builder.getInt64(0);
-    for (const auto& [part_data, part_length] : parts) {
-        llvm::Value* destination = builder.CreateInBoundsGEP(
-            llvm::Type::getInt8Ty(module_builder.context), data, {offset},
-            temp_name("fstring.copy.dst"));
-        builder.CreateCall(
-            module_builder.runtime_function(
-                "claw.runtime.string.copy", void_type,
-                {pointer_type, pointer_type, i64_type}),
-            {destination, part_data, part_length});
-        offset = builder.CreateAdd(offset, part_length, temp_name("fstring.offset"));
-    }
-    llvm::Value* first = builder.CreateInsertValue(
-        llvm::PoisonValue::get(module_builder.buffer_type), data, {0},
-        temp_name("fstring.first"));
-    llvm::Value* second = builder.CreateInsertValue(
-        first, total, {1}, temp_name("fstring.second"));
-    values_by_identity[*call.result] = builder.CreateInsertValue(
-        second, capacity, {2}, sanitize_local_name(*call.result));
+    values_by_identity[*call.result] = assemble_show_string(parts);
     addresses_by_identity.erase(*call.result);
 }
 

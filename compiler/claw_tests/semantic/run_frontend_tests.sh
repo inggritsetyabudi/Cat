@@ -2269,16 +2269,17 @@ run_check_fail "is binding form is rejected" \
 # auto-derived Send/Sync. Frontend tracking is complete through
 # HIR/MIR/LIR; native monomorphization slices 1-2 (generic
 # free functions and generic methods at concrete type
-# arguments/receivers, owned/aggregate included) and builtin
-# scalar/text Show/Default execute on the default backend,
-# while derived Show stays staged by name (default-matrix
-# gate).
+# arguments/receivers, owned/aggregate included), builtin
+# scalar/text Show/Default, and `@derive(Show)` in
+# construction form (format decided 2026-12-23) execute on
+# the default backend (default-matrix gate).
 generic_dir="$FIXTURE_DIR/generic_contracts"
 run_check_pass "generic fn bounds inference explicit expected" "$generic_dir/generic_fn_show.cat"
 run_check_pass "generic method admission fixture frontend complete" "$generic_dir/admission_generic_method.cat"
 run_check_pass "generic implements contract and inherent" "$generic_dir/generic_implements.cat"
 run_check_pass "orphan rule local contract builtin type" "$generic_dir/orphan_local_contract.cat"
 run_check_pass "derive Show Default shape generic choice" "$generic_dir/derive_show_default.cat"
+run_check_pass "derive Show construction form nested generic" "$generic_dir/derive_show_format.cat"
 run_check_pass "Send Sync auto-derived bounds" "$generic_dir/send_sync_bounds.cat"
 run_check_pass "generic operator through bound" "$generic_dir/generic_operator.cat"
 run_check_fail "old bound spelling rejected" "$generic_dir/bad_old_bound_spelling.cat" "Contract bounds do not go inside the brackets"
