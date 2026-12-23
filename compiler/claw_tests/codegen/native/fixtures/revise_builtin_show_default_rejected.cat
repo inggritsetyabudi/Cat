@@ -1,4 +1,4 @@
-// Derived choice Default is rejected by design at admission
+// Derived choice Default is rejected by design in the frontend
 // (Setya, 2026-12-23): no variant is chosen for the programmer,
 // not even the first; the diagnostic tutors constructing the
 // variant or writing `implements Token with Default` by hand.

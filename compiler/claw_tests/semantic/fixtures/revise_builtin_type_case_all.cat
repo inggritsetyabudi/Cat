@@ -2,8 +2,11 @@
 // 2026-12-23): every builtin below is the same type as its
 // PascalCase spelling, in every type position. User types stay
 // PascalCase (revise_bad_builtin_user_type_case.cat).
+// (`raw cstr` canonicalizes too, but a `raw CStr` signature is
+// rejected by name at the declaration; see foreign_c fixtures.)
 foreign c {
-    fn strlen(s: raw cstr) -> usize
+    fn abs(value: int32) -> int32
+    fn labs(value: int64) -> usize
 }
 
 @derive(show, default)
@@ -18,7 +21,7 @@ shape Token {
 
 implements Token with show {
     fn show(self: ref) -> string {
-        return "token".to_string()
+        return string.from("token")
     }
 }
 
@@ -55,7 +58,7 @@ fn containers(
 static counter: int32 = 0
 
 fn main() -> int32 {
-    val point = Point { x: send_it(41), label: "p".to_string() }
+    val point = Point { x: send_it(41), label: string.from("p") }
     val token = Token { value: 1 }
     print(counter + point.x)
     print(show_it(point))

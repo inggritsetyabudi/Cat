@@ -1299,25 +1299,8 @@
   },
   "G2-PRD-12-STRING-FROM": {
     "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-    "fixtures": [
-      "compiler/claw_tests/semantic/fixtures/revise_bad_string_from_str_literal.cat",
-      "compiler/claw_tests/semantic/fixtures/revise_bad_string_from_char.cat",
-      "compiler/claw_tests/semantic/fixtures/revise_bad_string_from_byte_span.cat"
-    ],
-    "assertions": [
-      {
-        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"String.from(Str literal) points at to_string()\""
-      },
-      {
-        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"String.from(Char) is staged, not silently accepted\""
-      },
-      {
-        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"String.from(Span[UInt8]) is staged pending UTF-8 rules\""
-      }
-    ]
+    "fixtures": [],
+    "assertions": []
   },
   "G2-PRD-12-STRING-PARAM": {
     "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
@@ -3410,12 +3393,17 @@
     "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [
       "compiler/claw_tests/semantic/fixtures/generic_contracts/derive_show_default.cat",
+      "compiler/claw_tests/semantic/fixtures/generic_contracts/bad_derive_default_choice.cat",
       "compiler/claw_tests/semantic/fixtures/generic_contracts/send_sync_bounds.cat"
     ],
     "assertions": [
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_pass \"derive Show Default shape generic choice\" \"$generic_dir/derive_show_default.cat\""
+        "text": "run_check_pass \"derive Show Default shape generic, Show choice\" \"$generic_dir/derive_show_default.cat\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"derive Default choice rejected unused\" \"$generic_dir/bad_derive_default_choice.cat\""
       },
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
@@ -3673,7 +3661,8 @@
     "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
     "fixtures": [
       "compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat",
-      "compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_cstr.cat"
+      "compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_cstr.cat",
+      "compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_cstr_return.cat"
     ],
     "assertions": [
       {
@@ -3682,7 +3671,11 @@
       },
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_pass \"foreign_c/cstr\" \"$foreign_c_dir/revise_foreign_c_cstr.cat\""
+        "text": "run_check_fail \"foreign_c/cstr_unused_param\" \"$foreign_c_dir/revise_foreign_c_cstr.cat\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"foreign_c/cstr_unused_return\" \"$foreign_c_dir/revise_foreign_c_cstr_return.cat\""
       }
     ]
   },

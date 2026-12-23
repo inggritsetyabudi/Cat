@@ -1,0 +1,11 @@
+// An unused `raw CStr` return signature is rejected by name at
+// the declaration: admission only sees reachable calls, so the
+// frontend seals the declaration itself. Ownership/nullability
+// of a returned C string are not decided yet.
+foreign c {
+    fn getenv(name: Int32) -> raw CStr
+}
+
+fn main() {
+    println(1)
+}

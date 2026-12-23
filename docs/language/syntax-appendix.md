@@ -167,8 +167,7 @@ akses lewat `ref` tanpa operator `*`.
 | `print(x)` / `println(x)` satu argumen scalar/Str/String | output domain terbatas; agregat/Unit/Float128 ditolak di argumen | N | SFI Builtin; FFI F-BUILTIN-01 |
 | `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect | N | BM; FFI F-BUILTIN-04 |
 | `Str.byte_at/first_byte/last_byte/find_byte/count_byte/contains_byte`, `Str.slice`, `Span.slice` | bukan bagian Cat / belum diratifikasi, hint scan/span | R | BM; SFI Builtin |
-| `String.as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit; salinan owned `clone()`, view `as_str()` | N | SFI Builtin; FFI F-BUILTIN-02; CL23 str-string-conversion |
-| `String.from(...)` | hanya sumber selain `Str` (Setya 2026-12-23); argumen `Str`/literal ditolak `CAT0006` bertutor `value.to_string()`, sumber non-`Str` (`Char`/`UInt8`/`Span[UInt8]`/`String`) belum diratifikasi jadi staged bernama, tidak diterima diam-diam | R | CL23 string-from-staged (`revise_bad_string_from_*`); PRD §12 |
+| `String.from/as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit; `String.from` tetap, tumpang tindih persis dengan `Str.to_string()` hari ini (konflik terbuka PRD §12) | N | SFI Builtin; FFI F-BUILTIN-02; CL23 str-string-conversion |
 | `Str.as_str()` pinjaman identitas, `Str.to_string()` salinan owned | as_str tanpa alokasi terikat sumber sama (mutasi/move owner ditolak); to_string alloc+copy bebas sumber, drop sekali | N | CL23 str-string-conversion (`revise_str_string_conversion.cat` + workspace exact debug+release) |
 | `String.to_string()` | bukan ejaan kedua clone; tutor `clone()` / `as_str().to_string()` | R | CL23 str-string-conversion |
 | `Char.from(UInt32) -> Maybe[Char]` | `None` untuk surrogate dan > U+10FFFF | N | SFI Builtin; FFI F-BUILTIN-03 |
@@ -293,7 +292,7 @@ di kode, `claw.toml` hanya penautan.
 | penautan pustaka non-libc (`claw.toml` linking keys) | kunci penautan belum dipin, hanya libc default teratasi | R | SPEC backend boundary; FFI F-DECL-19 |
 | signature legacy di `claw.toml` | deprecated `warning[CAT0303]`, masih bekerja menunggu slice penghapusan | C | SPEC decided-2026-12-19; FFI F-DECL-19 |
 | `foreign` bahasa selain c / body / `self` / `share` / annotation / blok kosong | ditolak parser bernama | R | FFI F-DECL-19 |
-| tipe raw `raw CStr`, `Addr`/`RawPtr`/`RawMut`/`OwnedCStr` katalog | belum diratifikasi permukaan, handle ditolak admission | R | FFI F-TYPE-19 |
+| tipe raw `raw CStr`, `Addr`/`RawPtr`/`RawMut`/`OwnedCStr` katalog | belum diratifikasi permukaan; `raw CStr` di signature foreign ditolak bernama di frontend pada deklarasi (dipakai atau tidak), handle lain ditolak admission | R | FFI F-TYPE-19 |
 | raw/FFI luas di luar irisan scalar | staged bernama, bukan lubang diam | R | STATUS Not available; SFI raw row |
 
 ## 10. Anotasi / derive
@@ -313,7 +312,7 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 | `@derive(Show)` / `value.show()` derive | bentuk konstruksi: `Point { x: 1, y: 2 }`, `ok(1)`/`none`, String/Char apa adanya, bersarang/generik konkret/tuple/Maybe/Result rekursi | N | CL23 derive-show-native (`revise_derive_show_native.cat` + workspace exact) |
 | `Show` kontainer/tulisan tangan/`ArenaError` (field/payload/elemen/bound/f-string) | `Vec`/`Array`/`Span` sebagai literal koleksi `[elemen, ...]`, `Range` sebagai `1..3`/`1..=3`, dispatch metode manual generik konkret, `ArenaError` nama varian; `Set`/`Map`/`Queue` tetap R bernama | N | CL23 container-show-native (`revise_container_show_native.cat` exact + sanitizer, workspace exact) |
 | `Show` builtin scalar/teks (lewat interpolasi f-string) | render builtin ke `String` owned | N | STATUS Annotations; FFI F-BUILTIN-09 |
-| `@derive(Default)` choice | ditolak by design (keputusan Setya 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
+| `@derive(Default)` choice | ditolak by design di frontend pada deklarasi, dipakai atau tidak (keputusan Setya 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
 | `Default` tulisan tangan (field derive/elemen `Array`/impl generik konkret/bound `T: Default`/share lintas modul) | dispatch ke metode `default()` manual tepat sekali per nilai; `Vec`/`Maybe` elemen manual tetap kosong/`None` tanpa dispatch; derive choice `Default` tetap R by design | N | CL23 default-dispatch-native (`revise_default_dispatch_native.cat` exact + sanitizer, workspace exact) |
 | anotasi tak dikenal `@sparkle`/`@inline`, tanpa `@`, argumen nyasar, duplikat, target salah | daftar tertutup, error bernama tak diabaikan | R | SFI annotations; FFI F-DECL-20 |
 
@@ -330,13 +329,11 @@ hand-written/ArenaError Show + irisan return
 + irisan literal shape generik di konteks generik
 + irisan nama builtin bebas kapital
 + irisan pasangan konversi `Str.as_str`/`Str.to_string`
-+ irisan `String.from` staged non-`Str`
-+ irisan penolakan payload choice borrowed 23 Des 2026.
-Ini bukan
++ irisan penolakan payload choice borrowed
+23 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (509 ID: 96 `[diterima compiler]` / 289 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah irisan `String.from` staged
-23 Des 2026, CL23) —
+ledger G2 (509 ID: 95 `[diterima compiler]` / 290 `[diputuskan]`
+/ 124 `[diusulkan]` sesudah kedua irisan 23 Des 2026, CL23) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -346,14 +343,14 @@ dibaca sebagai persen kelengkapan bahasa.
 | 1 Modul/share/import | 7 | 0 | 9 | 1 | 17 |
 | 2 Deklarasi | 16 | 2 | 9 | 0 | 27 |
 | 3 Tipe dan generik | 16 | 1 | 6 | 0 | 23 |
-| 4 Ekspresi/operator/auto-deref | 24 | 0 | 12 | 1 | 37 |
+| 4 Ekspresi/operator/auto-deref | 24 | 0 | 11 | 1 | 36 |
 | 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
 | 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 8 | 0 | 21 |
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **117** | **8** | **67** | **2** | **194** |
+| **Total** | **117** | **8** | **66** | **2** | **193** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -663,12 +660,8 @@ compiler tidak dijalankan lokal (bukti CI).
 ### Pasangan konversi Str/String (23 Des 2026)
 
 - **Delta entri**: kelompok 4 bertambah satu entri N dan satu
-  entri R pada irisan pasangan konversi, lalu entri
-  `String.from/...` dipecah jadi entri N `String.as_str/...`
-  dan entri R `String.from(...)` staged pada irisan
-  `String.from` (total gabungan dengan irisan payload choice
-  117/8/67/2 dari 194, dihitung ulang mekanis dari entri
-  tree hasil). Keputusan Setya
+  entri R (total gabungan integrasi12 117/8/65/2 dari 192,
+  dihitung ulang dari entri tree gabungan). Keputusan Setya
   23 Des 2026: `as_str()` meminjam tanpa alokasi — pada
   `String` view owner, pada `Str` pinjaman identitas terikat
   sumber yang sama (`"".as_str()` sah; mengganti/memindahkan
@@ -676,7 +669,7 @@ compiler tidak dijalankan lokal (bukti CI).
   dari owner lokal ditolak) — dan `Str.to_string()` menyalin
   jadi `String` owned dengan alokasi (`"".to_string()` sah,
   bebas dari sumber, drop tepat sekali) lewat jalur
-  alloc+copy owned. Penerima
+  alloc+copy yang sama dengan `String.from`. Penerima
   literal/variabel/parameter `Str`/`ref Str`/`ref mut Str`
   (share, hanya forwarding yang bisa membentuknya hari ini)/
   field `String` lewat `as_str()`/field view-shape/fn generik
@@ -684,27 +677,19 @@ compiler tidak dijalankan lokal (bukti CI).
   debug+release (`revise_str_string_conversion.cat`,
   `revise_str_string_workspace/`), subset sanitizer matrix.
   `String.to_string()` tetap R bernama bertutor `clone()`
-  (satu cara per pekerjaan). Konflik tumpang tindih
-  `String.from`/`to_string()` diselesaikan keputusan Setya
-  23 Des 2026: `String.from` diperluas ke sumber selain
-  `Str` saja — argumen `Str` termasuk literal ditolak
-  `CAT0006` bertutor `value.to_string()` — dan karena belum
-  ada sumber non-`Str` yang diratifikasi (`Char`, byte/
-  `UInt8`, `Span[UInt8]` butuh semantik validasi UTF-8/
-  bentuk kegagalan; clone `String` sudah `clone()`), hari
-  ini ia staged bernama untuk semua sumber
-  (`revise_bad_string_from_*`), tanpa tag MIR/jalur backend
-  dan tanpa penerimaan diam-diam (PRD §12). Ledger +1 baris
-  `G2-PRD-12-STR-STRING-CONVERSION` pada irisan pasangan
-  konversi; baris `G2-PRD-12-STRING-FROM` naik
-  `[diterima compiler]` pada irisan ini (509 ID, 96
-  diterima / 289 diputuskan / 124 diusulkan). Sumber CL23
-  str-string-conversion + string-from-staged.
+  (satu cara per pekerjaan). **[conflict]** `String.from`
+  dipertahankan untuk "kondisi tertentu" menurut keputusan
+  yang sama, tetapi hari ini ia hanya menerima tepat satu
+  `Str` sehingga tumpang tindih persis dengan
+  `Str.to_string()` untuk semua input yang ada; pembedanya
+  menunggu keputusan Setya, tanpa deprekasi sepihak (PRD
+  §12). Ledger +1 baris `G2-PRD-12-STR-STRING-CONVERSION`
+  (509 ID, 94 diterima). Sumber CL23 str-string-conversion.
 
 ### Payload choice borrowed ditolak (23 Des 2026)
 
 - **Delta entri**: kelompok 2 bertambah satu entri R (total
-  gabungan integrasi12 + irisan `String.from` + irisan ini 117/8/67/2 dari 194);
+  gabungan integrasi12 + irisan ini 117/8/66/2 dari 193);
   ledger G2 tidak berubah. Audit borrow
   23 Des membuktikan `Span[T]` di payload choice buatan pengguna
   lolos check dan lolos dari owner-nya (use-after-free baca):

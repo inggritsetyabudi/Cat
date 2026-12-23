@@ -438,7 +438,7 @@ run_check_fail "nested Anchor payload type is unsupported" "$FIXTURE_DIR/revise_
 run_check_fail "generic Shape specialization cannot nest Anchor payloads" "$FIXTURE_DIR/revise_bad_anchor_nested_shape_specialization.cat" 'is unsupported because an Anchor payload cannot contain another Anchor'
 run_check_fail "Anchor.new cannot wrap a Shape with an Anchor field" "$FIXTURE_DIR/revise_bad_anchor_nested_shape_payload.cat" 'is unsupported because an Anchor payload cannot contain another Anchor'
 run_check_pass "valid AnchorBox[Int32] and Anchor[Int32] specializations" "$SCRIPT_DIR/../codegen/native/fixtures/revise_anchor_box_specialization.cat"
-run_check_fail "Anchor cannot store a borrowed Str payload" "$FIXTURE_DIR/revise_bad_anchor_borrowed_str.cat" '= help: create owned text with `view.to_string()` before anchoring it.'
+run_check_fail "Anchor cannot store a borrowed Str payload" "$FIXTURE_DIR/revise_bad_anchor_borrowed_str.cat" '= help: create owned text with `String.from(view)` before anchoring it.'
 run_check_warning "overloaded Add returning discarded Anchor" "$SCRIPT_DIR/../codegen/native/fixtures/revise_discarded_binary_anchor_temporary.cat" "only the final expression in a block returns implicitly"
 run_check_fail "discarded ShapeInit temporary is rejected with a discard hint" "$FIXTURE_DIR/revise_bad_discarded_shape_init.cat" '= help: bind it to a name'
 run_check_fail "owned temporary as if-statement branch tail is rejected, not leaked" "$FIXTURE_DIR/revise_bad_discarded_owned_if_tail.cat" "Cannot discard owned temporary of type \`String\`"
@@ -748,8 +748,8 @@ if [[ "$revise_maybe_hir_output" != *"add_one("* ]] ||
 fi
 
 run_check_pass "test_frontend/revise_anchor.cat" "$FIXTURE_DIR/revise_anchor.cat"
-run_check_fail "test_frontend/revise_bad_anchor_view_payload.cat" "$FIXTURE_DIR/revise_bad_anchor_view_payload.cat" '= help: create owned text with `view.to_string()` before anchoring it.'
-run_check_fail "test_frontend/revise_bad_anchor_scoped_aggregate.cat" "$FIXTURE_DIR/revise_bad_anchor_scoped_aggregate.cat" '= help: pass an owned value; for text, use `view.to_string()`.'
+run_check_fail "test_frontend/revise_bad_anchor_view_payload.cat" "$FIXTURE_DIR/revise_bad_anchor_view_payload.cat" '= help: create owned text with `String.from(view)` before anchoring it.'
+run_check_fail "test_frontend/revise_bad_anchor_scoped_aggregate.cat" "$FIXTURE_DIR/revise_bad_anchor_scoped_aggregate.cat" '= help: pass an owned value; for text, use `String.from(view)`.'
 run_check_fail "test_frontend/revise_bad_anchor_return_local.cat" "$FIXTURE_DIR/revise_bad_anchor_return_local.cat" "Returned ref value must come from one of the function's ref parameters."
 run_check_pass "test_frontend/revise_anchor_choice.cat" "$FIXTURE_DIR/revise_anchor_choice.cat"
 
@@ -923,12 +923,13 @@ run_check_fail "arena_final/float128_payload" "$arena_final_dir/revise_bad_arena
 run_check_fail "arena_final/index" "$arena_final_dir/revise_bad_arena_final_index.cat" "indexing \`arena[id]\` is not supported"
 # foreign c (PRD section 22.6): signatures only in code, tracked as
 # raw-only external contracts; calls confined to raw { } behind a
-# safe wrapper. Native lowering/linking is staged and rejected by
-# name at admission (pinned in the native runners), so these are
-# check-level cases only.
+# safe wrapper. Scalar signatures lower natively; a `raw CStr`
+# parameter or return is rejected by name in the frontend at the
+# declaration, used or not (admission only sees reachable calls).
 foreign_c_dir="$FIXTURE_DIR/foreign_c"
 run_check_pass "foreign_c/basic" "$foreign_c_dir/revise_foreign_c_basic.cat"
-run_check_pass "foreign_c/cstr" "$foreign_c_dir/revise_foreign_c_cstr.cat"
+run_check_fail "foreign_c/cstr_unused_param" "$foreign_c_dir/revise_foreign_c_cstr.cat" "parameter type \`raw CStr\` is rejected by name"
+run_check_fail "foreign_c/cstr_unused_return" "$foreign_c_dir/revise_foreign_c_cstr_return.cat" "return type \`raw CStr\` is rejected by name"
 run_check_fail "foreign_c/outside_raw" "$foreign_c_dir/revise_foreign_c_outside_raw.cat" "Foreign call 'abs' may only be called inside a \`raw { }\` block"
 run_check_fail "foreign_c/wrong_arg" "$foreign_c_dir/revise_foreign_c_wrong_arg.cat" "Call argument type mismatch: expected Int32"
 run_check_fail "foreign_c/arity" "$foreign_c_dir/revise_foreign_c_arity.cat" "Call to 'abs' expects 1 argument, got 2"
@@ -1598,7 +1599,7 @@ run_check_fail "owner cannot be shadowed while its Str view is live" \
   '= help:'
 run_check_fail "Str literal does not implicitly allocate an owned String" \
   "$FIXTURE_DIR/revise_bad_string_implicit_copy.cat" \
-  '= help: use `str.to_string()` when an owned copy is required.'
+  '= help: use `String.from(str)` when an owned copy is required.'
 run_check_pass "Vec[String] checks (unrestricted element T)" \
   "$FIXTURE_DIR/revise_bad_string_container_storage.cat"
 run_check_fail "Queue remains staged" \
@@ -1613,9 +1614,9 @@ run_check_fail "borrow remains live across branch merge" \
 run_check_fail "Maybe[ref Str] cannot return a view of a local owner" \
   "$FIXTURE_DIR/revise_bad_str_maybe_return.cat" \
   "= help:"
-run_check_fail "String.from rejects an unratified integer source by name" \
+run_check_fail "String.from rejects non-Str arguments" \
   "$FIXTURE_DIR/revise_bad_string_from_non_str.cat" \
-  'no such source is ratified yet, so it does not accept `integer literal`'
+  '= help: pass a string literal or borrowed `Str`'
 run_check_fail "mixed static and parameter Str returns retain caller borrow" \
   "$FIXTURE_DIR/revise_bad_string_mixed_static_borrow_return.cat" \
   '= help:'
@@ -2321,7 +2322,8 @@ run_check_pass "generic method admission fixture frontend complete" "$generic_di
 run_check_pass "generic implements contract and inherent" "$generic_dir/generic_implements.cat"
 run_check_pass "closure mentioning a type parameter frontend complete" "$generic_dir/closure_type_param.cat"
 run_check_pass "orphan rule local contract builtin type" "$generic_dir/orphan_local_contract.cat"
-run_check_pass "derive Show Default shape generic choice" "$generic_dir/derive_show_default.cat"
+run_check_pass "derive Show Default shape generic, Show choice" "$generic_dir/derive_show_default.cat"
+run_check_fail "derive Default choice rejected unused" "$generic_dir/bad_derive_default_choice.cat" "\`@derive(Default)\` on choice 'Color' is rejected by design"
 run_check_pass "derive Show construction form nested generic" "$generic_dir/derive_show_format.cat"
 run_check_pass "Send Sync auto-derived bounds" "$generic_dir/send_sync_bounds.cat"
 run_check_pass "generic operator through bound" "$generic_dir/generic_operator.cat"
@@ -2497,12 +2499,9 @@ run_check_pass "Str search through as_str() checks" \
 # Str/String conversion pair (Setya, 2026-12-23): as_str
 # borrows without allocating (identity on a Str, bound to the
 # same source), to_string copies into an owned String.
-# String.from is staged for a future non-Str source (Setya,
-# 2026-12-23, resolving the overlap): a Str argument is
-# tutored to to_string(), and no non-Str source is ratified
-# yet, so Char/Span[UInt8]/String/arity forms are rejected
-# by name too. String.to_string is not a second spelling of
-# clone().
+# String.from stays; it overlaps to_string exactly today
+# (open conflict, PRD section 12). String.to_string is not a
+# second spelling of clone().
 run_check_pass "Str.as_str identity and Str.to_string owned copy check" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_str_string_conversion.cat"
 run_check_pass "cross-module Str.to_string/as_str check" \
@@ -2522,27 +2521,6 @@ run_check_fail "String.to_string points at clone()" \
 run_check_fail "Str.to_string arity is checked" \
   "$FIXTURE_DIR/revise_bad_str_to_string_arity.cat" \
   "expects 0 arguments, got 1"
-run_check_fail "String.from(Str literal) points at to_string()" \
-  "$FIXTURE_DIR/revise_bad_string_from_str_literal.cat" \
-  '`String.from` does not take a `Str` source'
-run_check_fail "String.from(Str view) points at to_string()" \
-  "$FIXTURE_DIR/revise_bad_string_from_str_view.cat" \
-  'write `value.to_string()`'
-run_check_fail "string.from lowercase is the same staged rejection" \
-  "$FIXTURE_DIR/revise_bad_string_from_lowercase.cat" \
-  '`String.from` does not take a `Str` source'
-run_check_fail "String.from(Char) is staged, not silently accepted" \
-  "$FIXTURE_DIR/revise_bad_string_from_char.cat" \
-  'no such source is ratified yet, so it does not accept `Char`'
-run_check_fail "String.from(Span[UInt8]) is staged pending UTF-8 rules" \
-  "$FIXTURE_DIR/revise_bad_string_from_byte_span.cat" \
-  'does not accept `Span[UInt8]`'
-run_check_fail "String.from(String) points at clone()" \
-  "$FIXTURE_DIR/revise_bad_string_from_string.cat" \
-  'copy an owned `String` with `value.clone()`'
-run_check_fail "String.from() arity names the staged status" \
-  "$FIXTURE_DIR/revise_bad_string_from_arity.cat" \
-  '`String.from` is staged for a future non-`Str` source'
 run_check_fail "Vec.slice points at span/try_span" \
   "$FIXTURE_DIR/revise_bad_vec_slice.cat" \
   "values.try_span(start, end)"

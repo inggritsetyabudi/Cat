@@ -1,5 +1,7 @@
+// An unused `raw CStr` parameter signature is rejected by name
+// at the declaration (frontend seal; admission only sees calls).
 foreign c {
-    fn strlen(s: raw CStr) -> USize
+    fn strlen(s: raw cstr) -> USize
 }
 
 fn main() {
