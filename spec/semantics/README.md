@@ -389,10 +389,12 @@ exact debug+release plus penolakan terpin
   dijelajahi eksplisit dengan `scan byte over text` (menghasilkan
   `UInt8`), dan view range byte `text[a..b]` atas `Str` adalah permukaan
   byte yang dinyatakan terang-terangan, bukan indeks karakter
-  (`String` lewat `as_str()` dulu). Method posisi byte
-  `byte_at`/`first_byte`/`last_byte`/`find_byte`/`count_byte`/`contains_byte`
-  bukan bagian Cat (Setya, 20 Des 2026) dan ditolak bernama dengan hint
-  `scan byte`. Permukaan iterasi scalar yang menghasilkan `Char` belum
+  (`String` lewat `as_str()` dulu). Cat tidak punya method posisi
+  byte di teks (Setya, 20 Des 2026; nama lamanya dihapus dari
+  permukaan aktif 23 Des 2026): awal/akhir lewat
+  `starts_with`/`ends_with`/`scan`/view range, cari/hitung/mengandung
+  lewat `contains`/`scan`, dan method teks tak dikenal adalah error
+  umum bertutor bentuk yang sah itu. Permukaan iterasi scalar yang menghasilkan `Char` belum
   diputuskan dan belum ada.
 - `Unit` adalah tipe nilai kosong, ditulis `()`, dan boleh disimpan
   sebagai nilai; fungsi tanpa tipe kembalian mengembalikan `Unit`.
@@ -567,12 +569,12 @@ Inventaris permukaan yang melacaknya:
    dan bentuknya tidak dikarang di sini; render MIR `Result of T, E`
    adalah representasi internal, bukan permukaan.
 8. **[conflict] Permukaan byte dan iterasi `Char`.** Yang diputuskan:
-   `scan byte over text`, view range byte `Str`, dan penolakan method
-   posisi byte (butir 12). Yang belum diputuskan: permukaan iterasi scalar
+   `scan byte over text`, view range byte `Str`, dan ketiadaan method
+   posisi byte di teks (butir 12). Yang belum diputuskan: permukaan iterasi scalar
    yang menghasilkan `Char`, dan apakah view byte eksplisit tersendiri
-   masih diperlukan di samping range byte `Str`. `Span.slice`/
-   `Str.slice` tidak diratifikasi dan ditolak bernama dengan hint
-   `span`/`try_span`/range.
+   masih diperlukan di samping range byte `Str`. Method tak dikenal
+   di `Span`/`Str` adalah error umum bertutor `span`/`try_span`
+   dari owner, scan, dan range view.
 9. **[conflict] Katalog tipe raw/foreign.** Nama katalog seperti `Addr`,
    `RawPtr`, `RawMut`, dan `OwnedCStr` muncul di inventaris/PRD bagian 15
    tanpa semantik normatif di PRD bagian 22; satu-satunya tipe raw yang

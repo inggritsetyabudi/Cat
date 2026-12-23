@@ -705,6 +705,7 @@ int main() {
     claw::frontend::mir_analysis_tests::testStaticAndParamProvenance();
     claw::frontend::mir_analysis_tests::testMustEnterScanRebind();
     claw::frontend::mir_analysis_tests::testClosureCallProvenance();
+    claw::frontend::mir_analysis_tests::testTemporaryBorrowEscape();
     testEnforceGate();
     testPlaceholderFindings();
     if (claw::frontend::mir_analysis_tests::failures != 0) {

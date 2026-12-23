@@ -2,10 +2,14 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (267 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (272 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 
 ## 2026-12
 
+- [`2026-12-23-dead-name-surface-cleanup.md`](./2026-12-23-dead-name-surface-cleanup.md) — Pembersihan nama metode/konstruktor mati — 23 Des 2026
+- [`2026-12-23-mir-temporary-borrow-escape.md`](./2026-12-23-mir-temporary-borrow-escape.md) — Escape borrow temporary anonim ditolak gerbang MIR — 23 Desember 2026 (lokal)
+- [`2026-12-23-hir-completeness.md`](./2026-12-23-hir-completeness.md) — Kelengkapan HIR — 23 Des 2026
+- [`2026-12-23-byte-method-surface-cleanup.md`](./2026-12-23-byte-method-surface-cleanup.md) — Pembersihan permukaan method posisi byte — 23 Des 2026
 - [`2026-12-23-false-reject-audit-fix.md`](./2026-12-23-false-reject-audit-fix.md) — Perbaikan false-reject audit (23 Des 2026)
 - [`2026-12-23-choice-span-payload.md`](./2026-12-23-choice-span-payload.md) — Payload choice borrowed ditolak — 23 Des 2026
 - [`2026-12-23-short-circuit-definite-assignment.md`](./2026-12-23-short-circuit-definite-assignment.md) — Definite assignment operand kanan short-circuit (23 Des 2026)

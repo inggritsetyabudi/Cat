@@ -275,11 +275,29 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   argumen (§6): gerbang MIR membuktikan ketiadaan pelanggaran
   pasti, bukan ketiadaan pelanggaran mungkin; yang mungkin harus
   sudah ditolak checker AST atau admission.
-- **M3 — Provenance borrow terlacak di MIR.** Carrier, token
-  warisan `pick`/`try`, capture closure, root parameter, dan
-  argumen builtin/foreign membawa asal borrow-nya, sehingga mutasi
-  pemilik lewat helper/metode/closure-call yang tidak terlihat
-  checker AST tetap tertangkap sebagai konflik definite.
+- **M3 — Provenance borrow terlacak di MIR (MS-06, enforced
+  23 Des 2026).** Carrier, token warisan `pick`/`try`, capture
+  closure, root parameter, dan argumen builtin/foreign membawa
+  asal borrow-nya, sehingga mutasi pemilik lewat
+  helper/metode/closure-call yang tidak terlihat checker AST
+  tetap tertangkap sebagai konflik definite. Termasuk kelas
+  escape borrow temporary anonim: borrow hasil method pengguna
+  atas receiver temporary (`make().view()`) yang disimpan ke
+  binding bernama, di-rebind/store ke binding atau agregat
+  yang dideklarasikan lebih dulu, atau di-return adalah
+  temuan definite `temporary-borrow-escape` yang diframe
+  `CAT0202` bertutor ("keep the owner in its own variable
+  first, then borrow from that variable"), bukan internal
+  error; pemakaian transient di dalam statement/`pick`/`scan`
+  pembuatnya tetap sah. Bukti: unit
+  `testTemporaryBorrowEscape` di
+  `compiler/claw_tests/ir/mir_borrow_analysis_tests.cpp`,
+  fixture `mir-temporary-borrow-escape.cat` (definite 1, gate
+  `CAT0202`) dan `mir-temporary-borrow-transient.cat`
+  (definite 0) di `run_mir_check_tests.sh`, changelog
+  `2026-12-23-mir-temporary-borrow-escape.md`. Residual:
+  `claw check` belum menjalankan gerbang MIR, jadi kelas ini
+  baru ditolak saat `lir`/`build`/`run` (kelas §6 butir 2).
 - **M4 — Fallback tersegel.** Bentuk yang tidak bisa dilower ke MIR
   ditolak bernama, tidak diganti placeholder diam-diam (seal
   fallback MIR, 22 Des 2026). MIR yang tidak lengkap tidak pernah
@@ -363,8 +381,8 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
 ### 3.7 Driver (`compiler/claw_driver/`)
 
 - **D1 — Satu jalur build, tanpa fallback diam-diam.** `claw build`
-  tanpa flag = `llvm-direct-lld`; token backend legacy ditolak
-  CAT0302 bernama; varian no-LLVM menolak build/run/`claw llvm`
+  tanpa flag = `llvm-direct-lld`; token backend legacy adalah opsi
+  build tak dikenal generik; varian no-LLVM menolak build/run/`claw llvm`
   secara jujur. Program tidak pernah diam-diam dikompilasi jalur
   lain dengan jaminan berbeda.
 - **D2 — Dead code: warning debug, error release.** `CAT0301`
@@ -425,7 +443,7 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 
 | Invariant | Penegakan (compile/runtime) | Bukti pendukung terkuat hari ini |
 |---|---|---|
-| P1–P3 | Parser/lexer menolak bernama | Probe malformed audit false-accept 23 Des (96 probe, 0 crash/hang compiler, nesting 10.000 ditolak CAT0002); fixture frontend |
+| P1–P3 | Parser/lexer menolak bernama | Probe malformed audit false-accept 23 Des (96 probe, 0 crash/hang compiler, nesting 10.000 ditolak CAT0002); suite robustness input rusak `compiler/claw_tests/semantic/run_robustness_tests.py` (tanpa crash/hang/banjir diagnostik, jalan di `run_all_tests.sh`); fixture frontend |
 | S1–S2, S4, S7 | Sema menolak bernama | Fixture frontend; probe audit (layout cycle, pick non-exhaustive, siklus import, must-use) |
 | S3/O4 | Sema CAT0006 + ownership escape | Fixture + probe borrow audit 81/97 ditolak di `check` — **dan counterexample choice-`Span` yang menggugurkannya (§1.3)** |
 | S5 | Sema definisi generik/derive | Fixture generic_contracts; celah `@derive(Default)` choice baru tertangkap admission (§6) |
@@ -433,14 +451,14 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 | O1, O3, O5 | Ownership checker CAT0201/CAT0202 | Probe borrow/dataflow audit; fixture last-use/rebind; gerbang MIR M2–M3 sebagai pemeriksa kedua |
 | O2 | Ownership CAT0200 + admission L2 | Fixture uninit; celah short-circuit lolos `check`, tertolak build (§6) |
 | O6/B4 | Sema static + atomik builder | Fixture Pool static `take()`; probe `take()` dua kali tertolak build |
-| M1–M4 | Gerbang definite tiap build | Tes analisis MIR; `claw mir-check` melaporkan definite vs note |
+| M1–M4 (MS-06 di M3) | Gerbang definite tiap build | Tes analisis MIR termasuk `testTemporaryBorrowEscape`; fixture `mir-temporary-borrow-escape.cat` definite 1/`CAT0202` + `mir-temporary-borrow-transient.cat` definite 0 di `run_mir_check_tests.sh`; `claw mir-check` melaporkan definite vs note |
 | L1, L4 | Admission menolak bernama | Matriks penolakan staged terpaku; direct sweep fixture native |
 | L2 | Must-analysis admission | Menangkap 6 pola lolos-`check` + celah O2 pada audit; fixture native |
 | B1 | Bounds/trap runtime semua mode | 25 trap bernama + 11 trap SIGILL tanpa pesan pada audit false-accept; matriks trap batas |
 | B2 | `mallocOrFatal` / `try_*` | `native-alloc-fault` fault injection; Pool-penuh audit. OOM sungguhan skala besar tidak diprobe |
 | B3 | Cek generasi/tag/batas runtime | Fixture arena_final + native; audit `try_get` Fail semua mode, `get` release bounds-only sesuai kontrak |
 | B5 | Jadwal drop + L2 | Fixture native exact; subset sanitizer target. Drop tepat-sekali belum teramati lewat destructor pengguna (tidak ada permukaan itu); leak halus hanya teruji tidak-crash/tidak-double-free |
-| B6, D1–D3 | Verifier LLVM, driver | Ctest produk; fixture token legacy CAT0302; CI Linux |
+| B6, D1–D3 | Verifier LLVM, driver | Ctest produk; fixture token legacy sebagai opsi tak dikenal generik; CI Linux |
 
 ## 5. Batas jaminan eksplisit
 
@@ -557,7 +575,10 @@ counterexample-nya menjadi fixture regresi bernama.
    admission menangkap yang mungkin. Setiap kelas pelanggaran yang
    lolos ketiganya sekaligus adalah lubang — butir 1 adalah contoh
    nyatanya di lapisan sema/ownership, dan tidak ada bukti mekanis
-   bahwa kelas lain tidak ada.
+   bahwa kelas lain tidak ada. Satu kelas yang dulu hanya
+   untracked kini definite dan memblokir: escape borrow
+   temporary anonim (MS-06 di M3, 23 Des 2026); itu menutup
+   kelas tersebut, bukan batas maybe secara umum.
 7. **Checker borrow belum dataflow CFG penuh.** Spesifikasi PRD
    adalah dataflow; implementasi utama lexical/path-based +
    last-use/rebind-kill + gerbang MIR. False-reject terbukti masih

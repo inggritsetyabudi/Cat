@@ -104,8 +104,12 @@ class TestRoadmapInventory(unittest.TestCase):
         # (String.from staged non-Str G2-PRD-12-STRING-FROM
         # promoted decided -> accepted 2026-12-23 on the
         # revise_bad_string_from_* rejection fixtures:
-        # 509 ID, 96/289/124)
-        self.assertEqual(counts['[diterima compiler]'], 96)
+        # 509 ID, 96/289/124; the dead-name surface cleanup
+        # then removes the one ledger row that existed only
+        # to pin a removed method name,
+        # G2-PRD-14-LEGACY-SLICE [diterima compiler]:
+        # 508 ID, 95/289/124)
+        self.assertEqual(counts['[diterima compiler]'], 95)
         self.assertEqual(counts['[diputuskan]'], 289)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

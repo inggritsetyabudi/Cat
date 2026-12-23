@@ -95,6 +95,13 @@ struct MirOperandEvent {
     // came from; the borrow itself was already counted at the
     // argument, so conflict/liveness scans skip this event.
     bool provenanceOnly = false;
+    // Borrow creation for a scoped carrier (pick/try payload,
+    // scan item): the carrier may borrow an anonymous temporary
+    // scrutinee/iterable because the temporary owner lives for
+    // the whole construct, so storing the carrier itself is not
+    // an escape. Assigning it to an outer binding or returning
+    // it still is.
+    bool scopedCarrier = false;
     // Drop only: disposal drop of a scrutinee a consuming pick
     // already took ownership of (MirDropInst::afterConsume); not
     // a drop-after-move.

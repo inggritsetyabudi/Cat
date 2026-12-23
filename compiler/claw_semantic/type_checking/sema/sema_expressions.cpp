@@ -108,7 +108,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 } else {
                     type = *suffixType;
                     if (!fitsTarget(type.name)) {
-                        reportError(intExpr, "Integer literal '" + literal.magnitude + "' does not fit target type " + type.name + ".");
+                        reportError(intExpr, "Integer literal '" + displayIntegerMagnitude(literal) + "' does not fit target type " + type.name + ".");
                     }
                 }
             } else if (shouldUseExpectedIntegerType(expectedType) || shouldUseExpectedFloatType(expectedType)) {
@@ -117,7 +117,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     const std::string detail = shouldUseExpectedFloatType(expectedType)
                         ? "does not fit exactly in target type "
                         : "does not fit target type ";
-                    reportError(intExpr, "Integer literal '" + literal.magnitude + "' " + detail + type.name + ".");
+                    reportError(intExpr, "Integer literal '" + displayIntegerMagnitude(literal) + "' " + detail + type.name + ".");
                 }
             } else {
                 type = makeIntegerLiteralType();
@@ -1032,7 +1032,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         if (!integerLiteralFitsNegatedTarget(literal.magnitude, "Int32", target)) {
                             reportError(
                                 negatedIntegerLiteral,
-                                "Integer literal '" + literal.magnitude + "' does not fit target type Int32.");
+                                "Integer literal '" + displayIntegerMagnitude(literal) + "' does not fit target type Int32.");
                         }
                         type = defaultIntegerLiteralType();
                         analysisResult.exprTypes[unary->operand.get()] = type;

@@ -13,6 +13,57 @@ using namespace admission_detail;
 
 namespace {
 
+// `Id`/`Arena`/`Pool` have no `Show`/`Default` by design
+// (Setya, 2026-12-23), not as a staged lowering gap: `Id` is
+// an opaque handle, and Arena/Pool have no construction
+// expression naming their elements, so no text form or
+// default container is invented for them. The diagnostic
+// tutors taking the element through `get`/`try_get` and
+// showing that element (or a field of it), or constructing
+// the container explicitly. Empty for every other blocker,
+// which keeps the generic staged message.
+std::string no_show_default_design_hint(
+    const std::string& blocker, const std::string& contract) {
+    const std::string base =
+        type_base_name(strip_direct_ref(normalize_direct_type(blocker)));
+    if (base != "Id" && base != "Arena" && base != "Pool") {
+        return "";
+    }
+    if (contract == "Show" && base == "Id") {
+        return "'" + blocker +
+               "' is an opaque handle and does not implement "
+               "`Show` by design; do not show the handle itself "
+               "-- take the element through `get(id)` on its "
+               "`Arena`/`Pool` (or `try_get(id)`) and show that "
+               "element, or a field of it, instead.";
+    }
+    if (contract == "Show") {
+        return "'" + blocker +
+               "' does not implement `Show` by design; a "
+               "container has no construction expression naming "
+               "its elements, so no text form is invented for "
+               "it -- take an element through `get(id)` (or "
+               "`try_get(id)`) and show that element, or a "
+               "field of it, instead.";
+    }
+    if (base == "Id") {
+        return "'" + blocker +
+               "' is an opaque handle and does not implement "
+               "`Default` by design; a handle only comes from "
+               "`alloc`/`try_alloc` on its `Arena`/`Pool`, so "
+               "construct the container explicitly "
+               "(`Arena[T].new()` / `Pool[T, N].new()`) and "
+               "allocate, or wrap the value in your own shape "
+               "and implement `Default` for the wrapper.";
+    }
+    return "'" + blocker +
+           "' does not implement `Default` by design; no "
+           "default container is chosen for you -- construct "
+           "it explicitly (`Arena[T].new()` / "
+           "`Pool[T, N].new()`), or wrap the value in your "
+           "own shape and implement `Default` for the wrapper.";
+}
+
 bool default_supported(
     const DirectProgram& program, const std::string& normalized,
     std::unordered_set<std::string>& active) {
@@ -157,10 +208,10 @@ namespace admission_detail {
 // reset/len, owned payloads dropped in reverse order) with the
 // identical Pool[T, N] inline-storage surface, and the
 // integer checked_*/wrapping_*/saturating_* families.
-// Registered-but-unlowered methods (byte-position text methods,
-// has_capacity,
-// Span.slice, Vec truncate/clear/reserve/shrink_to_fit, ...) stay
-// rejected.
+// Registered-but-unlowered methods (has_capacity,
+// Vec truncate/clear/reserve/shrink_to_fit, ...) stay rejected.
+// Unknown methods on text never reach admission: sema reports
+// them with the generic text tutor.
 void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     const std::string tag = call.builtinTag.value_or(tail_segment(call.callee));
     const std::string method = tail_segment(tag);
@@ -208,9 +259,11 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // field, a container element, a `T: Default` bound
         // instantiation, generic impls at concrete arguments)
         // lowers the same way hand-written Show dispatch does;
-        // Set/Map/Queue, view, Id/Arena/Pool/Anchor/closure, and
-        // uninstantiated generic-parameter Show/Default and
-        // ArenaError Default stay staged by name. A hand-written
+        // Set/Map/Queue, view, Anchor/closure, and uninstantiated
+        // generic-parameter Show/Default and ArenaError
+        // Default stay staged by name, while Id/Arena/Pool
+        // Show/Default is rejected by design with its own
+        // tutor (no_show_default_design_hint). A hand-written
         // contract method called directly still lowers as an
         // ordinary method call and never reaches this tag; this
         // tag reaches it only through a bound, a derived
@@ -232,6 +285,15 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             const std::string blocker =
                 direct_show_blocker(context.program, receiver.type);
             if (!blocker.empty()) {
+                if (const std::string design =
+                        no_show_default_design_hint(blocker, "Show");
+                    !design.empty()) {
+                    reject_admission(context.where() + ": builtin '" +
+                                     tag + "' on type '" +
+                                     receiver.type +
+                                     "' is rejected by design: " +
+                                     design);
+                }
                 reject_admission(context.where() + ": builtin '" + tag +
                     "' on type '" + receiver.type +
                     "' is not supported by the native backend yet: "
@@ -242,7 +304,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     "(`Vec`/`Array`/`Span`/`Range`) Show, "
                     "hand-written Show dispatch, and ArenaError "
                     "Show lowers natively today; Set/Map/Queue, "
-                    "view, Id/Arena/Pool/Anchor/closure, and "
+                    "view, Anchor/closure, and "
                     "uninstantiated generic-parameter Show lowering "
                     "is staged (frontend tracking only); show a "
                     "field or element that lowers today, or wrap "
@@ -287,6 +349,13 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     " with Default { ... }` by hand and return that "
                     "variant from `default()`.");
             }
+            if (const std::string design =
+                    no_show_default_design_hint(target, "Default");
+                !design.empty()) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' on type '" + call.type +
+                    "' is rejected by design: " + design);
+            }
             reject_admission(context.where() + ": builtin '" + tag +
                 "' on type '" + call.type +
                 "' is not supported by the native backend yet: only "
@@ -295,8 +364,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 "`@derive(Default)` shape, and hand-written "
                 "`implements ... with Default` dispatch Default "
                 "lowers natively today; Set/Map/Queue, view, "
-                "Id/Arena/Pool/Anchor/closure, and "
-                "uninstantiated generic-parameter Default "
+                "Anchor/closure, and uninstantiated "
+                "generic-parameter Default "
                 "lowering is staged (frontend tracking only); "
                 "construct the value explicitly, or write the "
                 "method by hand in an "
@@ -393,6 +462,16 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 ? std::string{}
                 : direct_show_blocker(context.program, arg.type);
             if (!blocker.empty()) {
+                if (const std::string design =
+                        no_show_default_design_hint(blocker, "Show");
+                    !design.empty()) {
+                    reject_admission(
+                        context.where() +
+                        ": builtin 'FString.format' interpolation "
+                        "of type '" +
+                        arg.type + "' is rejected by design: " +
+                        design);
+                }
                 reject_admission(context.where() + ": builtin 'FString.format' "
                     "interpolation of type '" + arg.type +
                     "' is not supported by the native backend yet: "
@@ -402,7 +481,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     "(`Vec`/`Array`/`Span`/`Range`) Show, "
                     "hand-written Show dispatch, and ArenaError "
                     "Show lowers natively today; Set/Map/Queue, "
-                    "view, Id/Arena/Pool/Anchor/closure, and "
+                    "view, Anchor/closure, and "
                     "uninstantiated generic-parameter Show lowering "
                     "is staged (frontend tracking only); "
                     "interpolate a field or element that lowers "
