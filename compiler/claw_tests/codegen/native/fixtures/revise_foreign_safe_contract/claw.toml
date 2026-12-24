@@ -1,7 +1,0 @@
-[project]
-name = "revise_foreign_safe_contract"
-version = "0.1.0"
-edition = "2025"
-
-[dependencies]
-libc = { version = "0.1.0", abi = "c", abs = "safe fn abs(value: Int32) -> Int32", labs = "safe fn labs(value: Int64) -> Int64", isalpha = "safe fn isalpha(value: Int32) -> Int32", toupper = "safe fn toupper(value: Int32) -> Int32" }
