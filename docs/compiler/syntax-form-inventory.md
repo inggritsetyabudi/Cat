@@ -183,13 +183,13 @@ declarations, with non-fatal warnings carried on the module).
 | `String.as_str/clone/len/is_empty/capacity` | accepted+validated | owned storage, recursive cleanup within tested bounds |
 | `String.from(...)` | rejected by name (staged) | non-`Str` sources only (Setya 2026-12-23); `Str` tutored to `value.to_string()`, no non-`Str` source ratified yet (`Char`/`UInt8`/`Span[UInt8]`/`String` named staged), fixtures `revise_bad_string_from_*` |
 | `Vec.len/is_empty/capacity/span/push/try_push/pop` | accepted+validated | plain scalar/Id[T] elements; growth ratified 2026-12-19 |
-| `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | honestly rejected | staged; hint points at push/try_push/pop. `Vec`/`Set`/`Map` have no constructor names (literals only, PRD section 2): an unknown associated name is the generic builtin-type diagnostic tutoring the literal; `Queue.new()` stays staged by name until its literal is decided |
+| `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | honestly rejected | staged; hint points at push/try_push/pop. `Vec`/`Set`/`Map` have no constructor names (literals only, PRD section 2): an unknown associated name is the generic builtin-type diagnostic tutoring the literal; `Queue` is constructed as `Queue[T].default()` + `push` (decided 2026-12-24), its literal stays staged by name tutoring that form, and `Queue.new()` is not Cat |
 | `Span.len/is_empty`, `Array.span()` | accepted+validated | Array.span only Int32/UInt8/Id[T]; no implicit Array-to-Span coercion |
 | `Anchor.new/get` | accepted+validated | bounded payloads |
 | `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | accepted+validated | final Arena surface; `ArenaError` pick is exhaustive |
 | `Char.from(UInt32) -> Maybe[Char]` | accepted+validated | `None` for surrogates and above U+10FFFF |
 | operator methods `equal`/`compare` and custom operators | accepted+validated | return types enforced (Bool/Int32); complete overload library not claimed |
-| `Map`/`Set`/`Queue` methods | honestly rejected | staged with their types |
+| `Map`/`Set`/`Queue` literals, methods, `scan` | honestly rejected | semantics decided 2026-12-24 (`Hash`+`Equal`, deterministic insertion order, minimal surface, Queue mirrors Vec); staged by name in check until the integration gate accepts them |
 
 ## Keywords (lexer vocabulary)
 

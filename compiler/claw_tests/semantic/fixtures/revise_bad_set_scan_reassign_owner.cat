@@ -1,0 +1,12 @@
+// Scanning a Set hands out `ref T` items, so the owner is
+// borrowed for the whole body: replacing it mid-scan would
+// drop the storage under the item ref.
+fn walk(values: Set[Int32], other: Set[Int32]) {
+    var local = values
+    scan item over local {
+        local = other
+        println(item)
+    }
+}
+
+fn main() {}

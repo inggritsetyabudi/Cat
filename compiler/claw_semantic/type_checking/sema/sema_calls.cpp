@@ -37,6 +37,32 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         return true;
     }
 
+    // There is no Queue literal (Setya, 2026-12-24): a bare
+    // `queue(...)` with no function or binding of that name in
+    // scope is the staged literal, named with its one way
+    // instead of an undefined-function error. A user `queue`
+    // function or closure keeps the ordinary call path.
+    if (auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get());
+        calleeIdent && calleeIdent->name == "queue" &&
+        !lookupSymbol(calleeIdent->name) &&
+        !(expectedType && lookupChoiceForType(*expectedType) &&
+          lookupChoiceForType(*expectedType)->variants.contains("queue"))) {
+        for (auto& arg : call->args) {
+            analyzeExpr(arg.get());
+        }
+        reportError(
+            call,
+            "Collection literal `queue(...)` is staged: a Queue "
+            "has no literal form. Hint: construct an empty queue "
+            "with `Queue[T].default()` and add elements with "
+            "`push(value)`; `pop()` takes the front element "
+            "(first in, first out).",
+            "CAT0113");
+        type = makeUnknownType();
+        analysisResult.exprTypes[call] = type;
+        return true;
+    }
+
     // Qualified constructor/method path (`api.Point.new(...)`):
     // a module namespace exposes shared functions to call and
     // shared types to import by name; it is not a type path.
@@ -485,26 +511,66 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     if (const auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
         if (const auto* objectIdent = dynamic_cast<IdentExpr*>(member->object.get())) {
             const std::string owner = canonicalTypeName(objectIdent->name);
-            const bool collectionOwner =
-                !lookupSymbol(objectIdent->name) && owner == "Queue";
-            if (collectionOwner && (member->member == "new" || member->member == "from")) {
-                // PRD section 2 keeps Queue.new() only until its
-                // literal is decided; it does not lower today, so
-                // name the staged boundary instead of a generic
-                // unknown-method failure. Vec/Set/Map have no
-                // constructor names at all (literals only, PRD
-                // section 2): those calls fall through to the
-                // generic builtin-type diagnostic.
+            const bool collectionOwner = !lookupSymbol(objectIdent->name) &&
+                (owner == "Set" || owner == "Map" || owner == "Queue");
+            if (collectionOwner && member->member != "default") {
+                // Set/Map/Queue have exactly one construction
+                // form each (Setya, 2026-12-24): the `set(...)` /
+                // `map{...}` literal or `Type.default()` for
+                // Set/Map, `Queue[T].default()` + `push` for
+                // Queue (its literal is staged). `.new()` /
+                // `.from(...)` are not second spellings, and a
+                // receiver method called through the type name
+                // has no receiver to read.
                 for (auto& arg : call->args) {
                     analyzeExpr(arg.get());
                 }
-                reportError(
-                    call,
-                    "`" + owner + "." + member->member +
-                        "(...)` cannot be used: Queue has no native "
-                        "lowering yet and its literal form is still "
-                        "undecided. Hint: use vec[...] for an owned "
-                        "Vec sequence today.", "CAT0113");
+                std::string spelled = owner +
+                    (owner == "Map" ? "[K, V]" : "[T]");
+                if (!member->typeArgs.empty()) {
+                    auto typeNode = std::make_unique<TypeNode>();
+                    typeNode->span = member->span;
+                    typeNode->name = owner;
+                    for (const auto& arg : member->typeArgs) {
+                        typeNode->params.push_back(cloneTypeNode(*arg));
+                    }
+                    const std::unordered_set<std::string> activeParams(
+                        currentTypeParams.begin(), currentTypeParams.end());
+                    spelled = resolveTypeNode(typeNode.get(), activeParams)
+                                  .describe();
+                }
+                const std::string construction =
+                    owner == "Set"
+                        ? "construct one with the `set(...)` literal, "
+                          "or empty with `Set[T].default()`"
+                    : owner == "Map"
+                        ? "construct one with the `map{...}` literal, "
+                          "or empty with `Map[K, V].default()`"
+                        : "construct an empty queue with "
+                          "`Queue[T].default()` and add elements "
+                          "with `push(value)`; a Queue literal is "
+                          "staged";
+                if (member->member == "new" || member->member == "from") {
+                    reportError(
+                        call,
+                        "`" + spelled + "." + member->member +
+                            "(...)` is not a constructor: " +
+                            construction + ".",
+                        owner == "Queue" ? "CAT0113" : "CAT0103");
+                } else {
+                    reportError(
+                        call,
+                        "`" + member->member + "` is a method of `" +
+                            spelled +
+                            "` and needs a receiver value, so `" +
+                            spelled + "." + member->member +
+                            "(...)` cannot call it through the type "
+                            "name. Hint: " +
+                            construction +
+                            ", then call `" + member->member +
+                            "(...)` on the binding.",
+                        "CAT0116");
+                }
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -864,11 +930,30 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 receiverType.name, member->member), "CAT0103");
                     }
                     signature = &methodSignature->function;
+                    if ((receiverType.name == "Set" ||
+                         receiverType.name == "Map") &&
+                        !receiverType.params.empty() &&
+                        methodSignature->isBuiltin) {
+                        // Every Set/Map method reads keys through
+                        // Hash/Equal storage, so the key gate runs
+                        // at the method call as at construction.
+                        validateCollectionKeyType(
+                            receiverType.params.front(), call,
+                            receiverType.name == "Map" ? "a Map key"
+                                                       : "a Set element");
+                    }
                     if ((receiverType.name == "Vec" &&
                          (member->member == "push" || member->member == "try_push" ||
                           member->member == "pop" || member->member == "replace")) ||
                         (receiverType.name == "Array" &&
-                         member->member == "replace")) {
+                         member->member == "replace") ||
+                        ((receiverType.name == "Set" ||
+                          receiverType.name == "Map") &&
+                         (member->member == "insert" ||
+                          member->member == "remove")) ||
+                        (receiverType.name == "Queue" &&
+                         (member->member == "push" ||
+                          member->member == "pop"))) {
                         vecMethodName = member->member;
                         vecReceiverType = receiverType;
                     }
@@ -1009,6 +1094,24 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             "declare a contract with `fn " + member->member +
                             "(self: ref)` and bound `" + receiverType.name +
                             "` by it.", "CAT0109");
+                    skipCalleeAnalysis = true;
+                } else if (!receiverType.isUnknown() &&
+                           (member->member == "hash" ||
+                            member->member == "equal") &&
+                           !satisfiesContract(
+                               receiverType,
+                               member->member == "hash" ? "Hash" : "Equal",
+                               {}, currentBounds)) {
+                    const std::string contract =
+                        member->member == "hash" ? "Hash" : "Equal";
+                    reportError(
+                        spanOr(member->memberSpan, member->span),
+                        "Type '" + receiverType.describe() +
+                            "' does not implement contract '" +
+                            contract + "', so `" + member->member +
+                            "(...)` is not available." +
+                            hashEqualTutorHint(receiverType, contract),
+                        "CAT0109");
                     skipCalleeAnalysis = true;
                 } else if (!receiverType.isUnknown() &&
                            member->member == "show" &&
@@ -1205,7 +1308,22 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 i == 0) {
                 reportBorrowClosureStore(
                     call->args[i].get(), argType,
-                    "in a Vec with `" + vecMethodName + "(...)`");
+                    "in a " +
+                        (vecReceiverType.has_value()
+                             ? vecReceiverType->name
+                             : std::string("Vec")) +
+                        " with `" + vecMethodName + "(...)`");
+            } else if (vecMethodName == "insert" &&
+                       vecReceiverType.has_value() &&
+                       (vecReceiverType->name == "Set" ||
+                        vecReceiverType->name == "Map")) {
+                // Both insert arguments are stored (a duplicate
+                // key/element drops the incoming one, but the
+                // stored form is the same escape either way).
+                reportBorrowClosureStore(
+                    call->args[i].get(), argType,
+                    "in a " + vecReceiverType->name +
+                        " with `insert(...)`");
             } else if (vecMethodName == "replace" && i == 1) {
                 reportBorrowClosureStore(
                     call->args[i].get(), argType,

@@ -274,11 +274,18 @@ std::optional<size_t> lowerStmt(
             return std::nullopt;
         }
         const auto* scanIterableType = sema.lookupExprType(scan->iterable.get());
+        // Set/Map/Queue scans hand out `ref` items/entries just
+        // like Vec/Array/Span, so the owner is borrowed for the
+        // whole body: mutation or move of the owner mid-scan
+        // conflicts with this borrow in the MIR gate too.
         const bool scanBorrowsIterable = scanIterableType &&
             (scanIterableType->name == "Vec" ||
              scanIterableType->name == "Array" ||
              scanIterableType->name == "Span" ||
-             scanIterableType->name == "Str");
+             scanIterableType->name == "Str" ||
+             scanIterableType->name == "Set" ||
+             scanIterableType->name == "Map" ||
+             scanIterableType->name == "Queue");
         // Root owner behind an inline view iterable, so the scan
         // borrow provenance reaches the binding it actually holds.
         std::string iterableRootKey;

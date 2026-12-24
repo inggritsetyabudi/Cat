@@ -1,0 +1,70 @@
+// Manual Hash/Equal (Setya, 2026-12-24): a choice derives
+// neither contract, so both are written by hand; the manual
+// implementations are honoured by Set/Map key checks and by
+// direct hash()/equal(ref other) calls.
+choice Signal {
+    on
+    off
+}
+
+implements Signal with Hash {
+    fn hash(self: ref) -> UInt64 {
+        pick self {
+            on { return 1 }
+            off { return 0 }
+        }
+    }
+}
+
+implements Signal with Equal {
+    fn equal(self: ref, other: ref Signal) -> Bool {
+        pick self {
+            on {
+                pick other {
+                    on { return true }
+                    off { return false }
+                }
+            }
+            off {
+                pick other {
+                    on { return false }
+                    off { return true }
+                }
+            }
+        }
+    }
+}
+
+shape Key {
+    id: Int32
+}
+
+implements Key with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return self.id as UInt64
+    }
+}
+
+implements Key with Equal {
+    fn equal(self: ref, other: ref Key) -> Bool {
+        return self.id == other.id
+    }
+}
+
+fn main() {
+    val signal: Signal = on
+    val other: Signal = off
+    println(signal.hash())
+    println(signal.equal(ref other))
+    var signals = set(signal)
+    println(signals.contains(ref other))
+    var labels = Map[Key, String].default()
+    val key = Key { id: 7 }
+    println(key.hash())
+    println(key.equal(ref key))
+    val replaced = labels.insert(key, "seven".to_string())
+    pick replaced {
+        Some(old) { println(old) }
+        None { println("new") }
+    }
+}

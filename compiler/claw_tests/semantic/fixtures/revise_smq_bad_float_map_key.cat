@@ -1,0 +1,4 @@
+fn main() {
+    var values = Map[Float64, Int32].default()
+    println(values.len())
+}

@@ -1,0 +1,260 @@
+// Set/Map/Queue native buffer containers: insertion-order
+// storage in the Vec {ptr, len, cap} header, hash-filtered
+// search where equality decides (Token's hand-written Hash is
+// constant, so every candidate collides and Equal alone
+// separates them), literal duplicates keeping the first
+// occurrence and dropping the later one exactly once,
+// Map.insert returning the replaced value in place, removal
+// shifting later elements down, Queue FIFO pop, empty
+// Default, derived Hash/Equal fieldwise, and owned
+// String keys/values/elements dropped exactly once.
+@derive(Hash, Equal)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+shape Token {
+    code: Int32
+    label: String
+}
+
+implements Token with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return 7
+    }
+}
+
+implements Token with Equal {
+    fn equal(self: ref, other: ref Token) -> Bool {
+        return self.code == other.code
+    }
+}
+
+shape Bag {
+    items: Set[Int32]
+    table: Map[Int32, String]
+    queue: Queue[Int32]
+}
+
+fn add_word(words: ref mut Set[String]) -> Bool {
+    return words.insert("zz".to_string())
+}
+
+fn make_set() -> Set[Int32] {
+    return set(9, 9, 8)
+}
+
+fn main() -> Int32 {
+    var numbers = set(3, 1, 3, 2)
+    println(numbers.len())
+    val two = 2
+    println(numbers.contains(ref two))
+    println(numbers.insert(2))
+    println(numbers.insert(4))
+    println(numbers.len())
+    val one = 1
+    println(numbers.remove(ref one))
+    println(numbers.remove(ref one))
+    println(numbers.len())
+    println(numbers.is_empty())
+
+    var words: Set[String] = set("bb".to_string(), "a".to_string(), "bb".to_string())
+    println(words.len())
+    val bb = "bb".to_string()
+    println(words.contains(ref bb))
+    println(words.insert("a".to_string()))
+    println(words.remove(ref bb))
+    println(words.len())
+    println(add_word(ref mut words))
+    println(words.len())
+
+    var points = set(Point { x: 1, y: 2 }, Point { x: 1, y: 2 }, Point { x: 3, y: 4 })
+    println(points.len())
+    val point = Point { x: 3, y: 4 }
+    println(points.contains(ref point))
+    println(points.insert(Point { x: 1, y: 2 }))
+    scan point over points {
+        println(point.x + point.y)
+    }
+
+    var tokens = Set[Token].default()
+    println(tokens.is_empty())
+    println(tokens.insert(Token { code: 1, label: "a".to_string() }))
+    println(tokens.insert(Token { code: 2, label: "bb".to_string() }))
+    println(tokens.insert(Token { code: 1, label: "duplicate".to_string() }))
+    println(tokens.len())
+    scan token over tokens {
+        println(token.label.len())
+    }
+    val probe = Token { code: 3, label: "probe".to_string() }
+    println(tokens.contains(ref probe))
+    val first = Token { code: 1, label: "other".to_string() }
+    println(tokens.contains(ref first))
+    println(tokens.remove(ref first))
+    println(tokens.len())
+
+    var table = map{1: 10, 2: 20, 1: 99}
+    println(table.len())
+    val got_one = table.get(ref one)
+    pick got_one {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    val nine = 9
+    println(table.contains(ref nine))
+    val missing = table.get(ref nine)
+    pick missing {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+
+    var counts: Map[String, Int32] = Map[String, Int32].default()
+    println(counts.is_empty())
+    val inserted = counts.insert("a".to_string(), 1)
+    pick inserted {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    val replaced = counts.insert("a".to_string(), 5)
+    pick replaced {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    println(counts.len())
+    val a_key = "a".to_string()
+    val current = counts.get(ref a_key)
+    pick current {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    val removed = counts.remove(ref a_key)
+    pick removed {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    val removed_again = counts.remove(ref a_key)
+    pick removed_again {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    println(counts.is_empty())
+
+    var names: Map[Int32, String] = Map[Int32, String].default()
+    val name_inserted = names.insert(1, "x".to_string())
+    pick name_inserted {
+        Some(old) { println(old.len()) }
+        None { println("none") }
+    }
+    val name_replaced = names.insert(1, "yy".to_string())
+    pick name_replaced {
+        Some(old) { println(old.len()) }
+        None { println("none") }
+    }
+    val name = names.get(ref one)
+    pick name {
+        Some(value) { println(value.len()) }
+        None { println(0) }
+    }
+    val name_removed = names.remove(ref one)
+    pick name_removed {
+        Some(value) { println(value.len()) }
+        None { println(0) }
+    }
+
+    var queue = Queue[String].default()
+    println(queue.is_empty())
+    queue.push("a".to_string())
+    queue.push("bb".to_string())
+    queue.push("ccc".to_string())
+    println(queue.len())
+    val popped = queue.pop()
+    pick popped {
+        Some(item) { println(item.len()) }
+        None { println(0) }
+    }
+    val popped_again = queue.pop()
+    pick popped_again {
+        Some(item) { println(item.len()) }
+        None { println(0) }
+    }
+    queue.push("dddd".to_string())
+    val popped_third = queue.pop()
+    pick popped_third {
+        Some(item) { println(item.len()) }
+        None { println(0) }
+    }
+    val popped_fourth = queue.pop()
+    pick popped_fourth {
+        Some(item) { println(item.len()) }
+        None { println(0) }
+    }
+    val popped_empty = queue.pop()
+    pick popped_empty {
+        Some(item) { println(item.len()) }
+        None { println(0) }
+    }
+    println(queue.is_empty())
+
+    var grown = Set[Int32].default()
+    var next: Int32 = 0
+    loop next < 50 {
+        val added = grown.insert(next)
+        if added == false {
+            println("duplicate")
+        }
+        next += 1
+    }
+    println(grown.len())
+    val last = 49
+    println(grown.contains(ref last))
+    println(grown.insert(25))
+    println(grown.len())
+
+    var bag = Bag {
+        items: set(5, 6),
+        table: map{7: "seven".to_string()},
+        queue: Queue[Int32].default()
+    }
+    println(bag.items.insert(6))
+    println(bag.items.insert(7))
+    println(bag.items.len())
+    val seven = 7
+    val bag_value = bag.table.get(ref seven)
+    pick bag_value {
+        Some(value) { println(value.len()) }
+        None { println(0) }
+    }
+    bag.queue.push(11)
+    bag.queue.push(22)
+    val bag_popped = bag.queue.pop()
+    pick bag_popped {
+        Some(item) { println(item) }
+        None { println(0) }
+    }
+
+    println(make_set().len())
+
+    val number = 42
+    println(number.hash() == number.hash())
+    val other_number = 43
+    println(number.equal(ref other_number))
+    println(number.equal(ref number))
+    val text: Str = "cat"
+    val same_text: Str = "cat"
+    println(text.hash() == same_text.hash())
+    println(text.equal(ref same_text))
+
+    var tried_queue = Queue[String].default()
+    val tried = tried_queue.try_push("front".to_string())
+    pick tried {
+        Some(item) { println(item.len()) }
+        None { println("stored") }
+    }
+    val tried_popped = tried_queue.pop()
+    pick tried_popped {
+        Some(item) { println(item.len()) }
+        None { println(0) }
+    }
+    return 0
+}

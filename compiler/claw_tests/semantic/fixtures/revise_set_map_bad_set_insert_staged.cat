@@ -1,5 +1,5 @@
 fn add(values: ref mut Set[Int32]) {
-    values.insert(1)
+    println(values.insert(1))
 }
 
 fn main() {}

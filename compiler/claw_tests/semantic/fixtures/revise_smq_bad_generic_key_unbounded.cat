@@ -1,0 +1,7 @@
+fn collect[T](value: T) -> Set[T] {
+    var values = Set[T].default()
+    println(values.insert(value))
+    return values
+}
+
+fn main() {}

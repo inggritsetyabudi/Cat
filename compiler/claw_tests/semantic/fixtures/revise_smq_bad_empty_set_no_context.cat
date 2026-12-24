@@ -1,0 +1,4 @@
+fn main() {
+    val values = set()
+    println(values.len())
+}

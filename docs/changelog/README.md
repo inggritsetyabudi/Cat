@@ -2,8 +2,9 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (292 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (293 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-24-set-map-queue-hash-equal.md`](./2026-12-24-set-map-queue-hash-equal.md) — Set/Map/Queue diputuskan: `Hash` + `Equal`, urutan insertion, permukaan minimal — 24 Des 2026
 - [`2026-12-24-assign-if-expr-ownership-crash.md`](./2026-12-24-assign-if-expr-ownership-crash.md) — Crash checker: assignment agregat owned dari ekspresi `if`/`pick` — 24 Des 2026
 - [`2026-12-24-get-mut-assign-diagnostic.md`](./2026-12-24-get-mut-assign-diagnostic.md) — Diagnostik assignment lewat `get_mut(...)` — 24 Des 2026
 - [`2026-12-24-closure-escape-coded-diagnostic.md`](./2026-12-24-closure-escape-coded-diagnostic.md) — Escape closure pinjam berkode CAT: store langsung ditolak `check`, lewat parameter `CAT0202` di admission — 24 Des 2026

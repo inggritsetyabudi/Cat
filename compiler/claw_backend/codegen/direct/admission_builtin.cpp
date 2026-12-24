@@ -92,6 +92,17 @@ bool default_supported(
         return true;
     }
     switch (resolved->kind) {
+    case DirectTypeKind::Set:
+    case DirectTypeKind::Map:
+    case DirectTypeKind::Queue:
+        // Empty container: no element/key/value is constructed,
+        // so no element Default is required -- Set[Token]
+        // defaults empty even when Token has no Default of its
+        // own. (Vec keeps its established element-mirroring
+        // contract below; the empty Set/Map/Queue is the
+        // frozen default.) The type already resolved above, so
+        // the header layout and drop are defined.
+        return true;
     case DirectTypeKind::Vec:
         // Empty Vec: the frontend admits the contract exactly when
         // the element does, so mirror that even though no element
@@ -237,6 +248,43 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "never lowers as one shared body (frontend tracking "
             "only); call a concrete function or method today.");
     }
+    if (tag == "Set.default" || tag == "Map.default" ||
+        tag == "Queue.default" || tag == "Vec.default") {
+        // Container-spelled Default: the same empty-container
+        // construction as Default.default with the container as
+        // result type. No receiver value and no arguments; a
+        // receiver placeholder naming the family itself is the
+        // static-call spelling, never a value to drop.
+        if (!call.args.empty() ||
+            (call.builtinReceiver.has_value() &&
+             call.builtinReceiver->text != tag.substr(0, tag.find('.')) &&
+             strip_direct_ref(normalize_direct_type(
+                 call.builtinReceiver->type)) !=
+                 strip_direct_ref(normalize_direct_type(call.type)))) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' takes no receiver value and no arguments.");
+        }
+        const std::string target =
+            strip_direct_ref(normalize_direct_type(call.type));
+        const DirectTypeInfo result =
+            require_admitted_type(context, target, "builtin result");
+        const DirectTypeKind expected_kind = tag == "Set.default"
+            ? DirectTypeKind::Set
+            : tag == "Map.default" ? DirectTypeKind::Map
+            : tag == "Queue.default" ? DirectTypeKind::Queue
+                                     : DirectTypeKind::Vec;
+        if (result.kind != expected_kind ||
+            !direct_default_supported(context.program, target)) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' on type '" + call.type +
+                "' is not supported by the native backend yet: "
+                "the result must be the matching Set/Map/Queue/"
+                "Vec container over natively resolved element/"
+                "key/value types; construct it explicitly today.");
+        }
+        require_result_type(target);
+        return;
+    }
     if (tag == "Show.show" || tag == "Default.default") {
         // PRD section 22 point 3: the builtin scalar/text surface
         // lowers natively. Show renders exactly as f-string
@@ -268,6 +316,9 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         // ordinary method call and never reaches this tag; this
         // tag reaches it only through a bound, a derived
         // field/payload, a container element, or an f-string.
+        // Set/Map/Queue Default is the empty container (the
+        // element/key/value contract mirrors Vec); their Show
+        // stays staged by name above.
         const bool show = tag == "Show.show";
         if (!call.args.empty()) {
             reject_admission(context.where() + ": builtin '" + tag +
@@ -360,11 +411,11 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' on type '" + call.type +
                 "' is not supported by the native backend yet: only "
-                "builtin scalar/text/Unit, container (empty Vec, "
-                "elementwise Array, None Maybe), "
-                "`@derive(Default)` shape, and hand-written "
-                "`implements ... with Default` dispatch Default "
-                "lowers natively today; Set/Map/Queue, view, "
+                "builtin scalar/text/Unit, container (empty "
+                "Vec/Set/Map/Queue, elementwise Array, None "
+                "Maybe), `@derive(Default)` shape, and "
+                "hand-written `implements ... with Default` "
+                "dispatch Default lowers natively today; view, "
                 "Anchor/closure, and uninstantiated "
                 "generic-parameter Default "
                 "lowering is staged (frontend tracking only); "
@@ -637,6 +688,308 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         require_result_type("Maybe[Char]");
         return;
     }
+    if (tag == "Hash.hash" || tag == "Equal.equal") {
+        // Key contract (Set/Map): builtin integers/Bool/Char/
+        // USize/Str/String structural, `@derive(Hash)` /
+        // `@derive(Equal)` shape fieldwise, hand-written
+        // `implements ... with Hash` / `with Equal` dispatched
+        // to its method. Anything else rejects by name here,
+        // exactly as Show/Default do, instead of hashing or
+        // comparing storage the contract does not define.
+        const bool hash = tag == "Hash.hash";
+        if (!call.builtinReceiver.has_value()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' has no explicit receiver value.");
+        }
+        const LirValue& receiver = *call.builtinReceiver;
+        const std::string target =
+            strip_direct_ref(normalize_direct_type(receiver.type));
+        const std::string blocker = hash
+            ? direct_hash_blocker(context.program, target)
+            : direct_equal_blocker(context.program, target);
+        if (!blocker.empty()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' on type '" + receiver.type +
+                "' is not supported by the native backend yet: " +
+                (hash ? "Hash" : "Equal") + " on '" + blocker +
+                "' is staged; only builtin integer/Bool/Char/"
+                "USize/Str/String, `@derive(" +
+                (hash ? "Hash" : "Equal") +
+                ")` shape (fieldwise), and hand-written "
+                "`implements ... with " + (hash ? "Hash" : "Equal") +
+                "` dispatch lowers natively today; derive or "
+                "implement the contract for '" + blocker +
+                "', or key the Set/Map by a type that already "
+                "has it today.");
+        }
+        validate_value(context, receiver, receiver.type, tag + " receiver");
+        if (hash) {
+            if (!call.args.empty()) {
+                reject_admission(context.where() +
+                    ": builtin 'Hash.hash' takes no arguments, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            require_result_type("UInt64");
+        } else {
+            if (call.args.size() != 1) {
+                reject_admission(context.where() +
+                    ": builtin 'Equal.equal' takes 1 argument, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            validate_value(
+                context, call.args.front(), "ref " + target,
+                "Equal.equal argument");
+            require_result_type("Bool");
+        }
+        return;
+    }
+    if (tag == "Set.literal" || tag == "Map.literal" ||
+        tag == "Set.insert" || tag == "Set.contains" ||
+        tag == "Set.remove" || tag == "Map.insert" ||
+        tag == "Map.get" || tag == "Map.contains" ||
+        tag == "Map.remove" || tag == "Queue.push" ||
+        tag == "Queue.try_push" || tag == "Queue.pop") {
+        // Buffer containers (insertion order, hash-filtered
+        // search with equality deciding): Set[T] stores T,
+        // Map[K, V] stores Tuple[K, V] pairs, Queue[T] stores
+        // T, all in the Vec {ptr, len, cap} header. Literal
+        // duplicates keep the first occurrence and its
+        // position; the dropped duplicate is dropped exactly
+        // once by the builder. Map.literal arguments are
+        // Tuple[K, V] pairs; an alternating key, value, ...
+        // argument list is accepted as the same literal, and
+        // Map.insert likewise takes (key, value) or one pair.
+        const bool is_set = starts_with(tag, "Set.");
+        const bool is_map = starts_with(tag, "Map.");
+        const DirectTypeKind expected_kind = is_set
+            ? DirectTypeKind::Set
+            : is_map ? DirectTypeKind::Map : DirectTypeKind::Queue;
+        const auto require_key_contract = [&](const std::string& key_type) {
+            const std::string hash_blocker =
+                direct_hash_blocker(context.program, key_type);
+            const std::string equal_blocker =
+                direct_equal_blocker(context.program, key_type);
+            const std::string& blocker =
+                hash_blocker.empty() ? equal_blocker : hash_blocker;
+            if (!blocker.empty()) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' key type '" + key_type +
+                    "' is not supported by the native backend yet: " +
+                    (hash_blocker.empty() ? "Equal" : "Hash") +
+                    " on '" + blocker +
+                    "' is staged; a Set element / Map key needs "
+                    "Hash and Equal (builtin integer/Bool/Char/"
+                    "USize/Str/String, `@derive(Hash, Equal)` "
+                    "shape fieldwise, or hand-written "
+                    "`implements ... with Hash` and `with Equal`); "
+                    "derive or implement both for '" + blocker +
+                    "', or key by a type that already has them "
+                    "today.");
+            }
+        };
+        const auto pair_form = [&](const DirectTypeInfo& container) {
+            // True when every argument is one Tuple[K, V] pair.
+            if (call.args.empty()) {
+                return true;
+            }
+            for (const LirValue& arg : call.args) {
+                if (strip_direct_ref(normalize_direct_type(arg.type)) !=
+                    container.element_type) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (method == "literal") {
+            if (call.builtinReceiver.has_value()) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' must not have a receiver value.");
+            }
+            const DirectTypeInfo result =
+                require_admitted_type(context, call.type, "builtin result");
+            if (result.kind != expected_kind) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' result type '" + call.type + "' is not " +
+                    (is_set ? "Set[T] over a natively resolved element."
+                            : "Map[K, V] over natively resolved key/value."));
+            }
+            require_key_contract(is_set ? result.element_type
+                                        : result.key_type);
+            if (is_set) {
+                for (const LirValue& arg : call.args) {
+                    validate_value(
+                        context, arg, result.element_type,
+                        "Set.literal element");
+                }
+            } else if (pair_form(result)) {
+                for (const LirValue& arg : call.args) {
+                    validate_value(
+                        context, arg, result.element_type,
+                        "Map.literal pair");
+                }
+            } else {
+                if (call.args.size() % 2 != 0) {
+                    reject_admission(context.where() +
+                        ": builtin 'Map.literal' takes Tuple[K, V] "
+                        "pair arguments or alternating key, value "
+                        "arguments, got " +
+                        std::to_string(call.args.size()) +
+                        " argument(s) that are neither.");
+                }
+                for (std::size_t i = 0; i < call.args.size(); ++i) {
+                    validate_value(
+                        context, call.args[i],
+                        i % 2 == 0 ? result.key_type : result.value_type,
+                        i % 2 == 0 ? "Map.literal key"
+                                   : "Map.literal value");
+                }
+            }
+            return;
+        }
+        if (!call.builtinReceiver.has_value()) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' has no explicit receiver value.");
+        }
+        const LirValue& receiver = *call.builtinReceiver;
+        const DirectTypeInfo receiver_type =
+            require_admitted_type(context, receiver.type, "builtin receiver");
+        const auto container = resolve_direct_type(
+            context.program, strip_direct_ref(receiver_type.normalized));
+        if (!container.has_value() || container->kind != expected_kind) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' receiver type '" + receiver.type + "' is not " +
+                (is_set ? "Set[T] over a natively resolved element."
+                 : is_map ? "Map[K, V] over natively resolved key/value."
+                          : "Queue[T] over a natively resolved element."));
+        }
+        validate_value(context, receiver, receiver.type, "builtin receiver");
+        // Queue needs no key contract; Set element and Map key
+        // do, for every searching operation.
+        if (is_set || is_map) {
+            require_key_contract(is_set ? container->element_type
+                                        : container->key_type);
+        }
+        const bool mutating = method == "insert" || method == "remove" ||
+            method == "push" || method == "pop";
+        if (mutating) {
+            // Growth/removal writes the buffer header back into
+            // the owner slot, mirroring Vec.push: the receiver
+            // must resolve to a real address, never a by-value
+            // copy (which would lose the change and free the
+            // old buffer twice) and never through a shared ref.
+            const std::string receiver_type_text =
+                normalize_direct_type(receiver.type);
+            if (starts_with(receiver_type_text, "ref ") &&
+                !starts_with(receiver_type_text, "ref mut ")) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' through shared ref '" + receiver.text +
+                    "' is not supported by the native backend yet.");
+            }
+            const std::string identity =
+                binding_identity(receiver.bindingKey, receiver.text);
+            const auto definition = lookup_definition(context, identity);
+            if (!definition.has_value() ||
+                (definition->kind != Definition::Kind::Object &&
+                 !definition->is_address)) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' receiver '" + receiver.text +
+                    "' does not resolve to a mutable " +
+                    (is_set ? "Set" : is_map ? "Map" : "Queue") +
+                    " place; bind it to a `var` or pass `ref mut` "
+                    "so the change reaches the owner.");
+            }
+        }
+        const std::string key_type =
+            is_map ? container->key_type : container->element_type;
+        if (tag == "Queue.push") {
+            if (call.args.size() != 1) {
+                reject_admission(context.where() +
+                    ": builtin 'Queue.push' takes 1 argument, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            validate_value(
+                context, call.args.front(), container->element_type,
+                "Queue.push argument");
+            require_result_type("Unit");
+            return;
+        }
+        if (tag == "Queue.try_push") {
+            if (call.args.size() != 1) {
+                reject_admission(context.where() +
+                    ": builtin 'Queue.try_push' takes 1 argument, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            validate_value(
+                context, call.args.front(), container->element_type,
+                "Queue.try_push argument");
+            require_result_type("Maybe[" + container->element_type + "]");
+            return;
+        }
+        if (tag == "Queue.pop") {
+            if (!call.args.empty()) {
+                reject_admission(context.where() +
+                    ": builtin 'Queue.pop' takes no arguments, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            require_result_type("Maybe[" + container->element_type + "]");
+            return;
+        }
+        if (tag == "Set.insert") {
+            if (call.args.size() != 1) {
+                reject_admission(context.where() +
+                    ": builtin 'Set.insert' takes 1 argument, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            validate_value(
+                context, call.args.front(), container->element_type,
+                "Set.insert argument");
+            require_result_type("Bool");
+            return;
+        }
+        if (tag == "Map.insert") {
+            if (call.args.size() == 1 &&
+                strip_direct_ref(normalize_direct_type(
+                    call.args.front().type)) == container->element_type) {
+                validate_value(
+                    context, call.args.front(), container->element_type,
+                    "Map.insert pair");
+            } else if (call.args.size() == 2) {
+                validate_value(
+                    context, call.args[0], container->key_type,
+                    "Map.insert key");
+                validate_value(
+                    context, call.args[1], container->value_type,
+                    "Map.insert value");
+            } else {
+                reject_admission(context.where() +
+                    ": builtin 'Map.insert' takes a key and a value "
+                    "(or one Tuple[K, V] pair), got " +
+                    std::to_string(call.args.size()) + " argument(s).");
+            }
+            require_result_type("Maybe[" + container->value_type + "]");
+            return;
+        }
+        // Searching reads/removals borrow the key: contains and
+        // remove on Set/Map, get on Map.
+        if (call.args.size() != 1) {
+            reject_admission(context.where() + ": builtin '" + tag +
+                "' takes 1 argument, got " +
+                std::to_string(call.args.size()) + ".");
+        }
+        validate_value(
+            context, call.args.front(), "ref " + key_type,
+            tag + " argument");
+        if (method == "contains") {
+            require_result_type("Bool");
+        } else if (tag == "Map.get") {
+            require_result_type("Maybe[ref " + container->value_type + "]");
+        } else if (tag == "Map.remove") {
+            require_result_type("Maybe[" + container->value_type + "]");
+        } else {
+            require_result_type("Bool"); // Set.remove
+        }
+        return;
+    }
     if (tag == "Vec.literal") {
         if (call.builtinReceiver.has_value()) {
             reject_admission(context.where() +
@@ -881,6 +1234,10 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "String.len, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
             "Vec.push, Vec.try_push, Vec.pop, Array.len, Array.is_empty, "
+            "Set.literal, Set.insert, Set.contains, Set.remove, Set.len, "
+            "Set.is_empty, Map.literal, Map.insert, Map.get, Map.contains, "
+            "Map.remove, Map.len, Map.is_empty, Queue.push, Queue.try_push, Queue.pop, "
+            "Queue.len, Queue.is_empty, Hash.hash, Equal.equal, "
             "Array.replace, Vec.replace, "
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
@@ -973,9 +1330,10 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     if (is_sized_method) {
         if (receiver_base != "Str" && receiver_base != "String" &&
             receiver_base != "Span" && receiver_base != "Vec" &&
-            receiver_base != "Array") {
+            receiver_base != "Set" && receiver_base != "Map" &&
+            receiver_base != "Queue" && receiver_base != "Array") {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
-                receiver.type + "' is not Str, String, Span, Vec or Array.");
+                receiver.type + "' is not Str, String, Span, Vec, Set, Map, Queue or Array.");
         }
         validate_value(context, receiver, receiver.type, "builtin receiver");
         require_result_type(method == "len" ? "USize" : "Bool");

@@ -1,0 +1,5 @@
+contract Hash {
+    fn hash(self: ref) -> UInt64
+}
+
+fn main() {}

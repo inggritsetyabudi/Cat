@@ -111,6 +111,13 @@ bool isBuiltinContractName(const std::string& name);
 // fall back to the derive/implements hint those types can use.
 std::string builtinNoShowDefaultHint(const ResolvedType& type,
                                      const std::string& contract);
+// Tutor tail for a type with no `Hash`/`Equal` (Setya,
+// 2026-12-24): Float is excluded by design, a choice derives
+// neither (manual `implements` only), a shape derives both
+// field by field, and every other builtin is wrapped in a
+// shape with a manual implementation.
+std::string hashEqualTutorHint(const ResolvedType& type,
+                               const std::string& contract);
 std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type);
 
 } // namespace sema_detail

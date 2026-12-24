@@ -686,17 +686,35 @@ std::optional<DirectTypeInfo> resolve_type(
             info.owned_drop = true;
             return info;
         }
-        // The same cycle through Vec[T] (Node { kids: Vec[Node] },
-        // reached again through a nested Vec[Node] element): the
-        // buffer header layout is known without resolving the
-        // element again; drop recurses through the outlined Vec
-        // glue, reverse order, exactly once per element.
-        if (parsed.has_value() && !parsed->is_ref && parsed->base == "Vec" &&
-            parsed->args.size() == 1 && !is_direct_ref_type(parsed->args.front())) {
+        // The same cycle through a buffer container (Node { kids:
+        // Vec[Node] }, Set[Node], Queue[Node], or Map[K, Node]
+        // reached again through the recursive element/value):
+        // the {ptr, len, cap} header layout is known without
+        // resolving the element again; drop recurses through the
+        // outlined buffer glue, reverse order, exactly once per
+        // element/pair.
+        if (parsed.has_value() && !parsed->is_ref &&
+            (((parsed->base == "Vec" || parsed->base == "Set" ||
+               parsed->base == "Queue") &&
+              parsed->args.size() == 1 &&
+              !is_direct_ref_type(parsed->args.front())) ||
+             (parsed->base == "Map" && parsed->args.size() == 2 &&
+              !is_direct_ref_type(parsed->args[0]) &&
+              !is_direct_ref_type(parsed->args[1])))) {
             DirectTypeInfo info;
             info.normalized = normalized;
-            info.kind = DirectTypeKind::Vec;
-            info.element_type = parsed->args.front();
+            info.kind = parsed->base == "Vec" ? DirectTypeKind::Vec
+                : parsed->base == "Set"       ? DirectTypeKind::Set
+                : parsed->base == "Queue"     ? DirectTypeKind::Queue
+                                              : DirectTypeKind::Map;
+            if (info.kind == DirectTypeKind::Map) {
+                info.key_type = parsed->args[0];
+                info.value_type = parsed->args[1];
+                info.element_type = "Tuple[" + parsed->args[0] + ", " +
+                    parsed->args[1] + "]";
+            } else {
+                info.element_type = parsed->args.front();
+            }
             info.size_bytes = 24;
             info.align_bytes = 8;
             info.owned_drop = true;
@@ -713,14 +731,22 @@ std::optional<DirectTypeInfo> resolve_type(
             const auto element_parsed = parse_type(parsed->args.front());
             const auto length = parse_array_length(parsed->args[1]);
             const std::size_t element_size =
-                element_parsed.has_value() && element_parsed->base == "Vec"
+                element_parsed.has_value() &&
+                        (element_parsed->base == "Vec" ||
+                         element_parsed->base == "Set" ||
+                         element_parsed->base == "Map" ||
+                         element_parsed->base == "Queue")
                     ? 24
                     : 8;
             if (element_parsed.has_value() && !element_parsed->is_ref &&
                 (element_parsed->base == "Arena" ||
                  element_parsed->base == "Anchor" ||
-                 element_parsed->base == "Vec") &&
-                element_parsed->args.size() == 1 &&
+                 element_parsed->base == "Vec" ||
+                 element_parsed->base == "Set" ||
+                 element_parsed->base == "Queue" ||
+                 element_parsed->base == "Map") &&
+                element_parsed->args.size() ==
+                    (element_parsed->base == "Map" ? 2u : 1u) &&
                 !is_direct_ref_type(element_parsed->args.front()) &&
                 length.has_value() &&
                 *length <= kMaxTypeSizeBytes / element_size) {
@@ -1021,6 +1047,77 @@ std::optional<DirectTypeInfo> resolve_type(
         info.owned_drop = true;
         return finish(info);
     }
+    if ((base == "Set" || base == "Queue") && parsed->args.size() == 1) {
+        // Owned heap buffer {ptr, len, cap}, the Vec layout;
+        // Set[T] elements and Queue[T] elements take the
+        // collection element boundary above, owned drop elements
+        // included. Whether T may be a Set element at all (Hash
+        // and Equal) is checked at the Set operations, exactly
+        // as Show is checked at its use: the storage layout and
+        // drop are defined for every resolved element. The
+        // builder drops remaining elements in reverse order
+        // through the outlined buffer glue, then frees the
+        // buffer exactly once.
+        const std::string& element_type = parsed->args.front();
+        if (!resolve_collection_element(program, element_type, active, true)
+                 .has_value()) {
+            return finish(std::nullopt);
+        }
+        info.kind = base == "Set" ? DirectTypeKind::Set
+                                  : DirectTypeKind::Queue;
+        info.element_type = element_type;
+        info.size_bytes = 24;
+        info.align_bytes = 8;
+        info.owned_drop = true;
+        return finish(info);
+    }
+    if (base == "Map" && parsed->args.size() == 2) {
+        // Owned heap buffer {ptr, len, cap} of Tuple[K, V] pairs
+        // in insertion order. Key and value each take the
+        // collection element boundary above (owned, borrow-free;
+        // a Str key/value cannot be stored), and the pair takes
+        // the ordinary tuple layout, so pair drop is the tuple
+        // drop (key then value) and the buffer drop is the Vec
+        // glue over the pair type. Whether K may be a Map key
+        // (Hash and Equal) is checked at the Map operations.
+        const std::string& key_type = parsed->args[0];
+        const std::string& value_type = parsed->args[1];
+        const auto key =
+            resolve_collection_element(program, key_type, active, true);
+        const auto value =
+            resolve_collection_element(program, value_type, active, true);
+        if (!key.has_value() || !value.has_value()) {
+            return finish(std::nullopt);
+        }
+        info.kind = DirectTypeKind::Map;
+        info.key_type = key_type;
+        info.value_type = value_type;
+        info.element_type = "Tuple[" + key_type + ", " + value_type + "]";
+        // Pair fields mirror the tuple layout. A recursive key/
+        // value currently being resolved (Node { m: Map[String,
+        // Node] }) carries the collection placeholder size
+        // here; the header layout never depends on it and the
+        // builder re-resolves the pair type itself, where the
+        // cycle passes through this Map and the true tuple
+        // layout is computed.
+        std::size_t offset = 0;
+        std::size_t pair_align = 1;
+        const std::pair<std::string, DirectTypeInfo> pair_fields[2] = {
+            {key_type, *key}, {value_type, *value}};
+        for (std::size_t i = 0; i < 2; ++i) {
+            offset = round_up_to(offset, pair_fields[i].second.align_bytes);
+            info.fields.push_back(DirectFieldInfo{
+                std::to_string(i), pair_fields[i].first, offset,
+                pair_fields[i].second.size_bytes,
+                pair_fields[i].second.align_bytes});
+            offset += pair_fields[i].second.size_bytes;
+            pair_align = std::max(pair_align, pair_fields[i].second.align_bytes);
+        }
+        info.size_bytes = 24;
+        info.align_bytes = 8;
+        info.owned_drop = true;
+        return finish(info);
+    }
     if (starts_with(normalized, "fn(")) {
         // Closure value (PRD section 22 point 10): fat pointer
         // {code, env}, owned drop releases a heap environment
@@ -1235,14 +1332,17 @@ bool direct_param_is_address(
     const std::string base = bracket == std::string::npos
         ? stripped
         : stripped.substr(0, bracket);
-    // A borrowed Vec carries the owner's buffer-header address, not a
-    // by-value copy: push/try_push/pop write ptr/len/cap back into
-    // the owner slot, and a copy would lose the growth. A borrowed
+    // A borrowed Vec/Set/Map/Queue carries the owner's
+    // buffer-header address, not a by-value copy: push/insert/
+    // remove/pop write ptr/len/cap back into the owner slot, and
+    // a copy would lose the growth (and a Map.get ref must name
+    // the owner's pair, not a snapshot's). A borrowed
     // Pool/Array likewise carries the owner's inline-storage
     // address: alloc/reset/index stores/replace/span must reach
     // the caller's storage, and an owned-element Array copy would
     // drop the same elements twice.
-    if (base == "Vec" || base == "Pool" || base == "Array" ||
+    if (base == "Vec" || base == "Set" || base == "Map" ||
+        base == "Queue" || base == "Pool" || base == "Array" ||
         find_direct_shape(program, base) != nullptr ||
         find_direct_choice(program, base) != nullptr) {
         return true;

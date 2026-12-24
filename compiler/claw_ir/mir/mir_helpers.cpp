@@ -209,6 +209,23 @@ std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const Ca
     }
     if (const auto methodSignature = sema.lookupMethodSignature(call->callee.get(), call->args.size());
         methodSignature.has_value()) {
+        if (methodSignature->contractName == "Hash" ||
+            methodSignature->contractName == "Equal") {
+            // The key contracts tag exactly Hash.hash /
+            // Equal.equal whether the implementation is builtin,
+            // derived, or hand-written, so MIR/LIR and admission
+            // track one operation per contract method.
+            return methodSignature->contractName + "." + methodSignature->name;
+        }
+        if (methodSignature->contractName == "Default" &&
+            (methodSignature->receiverType.name == "Set" ||
+             methodSignature->receiverType.name == "Map" ||
+             methodSignature->receiverType.name == "Queue")) {
+            // Empty-collection construction tags by receiver
+            // (Set.default / Map.default / Queue.default), not
+            // as a generic Default contract call.
+            return methodSignature->receiverType.name + ".default";
+        }
         if ((methodSignature->contractName == "Show" ||
              methodSignature->contractName == "Default") &&
             (methodSignature->isBuiltin || methodSignature->isDerived)) {

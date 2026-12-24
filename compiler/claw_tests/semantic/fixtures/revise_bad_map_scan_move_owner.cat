@@ -1,0 +1,15 @@
+// Scanning a Map hands out `ref (K, V)` entries, so the owner
+// is borrowed for the whole body: moving it mid-scan would
+// drop the storage under the entry ref.
+fn walk(entries: Map[String, Int32]) {
+    var local = entries
+    scan entry over local {
+        val moved = local
+        println(entry.1)
+        scan again over moved {
+            println(again.1)
+        }
+    }
+}
+
+fn main() {}

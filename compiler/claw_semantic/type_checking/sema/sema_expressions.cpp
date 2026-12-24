@@ -209,7 +209,167 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             type = std::move(tupleType);
         }
     } else if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
-        if (arrayExpr->isVec) {
+        if (arrayExpr->isSet || arrayExpr->isMap) {
+            // `set(...)` / `map{k: v}` literals (Setya,
+            // 2026-12-24): insertion-ordered; a duplicate set
+            // element keeps the first (the incoming value is
+            // dropped once), a duplicate map key replaces the
+            // value at its first position (the incoming key is
+            // dropped once). Elements/keys/values are owned
+            // values evaluated left to right; the key type must
+            // implement `Hash` + `Equal`.
+            const bool isMap = arrayExpr->isMap;
+            const std::string collectionName = isMap ? "Map" : "Set";
+            const bool expectedCollection = expectedType &&
+                expectedType->name == collectionName &&
+                expectedType->params.size() == (isMap ? 2u : 1u) &&
+                expectedType->viewKind.empty();
+            if (arrayExpr->elements.empty() && !expectedCollection) {
+                reportError(
+                    arrayExpr,
+                    "Empty `" + std::string(isMap ? "map{}" : "set()") +
+                        "` needs a type from context. Hint: annotate "
+                        "it, for example `val values: " +
+                        std::string(isMap ? "Map[Int32, Int32] = map{}"
+                                          : "Set[Int32] = set()") +
+                        "`, pass it where a " + collectionName +
+                        " parameter or return type is expected, or "
+                        "construct the empty collection with `" +
+                        std::string(isMap ? "Map[K, V].default()"
+                                          : "Set[T].default()") +
+                        "`.",
+                    "CAT0117");
+            }
+            std::vector<ResolvedType> elementTypes;
+            elementTypes.reserve(arrayExpr->elements.size());
+            for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                const ResolvedType* expectedElement = nullptr;
+                if (expectedCollection) {
+                    expectedElement = &expectedType->params[isMap && i % 2 == 1 ? 1 : 0];
+                }
+                elementTypes.push_back(
+                    analyzeExpr(arrayExpr->elements[i].get(), expectedElement));
+                if (expectedCollection) {
+                    reportBorrowClosureStore(
+                        arrayExpr->elements[i].get(), elementTypes.back(),
+                        isMap ? (i % 2 == 1 ? "as a Map value"
+                                            : "as a Map key")
+                              : "in a Set literal");
+                }
+            }
+            // One key type (and, for a map, one value type):
+            // from context when given, else inferred from the
+            // first concrete element in each position, exactly
+            // like the vec literal.
+            const auto inferPosition = [&](bool valuePosition) {
+                if (expectedCollection) {
+                    return expectedType->params[valuePosition ? 1 : 0];
+                }
+                ResolvedType inferred = makeUnknownType();
+                for (size_t i = 0; i < elementTypes.size(); ++i) {
+                    if (isMap && (i % 2 == 1) != valuePosition) {
+                        continue;
+                    }
+                    const ResolvedType& candidate = elementTypes[i];
+                    if (isIntegerLiteralType(candidate)) {
+                        // Tentative Int32: a later concrete
+                        // element type still wins and the literal
+                        // adapts to it, but `set(1, "two")` is an
+                        // element mismatch, not a String set with
+                        // an ill-fitting literal.
+                        continue;
+                    }
+                    if (candidate.isUnknown() ||
+                        candidate.name == "Float128" ||
+                        (candidate.name != "FloatLiteral" &&
+                         typeContainsBorrowedStorage(candidate))) {
+                        continue; // reported per element below
+                    }
+                    const ResolvedType normalized =
+                        candidate.name == "FloatLiteral"
+                            ? makePlainType("Float64")
+                            : candidate;
+                    if (inferred.isUnknown()) {
+                        inferred = normalized;
+                    }
+                }
+                return inferred.isUnknown() ? makePlainType("Int32")
+                                            : inferred;
+            };
+            const ResolvedType keyType = inferPosition(false);
+            const ResolvedType valueType =
+                isMap ? inferPosition(true) : keyType;
+            for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                const bool valuePosition = isMap && i % 2 == 1;
+                const ResolvedType& targetType =
+                    valuePosition ? valueType : keyType;
+                const std::string role = isMap
+                    ? (valuePosition ? "Map literal values"
+                                     : "Map literal keys")
+                    : "Set literal elements";
+                ResolvedType& actualType = elementTypes[i];
+                if (!expectedCollection &&
+                    actualType.name == "Float128") {
+                    reportError(
+                        arrayExpr->elements[i].get(),
+                        collectionName +
+                            " element type 'Float128' is staged: "
+                            "Float128 is planned for v0.4. Hint: use "
+                            "Float64 elements today.",
+                        "CAT0113");
+                    continue;
+                }
+                if (!expectedCollection &&
+                    actualType.name != "FloatLiteral" &&
+                    !actualType.isUnknown() &&
+                    typeContainsBorrowedStorage(actualType)) {
+                    reportError(
+                        arrayExpr->elements[i].get(),
+                        collectionName +
+                            " stores owned values; borrowed type '" +
+                            actualType.describe() +
+                            "' cannot be stored. Hint: store owned "
+                            "values instead, for example "
+                            "`view.to_string()` for text.",
+                        "CAT0114");
+                    continue;
+                }
+                if (isIntegerLiteralType(actualType) &&
+                    (isIntegerLikeTypeName(targetType.name) ||
+                     targetType.name == "Float32" ||
+                     targetType.name == "Float64")) {
+                    validateInferredIntegerLiteral(
+                        arrayExpr->elements[i].get(), targetType.name);
+                    actualType = targetType;
+                    analysisResult.exprTypes[arrayExpr->elements[i].get()] =
+                        actualType;
+                }
+                if (actualType.name == "FloatLiteral" &&
+                    (targetType.name == "Float32" ||
+                     targetType.name == "Float64")) {
+                    actualType = targetType;
+                    analysisResult.exprTypes[arrayExpr->elements[i].get()] =
+                        actualType;
+                }
+                if (!actualType.isUnknown() &&
+                    !canAssignType(actualType, targetType)) {
+                    reportError(
+                        arrayExpr->elements[i].get(),
+                        role + " must have type " +
+                            targetType.describe() + "; got " +
+                            actualType.describe() + ".",
+                        "CAT0101");
+                }
+            }
+            validateCollectionKeyType(
+                keyType, arrayExpr,
+                isMap ? "a Map key" : "a Set element");
+            type = makeOwnedType(collectionName);
+            type.params.push_back(keyType);
+            if (isMap) {
+                type.params.push_back(valueType);
+            }
+        } else if (arrayExpr->isVec) {
             // `vec[...]` with unrestricted element T (PRD section
             // 22 point 5), including drop types. Borrowed elements
             // and Float128 stay rejected by name below; general
@@ -728,11 +888,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             canonicalTypeName(ident->name) == "Map" ||
                             canonicalTypeName(ident->name) == "Queue")) {
             ident->name = canonicalTypeName(ident->name);
-            // A known staged collection type spelled as a value is
-            // not an undefined variable: name the type, its staged
-            // literal/storage boundary, and the sequence that works
-            // today. `.new()` is not the way out (removed for
-            // Set/Map, staged for Queue).
+            // A known collection type spelled as a value is not
+            // an undefined variable: name the type and the one
+            // construction form it has. `.new()` is not the way
+            // out for any of the three.
             reportError(
                 ident,
                 "`" + ident->name + "` is a type, not a value; write `" +
@@ -740,21 +899,18 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     (ident->name == "Map" ? "[K, V]` as a type. "
                                           : "[T]` as a type. ") +
                     (ident->name == "Queue"
-                         ? "Queue is staged: it has no native lowering "
-                           "yet and its literal form is still "
-                           "undecided. Hint: use vec[...] for an "
-                           "owned sequence today."
-                         : "The `" +
+                         ? "Hint: construct an empty queue with "
+                           "`Queue[T].default()` and grow it with "
+                           "`push`; a Queue literal is staged."
+                         : "Hint: construct one with the `" +
                                std::string(ident->name == "Set"
                                                ? "set(...)"
                                                : "map{...}") +
-                               "` literal and " + ident->name +
-                               " storage are staged, so no " +
+                               "` literal, or empty with `" +
                                ident->name +
-                               " value can be constructed yet. Hint: "
-                               "use vec[...] for an owned Vec sequence "
-                               "today; there is no Set or Map "
-                               "replacement yet."), "CAT0113");
+                               (ident->name == "Map" ? "[K, V]"
+                                                     : "[T]") +
+                               ".default()`."), "CAT0116");
             type = makeUnknownType(ident->name);
         } else if (!sym) {
             if (!rejectBareNameValue(ident, sym, type)) {
@@ -795,7 +951,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
     } else if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
         // `Arena[T]` / `Pool[T, N]` / `Id[T]` spelled as a value (not
         // a constructor call) reaches here through the parser type
-        // encoding. The staged collections `Set[T]` / `Map[K, V]` /
+        // encoding. The collections `Set[T]` / `Map[K, V]` /
         // `Queue[T]` reach here the same way; without this they were
         // misread as indexing an undefined variable.
         if (auto* headIdent = dynamic_cast<IdentExpr*>(index->object.get());
@@ -833,38 +989,35 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 spelled = headIdent->name + "[" +
                     resolveTypeNode(payloadNode.get(), {}).describe() + "]";
             }
-            // `.new()` is the way out only for Arena/Pool: it was
-            // removed for Set/Map in favour of the staged literals,
-            // and Queue's constructor is staged with its literal.
-            const bool stagedCollection = headIdent->name == "Set" ||
+            // `.new()` is the way out only for Arena/Pool:
+            // Set/Map construct from their literals or
+            // `default()`, and a Queue literal is staged behind
+            // `Queue[T].default()` + `push`.
+            const bool collectionType = headIdent->name == "Set" ||
                 headIdent->name == "Map" || headIdent->name == "Queue";
             reportError(
                 index,
-                stagedCollection
+                collectionType
                     ? "`" + spelled +
                           "` is a type, not a value; " +
                           (headIdent->name == "Queue"
-                               ? "Queue is staged: it has no native "
-                                 "lowering yet and its literal form is "
-                                 "still undecided. Hint: use vec[...] "
-                                 "for an owned sequence today."
-                               : "the `" +
+                               ? "construct an empty queue with `" +
+                                     spelled +
+                                     ".default()` and grow it with "
+                                     "`push`; a Queue literal is "
+                                     "staged."
+                               : "construct one with the `" +
                                      std::string(headIdent->name == "Set"
                                                      ? "set(...)"
                                                      : "map{...}") +
-                                     "` literal and " + headIdent->name +
-                                     " storage are staged, so no " +
-                                     headIdent->name +
-                                     " value can be constructed yet. "
-                                     "Hint: use vec[...] for an owned "
-                                     "Vec sequence today; there is no "
-                                     "Set or Map replacement yet.")
+                                     "` literal, or empty with `" +
+                                     spelled + ".default()`.")
                     : headIdent->name != "Id"
                     ? "`" + spelled + "` is a type, not a value; construct one with `" +
                           spelled + ".new()`."
                     : "`" + spelled +
-                          "` cannot be constructed directly; handles only come from "
-                          "`arena.alloc(...)` or `arena.try_alloc(...)`.", "CAT0113");
+                          "` cannot be constructed directly; handles only come from " +
+                          "`arena.alloc(...)` or `arena.try_alloc(...)`.", "CAT0116");
             type = makeUnknownType(headIdent->name);
             analysisResult.exprTypes[expr] = type;
             return type;
@@ -984,7 +1137,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     index,
                     "Type '" + objectType.describe() +
                         "' does not support index access." +
-                        builtin_methods::stagedCollectionHint(objectType.name), "CAT0101");
+                        builtin_methods::collectionUseHint(objectType.name), "CAT0101");
             }
         }
     } else if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
@@ -1221,7 +1374,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         binary,
                         "Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair, got " +
                             leftType.describe() + " and " + rightType.describe() + "." +
-                            builtin_methods::stagedCollectionHint(rightType.name), "CAT0101");
+                            builtin_methods::collectionUseHint(rightType.name), "CAT0101");
                 }
                 type = makeUnknownType();
             }
@@ -1630,6 +1783,21 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         spanOr(member->memberSpan, member->span),
                         builtin_methods::unratifiedBuiltinMethodMessage(
                             objectType.name, member->member), "CAT0103");
+                } else {
+                    // A method is not a value: Cat has no method
+                    // tear-off, so reading `values.insert` without
+                    // calling it cannot type as an unknown binding
+                    // that only fails later.
+                    reportError(
+                        spanOr(member->memberSpan, member->span),
+                        "`" + member->member + "` is a method of `" +
+                            objectType.describe() +
+                            "`, not a value. Hint: call it on the "
+                            "receiver, for example `value." +
+                            member->member +
+                            "(...)`; to pass behaviour around, wrap "
+                            "the call in a closure.",
+                        "CAT0116");
                 }
                 type = makeUnknownType(member->member);
             } else if (objectType.name == "Tuple") {

@@ -1,0 +1,29 @@
+// Queue construction is default() plus push; pop returns the
+// oldest element as an owned Maybe[T] (must-use), and scanning
+// a temporary Queue borrows it for the body and drops it
+// exactly once at scan exit. Mutating after a scan is fine.
+fn make() -> Queue[String] {
+    var values = Queue[String].default()
+    values.push("first".to_string())
+    values.push("second".to_string())
+    return values
+}
+
+fn main() {
+    var values = make()
+    println(values.len())
+    println(values.is_empty())
+    val popped = values.pop()
+    pick popped {
+        Some(item) { println(item) }
+        None { println("empty") }
+    }
+    scan item over values {
+        println(item)
+    }
+    values.push("third".to_string())
+    scan item over make() {
+        println(item)
+    }
+    println(values.len())
+}

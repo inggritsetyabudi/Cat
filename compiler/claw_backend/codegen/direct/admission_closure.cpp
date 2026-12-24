@@ -56,6 +56,9 @@ bool contains_borrowed_storage(
         return true;
     case DirectTypeKind::Array:
     case DirectTypeKind::Vec:
+    case DirectTypeKind::Set:
+    case DirectTypeKind::Map:
+    case DirectTypeKind::Queue:
     case DirectTypeKind::Anchor:
     case DirectTypeKind::Arena:
     case DirectTypeKind::Pool:

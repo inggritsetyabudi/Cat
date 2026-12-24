@@ -1,0 +1,12 @@
+@derive(Hash)
+shape Point {
+    x: Int32
+}
+
+implements Point with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return 1
+    }
+}
+
+fn main() {}

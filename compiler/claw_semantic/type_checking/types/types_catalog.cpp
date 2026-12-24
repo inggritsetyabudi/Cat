@@ -400,9 +400,13 @@ ResolvedType TypeCatalog::resolveType(
             return self(self, param);
         });
     };
+    // Maybe[ref T] is a tracked borrow carrier: Maybe[ref Str]
+    // from a Str range view and Maybe[ref V] from Map.get
+    // (Setya, 2026-12-24) both root the payload borrow in the
+    // owner the value came from; it is not stored payload.
     const bool trackedMaybeStr = type.name == "Maybe" && type.params.size() == 1 &&
-        type.params.front().name == "Str" && type.params.front().isView() &&
-        type.params.front().viewKind == "ref" && type.params.front().params.empty() &&
+        type.params.front().isView() &&
+        type.params.front().viewKind == "ref" &&
         type.params.front().scopeName.empty() && type.params.front().viewScope.empty();
     // Maybe[Span[T]] is the try_span result (PRD section 22 point
     // 4): the span inside is a tracked borrow rooted in the source
@@ -473,55 +477,18 @@ ResolvedType TypeCatalog::resolveType(
     }
 
     // Unit is a storable value (PRD section 22 point 12) and a
-    // collection element (point 5): Array[Unit, N], Vec[Unit] and
-    // Span[Unit] are admitted with a one-byte dummy slot stride
-    // (the layout model's max(size, 1) stride), as are
-    // Arena[Unit]/Pool[Unit, N] payloads and Maybe[Unit]. Only
-    // Set/Map/Queue Unit elements stay staged by name in check,
-    // with their storage.
-    if (collectionType && type.name != "Array" && type.name != "Vec" &&
-        type.name != "Span" && type.category != TypeCategory::Unknown) {
-        const size_t elementParams =
-            type.name == "Array" ? std::min<size_t>(type.params.size(), 1)
-                                 : type.params.size();
-        for (size_t i = 0; i < elementParams; ++i) {
-            if (type.params[i].name == "Unit" && type.params[i].params.empty() &&
-                type.params[i].viewKind.empty()) {
-                if (diagnostics) {
-                    diagnostics->push_back(Diagnostic{
-                        "semantic",
-                        "'Unit' cannot be stored inside '" + type.describe() +
-                            "' yet: collection elements of type Unit are "
-                            "staged. Hint: store a plain value or "
-                            "Maybe[Unit] today.",
-                        node->params.size() > i && node->params[i]
-                            ? node->params[i]->span
-                            : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0113"});
-                }
-                type.category = TypeCategory::Unknown;
-                break;
-            }
-        }
-    }
+    // collection element (point 5): Array[Unit, N], Vec[Unit],
+    // Span[Unit], Queue[Unit] and a Map value of Unit are all
+    // admitted. A Set element or Map key of Unit is rejected by
+    // the Hash/Equal key gate at construction/use instead,
+    // because Unit implements neither contract.
 
-    // Set[T]/Map[K, V] are tracked in the frontend (type, element
-    // rules, HIR/MIR/LIR) with no storage representation or native
-    // lowering yet; admission rejects them by name and their
-    // methods/literals stay staged in sema. Queue is not part of
-    // the section 22 decision, so its type stays staged by name
-    // in check instead of passing and lowering as a bare pointer
-    // on the legacy path.
-    if (type.name == "Queue" && type.category != TypeCategory::Unknown) {
-        if (diagnostics) {
-            diagnostics->push_back(Diagnostic{
-                "semantic",
-                "Type `" + type.describe() + "` is staged: Queue has no native "
-                "lowering yet. Hint: use vec[...] for an owned sequence today.",
-                node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0113"});
-        }
-        type.category = TypeCategory::Unknown;
-    }
-
+    // Set[T]/Map[K, V]/Queue[T] are frontend-tracked (type,
+    // element rules, methods, literals, scan, HIR/MIR/LIR tags)
+    // with no storage representation or native lowering yet;
+    // backend admission rejects them by name. `check` admits
+    // the types themselves so the frontend surface is fully
+    // checked before that boundary.
     return type;
 }
 

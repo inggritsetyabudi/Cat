@@ -118,3 +118,7 @@ nama tipe/kontrak builtin bebas kapital dan artinya sama; tipe buatan pengguna t
 ## Keputusan self-hosting 23 Des 2026: mulai 0.5, penuh menuju 1.0
 
 Self-hosting Cat dimulai pada 0.5 (lexer/parser ditulis dalam Cat sesudah prasyarat stdlib Cat/IO/Set-Map/foreign pada 0.4) dan self-hosted penuh menuju 1.0 lewat sema/ownership/backend; selesai bila stage1 hasil bootstrap meng-compile dirinya menjadi stage2, stage2 membangun stage3 yang setara, dan gate penuh hijau; LLVM/LLD tetap library asing dan Claw C++ tetap bootstrap sampai stage2 terbukti.
+
+## Keputusan Set/Map/Queue 24 Des 2026: `Hash` + `Equal`, urutan insertion, permukaan minimal
+
+Setya menyetujui rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` memakai dua kontrak builtin `Hash` dan `Equal` (bukan satu kontrak gabungan), iterasi mengikuti urutan insertion secara deterministik, permukaan method minimal `insert`/`get`/`contains`/`remove`/`len`/`is_empty` plus `scan`, `Queue` mencerminkan `Vec` (`push`/`try_push`/`pop`), literal `set(...)`/`map{...}` adalah konstruksi `Set`/`Map`, dan literal `Queue` staged (`Queue[T].default()` + `push` adalah satu-satunya cara hari ini).

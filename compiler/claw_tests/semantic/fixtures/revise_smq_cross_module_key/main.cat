@@ -1,0 +1,11 @@
+import src.key.{ Key }
+
+fn main() {
+    var keys = Set[Key].default()
+    val key = Key.new(7)
+    println(key.hash())
+    println(key.equal(ref key))
+    println(keys.contains(ref key))
+    println(keys.insert(key))
+    println(keys.len())
+}

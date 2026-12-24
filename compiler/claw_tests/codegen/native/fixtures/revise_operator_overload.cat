@@ -7,9 +7,9 @@ contract Add {
     fn add(self: ref, other: ref Vector2) -> Vector2
 }
 
-contract Equal {
-    fn equal(self: ref, other: ref Vector2) -> Bool
-}
+// `Equal` is the builtin contract
+// `fn equal(self: ref, other: ref Self) -> Bool` (Setya,
+// 2026-12-24); it cannot be redeclared, only implemented.
 
 implements Vector2 with Add {
     fn add(self: ref, other: ref Vector2) -> Vector2 {

@@ -1,0 +1,36 @@
+// Allocation-failure evidence for Queue[String].try_push,
+// mirroring Vec: four pushes fill cap 4, so the fifth element
+// grows to cap 8 (8 * 24-byte String headers = 192-byte
+// realloc). The failed try_push returns the owned element
+// (dropped exactly once by the pick binding), leaves the queue
+// unchanged, and the retry stores it at the back.
+fn main() -> Int32 {
+    var queue = Queue[String].default()
+    queue.push("a".to_string())
+    queue.push("bb".to_string())
+    queue.push("ccc".to_string())
+    queue.push("dddd".to_string())
+    val tried = queue.try_push("eeeee".to_string())
+    pick tried {
+        Some(item) { println(item.len()) }
+        None { println("stored") }
+    }
+    println(queue.len())
+    var total: USize = 0
+    scan item over queue {
+        total += item.len()
+    }
+    println(total)
+    val retried = queue.try_push("eeeee".to_string())
+    pick retried {
+        Some(item) { println(item.len()) }
+        None { println("stored") }
+    }
+    println(queue.len())
+    var total_after: USize = 0
+    scan item over queue {
+        total_after += item.len()
+    }
+    println(total_after)
+    return 0
+}

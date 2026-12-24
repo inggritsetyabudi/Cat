@@ -60,8 +60,9 @@
 //     stamped ref receiver or argument conflicts with a live
 //     ref mut borrow like an explicit ref; an unstamped receiver
 //     is a read and counted untracked in `claw mir-check`.
-//   - A scan over a Vec/Array/Span/Str iterable borrows the owner
-//     shared for the body with the item binding as carrier,
+//   - A scan over a Vec/Array/Span/Set/Map/Queue/Str iterable
+//     borrows the owner shared for the body with the item
+//     binding as carrier,
 //     including a parameter iterable: parameters carry no backend
 //     binding key, so lowering stamps the scan root
 //     "$place.<name>" and keyless parameter events map to the

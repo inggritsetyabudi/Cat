@@ -1,0 +1,14 @@
+fn main() {
+    var values = map{1: "one".to_string()}
+    val key: Int32 = 1
+    val view = values.get(ref key)
+    val replaced = values.insert(2, "two".to_string())
+    pick view {
+        Some(value) { println(value.clone()) }
+        None { println("none") }
+    }
+    pick replaced {
+        Some(old) { println(old) }
+        None { println("new") }
+    }
+}

@@ -411,6 +411,9 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                                     normalize_direct_type(call->type)));
                             result_is_address = resolved.has_value() &&
                                 (resolved->kind == DirectTypeKind::Vec ||
+                                 resolved->kind == DirectTypeKind::Set ||
+                                 resolved->kind == DirectTypeKind::Map ||
+                                 resolved->kind == DirectTypeKind::Queue ||
                                  resolved->kind == DirectTypeKind::Array ||
                                  resolved->kind == DirectTypeKind::Choice ||
                                  resolved->kind == DirectTypeKind::Shape ||

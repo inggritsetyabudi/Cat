@@ -36,9 +36,11 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
         return false;
     }
     const ResolvedType& payload = type.params.front();
-    if (payload.name == "Str") {
-        return payload.isView() && payload.viewKind == "ref" &&
-            payload.params.empty();
+    if (payload.isView() && payload.viewKind == "ref") {
+        // Maybe[ref Str] (range view) and Maybe[ref V]
+        // (Map.get, 2026-12-24): the payload borrow is rooted
+        // in the owner the Maybe came from.
+        return payload.scopeName.empty() && payload.viewScope.empty();
     }
     return payload.name == "Span" && payload.params.size() == 1 &&
         payload.viewKind.empty();

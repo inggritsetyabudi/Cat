@@ -1,0 +1,4 @@
+fn main() {
+    val values = map{1: 10, 2: "twenty".to_string()}
+    println(values.len())
+}

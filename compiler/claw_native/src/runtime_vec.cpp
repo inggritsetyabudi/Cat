@@ -22,7 +22,8 @@ llvm::Value* fieldPtr(RuntimeIr& rt, llvm::Value* buffer, unsigned index) {
 
 } // namespace
 
-// Vec growth (ratified 2026-12-19, PRD section 2). The buffer header
+// Buffer growth (Vec ratified 2026-12-19, PRD section 2;
+// Set/Map/Queue share the header since 2026-12-24). The buffer header
 // {ptr, len, cap} lives in the owner's slot; reserve/try_reserve
 // grow it geometrically (cap 0 -> 4, else cap * 2) and return the
 // slot for the next element, commit publishes it (len += 1) after
@@ -119,7 +120,7 @@ void addVecDefinitions(RuntimeIr& rt) {
         if (fallible) {
             rt.builder.CreateRet(nullPtr(rt));
         } else {
-            rt.emitFatal("fatal: Vec allocation failed.\n");
+            rt.emitFatal("fatal: collection allocation failed.\n");
         }
     };
     defineReserve("claw.runtime.vec.reserve", false);

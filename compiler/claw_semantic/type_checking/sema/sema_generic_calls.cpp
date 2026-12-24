@@ -367,6 +367,15 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
         return true;
     }
 
+    if ((targetType.name == "Set" || targetType.name == "Map") &&
+        !targetType.params.empty()) {
+        // Constructing the empty collection still fixes the key
+        // type, so the Hash/Equal gate runs here too.
+        validateCollectionKeyType(
+            targetType.params.front(), call,
+            targetType.name == "Map" ? "a Map key" : "a Set element");
+    }
+
     MethodSignature signature;
     signature.name = "default";
     signature.receiverType = targetType;

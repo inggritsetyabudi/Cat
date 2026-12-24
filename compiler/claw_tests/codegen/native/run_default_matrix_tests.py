@@ -129,7 +129,7 @@ EXTRA_REJECTED = {
     # interpolation execute (S12/S22 rows); a Set stays rejected
     # by name with sentinel intact.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
-                              "Set/Map/Queue storage lowering is staged"),
+                              "Show on 'Set[Int32]' is staged"),
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "error[CAT0202]: This borrow-capture closure escapes "
@@ -149,8 +149,7 @@ EXTRA_REJECTED = {
     # row); this fixture's Map field is the pinned rejection.
     "derive-show-staged": (
         GENERIC_CONTRACTS / "admission_derive_show.cat",
-        "field 'admission_derive_show::Holder.counts: "
-        "Map[String, Int32]' is what blocks this shape"),
+        "Show on 'Map[String, Int32]' is staged"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 

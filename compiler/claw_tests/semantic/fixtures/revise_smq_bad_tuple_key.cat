@@ -1,0 +1,7 @@
+// A builtin composite key has no Hash/Equal of its own; the tutor
+// points at wrapping it in a user shape, never at deriving on a
+// type the user does not define.
+fn main() {
+    var values = Set[(Int32, Int32)].default()
+    println(values.len())
+}
