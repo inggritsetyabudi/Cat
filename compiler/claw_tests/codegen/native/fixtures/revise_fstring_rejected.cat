@@ -1,8 +1,8 @@
 // Interpolating a `Set` stays rejected by name: container Show
 // lowers natively for `Vec`/`Array`/`Span` in collection-literal
 // form and hand-written Show dispatches, but Set/Map/Queue
-// storage (and therefore their Show) is staged, so admission
-// rejects the type by name with the Vec hint. The program must
+// Show is not decided (storage itself is native since
+// 2026-12-24), so admission rejects the type by name. The program must
 // never build with a silent fallback.
 share fn render(values: Set[Int32]) -> String {
     return f"values={values}"

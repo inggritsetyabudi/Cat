@@ -395,8 +395,7 @@ private:
         if (type.name == "CStr") {
             return pointerLayout(type.describe(), target, true, TypeLayoutKind::Pointer, AbiPassKind::Direct, "claw-cstr");
         }
-        if (type.name == "OwnedCStr" || type.name == "Arena" || type.name == "Anchor" ||
-            type.name == "Map" || type.name == "Set" || type.name == "Queue") {
+        if (type.name == "OwnedCStr" || type.name == "Arena" || type.name == "Anchor") {
             return pointerLayout(type.describe(), target, false, TypeLayoutKind::OpaqueHandle, AbiPassKind::Direct, "claw-handle");
         }
         if (type.name == "Str" || type.name == "Span") {
@@ -428,7 +427,12 @@ private:
             layout.passKind = classifyAggregatePass(layout);
             return layout;
         }
-        if (type.name == "Vec") {
+        if (type.name == "Vec" || type.name == "Set" ||
+            type.name == "Map" || type.name == "Queue") {
+            // Set/Map/Queue share the Vec {ptr, len, cap} buffer
+            // header (insertion-order storage, 24 Des 2026), so a
+            // shape field of those types lays out exactly like a
+            // Vec field instead of an 8-byte opaque handle.
             TypeLayoutInfo layout;
             layout.typeName = type.describe();
             layout.repr = "claw-buffer";

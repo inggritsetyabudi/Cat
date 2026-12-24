@@ -35,10 +35,11 @@ std::string unratifiedBuiltinMethodMessage(
 // (a `Str` search method called on a `String`, a sub-view
 // method on an owning collection): appended to the generic unknown-method
 // diagnostic. Empty when the method is not a known near miss.
-// Staged-boundary hint for Set/Map/Queue used as a value (method,
-// member, index, scan, membership): names why no such value can be
-// used yet. Empty for every other receiver.
-std::string stagedCollectionHint(const std::string& receiverName);
+// Tutor hint for Set/Map/Queue used through a form the minimal
+// surface does not have (index, membership, unknown member):
+// names the one way that exists (contains/get/pop/scan).
+// Empty for every other receiver.
+std::string collectionUseHint(const std::string& receiverName);
 
 std::string nearMissMethodHint(
     const std::string& receiverName,

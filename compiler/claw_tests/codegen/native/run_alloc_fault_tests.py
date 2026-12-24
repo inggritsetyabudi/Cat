@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute the Vec/Arena allocation-failure contracts.
+"""Execute the Vec/Set/Map/Queue/Arena allocation-failure contracts.
 
 The generated programs are ordinary Cat executables. A test-only
 LD_PRELOAD interposer (fault_injection/fail_alloc.c) fails one exact
@@ -13,8 +13,9 @@ code-reviewed claims:
 - Arena.try_alloc returns None for both the block-directory realloc
   and the payload-block malloc, drops the owned payload exactly once,
   leaves the arena unchanged, and a retry stores it.
-- Infallible Vec.push and Arena.alloc abort with their fatal
-  diagnostics.
+- Queue.try_push mirrors Vec.try_push over owned elements.
+- Infallible Vec.push, Set.insert, Map.insert, Queue.push and
+  Arena.alloc abort with their fatal diagnostics.
 
 Linux/glibc only: LD_PRELOAD allocator interposition is the mechanism.
 Every case runs on the no-flag default backend (llvm-direct-lld).
@@ -51,18 +52,42 @@ VEC_OWNED_TRY = (
 )
 VEC_OWNED_REPORT = "alloc-report size=5 allocations=2 frees=2 overflow=0\n"
 ARENA_REPORT = "alloc-report size=3 allocations=2 frees=2 overflow=0\n"
+QUEUE_OWNED_TRY = (
+    FIXTURES / "revise_queue_try_push_oom.cat",
+    "stored\n5\n15\nstored\n6\n20\n",
+    "5\n4\n10\nstored\n5\n15\n",
+)
+QUEUE_OWNED_REPORT = "alloc-report size=5 allocations=2 frees=2 overflow=0\n"
 ABORT_CASES = (
     (
         "vec-push",
         FIXTURES / "revise_vec_push_oom_abort.cat",
         "realloc:32",
-        "fatal: Vec allocation failed.\n",
+        "fatal: collection allocation failed.\n",
     ),
     (
         "vec-push-owned",
         FIXTURES / "revise_vec_owned_push_oom_abort.cat",
         "realloc:192",
-        "fatal: Vec allocation failed.\n",
+        "fatal: collection allocation failed.\n",
+    ),
+    (
+        "set-insert",
+        FIXTURES / "revise_set_insert_oom_abort.cat",
+        "realloc:32",
+        "fatal: collection allocation failed.\n",
+    ),
+    (
+        "map-insert",
+        FIXTURES / "revise_map_insert_oom_abort.cat",
+        "realloc:64",
+        "fatal: collection allocation failed.\n",
+    ),
+    (
+        "queue-push",
+        FIXTURES / "revise_queue_push_oom_abort.cat",
+        "realloc:32",
+        "fatal: collection allocation failed.\n",
     ),
     (
         "arena-alloc",
@@ -221,6 +246,25 @@ def main() -> int:
                 report_size=5),
         owned_failed,
         VEC_OWNED_REPORT,
+    )
+    executions += 1
+
+    queue_source, queue_control, queue_failed = QUEUE_OWNED_TRY
+    queue_output = artifacts / "default-queue-owned-try-push-oom.exe"
+    build(claw, queue_source, queue_output, artifacts)
+    expect_exact(
+        "default queue owned control",
+        execute(queue_output, artifacts, interposer, report_size=5),
+        queue_control,
+        QUEUE_OWNED_REPORT,
+    )
+    executions += 1
+    expect_exact(
+        "default queue owned try_push OOM",
+        execute(queue_output, artifacts, interposer, "realloc:192",
+                report_size=5),
+        queue_failed,
+        QUEUE_OWNED_REPORT,
     )
     executions += 1
 

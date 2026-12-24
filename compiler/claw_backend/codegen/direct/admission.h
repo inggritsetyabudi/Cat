@@ -114,6 +114,12 @@ enum class DirectTypeKind {
     Array,
     Span,
     Vec,
+    // Owned heap buffer {ptr, len, cap} like Vec: Set[T] stores
+    // T elements, Map[K, V] stores Tuple[K, V] pairs, Queue[T]
+    // stores T elements, all in insertion order.
+    Set,
+    Map,
+    Queue,
     Ref,
     // Closure value `fn(A) -> R`: fat pointer {code, env}.
     Fn,
@@ -142,9 +148,12 @@ struct DirectTypeInfo {
     DirectTypeKind kind = DirectTypeKind::Unit;
     std::size_t size_bytes = 0;
     std::size_t align_bytes = 1;
-    // Anchor/Arena/Pool payload, Range/Array/Span/Vec element, or
-    // Ref inner type.
+    // Anchor/Arena/Pool payload, Range/Array/Span/Vec/Set/Queue
+    // element, Map stored pair (`Tuple[K, V]`), or Ref inner type.
     std::string element_type;
+    // Map only: the pair's key and value types, normalized.
+    std::string key_type;
+    std::string value_type;
     std::size_t array_length = 0; // Array element count / Pool capacity
     std::vector<DirectFieldInfo> fields; // Tuple and Shape
     std::vector<DirectCaseInfo> cases;   // Choice
@@ -206,12 +215,15 @@ inline std::size_t direct_slot_stride(const DirectTypeInfo& info) {
 // arguments), and hand-written `implements ... with Default`
 // types dispatched to their method (generic impls at concrete
 // arguments) from a derived field, a container element, or a
-// `T: Default` bound instantiation. Derived choices (which
-// variant is the default is not decided) are rejected by
-// design; Set/Map/Queue, view, Id/Arena/Pool/Anchor/closure,
-// and uninstantiated generic-parameter Default stay staged by
-// name. Admission and builder share this one definition so
-// they cannot diverge.
+// `T: Default` bound instantiation. Set/Map/Queue default to
+// the empty container unconditionally: no element/key/value
+// is constructed, so none needs a Default of its own.
+// Derived choices (which variant is the default
+// is not decided) are rejected by design; view,
+// Id/Arena/Pool/Anchor/closure, and uninstantiated
+// generic-parameter Default stay staged by name. Admission
+// and builder share this one definition so they cannot
+// diverge.
 bool direct_default_supported(
     const DirectProgram& program, std::string_view type_text);
 // The hand-written `Default.default` method for one concrete
@@ -249,6 +261,37 @@ std::string direct_show_blocker(
 // module-qualified, so same-named types in other modules never
 // match. Admission and builder share this one definition.
 const frontend::LirFunction* direct_handwritten_show(
+    const DirectProgram& program, std::string_view type_text);
+
+// Native `Hash.hash() -> UInt64` / `Equal.equal(ref Self) ->
+// Bool` surface (Set/Map key contract): builtin integers,
+// Bool, Char, USize, Str and String hash/compare structurally
+// (text by exact bytes); an `@derive(Hash)` / `@derive(Equal)`
+// shape recurses field by field in declaration order; a
+// hand-written `implements ... with Hash` / `with Equal` type
+// dispatches to its method (generic impls at concrete
+// arguments) and wins over the derived/builtin form. Every
+// other type (floats, choices without a hand-written impl,
+// containers, tuples, view, Id/Arena/Pool/Anchor/closure, an
+// uninstantiated generic parameter) stays staged by name.
+// Admission and builder share these definitions; the blocker
+// names the innermost unsupported type (empty when supported).
+bool direct_hash_supported(
+    const DirectProgram& program, std::string_view type_text);
+bool direct_equal_supported(
+    const DirectProgram& program, std::string_view type_text);
+std::string direct_hash_blocker(
+    const DirectProgram& program, std::string_view type_text);
+std::string direct_equal_blocker(
+    const DirectProgram& program, std::string_view type_text);
+// The hand-written `Hash.hash` / `Equal.equal` method for one
+// concrete type, or nullptr when the type's contract is
+// builtin/derived/absent (or, defensively, ambiguous).
+// Identity is the receiver type text, exactly like
+// direct_handwritten_show.
+const frontend::LirFunction* direct_handwritten_hash(
+    const DirectProgram& program, std::string_view type_text);
+const frontend::LirFunction* direct_handwritten_equal(
     const DirectProgram& program, std::string_view type_text);
 
 bool is_signed_direct_integer_type(std::string_view normalized_type);

@@ -1197,6 +1197,100 @@ struct Monomorphizer {
         }
     }
 
+    // Every concrete type a derived Hash/Equal of `type`
+    // recurses through: the type itself plus derived-shape
+    // fields, each once. Containers and choices stop the walk
+    // (their Hash/Equal is staged or hand-written whole), so a
+    // generic impl nested inside one is never instantiated for
+    // a contract that will not dispatch to it.
+    void collect_hash_equal_types(
+        const std::string& type, std::set<std::string>& visited,
+        std::vector<std::string>& out) const {
+        const std::string target = strip_ref_prefix(type);
+        if (!visited.insert(target).second) {
+            return;
+        }
+        out.push_back(target);
+        const auto resolved = resolve_direct_type(types, target);
+        if (!resolved.has_value() ||
+            resolved->kind != DirectTypeKind::Shape) {
+            return;
+        }
+        for (const DirectFieldInfo& field : resolved->fields) {
+            collect_hash_equal_types(field.type, visited, out);
+        }
+    }
+
+    // A hand-written generic `implements Wrap[T] with Hash` /
+    // `with Equal` reached only through a Set/Map operation, a
+    // derived field, or a `T: Hash` / `T: Equal` bound
+    // instantiation has no direct call to instantiate it: the
+    // search dispatch (builder_smq.cpp) calls the concrete
+    // copy, so emit that copy here, deduplicated with any
+    // direct call. An ambiguous or undetermined match emits
+    // nothing and stays rejected by name at admission.
+    void instantiate_handwritten_hash_equal(
+        LirFunction& caller, LirCallInst& call, const std::string& type) {
+        std::set<std::string> visited;
+        std::vector<std::string> candidates;
+        collect_hash_equal_types(type, visited, candidates);
+        struct ContractShape {
+            const char* contract;
+            const char* member;
+            std::size_t params;
+            const char* return_type;
+        };
+        for (const ContractShape shape :
+             {ContractShape{"Hash", "hash", 1, "UInt64"},
+              ContractShape{"Equal", "equal", 2, "Bool"}}) {
+            for (const std::string& candidate : candidates) {
+                const auto candidate_head = parse_type_head(candidate);
+                if (!candidate_head.has_value()) {
+                    continue;
+                }
+                const LirFunction* chosen = nullptr;
+                Substitution chosen_subst;
+                bool ambiguous = false;
+                for (const LirFunction* fn : methods) {
+                    if (fn->typeParams.empty() ||
+                        fn->contractName != shape.contract ||
+                        fn->params.size() != shape.params ||
+                        normalize_direct_type(fn->returnType) !=
+                            shape.return_type ||
+                        tail_segment(fn->name) != shape.member) {
+                        continue;
+                    }
+                    const std::set<std::string> params(
+                        fn->typeParams.begin(), fn->typeParams.end());
+                    const auto pattern_head = parse_type_head(
+                        strip_ref_prefix(fn->params.front().type));
+                    if (!pattern_head.has_value() ||
+                        params.contains(pattern_head->base) ||
+                        base_tail(pattern_head->base) !=
+                            base_tail(candidate_head->base)) {
+                        continue;
+                    }
+                    Substitution subst;
+                    if (!unify_self_pattern(
+                            fn->params.front().type, candidate, params,
+                            subst) ||
+                        subst.size() != fn->typeParams.size()) {
+                        continue;
+                    }
+                    if (chosen != nullptr && chosen != fn) {
+                        ambiguous = true;
+                        break;
+                    }
+                    chosen = fn;
+                    chosen_subst = subst;
+                }
+                if (chosen != nullptr && !ambiguous) {
+                    instantiate_template(caller, call, chosen, chosen_subst);
+                }
+            }
+        }
+    }
+
     // Whether some `implements ... with Default` (concrete or
     // generic) already provides this candidate's Default: its
     // method body constructs the value, so collection stops
@@ -1254,6 +1348,9 @@ struct Monomorphizer {
         case DirectTypeKind::Array:
             collect_default_types(resolved->element_type, visited, out);
             break;
+        // Set/Map/Queue default empty without constructing an
+        // element/key/value, so no nested Default copy is
+        // needed for them.
         case DirectTypeKind::Tuple:
         case DirectTypeKind::Shape:
             for (const DirectFieldInfo& field : resolved->fields) {
@@ -1351,6 +1448,40 @@ struct Monomorphizer {
                     for (const LirValue& arg : call->args) {
                         instantiate_handwritten_show(function, *call, arg.type);
                     }
+                } else if ((tag == "Hash.hash" || tag == "Equal.equal") &&
+                           call->builtinReceiver.has_value()) {
+                    instantiate_handwritten_hash_equal(
+                        function, *call, call->builtinReceiver->type);
+                } else if (tag == "Set.literal" || tag == "Map.literal" ||
+                           tag == "Set.insert" || tag == "Set.contains" ||
+                           tag == "Set.remove" || tag == "Map.insert" ||
+                           tag == "Map.get" || tag == "Map.contains" ||
+                           tag == "Map.remove") {
+                    // The key/element type is the contract
+                    // dispatch target; a generic hand-written
+                    // Hash/Equal for it (or a derived field of
+                    // it) needs its concrete copy emitted.
+                    const std::string container_type =
+                        tag.ends_with(".literal")
+                            ? call->type
+                            : (call->builtinReceiver.has_value()
+                                   ? call->builtinReceiver->type
+                                   : std::string{});
+                    const auto container = resolve_direct_type(
+                        types, strip_ref_prefix(container_type));
+                    if (container.has_value() &&
+                        (container->kind == DirectTypeKind::Set ||
+                         container->kind == DirectTypeKind::Map)) {
+                        instantiate_handwritten_hash_equal(
+                            function, *call,
+                            container->kind == DirectTypeKind::Map
+                                ? container->key_type
+                                : container->element_type);
+                    }
+                } else if (tag == "Set.default" || tag == "Map.default" ||
+                           tag == "Queue.default" || tag == "Vec.default") {
+                    instantiate_handwritten_default(
+                        function, *call, call->type);
                 }
             }
         }

@@ -853,8 +853,10 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             ? indexTypeIt->second
             : makeUnknownType();
 
-        // Scanning a Vec, Array, or Span hands out a ref to each
-        // element for the whole body, and scanning a Str walks the
+        // Scanning a Vec, Array, Span, Set, Map, or Queue hands
+        // out a ref to each element/entry for the whole body
+        // (Set/Queue item `ref T`, Map entry `ref (K, V)`), and
+        // scanning a Str walks the
         // owner's byte buffer, so the owner behind the iterable is
         // borrowed (ref) until the scan ends: reassigning, moving,
         // or mutating it mid-scan (push/pop/replace, an index
@@ -874,7 +876,9 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         std::optional<BorrowToken> scanBorrow;
         const bool scanBorrowsOwner =
             iterableType.name == "Vec" || iterableType.name == "Array" ||
-            iterableType.name == "Span" || iterableType.name == "Str";
+            iterableType.name == "Span" || iterableType.name == "Str" ||
+            iterableType.name == "Set" || iterableType.name == "Map" ||
+            iterableType.name == "Queue";
         if (scanBorrowsOwner) {
             if (auto token = resolveBorrowPath(scan->iterable.get())) {
                 // On a view binding resolveBorrowPath returns the

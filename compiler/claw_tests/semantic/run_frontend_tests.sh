@@ -658,7 +658,7 @@ run_check_pass "test_frontend/revise_builtin_methods.cat" "$FIXTURE_DIR/revise_b
 run_check_pass "test_frontend/revise_builtin_method_views.cat" "$FIXTURE_DIR/revise_builtin_method_views.cat"
 run_check_fail "test_frontend/revise_bad_builtin_method_receiver.cat" "$FIXTURE_DIR/revise_bad_builtin_method_receiver.cat" 'Method receiver type mismatch: expected ref mut Vec[Int32], got Vec[Int32]'
 run_check_fail "Vec.truncate is rejected by name before LLVM lowering" "$FIXTURE_DIR/revise_bad_vec_truncate_unsupported.cat" "\`Vec.truncate(...)\` is not available in Cat yet"
-run_check_fail "Queue type is rejected staged before LLVM lowering" "$FIXTURE_DIR/revise_bad_queue_truncate_unsupported.cat" "is staged: Queue has no native lowering yet"
+run_check_fail "Queue.truncate is unknown with the minimal-surface tutor" "$FIXTURE_DIR/revise_bad_queue_truncate_unsupported.cat" "Type 'Queue' does not provide method 'truncate'."
 run_check_pass "test_frontend/revise_str_search_methods.cat" "$FIXTURE_DIR/revise_str_search_methods.cat"
 run_check_pass "test_frontend/revise_choice_resolution.cat" "$FIXTURE_DIR/revise_choice_resolution.cat"
 echo "[hir/golden] test_frontend/revise_choice_resolution.cat"
@@ -1646,9 +1646,8 @@ run_check_fail "Str literal does not implicitly allocate an owned String" \
   '= help: use `str.to_string()` when an owned copy is required.'
 run_check_pass "Vec[String] checks (unrestricted element T)" \
   "$FIXTURE_DIR/revise_bad_string_container_storage.cat"
-run_check_fail "Queue remains staged" \
-  "$FIXTURE_DIR/revise_bad_string_queue_storage.cat" \
-  '= help:'
+run_check_pass "Queue[String] checks (unrestricted element T)" \
+  "$FIXTURE_DIR/revise_bad_string_queue_storage.cat"
 run_check_fail "copied Str alias keeps the original String borrowed" \
   "$FIXTURE_DIR/revise_bad_str_view_alias_move.cat" \
   '= help:'
@@ -1970,51 +1969,163 @@ run_check_fail "Array index store on a val owner is rejected" \
 run_check_fail "Array index store via ref mut param during scan is rejected" \
   "$FIXTURE_DIR/revise_bad_array_index_store_scan_ref_mut_param.cat" \
   "still borrowed"
-run_check_fail "staged set literal is rejected by name" \
-  "$FIXTURE_DIR/revise_bad_set_literal_staged.cat" \
-  "Collection literal \`set(...)\` is not supported yet"
-run_check_fail "staged map literal is rejected by name" \
-  "$FIXTURE_DIR/revise_bad_map_literal_staged.cat" \
-  "Collection literal \`map{...}\` is not supported yet"
-run_check_fail "staged Queue.new is rejected by name" \
+# Set/Map/Queue frontend surface (Setya, 2026-12-24):
+# insertion-ordered Set/Map behind Hash+Equal keys, minimal
+# methods, FIFO Queue from Queue[T].default() (literal staged).
+# Storage lowering stays staged at backend admission; check,
+# HIR, MIR and LIR track the exact builtin tags.
+run_check_pass "Set/Map/Queue literals, methods, scan and key contracts check" \
+  "$FIXTURE_DIR/revise_smq_set_map_queue.cat"
+run_check_pass "manual Hash/Equal implementations are honoured" \
+  "$FIXTURE_DIR/revise_smq_manual_hash_equal.cat"
+run_check_pass "derived Hash/Equal crosses a module boundary with its shape" \
+  "$FIXTURE_DIR/revise_smq_cross_module_key"
+run_check_pass "set literal checks" \
+  "$FIXTURE_DIR/revise_bad_set_literal_staged.cat"
+run_check_pass "map literal checks" \
+  "$FIXTURE_DIR/revise_bad_map_literal_staged.cat"
+run_check_pass "Map.len checks" \
+  "$FIXTURE_DIR/revise_bad_map_len_staged.cat"
+run_check_pass "Set.insert checks" \
+  "$FIXTURE_DIR/revise_set_map_bad_set_insert_staged.cat"
+run_check_pass "Map.get borrow checks" \
+  "$FIXTURE_DIR/revise_set_map_bad_map_get_staged.cat"
+run_check_pass "Set scan checks" \
+  "$FIXTURE_DIR/revise_set_map_bad_set_scan_staged.cat"
+count_case
+smq_mir="$("$CLAW_EXE" mir "$FIXTURE_DIR/revise_smq_set_map_queue.cat")"
+count_case
+smq_lir="$("$CLAW_EXE" lir "$FIXTURE_DIR/revise_smq_set_map_queue.cat")"
+for smq_tag in Set.literal Map.literal Set.insert Set.contains \
+    Set.remove Map.insert Map.get Map.contains Map.remove \
+    Queue.push Queue.pop Set.len Set.is_empty Map.len \
+    Map.is_empty Queue.len Queue.is_empty Set.default \
+    Map.default Queue.default Hash.hash Equal.equal; do
+  if [[ "$smq_mir" != *"$smq_tag"* ]]; then
+    echo "Set/Map/Queue MIR missing tag $smq_tag" >&2
+    exit 1
+  fi
+  if [[ "$smq_lir" != *"hook builtin.$smq_tag"* ]]; then
+    echo "Set/Map/Queue LIR missing builtin tag $smq_tag" >&2
+    exit 1
+  fi
+done
+run_check_fail "staged Queue literal is rejected by name" \
+  "$FIXTURE_DIR/revise_smq_bad_queue_literal.cat" \
+  "Collection literal \`queue(...)\` is staged"
+run_check_fail "Queue.new names Queue[T].default()" \
   "$FIXTURE_DIR/revise_bad_queue_new_staged.cat" \
-  "\`Queue.new(...)\` cannot be used: Queue has no native lowering yet"
+  "is not a constructor: construct an empty queue with \`Queue[T].default()\`"
+run_check_fail "Set.new names the set literal and default()" \
+  "$FIXTURE_DIR/revise_smq_bad_set_new.cat" \
+  "is not a constructor: construct one with the \`set(...)\` literal"
 run_check_fail "unknown Vec associated name gets the generic literal tutor" \
   "$FIXTURE_DIR/revise_bad_vec_unknown_constructor.cat" \
   "construct one with the \`vec[...]\` literal"
-run_check_fail "staged Map method is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_map_len_staged.cat" \
-  "\`Map.len(...)\` is not available in Cat yet"
-run_check_fail "staged Queue type is rejected in sema" \
+run_check_fail "Queue.clear stays outside the minimal surface" \
   "$FIXTURE_DIR/revise_bad_queue_clear_staged.cat" \
-  "is staged: Queue has no native lowering yet"
-run_check_fail "unratified Set.insert is rejected as staged" \
-  "$FIXTURE_DIR/revise_set_map_bad_set_insert_staged.cat" \
-  "Set/Map storage and methods are staged"
-run_check_fail "unratified Map.get is rejected as staged" \
-  "$FIXTURE_DIR/revise_set_map_bad_map_get_staged.cat" \
-  "Set/Map storage and methods are staged"
-run_check_fail "Set type as a value names the staged literal" \
+  "\`Queue.clear(...)\` is not available in Cat yet"
+run_check_fail "Set.capacity stays outside the minimal surface" \
+  "$FIXTURE_DIR/revise_smq_bad_set_capacity.cat" \
+  "\`Set.capacity(...)\` is not available in Cat yet"
+run_check_fail "tuple key tutor wraps in a user shape, never derives on Tuple" \
+  "$FIXTURE_DIR/revise_smq_bad_tuple_key.cat" \
+  "wrap the value in your own shape with \`@derive(Hash, Equal)\`"
+run_check_fail "Float set element has no Hash/Equal by design" \
+  "$FIXTURE_DIR/revise_smq_bad_float_set.cat" \
+  "does not implement \`Hash\` and \`Equal\`"
+run_check_fail "Float map key has no Hash/Equal by design" \
+  "$FIXTURE_DIR/revise_smq_bad_float_map_key.cat" \
+  "cannot be used as a Map key"
+run_check_fail "key shape without Hash/Equal is gated at construction" \
+  "$FIXTURE_DIR/revise_smq_bad_key_no_hash_equal.cat" \
+  "add \`@derive(Hash, Equal)\` to 'Point'"
+run_check_fail "derive Hash/Equal on a choice is rejected by name" \
+  "$FIXTURE_DIR/revise_smq_bad_derive_choice_hash.cat" \
+  "\`@derive(Hash)\` on choice 'Signal' is rejected by design"
+run_check_fail "derive Hash/Equal checks every field" \
+  "$FIXTURE_DIR/revise_smq_bad_derive_float_field.cat" \
+  "Cannot derive 'Hash' for 'Reading': field 'value' has type 'Float64'"
+run_check_fail "Map.insert result is must-use" \
+  "$FIXTURE_DIR/revise_smq_bad_map_insert_must_use.cat" \
+  "the \`Maybe\` from \`insert\` must be used"
+run_check_fail "Queue.pop result is must-use" \
+  "$FIXTURE_DIR/revise_smq_bad_queue_pop_must_use.cat" \
+  "the \`Maybe\` from \`pop\` must be used"
+run_check_fail "mutating a Set during its scan is rejected" \
+  "$FIXTURE_DIR/revise_smq_bad_scan_mutate_owner.cat" \
+  "still borrowed"
+run_check_fail "mutating a Map while a get borrow is live is rejected" \
+  "$FIXTURE_DIR/revise_smq_bad_get_borrow_mutate.cat" \
+  "still borrowed"
+run_check_fail "contains takes a ref argument" \
+  "$FIXTURE_DIR/revise_smq_bad_contains_by_value.cat" \
+  "expected ref Int32, got Int32"
+run_check_fail "set literal elements share one type" \
+  "$FIXTURE_DIR/revise_smq_bad_set_element_mismatch.cat" \
+  "Set literal elements must have type String; got integer literal"
+run_check_fail "map literal values share one type" \
+  "$FIXTURE_DIR/revise_smq_bad_map_value_mismatch.cat" \
+  "Map literal values must have type String; got integer literal"
+run_check_fail "empty set literal needs context" \
+  "$FIXTURE_DIR/revise_smq_bad_empty_set_no_context.cat" \
+  "Empty \`set()\` needs a type from context"
+run_check_fail "Float hash call names the design exclusion" \
+  "$FIXTURE_DIR/revise_smq_bad_float_hash_call.cat" \
+  "does not implement contract 'Hash'"
+run_check_fail "generic key needs Hash/Equal bounds" \
+  "$FIXTURE_DIR/revise_smq_bad_generic_key_unbounded.cat" \
+  "add the bound to the enclosing declaration"
+run_check_fail "insert on a val Set names the mutable receiver" \
+  "$FIXTURE_DIR/revise_smq_bad_insert_on_val.cat" \
+  "\`insert\` needs a mutable Set"
+run_check_fail "Hash contract cannot be redeclared" \
+  "$FIXTURE_DIR/revise_smq_bad_redeclare_hash.cat" \
+  "'Hash' is a builtin stdlib contract and cannot be redeclared"
+run_check_fail "derive plus manual Hash overlaps" \
+  "$FIXTURE_DIR/revise_smq_bad_overlap_derive_manual_hash.cat" \
+  "Overlapping implementations of contract 'Hash' for type 'Point'"
+run_check_fail "Set type as a value names the literal and default()" \
   "$FIXTURE_DIR/revise_set_map_bad_set_type_as_value.cat" \
-  "is a type, not a value"
-run_check_fail "Map type as a value names the staged literal" \
+  "is a type, not a value; construct one with the \`set(...)\` literal"
+run_check_fail "Map type as a value names the literal and default()" \
   "$FIXTURE_DIR/revise_set_map_bad_map_type_as_value.cat" \
-  "is a type, not a value"
-run_check_fail "Set member access names the staged boundary" \
+  "is a type, not a value; construct one with the \`map{...}\` literal"
+run_check_fail "Set method as a value is rejected" \
   "$FIXTURE_DIR/revise_set_map_bad_set_member_staged.cat" \
-  "Set/Map storage and methods are staged"
-run_check_fail "Map index access names the staged boundary" \
+  "\`insert\` is a method of \`Set[Int32]\`, not a value"
+run_check_fail "Map index access tutors get" \
   "$FIXTURE_DIR/revise_set_map_bad_map_index_staged.cat" \
-  "Set/Map storage and methods are staged"
-run_check_fail "Set scan names the staged boundary" \
-  "$FIXTURE_DIR/revise_set_map_bad_set_scan_staged.cat" \
-  "Set/Map storage and methods are staged"
-run_check_fail "Set membership names the staged boundary" \
+  "a \`Map\` is not indexed; read with \`values.get(ref key)\`"
+run_check_fail "Set membership operator tutors contains" \
   "$FIXTURE_DIR/revise_set_map_bad_set_in_staged.cat" \
-  "Set/Map storage and methods are staged"
-run_check_fail "Queue type as a value names the staged boundary" \
+  "test membership with \`values.contains(ref value)\`"
+run_check_fail "Queue type as a value names default() and push" \
   "$FIXTURE_DIR/revise_set_map_bad_queue_type_as_value.cat" \
-  "is a type, not a value"
+  "construct an empty queue with \`Queue[Int32].default()\`"
+# QUEUE+SCAN/BORROW lane: Queue literal stays staged by name with
+# the default()+push tutor; scan over Set/Map/Queue borrows the
+# owner (ref item/entry), so mutating/moving it mid-scan, or
+# inserting while a Map.get ref is live, is a borrow conflict.
+# The scan/get/pop cases need the frontend lane's Set/Map/Queue
+# surface (scan whitelist, methods) merged to reach ownership.
+run_check_fail "staged queue literal names default()+push" \
+  "$FIXTURE_DIR/revise_bad_queue_literal_staged.cat" \
+  "Collection literal \`queue[...]\` is not supported yet"
+run_check_fail "reassigning a Set while scanning it is rejected" \
+  "$FIXTURE_DIR/revise_bad_set_scan_reassign_owner.cat" \
+  "still borrowed"
+run_check_fail "moving a Map while scanning it is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_scan_move_owner.cat" \
+  "still borrowed"
+run_check_fail "push on a Queue while scanning it is rejected" \
+  "$FIXTURE_DIR/revise_bad_queue_scan_push_owner.cat" \
+  "still borrowed"
+run_check_fail "insert while a Map.get ref is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_insert_owner.cat" \
+  "still borrowed"
+run_check_pass "Queue default/push/pop, scan, scan temporary checks" \
+  "$FIXTURE_DIR/revise_queue_pop_scan_temporary.cat"
 # Vec growth (ratified 2026-12-19): push/try_push/pop check; a live
 # span, including one reborrowed from the same ref mut, blocks them
 # through the ordinary exclusive borrow.

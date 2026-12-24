@@ -1,0 +1,6 @@
+fn main() {
+    var values = Queue[Int32].default()
+    values.push(1)
+    values.pop()
+    println(values.len())
+}

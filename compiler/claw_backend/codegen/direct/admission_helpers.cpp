@@ -111,7 +111,7 @@ DirectTypeInfo require_admitted_type(
                   "does not, and borrowed elements cannot be stored)"
                   ". Hint: change the element to a natively resolved owned "
                   "type (String, a shape, Maybe[T], Anchor[T], Arena[T], a "
-                  "Vec, Pool[T, N], or a nested Array); Set/Map/Queue storage is still staged";
+                  "Vec, Set, Map, Queue, Pool[T, N], or a nested Array)";
     } else if (base == "Span" || mentions("Span")) {
         detail += " (Span[T] is admitted when its element type resolves "
                   "natively, owned drop elements included; this element type "
@@ -120,12 +120,15 @@ DirectTypeInfo require_admitted_type(
                   ". Hint: pass a Span over a natively resolved element type, "
                   "or the owning Array/Vec itself, instead of this element type";
     } else if (mentionsAny({"Vec", "Map", "Set", "Queue"})) {
-        detail += " (Vec[T] is admitted when its element type resolves "
-                  "natively, owned drop elements included; Set/Map/Queue "
-                  "storage lowering is staged)"
-                  ". Hint: use vec[...] with a natively resolved element type "
+        detail += " (Vec[T]/Set[T]/Queue[T] and Map[K, V] are admitted "
+                  "when their element/key/value types resolve natively, "
+                  "owned drop elements included, and a Set element / Map "
+                  "key additionally needs Hash and Equal at its "
+                  "operations; this element/key/value type does not "
+                  "resolve, and borrowed elements cannot be stored)"
+                  ". Hint: use a natively resolved owned element type "
                   "(String, a shape, Maybe[T], Anchor[T], Arena[T], a nested "
-                  "Vec, Pool[T, N] or Array), or Array[T, N] for a fixed-size sequence today";
+                  "Vec/Set/Map/Queue, Pool[T, N] or Array) today";
     } else if (mentions("Array")) {
         detail += " (Array[T, N] is admitted when its element type resolves "
                   "natively, owned drop elements included; a nested element "
@@ -139,7 +142,8 @@ DirectTypeInfo require_admitted_type(
     } else if (const LirShape* shape = find_direct_shape(context.program, base)) {
         detail += " (references shape declaration '" + base + "')";
         // Name the field that actually blocks admission, when findable.
-        for (const LirShapeField& field : shape->fields) {
+        for (std::size_t fi = 0; fi < shape->fields.size(); ++fi) {
+            const LirShapeField& field = shape->fields[fi];
             if (field.type.find("fn(") != std::string::npos &&
                 !resolve_direct_type(context.program, field.type).has_value()) {
                 detail += ". Hint: field '" + base + "." + field.name + ": " +
@@ -150,10 +154,32 @@ DirectTypeInfo require_admitted_type(
                           "signature scalar, or use a named `fn` today";
                 break;
             }
-            if (!resolve_direct_type(context.program, field.type).has_value()) {
+            const auto field_info =
+                resolve_direct_type(context.program, field.type);
+            if (!field_info.has_value()) {
                 detail += ". Hint: field '" + base + "." + field.name + ": " + field.type +
                           "' is what blocks this shape; change that field to a "
                           "supported type";
+                break;
+            }
+            // The field resolves alone but the declared shape
+            // layout disagrees with its native size/alignment
+            // (e.g. a frontend still laying Set/Map/Queue out
+            // as an 8-byte handle while the backend buffer
+            // header is 24 bytes): name that field instead of
+            // leaving the shape rejection unexplained.
+            if (!shape->isViewShape && shape->layout.has_value() &&
+                !shape->layout->isTemplate &&
+                fi < shape->layout->fields.size() &&
+                (shape->layout->fields[fi].sizeBytes != field_info->size_bytes ||
+                 shape->layout->fields[fi].alignBytes != field_info->align_bytes)) {
+                detail += ". Hint: field '" + base + "." + field.name + ": " + field.type +
+                          "' is what blocks this shape; its declared layout (" +
+                          std::to_string(shape->layout->fields[fi].sizeBytes) +
+                          " bytes) disagrees with the native layout (" +
+                          std::to_string(field_info->size_bytes) +
+                          " bytes); align the frontend layout for that "
+                          "field type with the backend";
                 break;
             }
         }

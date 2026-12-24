@@ -63,6 +63,15 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "saturating_rem",
         "saturating_neg",
         "replace",
+        // Set/Map/Queue minimal surface + key contracts
+        // (2026-12-24): none of these carries a bounds defect;
+        // absence is reported through Bool/Maybe results.
+        "insert",
+        "remove",
+        "hash",
+        "equal",
+        "default",
+        "literal",
     };
     return methods.contains(std::string(name));
 }

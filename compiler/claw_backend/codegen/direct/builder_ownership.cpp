@@ -349,12 +349,18 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
             {data});
         return;
     }
-    if (info.kind == DirectTypeKind::Vec) {
+    if (info.kind == DirectTypeKind::Vec ||
+        info.kind == DirectTypeKind::Set ||
+        info.kind == DirectTypeKind::Map ||
+        info.kind == DirectTypeKind::Queue) {
         if (type_info(info.element_type).owned_drop) {
-            // Outlined glue: an element containing its own Vec[T]
-            // (Node { kids: Vec[Node] }) recurses through the call,
-            // dropping remaining elements exactly once in reverse
-            // order, innermost buffer last at every level.
+            // Outlined glue: an element containing its own
+            // container (Node { kids: Vec[Node] }, a Map value
+            // holding its own Map) recurses through the call,
+            // dropping remaining elements/pairs exactly once in
+            // reverse order, innermost buffer last at every
+            // level. A Map pair is Tuple[K, V], so its drop is
+            // the tuple drop: key, then value, per pair.
             builder.CreateCall(
                 module_builder.vec_drop_function(info.element_type), {address});
             return;

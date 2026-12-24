@@ -183,13 +183,37 @@
   },
   "G2-PRD-2-EQUALITY": {
     "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_set_map_queue_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_smq_manual_hash_equal.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"manual Hash/Equal implementations are honoured\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"set-map-queue-native\": ("
+      }
+    ]
   },
   "G2-PRD-2-HASH-EQUALITY": {
     "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_set_map_queue_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_smq_manual_hash_equal.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"manual Hash/Equal implementations are honoured\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"set-map-queue-native\": ("
+      }
+    ]
   },
   "G2-PRD-2-HOMOGENEITY": {
     "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
@@ -198,18 +222,74 @@
   },
   "G2-PRD-2-MAP": {
     "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_set_map_queue_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_smq_set_map_queue.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_map_insert_oom_abort.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"Set/Map/Queue literals, methods, scan and key contracts check\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"set-map-queue-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_alloc_fault_tests.py",
+        "text": "FIXTURES / \"revise_map_insert_oom_abort.cat\""
+      }
+    ]
   },
   "G2-PRD-2-QUEUE": {
     "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_set_map_queue_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_smq_set_map_queue.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_queue_try_push_oom.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_queue_push_oom_abort.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"Set/Map/Queue literals, methods, scan and key contracts check\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"set-map-queue-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_alloc_fault_tests.py",
+        "text": "FIXTURES / \"revise_queue_try_push_oom.cat\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_alloc_fault_tests.py",
+        "text": "FIXTURES / \"revise_queue_push_oom_abort.cat\""
+      }
+    ]
   },
   "G2-PRD-2-SET": {
     "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-    "fixtures": [],
-    "assertions": []
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_set_map_queue_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_smq_set_map_queue.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_set_insert_oom_abort.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"Set/Map/Queue literals, methods, scan and key contracts check\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"set-map-queue-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_alloc_fault_tests.py",
+        "text": "FIXTURES / \"revise_set_insert_oom_abort.cat\""
+      }
+    ]
   },
   "G2-PRD-2-VEC": {
     "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",

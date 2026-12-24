@@ -2,7 +2,7 @@
 // recurses through container fields and hand-written Show
 // fields (dispatching to the method), but a derived shape whose
 // field is a `Map` stays rejected by name at admission:
-// Set/Map/Queue storage (and therefore their Show) is staged,
+// Set/Map/Queue Show is not decided (storage itself is native),
 // and admission names the blocking field type.
 @derive(Show)
 shape Holder {

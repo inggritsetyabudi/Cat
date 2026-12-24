@@ -170,10 +170,19 @@ MirValue lowerExpr(
     }
     if (auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
         const std::string type = exprType(sema, expr);
-        if (array->isVec) {
-            // Owned heap buffer {ptr, len, cap}: elements are plain
-            // Int32/UInt8 copies evaluated left to right before the
-            // single allocation in each backend.
+        if (array->isVec || array->isSet || array->isMap) {
+            // Owned collection literal: elements (for a map,
+            // flattened key/value pairs) are evaluated left to
+            // right and move into the collection. Set/Map keep
+            // insertion order; a duplicate set element keeps the
+            // first and drops the incoming value once, a
+            // duplicate map key replaces the value at its first
+            // position and drops the incoming key once -- that
+            // dedup is the backend's storage job, tracked here
+            // by the exact Set.literal / Map.literal tag.
+            const std::string tag = array->isVec ? "Vec.literal"
+                : array->isSet ? "Set.literal"
+                               : "Map.literal";
             std::vector<MirValue> elements;
             elements.reserve(array->elements.size());
             for (const auto& elementExpr : array->elements) {
@@ -186,14 +195,15 @@ MirValue lowerExpr(
             const std::string result = context.tempName();
             MirCallInst literal{
                 result,
-                "Vec.literal",
+                tag,
                 std::move(elements),
                 type,
-                std::optional<std::string>{"Vec.literal"},
+                std::optional<std::string>{tag},
                 std::nullopt,
                 std::nullopt,
                 std::string{}};
-            // Elements move into the Vec (plain elements copy).
+            // Elements move into the collection (plain elements
+            // copy).
             literal.argParamKinds.assign(
                 literal.args.size(), MirPlaceKind::Owned);
             appendInst(context, blockIndex, std::move(literal));
@@ -836,10 +846,19 @@ MirValue lowerExpr(
                 // freed twice). Ident and ref-mut-view receivers already
                 // name the owner slot.
                 const bool vecGrowthReceiver = methodSignature->isBuiltin &&
-                    methodSignature->receiverType.name == "Vec" &&
-                    (methodSignature->name == "push" ||
-                     methodSignature->name == "try_push" ||
-                     methodSignature->name == "pop");
+                    ((methodSignature->receiverType.name == "Vec" &&
+                      (methodSignature->name == "push" ||
+                       methodSignature->name == "try_push" ||
+                       methodSignature->name == "pop")) ||
+                     // Set/Map/Queue mutation likewise writes the
+                     // storage header back into the owner slot.
+                     ((methodSignature->receiverType.name == "Set" ||
+                       methodSignature->receiverType.name == "Map") &&
+                      (methodSignature->name == "insert" ||
+                       methodSignature->name == "remove")) ||
+                     (methodSignature->receiverType.name == "Queue" &&
+                      (methodSignature->name == "push" ||
+                       methodSignature->name == "pop")));
                 std::optional<MirValue> placeReceiver;
                 if (vecGrowthReceiver &&
                     (dynamic_cast<const MemberExpr*>(methodReceiverExpr) ||

@@ -1,0 +1,6 @@
+@derive(Hash, Equal)
+shape Reading {
+    value: Float64
+}
+
+fn main() {}

@@ -1,0 +1,5 @@
+fn main() {
+    val values = set(1, 2)
+    val needle: Int32 = 1
+    println(values.contains(needle))
+}

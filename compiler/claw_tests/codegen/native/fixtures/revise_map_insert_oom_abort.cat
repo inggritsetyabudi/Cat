@@ -1,0 +1,13 @@
+// Infallible Map.insert growth failure aborts: four entries
+// fill cap 4, inserting a fifth grows Tuple[Int32, Int32]
+// storage to cap 8 (64-byte realloc), which the runner fails.
+fn main() -> Int32 {
+    var values = map{1: 10, 2: 20, 3: 30, 4: 40}
+    val inserted = values.insert(5, 50)
+    pick inserted {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    println("unreachable")
+    return 0
+}

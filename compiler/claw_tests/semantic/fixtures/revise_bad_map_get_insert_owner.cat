@@ -1,0 +1,13 @@
+// A live `ref V` from Map.get borrows the owner: insert may
+// grow and move the storage under the returned ref, so it is
+// rejected while the get result is still used afterwards.
+fn main() {
+    var entries = map{"a".to_string(): 1}
+    val key = "a".to_string()
+    val found = entries.get(ref key)
+    val _ = entries.insert("b".to_string(), 2)
+    pick found {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

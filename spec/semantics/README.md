@@ -1,8 +1,9 @@
 # spec/semantics — semantik normatif keputusan final
 
 Dokumen ini adalah kontrak semantik normatif untuk 13 keputusan final
-Setya (19 Desember 2026) dan revisi Arena/`Pool[T, N]` termasuk butir 14
-`static` + `take()` (21 Desember 2026), sebagaimana diputuskan di
+Setya (19 Desember 2026), revisi Arena/`Pool[T, N]` termasuk butir 14
+`static` + `take()` (21 Desember 2026), dan keputusan `Set`/`Map`/`Queue`
+(24 Desember 2026, butir 15 di bawah), sebagaimana diputuskan di
 [`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md)
 [bagian 21](../../docs/design/prd/PRD.md#21-arena-final-arenat-dan-idt) dan
 [bagian 22](../../docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena).
@@ -47,6 +48,7 @@ mengubah keduanya.
 | 12 | `Char`/`String`/`Unit` | `G2-PRD-22-CHAR-STRING-UNIT` [diputuskan] | Irisan `G2-SCALAR-FINAL` [diterima compiler]; elemen koleksi `Unit` + lowering `Unit` tersimpan native (21 Des 2026); aritmetika Char terbuka |
 | 13 | Overflow panic semua mode | `G2-PRD-22-OVERFLOW` [diterima compiler] | Backend default; `x.to[T]()` integer→integer `Maybe[T]` terimplementasi (21 Des 2026) |
 | 14 | `Pool[T, N]` + `static` `take()` | `G2-PRD-22-POOL` [diputuskan] | Irisan `G2-ARENA-FINAL`, `G2-POOL-FRONTEND`, `G2-POOL-NATIVE`, `G2-STATIC-TAKE` [diterima compiler] |
+| 15 | `Set`/`Map`/`Queue`: `Hash`+`Equal`, urutan insertion (24 Des 2026) | `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`, `G2-PRD-2-HASH-EQUALITY`, `G2-PRD-2-EQUALITY` [diputuskan] | Semantik beku di butir 15; literal/method/scan/storage masih staged bernama di check, belum ada irisan diterima — label naik hanya sesudah gate integrasi, koordinator memfinalisasi baris ledger |
 
 ## 1. Fungsi generik dan klausa `with`
 
@@ -200,8 +202,8 @@ pelacakan frontend plus lowering native `Array[T, N]`/`Vec[T]`/`Span[T]`
 atas elemen yang ter-resolve native termasuk owned (drop glue urutan
 terbalik, `replace`/store/`scan` `ref T`, `push`/`try_push`/`pop` elemen
 owned, rekursi lewat `Vec[Node]`). Storage, literal, dan method
-`Set`/`Map` tetap staged dan ditolak bernama; `Queue` di luar keputusan
-ini dan tetap staged bernama. Checker dataflow penuh belum menggantikan
+`Set`/`Map`/`Queue` semantiknya diputuskan 24 Des 2026 (butir 15) tetapi
+tetap staged dan ditolak bernama sampai gate integrasi menerimanya. Checker dataflow penuh belum menggantikan
 perancah leksikal. Bukti: fixture
 [`revise_span_range_frontend.cat`](../../compiler/claw_tests/semantic/fixtures/revise_span_range_frontend.cat),
 native
@@ -521,6 +523,104 @@ native
 dan
 [`revise_pool_static_take.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_pool_static_take.cat).
 
+## 15. `Set`/`Map`/`Queue`: `Hash` + `Equal`, urutan insertion (24 Des 2026)
+
+Keputusan Setya 24 Desember 2026, dicatat normatif di bagian akhir
+[`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md). Butir ini
+menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
+
+- **Kontrak kunci.** `Hash` builtin: `fn hash(self: ref) -> UInt64`.
+  `Equal` builtin: `fn equal(self: ref, other: ref Self) -> Bool`.
+  Keduanya kontrak terpisah (bukan satu kontrak gabungan), bebas kapital
+  seperti builtin lain, dan sah sebagai bound `with K: Hash, K: Equal`.
+  Implementasi builtin: semua lebar integer, `USize`, `Bool`, `Char`,
+  `String` (atas byte UTF-8). `Str` `Hash`/`Equal` sebagai nilai
+  pinjaman, tetapi elemen borrowed tidak disimpan, jadi kunci teks
+  tersimpan adalah `String` dan `Set[Str]`/`Map[Str, V]` ditolak.
+  `Float32`/`Float64`/`Float128` tidak punya `Hash`/`Equal` builtin dan
+  bukan kunci: `Set[Float64]`/`Map[Float64, V]` ditolak di check
+  bertutor kunci integer/teks atau bungkus bit pattern eksplisit.
+- **Derive dan manual.** Shape mendapat keduanya lewat
+  `@derive(Hash, Equal)` (boleh sendiri-sendiri): setiap field dicek
+  punya kontraknya, hash digabung menurut urutan deklarasi field,
+  kesamaan per field; shape generik kondisional pada parameternya.
+  Derive `choice` tidak diputuskan dan staged bernama; choice kunci
+  menulis `implements ... with Hash`/`with Equal` manual. Manual tunduk
+  orphan rule dan larangan overlap butir 2; derive + manual untuk
+  pasangan (tipe, kontrak) yang sama ditolak sebagai overlap.
+- **Invariant.** `a.equal(ref b)` benar mewajibkan
+  `a.hash() == b.hash()`. Compiler tidak membuktikannya untuk kode
+  manual; pelanggaran adalah bug logika (kunci tidak ketemu), tidak
+  pernah memory-unsafe, karena identitas diputuskan `Equal` dan hash
+  hanya memilih ember. Nilai hash builtin bukan kontrak antar versi
+  compiler. `Set`/`Map`/`Queue`/`Vec` sendiri tidak `Hash`/`Equal`/
+  `Show` menurut keputusan ini; kontainer sebagai kunci ditolak bernama.
+- **Urutan dan duplikat.** Iterasi = urutan insertion pertama,
+  deterministik, bebas dari hash/collision/kapasitas/rehash. Duplikat
+  mempertahankan kunci dan posisi pertama: insert `Set` duplikat tidak
+  mengubah apa pun; insert `Map` duplikat mengganti value dan
+  mengembalikan value lama; literal adalah insert berurutan kiri ke
+  kanan (`map{1: 10, 1: 20}` satu entri, posisi pertama, value `20`,
+  value lama di-drop tepat sekali). `remove` menghapus posisi; insert
+  ulang sesudahnya masuk di akhir.
+- **`Set[T]`** (syarat `T: Hash`, `T: Equal`; elemen borrowed/
+  `Float128` ditolak bernama, `Unit` staged): konstruksi hanya literal
+  `set(...)`, `set()` butuh konteks `Set[T]`, atau kosong lewat
+  `Set[T].default()` (kontrak `Default` kontainer); tanpa
+  konstruktor `new`/`from`.
+  `insert(value: T) -> Bool` receiver `ref mut` (`true` baru masuk,
+  `false` duplikat dan argumennya di-drop tepat sekali, OOM abort,
+  tanpa `try_insert`); `contains(value: ref T) -> Bool` receiver `ref`;
+  `remove(value: ref T) -> Bool` receiver `ref mut` (elemen tersimpan
+  di-drop tepat sekali bila ada); `len() -> USize`,
+  `is_empty() -> Bool` receiver `ref`; `scan item over set` meminjam
+  set, elemen `ref T` (plain maupun owned).
+- **`Map[K, V]`** (syarat `K: Hash`, `K: Equal`; `V` bebas termasuk
+  drop; borrowed/`Float128` ditolak bernama, `Unit` staged):
+  konstruksi literal `map{k: v, ...}`, `map{}` butuh konteks
+  `Map[K, V]`, atau kosong lewat `Map[K, V].default()`. `insert(key: K, value: V) -> Maybe[V]` receiver
+  `ref mut`, must-use (`None` kunci baru; `Some(value_lama)` value
+  diganti, kunci+posisi dipertahankan, argumen kunci baru di-drop tepat
+  sekali, value lama berpindah ke pemanggil; OOM abort).
+  `get(key: ref K) -> Maybe[ref V]` receiver `ref`, must-use, tidak
+  pernah panic dan tidak memasukkan apa pun; lookup persis `ref K`
+  (kunci `String` dicari dengan `Str` pinjaman tidak diputuskan, bukan
+  overload diam-diam). `contains(key: ref K) -> Bool` receiver `ref`.
+  `remove(key: ref K) -> Maybe[V]` receiver `ref mut`, must-use (value
+  berpindah keluar, kunci tersimpan di-drop tepat sekali).
+  `len()`/`is_empty()` receiver `ref`. `scan entry over map` meminjam
+  map, `entry: ref (K, V)` — kunci hanya terbaca lewat pinjaman,
+  tidak pernah bisa diubah di dalam map. `get_mut` tidak diputuskan
+  dan staged bernama; ganti value lewat `insert` ulang.
+- **`Queue[T]`** (tanpa syarat hash; elemen bebas termasuk drop,
+  borrowed/`Float128` ditolak bernama, `Unit` staged): konstruksi
+  `Queue[T].default()` + `push`; literal `Queue` staged ditolak bernama
+  bertutor bentuk itu, `Queue.new()` bukan bentuk Cat.
+  `push(value: T)` receiver `ref mut` (belakang, OOM abort),
+  `try_push(value: T) -> Maybe[T]` cermin `Vec` (`None` tersimpan,
+  `Some(value)` gagal alokasi, must-use), `pop() -> Maybe[T]` receiver
+  `ref mut` (depan keluar, FIFO persis urutan push, `None` kosong,
+  tidak pernah panic, must-use), `len()`/`is_empty()` receiver `ref`,
+  `scan item over queue` meminjam dan mengunjungi depan ke belakang
+  tanpa mengeluarkan (`ref T`, plain maupun owned).
+- **Borrow, drop, permukaan tertutup.** Pinjaman `get`/`scan` yang hidup
+  memblokir method pengubah (`insert`/`remove`/`push`/`try_push`/`pop`)
+  lewat aturan borrow eksklusif biasa. Drop kontainer men-drop sisa
+  elemen/entri tepat sekali urutan terbalik scan; nilai yang berpindah
+  keluar tidak di-drop di dalam; nilai yang ditolak masuk di-drop tepat
+  sekali oleh operasinya. Di luar permukaan ini — `capacity`/
+  `reserve`/`clear`/`truncate` dan sejenisnya, indeks `map[k]`,
+  operator `in`, `get_mut`, `Show` kontainer ini — tidak diputuskan
+  dan ditolak bernama bertutor permukaan di atas.
+
+Status: atom `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`,
+`G2-PRD-2-HASH-EQUALITY`, `G2-PRD-2-EQUALITY`
+**[diterima compiler]** — literal, method, `scan`, dan storage
+buffer urutan-insertion ketiganya native exact debug+release
+(`revise_set_map_queue_native.cat`) + fault-injection OOM pada
+gate integrasi 24 Des 2026; literal Queue, `get_mut`, indeks,
+dan `Show` kontainer ini tetap ditolak bernama.
+
 ## Konflik terbuka
 
 Butir di bawah tercatat sebagai konflik atau keputusan terbuka apa adanya.
@@ -563,12 +663,17 @@ Inventaris permukaan yang melacaknya:
    Unicode scalar dan menolak indeks bilangan atas teks, tetapi tidak
    memutuskan aritmetika `Char` (tambah/kurang, selisih scalar, dan
    sebagainya). Tetap terbuka; tidak ada operasi yang dikarang di sini.
-6. **[conflict] Kontrak hash/kesamaan `Set`/`Map`.** Butir 5 membebaskan
-   tipe elemen `Set[T]`/`Map[K, V]`, tetapi tidak menetapkan kontrak
-   hash/kesamaan kunci/elemen, urutan iterasi, atau kebijakan collision;
-   atom ledger `G2-PRD-2-HASH-EQUALITY` dan `G2-PRD-2-EQUALITY` tetap
-   [diputuskan] tanpa irisan diterima, dan storage/literal/method
-   `Set`/`Map` staged bernama.
+6. **[selesai 24 Des 2026] Kontrak hash/kesamaan `Set`/`Map`.** Dulu
+   konflik terbuka: butir 5 membebaskan tipe elemen tanpa menetapkan
+   kontrak hash/kesamaan, urutan iterasi, atau kebijakan collision.
+   Keputusan Setya 24 Des 2026 (butir 15) menutupnya: kontrak builtin
+   `Hash` + `Equal`, urutan insertion deterministik, identitas selalu
+   diputuskan `Equal` (hash hanya memilih ember, jadi collision dan
+   implementasi `Hash` manual yang buruk adalah bug logika, tidak pernah
+   memory-unsafe). Atom ledger `G2-PRD-2-HASH-EQUALITY` dan
+   `G2-PRD-2-EQUALITY` tetap [diputuskan] tanpa irisan diterima, dan
+   storage/literal/method `Set`/`Map`/`Queue` staged bernama sampai gate
+   integrasi — yang selesai adalah keputusannya, bukan implementasinya.
 7. **[conflict] Bentuk permukaan `of`.** Generic `of` dikecualikan Setya
    20 Des 2026: boleh dipakai dengan penyesuaian desain saat ini, tetapi
    bentuk penyesuaiannya keputusan terbuka Setya. Ia tidak dipin ditolak

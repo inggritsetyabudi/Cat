@@ -397,6 +397,24 @@ struct FunctionBuilder {
     llvm::Value* emit_show_body(
         llvm::Value* address, std::string_view type_text);
     void build_closure_builtin(const LirCallInst& call, const std::string& tag);
+    // Set/Map/Queue buffer containers plus the Hash/Equal key
+    // contract (builder_smq.cpp): insertion-order storage in
+    // the Vec header, hash-filtered search where equality
+    // decides, duplicates dropped exactly once, removal
+    // shifting later elements down without a double drop.
+    void build_smq_builtin(const LirCallInst& call, const std::string& tag);
+    // Hash of the value at `address` (admission proved
+    // direct_hash_supported): builtin structural, derived
+    // shape fieldwise, hand-written dispatch. Borrows only;
+    // drops nothing.
+    llvm::Value* emit_hash_value(
+        llvm::Value* address, std::string_view type_text);
+    // Equality of the two borrowed values at the addresses
+    // (admission proved direct_equal_supported). Borrows only;
+    // drops nothing.
+    llvm::Value* emit_equal_values(
+        llvm::Value* left_address, llvm::Value* right_address,
+        std::string_view type_text);
     // Drop a closure value at `address`: call the environment
     // header's drop function when present, no-op otherwise.
     void emit_closure_drop(std::string_view type_text, llvm::Value* address);

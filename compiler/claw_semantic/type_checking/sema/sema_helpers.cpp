@@ -56,9 +56,11 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
         return false;
     }
     const ResolvedType& payload = type.params.front();
-    if (payload.name == "Str") {
-        return payload.isView() && payload.viewKind == "ref" &&
-            payload.params.empty();
+    if (payload.isView() && payload.viewKind == "ref") {
+        // Maybe[ref Str] (range view) and Maybe[ref V]
+        // (Map.get, 2026-12-24): the payload borrow is rooted
+        // in the owner the Maybe came from.
+        return payload.scopeName.empty() && payload.viewScope.empty();
     }
     return payload.name == "Span" && payload.params.size() == 1 &&
         payload.viewKind.empty();
@@ -174,7 +176,7 @@ std::string argumentCountHint(const std::string& calleeName,
 
 void inheritMaybeStrViewScope(ResolvedType& maybeType, const ResolvedType& sourceType) {
     if (isBorrowedStrMaybeType(maybeType) &&
-        maybeType.params.front().name == "Str" &&
+        maybeType.params.front().isView() &&
         maybeType.params.front().viewScope.empty()) {
         maybeType.params.front().viewScope = sourceType.viewScope;
     }

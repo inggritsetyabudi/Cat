@@ -93,10 +93,13 @@ void FunctionBuilder::emit_default_into(
         store_buffer(data, 0, 1, "default.string");
         return;
     }
-    case DirectTypeKind::Vec: {
-        // Empty Vec mirrors the empty literal: one freeable byte,
-        // len == cap == 0, so push growth and drop see the same
-        // header shape they already prove.
+    case DirectTypeKind::Vec:
+    case DirectTypeKind::Set:
+    case DirectTypeKind::Map:
+    case DirectTypeKind::Queue: {
+        // Empty container mirrors the empty literal: one
+        // freeable byte, len == cap == 0, so growth and drop
+        // see the same header shape they already prove.
         llvm::Value* data = builder.CreateCall(
             module_builder.runtime_function(
                 "claw.runtime.string.alloc", pointer_type, {i64_type}),
@@ -144,7 +147,14 @@ void FunctionBuilder::emit_default_into(
 }
 
 void FunctionBuilder::build_builtin(const LirCallInst& call) {
-    const std::string tag = call.builtinTag.value_or(tail_segment(call.callee));
+    std::string tag = call.builtinTag.value_or(tail_segment(call.callee));
+    if (tag == "Set.default" || tag == "Map.default" ||
+        tag == "Queue.default" || tag == "Vec.default") {
+        // Container-spelled Default is the same empty-container
+        // construction as Default.default (admission proved the
+        // result type); one lowering path for both spellings.
+        tag = "Default.default";
+    }
     if (tag == "FString.format") {
         build_fstring(call);
         return;
@@ -204,6 +214,9 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             strip_direct_ref(normalize_direct_type(call.type));
         const DirectTypeInfo info = type_info(target);
         if (info.kind == DirectTypeKind::Vec ||
+            info.kind == DirectTypeKind::Set ||
+            info.kind == DirectTypeKind::Map ||
+            info.kind == DirectTypeKind::Queue ||
             info.kind == DirectTypeKind::Array ||
             info.kind == DirectTypeKind::Choice ||
             info.kind == DirectTypeKind::Shape ||
@@ -260,6 +273,20 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
     }
     if (tag.rfind("Closure.", 0) == 0) {
         build_closure_builtin(call, tag);
+        return;
+    }
+    if (tag == "Hash.hash" || tag == "Equal.equal" ||
+        tag == "Set.literal" || tag == "Set.insert" ||
+        tag == "Set.contains" || tag == "Set.remove" ||
+        tag == "Map.literal" || tag == "Map.insert" ||
+        tag == "Map.get" || tag == "Map.contains" ||
+        tag == "Map.remove" ||
+        tag == "Queue.push" || tag == "Queue.try_push" ||
+        tag == "Queue.pop") {
+        // Set/Map operations and Queue push/pop; Set/Map/Queue
+        // len/is_empty and *.default keep the shared sized/
+        // Default paths below/above.
+        build_smq_builtin(call, tag);
         return;
     }
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);

@@ -1,0 +1,12 @@
+// Scanning a Queue hands out `ref T` items in FIFO order, so
+// the owner is borrowed for the whole body: push may grow or
+// rewrite the storage under the item ref.
+fn walk(values: Queue[Int32]) {
+    var local = values
+    scan item over local {
+        local.push(4)
+        println(item)
+    }
+}
+
+fn main() {}

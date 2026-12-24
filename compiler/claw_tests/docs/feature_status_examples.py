@@ -184,9 +184,19 @@ def _check_g4(fence: Fence, clean: str) -> list[Finding]:
             if name[:1].isupper() and name not in SCALAR_NAMES:
                 result.append(_finding(fence, clean, opening + 1 + m.start(1), "G4", f"user name {name!r} must start lowercase"))
     # Field declarations and parameter declarations (not type positions).
+    # A generic parameter named in a declaration's [...] list is a type
+    # position wherever it recurs, including the bound clause after the
+    # parameter list (`fn f[K, V](m: ref Map[K, V]) with K: Hash`):
+    # `K:` there binds a contract, it does not declare a field.
+    generic_params = set()
+    for decl in re.finditer(r"\b(?:fn|shape|choice|contract|implements)\s+[A-Za-z_]\w*\s*\[([^\]]*)\]", clean):
+        for param in re.finditer(r"\b([A-Z][A-Za-z0-9_]*)\b", decl.group(1)):
+            generic_params.add(param.group(1))
     for m in re.finditer(r"\b([A-Za-z_]\w*)\s*:", clean):
         name = m.group(1)
         prefix = clean[max(0, m.start() - 30):m.start()]
+        if name in generic_params:
+            continue
         if name[:1].isupper() and not re.search(r"(?:val|var|ref|fn|shape|choice|contract)\s*$", prefix):
             result.append(_finding(fence, clean, m.start(1), "G4", f"field/parameter {name!r} must start lowercase"))
     # Choice variant declarations, including comma-separated and multiline forms.

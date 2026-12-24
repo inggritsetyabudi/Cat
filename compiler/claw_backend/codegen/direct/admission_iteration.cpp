@@ -13,7 +13,7 @@ namespace {
 // The admitted iterable forms and their item types, mirroring the text
 // emitter's emitIterNext / materializeIterBinding dispatch.
 struct IterableInfo {
-    DirectTypeKind kind = DirectTypeKind::Unit; // Range, Array, Span, Vec or Str
+    DirectTypeKind kind = DirectTypeKind::Unit; // Range, Array, Span, Vec, Set, Map, Queue or Str
     std::string stripped_type;                  // normalized, ref stripped
     std::string element_type;                   // normalized item type
     std::size_t array_length = 0;
@@ -32,7 +32,13 @@ IterableInfo require_iterable(
     }
     result.kind = stripped->kind;
     if (result.kind == DirectTypeKind::Range || result.kind == DirectTypeKind::Array ||
-        result.kind == DirectTypeKind::Span || result.kind == DirectTypeKind::Vec) {
+        result.kind == DirectTypeKind::Span || result.kind == DirectTypeKind::Vec ||
+        result.kind == DirectTypeKind::Set || result.kind == DirectTypeKind::Map ||
+        result.kind == DirectTypeKind::Queue) {
+        // Set/Map/Queue share the Vec {ptr, len, cap} buffer;
+        // Map's element is the Tuple[K, V] pair, so scan binds
+        // `entry: ref Tuple[K, V]` in insertion order, Set binds
+        // `ref T` in insertion order, Queue binds `ref T` FIFO.
         result.element_type = stripped->element_type;
         result.array_length = stripped->array_length;
         result.element_owned_drop =
@@ -44,8 +50,8 @@ IterableInfo require_iterable(
     } else {
         reject_admission(context.where() + ": " + role + " type '" + iterable.type +
             "' is not an iterable type supported by the native backend yet (only Range, "
-            "Array[T, N], Vec[T] and Span[T] over a natively resolved element, "
-            "and Str).");
+            "Array[T, N], Vec[T], Span[T], Set[T], Map[K, V] and Queue[T] over a "
+            "natively resolved element, and Str).");
     }
     // A borrowed fixed array scans through its address, exactly as
     // the builder materializes it (proven by the Arena.alloc fixture).
@@ -66,6 +72,18 @@ void require_scan_shape(
         reject_admission(context.where() + ": " + role + " item type '" +
             std::string(item_type) + "' binds an owned element by value; "
             "scan binds owned elements as `ref " + iterable.element_type + "`.");
+    }
+    if ((iterable.kind == DirectTypeKind::Set ||
+         iterable.kind == DirectTypeKind::Map ||
+         iterable.kind == DirectTypeKind::Queue) &&
+        item != "ref " + iterable.element_type) {
+        // Set/Map/Queue scan always borrows the stored element
+        // or pair; a by-value item would copy (and for owned
+        // elements double-drop) instead of viewing insertion
+        // order in place.
+        reject_admission(context.where() + ": " + role + " item type '" +
+            std::string(item_type) + "' does not bind the stored element as `ref " +
+            iterable.element_type + "`.");
     }
     if (item != iterable.element_type && item != "ref " + iterable.element_type) {
         reject_admission(context.where() + ": " + role + " item type '" +
@@ -165,7 +183,12 @@ void validate_iter_next(FunctionContext& context, const LirIterNextInst& iter) {
 
 void validate_index(FunctionContext& context, const LirIndexInst& index) {
     const IterableInfo object = require_iterable(context, index.object, "index object");
-    if (object.kind == DirectTypeKind::Range) {
+    if (object.kind == DirectTypeKind::Range ||
+        object.kind == DirectTypeKind::Set ||
+        object.kind == DirectTypeKind::Map ||
+        object.kind == DirectTypeKind::Queue) {
+        // Set/Map/Queue are scanned, never indexed: position is
+        // insertion order for walking, not an addressing mode.
         reject_admission(context.where() + ": index object type '" + index.object.type +
             "' is not supported by the native backend yet (only Array, Vec, Span and Str).");
     }

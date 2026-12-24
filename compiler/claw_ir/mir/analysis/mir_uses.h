@@ -29,7 +29,8 @@
 //     (MirPickInst/MirTryInst::consumesScrutinee) moves when the
 //     scrutinee place is owned; an unstamped scrutinee (plain
 //     payload pick, the `is` test) is a read. A scan over a
-//     Vec/Array/Span/Str iterable borrows the owner shared for
+//     Vec/Array/Span/Set/Map/Queue/Str iterable borrows the
+//     owner shared for
 //     the body, with the item binding as the borrow carrier;
 //   - a ref/ref mut/carrier pick or try payload inherits the
 //     scrutinee's borrow provenance (token inheritance), a

@@ -789,14 +789,35 @@ std::string HirEmitter::emitExprValue(const Expr* expr) const {
         }
         out << ")";
     } else if (auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
-        out << (array->isVec ? "vec[" : "[");
-        for (size_t i = 0; i < array->elements.size(); ++i) {
-            if (i > 0) {
-                out << ", ";
+        if (array->isSet) {
+            out << "set(";
+            for (size_t i = 0; i < array->elements.size(); ++i) {
+                if (i > 0) {
+                    out << ", ";
+                }
+                out << emitExprValue(array->elements[i].get());
             }
-            out << emitExprValue(array->elements[i].get());
+            out << ")";
+        } else if (array->isMap) {
+            out << "map{";
+            for (size_t i = 0; i + 1 < array->elements.size(); i += 2) {
+                if (i > 0) {
+                    out << ", ";
+                }
+                out << emitExprValue(array->elements[i].get()) << ": "
+                    << emitExprValue(array->elements[i + 1].get());
+            }
+            out << "}";
+        } else {
+            out << (array->isVec ? "vec[" : "[");
+            for (size_t i = 0; i < array->elements.size(); ++i) {
+                if (i > 0) {
+                    out << ", ";
+                }
+                out << emitExprValue(array->elements[i].get());
+            }
+            out << "]";
         }
-        out << "]";
     } else if (auto* value = dynamic_cast<const BoolExpr*>(expr)) {
         out << (value->value ? "true" : "false");
     } else if (auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {

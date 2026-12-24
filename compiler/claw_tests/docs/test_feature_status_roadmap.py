@@ -110,9 +110,11 @@ class TestRoadmapInventory(unittest.TestCase):
         # then removes the one ledger row that existed only
         # to pin a removed method name,
         # G2-PRD-14-LEGACY-SLICE [diterima compiler]:
-        # 509 ID, 96/289/124)
-        self.assertEqual(counts['[diterima compiler]'], 96)
-        self.assertEqual(counts['[diputuskan]'], 289)
+        # 509 ID, 96/289/124; Set/Map/Queue native gate 24 Des 2026
+        # promotes SET/MAP/QUEUE/HASH-EQUALITY/EQUALITY (509 ID,
+        # 101/284/124)
+        self.assertEqual(counts['[diterima compiler]'], 101)
+        self.assertEqual(counts['[diputuskan]'], 284)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)
         for label, count in counts.items():

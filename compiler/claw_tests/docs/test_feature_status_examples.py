@@ -37,6 +37,7 @@ module Upper { }
         good = scanner.scan_fence(fence("""shape Config { share host: Int32 }
 choice Result { Ok(Int32), Fail, Some(Int32), None }
 fn good[T with Comparable](arg: Int32) -> Int32 { val value = arg }
+fn show_all[K, V](m: ref Map[K, V]) with K: Hash, K: Equal, V: Show { }
 """))
         self.assertFalse([item for item in good if item.rule == "G4"], good)
 

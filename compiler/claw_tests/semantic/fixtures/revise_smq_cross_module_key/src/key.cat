@@ -1,0 +1,13 @@
+// A shared shape deriving Hash/Equal in its defining module:
+// the derived key contracts cross the module boundary with the
+// type, so another module can use it as a Set element.
+@derive(Hash, Equal)
+share shape Key {
+    share id: Int32
+}
+
+implements Key {
+    share fn new(id: Int32) -> Key {
+        return Key { id: id }
+    }
+}

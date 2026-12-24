@@ -1,0 +1,7 @@
+fn main() {
+    var values = set(1, 2, 3)
+    scan item over values {
+        println(item)
+        println(values.insert(4))
+    }
+}

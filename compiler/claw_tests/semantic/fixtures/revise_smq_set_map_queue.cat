@@ -1,0 +1,91 @@
+// Set/Map/Queue frontend surface (Setya, 2026-12-24):
+// insertion-ordered Set/Map with Hash+Equal keys, minimal
+// methods, FIFO Queue constructed empty with default().
+@derive(Hash, Equal)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+fn collect[T](first: T, second: T) -> Set[T] with T: Hash, T: Equal {
+    var values = Set[T].default()
+    val added_first = values.insert(first)
+    val added_second = values.insert(second)
+    println(added_first)
+    println(added_second)
+    return values
+}
+
+fn main() {
+    var numbers = set(3, 1, 3, 2)
+    val three: Int32 = 3
+    val four: Int32 = 4
+    println(numbers.len())
+    println(numbers.is_empty())
+    println(numbers.contains(ref three))
+    println(numbers.insert(four))
+    println(numbers.insert(three))
+    println(numbers.remove(ref three))
+    scan item over numbers {
+        println(item)
+    }
+
+    var points = Set[Point].default()
+    val origin = Point { x: 0, y: 0 }
+    println(origin.x + origin.y)
+    println(origin.hash())
+    println(origin.equal(ref origin))
+    println(points.contains(ref origin))
+    println(points.insert(origin))
+
+    val names = collect("a".to_string(), "b".to_string())
+    println(names.len())
+
+    var scores = map{"ana".to_string(): 10, "budi".to_string(): 20}
+    val ana = "ana".to_string()
+    val citra = "citra".to_string()
+    println(scores.len())
+    println(scores.contains(ref ana))
+    pick scores.get(ref ana) {
+        Some(score) { println(score) }
+        None { println(0) }
+    }
+    pick scores.insert(ana.clone(), 11) {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    pick scores.insert(citra.clone(), 30) {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    scan entry over scores {
+        println(entry.0.clone())
+        println(entry.1)
+    }
+    pick scores.remove(ref citra) {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    println(scores.is_empty())
+
+    var default_scores = Map[Int32, Int32].default()
+    println(default_scores.len())
+    var empty_scores: Map[String, Int32] = map{}
+    println(empty_scores.is_empty())
+    var empty_numbers: Set[Int32] = set()
+    println(empty_numbers.is_empty())
+
+    var queue = Queue[String].default()
+    queue.push("first".to_string())
+    queue.push("second".to_string())
+    println(queue.len())
+    scan item over queue {
+        println(item.clone())
+    }
+    val popped = queue.pop()
+    pick popped {
+        Some(front) { println(front) }
+        None { println("empty") }
+    }
+    println(queue.is_empty())
+}

@@ -588,19 +588,44 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             }
 
             // `Set[T]` / `Map[K, V]` / `Queue[T]` spelled as a value:
-            // the staged collection types in expression position.
-            // Encode the bracket group as type arguments (like
-            // Arena/Pool above) so sema can reject it by name as a
-            // type, not a value, instead of misreading `Map[K, V]`
-            // as an index expression and failing on the comma. Only
-            // the value position is intercepted: a following `.` or
-            // `(` keeps the associated-call path below
+            // the collection types in expression position. Encode
+            // the bracket group as type arguments (like Arena/Pool
+            // above) so sema can reject it by name as a type, not a
+            // value, instead of misreading `Map[K, V]` as an index
+            // expression and failing on the comma. Only the value
+            // position is intercepted: a following `.` or `(`
+            // keeps the associated-call path below
             // (`Set[T].default()`, `Map[K, V].new()`), which sema
             // already names.
             if (headCanonical &&
                 (*headCanonical == "Set" || *headCanonical == "Map" ||
                  *headCanonical == "Queue") &&
                 check(TokenKind::LBracket)) {
+                // Queue literal (lane QUEUE+SCAN/BORROW, small
+                // marked parser edit; set/map literals are the
+                // frontend lane's): a bracket group after a Queue
+                // head that does not scan as type arguments is
+                // the staged `queue[...]` literal, named here
+                // with its one construction path instead of a
+                // generic type-argument parse failure. A group
+                // that does scan as types keeps the paths below
+                // (`Queue[T]` type-as-value, `Queue[T].default()`
+                // associated call). Like `vec[...]`, the literal
+                // reading is reserved: indexing a variable named
+                // `queue` is not available (Queue itself has no
+                // indexing; scan/pop are its element access).
+                if (*headCanonical == "Queue" &&
+                    !bracketGroupTypeArguments(tokens, pos, false,
+                                               "Queue")
+                         .has_value()) {
+                    failAtSpan(
+                        ident->span,
+                        "Collection literal `queue[...]` is not "
+                        "supported yet: Queue has no literal form. "
+                        "Hint: build one with `Queue[T].default()` "
+                        "and add elements with `push(value)`; "
+                        "`pop()` takes the oldest element back out.");
+                }
                 size_t depth = 0;
                 size_t scan = pos;
                 while (scan < tokens.size()) {
@@ -1025,10 +1050,8 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     if (match(TokenKind::Identifier) || match(TokenKind::KwSelf) || match(TokenKind::KwView)) {
         const Token identToken = previous();
         // PRD section 2: vec[/set(/map{ are reserved collection
-        // literals. `vec[...]` is implemented; set/map literals
-        // stay staged (Set/Map types are frontend-tracked, storage
-        // lowering is not), named here instead of being misread as
-        // a call or a shape literal.
+        // literals, parsed here instead of being misread as a
+        // call or a shape literal.
         // `vec[int32].default()` is an associated call on the
         // Vec type (builtin names are case-insensitive), not a
         // one-element literal: a bracket group holding exactly
@@ -1064,16 +1087,43 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
             consume(TokenKind::RBracket, "Expected ']' after vec literal.");
             return vec;
         }
-        const bool stagedCollectionLiteral =
-            (identToken.text == "set" && check(TokenKind::LParen)) ||
-            (identToken.text == "map" && check(TokenKind::LBrace));
-        if (stagedCollectionLiteral) {
-            failAt(identToken,
-                   "Collection literal `" + identToken.text +
-                       (identToken.text == "set" ? "(...)`" : "{...}`") +
-                       " is not supported yet: Set and Map cannot be compiled to native code yet. "
-                       "Hint: use vec[...] for an owned Vec sequence today; "
-                       "there is no Set or Map replacement yet.");
+        // `set(...)` / `map{k: v, ...}` literals (Setya,
+        // 2026-12-24): insertion-ordered, duplicates keep the
+        // first set element / replace the map value at its first
+        // position. There is no Queue literal; a queue starts
+        // empty with `Queue[T].default()` and grows with `push`
+        // (sema names that boundary for a bare `queue(...)` call
+        // with no such function or binding in scope).
+        if (identToken.text == "set" && check(TokenKind::LParen)) {
+            advance();
+            auto set = std::make_unique<ArrayExpr>();
+            set->span = spanFromToken(identToken);
+            set->isSet = true;
+            if (!check(TokenKind::RParen)) {
+                AllowShapeLiteralGuard allow(*this);
+                do {
+                    set->elements.push_back(parseExpression());
+                } while (match(TokenKind::Comma) && !check(TokenKind::RParen));
+            }
+            consume(TokenKind::RParen, "Expected ')' after set literal.");
+            return set;
+        }
+        if (identToken.text == "map" && check(TokenKind::LBrace)) {
+            advance();
+            auto map = std::make_unique<ArrayExpr>();
+            map->span = spanFromToken(identToken);
+            map->isMap = true;
+            if (!check(TokenKind::RBrace)) {
+                AllowShapeLiteralGuard allow(*this);
+                do {
+                    map->elements.push_back(parseExpression());
+                    consume(TokenKind::Colon,
+                            "Expected ':' between map literal key and value.");
+                    map->elements.push_back(parseExpression());
+                } while (match(TokenKind::Comma) && !check(TokenKind::RBrace));
+            }
+            consume(TokenKind::RBrace, "Expected '}' after map literal.");
+            return map;
         }
         auto expr = std::make_unique<IdentExpr>();
         expr->span = spanFromToken(identToken);

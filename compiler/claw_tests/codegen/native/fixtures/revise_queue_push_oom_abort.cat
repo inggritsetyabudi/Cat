@@ -1,0 +1,13 @@
+// Infallible Queue.push growth failure aborts: four elements
+// fill cap 4, pushing a fifth grows Int32 storage to cap 8
+// (32-byte realloc), which the runner fails.
+fn main() -> Int32 {
+    var queue = Queue[Int32].default()
+    queue.push(10)
+    queue.push(20)
+    queue.push(30)
+    queue.push(40)
+    queue.push(50)
+    println("unreachable")
+    return 0
+}

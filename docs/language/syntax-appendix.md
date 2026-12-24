@@ -234,7 +234,10 @@ compiler yang membuktikan keamanan dan menutor perbaikan.
 ## 7. Koleksi: Array/Vec/Span/Set/Map/Queue/Arena/Pool
 
 Konsep kelompok: koleksi elemen bebas termasuk drop; Arena/Pool satu
-API identik tujuh metode lewat `Id[T]`.
+API identik tujuh metode lewat `Id[T]`; Set/Map/Queue semantiknya
+diputuskan Setya 24 Des 2026 (`Hash`+`Equal`, urutan insertion,
+permukaan minimal) dan diterima native pada gate integrasi hari
+itu juga (fixture exact debug+release + fault-injection OOM).
 
 | Bentuk | Konsep | Status | Sumber |
 |---|---|---|---|
@@ -243,16 +246,16 @@ API identik tujuh metode lewat `Id[T]`.
 | `ref Array`/`ref mut Array` parameter (index/len/scan/span/store/replace) | parameter membawa alamat owner | N | STATUS Fixed arrays |
 | `vec[a, b, c]`, `vec[]` berkonteks tipe | literal Vec elemen ter-resolve native, satu alokasi heap | N | STATUS Vec; BM `vec[...]` |
 | `Vec[T]` `len/is_empty/capacity/span/push/try_push/pop` | tumbuh geometris; `try_push`/`pop` must-use `Maybe` | N | BM Vec push; STATUS Vec growth + OOM fault-injection |
-| `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | staged, hint push/try_push/pop; Vec/Set/Map tanpa nama konstruktor (literal saja), nama associated tak dikenal = error generik bertutor literal, `Queue.new()` tetap staged bernama | R | BM; SFI Builtin |
+| `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | staged, hint push/try_push/pop; Vec/Set/Map/Queue tanpa nama konstruktor `new`/`from`; Set/Map dibangun literal atau kosong lewat kontrak `Default` (`Set[T].default()`/`Map[K, V].default()`, sama seperti `Vec[T].default()`), nama associated tak dikenal = error generik bertutor literal/default; `Queue` dibangun `Queue[T].default()` + `push` (diputuskan 24 Des 2026), literal `Queue` staged bernama dan `Queue.new()` bukan bentuk Cat | R | BM; SFI Builtin |
 | `Span[T]` view, `len/is_empty`, index, scan | view borrow tanpa drop elemen | N | BM Span; STATUS Vec/Span owned |
 | `x.span()` utuh dan `x.span(a, b)`/`x.try_span(a, b)` terbatas | view setengah terbuka; `span(a,b)` trap OOB, `try_span` tak pernah trap | N | BM span(a,b); STATUS Span range (trap = pilihan koordinator belum diratifikasi terpisah) |
 | sub-span `Span.span(...)` | sub-span dari owner, bukan dari Span; method tak dikenal lain di Span = error umum bertutor `span(a,b)`/`try_span(a,b)` dari owner | R | BM unknown Span method; STATUS Span range |
 | `replace(i, v)` Array/Vec `ref mut` | ambil elemen keluar, bounds-check semua mode | N | BM replace; STATUS Span range |
 | index sebagai borrow, move-out elemen owned | elemen owned dibaca lewat borrow, keluar lewat `replace`/`pop` | N | STATUS Span range collection elements |
 | elemen borrowed/`Float128` di Vec/Span | ditolak check bernama | R | SFI Vec/Span rows; BM |
-| `Set[T]`/`Map[K, V]` tipe saja | tipe terlacak frontend, storage staged | C | SFI Set/Map row; FFI F-TYPE-13 |
-| `set(...)`, `map{...}`, metode Set/Map | literal/metode staged, kontrak hash/equality belum diratifikasi | R | BM; SFI Builtin |
-| `Queue[T]` tipe dan metode | staged penuh di luar keputusan §22 | R | SFI Queue row; BM Queue |
+| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks, `@derive(Hash, Equal)` shape, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan Setya 24 Des 2026) | N | `revise_set_map_queue_native.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue 24 Des 2026 |
+| `set(...)`, `map{...}`, `Set[T].default()`/`Map[K, V].default()` kosong, metode Set/Map (`insert/get/contains/remove/len/is_empty`, `scan` Set `ref T` / Map `entry: ref (K, V)`) | semantik Setya 24 Des 2026: urutan insertion deterministik bebas hash/collision, duplikat pertahankan kunci+posisi pertama (Map ganti value, kembalikan lama `Maybe[V]` must-use; Set `insert -> Bool`, argumen duplikat di-drop tepat sekali), `get(ref K) -> Maybe[ref V]` meminjam owner, literal = insert berurutan, remove menggeser dan insert ulang masuk akhir, OOM insert abort `fatal: collection allocation failed.` | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_smq_set_map_queue.cat` check; alloc-fault Set/Map insert abort; changelog `2026-12-24-set-map-queue-hash-equal` |
+| `Queue[T]` tipe, `Queue[T].default()`, `push/try_push/pop/len/is_empty`, `scan` depan-ke-belakang `ref T` | semantik Setya 24 Des 2026 cermin `Vec`: FIFO, `pop -> Maybe[T]` must-use tidak panic, `push` OOM abort, `try_push -> Maybe[T]` kembalikan elemen saat OOM tanpa mengubah antrean; literal `Queue` staged bertutor `Queue[T].default()` + `push`, `Queue.new()` bukan bentuk Cat | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_queue_try_push_oom.cat` fault-injection exact + alloc/free report; PRD keputusan 24 Des 2026 |
 | `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | heap homogen, `alloc` → `Id[T]`, OOM abort/`None`, reset drop terbalik tepat sekali | N | STATUS Arena final; BM Arena |
 | `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot | N | STATUS Arena final Pool; BM Pool |
 | `Id[T]` simpan di Array/Vec/Span, `==`/`!=` | self-reference lewat id indeks+generasi+tag | N | STATUS Arena final; FFI F-BUILTIN-06 |
@@ -338,7 +341,7 @@ hand-written/ArenaError Show + irisan return
 + satu entri N rekursi/stack guard pada rekonsiliasi basis
 `941f1e1` 24 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (509 ID: 96 `[diterima compiler]` / 289 `[diputuskan]`
+ledger G2 (509 ID: 101 `[diterima compiler]` / 284 `[diputuskan]`
 / 124 `[diusulkan]`, dihitung ulang mekanis dari kolom Label
 baris tabel ledger pada basis `941f1e1` 24 Des 2026) —
 granularitas
@@ -353,11 +356,11 @@ dibaca sebagai persen kelengkapan bahasa.
 | 4 Ekspresi/operator/auto-deref | 24 | 0 | 10 | 1 | 35 |
 | 5 Kontrol alur dan pattern | 15 | 0 | 5 | 0 | 20 |
 | 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
-| 7 Koleksi | 12 | 1 | 7 | 0 | 20 |
+| 7 Koleksi | 15 | 0 | 5 | 0 | 20 |
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 0 | 5 | 0 | 7 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **118** | **7** | **64** | **2** | **191** |
+| **Total** | **121** | **6** | **62** | **2** | **191** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -818,7 +821,8 @@ compiler tidak dijalankan lokal (bukti CI).
   konstruktor generik bertutor `Arena[T].new()` (tidak ada lagi
   nama konstruktor Arena yang ditolak bernama di tree gabungan),
   dan Vec/Set/Map tidak punya nama
-  konstruktor (literal saja; `Queue.new()` tetap staged
+  konstruktor `new`/`from` (literal + `default()` kosong;
+  `Queue.new()` tetap staged
   bernama). Kata legacy adalah identifier biasa/penolakan
   kontekstual generik; daftar guardrail internal di
   `AGENTS.md` dipertahankan dan tidak lagi dicatat sebagai
@@ -935,3 +939,34 @@ compiler tidak dijalankan lokal (bukti CI).
   CLI `emit-*`/`build-native` dan flag `--native-backend=`
   bernilai tunggal. Sumber changelog
   `2026-12-24-legacy-audit-slice-hint`.
+
+### Keputusan Set/Map/Queue (24 Des 2026)
+
+- **Delta entri**: tiga entri kelompok 7 naik native (total
+  121/6/62/2 dari 191, dari 118/7/64/2; kelompok 7
+  15/0/5/0 dari 12/1/7/0): tipe/storage/field `Set`/`Map`
+  C→N, literal/metode/scan Set/Map R→N, dan
+  tipe/`default()`/metode/scan `Queue` R→N. Setya menyetujui
+  rekomendasi Set/Map/Queue 24 Des 2026 — kontrak builtin `Hash`
+  (`hash() -> UInt64`) + `Equal` (`equal(ref Self) -> Bool`),
+  builtin skalar/teks + `@derive(Hash, Equal)` shape + manual
+  `implements`, `Float` bukan kunci, urutan insertion
+  deterministik, duplikat mempertahankan kunci+posisi pertama,
+  method minimal `insert/get/contains/remove/len/is_empty`
+  + `scan` (`ref T`, Map `entry: ref (K, V)`), `Queue` cermin
+  `Vec` (`push/try_push/pop`, konstruksi `Queue[T].default()`,
+  literal `Queue` staged bernama). Set/Map kosong juga lewat
+  kontrak `Default` yang sama dengan Vec/Queue
+  (`Set[T].default()`/`Map[K, V].default()`); tidak ada
+  konstruktor `new`/`from`. Bukti gate integrasi:
+  `revise_set_map_queue_native.cat` exact debug+release
+  (collision Hash konstan manual, Equal beda struktural,
+  duplikat literal/insert, remove/reinsert, scan urutan,
+  field shape Set/Map/Queue, String owned), frontend counted
+  cases, fuzz 628, dan fault-injection OOM (Queue `try_push`
+  mengembalikan elemen owned tepat sekali; Set/Map insert dan
+  Queue push abort bernama). Ledger G2: lima baris
+  `G2-PRD-2-SET/MAP/QUEUE/HASH-EQUALITY/EQUALITY` naik
+  `[diputuskan]`→`[diterima compiler]` (509 ID,
+  101/284/124). `Show` Set/Map/Queue, `get_mut`, indeks, dan
+  literal Queue tetap R/staged bernama.

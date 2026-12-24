@@ -253,7 +253,11 @@ private:
                                  selfType)
                            .first;
             }
-            return {array->isVec ? "Vec" : "Array", elem};
+            return {array->isVec ? "Vec"
+                    : array->isSet ? "Set"
+                    : array->isMap ? "Map"
+                                   : "Array",
+                    elem};
         }
         if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
             const BlockStmt* branch = ifExpr->thenBlock.get();

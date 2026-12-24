@@ -915,7 +915,18 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 currentSignature->returnType.viewKind.empty() &&
                 dynamic_cast<ArrayExpr*>(exprStmt->expr.get()) != nullptr &&
                 dynamic_cast<ArrayExpr*>(exprStmt->expr.get())->isVec;
-            const ResolvedType* expectedType = valueTail && (isControlValue || needsTupleReturnContext || needsChoiceReturnContext || needsVecReturnContext)
+            // An empty `set()` / `map{}` tail likewise needs the
+            // declared Set/Map return type.
+            const auto* tailArray =
+                dynamic_cast<ArrayExpr*>(exprStmt->expr.get());
+            const bool needsCollectionReturnContext = valueTail &&
+                tailArray != nullptr &&
+                ((tailArray->isSet &&
+                  currentSignature->returnType.name == "Set") ||
+                 (tailArray->isMap &&
+                  currentSignature->returnType.name == "Map")) &&
+                currentSignature->returnType.viewKind.empty();
+            const ResolvedType* expectedType = valueTail && (isControlValue || needsTupleReturnContext || needsChoiceReturnContext || needsVecReturnContext || needsCollectionReturnContext)
                 ? &currentSignature->returnType
                 : nullptr;
             const bool savedStatementCallPending = statementCallPending;
@@ -978,6 +989,40 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 "` must be used; handle `None` for overflow with "
                                 "`pick`, or bind it to `_` explicitly if you "
                                 "intend to ignore it.";
+                        }
+                        if (receiverType && receiverType->name == "Map" &&
+                            (member->member == "insert" ||
+                             member->member == "remove" ||
+                             member->member == "get")) {
+                            arenaMustUse =
+                                member->member == "insert"
+                                    ? "the `Maybe` from `insert` must be "
+                                      "used; it carries the replaced "
+                                      "value (`None` when the key is "
+                                      "new), so handle it with `pick`, "
+                                      "or bind it to `_` explicitly if "
+                                      "you intend to ignore it."
+                                : member->member == "remove"
+                                    ? "the `Maybe` from `remove` must be "
+                                      "used; it carries the removed "
+                                      "value (`None` when the key was "
+                                      "absent), so handle it with "
+                                      "`pick`, or bind it to `_` "
+                                      "explicitly if you intend to "
+                                      "ignore it."
+                                    : "the `Maybe` from `get` must be "
+                                      "used; handle `None` for an "
+                                      "absent key with `pick`, or bind "
+                                      "it to `_` explicitly if you "
+                                      "intend to ignore it.";
+                        }
+                        if (receiverType && receiverType->name == "Queue" &&
+                            member->member == "pop") {
+                            arenaMustUse =
+                                "the `Maybe` from `pop` must be used; "
+                                "handle `None` for an empty Queue "
+                                "with `pick`, or bind it to `_` "
+                                "explicitly if you intend to ignore it.";
                         }
                         if (receiverType && receiverType->name == "Vec") {
                             if (member->member == "pop") {
@@ -1057,21 +1102,30 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(scan->iterable.get(), opaqueExternalValueUseMessage(iterableType, "scan iterable"), "CAT0115");
         }
         const bool supportedFixedArray = isSupportedFixedArrayType(iterableType);
-        // Scan whitelist: Range, Str, and the sequence collections
-        // Array[T, N] / Vec[T] / Span[T] with unrestricted T (PRD
-        // section 22 point 5). A parameterized type is not iterable
+        // Scan whitelist: Range, Str, and the collections
+        // Array[T, N] / Vec[T] / Span[T] / Set[T] / Map[K, V] /
+        // Queue[T] with unrestricted element types (PRD section
+        // 22 point 5; Set/Map/Queue insertion order, Setya
+        // 2026-12-24). A parameterized type is not iterable
         // merely because it has a first type argument; Maybe,
-        // Result, Anchor, Set, Map, Queue and shapes are rejected
-        // here with a span. General element drop glue is staged by
-        // name at admission, not by rejecting the scan in check.
+        // Result, Anchor and shapes are rejected here with a
+        // span. General element drop glue is staged by name at
+        // admission, not by rejecting the scan in check.
         const bool supportedSpan = iterableType.name == "Span" &&
             iterableType.params.size() == 1;
         const bool supportedArrayScan = supportedFixedArray;
         const bool supportedVecScan = iterableType.name == "Vec" &&
             iterableType.params.size() == 1;
+        const bool supportedSetScan = iterableType.name == "Set" &&
+            iterableType.params.size() == 1;
+        const bool supportedMapScan = iterableType.name == "Map" &&
+            iterableType.params.size() == 2;
+        const bool supportedQueueScan = iterableType.name == "Queue" &&
+            iterableType.params.size() == 1;
         const bool supportedIterable = iterableType.isUnknown() ||
             iterableType.name == "Str" || supportedSpan || supportedArrayScan ||
-            supportedVecScan ||
+            supportedVecScan || supportedSetScan || supportedMapScan ||
+            supportedQueueScan ||
             (iterableType.name == "Range" && iterableType.params.size() == 1 &&
              isSupportedRangeElementType(iterableType.params.front()));
         if (!supportedIterable && !iterableType.isOpaqueExternal()) {
@@ -1079,21 +1133,39 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 scan->iterable.get(),
                 "scan iterable type '" + iterableType.describe() +
                     "' is not a supported iterable (only Range, Array[T, N], "
-                    "Vec[T], Span[T], and Str)." +
-                    builtin_methods::stagedCollectionHint(iterableType.name), "CAT0101");
+                    "Vec[T], Span[T], Set[T], Map[K, V], Queue[T], and Str)." +
+                    builtin_methods::collectionUseHint(iterableType.name), "CAT0101");
+        }
+        if (supportedSetScan || supportedMapScan) {
+            // Scanning reads keys through Hash/Equal storage, so
+            // the key gate applies here as at construction.
+            validateCollectionKeyType(
+                iterableType.params.front(), scan->iterable.get(),
+                supportedMapScan ? "a Map key" : "a Set element");
         }
         ResolvedType itemType = makeUnknownType();
         if (iterableType.name == "Str") {
             itemType = makePlainType("UInt8");
+        } else if (supportedMapScan) {
+            // Each entry binds as `ref (K, V)`: `entry.0` is
+            // `ref K` and `entry.1` is `ref V`, borrowed from
+            // the map for the whole scan body.
+            itemType.name = "Tuple";
+            itemType.params = iterableType.params;
+            itemType = asViewType(itemType, "ref");
         } else if (supportedIterable && !iterableType.params.empty()) {
             itemType = iterableType.params.front();
             // Scanning borrows each element, like indexing: an
             // owned element binds as `ref T`, never as a moved-out
-            // copy that would drop twice. Plain elements keep
-            // binding by value, as before.
-            if (itemType.isOwned() &&
-                (iterableType.name == "Array" || iterableType.name == "Vec" ||
-                 iterableType.name == "Span")) {
+            // copy that would drop twice. Plain Vec/Array/Span
+            // elements keep binding by value, as before; Set and
+            // Queue items are always `ref T` (Setya, 2026-12-24),
+            // plain elements included, so the scan never copies
+            // an element out of its storage.
+            if ((itemType.isOwned() &&
+                 (iterableType.name == "Array" || iterableType.name == "Vec" ||
+                  iterableType.name == "Span")) ||
+                supportedSetScan || supportedQueueScan) {
                 itemType = asViewType(itemType, "ref");
             }
         }

@@ -35,7 +35,60 @@ namespace sema_detail {
 bool isBuiltinContractName(const std::string& name) {
     const std::string canonical = canonicalTypeName(name);
     return canonical == "Show" || canonical == "Default" ||
+           canonical == "Hash" || canonical == "Equal" ||
            canonical == "Send" || canonical == "Sync";
+}
+
+// Builtin `Hash`/`Equal` types (Setya, 2026-12-24): the integer
+// types, USize, Bool, Char and text. Float is excluded by
+// design: NaN is not equal to itself and -0.0 equals 0.0, so no
+// float hash can honour "equal keys hash equally" without a
+// chosen bit-pattern policy the language does not invent.
+bool isBuiltinHashEqualType(const std::string& name) {
+    static const std::unordered_set<std::string> types = {
+        "Bool", "Char", "Int8", "Int16", "Int32", "Int64", "Int128",
+        "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize",
+        "Str", "String"};
+    return types.contains(name);
+}
+
+std::string hashEqualTutorHint(const ResolvedType& type,
+                               const std::string& contract) {
+    if (type.name == "Float32" || type.name == "Float64" ||
+        type.name == "Float128") {
+        return " Hint: `" + type.name + "` has no `" + contract +
+               "` by design: NaN is not equal to itself and -0.0 "
+               "equals 0.0, so equal float keys could hash "
+               "differently. Use an integer or text key, or wrap "
+               "the float in your own shape and implement `Hash` "
+               "and `Equal` by hand with the bit pattern you mean.";
+    }
+    if (type.isGeneric) {
+        return " Hint: add the bound to the enclosing declaration, "
+               "for example `with " + type.name + ": Hash` and "
+               "`with " + type.name +
+               ": Equal`, so the definition is checked against it.";
+    }
+    // Builtin composite/collection types carry no Hash/Equal of
+    // their own and cannot derive one: the tutor must not send the
+    // user to `@derive` on a type they do not define.
+    static const std::unordered_set<std::string> builtinComposite = {
+        "Vec", "Set", "Map", "Queue", "Array", "Tuple", "Maybe",
+        "Result", "Range", "Arena", "Pool", "Id", "Anchor", "Span",
+        "Unit", "OwnedCStr", "ForeignFn"};
+    if (builtinComposite.contains(type.name)) {
+        return " Hint: builtin `" + type.describe() +
+               "` has no `Hash`/`Equal` of its own. Use an integer, "
+               "`Bool`, `Char` or text key, or wrap the value in "
+               "your own shape with `@derive(Hash, Equal)` (every "
+               "field must implement both) and key on that shape.";
+    }
+    return " Hint: add `@derive(Hash, Equal)` to '" + type.name +
+           "' (a shape derives both field by field when every "
+           "field implements them; a choice derives neither), or "
+           "write `implements " + type.describe() + " with " +
+           contract + " { ... }` by hand in the module that "
+           "defines '" + type.name + "'.";
 }
 
 std::string builtinNoShowDefaultHint(const ResolvedType& type,
@@ -242,6 +295,40 @@ void SemanticAnalyzer::registerBuiltinContracts() {
     analysisResult.contractsByName["Default"] = fallback;
     analysisResult.contractMethods["Default.default"] = defaultSig;
 
+    // `Hash`/`Equal` (Setya, 2026-12-24) are the Set/Map key
+    // contracts: `fn hash(self: ref) -> UInt64` and
+    // `fn equal(self: ref, other: ref Self) -> Bool`. Equal keys
+    // must hash equally; iteration order never depends on the
+    // hash (insertion order), so the hash only decides lookup.
+    ContractInfo hash;
+    hash.name = "Hash";
+    hash.identity = "builtin::Hash";
+    hash.isBuiltin = true;
+    FunctionSignature hashSig;
+    ResolvedType hashSelf = makeOwnedType("Self");
+    hashSelf.isGeneric = true;
+    hashSig.receiverType = asViewType(hashSelf, "ref");
+    hashSig.returnType = makePlainType("UInt64");
+    hash.methods["hash"] = hashSig;
+    hash.methodOrder.push_back("hash");
+    analysisResult.contractsByName["Hash"] = hash;
+    analysisResult.contractMethods["Hash.hash"] = hashSig;
+
+    ContractInfo equal;
+    equal.name = "Equal";
+    equal.identity = "builtin::Equal";
+    equal.isBuiltin = true;
+    FunctionSignature equalSig;
+    ResolvedType equalSelf = makeOwnedType("Self");
+    equalSelf.isGeneric = true;
+    equalSig.receiverType = asViewType(equalSelf, "ref");
+    equalSig.paramTypes.push_back(asViewType(equalSelf, "ref"));
+    equalSig.returnType = makePlainType("Bool");
+    equal.methods["equal"] = equalSig;
+    equal.methodOrder.push_back("equal");
+    analysisResult.contractsByName["Equal"] = equal;
+    analysisResult.contractMethods["Equal.equal"] = equalSig;
+
     for (const char* name : {"Send", "Sync"}) {
         ContractInfo info;
         info.name = name;
@@ -282,7 +369,7 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
                     " { ... }` in this module, import a `share contract " +
                     bound.contract + "` from its defining module, or use "
                     "a builtin contract such as `Show`, `Default`, "
-                    "`Send`, or `Sync`.", "CAT0109");
+                    "`Hash`, `Equal`, `Send`, or `Sync`.", "CAT0109");
             continue;
         }
         BoundInfo info;
@@ -385,6 +472,11 @@ bool SemanticAnalyzer::satisfiesContract(
                                  activeBounds, contractIdentity, depth + 1);
     }
 
+    if ((contract == "Hash" || contract == "Equal") &&
+        isBuiltinHashEqualType(type.name) && type.params.empty()) {
+        return true;
+    }
+
     if (contract == "Show" || contract == "Default") {
         const bool show = contract == "Show";
         if (isScalarShowDefaultType(type.name) || type.name == "String" ||
@@ -404,10 +496,16 @@ bool SemanticAnalyzer::satisfiesContract(
             return true;
         };
         if (type.name == "Vec" || type.name == "Set" || type.name == "Queue") {
-            return allParams(1);
+            // The default collection is empty, so `Default` needs
+            // nothing of the element type; showing one shows its
+            // elements. (Set/Map key contracts are gated where a
+            // key is constructed or used, not by `default()`'s
+            // element type alone -- validateCollectionKeyType
+            // runs on the construction call itself.)
+            return show ? allParams(1) : type.params.size() == 1;
         }
         if (type.name == "Map") {
-            return allParams(2);
+            return show ? allParams(2) : type.params.size() == 2;
         }
         if (type.name == "Array") {
             return type.params.size() == 2 &&
@@ -456,7 +554,8 @@ bool SemanticAnalyzer::satisfiesContract(
     // shared shape/choice (the derive impl itself is not exported).
     // Every field/payload must satisfy the contract, exactly as
     // derive validation checked at the definition.
-    if (contract == "Show" || contract == "Default") {
+    if (contract == "Show" || contract == "Default" ||
+        contract == "Hash" || contract == "Equal") {
         const auto derivedHolds = [&](const std::vector<std::string>& derived,
                                       const std::vector<std::string>& typeParams,
                                       const std::vector<ResolvedType>& members) {
@@ -703,6 +802,8 @@ void SemanticAnalyzer::checkBoundChecks(
                    "that defines '" + check.actual.name +
                    "' or the contract (`@derive(Default)` on a "
                    "choice is rejected by design).";
+        } else if (check.contract == "Hash" || check.contract == "Equal") {
+            hint = hashEqualTutorHint(check.actual, check.contract);
         } else if (check.contract == "Show" || check.contract == "Default") {
             hint = builtinNoShowDefaultHint(check.actual, check.contract);
             if (!hint.empty()) {
@@ -792,6 +893,45 @@ void SemanticAnalyzer::registerContractImpl(ContractImplInfo impl,
     analysisResult.contractImpls.push_back(std::move(impl));
 }
 
+bool SemanticAnalyzer::validateCollectionKeyType(
+    const ResolvedType& keyType, const AstNode* node,
+    const std::string& context) {
+    if (keyType.isUnknown() || keyType.isOpaqueExternal()) {
+        return true; // an earlier diagnostic already covers this type
+    }
+    std::vector<std::string> missing;
+    for (const char* contract : {"Hash", "Equal"}) {
+        if (!satisfiesContract(keyType, contract, {}, currentBounds)) {
+            missing.push_back(contract);
+        }
+    }
+    if (missing.empty()) {
+        return true;
+    }
+    const std::string gateKey =
+        (currentFunction ? currentFunction->name : std::string{}) +
+        "|" + keyType.describeQualified() + "|" + context;
+    if (!reportedCollectionKeyGates.insert(gateKey).second) {
+        return false;
+    }
+    std::string named;
+    for (size_t i = 0; i < missing.size(); ++i) {
+        if (i != 0) {
+            named += " and ";
+        }
+        named += "`" + missing[i] + "`";
+    }
+    reportError(
+        node,
+        "Type '" + keyType.describe() + "' cannot be used as " +
+            context + ": it does not implement " + named +
+            ", which every Set element and Map key must implement "
+            "(equal keys must hash equally)." +
+            hashEqualTutorHint(keyType, missing.front()),
+        "CAT0109");
+    return false;
+}
+
 std::optional<MethodSignature> SemanticAnalyzer::contractMethodSignature(
     const ResolvedType& receiverType, const std::string& methodName) const {
     // A method call on a generic parameter resolves through the
@@ -852,11 +992,16 @@ std::optional<MethodSignature> SemanticAnalyzer::contractMethodSignature(
         return std::nullopt;
     }
 
-    // Builtin and derived `Show`: `value.show() -> String` for every
-    // type that implements the contract without a hand-written
-    // method (a manual method is found first by the caller).
-    if (methodName == "show" &&
-        satisfiesContract(receiverType, "Show", {}, currentBounds)) {
+    // Builtin and derived `Show`/`Hash`/`Equal`: `value.show()`,
+    // `value.hash()` and `value.equal(ref other)` for every type
+    // that implements the contract without a hand-written method
+    // (a manual method is found first by the caller).
+    const std::string contractName = methodName == "show" ? "Show"
+        : methodName == "hash" ? "Hash"
+        : methodName == "equal" ? "Equal"
+                                 : "";
+    if (!contractName.empty() &&
+        satisfiesContract(receiverType, contractName, {}, currentBounds)) {
         MethodSignature signature;
         signature.name = methodName;
         ResolvedType base = receiverType;
@@ -864,13 +1009,24 @@ std::optional<MethodSignature> SemanticAnalyzer::contractMethodSignature(
         base.viewScope.clear();
         signature.receiverType = asViewType(base, "ref");
         signature.function.receiverType = signature.receiverType;
-        signature.function.returnType = makeOwnedType("String");
+        if (methodName == "show") {
+            signature.function.returnType = makeOwnedType("String");
+        } else if (methodName == "hash") {
+            signature.function.returnType = makePlainType("UInt64");
+        } else {
+            // `other: ref Self`; a Str receiver already is the
+            // borrowed view, so its other side is a plain Str.
+            signature.function.paramTypes.push_back(
+                base.name == "Str" ? makeStrViewType()
+                                   : asViewType(base, "ref"));
+            signature.function.returnType = makePlainType("Bool");
+        }
         signature.function.isExternal = true;
         signature.isBuiltin = true;
-        signature.contractName = "Show";
-        signature.contractIdentity = "builtin::Show";
+        signature.contractName = contractName;
+        signature.contractIdentity = "builtin::" + contractName;
         for (const auto& impl : analysisResult.contractImpls) {
-            if (impl.isDerived && impl.contractName == "Show" &&
+            if (impl.isDerived && impl.contractName == contractName &&
                 (impl.targetName == base.name ||
                  (!impl.targetIdentity.empty() &&
                   impl.targetIdentity == base.nominalIdentity))) {

@@ -765,6 +765,23 @@ ADMITTED = {
         "true\nempty\n4\n10\ntrue\n60\n3\n1\n2\n4\n1\n3\n1\n2\n3\n"
         "4\n2\n1\n3\n5\n3\n2\n1\n1\n2\n1\n1\n2\n1\n0\n1\n2\n2\n"
         "3\n5\n1\n4\n2\n2\n3\n4\n2\n3\n"),
+    # Set/Map/Queue buffer containers: insertion order, hash
+    # filter with equality deciding (constant hand-written
+    # Hash), literal duplicates keeping the first occurrence,
+    # Map replace-in-place returning the old value, removal
+    # shifting down, Queue FIFO, empty Default, derived and
+    # hand-written Hash/Equal, owned String keys/values.
+    "set-map-queue-native": (
+        FIXTURES / "revise_set_map_queue_native.cat",
+        "3\ntrue\nfalse\ntrue\n4\ntrue\nfalse\n3\nfalse\n"
+        "2\ntrue\nfalse\ntrue\n1\ntrue\n2\n2\ntrue\n"
+        "false\n3\n7\ntrue\ntrue\ntrue\nfalse\n2\n1\n2\n"
+        "false\ntrue\ntrue\n"
+        "1\n2\n10\nfalse\n0\ntrue\nnone\n1\n1\n"
+        "5\n5\n0\ntrue\nnone\n1\n2\n2\ntrue\n"
+        "3\n1\n2\n3\n4\n0\ntrue\n50\ntrue\n"
+        "false\n50\nfalse\ntrue\n3\n5\n11\n2\ntrue\n"
+        "false\ntrue\ntrue\ntrue\nstored\n5\n"),
     "span-owned-elements": (
         FIXTURES / "revise_span_owned_elements.cat",
         "4\n2\n4\n9\n5\n3\nfalse\n3\n5\n-1\n1\n3\n3\n4\n1\n-2\n"),
@@ -1039,14 +1056,12 @@ REJECTED = {
         "not a supported `foreign c` type yet"),
     # F-string interpolation of a Set stays rejected by name at
     # admission (Vec/Array/Span container Show and hand-written
-    # Show dispatch lower natively; Set/Map/Queue storage is
-    # staged); sentinels byte-identical.
+    # Show dispatch lower natively; Set storage lowers, but
+    # Set/Map/Queue Show stays staged by name); sentinels
+    # byte-identical.
     "fstring-user-show-staged": (
         FIXTURES / "revise_fstring_rejected.cat",
-        "parameter type 'Set[Int32]' is not supported by the "
-        "native backend yet (Vec[T] is admitted when its element "
-        "type resolves natively, owned drop elements included; "
-        "Set/Map/Queue storage lowering is staged)"),
+        "Show on 'Set[Int32]' is staged"),
     # Derived choice Default is rejected by design in the
     # frontend (Setya, 2026-12-23: no variant chosen, not even
     # the first, whether or not `default()` is called;
@@ -1074,13 +1089,16 @@ REJECTED = {
         "'fn(String) -> String' (an owned/aggregate/borrowed "
         "closure signature is staged"),
     # A derived shape over a Set field: Vec/Array/Span fields
-    # render in construction form, but Set/Map/Queue storage is
-    # staged, so admission rejects by name naming the blocking
-    # field; sentinel byte-identical.
+    # render in construction form, but Set/Map/Queue Show is
+    # staged, so admission rejects by name. The needle spans
+    # both stages: before the frontend lays Set out as the
+    # 24-byte backend header, the shape layout mismatch names
+    # the field ("...items: Set[Int32]' is what blocks this
+    # shape"); after it, the Show blocker names the type
+    # ("Show on 'Set[Int32]' is staged"). Sentinel identical.
     "fstring-derived-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
-        "field 'revise_fstring_derived_rejected::Bag.items: "
-        "Set[Int32]' is what blocks this shape"),
+        "Set[Int32]' is"),
     # Closure escape rejections (PRD section 22 point 10): a
     # borrow-capture closure that escapes its owner rejects
     # with a coded CAT diagnostic -- CAT0202 from the frontend
@@ -1178,7 +1196,7 @@ REJECTED_PARSE = {
         "`arena.reset()` is a statement, not a value"),
     "arena-self-ref": (
         FIXTURES / "arena_rejected" / "self_ref.cat",
-        "cannot store a borrowed view inside its payload"),
+        "cannot store borrowed field 'next' of type Maybe[ref Node]"),
 }
 
 

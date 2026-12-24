@@ -1,0 +1,6 @@
+// Queue has no literal form (staged by name): the one
+// construction path is Queue[T].default() plus push(value).
+fn main() {
+    val values = queue[1, 2, 3]
+    println(values.len())
+}

@@ -141,15 +141,15 @@
       "id": "G2-PRD-2-EQUALITY",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "Kunci Map dan elemen Set harus memiliki kontrak kesamaan selain hash.",
-      "source_excerpt": "kunci `map` dan elemen `set` harus punya kontrak hash dan kesamaan"
+      "requirement_description": "Kunci Map dan elemen Set wajib kontrak builtin `Equal` (`fn equal(self: ref, other: ref Self) -> Bool`) di samping `Hash`: builtin skalar/teks (`String` tersimpan, `Str` hanya pinjaman), `@derive(Equal)` shape per field, atau `implements` manual; `Float32/64/128` bukan kunci. Identitas selalu diputuskan `Equal`, hash hanya memilih ember.",
+      "source_excerpt": "kunci `map` dan elemen `set` harus punya kontrak `Hash` dan `Equal`"
     },
     {
       "id": "G2-PRD-2-HASH-EQUALITY",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "Kunci Map dan elemen Set harus memiliki kontrak hash; ini tidak menetapkan urutan iterasi atau kebijakan collision baru.",
-      "source_excerpt": "kunci `map` dan elemen `set` harus punya kontrak hash dan kesamaan"
+      "requirement_description": "Kunci Map dan elemen Set wajib kontrak builtin `Hash` (`fn hash(self: ref) -> UInt64`) di samping `Equal`: builtin skalar/teks, `@derive(Hash)` shape gabung hash field urutan deklarasi, atau manual; invariant equal berarti hash sama (tak dibuktikan compiler untuk manual, pelanggaran bug logika bukan memory-unsafe). Iterasi urutan insertion pertama deterministik, bebas hash/collision/rehash; duplikat pertahankan kunci+posisi pertama.",
+      "source_excerpt": "kunci `map` dan elemen `set` harus punya kontrak `Hash` dan `Equal`"
     },
     {
       "id": "G2-PRD-2-HOMOGENEITY",
@@ -162,21 +162,21 @@
       "id": "G2-PRD-2-MAP",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "`map{key: nilai}` adalah literal `Map` dengan tipe key dan value; atom ini tidak mengklaim hash/equality atau inferensi kosong.",
+      "requirement_description": "`map{k: v, ...}` literal Map dan `Map[K, V].default()` kosong (kontrak `Default` kontainer, tanpa konstruktor `new`/`from`; `map{}` butuh konteks `Map[K, V]`), dievaluasi insert berurutan: duplikat pertahankan kunci+posisi pertama, value terakhir menang. Permukaan: `insert(K, V) -> Maybe[V]` (value lama kembali, must-use), `get(ref K) -> Maybe[ref V]`, `contains(ref K)`, `remove(ref K) -> Maybe[V]`, `len/is_empty`, `scan entry` dengan `entry: ref (K, V)`; tanpa `get_mut`/indeks/`in`.",
       "source_excerpt": "| `map{1: 10, 2: 20}` | `Map[Int32, Int32]` |"
     },
     {
       "id": "G2-PRD-2-QUEUE",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "Vec/Set/Map hanya dibangun lewat literal dan tidak punya nama konstruktor; itu tidak menghapus atau mengubah Queue: Queue tetap `Queue.new()` sampai bentuk literal ditentukan.",
-      "source_excerpt": "Koleksi lain seperti `Queue` tetap `Queue.new()` sampai bentuk literalnya ditentukan."
+      "requirement_description": "Vec/Set/Map dibangun literal atau kosong lewat `default()` dan tidak punya konstruktor `new`/`from`; Queue dibangun kosong `Queue[T].default()` lalu `push`, literal Queue staged ditolak bernama bertutor bentuk itu dan `Queue.new()` bukan bentuk Cat. Permukaan cermin Vec: `push` (OOM abort), `try_push -> Maybe[T]`, `pop -> Maybe[T]` FIFO, `len/is_empty`, `scan` depan ke belakang `ref T`; tanpa syarat Hash/Equal.",
+      "source_excerpt": "`Queue` dibangun kosong lewat `Queue[T].default()` lalu `push`"
     },
     {
       "id": "G2-PRD-2-SET",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "`set(...)` adalah literal Set yang berbeda dari Map dan Vec.",
+      "requirement_description": "`set(...)` literal Set dan `Set[T].default()` kosong (kontrak `Default` kontainer, tanpa konstruktor `new`/`from`; `set()` butuh konteks `Set[T]`), dievaluasi insert berurutan: duplikat mempertahankan elemen+posisi pertama dan duplikat berikutnya di-drop tepat sekali. Permukaan: `insert(T) -> Bool`, `contains(ref T)`, `remove(ref T) -> Bool`, `len/is_empty`, `scan` elemen `ref T`; urutan scan urutan insertion.",
       "source_excerpt": "| `set(1, 2, 3)` | `Set[Int32]` |"
     },
     {
@@ -204,8 +204,8 @@
       "id": "G2-PRD-2-COLLECTION-CONSTRUCTOR-REMOVAL",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "Vec/Set/Map tidak punya nama konstruktor: konstruksi hanya lewat literal; ini atom terpisah dari Queue yang tetap ditunda.",
-      "source_excerpt": "Vec/Set/Map tidak punya nama konstruktor: konstruksi hanya lewat literal di atas."
+      "requirement_description": "Vec/Set/Map dibangun lewat literal atau kosong lewat kontrak `Default` (`Vec[T].default()`/`Set[T].default()`/`Map[K, V].default()`); Queue `Queue[T].default()` + `push`, literalnya staged (keputusan Setya 24 Des 2026). Tidak ada nama konstruktor `new`/`from` untuk keempatnya.",
+      "source_excerpt": "Vec/Set/Map tidak punya nama konstruktor `new`/`from`: konstruksi lewat literal di atas, atau kosong lewat kontrak `Default`"
     },
     {
       "id": "G2-PRD-2-SPAN-TYPE",
@@ -1261,8 +1261,8 @@
       "id": "G2-PRD-12-CONTAINER-OWNED",
       "source": "PRD:12",
       "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-      "requirement_description": "Payload owned String diterima di Vec (drop glue elemen, 2026-12-21); storage Set/Map/Queue tetap staged.",
-      "source_excerpt": "Payload owned `String` diterima: `Vec[String]` ter-lowering native dengan element-drop glue (21 Des 2026); storage `Set`/`Map`/`Queue` tetap staged."
+      "requirement_description": "Payload owned String diterima di Vec (drop glue elemen, 2026-12-21); storage Set/Map/Queue tetap staged sampai gate integrasi keputusan Setya 24 Des 2026.",
+      "source_excerpt": "Payload owned `String` diterima: `Vec[String]` ter-lowering native dengan element-drop glue (21 Des 2026); storage `Set`/`Map`/`Queue` tetap staged sampai gate integrasi keputusan Setya 24 Des 2026 (bagian akhir dokumen)."
     },
     {
       "id": "G2-PRD-12-CHOICE-STRING",
@@ -3319,7 +3319,7 @@
       "id": "G2-ROADMAP-10-QUEUE-CONSISTENCY",
       "source": "ROADMAP:10",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#10-daftar-keputusan-tertunda",
-      "requirement_description": "Literal Queue tertunda v1.x mempunyai syarat konsistensi vec/set/map; status Queue.new tetap G2-PRD-2-QUEUE.",
+      "requirement_description": "Literal Queue tertunda v1.x mempunyai syarat konsistensi vec/set/map; status Queue.new tetap G2-PRD-2-QUEUE. Catatan 24 Des 2026: konstruksi hari ini `Queue[T].default()` + `push` dan `Queue.new()` bukan bentuk Cat (keputusan Setya, G2-PRD-2-QUEUE); bentuk literalnya sendiri tetap usulan belum diratifikasi.",
       "source_excerpt": "| Literal koleksi lain (`Queue`) | `Queue.new()` | v1.x | konsistensi dengan `vec`/`set`/`map` |"
     },
     {

@@ -1,0 +1,5 @@
+fn main() {
+    var values = map{1: 10}
+    values.insert(1, 11)
+    println(values.len())
+}

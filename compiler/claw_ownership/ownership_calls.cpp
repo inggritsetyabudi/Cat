@@ -146,6 +146,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
          methodSignature->name == "try_push" ||
          methodSignature->name == "alloc" ||
          methodSignature->name == "try_alloc" ||
+         methodSignature->name == "insert" ||
          methodSignature->name == "replace");
     const size_t closureFrameDepth = pendingClosureCaptureFrames.size();
 

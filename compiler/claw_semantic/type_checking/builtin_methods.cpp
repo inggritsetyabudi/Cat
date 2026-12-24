@@ -96,14 +96,16 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         // Vec.len/is_empty/capacity lower natively for the plain
         // scalar or Id[T] element slice; Array.len/is_empty are
         // the compile-time N from Array[T, N] (never empty: N >= 1).
-        // Map/Set types are frontend-tracked with no storage
-        // lowering yet, and Queue is staged entirely, so even
-        // len/is_empty are staged there.
+        // Set/Map/Queue len/is_empty are part of the minimal
+        // frontend surface (Setya, 2026-12-24); their storage
+        // lowering is staged at backend admission, not in check.
+        // The element-shaped methods (insert/contains/remove/
+        // get/push/pop) live in lookupMethodSignature.
         addSizedRefMethods("Vec");
         addSizedRefMethods("Array");
-        addSizedRefMethods("Map", true);
-        addSizedRefMethods("Set", true);
-        addSizedRefMethods("Queue", true);
+        addSizedRefMethods("Map");
+        addSizedRefMethods("Set");
+        addSizedRefMethods("Queue");
 
         // `as_c_str` appears only in the PRD section 15 example; its
         // semantics are not ratified (NUL-termination guarantee vs
@@ -207,12 +209,22 @@ std::string unratifiedBuiltinMethodMessage(
         hint = "Hint: grow and shrink a Vec with push, try_push and pop today; "
                "truncate, clear, reserve and shrink_to_fit are still staged "
                "until a real need ratifies them.";
-    } else if (receiverName == "Vec" || receiverName == "Map" ||
-               receiverName == "Set" || receiverName == "Queue") {
+    } else if (receiverName == "Vec") {
         hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), "
                "span(a, b), try_span(a, b), push(), try_push(), pop(), replace(), "
-               "indexing and scan today; Set/Map storage and Queue have no "
-               "native lowering yet.";
+               "indexing and scan today.";
+    } else if (receiverName == "Set") {
+        hint = "Hint: a Set has insert(value), contains(ref value), "
+               "remove(ref value), len(), is_empty() and scan; capacity "
+               "policy is not part of the surface.";
+    } else if (receiverName == "Map") {
+        hint = "Hint: a Map has insert(key, value), get(ref key), "
+               "contains(ref key), remove(ref key), len(), is_empty() "
+               "and scan; capacity policy is not part of the surface.";
+    } else if (receiverName == "Queue") {
+        hint = "Hint: a Queue has push(value), pop(), len(), "
+               "is_empty() and scan; capacity policy is not part of "
+               "the surface.";
     } else if (methodName == "has_capacity") {
         hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "
                "has not been decided yet.";
@@ -222,25 +234,34 @@ std::string unratifiedBuiltinMethodMessage(
     return call + " is not available in Cat yet, so it cannot be used. " + hint;
 }
 
-std::string stagedCollectionHint(const std::string& receiverName) {
-    // Set/Map types are frontend-tracked only: no storage, literal,
-    // or method surface is ratified yet (the hash/equality contract
-    // is still undecided), so using one as a value is not a typo to
-    // fix but the staged boundary itself. Queue is staged entirely,
-    // literal form included. Name that instead of leaving a bare
-    // rejection with no way forward.
-    if (receiverName == "Set" || receiverName == "Map") {
-        return " Hint: Set/Map storage and methods are staged: no `" +
-               receiverName +
-               "` value can be used yet, and the hash/equality "
-               "contract is not decided. Use vec[...] for an owned "
-               "Vec sequence today; there is no Set or Map "
-               "replacement yet.";
+std::string collectionUseHint(const std::string& receiverName) {
+    // Set/Map/Queue have a minimal method surface and no index or
+    // membership operator: name the one way that exists instead
+    // of leaving a bare rejection with no way forward.
+    if (receiverName == "Set") {
+        return " Hint: a `Set` is not indexed; test membership with "
+               "`values.contains(ref value)`, add with "
+               "`values.insert(value)`, remove with "
+               "`values.remove(ref value)`, or walk it in insertion "
+               "order with `scan item over values` (each item is "
+               "`ref T`).";
+    }
+    if (receiverName == "Map") {
+        return " Hint: a `Map` is not indexed; read with "
+               "`values.get(ref key)` (a `Maybe[ref V]` borrow of "
+               "the stored value), test with "
+               "`values.contains(ref key)`, write with "
+               "`values.insert(key, value)`, remove with "
+               "`values.remove(ref key)`, or walk it in insertion "
+               "order with `scan entry over values` (`entry.0` is "
+               "`ref K`, `entry.1` is `ref V`).";
     }
     if (receiverName == "Queue") {
-        return " Hint: Queue is staged: it has no native lowering "
-               "yet and its literal form is still undecided. Use "
-               "vec[...] for an owned sequence today.";
+        return " Hint: a `Queue` is not indexed; add with "
+               "`values.push(value)`, take the front with "
+               "`values.pop()` (a `Maybe[T]`, first in first out), "
+               "or walk it front to back with "
+               "`scan item over values` (each item is `ref T`).";
     }
     return "";
 }
@@ -248,9 +269,9 @@ std::string stagedCollectionHint(const std::string& receiverName) {
 std::string nearMissMethodHint(
     const std::string& receiverName,
     const std::string& methodName) {
-    if (const std::string staged = stagedCollectionHint(receiverName);
-        !staged.empty()) {
-        return staged;
+    if (const std::string collection = collectionUseHint(receiverName);
+        !collection.empty()) {
+        return collection;
     }
     // Text search lives on the borrowed view, not the owner:
     // `String` has no starts_with/ends_with/contains/get of its

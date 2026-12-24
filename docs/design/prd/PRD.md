@@ -126,7 +126,7 @@ Ringkas: Array bertipe panjang tetap dan koleksi memakai literal vec, set, serta
 
 **Aturan**
 
-- **Tipe** (huruf kapital): `Array[T, N]` (panjang tetap, N bagian dari tipe), `Span[T]` (view tanpa kepemilikan), `Vec[T]`, `Set[T]`, `Map[K, V]`.
+- **Tipe** (huruf kapital): `Array[T, N]` (panjang tetap, N bagian dari tipe), `Span[T]` (view tanpa kepemilikan), `Vec[T]`, `Set[T]`, `Map[K, V]`, `Queue[T]`.
 - **Literal** (huruf kecil):
 
 | Literal | Tipe |
@@ -138,7 +138,7 @@ Ringkas: Array bertipe panjang tetap dan koleksi memakai literal vec, set, serta
 
 - `vec`, `set`, `map` adalah kata cadangan, jadi `vec[`, `set(`, `map{` selalu dibaca sebagai literal dan tidak bentrok dengan indexing, pemanggilan fungsi, atau literal shape.
 - Literal kosong (`vec[]`, `set()`, `map{}`) butuh tipe yang bisa dikenali dari anotasi, parameter, atau tipe return.
-- Vec/Set/Map tidak punya nama konstruktor: konstruksi hanya lewat literal di atas. Koleksi lain seperti `Queue` tetap `Queue.new()` sampai bentuk literalnya ditentukan.
+- Vec/Set/Map tidak punya nama konstruktor `new`/`from`: konstruksi lewat literal di atas, atau kosong lewat kontrak `Default` (`Vec[T].default()`/`Set[T].default()`/`Map[K, V].default()`). `Queue` dibangun kosong lewat `Queue[T].default()` lalu `push`; literal `Queue` staged dan ditolak bernama dengan tutor bentuk itu, dan `Queue.new()` bukan bentuk Cat (keputusan Setya 24 Des 2026, bagian akhir dokumen).
 
 ```cat proposal
 val a = [1, 2, 3]                       // Array[Int32, 3]
@@ -152,7 +152,7 @@ val first = v[0]                        // indexing: ada operan kiri
 **Cara kerja compiler**
 
 - Lexer: `vec`, `set`, `map` menjadi keyword. Parser: `vec [ ... ]`, `set ( ... )`, `map { k : v, ... }`.
-- Sema: semua elemen satu tipe; kunci `map` dan elemen `set` harus punya kontrak hash dan kesamaan; literal `Array` meng-infer panjang dari jumlah elemen.
+- Sema: semua elemen satu tipe; kunci `map` dan elemen `set` harus punya kontrak `Hash` dan `Equal` (keputusan Setya 24 Des 2026, bagian akhir dokumen); literal `Array` meng-infer panjang dari jumlah elemen.
 - Argumen tipe boleh berupa literal integer (`Array[UInt8, 4]`).
 - LLVM: `Array` menjadi `[N x T]`. `Vec` mengalokasikan heap sekali sebesar jumlah elemen lalu membentuk `{ ptr, len, cap }`.
 
@@ -177,7 +177,7 @@ val first = v[0]                        // indexing: ada operan kiri
 
 ---
 
-**Diperbarui 19 Des 2026 (§22 butir 5):** tipe elemen `Array[T, N]`/`Vec[T]`/`Set[T]`/`Map[K, V]`/`Arena[T]` bebas termasuk tipe dengan drop, indeks berarti pinjam, dan mengambil elemen keluar memakai `replace`. Keadaan implementasi (21 Des 2026): `Array`/`Vec`/`Span` elemen bebas ter-lowering native bila tipe elemen ter-resolve native; storage `Set`/`Map` tetap staged.
+**Diperbarui 19 Des 2026 (§22 butir 5):** tipe elemen `Array[T, N]`/`Vec[T]`/`Set[T]`/`Map[K, V]`/`Arena[T]` bebas termasuk tipe dengan drop, indeks berarti pinjam, dan mengambil elemen keluar memakai `replace`. Keadaan implementasi (21 Des 2026): `Array`/`Vec`/`Span` elemen bebas ter-lowering native bila tipe elemen ter-resolve native; storage `Set`/`Map` tetap staged; semantiknya diputuskan Setya 24 Des 2026 (bagian akhir dokumen) dan penerimaan compiler menunggu gate integrasi.
 
 ## 3. `if` dan `pick` sebagai expression 🟦
 
@@ -230,7 +230,7 @@ Ringkas: Nama mengikuti aturan casing yang ketat dan pattern pick membedakan tag
 | Varian choice buatan pengguna | huruf kecil | `circle`, `rect`, `none` |
 | Lainnya: variabel, fungsi, field, modul | huruf kecil | `count`, `read_file` |
 
-Daftar builtin yang case-insensitive (keputusan Setya 23 Des 2026, memperluas aturan scalar 16 Okt 2026): scalar `Bool`, `Char`, `Unit`, `Int8`/`Int16`/`Int32`/`Int64`/`Int128`, `UInt8`/`UInt16`/`UInt32`/`UInt64`/`UInt128`, `USize`, `Float32`/`Float64`/`Float128`; teks `Str`/`String`; kontainer `Vec`, `Array`, `Span`, `Set`, `Map`, `Queue`, `Result`, `Maybe`, `Range`; `Arena`, `Pool`, `Id`, `Anchor`, `ArenaError`; kontrak builtin `Show`, `Default`, `Send`, `Sync`; serta alias `Int`, `UInt`, dan `Float`. Pencocokan hanya melipat ASCII `A`–`Z` di posisi tipe (anotasi, parameter, return, field, payload, argumen tipe, bound, `@derive`, `implements`, cast, `to[T]`, head associated seperti `arena[int32].new()` dan `string.from(...)`); ejaan internal tetap canonical PascalCase, dengan alias `Int` → `Int64`, `UInt` → `UInt64`, dan `Float` → `Float64`. `claw fmt` menulis nama builtin dalam bentuk kecil (`int32`, `vec[int32]`, `show`). Ini tidak mengubah case sensitivity nama tipe buatan pengguna, parameter generic, varian, field, fungsi, maupun identifier lain, dan aturan import kapital tidak berubah. Variabel/fungsi yang namanya sama dengan ejaan kecil builtin (`string`, `result`, `show`) tetap sah dan menaungi head associated di scope-nya.
+Daftar builtin yang case-insensitive (keputusan Setya 23 Des 2026, memperluas aturan scalar 16 Okt 2026): scalar `Bool`, `Char`, `Unit`, `Int8`/`Int16`/`Int32`/`Int64`/`Int128`, `UInt8`/`UInt16`/`UInt32`/`UInt64`/`UInt128`, `USize`, `Float32`/`Float64`/`Float128`; teks `Str`/`String`; kontainer `Vec`, `Array`, `Span`, `Set`, `Map`, `Queue`, `Result`, `Maybe`, `Range`; `Arena`, `Pool`, `Id`, `Anchor`, `ArenaError`; kontrak builtin `Show`, `Default`, `Send`, `Sync`, `Hash`, `Equal` (dua terakhir keputusan Setya 24 Des 2026); serta alias `Int`, `UInt`, dan `Float`. Pencocokan hanya melipat ASCII `A`–`Z` di posisi tipe (anotasi, parameter, return, field, payload, argumen tipe, bound, `@derive`, `implements`, cast, `to[T]`, head associated seperti `arena[int32].new()` dan `string.from(...)`); ejaan internal tetap canonical PascalCase, dengan alias `Int` → `Int64`, `UInt` → `UInt64`, dan `Float` → `Float64`. `claw fmt` menulis nama builtin dalam bentuk kecil (`int32`, `vec[int32]`, `show`). Ini tidak mengubah case sensitivity nama tipe buatan pengguna, parameter generic, varian, field, fungsi, maupun identifier lain, dan aturan import kapital tidak berubah. Variabel/fungsi yang namanya sama dengan ejaan kecil builtin (`string`, `result`, `show`) tetap sah dan menaungi head associated di scope-nya.
 
 Compiler tetap memaksakan kapital di awal untuk deklarasi nama tipe dan huruf kecil di awal untuk kategori nama lain; pelanggaran adalah error dengan saran perbaikan. Pengecualian huruf kapital untuk varian tetap terbatas pada `Ok`, `Fail`, `Some`, dan `None`. Di luar daftar builtin tertutup di atas, penulisan nama tetap case-sensitive.
 
@@ -559,7 +559,7 @@ Ringkas: Str adalah view borrowed dan String adalah owned move-only dengan konve
 - **Pasangan konversi (Setya, 23 Des 2026):** `Str` adalah teks borrowed/ref dan `String` teks owned. `as_str()` meminjam tanpa alokasi — pada `String` menghasilkan view owner-nya, pada `Str` pinjaman identitas yang terikat sumber yang sama (`"".as_str()` sah); `to_string()` pada `Str` menyalin byte yang dilihat menjadi `String` owned dengan alokasi (`"".to_string()` sah), bebas dari sumbernya dan di-drop tepat sekali. `String` tidak punya `to_string()` sendiri: salinan owned-nya `clone()`, atau pinjam dulu lewat `value.as_str().to_string()`. `String.from` diperluas ke sumber selain `Str` saja (keputusan Setya 23 Des 2026, menyelesaikan konflik tumpang tindih dengan `to_string()`): `String.from(view)` untuk `Str` termasuk literal ditolak bernama `CAT0113` bertutor `view.to_string()`. Belum ada sumber non-`Str` yang diratifikasi — `Char`, byte/`UInt8`, dan `Span[UInt8]` masing-masing butuh semantiknya sendiri (validasi UTF-8 dan bentuk kegagalan), dan salinan `String` sudah punya `clone()` — jadi hari ini `String.from` staged bernama untuk semua sumber dan tidak menerima apa pun diam-diam; sumber non-`Str` pertama yang diratifikasi mengaktifkannya tanpa mengubah ejaan `Str`.
 - Move, parameter owned, dan return `String` mentransfer kepemilikan; setiap alokasi owned dibebaskan tepat sekali. `Str` tidak memiliki destructor dan tidak pernah membebaskan storage. OOM pada alokasi `String` menghentikan proses secara deterministik.
 - Borrow checker menyimpulkan hubungan view-owner tanpa anotasi lifetime pada source; view yang dapat lolos dari owner lokal atau dipakai setelah owner dipindahkan/diubah ditolak saat kompilasi. View dari owner temporary boleh dipakai langsung sampai akhir full-expression, tetapi tidak boleh disimpan, dikembalikan, atau dilewatkan melalui join nilai `if`; simpan owner `String` pada binding terlebih dahulu. Field pada shape normal tidak boleh menyimpan `Str`; gunakan `String` untuk teks yang harus dimiliki.
-- Payload borrowed `Str` ditolak di `Vec`/`Set`/`Map`/`Queue` (elemen borrowed tidak disimpan). Payload owned `String` diterima: `Vec[String]` ter-lowering native dengan element-drop glue (21 Des 2026); storage `Set`/`Map`/`Queue` tetap staged. Choice dan shape dengan payload/field owned `String` didukung bila recursive drop tersedia; `Maybe[ref Str]` adalah carrier terbatas untuk hasil opsional view.
+- Payload borrowed `Str` ditolak di `Vec`/`Set`/`Map`/`Queue` (elemen borrowed tidak disimpan). Payload owned `String` diterima: `Vec[String]` ter-lowering native dengan element-drop glue (21 Des 2026); storage `Set`/`Map`/`Queue` tetap staged sampai gate integrasi keputusan Setya 24 Des 2026 (bagian akhir dokumen). Choice dan shape dengan payload/field owned `String` didukung bila recursive drop tersedia; `Maybe[ref Str]` adalah carrier terbatas untuk hasil opsional view.
 - Jalur string statis tidak menambah alokasi, copy, atau runtime dispatch; hanya konversi owned eksplisit yang mengalokasikan. Error ownership harus menyertakan lokasi sumber, alasan jelas, hint tindakan, serta warna yang mengikuti kebijakan terminal; `NO_COLOR` dan kebijakan no-ANSI Windows tetap dihormati.
 - Escape string sama dengan Char. Tidak ada raw string di v1.
 - F-string/interpolasi dan string builder **ditunda**: lexer/parser, API builder, serta kontrak konversi teks belum menjadi bagian dari fondasi ini.
@@ -586,7 +586,7 @@ Ringkas: Generic memakai with untuk kontrak, sementara orphan rule membatasi lok
 
 ```cat proposal
 fn largest[T with Comparable](a: T, b: T) -> T { ... }
-fn show_all[K with Hashable and Show, V](m: ref Map[K, V]) { ... }
+fn show_all[K, V](m: ref Map[K, V]) with K: Hash, K: Equal, V: Show { ... }
 implements Vector2 with Add[Vector2] { ... }
 ```
 
@@ -607,7 +607,7 @@ implements Vector2 with Add[Vector2] { ... }
 
 ---
 
-**Superseded sebagian 19 Des 2026 (§22 butir 1 dan 2):** kendala generic ditulis sebagai klausa `with` sesudah daftar parameter (`fn print_all[T](items: Span[T]) with T: Show`), bukan di dalam kurung siku (`[T with Comparable]`); `implements` boleh generik dengan kendala, tumpang tindih pasangan (tipe, kontrak) ditolak saat definisi, dan tidak ada specialization. Aturan orphan di atas tetap berlaku; mengimpor `share contract` tidak membuat modul pengimpor menjadi modul kontrak.
+**Superseded sebagian 19 Des 2026 (§22 butir 1 dan 2):** kendala generic ditulis sebagai klausa `with` sesudah daftar parameter (`fn print_all[T](items: Span[T]) with T: Show`), bukan di dalam kurung siku (`[T with Comparable]`); `implements` boleh generik dengan kendala, tumpang tindih pasangan (tipe, kontrak) ditolak saat definisi, dan tidak ada specialization. Aturan orphan di atas tetap berlaku; mengimpor `share contract` tidak membuat modul pengimpor menjadi modul kontrak. Contoh `show_all` di atas diperbarui 24 Des 2026: kontrak contoh lama diganti pasangan kontrak builtin `Hash` + `Equal` keputusan Setya hari itu (bagian akhir dokumen), ditulis dalam bentuk klausa `with` yang berlaku.
 
 ## 14. `slice` 🟦
 
@@ -872,7 +872,7 @@ Ringkas: Tiga belas keputusan final Setya (19 Des 2026) dan revisi Arena menetap
 
 4. **`Span[T]`.** `Span[T]` adalah pandangan pinjaman (alamat + panjang) ke elemen berurutan dari `Array` atau `Vec`. Dibuat dengan `x.span(a, b)` (panic bila di luar rentang) atau `x.try_span(a, b)` yang mengembalikan `Maybe[Span[T]]`. Span tidak boleh hidup lebih lama dari sumbernya; dari pinjaman bersama ia hanya-baca, dari pinjaman eksklusif ia boleh menulis. Selama span hidup, sumbernya tidak boleh berubah ukuran; ini ditegakkan borrow checker dataflow (butir 5). Cek batas aktif di semua mode dan dibuang bila terbukti aman. Bentuk indexing range atas koleksi untuk menghasilkan Span (§14, `data[1..=3]`) superseded oleh `span(a, b)`/`try_span(a, b)` sebagai satu cara; view range byte atas `Str` (§14) adalah permukaan terpisah yang sudah terimplementasi dan tidak berubah. Implementasi: `span(a, b)`/`try_span(a, b)` terlacak frontend (sema/HIR/MIR/LIR, borrow reborrow sama seperti `span()`, `Maybe[Span[T]]` must-use dan tidak boleh lolos dari sumber, LIR menandai kebutuhan cek batas untuk `span(a, b)`) dan ter-lowering native di backend default untuk elemen yang ter-resolve native, termasuk elemen owned (half-open, cek batas semua mode; `span(a, b)` di luar rentang trap diam seperti cek batas indeks — pilihan koordinator, belum diratifikasi terpisah; `try_span` tidak pernah trap); span tidak pernah men-drop elemennya, owner yang men-drop tepat sekali. `span()` tanpa argumen atas `Array`/`Vec` tetap ada sebagai bentuk seluruh koleksi yang sudah ter-lowering untuk elemen yang sama — ini permukaan lama yang dipertahankan, bukan bentuk kedua yang diputuskan di sini; bila Setya mau satu cara mutlak, penghapusannya irisan tersendiri.
 
-5. **`Array[T, N]`, elemen koleksi, dan borrow dataflow.** Pada `Array[T, N]`, `N` adalah konstanta compile-time bagian dari tipe dan `T` bebas, termasuk tipe dengan drop. Elemen `Vec[T]`, `Set[T]`, `Map[K, V]`, dan `Arena[T]` juga tidak dibatasi; drop berjalan per elemen dalam urutan terbalik. Indeks berarti pinjam, bukan pindah: `names[0]` meminjam elemen, dan mengambil elemen keluar memakai `replace`, misalnya `val old = names.replace(0, "z")`. Literal array dievaluasi penuh sebelum array terbentuk. Cek batas aktif di semua mode dan dibuang bila terbukti aman. Spesifikasi borrow checker adalah **dataflow** (pinjaman hidup sampai pemakaian terakhir di alur kontrol, §9); pemeriksa leksikal hari ini hanya perancah implementasi yang menolak lebih banyak, sehingga program yang lolos leksikal juga lolos dataflow dan penggantiannya tidak merusak kode lama. Implementasi: elemen `Array[T, N]`/`Vec[T]`/`Span[T]`/`Set[T]`/`Map[K, V]` bebas termasuk drop terlacak frontend (literal, indeks pinjam, `scan` elemen owned sebagai `ref T`, `replace` receiver `ref mut`, layout Array inline, siklus layout lewat Array ditolak bernama); elemen borrowed/`Unit`/`Float128` ditolak bernama di check. Lowering native (21 Des 2026): `Array[T, N]`/`Vec[T]`/`Span[T]` menerima elemen yang ter-resolve native termasuk drop (drop glue urutan terbalik, `replace`/store/scan `ref T`, `push`/`try_push`/`pop` elemen owned, rekursi lewat `Vec[Node]`); storage `Set`/`Map` tetap ditolak bernama di admission. Literal `set(...)`/`map{...}` dan method `Set`/`Map` masih staged di check; `Queue` di luar keputusan ini dan tetap staged bernama. Checker leksikal masih primer (perancah) dengan gerbang MIR parsial; spesifikasi tetap dataflow.
+5. **`Array[T, N]`, elemen koleksi, dan borrow dataflow.** Pada `Array[T, N]`, `N` adalah konstanta compile-time bagian dari tipe dan `T` bebas, termasuk tipe dengan drop. Elemen `Vec[T]`, `Set[T]`, `Map[K, V]`, dan `Arena[T]` juga tidak dibatasi; drop berjalan per elemen dalam urutan terbalik. Indeks berarti pinjam, bukan pindah: `names[0]` meminjam elemen, dan mengambil elemen keluar memakai `replace`, misalnya `val old = names.replace(0, "z")`. Literal array dievaluasi penuh sebelum array terbentuk. Cek batas aktif di semua mode dan dibuang bila terbukti aman. Spesifikasi borrow checker adalah **dataflow** (pinjaman hidup sampai pemakaian terakhir di alur kontrol, §9); pemeriksa leksikal hari ini hanya perancah implementasi yang menolak lebih banyak, sehingga program yang lolos leksikal juga lolos dataflow dan penggantiannya tidak merusak kode lama. Implementasi: elemen `Array[T, N]`/`Vec[T]`/`Span[T]`/`Set[T]`/`Map[K, V]` bebas termasuk drop terlacak frontend (literal, indeks pinjam, `scan` elemen owned sebagai `ref T`, `replace` receiver `ref mut`, layout Array inline, siklus layout lewat Array ditolak bernama); elemen borrowed/`Unit`/`Float128` ditolak bernama di check. Lowering native (21 Des 2026): `Array[T, N]`/`Vec[T]`/`Span[T]` menerima elemen yang ter-resolve native termasuk drop (drop glue urutan terbalik, `replace`/store/scan `ref T`, `push`/`try_push`/`pop` elemen owned, rekursi lewat `Vec[Node]`); storage `Set`/`Map` tetap ditolak bernama di admission. Literal `set(...)`/`map{...}`, method `Set`/`Map`, dan `Queue` semantiknya diputuskan Setya 24 Des 2026 (bagian akhir dokumen: `Hash`+`Equal`, urutan insertion deterministik, permukaan method minimal, `Queue` cermin `Vec` dengan literal staged); sampai gate integrasi ketiganya tetap staged bernama di check dan belum diterima compiler. Checker leksikal masih primer (perancah) dengan gerbang MIR parsial; spesifikasi tetap dataflow.
 
 6. **`foreign c` dan `claw.toml`.** Signature fungsi asing ditulis hanya di kode, dalam blok `foreign c { ... }` (§15). `claw.toml` hanya berisi hal terkait penautan (nama library, path pencarian) di samping konfigurasi proyek §17; entri signature dependensi di `claw.toml` tidak ada — satu sumber kebenaran, tidak bisa saling bertentangan. Eksekusi penghapusannya mendarat 24 Des 2026 (breaking): entri berbentuk signature di `claw.toml` adalah error generik kunci config tak dikenal yang menutor `foreign c` di kode. Panggilan foreign tetap hanya sah di dalam `raw { }` dan dibungkus fungsi safe (§15). Implementasi (19 Des 2026, frontend-first): `foreign c { fn ... }` terparse dan terlacak sema/HIR/MIR/LIR sebagai satu-satunya external contract bertipe, raw-only; tipe signature dibatasi skalar yang sudah terbukti di admission (Int32/Int64/UInt32/UInt64/USize/Float32/Float64), `raw CStr` dan bentuk lain ditolak bernama di frontend; irisan skalar `foreign c` ter-lower native melawan libc default (21 Des 2026), signature di `claw.toml` dihapus total (24 Des 2026), dan kunci penautan `claw.toml` belum dipin sehingga library non-libc belum bisa ditautkan.
 
@@ -958,3 +958,76 @@ Setya memutuskan pada 23 Des 2026: Cat self-hosting mulai versi 0.5 dan self-hos
 **Definisi selesai.** Stage0 adalah Claw C++ bootstrap yang meng-compile sumber compiler Cat menjadi stage1; stage1 hasil bootstrap itu meng-compile dirinya sendiri menjadi stage2; stage2 membangun stage3 yang setara dengan stage2; dan gate penuh hijau. Self-hosted penuh menuju 1.0 berarti definisi ini terpenuhi sebelum 1.0 dinyatakan, bukan sekadar sebagian compiler sudah ditulis dalam Cat.
 
 **Batas yang tetap.** LLVM dan LLD tetap library asing: yang ditulis dalam Cat adalah compiler Cat-nya, bukan pengganti LLVM/LLD, dan backend tetap memakai keduanya sebagai library asing lewat batas foreign yang sama. Claw C++ adalah bootstrap sampai stage2 terbukti dan tidak dihapus sebelum bukti itu ada; penghapusannya sesudah bukti adalah keputusan tersendiri, bukan akibat otomatis catatan ini.
+
+---
+
+## Keputusan Set/Map/Queue 24 Des 2026: `Hash` + `Equal`, urutan insertion, permukaan minimal
+
+Ringkas: Setya menyetujui rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` memakai dua kontrak builtin `Hash` dan `Equal` (bukan satu kontrak gabungan), iterasi mengikuti urutan insertion secara deterministik, permukaan method minimal `insert`/`get`/`contains`/`remove`/`len`/`is_empty` plus `scan`, `Queue` mencerminkan `Vec` (`push`/`try_push`/`pop`), literal `set(...)`/`map{...}` adalah konstruksi `Set`/`Map`, dan literal `Queue` staged (`Queue[T].default()` + `push` adalah satu-satunya cara hari ini).
+
+**Status jujur.** Keputusan Setya 24 Des 2026 ini diterima compiler pada gate integrasi hari yang sama: frontend + storage buffer insertion-order + lowering native exact debug+release (`revise_set_map_queue_native.cat`) + fault-injection OOM, dan lima label ledger `G2-PRD-2-SET/MAP/QUEUE/HASH-EQUALITY/EQUALITY` naik `[diterima compiler]`. Batasnya tetap sempit: literal Queue, `get_mut`, indeks, `in`, capacity/clear/reserve, dan `Show` kontainer ini belum diputuskan dan ditolak bernama; pencarian linear terfilter hash belum dibenchmark. Daftar probe adversarial dan hasil gate ada di changelog `docs/changelog/2026-12-24-set-map-queue-hash-equal.md`.
+
+**Kontrak `Hash` dan `Equal`.**
+
+- `Hash` adalah kontrak builtin dengan satu method `fn hash(self: ref) -> UInt64`; `Equal` adalah kontrak builtin dengan satu method `fn equal(self: ref, other: ref Self) -> Bool`. Keduanya masuk daftar builtin bebas kapital (§4) dan boleh ditulis sebagai bound generik, misalnya `with K: Hash, K: Equal`.
+- Implementasi builtin: semua lebar integer (`Int8`–`Int128`, `UInt8`–`UInt128`, `USize`, alias `Int`/`UInt`), `Bool`, `Char`, dan teks owned `String` (hash/kesamaan atas byte UTF-8-nya). `Str` juga `Hash`/`Equal` sebagai nilai pinjaman untuk perbandingan, tetapi elemen borrowed tetap tidak disimpan: `Set[Str]`/`Map[Str, V]` ditolak seperti elemen borrowed lain (§22 butir 5); kunci teks yang disimpan adalah `String`.
+- `Float32`/`Float64`/`Float128` bukan kunci: tidak ada `Hash`/`Equal` builtin untuk float, jadi `Set[Float64]` dan `Map[Float64, V]` ditolak di `check` dengan tutor memakai kunci integer/teks atau membungkus bit pattern secara eksplisit. Alasannya `NaN != NaN` dan `0.0 == -0.0` membuat kesamaan float tidak bisa menjadi identitas kunci yang sehat (Safe).
+- Shape buatan pengguna mendapat keduanya lewat `@derive(Hash, Equal)` (masing-masing boleh di-derive sendiri-sendiri): compiler memeriksa setiap field punya kontrak itu, hash menggabungkan hash field menurut urutan deklarasi, dan kesamaan membandingkan field per field. Shape generik derive-nya kondisional pada parameter tipenya, sama seperti derive `Show`/`Default`. Derive untuk `choice` tidak diputuskan di sini dan tetap staged bernama; `choice` yang jadi kunci menulis `implements ... with Hash` dan `implements ... with Equal` manual.
+- Implementasi manual selalu boleh (`implements Tipe with Hash { ... }`), tunduk aturan orphan dan larangan overlap §22 butir 2; derive dan manual untuk pasangan (tipe, kontrak) yang sama adalah overlap dan ditolak.
+- Invariant kontrak: bila `a.equal(ref b)` benar maka `a.hash() == b.hash()` wajib benar. Compiler tidak membuktikan invariant ini untuk implementasi manual; melanggarnya adalah bug logika program (kunci bisa tidak ketemu), tidak pernah memory-unsafe — identitas selalu diputuskan `Equal`, hash hanya memilih ember. Nilai hash builtin bukan kontrak program: jangan disimpan atau diandalkan antar versi compiler; yang dijamin hanya invariant di atas dan determinisme dalam satu eksekusi program yang sama.
+- `Equal` tidak menambah operator baru: `==`/`!=` mengikuti aturan yang sudah ada (method `equal` tulisan tangan/derive yang mengembalikan `Bool` adalah method yang sama yang dipakai operator pada tipe yang mendukungnya). `Set`/`Map`/`Queue`/`Vec` sendiri tidak punya `Hash`/`Equal`/`Show` yang diputuskan di sini, jadi kontainer sebagai kunci ditolak bernama sampai diputuskan tersendiri.
+
+**Urutan dan duplikat.**
+
+- Urutan iterasi adalah urutan insertion pertama, deterministik: tidak bergantung pada nilai hash, collision, kapasitas, atau rehash. `scan` mengunjungi elemen/entri persis urutan itu.
+- Duplikat mempertahankan kunci dan posisi pertama. Pada `Set`, insert elemen yang sudah ada tidak mengubah set. Pada `Map`, insert kunci yang sudah ada mengganti value-nya, kunci tersimpan dan posisinya tidak berubah, dan value lama dikembalikan ke pemanggil. Literal dievaluasi sebagai insert berurutan dari kiri ke kanan, jadi aturan yang sama berlaku di literal: `map{1: 10, 1: 20}` berisi satu entri berkunci `1` di posisi pertama dengan value `20`, dan value lama `10` di-drop tepat sekali karena tidak ada penerima; elemen duplikat `set(1, 1)` yang kedua di-drop tepat sekali.
+- `remove` menghapus posisi entri itu; insert ulang kunci yang sama sesudah remove adalah insertion baru di akhir urutan. Tidak ada tombstone yang terlihat program: urutan scan sesudah remove adalah urutan insertion entri yang tersisa.
+
+**Permukaan `Set[T]`** (syarat `T: Hash` dan `T: Equal`, dicek di `check` pada literal dan setiap method; elemen borrowed/`Float128`/`Unit` tetap ditolak bernama mengikuti §22 butir 5):
+
+- Konstruksi literal `set(a, b, c)`; `set()` kosong butuh konteks tipe `Set[T]` dari anotasi/parameter/return, atau kosong lewat kontrak `Default` kontainer `Set[T].default()` (sama seperti `Vec[T].default()`/`Queue[T].default()`). Tidak ada nama konstruktor `new`/`from`.
+- `insert(value: T) -> Bool` pada receiver `ref mut`: `true` bila elemen baru masuk, `false` bila sudah ada (set tidak berubah dan nilai yang dimasukkan di-drop tepat sekali). Kegagalan alokasi abort, sama seperti `push` `Vec` dan konstruksi literal; tidak ada `try_insert` yang diputuskan.
+- `contains(value: ref T) -> Bool` pada receiver `ref`; `remove(value: ref T) -> Bool` pada receiver `ref mut`: `true` bila elemen ada dan terhapus (elemen tersimpan di-drop tepat sekali), `false` bila tidak ada.
+- `len() -> USize` dan `is_empty() -> Bool` pada receiver `ref`.
+- `scan item over set` meminjam set selama scan; elemen terikat sebagai `ref T` (plain maupun owned, tanpa salinan). Selama pinjaman scan/get hidup, `insert`/`remove` ditolak aturan borrow biasa karena receiver-nya `ref mut` eksklusif.
+
+**Permukaan `Map[K, V]`** (syarat `K: Hash` dan `K: Equal`; `V` bebas termasuk tipe dengan drop; kunci/value borrowed dan `Float128` ditolak bernama, `Unit` staged mengikuti elemen koleksi):
+
+- Konstruksi literal `map{k: v, ...}`; `map{}` kosong butuh konteks tipe `Map[K, V]`, atau kosong lewat kontrak `Default` kontainer `Map[K, V].default()`. Tidak ada nama konstruktor `new`/`from`.
+- `insert(key: K, value: V) -> Maybe[V]` pada receiver `ref mut`, hasilnya must-use: `None` bila kunci baru, `Some(value_lama)` bila kunci sudah ada (value diganti, kunci tersimpan dan posisinya dipertahankan, argumen kunci yang baru di-drop tepat sekali, value lama berpindah ke pemanggil dan tidak di-drop di dalam map). Kegagalan alokasi abort; tidak ada `try_insert`.
+- `get(key: ref K) -> Maybe[ref V]` pada receiver `ref`, hasilnya must-use: `Some` meminjam value tersimpan selama pinjaman receiver hidup, `None` bila kunci tidak ada; `get` tidak pernah panic dan tidak memasukkan apa pun. `contains(key: ref K) -> Bool` pada receiver `ref`. Lookup memakai `ref K` persis tipe kuncinya — lookup kunci `String` dengan `Str` pinjaman tidak diputuskan di sini dan tidak boleh dikarang sebagai overload diam-diam.
+- `remove(key: ref K) -> Maybe[V]` pada receiver `ref mut`, hasilnya must-use: `Some(value)` memindahkan value keluar (kunci tersimpan di-drop tepat sekali, value tidak di-drop di dalam map), `None` bila kunci tidak ada.
+- `len() -> USize`, `is_empty() -> Bool` pada receiver `ref`.
+- `scan entry over map` meminjam map selama scan dan mengikat `entry` sebagai `ref (K, V)`: `entry.0` kunci tersimpan dan `entry.1` value-nya, keduanya pinjaman baca — kunci tidak pernah bisa diubah di dalam map, jadi hash kunci tersimpan tidak bisa dirusak dari luar (Safe). Tidak ada `get_mut` yang diputuskan; mengubah value adalah `insert` ulang (value lama kembali) atau `remove` lalu `insert`, dan `get_mut` tetap staged bernama sampai kebutuhan nyata meratifikasinya.
+
+**Permukaan `Queue[T]`** (tanpa syarat `Hash`/`Equal`; elemen bebas termasuk drop, borrowed/`Float128` ditolak bernama, `Unit` staged):
+
+- Konstruksi `Queue[T].default()` (kontrak `Default` kontainer: antrean kosong), lalu `push`. Literal `Queue` staged: bentuk literal apa pun untuk `Queue` ditolak bernama dengan tutor `Queue[T].default()` + `push`, dan `Queue.new()` bukan bentuk Cat. Konsistensi literal dengan `vec`/`set`/`map` adalah keputusan masa depan, bukan janji bentuk.
+- `push(value: T)` pada receiver `ref mut` menambah di belakang, tanpa nilai return; kegagalan alokasi abort. `try_push(value: T) -> Maybe[T]` cermin `Vec`: `None` tersimpan, `Some(value)` gagal alokasi dan antrean tidak berubah, must-use. `pop() -> Maybe[T]` pada receiver `ref mut` memindahkan elemen paling depan keluar, `None` bila kosong dan tidak pernah panic, must-use. Urutan `pop` adalah FIFO persis urutan `push` yang belum di-`pop`.
+- `len() -> USize`, `is_empty() -> Bool` pada receiver `ref`; `scan item over queue` meminjam antrean dan mengunjungi elemen depan ke belakang sebagai `ref T` (plain maupun owned) tanpa mengeluarkannya. Selama pinjaman scan hidup, `push`/`try_push`/`pop` ditolak aturan borrow biasa.
+
+**Yang sengaja tidak ada.** Permukaan di atas adalah seluruh permukaan yang diputuskan: `capacity`/`has_capacity`/`reserve`/`shrink_to_fit`/`clear`/`truncate`, indeks `map[k]`/`set[i]`/`queue[i]`, operator `in` untuk keanggotaan, `get_mut`, dan `Show` untuk `Set`/`Map`/`Queue` tidak diputuskan di sini dan tetap ditolak bernama dengan tutor permukaan di atas (`get`/`contains`/`scan`) sampai kebutuhan nyata meratifikasinya satu per satu — satu cara best practice saja (Simple), dan tidak ada method yang diterima diam-diam lalu gagal di backend.
+
+**Drop dan OOM.** Kontainer yang di-drop men-drop elemen/entri tersisa tepat sekali dalam urutan terbalik dari urutan scan-nya. Nilai yang berpindah keluar (`pop`, `remove` `Map`, value lama dari `insert` `Map`) tidak di-drop di dalam kontainer; nilai yang ditolak masuk (duplikat `Set`, kunci baru pada insert `Map` duplikat, duplikat literal) di-drop tepat sekali oleh operasi itu. Konstruksi literal dan pertumbuhan yang gagal alokasi abort deterministik seperti `vec[...]`/`Vec.push`; hanya `Queue.try_push` (cermin `Vec.try_push`) yang mengembalikan elemennya pada kegagalan alokasi.
+
+```cat proposal
+@derive(Hash, Equal)
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+fn main() -> Int32 {
+    var seen = set(10, 20, 10)              // Set[Int32], len 2, scan 10 lalu 20
+    val added = seen.insert(30)             // true
+    val again = seen.insert(20)             // false, posisi 20 tidak berubah
+    var scores = map{"a".to_string(): 1}    // Map[String, Int32]
+    val old = scores.insert("a".to_string(), 2)  // Some(1), kunci+posisi pertama dipertahankan
+    var queue: Queue[Int32] = Queue[Int32].default()
+    queue.push(1)
+    val front = queue.pop()                 // Some(1)
+    return 0
+}
+```
+
+Contoh di atas fence proposal bentuk yang diputuskan; bukti penerimaannya adalah fixture native exact dan gate di changelog, bukan contoh ini.

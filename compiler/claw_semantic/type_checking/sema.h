@@ -204,6 +204,18 @@ private:
     void validateDeriveFields(const ModuleDecl* module);
     std::optional<MethodSignature> contractMethodSignature(
         const ResolvedType& receiverType, const std::string& methodName) const;
+    // Set/Map key gate (Setya, 2026-12-24): a key type must
+    // implement both builtin `Hash` and `Equal` wherever a
+    // Set/Map is constructed or a key method is called. Reports
+    // one CAT0109 naming every missing contract with the
+    // derive/implements (or Float) tutor; true when both hold.
+    bool validateCollectionKeyType(const ResolvedType& keyType,
+                                   const AstNode* node,
+                                   const std::string& context);
+    // One key-gate diagnostic per (function, key type, context):
+    // construction and the following method call would otherwise
+    // report the identical missing contracts twice.
+    std::unordered_set<std::string> reportedCollectionKeyGates;
     // Generic function calls (inference, explicit type arguments,
     // bound proofs, instantiation recording) and associated
     // `Type.default()` calls; in sema_generic_calls.cpp. Each

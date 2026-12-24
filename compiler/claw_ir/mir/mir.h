@@ -216,8 +216,9 @@ struct MirScanInst {
     std::string itemBindingKey;
     std::string indexBindingKey;
     // The scan borrows the iterable owner (shared) for the whole
-    // body: Vec/Array/Span/Str iterables, mirroring the AST scan
-    // borrow token. The item binding is the borrow carrier, so
+    // body: Vec/Array/Span/Set/Map/Queue/Str iterables, mirroring
+    // the AST scan borrow token. The item binding is the borrow
+    // carrier, so
     // mutating/moving/dropping the owner while the item is still
     // used is a borrow conflict at MIR level too.
     bool borrowsIterable = false;

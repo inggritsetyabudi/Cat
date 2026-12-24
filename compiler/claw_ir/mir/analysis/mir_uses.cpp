@@ -423,7 +423,11 @@ std::vector<MirOperandEvent> mirInstEvents(
             // conflict with itself inside the call).
             const std::string tag = call->builtinTag.value_or("");
             const bool mutatingReceiver = tag == "Vec.push" ||
-                tag == "Vec.try_push" || tag == "Vec.pop";
+                tag == "Vec.try_push" || tag == "Vec.pop" ||
+                tag == "Set.insert" || tag == "Set.remove" ||
+                tag == "Map.insert" || tag == "Map.remove" ||
+                tag == "Queue.push" || tag == "Queue.try_push" ||
+                tag == "Queue.pop";
             if (mutatingReceiver) {
                 out.value(receiver, Context::Read);
                 out.simple(MirEventKind::Mutate, receiver.bindingKey,

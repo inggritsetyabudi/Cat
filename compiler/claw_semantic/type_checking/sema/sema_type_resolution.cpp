@@ -265,6 +265,111 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return signature;
     }
 
+    // Set/Map/Queue minimal surface (Setya, 2026-12-24).
+    // Insertion order is the iteration order; the hash only
+    // decides lookup. Mutating methods take `ref mut`, reading
+    // methods `ref`, so a live scan item or `Map.get` borrow
+    // blocks mutation through the ordinary borrow rules. Key
+    // types must implement `Hash` + `Equal`; that gate needs a
+    // diagnostic, so it runs at the call site
+    // (validateCollectionKeyType), not in this const lookup.
+    // len/is_empty come from the builtin method table.
+    if ((receiverType.name == "Set" && receiverType.params.size() == 1) ||
+        (receiverType.name == "Map" && receiverType.params.size() == 2) ||
+        (receiverType.name == "Queue" && receiverType.params.size() == 1)) {
+        const ResolvedType keyType = receiverType.params.front();
+        const ResolvedType valueType = receiverType.name == "Map"
+            ? receiverType.params[1]
+            : receiverType.params.front();
+        const auto maybeOf = [](const ResolvedType& payload) {
+            ResolvedType maybeType = makeOwnedType("Maybe");
+            maybeType.params.push_back(payload);
+            return maybeType;
+        };
+        MethodSignature signature;
+        signature.name = methodName;
+        signature.function.isExternal = true;
+        signature.isBuiltin = true;
+        if (receiverType.name == "Set" && methodName == "insert") {
+            // True when the value is new; on a duplicate the
+            // incoming value is dropped once and the stored
+            // element (and its position) is kept.
+            signature.receiverType = asViewType(receiverType, "ref mut");
+            signature.function.paramTypes.push_back(keyType);
+            signature.function.returnType = makePlainType("Bool");
+            return signature;
+        }
+        if (receiverType.name == "Map" && methodName == "insert") {
+            // Returns the replaced value (`None` when the key is
+            // new) and is must-use like every Maybe. On a
+            // duplicate key the value is replaced, the stored
+            // key and its position are kept, and the incoming
+            // key is dropped once.
+            signature.receiverType = asViewType(receiverType, "ref mut");
+            signature.function.paramTypes.push_back(keyType);
+            signature.function.paramTypes.push_back(valueType);
+            signature.function.returnType = maybeOf(valueType);
+            return signature;
+        }
+        if ((receiverType.name == "Set" || receiverType.name == "Map") &&
+            methodName == "contains") {
+            signature.receiverType = asViewType(receiverType, "ref");
+            signature.function.paramTypes.push_back(asViewType(keyType, "ref"));
+            signature.function.returnType = makePlainType("Bool");
+            return signature;
+        }
+        if (receiverType.name == "Set" && methodName == "remove") {
+            // True when an element was removed (and dropped);
+            // the remaining elements keep their relative order.
+            signature.receiverType = asViewType(receiverType, "ref mut");
+            signature.function.paramTypes.push_back(asViewType(keyType, "ref"));
+            signature.function.returnType = makePlainType("Bool");
+            return signature;
+        }
+        if (receiverType.name == "Map" && methodName == "remove") {
+            // The removed value, or `None`; the stored key is
+            // dropped and the remaining entries keep their order.
+            signature.receiverType = asViewType(receiverType, "ref mut");
+            signature.function.paramTypes.push_back(asViewType(keyType, "ref"));
+            signature.function.returnType = maybeOf(valueType);
+            return signature;
+        }
+        if (receiverType.name == "Map" && methodName == "get") {
+            // A borrow of the stored value, bound to the map:
+            // while it is live the map cannot be mutated, moved
+            // or dropped (ordinary borrow rules).
+            signature.receiverType = asViewType(receiverType, "ref");
+            signature.function.paramTypes.push_back(asViewType(keyType, "ref"));
+            signature.function.returnType =
+                maybeOf(asViewType(valueType, "ref"));
+            signature.viewReturnFromReceiver = true;
+            return signature;
+        }
+        if (receiverType.name == "Queue" && methodName == "push") {
+            signature.receiverType = asViewType(receiverType, "ref mut");
+            signature.function.paramTypes.push_back(valueType);
+            signature.function.returnType = makePlainType("Unit");
+            return signature;
+        }
+        if (receiverType.name == "Queue" && methodName == "try_push") {
+            // Cermin Vec.try_push: None when stored, Some(value)
+            // back when allocation fails; must-use Maybe.
+            signature.receiverType = asViewType(receiverType, "ref mut");
+            signature.function.paramTypes.push_back(valueType);
+            signature.function.returnType = maybeOf(valueType);
+            return signature;
+        }
+        if (receiverType.name == "Queue" && methodName == "pop") {
+            // First in, first out; `None` when empty. The element
+            // moves out to the caller.
+            signature.receiverType = asViewType(receiverType, "ref mut");
+            signature.function.returnType = maybeOf(valueType);
+            return signature;
+        }
+        // len/is_empty and the staged capacity family fall
+        // through to the builtin method table below.
+    }
+
     // Span[T] construction (Setya, 2026-12-19, PRD section 22
     // point 4): span() is the whole owner, x.span(a, b) borrows
     // elements [a, b) and traps out of range in every mode, and

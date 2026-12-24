@@ -1,0 +1,7 @@
+@derive(Hash, Equal)
+choice Signal {
+    on
+    off
+}
+
+fn main() {}

@@ -6,8 +6,11 @@
 #include <unordered_map>
 #include <unordered_set>
 
-// `@derive(Show, Default)` registration and field validation
-// (PRD section 22 point 3). A derive is an ordinary contract
+// `@derive(Show, Default, Hash, Equal)` registration and field
+// validation (PRD section 22 point 3; Hash/Equal are the Set/Map
+// key contracts of 2026-12-24, derivable on a shape only -- a
+// choice derives neither and implements them by hand). A derive
+// is an ordinary contract
 // implementation whose bounds are conditional on the type
 // parameters that actually appear in fields/payloads; overlap with
 // a hand-written implementation is rejected by the shared
@@ -98,15 +101,44 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                             "variant from `default()`.", "CAT0109");
                     continue;
                 }
-                if (contract != "Show" && contract != "Default") {
+                if (choice && (contract == "Hash" || contract == "Equal")) {
+                    // Setya, 2026-12-24: `@derive(Hash)` /
+                    // `@derive(Equal)` on a choice is rejected by
+                    // name; which payloads identify a case is the
+                    // programmer's decision, written by hand. No
+                    // derived implementation is registered, so a
+                    // later key check sees no Hash/Equal fact.
+                    reportError(
+                        annotation.span,
+                        "`@derive(" + contract + ")` on choice '" +
+                            typeName +
+                            "' is rejected by design: a choice "
+                            "derives neither `Hash` nor `Equal`, "
+                            "because which payloads identify a case "
+                            "is your decision. Hint: write "
+                            "`implements " + typeName + " with " +
+                            contract + " { fn " +
+                            (contract == "Hash"
+                                 ? "hash(self: ref) -> UInt64"
+                                 : "equal(self: ref, other: ref " +
+                                       typeName + ") -> Bool") +
+                            " { ... } }` by hand, or wrap the choice "
+                            "in a shape and derive there.",
+                        "CAT0109");
+                    continue;
+                }
+                if (contract != "Show" && contract != "Default" &&
+                    contract != "Hash" && contract != "Equal") {
                     reportError(
                         annotation.span,
                         "Contract '" + contract +
                             "' cannot be derived: only the builtin "
-                            "contracts `Show` and `Default` have a "
-                            "field-by-field derivation. Hint: write "
+                            "contracts `Show`, `Default`, `Hash` and "
+                            "`Equal` have a field-by-field "
+                            "derivation. Hint: write "
                             "`implements " + typeName + " with " + contract +
-                            " { ... }` by hand, or derive `Show`/`Default`.", "CAT0109");
+                            " { ... }` by hand, or derive one of "
+                            "`Show`/`Default`/`Hash`/`Equal`.", "CAT0109");
                     continue;
                 }
                 ContractImplInfo impl;
@@ -185,11 +217,15 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                 continue;
             }
             for (const auto& contract : annotation.args) {
-                if (contract != "Show" && contract != "Default") {
+                if (contract != "Show" && contract != "Default" &&
+                    contract != "Hash" && contract != "Equal") {
                     continue;
                 }
-                if (choice && contract == "Default") {
-                    // Already rejected by name in registerDerives;
+                if (choice && (contract == "Default" ||
+                               contract == "Hash" ||
+                               contract == "Equal")) {
+                    // Already rejected by name in registerDerives
+                    // (Default, Hash and Equal on a choice);
                     // checking payloads would only cascade.
                     continue;
                 }
@@ -209,7 +245,9 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                         contract == "Default" &&
                         lookupChoice(fieldType.name) != nullptr;
                     const std::string builtin_hint =
-                        builtinNoShowDefaultHint(fieldType, contract);
+                        (contract == "Hash" || contract == "Equal")
+                            ? hashEqualTutorHint(fieldType, contract)
+                            : builtinNoShowDefaultHint(fieldType, contract);
                     reportError(
                         span,
                         "Cannot derive '" + contract + "' for '" + typeName +

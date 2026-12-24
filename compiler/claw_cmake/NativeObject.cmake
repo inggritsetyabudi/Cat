@@ -75,6 +75,7 @@ add_library(claw_native_object STATIC
     compiler/claw_backend/codegen/direct/admission_instructions.cpp
     compiler/claw_backend/codegen/direct/admission_builtin.cpp
     compiler/claw_backend/codegen/direct/admission_show.cpp
+    compiler/claw_backend/codegen/direct/admission_hash_equal.cpp
     compiler/claw_backend/codegen/direct/admission_closure.cpp
     compiler/claw_backend/codegen/direct/admission_foreign.cpp
     compiler/claw_backend/codegen/direct/admission_iteration.cpp
@@ -91,6 +92,7 @@ add_library(claw_native_object STATIC
     compiler/claw_backend/codegen/direct/builder_builtin.cpp
     compiler/claw_backend/codegen/direct/builder_fstring.cpp
     compiler/claw_backend/codegen/direct/builder_show.cpp
+    compiler/claw_backend/codegen/direct/builder_smq.cpp
     compiler/claw_backend/codegen/direct/builder_closure.cpp
     compiler/claw_backend/codegen/direct/builder_foreign.cpp
     compiler/claw_backend/codegen/direct/builder_iteration.cpp
