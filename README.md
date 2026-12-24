@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cat-logo-dark.png">
-    <img src="docs/assets/cat-logo.png" alt="C@ logo" width="180">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cat-logo-dark.svg">
+    <img src="docs/assets/cat-logo.svg" alt="C@ logo — Severed Loop" width="200">
   </picture>
 </p>
 
