@@ -331,12 +331,16 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   pembuatnya tetap sah. Bukti: unit
   `testTemporaryBorrowEscape` di
   `compiler/claw_tests/ir/mir_borrow_analysis_tests.cpp`,
-  fixture `mir-temporary-borrow-escape.cat` (definite 1, gate
-  `CAT0202`) dan `mir-temporary-borrow-transient.cat`
-  (definite 0) di `run_mir_check_tests.sh`, changelog
-  `2026-12-23-mir-temporary-borrow-escape.md`. Residual:
-  `claw check` belum menjalankan gerbang MIR, jadi kelas ini
-  baru ditolak saat `lir`/`build`/`run` (kelas §6 butir 2).
+  fixture `mir-temporary-borrow-escape.cat` dan
+  `mir-temporary-borrow-transient.cat` (definite 0) di
+  `run_mir_check_tests.sh`, changelog
+  `2026-12-23-mir-temporary-borrow-escape.md`. Bentuk binding
+  fixture itu kini ditolak lebih awal di frontend `check`
+  (`CAT0006` bertutor, paritas check/build), jadi tidak lagi
+  mencapai temuan definite MIR; lapisan MIR tetap gerbang
+  kedua untuk bentuk yang mencapainya. Residual: `claw check`
+  belum menjalankan gerbang MIR untuk kelas lain yang hanya
+  terlihat di MIR (kelas §6 butir 2).
 - **M4 — Fallback tersegel.** Bentuk yang tidak bisa dilower ke MIR
   ditolak bernama, tidak diganti placeholder diam-diam (seal
   fallback MIR, 22 Des 2026). MIR yang tidak lengkap tidak pernah
@@ -508,7 +512,7 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 | O1, O3, O5 | Ownership checker CAT0201/CAT0202 | Probe borrow/dataflow audit; fixture last-use/rebind; gerbang MIR M2–M3 sebagai pemeriksa kedua |
 | O2 | Ownership CAT0200 + admission L2 | Fixture uninit; celah short-circuit lolos `check`, tertolak build (§6) |
 | O6/B4 | Sema static + atomik builder | Fixture Pool static `take()`; probe `take()` dua kali tertolak build |
-| M1–M4 (MS-06 di M3) | Gerbang definite tiap build | Tes analisis MIR termasuk `testTemporaryBorrowEscape`; fixture `mir-temporary-borrow-escape.cat` definite 1/`CAT0202` + `mir-temporary-borrow-transient.cat` definite 0 di `run_mir_check_tests.sh`; `claw mir-check` melaporkan definite vs note |
+| M1–M4 (MS-06 di M3) | Gerbang definite tiap build | Tes analisis MIR termasuk `testTemporaryBorrowEscape`; fixture `mir-temporary-borrow-escape.cat` ditolak frontend `CAT0006` di check/mir-check/lir + `mir-temporary-borrow-transient.cat` definite 0 di `run_mir_check_tests.sh`; `claw mir-check` melaporkan definite vs note |
 | L1, L4 | Admission menolak bernama | Matriks penolakan staged terpaku; direct sweep fixture native |
 | L2 | Must-analysis admission | Menangkap 6 pola lolos-`check` + celah O2 pada audit; fixture native |
 | B1 | Bounds/trap runtime semua mode | Audit false-accept: 25 trap bernama + 11 trap SIGILL tanpa pesan — 11 itu kini bernama berisi indeks/panjang (irisan 23 Des 2026); matriks trap batas stderr eksak debug+release |

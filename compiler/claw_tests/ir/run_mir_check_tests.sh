@@ -305,37 +305,31 @@ if [[ "$gate_output" != *"error[CAT0201]"* ||
 fi
 
 # A borrow of an anonymous temporary stored in a named binding
-# (`val part = make().view()`) escapes the temporary owner: a
-# definite temporary-borrow-escape finding, framed by the gate
-# as a CAT0202 user diagnostic, never an internal error. The
-# transient form (used only inside the creating statement,
+# (`val part = make().view()`) escapes the temporary owner. The
+# frontend now rejects this binding form at check time with a
+# tutored CAT0006 user diagnostic (never an internal error), so
+# it no longer reaches the MIR definite temporary-borrow-escape
+# finding; that MIR layer stays as the second gate for forms
+# that do reach it (unit-covered in mir_borrow_analysis_tests).
+# The transient form (used only inside the creating statement,
 # pick, or scan) stays legal.
 check_ok "mir-temporary-borrow-transient" "$SCRIPT_DIR/fixtures/mir-temporary-borrow-transient.cat"
 escape_fixture="$SCRIPT_DIR/fixtures/mir-temporary-borrow-escape.cat"
-if report="$("$CLAW_EXE" mir-check "$escape_fixture" 2>&1)"; then
-  echo "mir-check temporary-borrow escape unexpectedly passed" >&2
-  echo "$report" >&2
-  exit 1
-fi
-if [[ "$report" != *"code=temporary-borrow-escape"* ||
-      "$report" != *"definite=1"* ]]; then
-  echo "mir-check temporary-borrow escape missing definite finding" >&2
-  echo "$report" >&2
-  exit 1
-fi
-if gate_output="$("$CLAW_EXE" lir "$escape_fixture" 2>&1)"; then
-  echo "lir gate temporary-borrow escape unexpectedly passed" >&2
-  echo "$gate_output" >&2
-  exit 1
-fi
-if [[ "$gate_output" != *"error[CAT0202]"* ||
-      "$gate_output" != *"borrows a temporary value"* ||
-      "$gate_output" == *"internal error"* ||
-      "$gate_output" == *"compiler bug"* ||
-      "$gate_output" == *"lifetime"* ]]; then
-  echo "lir gate temporary-borrow escape framing is not CAT0202 user error" >&2
-  echo "$gate_output" >&2
-  exit 1
-fi
+for mode in check mir-check lir; do
+  if gate_output="$("$CLAW_EXE" "$mode" "$escape_fixture" 2>&1)"; then
+    echo "$mode temporary-borrow escape unexpectedly passed" >&2
+    echo "$gate_output" >&2
+    exit 1
+  fi
+  if [[ "$gate_output" != *"error[CAT0006]"* ||
+        "$gate_output" != *"view refers to a temporary value"* ||
+        "$gate_output" == *"internal error"* ||
+        "$gate_output" == *"compiler bug"* ||
+        "$gate_output" == *"lifetime"* ]]; then
+    echo "$mode temporary-borrow escape framing is not CAT0006 user error" >&2
+    echo "$gate_output" >&2
+    exit 1
+  fi
+done
 
 echo "mir-check tests passed"
