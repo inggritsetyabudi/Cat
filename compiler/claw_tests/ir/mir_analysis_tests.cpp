@@ -536,6 +536,300 @@ void testClosureEscapeBoundDispatch() {
            "resolve by spelling");
 }
 
+
+// Bound dispatch that names no single implementation --
+// ambiguous same-tailed candidates, an abstract receiver (the
+// identity-substitution fallback), or a receiver with no
+// candidate -- is judged against every implementation that
+// could be selected: the escape is proven exactly when all of
+// them store, and one call-only implementation keeps the
+// summary optimistic. A creation inside a merely possible
+// (summary-only) implementation is not reported, and a dead
+// template's creation stays unreported however its dispatch
+// would resolve.
+void testClosureEscapeBoundAbstractAmbiguous() {
+    const auto param = [](const std::string& name,
+                          const std::string& type) {
+        MirParam p;
+        p.name = name;
+        p.type = type;
+        return p;
+    };
+    const auto namedFn = [](const std::string& name,
+                            const std::string& symbol,
+                            std::vector<MirInst> insts) {
+        MirFunction f = fn({block("entry", std::move(insts))});
+        f.name = name;
+        f.linkage.symbol = symbol;
+        return f;
+    };
+    const auto create = [](const std::string& result, size_t line) {
+        MirCallInst call;
+        call.result = result;
+        call.callee = "closure#0";
+        call.calleeSymbol = "test::closure#0";
+        call.args = {value("base")};
+        call.type = "fn(Int32) -> Int32";
+        call.builtinTag = "Closure.create";
+        call.span = IrSpan{line, 5};
+        return call;
+    };
+    const auto pushF = [] {
+        MirCallInst push;
+        push.callee = "fs.push";
+        push.builtinTag = "Vec.push";
+        push.builtinReceiver = value("fs");
+        push.args = {value("f")};
+        push.type = "Unit";
+        return push;
+    };
+    const auto callF = [] {
+        MirCallInst call;
+        call.result = "%t0";
+        call.callee = "f";
+        call.builtinTag = "Closure.call";
+        call.builtinReceiver = value("f");
+        call.args = {value("1")};
+        call.type = "Int32";
+        return call;
+    };
+    // One `Runner.run` implementation for `typeName`, storing or
+    // only calling, under an explicit linkage symbol.
+    const auto impl = [&](const std::string& typeName,
+                          const std::string& symbol, bool stores) {
+        MirFunction f = namedFn(
+            typeName + ".run", symbol,
+            {stores ? MirInst(pushF()) : MirInst(callF()), ret()});
+        f.contractName = "Runner";
+        f.contractIdentity = "src.lib::Runner";
+        f.params = {param("self", "ref mut " + typeName),
+                    param("f", "fn(Int32) -> Int32")};
+        return f;
+    };
+    MirCallInst dispatch;
+    dispatch.result = "%t0";
+    dispatch.callee = "v.run";
+    dispatch.builtinTag = "Generic.method";
+    dispatch.contractName = "Runner";
+    dispatch.contractIdentity = "src.lib::Runner";
+    MirValue receiver = value("v");
+    receiver.type = "ref mut T";
+    dispatch.builtinReceiver = receiver;
+    dispatch.args = {value("f")};
+    dispatch.type = "Int32";
+    MirFunction runBound = namedFn(
+        "run_bound", "test::run_bound", {dispatch, ret()});
+    runBound.typeParams = {"T"};
+    runBound.params = {param("v", "ref mut T"),
+                       param("f", "fn(Int32) -> Int32")};
+    // `run_bound` instantiated at `receiverType`, or with no
+    // type arguments stamped (the identity fallback: the
+    // dispatch receiver stays abstract).
+    const auto runBoundCall = [](
+                                  const std::string& receiverType,
+                                  const std::string& arg) {
+        MirCallInst call;
+        call.result = "%r";
+        call.callee = "run_bound";
+        call.calleeSymbol = "test::run_bound";
+        call.builtinTag = "Generic.call";
+        if (!receiverType.empty()) {
+            call.typeArgs = {receiverType};
+        }
+        MirValue v = value("v");
+        v.type = "ref mut " + receiverType;
+        call.args = {v, value(arg)};
+        call.type = "Int32";
+        return call;
+    };
+    const auto programWith = [&](
+                                 std::vector<MirFunction> impls,
+                                 std::vector<MirInst> mainInsts) {
+        MirFunction main =
+            namedFn("main", "test::main", std::move(mainInsts));
+        MirProgram program;
+        program.entryModule = "test";
+        MirModule module;
+        module.name = "test";
+        module.sourcePath = "src/test.cat";
+        for (MirFunction& f : impls) {
+            module.decls.push_back(std::move(f));
+        }
+        module.decls.push_back(runBound);
+        module.decls.push_back(main);
+        program.modules.push_back(module);
+        return program;
+    };
+    const auto findingsOf = [](const MirProgram& program) {
+        return checkMirClosureEscapes(
+            program, buildMirSignatures(program));
+    };
+
+    // Ambiguous: two same-tailed `Stash.run` implementations
+    // under different module symbols and an unqualified
+    // receiver, so neither exact symbol selects. Both store --
+    // and a call-only `Caller` implementation elsewhere does
+    // not save it, because the receiver tail already excludes
+    // it -- so the escape is proven.
+    const MirProgram ambigBothStore = programWith(
+        {impl("Stash", "src.left::Stash.run", true),
+         impl("Stash", "src.right::Stash.run", true),
+         impl("Caller", "test::Caller.run", false)},
+        {create("%t0", 10), runBoundCall("Stash", "%t0"), ret()});
+    const std::vector<MirFinding> ambigFindings =
+        findingsOf(ambigBothStore);
+    expect(ambigFindings.size() == 1 &&
+               ambigFindings[0].code == "borrow-closure-escape" &&
+               ambigFindings[0].span.line == 10,
+           "ambiguous dispatch escapes when every candidate "
+           "stores");
+
+    // Ambiguous with one call-only candidate: that candidate
+    // may be the selected one, so no escape is proven.
+    const MirProgram ambigOneCall = programWith(
+        {impl("Stash", "src.left::Stash.run", true),
+         impl("Stash", "src.right::Stash.run", false)},
+        {create("%t0", 10), runBoundCall("Stash", "%t0"), ret()});
+    expect(findingsOf(ambigOneCall).empty(),
+           "ambiguous dispatch with a call-only candidate is "
+           "optimistic");
+
+    // Ambiguous precision: a concrete candidate whose `self`
+    // type this receiver is not (`Pair[Int32, Bool]` against a
+    // `Pair[Bool, Int32]` receiver) cannot be selected, so its
+    // call-only body does not keep the summary optimistic when
+    // the applicable candidate stores.
+    const auto concretePairImpl = [&](
+                                      const std::string& selfType,
+                                      const std::string& symbol,
+                                      bool stores) {
+        MirFunction f = namedFn(
+            "Pair.run", symbol,
+            {stores ? MirInst(pushF()) : MirInst(callF()), ret()});
+        f.contractName = "Runner";
+        f.contractIdentity = "src.lib::Runner";
+        f.params = {param("self", "ref mut " + selfType),
+                    param("f", "fn(Int32) -> Int32")};
+        return f;
+    };
+    const MirProgram ambigApplicableOnly = programWith(
+        {concretePairImpl(
+             "Pair[Int32, Bool]", "src.left::Pair.run", false),
+         concretePairImpl(
+             "Pair[Bool, Int32]", "src.right::Pair.run", true)},
+        {create("%t0", 10),
+         runBoundCall("Pair[Bool, Int32]", "%t0"), ret()});
+    expect(findingsOf(ambigApplicableOnly).size() == 1,
+           "ambiguous dispatch ignores candidates whose self "
+           "type the receiver is not");
+
+    // Abstract receiver: no type arguments stamped, so the
+    // dispatch could select any `Runner` implementation. All
+    // store: proven. One only calls: optimistic, because the
+    // eventual instantiation may be that one.
+    const MirProgram abstractAllStore = programWith(
+        {impl("Stash", "test::Stash.run", true),
+         impl("Vault", "test::Vault.run", true)},
+        {create("%t0", 10), runBoundCall("", "%t0"), ret()});
+    expect(findingsOf(abstractAllStore).size() == 1,
+           "abstract dispatch escapes when every implementation "
+           "stores");
+    const MirProgram abstractOneCall = programWith(
+        {impl("Stash", "test::Stash.run", true),
+         impl("Caller", "test::Caller.run", false)},
+        {create("%t0", 10), runBoundCall("", "%t0"), ret()});
+    expect(findingsOf(abstractOneCall).empty(),
+           "abstract dispatch with a call-only implementation "
+           "is optimistic");
+
+    // No candidate for the receiver head: judged against every
+    // contract implementation the same way. (Sema rejects the
+    // unsatisfied bound in source; this is the MIR-level proof
+    // for a dispatch that reaches the summary unresolved.)
+    const MirProgram noCandidateAllStore = programWith(
+        {impl("Stash", "test::Stash.run", true),
+         impl("Vault", "test::Vault.run", true)},
+        {create("%t0", 10), runBoundCall("Plain", "%t0"), ret()});
+    expect(findingsOf(noCandidateAllStore).size() == 1,
+           "candidate-less dispatch escapes when every "
+           "implementation stores");
+    const MirProgram noCandidateOneCall = programWith(
+        {impl("Stash", "test::Stash.run", true),
+         impl("Caller", "test::Caller.run", false)},
+        {create("%t0", 10), runBoundCall("Plain", "%t0"), ret()});
+    expect(findingsOf(noCandidateOneCall).empty(),
+           "candidate-less dispatch with a call-only "
+           "implementation is optimistic");
+    // No implementation at all: nothing could store, so no
+    // escape is proven.
+    const MirProgram noImpl = programWith(
+        {}, {create("%t0", 10), runBoundCall("Plain", "%t0"),
+             ret()});
+    expect(findingsOf(noImpl).empty(),
+           "dispatch with no implementation is optimistic");
+
+    // A creation inside a merely possible implementation is
+    // not reported: the left generic `Box[T]` candidate creates
+    // a borrow closure and stores it, the right candidate only
+    // calls, and the ambiguous dispatch may select the right
+    // one -- neither the candidate's creation nor the forwarded
+    // creation in `main` is a proven escape.
+    const auto genericBoxImpl = [&](
+                                    const std::string& symbol,
+                                    bool createsAndStores) {
+        std::vector<MirInst> insts;
+        if (createsAndStores) {
+            insts.push_back(create("%t1", 30));
+            MirCallInst push = pushF();
+            push.args = {value("%t1")};
+            insts.push_back(push);
+        } else {
+            insts.push_back(callF());
+        }
+        insts.push_back(ret());
+        MirFunction f =
+            namedFn("Box.run", symbol, std::move(insts));
+        f.contractName = "Runner";
+        f.contractIdentity = "src.lib::Runner";
+        f.typeParams = {"T"};
+        f.params = {param("self", "ref mut Box[T]"),
+                    param("f", "fn(Int32) -> Int32")};
+        return f;
+    };
+    const MirProgram summaryOnlyCreation = programWith(
+        {genericBoxImpl("src.left::Box.run", true),
+         genericBoxImpl("src.right::Box.run", false)},
+        {create("%t0", 10), runBoundCall("Box[Int32]", "%t0"),
+         ret()});
+    expect(findingsOf(summaryOnlyCreation).empty(),
+           "creation inside a summary-only candidate is not "
+           "reported");
+
+    // Dead template: the creation and its dispatch sit in a
+    // template no call instantiates, with only storing
+    // implementations in the program. Monomorphization drops
+    // it, so the summary reports nothing.
+    MirCallInst deadDispatch = dispatch;
+    deadDispatch.args = {value("%t0")};
+    MirFunction makeAndRun = namedFn(
+        "make_and_run", "test::make_and_run",
+        {create("%t0", 40), deadDispatch, ret()});
+    makeAndRun.typeParams = {"T"};
+    makeAndRun.params = {param("v", "ref mut T")};
+    MirProgram deadTemplate;
+    deadTemplate.entryModule = "test";
+    MirModule deadModule;
+    deadModule.name = "test";
+    deadModule.sourcePath = "src/test.cat";
+    deadModule.decls.push_back(impl("Stash", "test::Stash.run", true));
+    deadModule.decls.push_back(makeAndRun);
+    deadModule.decls.push_back(
+        namedFn("main", "test::main", {ret()}));
+    deadTemplate.modules.push_back(deadModule);
+    expect(findingsOf(deadTemplate).empty(),
+           "dead template creation is not reported");
+}
+
 void testEnforceGate() {
     MirProgram program;
     program.entryModule = "test";
@@ -1024,6 +1318,7 @@ int main() {
     claw::frontend::mir_analysis_tests::testTemporaryBorrowEscape();
     testClosureEscapeSummary();
     testClosureEscapeBoundDispatch();
+    testClosureEscapeBoundAbstractAmbiguous();
     testEnforceGate();
     testPlaceholderFindings();
     if (claw::frontend::mir_analysis_tests::failures != 0) {

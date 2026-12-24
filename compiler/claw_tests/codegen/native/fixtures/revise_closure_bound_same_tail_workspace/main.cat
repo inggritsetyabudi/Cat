@@ -1,0 +1,21 @@
+// Same contract, same-tailed `Stash` shapes in two modules:
+// the left implementation only calls, the right stores. A
+// borrow-capture closure through the bound to the left `Stash`
+// is legal (the storing right implementation is a different
+// type, not an alternative selection), and a `move` closure
+// through the bound to the right `Stash` stores and calls
+// back. Exact stdout debug+release; the both-storing variant
+// is revise_bad_closure_escape_bound_same_tail_store.
+import src.lib.{ run_bound }
+import src.left.{ Stash }
+import src.right.{ Stash as RightStash }
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash.new()
+    var other = RightStash.new()
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(run_bound(ref mut other, move |x: Int32| x + base))
+    println(other.fs[0](2))
+    println(other.fs.len())
+    return 0
+}

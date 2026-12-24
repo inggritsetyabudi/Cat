@@ -1,0 +1,40 @@
+// Allocation-failure evidence for Queue[Empty].try_push,
+// mirroring Vec: four pushes fill cap 4 at the one-byte dummy
+// stride, the fifth grows to cap 8 (8-byte realloc, which the
+// runner fails). The element comes back exactly once, the
+// queue is unchanged, and the retry stores it at the back.
+@derive(Hash, Equal)
+shape Empty {}
+
+fn main() -> Int32 {
+    val probe = Empty {}
+    var queue = Queue[Empty].default()
+    queue.push(Empty {})
+    queue.push(Empty {})
+    queue.push(Empty {})
+    queue.push(Empty {})
+    val tried = queue.try_push(Empty {})
+    pick tried {
+        Some(item) { println(item.equal(ref probe)) }
+        None { println("stored") }
+    }
+    println(queue.len())
+    val retried = queue.try_push(Empty {})
+    pick retried {
+        Some(item) { println(item.equal(ref probe)) }
+        None { println("stored") }
+    }
+    println(queue.len())
+    var popped: Int32 = 0
+    scan i over 0..5 {
+        val popped_value = queue.pop()
+        pick popped_value {
+            Some(item) { if item.equal(ref probe) { popped += 1 } }
+            None { popped += 100 }
+        }
+        if i < 0 { println(100) }
+    }
+    println(popped)
+    println(queue.len())
+    return 0
+}

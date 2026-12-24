@@ -1,0 +1,9 @@
+// A generic argument with no other binder and no expected
+// result stays CAT0116; annotating the binding is the fix.
+choice Color { red green blue }
+fn identity[T](value: T) -> T { return value }
+fn main() -> Int32 {
+    val color = identity(green)
+    println(1)
+    return 0
+}

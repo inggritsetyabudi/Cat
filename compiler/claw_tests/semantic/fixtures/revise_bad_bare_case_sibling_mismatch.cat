@@ -1,0 +1,11 @@
+// The sibling branch determines Shape, which does not
+// declare `green`: a mismatch naming both sides.
+choice Color { red green blue }
+choice Shape { none other }
+fn make_shape() -> Shape { return other }
+fn main() -> Int32 {
+    val flag = true
+    val value = if flag { make_shape() } else { green }
+    println(1)
+    return 0
+}

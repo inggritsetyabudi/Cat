@@ -190,6 +190,29 @@ CASES = [
      "error[CAT0114]: Type `W[Span[Int32]]` cannot store a borrowed view",
      None, "use `String` for owned text",
      "Undefined variable"),
+    # Bare-case sibling/generic inference (integrasi23): a
+    # sibling-determined mismatch names both sides (CAT0101),
+    # and a generic argument with no binder keeps the single
+    # CAT0116 root error without a cannot-infer cascade.
+    ("bare_case_sibling_mismatch",
+     "choice Color { red, green, blue }\n"
+     "choice Shape { none, other }\n"
+     "fn make_shape() -> Shape { return other }\n"
+     "fn main() {\n    val flag = true\n"
+     "    val value = if flag { make_shape() } else { green }\n"
+     "    println(1)\n}\n", True,
+     "error[CAT0101]: `green` is a case of choice `Color`, but the "
+     "other branches produce `Shape`",
+     None, "make this branch produce `Shape` (its cases are `none`, `other`)",
+     "Undefined variable"),
+    ("bare_case_generic_no_binder",
+     "choice Color { red, green, blue }\n"
+     "fn identity[T](value: T) -> T { return value }\n"
+     "fn main() {\n    val color = identity(green)\n"
+     "    println(1)\n}\n", True,
+     "error[CAT0116]: `green` is a case of choice `Color`, not a variable",
+     None, "annotate the binding, for example `val value: Color = green`",
+     "CAT0117"),
     ("valid_control",
      "fn main() {\n    val count: Int32 = 3\n    println(count)\n}\n", False,
      "Check passed",

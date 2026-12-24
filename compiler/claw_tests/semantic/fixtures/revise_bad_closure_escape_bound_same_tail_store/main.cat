@@ -1,0 +1,19 @@
+// Same contract, same-tailed `Stash` shapes in two modules,
+// both implementations storing: the bound dispatch instantiated
+// at the left `Stash` resolves by qualified receiver to the
+// storing left implementation, and the right storing
+// implementation offers no call-only alternative either, so
+// `check` rejects the borrow-capture creation (CAT0202). The
+// legal pair is revise_closure_bound_same_tail_workspace: left
+// only calls, right stores a `move` closure.
+import src.lib.{ run_bound }
+import src.left.{ Stash }
+import src.right.{ Stash as RightStash }
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash.new()
+    var other = RightStash.new()
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(other.fs.len())
+    return 0
+}

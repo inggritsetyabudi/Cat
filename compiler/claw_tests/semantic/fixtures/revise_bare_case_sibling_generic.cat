@@ -1,0 +1,33 @@
+// Bare-case sibling/generic inference (integrasi23): branch
+// tails and generic arguments take the expected type the
+// sibling branch or the generic binding already determines,
+// in either order; nested tails and payload cases included.
+@derive(Show)
+choice Color { red green blue }
+choice Shape { none other }
+choice Signal { none level(Int32) }
+fn make() -> Color { return red }
+fn make_shape() -> Shape { return other }
+fn make_signal() -> Signal { return none }
+fn identity[T](value: T) -> T { return value }
+fn pair[T](first: T, _: T) -> T { return first }
+fn main() -> Int32 {
+    val flag = true
+    val a = if flag { make() } else { green }
+    val b = if flag { green } else { make() }
+    val c = pick make() { red { make() } green { green } blue { blue } }
+    val d = if flag { make_shape() } else { none }
+    val e = if flag { make_signal() } else { level(1) }
+    val f = pair(green, make())
+    val g = pair(make(), blue)
+    val h: Color = identity(green)
+    println(a.show())
+    println(b.show())
+    println(c.show())
+    println(d is none)
+    println(e is none)
+    println(f.show())
+    println(g.show())
+    println(h.show())
+    return 0
+}

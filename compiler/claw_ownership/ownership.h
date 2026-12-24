@@ -165,6 +165,21 @@ struct LoopEdgeCollector {
 struct BorrowProvenance {
     std::optional<BorrowToken> token;
     bool isStaticBorrow = false;
+    // The proven may-set of owners this carrier value may
+    // borrow, when it is known completely: empty for a
+    // payload-less/static carrier, one token for an exact
+    // view or an unproven call whose borrow-typed inputs all
+    // name the same owner, several for a multi-candidate
+    // carrier. `candidatesKnown` false means the may-set is
+    // not proven (a foreign/closure result, a call with no
+    // borrow-typed input, an unknown input provenance), so
+    // merges stay conservative. `token` remains the single
+    // token a receiving binding acquires: the sole candidate
+    // when there is one, otherwise the legacy resolved token
+    // for merges that were already legal (the MIR gate
+    // tracks the full may-set there).
+    std::vector<BorrowToken> candidates;
+    bool candidatesKnown = false;
 };
 
 // One use or carrier-rebind/define kill in a function body,
@@ -490,14 +505,37 @@ private:
     // carrier (`Maybe[Span]`/`Maybe[Str]`/`Result[ref T,
     // ArenaError]`), else nullopt.
     std::optional<std::string> borrowCarrierVariant(const Expr* expr) const;
-    // True when the single borrow token resolved for `expr` is
-    // the exact provenance: a binding/place, a carrier wrapping
-    // an exact payload, a builtin or body-proven call, or a
-    // branch merge of exact tails. An unproven call (contract,
-    // cross-module summary, closure) is not exact: its result
-    // may borrow any candidate owner, so merging it with a
-    // payload-less branch must not collapse provenance to the
-    // one resolved token and skip the multi-candidate guard.
+    // The proven may-set of owners `expr`'s carrier value may
+    // borrow, or nullopt when it is not proven completely.
+    // A payload-less/static carrier proves the empty set; a
+    // binding/place, a carrier wrapping a proven payload, a
+    // builtin or body-proven call proves its one owner; an
+    // unproven call (contract/generic-bound method, export
+    // summary the body walk could not prove, a local fn whose
+    // returns merge parameter sources) proves the set of its
+    // borrow-typed inputs -- the receiver only when it is
+    // borrow-typed, each borrow/Fn-typed argument -- because
+    // a safe body may only return a borrow of a borrow-typed
+    // parameter/receiver or a static (the same candidate
+    // argument the MIR gate stamps). Foreign and closure
+    // results, and an unproven call with no borrow-typed
+    // input at all, stay unknown and conservative.
+    std::optional<std::vector<BorrowToken>> borrowCandidateSet(
+        Expr* expr) const;
+    // Provenance record for `expr`: the candidate may-set
+    // above plus the single token a receiving binding
+    // acquires (the sole candidate, or the legacy resolved
+    // token when the may-set is wider/unknown).
+    BorrowProvenance borrowProvenanceOf(Expr* expr) const;
+    // Legacy exactness for merges that were already legal: a
+    // binding/place, a carrier wrapping an exact payload, a
+    // builtin or body-proven call, or a branch merge of
+    // exact tails. An unproven call is not exact here even
+    // when its candidate set names one owner; that merge is
+    // admitted by the single-candidate union in the merge
+    // checks, and a wider or unknown may-set must not
+    // collapse to the one resolved token and skip the
+    // multi-candidate guard.
     bool borrowProvenanceIsExact(Expr* expr) const;
     std::optional<std::string> resolveBorrowRootName(Expr* expr) const;
     // preserveSpanBorrowKind is set only for a binding initializer,

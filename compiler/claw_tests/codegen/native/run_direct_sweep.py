@@ -60,13 +60,13 @@ EXPECTED_BUILD_FAIL = {
     # owned type argument stay rejected by name.
     "revise_monomorph_staged.cat",
     "revise_monomorph_closure_owned_signature_rejected.cat",
-    # Zero-size non-Unit stored element: layout (size, alignment,
-    # stride, drop) not yet ratified, rejected by name at
-    # admission (24 Dec 2026); only Unit has the proven
-    # one-byte dummy-slot storage.
-    "revise_queue_zero_size_element_rejected.cat",
-    "revise_pool_zero_size_payload_rejected.cat",
-    "revise_shape_field_zero_size_queue_rejected.cat",
+    # Zero-size types stay out of `foreign c` signatures
+    # (CAT0115 at the declaration) and mutating a container
+    # under a live scan borrow over zero-size elements stays
+    # CAT0202 (Setya, 2026-12-25: zero-size elements are legal
+    # in every container, with no borrow or FFI exception).
+    "revise_foreign_zero_size_rejected.cat",
+    "revise_zero_size_borrow_mutate_rejected.cat",
 }
 
 

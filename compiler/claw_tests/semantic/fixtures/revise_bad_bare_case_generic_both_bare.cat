@@ -1,0 +1,8 @@
+// Both generic arguments bare: nothing binds the parameter.
+choice Color { red green blue }
+fn pair[T](first: T, second: T) -> T { return first }
+fn main() -> Int32 {
+    val color = pair(green, red)
+    println(1)
+    return 0
+}

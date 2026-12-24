@@ -4,6 +4,7 @@
 #include "claw_frontend/ast/ast.h"
 
 #include <algorithm>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -117,16 +118,45 @@ bool SemanticAnalyzer::analyzeGenericCall(
                 argumentCountHint(calleeName, signature.paramTypes), "CAT0104");
     }
 
-    // Analyze arguments once, against the substituted parameter type
-    // when it is already known (explicit type arguments), so literal
-    // inference sees the concrete target.
+    // A parameter already bound (explicitly, to an enclosing
+    // generic parameter of the same spelling) is determined:
+    // `apply[T](|| Box { ... })` inside a generic definition
+    // still passes its fn() -> Box[T] expected type through.
+    const std::function<bool(const ResolvedType&)> mentionsTypeParam =
+        [&typeParamSet, &bindings,
+         &mentionsTypeParam](const ResolvedType& type) {
+            if (type.isGeneric && typeParamSet.contains(type.name) &&
+                !bindings.contains(type.name)) {
+                return true;
+            }
+            return std::any_of(
+                type.params.begin(), type.params.end(),
+                [&mentionsTypeParam](const ResolvedType& param) {
+                    return mentionsTypeParam(param);
+                });
+        };
+
+    // Analyze arguments once, against the substituted parameter
+    // type when it is already determined (explicit type
+    // arguments, or a concrete parameter pattern beside the
+    // generic ones), so literal and bare-case inference see
+    // the concrete target. An argument whose pattern still
+    // mentions an unbound parameter and which holds a bare
+    // case defers until the other arguments or the expected
+    // result bind that parameter -- argument order never
+    // changes the result.
     std::vector<ResolvedType> argTypes;
+    std::vector<size_t> deferredArgs;
     for (size_t i = 0; i < call->args.size(); ++i) {
         const ResolvedType* expected = nullptr;
         ResolvedType substituted;
-        if (i < signature.paramTypes.size() && !call->typeArgs.empty()) {
+        if (i < signature.paramTypes.size()) {
             substituted = substituteType(signature.paramTypes[i], bindings);
-            expected = &substituted;
+            if (!mentionsTypeParam(substituted)) {
+                expected = &substituted;
+            } else if (registerDeferredBareCase(call->args[i].get(), i)) {
+                deferredArgs.push_back(i);
+            }
         }
         ResolvedType argType = analyzeExpr(call->args[i].get(), expected);
         if (isNumericLiteralType(argType)) {
@@ -142,9 +172,9 @@ bool SemanticAnalyzer::analyzeGenericCall(
 
     // Infer the remaining parameters from the arguments, then from
     // the expected result type (`val x: Int32 = make_default()`).
-    for (size_t i = 0; i < argTypes.size() &&
-                        i < signature.paramTypes.size();
-         ++i) {
+    // Deferred bare-case arguments bind nothing yet: their type
+    // is what the binding determines.
+    const auto bindArgument = [&](size_t i) {
         std::string conflictParam;
         if (!bindFromArgument(signature.paramTypes[i], argTypes[i],
                               typeParamSet, bindings, conflictParam)) {
@@ -158,20 +188,128 @@ bool SemanticAnalyzer::analyzeGenericCall(
                     "name it explicitly, for example `" + calleeName + "[" +
                     bindings[conflictParam].describe() + "](...)`.", "CAT0117");
         }
+    };
+    const auto isDeferredArg = [&](size_t i) {
+        return std::find(deferredArgs.begin(), deferredArgs.end(), i) !=
+                   deferredArgs.end() &&
+               deferredBareCaseEncountered(call->args[i].get());
+    };
+    for (size_t i = 0; i < argTypes.size() &&
+                        i < signature.paramTypes.size();
+         ++i) {
+        if (!isDeferredArg(i)) {
+            bindArgument(i);
+        }
     }
     if (expectedType && !expectedType->isUnknown()) {
         std::string conflictParam;
         bindFromArgument(signature.returnType, *expectedType, typeParamSet,
                          bindings, conflictParam);
     }
+
+    // Resolve each deferred argument against its substituted
+    // parameter type when the binding now determines it; with
+    // no binder the ordinary CAT0116 stands. Resolution runs
+    // in determination order, not argument order: an argument
+    // whose binding determines it, or a construct whose own
+    // inner sibling determines it, resolves first and may
+    // bind the parameter for the remaining arguments
+    // (`pair(red, if flag { make() } else { green })` and its
+    // mirror both resolve).
+    std::vector<size_t> encounteredDeferredArgs;
+    std::vector<size_t> pendingDeferredArgs;
+    for (const size_t i : deferredArgs) {
+        if (!deferredBareCaseEncountered(call->args[i].get())) {
+            eraseDeferredBareCase(call->args[i].get());
+            continue;
+        }
+        encounteredDeferredArgs.push_back(i);
+        pendingDeferredArgs.push_back(i);
+    }
+    const auto resolveDeferredArg = [&](size_t i) {
+        const ResolvedType candidate =
+            substituteType(signature.paramTypes[i], bindings);
+        const std::vector<ResolvedType> candidates =
+            mentionsTypeParam(candidate)
+                ? std::vector<ResolvedType>{}
+                : std::vector<ResolvedType>{candidate};
+        ResolvedType argType = resolveDeferredBareCase(
+            call->args[i].get(), candidates, "generic");
+        if (isNumericLiteralType(argType)) {
+            argType = normalizeInferredLiteralType(argType);
+            analysisResult.exprTypes[call->args[i].get()] = argType;
+        }
+        if (argType.isOpaqueExternal()) {
+            reportError(call->args[i].get(),
+                        opaqueExternalValueUseMessage(argType, "call argument"), "CAT0115");
+        }
+        argTypes[i] = argType;
+        if (!argType.isUnknown()) {
+            bindArgument(i);
+        }
+    };
+    while (!pendingDeferredArgs.empty()) {
+        bool progressed = false;
+        for (size_t at = 0; at < pendingDeferredArgs.size();) {
+            const size_t i = pendingDeferredArgs[at];
+            const ResolvedType candidate =
+                substituteType(signature.paramTypes[i], bindings);
+            const bool determined =
+                !mentionsTypeParam(candidate) &&
+                deferredBareCaseHasDeterminingCandidate(
+                    call->args[i].get(),
+                    std::vector<ResolvedType>{candidate});
+            if (!determined &&
+                !deferredBareCaseSelfDetermining(call->args[i].get())) {
+                ++at;
+                continue;
+            }
+            resolveDeferredArg(i);
+            pendingDeferredArgs.erase(
+                pendingDeferredArgs.begin() +
+                static_cast<std::ptrdiff_t>(at));
+            progressed = true;
+        }
+        if (!progressed) {
+            break;
+        }
+    }
+    for (const size_t i : pendingDeferredArgs) {
+        resolveDeferredArg(i);
+    }
+
     for (const auto& param : signature.typeParams) {
         if (!bindings.contains(param)) {
-            reportError(
-                call,
-                "Cannot infer type parameter '" + param + "' of '" +
-                    calleeName +
-                    "' from the arguments. Hint: name it explicitly, "
-                    "for example `" + calleeName + "[Int32](...)`.", "CAT0117");
+            // A parameter only a deferred bare-case argument
+            // could bind already carries that argument's
+            // CAT0116 root error; a second cannot-infer error
+            // would be cascade.
+            const bool deferredOnly = std::any_of(
+                encounteredDeferredArgs.begin(),
+                encounteredDeferredArgs.end(), [&](size_t i) {
+                    const std::unordered_set<std::string> only{param};
+                    const std::function<bool(const ResolvedType&)>
+                        mentions = [&only, &mentions](
+                                       const ResolvedType& type) {
+                            if (type.isGeneric && only.contains(type.name)) {
+                                return true;
+                            }
+                            return std::any_of(
+                                type.params.begin(), type.params.end(),
+                                [&mentions](const ResolvedType& nested) {
+                                    return mentions(nested);
+                                });
+                        };
+                    return mentions(signature.paramTypes[i]);
+                });
+            if (!deferredOnly) {
+                reportError(
+                    call,
+                    "Cannot infer type parameter '" + param + "' of '" +
+                        calleeName +
+                        "' from the arguments. Hint: name it explicitly, "
+                        "for example `" + calleeName + "[Int32](...)`.", "CAT0117");
+            }
             bindings[param] = makeUnknownType(param);
         }
     }

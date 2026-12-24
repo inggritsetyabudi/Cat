@@ -199,13 +199,34 @@ bool direct_param_is_address(
 bool direct_ref_array_is_address(
     const DirectProgram& program, std::string_view type_text);
 
-// Slot stride of a stored element/payload: the frontend layout
-// model's max(size, 1) rounded to alignment. Unit (size 0, align
-// 1) occupies a one-byte dummy slot in Array/Vec/Span/Arena/Pool
-// storage so every element has a distinct address; every other
-// admitted type has size % align == 0, so stride == size.
+// Zero-size stored types (Setya, 2026-12-25): Unit, an empty
+// shape, a shape whose fields are all zero-size, and a generic
+// instantiation of those have size 0 and alignment 1 and are
+// legal elements/payloads of every container (Vec, Array, Span,
+// Set, Map, Queue, Arena, Pool) and generic instantiation. The
+// initial representation is an internal one-byte dummy slot:
+// the dummy byte is never read or written as a value (loads and
+// stores of the value access 0 bytes, hash/equality never touch
+// the slot, drop is a no-op), unique element addresses are not
+// a language promise, and the stride is not a layout/ABI the
+// surface can observe, so a count-only no-allocation
+// representation may replace it later without changing
+// semantics. This predicate plus direct_slot_stride below are
+// the single source of truth every container shares (the
+// frontend layout mirror is storedSlotStrideBytes for the
+// inline Array/Pool layouts); no container keeps its own
+// stride branch.
+inline bool direct_is_zero_size(const DirectTypeInfo& info) {
+    return info.size_bytes == 0;
+}
+
+// Slot stride of a stored element/payload: max(size, 1), so a
+// zero-size element occupies the one-byte dummy slot above and
+// every other admitted type (size % align == 0) strides by its
+// size. Admission, builder, drop glue, scan, and the Arena
+// runtime stride argument all take this one definition.
 inline std::size_t direct_slot_stride(const DirectTypeInfo& info) {
-    return info.size_bytes == 0 ? std::size_t{1} : info.size_bytes;
+    return direct_is_zero_size(info) ? std::size_t{1} : info.size_bytes;
 }
 
 // Set/Map slot layout (2026-12-24): the element/pair sits at

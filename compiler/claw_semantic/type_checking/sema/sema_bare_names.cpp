@@ -1,9 +1,11 @@
 #include "claw_semantic/type_checking/sema/sema_internal.h"
+#include "claw_semantic/type_checking/numeric_literals.h"
 
 #include "claw_frontend/ast/ast.h"
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 
 // Bare names as values: a type, contract, module, or function
 // name names a declaration, not a stored value. Simple means
@@ -401,6 +403,578 @@ bool SemanticAnalyzer::rejectBareVariantValue(IdentExpr* ident,
     reportError(ident, message, "CAT0116");
     type = makeUnknownType(ident->name);
     return true;
+}
+
+// Bare-case sibling/generic inference. The rule is the one
+// the annotation, return, concrete-argument, and
+// comparison-operand forms already follow: a bare case is
+// constructed where its expected type is determined. A branch
+// tail (or generic-call argument) holding a bare case in an
+// expected-type position is therefore analyzed once, after
+// the sibling branches (or the generic binding from the other
+// arguments / expected result) are known, against the unique
+// candidate type that declares the case -- so branch and
+// argument order never change the result, two sibling choices
+// declaring the same case stay ambiguous (CAT0116), and a
+// generic argument with no other binder stays CAT0116.
+
+namespace {
+
+Expr* blockTailExpr(BlockStmt* block) {
+    if (!block || block->statements.empty()) {
+        return nullptr;
+    }
+    auto* tail = dynamic_cast<ExprStmt*>(block->statements.back().get());
+    return tail ? tail->expr.get() : nullptr;
+}
+
+} // namespace
+
+std::vector<std::string>
+SemanticAnalyzer::bareCaseNamesInExpectedPosition(Expr* expr) const {
+    if (!expr) {
+        return {};
+    }
+    const auto isDeclaredCase = [this](const std::string& name) {
+        for (const auto& [choiceName, info] : analysisResult.choicesByName) {
+            (void)choiceName;
+            if (info.variants.contains(name)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<std::string> caseNames;
+    const auto addName = [&caseNames](const std::string& name) {
+        if (std::find(caseNames.begin(), caseNames.end(), name) ==
+            caseNames.end()) {
+            caseNames.push_back(name);
+        }
+    };
+    // Collect the bare cases sitting in positions an expected
+    // type propagates into: the expression itself, a payload
+    // argument, a nested if/pick branch tail, a collection
+    // element, a generic call's argument (bound through its
+    // parameter or the expected result), an Anchor
+    // payload. Everywhere else (a concrete parameter, a shape
+    // field, a comparison operand) the expected type is
+    // already known without the sibling, so nothing defers.
+    const std::function<void(Expr*)> collect = [&](Expr* node) {
+        if (!node) {
+            return;
+        }
+        if (auto* ident = dynamic_cast<IdentExpr*>(node)) {
+            if (isDeclaredCase(ident->name)) {
+                addName(ident->name);
+            }
+            return;
+        }
+        if (auto* call = dynamic_cast<CallExpr*>(node)) {
+            if (isAnchorStaticConstructorCall(call->callee.get())) {
+                for (auto& arg : call->args) {
+                    collect(arg.get());
+                }
+                return;
+            }
+            auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get());
+            if (!calleeIdent) {
+                return;
+            }
+            if (isDeclaredCase(calleeIdent->name)) {
+                addName(calleeIdent->name);
+                for (auto& arg : call->args) {
+                    collect(arg.get());
+                }
+                return;
+            }
+            const FunctionSignature* signature =
+                lookupFunctionSignature(calleeIdent->name);
+            if (signature && signature->isGeneric()) {
+                for (auto& arg : call->args) {
+                    collect(arg.get());
+                }
+            }
+            return;
+        }
+        if (auto* ifExpr = dynamic_cast<IfExpr*>(node)) {
+            collect(blockTailExpr(ifExpr->thenBlock.get()));
+            collect(blockTailExpr(ifExpr->elseBlock.get()));
+            return;
+        }
+        if (auto* pickExpr = dynamic_cast<PickExpr*>(node)) {
+            for (auto& branch : pickExpr->branches) {
+                collect(blockTailExpr(branch.body.get()));
+            }
+            return;
+        }
+        if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(node)) {
+            for (auto& element : arrayExpr->elements) {
+                collect(element.get());
+            }
+            return;
+        }
+    };
+    collect(expr);
+    return caseNames;
+}
+
+bool SemanticAnalyzer::registerDeferredBareCase(Expr* expr, size_t index) {
+    if (!expr || deferredBareCaseExprs.contains(expr)) {
+        return false;
+    }
+    std::vector<std::string> caseNames =
+        bareCaseNamesInExpectedPosition(expr);
+    if (caseNames.empty()) {
+        return false;
+    }
+    DeferredBareCaseExpr record;
+    record.expr = expr;
+    record.caseNames = std::move(caseNames);
+    record.index = index;
+    deferredBareCaseExprs[expr] = std::move(record);
+    return true;
+}
+
+bool SemanticAnalyzer::bareCaseCandidateDetermines(
+    Expr* expr, const std::vector<std::string>& caseNames,
+    const ResolvedType& rawCandidate) const {
+    ResolvedType candidate =
+        numeric_literals::normalizeInferredLiteralType(rawCandidate);
+    if (candidate.isUnknown() || candidate.isOpaqueExternal() ||
+        candidate.name == "Never") {
+        return false;
+    }
+    if (candidate.viewKind == "ref" || candidate.viewKind == "ref mut") {
+        candidate.viewKind.clear();
+        candidate.viewScope.clear();
+        candidate.scopeName.clear();
+    }
+    const std::function<bool(const ResolvedType&, const std::string&)>
+        typeDeclaresCase =
+            [this, &typeDeclaresCase](const ResolvedType& type,
+                                      const std::string& name) {
+                if (const ChoiceInfo* info = lookupChoiceForType(type);
+                    info && info->variants.contains(name)) {
+                    return true;
+                }
+                return std::any_of(
+                    type.params.begin(), type.params.end(),
+                    [&](const ResolvedType& param) {
+                        return typeDeclaresCase(param, name);
+                    });
+            };
+    const auto treeDeclaresAll = [&]() {
+        return std::all_of(caseNames.begin(), caseNames.end(),
+                           [&](const std::string& name) {
+                               return typeDeclaresCase(candidate, name);
+                           });
+    };
+    // The candidate must match the construct's outer shape:
+    // a direct case needs the candidate itself to be its
+    // choice (a Vec[Color] sibling does not construct a bare
+    // `green` branch), a collection literal needs the same
+    // collection, an Anchor payload an Anchor. A nested
+    // if/pick or generic call takes the candidate as its
+    // result/expected type, so every bare case inside must be
+    // declared somewhere in the candidate type. A payload
+    // case call only needs its callee declared by the
+    // candidate choice; payload arguments then take their
+    // expected types from the variant itself.
+    if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        const ChoiceInfo* info = lookupChoiceForType(candidate);
+        return info && info->variants.contains(ident->name);
+    }
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (isAnchorStaticConstructorCall(call->callee.get())) {
+            return candidate.name == "Anchor" && treeDeclaresAll();
+        }
+        if (auto* calleeIdent =
+                dynamic_cast<IdentExpr*>(call->callee.get());
+            calleeIdent &&
+            std::find(caseNames.begin(), caseNames.end(),
+                      calleeIdent->name) != caseNames.end()) {
+            const ChoiceInfo* info = lookupChoiceForType(candidate);
+            return info && info->variants.contains(calleeIdent->name);
+        }
+        return treeDeclaresAll();
+    }
+    if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
+        const std::string expectedName = arrayExpr->isVec    ? "Vec"
+                                         : arrayExpr->isSet  ? "Set"
+                                         : arrayExpr->isMap  ? "Map"
+                                                             : "Array";
+        return candidate.name == expectedName && treeDeclaresAll();
+    }
+    return treeDeclaresAll();
+}
+
+bool SemanticAnalyzer::deferredBareCaseHasDeterminingCandidate(
+    Expr* expr, const std::vector<ResolvedType>& candidates) const {
+    const auto it = deferredBareCaseExprs.find(expr);
+    if (it == deferredBareCaseExprs.end()) {
+        return false;
+    }
+    // Exactly one distinct determining candidate, mirroring
+    // resolveDeferredBareCase: two determining siblings stay
+    // ambiguous and resolve last, with the CAT0116 tutor.
+    std::vector<ResolvedType> determining;
+    for (const ResolvedType& candidate : candidates) {
+        if (!bareCaseCandidateDetermines(expr, it->second.caseNames,
+                                         candidate)) {
+            continue;
+        }
+        ResolvedType normalized =
+            numeric_literals::normalizeInferredLiteralType(candidate);
+        if (normalized.viewKind == "ref" ||
+            normalized.viewKind == "ref mut") {
+            normalized.viewKind.clear();
+            normalized.viewScope.clear();
+            normalized.scopeName.clear();
+        }
+        if (std::none_of(determining.begin(), determining.end(),
+                         [&normalized](const ResolvedType& seen) {
+                             return sameType(seen, normalized);
+                         })) {
+            determining.push_back(normalized);
+        }
+    }
+    return determining.size() == 1;
+}
+
+bool SemanticAnalyzer::deferredBareCaseSelfDetermining(Expr* expr) {
+    if (!expr) {
+        return false;
+    }
+    if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        Expr* tails[] = {blockTailExpr(ifExpr->thenBlock.get()),
+                         blockTailExpr(ifExpr->elseBlock.get())};
+        return std::any_of(std::begin(tails), std::end(tails),
+                           [this](Expr* tail) {
+                               return tail &&
+                                      (bareCaseNamesInExpectedPosition(tail)
+                                           .empty() ||
+                                       deferredBareCaseSelfDetermining(tail));
+                           });
+    }
+    if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
+        return std::any_of(
+            pickExpr->branches.begin(), pickExpr->branches.end(),
+            [this](PickBranch& branch) {
+                Expr* tail = blockTailExpr(branch.body.get());
+                return tail &&
+                       (bareCaseNamesInExpectedPosition(tail).empty() ||
+                        deferredBareCaseSelfDetermining(tail));
+            });
+    }
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        return std::any_of(
+            call->args.begin(), call->args.end(),
+            [this](std::unique_ptr<Expr>& arg) {
+                return deferredBareCaseSelfDetermining(arg.get());
+            });
+    }
+    if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
+        return std::any_of(
+            arrayExpr->elements.begin(), arrayExpr->elements.end(),
+            [this](std::unique_ptr<Expr>& element) {
+                return deferredBareCaseSelfDetermining(element.get());
+            });
+    }
+    return false;
+}
+
+bool SemanticAnalyzer::tryDeferBareCaseExpr(
+    Expr* expr, const ResolvedType* expectedType, bool valueRequired) {
+    const auto it = deferredBareCaseExprs.find(expr);
+    if (it == deferredBareCaseExprs.end() || expectedType ||
+        !valueRequired) {
+        return false;
+    }
+    // A local variable of the same name keeps its meaning (the
+    // comparison-operand rule): `val green: Color = red` then a
+    // branch tail or generic argument `green` reads the
+    // variable, never constructs the case. The same holds for
+    // a closure variable shadowing a generic function or a
+    // payload case name in call position.
+    const IdentExpr* head = dynamic_cast<const IdentExpr*>(expr);
+    if (!head) {
+        if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+            head = dynamic_cast<const IdentExpr*>(call->callee.get());
+        }
+    }
+    if (head) {
+        const auto sym = lookupSymbol(head->name);
+        if (sym && sym->kind == SymbolKind::Variable) {
+            return false;
+        }
+    }
+    it->second.scope = scopes.currentScope();
+    it->second.lexicalDepth = lexicalScopeDepth;
+    it->second.conditionalDepth = conditionalDepth;
+    it->second.rawDepth = rawDepth;
+    it->second.encountered = true;
+    analysisResult.exprTypes[expr] = makeUnknownType();
+    return true;
+}
+
+bool SemanticAnalyzer::deferredBareCaseEncountered(const Expr* expr) const {
+    const auto it = deferredBareCaseExprs.find(expr);
+    return it != deferredBareCaseExprs.end() && it->second.encountered;
+}
+
+void SemanticAnalyzer::eraseDeferredBareCase(const Expr* expr) {
+    deferredBareCaseExprs.erase(expr);
+}
+
+ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
+    Expr* expr, const std::vector<ResolvedType>& candidates,
+    std::string_view context) {
+    const auto it = deferredBareCaseExprs.find(expr);
+    if (it == deferredBareCaseExprs.end()) {
+        return makeUnknownType();
+    }
+    const DeferredBareCaseExpr record = it->second;
+    deferredBareCaseExprs.erase(it);
+
+    // Distinct concrete candidates, in first-seen order: a
+    // Never branch determines nothing, an unknown branch
+    // already carries its own root error, and a borrowed
+    // sibling determines the owned case type it borrows.
+    std::vector<ResolvedType> distinct;
+    for (const ResolvedType& rawCandidate : candidates) {
+        ResolvedType candidate =
+            numeric_literals::normalizeInferredLiteralType(rawCandidate);
+        if (candidate.isUnknown() || candidate.isOpaqueExternal() ||
+            candidate.name == "Never") {
+            continue;
+        }
+        if (candidate.viewKind == "ref" ||
+            candidate.viewKind == "ref mut") {
+            candidate.viewKind.clear();
+            candidate.viewScope.clear();
+            candidate.scopeName.clear();
+            if (candidate.category == TypeCategory::View &&
+                lookupChoiceForType(candidate)) {
+                candidate.category = TypeCategory::Owned;
+            }
+        }
+        if (std::none_of(distinct.begin(), distinct.end(),
+                         [&candidate](const ResolvedType& seen) {
+                             return sameType(seen, candidate);
+                         })) {
+            distinct.push_back(candidate);
+        }
+    }
+
+    // The unique candidate matching the construct's outer
+    // shape and declaring its bare cases determines it
+    // (`Color` for `green`, `Vec[Color]` for `vec[green]`,
+    // `Maybe[Color]` for `Some(green)`): the expected type
+    // then reaches each case through the ordinary
+    // propagation positions.
+    std::vector<ResolvedType> determining;
+    for (const ResolvedType& candidate : distinct) {
+        if (bareCaseCandidateDetermines(expr, record.caseNames,
+                                        candidate)) {
+            determining.push_back(candidate);
+        }
+    }
+
+    const auto analyzeInRecordContext =
+        [this, &record](const ResolvedType* expected) {
+            Scope* savedScope = scopes.currentScope();
+            const int savedLexicalDepth = lexicalScopeDepth;
+            const int savedConditionalDepth = conditionalDepth;
+            const int savedRawDepth = rawDepth;
+            const bool savedStatementCall = statementCallPending;
+            scopes.restoreScope(record.scope);
+            lexicalScopeDepth = record.lexicalDepth;
+            conditionalDepth = record.conditionalDepth;
+            rawDepth = record.rawDepth;
+            statementCallPending = false;
+            const ResolvedType result = analyzeExpr(record.expr, expected);
+            scopes.restoreScope(savedScope);
+            lexicalScopeDepth = savedLexicalDepth;
+            conditionalDepth = savedConditionalDepth;
+            rawDepth = savedRawDepth;
+            statementCallPending = savedStatementCall;
+            return result;
+        };
+
+    if (determining.size() == 1) {
+        return analyzeInRecordContext(&determining.front());
+    }
+
+    // One candidate, and it does not declare the case: that is
+    // a type mismatch naming both sides, not a missing
+    // annotation. Only the direct case form gets the tailored
+    // message; a nested form keeps the ordinary CAT0116 from
+    // analyzing it without an expected type.
+    const IdentExpr* head = dynamic_cast<const IdentExpr*>(expr);
+    const CallExpr* directCall = dynamic_cast<const CallExpr*>(expr);
+    if (!head && directCall) {
+        head = dynamic_cast<const IdentExpr*>(directCall->callee.get());
+    }
+    const bool directCase =
+        head && std::find(record.caseNames.begin(), record.caseNames.end(),
+                          head->name) != record.caseNames.end() &&
+        (dynamic_cast<const IdentExpr*>(expr) != nullptr ||
+         directCall != nullptr);
+    if (determining.empty() && distinct.size() == 1 && directCase) {
+        std::vector<std::string> owners;
+        for (const auto& [choiceName, info] : analysisResult.choicesByName) {
+            if (!choiceName.empty() &&
+                std::isupper(static_cast<unsigned char>(choiceName.front())) &&
+                info.variants.contains(head->name)) {
+                owners.push_back(choiceName);
+            }
+        }
+        std::sort(owners.begin(), owners.end());
+        std::string ownerPhrase;
+        for (size_t i = 0; i < owners.size(); ++i) {
+            if (i != 0) {
+                ownerPhrase += i + 1 == owners.size() ? " and " : ", ";
+            }
+            ownerPhrase += "`" + owners[i] + "`";
+        }
+        const ResolvedType& candidate = distinct.front();
+        const std::string spelled =
+            "`" + head->name + (directCall ? "(...)" : "") + "`";
+        std::string message = spelled + " is a case of " +
+            (owners.size() == 1 ? "choice " : "choices ") + ownerPhrase;
+        std::string ownerType;
+        if (owners.size() == 1) {
+            ownerType = spelledChoiceType(owners.front(),
+                                          lookupChoice(owners.front()));
+        }
+        if (context == "generic") {
+            message += ", but this argument's type is inferred as `" +
+                       candidate.describe() +
+                       "` from the other arguments or the expected "
+                       "result. Hint: pass a `" +
+                       candidate.describe() + "` value here, or make the "
+                       "other arguments and the expected result " +
+                       (ownerType.empty()
+                            ? "one of those choices"
+                            : "`" + ownerType + "`") +
+                       " so the case is constructed where that type is "
+                       "expected.";
+        } else {
+            message += ", but the other branches produce `" +
+                       candidate.describe() +
+                       "`. Hint: make this branch produce `" +
+                       candidate.describe() + "`";
+            if (const ChoiceInfo* candidateInfo =
+                    lookupChoiceForType(candidate)) {
+                message += " (its cases are " +
+                           joinNames(candidateInfo->variantOrder) + ")";
+            }
+            message += ", or change the other branches to " +
+                       (ownerType.empty()
+                            ? std::string("one of those choices")
+                            : "`" + ownerType + "`") +
+                       ".";
+        }
+        reportError(expr, message, "CAT0101");
+        if (directCall) {
+            // Surface the payload arguments' own errors; the
+            // constructor itself is the mismatch above.
+            analysisResult.exprTypes[directCall->callee.get()] =
+                makeUnknownType(head->name);
+            for (const auto& arg : directCall->args) {
+                Scope* savedScope = scopes.currentScope();
+                const int savedLexicalDepth = lexicalScopeDepth;
+                const int savedConditionalDepth = conditionalDepth;
+                const int savedRawDepth = rawDepth;
+                scopes.restoreScope(record.scope);
+                lexicalScopeDepth = record.lexicalDepth;
+                conditionalDepth = record.conditionalDepth;
+                rawDepth = record.rawDepth;
+                analyzeExpr(arg.get());
+                scopes.restoreScope(savedScope);
+                lexicalScopeDepth = savedLexicalDepth;
+                conditionalDepth = savedConditionalDepth;
+                rawDepth = savedRawDepth;
+            }
+        }
+        analysisResult.exprTypes[expr] = makeUnknownType(head->name);
+        return makeUnknownType(head->name);
+    }
+
+    // No determining candidate (no sibling binder, or two
+    // sibling choices both declare the case): the ordinary
+    // no-expected-type analysis, CAT0116 tutor included.
+    return analyzeInRecordContext(nullptr);
+}
+
+
+void SemanticAnalyzer::resolveDeferredBranchTails(
+    const std::vector<Expr*>& tails,
+    std::vector<ResolvedType>& branchTypes) {
+    std::vector<ResolvedType> candidates;
+    for (size_t i = 0; i < tails.size() && i < branchTypes.size(); ++i) {
+        if (tails[i] && deferredBareCaseEncountered(tails[i])) {
+            continue;
+        }
+        candidates.push_back(branchTypes[i]);
+    }
+    std::vector<size_t> pending;
+    for (size_t i = 0; i < tails.size() && i < branchTypes.size(); ++i) {
+        if (!tails[i]) {
+            continue;
+        }
+        if (!deferredBareCaseEncountered(tails[i])) {
+            eraseDeferredBareCase(tails[i]);
+            continue;
+        }
+        pending.push_back(i);
+    }
+    // Resolve in determination order, not source order: a
+    // tail with a determining candidate, or a construct whose
+    // own inner sibling determines it, resolves first and its
+    // type joins the candidate pool for the remaining tails
+    // (`if flag { if flag { make() } else { green } } else
+    // { red }` and its mirror both resolve). Tails nothing
+    // determines resolve last, with the CAT0116 tutor.
+    while (!pending.empty()) {
+        bool progressed = false;
+        for (size_t at = 0; at < pending.size();) {
+            const size_t i = pending[at];
+            if (!deferredBareCaseHasDeterminingCandidate(tails[i],
+                                                         candidates) &&
+                !deferredBareCaseSelfDetermining(tails[i])) {
+                ++at;
+                continue;
+            }
+            const ResolvedType resolved =
+                resolveDeferredBareCase(tails[i], candidates, "sibling");
+            branchTypes[i] = resolved;
+            if (!resolved.isUnknown() && !resolved.isOpaqueExternal() &&
+                resolved.name != "Never") {
+                candidates.push_back(resolved);
+            }
+            pending.erase(pending.begin() +
+                          static_cast<std::ptrdiff_t>(at));
+            progressed = true;
+        }
+        if (!progressed) {
+            break;
+        }
+    }
+    const bool hasConcreteCandidate = std::any_of(
+        candidates.begin(), candidates.end(),
+        [](const ResolvedType& candidate) {
+            return !candidate.isUnknown() &&
+                   !candidate.isOpaqueExternal() &&
+                   candidate.name != "Never";
+        });
+    for (const size_t i : pending) {
+        const ResolvedType resolved =
+            resolveDeferredBareCase(tails[i], candidates, "sibling");
+        branchTypes[i] = resolved.isUnknown() && hasConcreteCandidate
+            ? makePlainType("Never")
+            : resolved;
+    }
 }
 
 bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,

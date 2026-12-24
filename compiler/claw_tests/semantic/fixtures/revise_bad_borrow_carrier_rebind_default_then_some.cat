@@ -1,0 +1,14 @@
+// Rebinding back from the carrier default to
+// `Some(local.span())` binds the owner again: the push
+// conflicts while the carrier is still used.
+fn main() -> Int32 {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Maybe[Span[Int32]].default()
+    c = Some(local.span())
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

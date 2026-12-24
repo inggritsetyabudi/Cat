@@ -498,7 +498,15 @@ bool typeCarriesBorrow(const ResolvedType& type) {
     }
     if (type.name == "Maybe" && type.params.size() == 1) {
         const ResolvedType& payload = type.params.front();
-        return (payload.name == "Str" && payload.isView()) ||
+        // Maybe[ref T] is a borrow carrier for every T, not
+        // only Str (Map.get returns Maybe[ref V]): without it
+        // an unproven Maybe[ref T] result got no candidate
+        // stamp at all, so a zero-input call such as
+        // `make[Maybe[ref Int32]]()` over a `T: Default`
+        // bound stayed unknown in the MIR gate and a rebound
+        // carrier kept its previous owner forever. Mirrors
+        // the ownership pass carrier predicate.
+        return payload.isView() ||
             (payload.name == "Span" && payload.params.size() == 1 &&
              payload.viewKind.empty());
     }

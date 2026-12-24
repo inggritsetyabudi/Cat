@@ -156,8 +156,10 @@ cross_module_methods_output="$ARTIFACT_DIR/revise_cross_module_methods.exe"
 cross_module_borrow_precision_output="$ARTIFACT_DIR/revise_cross_module_borrow_precision.exe"
 borrow_carrier_returns_output="$ARTIFACT_DIR/revise_borrow_carrier_returns.exe"
 borrow_carrier_merge_none_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_none.exe"
+borrow_carrier_merge_call_candidate_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_call_candidate.exe"
 borrow_carrier_rebind_payloadless_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_payloadless.exe"
 borrow_carrier_rebind_call_candidates_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_call_candidates.exe"
+borrow_carrier_rebind_default_stamp_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_default_stamp.exe"
 cross_module_contracts_output="$ARTIFACT_DIR/revise_cross_module_contracts.exe"
 cross_module_fields_output="$ARTIFACT_DIR/revise_cross_module_fields.exe"
 maybe_output="$ARTIFACT_DIR/revise_maybe.exe"
@@ -848,6 +850,15 @@ if [[ "$borrow_carrier_merge_none_stdout" != $'4\n9\n8\n4\n3\n4\n6\ncat\nstatic\
   exit 1
 fi
 
+echo "[build/pass] test_frontend/revise_borrow_carrier_merge_call_candidate.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_merge_call_candidate.cat" "$borrow_carrier_merge_call_candidate_output" >/dev/null
+expect_generated_ll "$borrow_carrier_merge_call_candidate_output"
+borrow_carrier_merge_call_candidate_stdout="$(normalize_stdout "$borrow_carrier_merge_call_candidate_output")"
+if [[ "$borrow_carrier_merge_call_candidate_stdout" != $'4\n9\n2\n3\ncat\n42\n16\n4\n18\n9\n43\ncat\nstatic\n10\n17\n5\n8\n14' ]]; then
+  echo "borrow carrier merge call candidate native build produced unexpected output: $borrow_carrier_merge_call_candidate_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] test_frontend/revise_borrow_carrier_rebind_payloadless.cat"
 "$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_rebind_payloadless.cat" "$borrow_carrier_rebind_payloadless_output" >/dev/null
 expect_generated_ll "$borrow_carrier_rebind_payloadless_output"
@@ -863,6 +874,15 @@ expect_generated_ll "$borrow_carrier_rebind_call_candidates_output"
 borrow_carrier_rebind_call_candidates_stdout="$(normalize_stdout "$borrow_carrier_rebind_call_candidates_output")"
 if [[ "$borrow_carrier_rebind_call_candidates_stdout" != $'11\n15\n47\n24\n4\n34\n54\n65' ]]; then
   echo "borrow carrier rebind call candidates native build produced unexpected output: $borrow_carrier_rebind_call_candidates_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_carrier_rebind_default_stamp.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_rebind_default_stamp.cat" "$borrow_carrier_rebind_default_stamp_output" >/dev/null
+expect_generated_ll "$borrow_carrier_rebind_default_stamp_output"
+borrow_carrier_rebind_default_stamp_stdout="$(normalize_stdout "$borrow_carrier_rebind_default_stamp_output")"
+if [[ "$borrow_carrier_rebind_default_stamp_stdout" != $'4\ndog\n7\n30\nfish\n8\n33\n16\ndog' ]]; then
+  echo "borrow carrier rebind default stamp native build produced unexpected output: $borrow_carrier_rebind_default_stamp_stdout" >&2
   exit 1
 fi
 

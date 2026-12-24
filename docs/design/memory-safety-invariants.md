@@ -123,10 +123,14 @@ ditemukan audit sudah ditutup dan menjadi fixture regresi:
    merge cabang `if`/`pick` satu sisi view dan sisi lain
    payload-less (`None`/`Fail(...)`/`Some("static")`)
    berprovenance persis owner sisi view bila provenance
-   sisi itu eksak (call tak-terbukti yang di-merge dengan
-   `None` tetap ditolak konservatif agar guard
-   multi-kandidat tidak terlewati), fixture
+   sisi itu eksak atau call tak-terbukti yang may-set
+   kandidatnya (input bertipe borrow, himpunan yang sama
+   dengan stamp MIR) menamai satu owner — carrier merge
+   terikat kandidat itu; kandidat ambigu/tak terbukti
+   tetap ditolak konservatif agar guard multi-kandidat
+   tidak terlewati, fixture
    `revise_borrow_carrier_merge_none` +
+   `revise_borrow_carrier_merge_call_candidate` +
    `revise_bad_borrow_carrier_merge_*`; payload
    `Ok(ref place)` menyimpan alamat place owner,
    bukan salinan. Walk provenance hanya membuktikan metode
@@ -481,6 +485,32 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   mereka `abort()` (SIGABRT), bukan SIGSEGV. Batas diskriminasi
   dan cakupan dinyatakan di §5 butir rekursi.
 
+- **B8 — Slot dummy zero-size tidak pernah dibaca/ditulis
+  sebagai nilai.** Tipe zero-size (Unit, shape kosong, shape
+  semua field zero-size, instansiasi generiknya; keputusan
+  Setya 25 Desember 2026) berukuran 0/alignment 1 dan sah di
+  semua kontainer/generik. Representasi awalnya slot dummy
+  berstride 1 byte internal dari satu sumber kebenaran
+  (`direct_slot_stride` backend, cermin frontend
+  `storedSlotStrideBytes` untuk Array/Pool inline): load/store
+  nilai zero-size mengakses 0 byte (agregat 0-byte di IR),
+  `Arena`/`Pool`/`Anchor` alloc melewati store payload
+  zero-size, hash/equality derive zero-size adalah
+  konstanta/`true` tanpa load operand (sejajar Unit), drop
+  no-op karena tidak ada field owned di tipe 0-byte, dan
+  `Default` Array zero-size tidak men-zero dummy-nya.
+  Growth buffer boleh menyalin slot bitwise seperti slot lain
+  (realloc), tetapi isi dummy tidak pernah ditafsirkan,
+  dibandingkan, atau di-drop. Karena itu isi dummy yang belum
+  terinisialisasi tidak bisa bocor ke nilai program, dan
+  mengganti representasi menjadi count-only tanpa alokasi
+  (optimasi menyusul) tidak mengubah semantik yang dijamin.
+  Bukti: audit jalur store/load/drop/hash/equality/scan/get/
+  pop/replace di changelog 2026-12-25, fixture
+  `revise_zero_size_containers.cat` exact debug+release,
+  fault-injection OOM dengan alloc/free report seimbang, dan
+  sanitizer pada fixture itu.
+
 ### 3.7 Driver (`compiler/claw_driver/`)
 
 - **D1 — Satu jalur build, tanpa fallback diam-diam.** `claw build`
@@ -662,6 +692,19 @@ dikutip seolah berlaku:
   Jalur yang dijamin penuh di semua mode adalah
   `try_get`/`try_get_mut`. Mengutip teorema untuk mengklaim `get`
   release menolak `Id` basi adalah salah baca kontrak.
+- **Alamat unik elemen zero-size bukan janji.** Slot dummy
+  1 byte hari ini kebetulan memberi alamat berbeda per elemen
+  di kebanyakan kontainer, tetapi itu representasi internal,
+  bukan layout/ABI bahasa: program tidak punya operasi alamat
+  atau kapasitas byte untuk mengamatinya, dan optimasi
+  count-only menyusul boleh membuat semua elemen zero-size
+  beralamat sama atau tanpa alamat. Mengutip teorema untuk
+  mengklaim alamat elemen `Empty` berbeda adalah salah baca
+  kontrak; yang dijamin hanya nilai, len, urutan, dan aturan
+  borrow biasa (`CAT0202` mutasi owner di bawah pinjaman
+  hidup tetap berlaku untuk elemen zero-size). `foreign c`
+  zero-size tetap di luar batas: ditolak bernama `CAT0115`
+  di deklarasi, dummy internal bukan layout C.
 - **Platform lain.** Windows/macOS/AArch64 belum terbukti; Windows
   CI parkir nonaktif dan belum ada backend native Windows. Teorema
   hanya untuk GNU/Linux x86_64.
@@ -770,8 +813,9 @@ counterexample-nya menjadi fixture regresi bernama.
    Span tetap maybe-empty karena tipenya tidak membawa bukti
    panjang, dan rebind kondisional di scan literal tetap
    ditolak), dan merge carrier satu sisi `Some(view)`/`None`
-   di ekspresi `if`/`pick` (provenance eksak sisi view;
-   call tak-terbukti + `None` tetap konservatif), dan
+   di ekspresi `if`/`pick` (provenance eksak sisi view,
+   atau call tak-terbukti berkandidat tunggal yang terikat
+   kandidatnya; kandidat ambigu tetap konservatif), dan
    provenance MIR flow-sensitive per titik program untuk
    rebind carrier payload-less (rebind `None`/`Fail` di
    semua jalur lalu mutasi owner sebelum carrier dipakai

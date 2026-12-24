@@ -1,0 +1,9 @@
+// The other argument binds the parameter to Int32, which
+// does not declare `green`: a mismatch naming both sides.
+choice Color { red green blue }
+fn pair[T](first: T, second: T) -> T { return first }
+fn main() -> Int32 {
+    val value = pair(green, 1)
+    println(1)
+    return 0
+}

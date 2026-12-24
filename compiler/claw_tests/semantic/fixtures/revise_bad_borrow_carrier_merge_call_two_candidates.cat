@@ -1,0 +1,21 @@
+// Two distinct candidate owners (`a` and `b`) cannot merge
+// with `None` into one carrier provenance: the call may
+// borrow either, so the merge stays rejected instead of
+// collapsing to the one resolved token.
+fn inner2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+    return c
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val flag = a.len() == 3
+    val m: Maybe[Span[Int32]] = if flag { inner2(ref a, ref b, flag) } else { None }
+    pick m {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

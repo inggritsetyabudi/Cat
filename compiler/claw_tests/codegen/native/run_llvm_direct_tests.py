@@ -37,6 +37,49 @@ ADMITTED = {
         "3\n4\n2\n2\n0\n2\n0\n72\n"),
     "pool-unit-payload": (
         FIXTURES / "revise_pool_unit_payload.cat", "1\n"),
+    # Zero-size stored types (Setya, 2026-12-25): Empty and
+    # shapes of only zero-size fields in Vec/Array/Span/Set/
+    # Map/Queue/Arena/Pool, generic fn/method/shape at
+    # zero-size, derive Hash/Equal constant/true (Set at most
+    # one, Map one key), scan/get/pop/replace/remove order,
+    # holder fields, nested containers. Internal one-byte
+    # dummy slot; exact debug and release.
+    "zero-size-containers": (
+        FIXTURES / "revise_zero_size_containers.cat",
+        "true\ntrue\ntrue\ntrue\nEmpty { }\nOnlyUnit { u: () }\nNested { e: Empty { }, o: OnlyUnit { u: () } }\ntrue\n"
+        "Wrap { v: Empty { } }\ntrue\ntrue\n1\n4\ntrue\ntrue\n4\n"
+        "2\n5\n4\n3\n1\n200\n200\n0\n"
+        "7\n3\ntrue\ntrue\n3\n2\n3\n2\n"
+        "true\n2\ntrue\ntrue\ntrue\ntrue\n3\ntrue\n"
+        "false\n1\n2\ntrue\ntrue\n1\n1\nfalse\n"
+        "true\n1\ntrue\n0\ntrue\n1\n1\n1\n"
+        "2\n2\n1\n3\n3\n0\n4\n2\n"
+        "1\n2\ntrue\ntrue\n1\n2\n1\nfirst\n"
+        "second\n1\n3\n3\ntrue\n2\n1\n1\n"
+        "0\ntrue\n2\ntrue\ntrue\ntrue\ntrue\n3\n"
+        "0\n3\n2\ntrue\ntrue\n4\ntrue\n0\n"
+        "6\ntrue\n1\n7\ntrue\n9\n2\n3\n"
+        "1\ntrue\ntrue\n"),
+    # Control runs only; the OOM paths execute in
+    # run_alloc_fault_tests.py (native-alloc-fault).
+    "zero-size-vec-try-push-oom": (
+        FIXTURES / "revise_zero_size_vec_try_push_oom.cat",
+        "stored\n5\nstored\n6\n6\n"),
+    "zero-size-queue-try-push-oom": (
+        FIXTURES / "revise_zero_size_queue_try_push_oom.cat",
+        "stored\n5\nstored\n6\n5\n1\n"),
+    "zero-size-vec-push-oom-abort": (
+        FIXTURES / "revise_zero_size_vec_push_oom_abort.cat",
+        "unreachable\n"),
+    "zero-size-queue-push-oom-abort": (
+        FIXTURES / "revise_zero_size_queue_push_oom_abort.cat",
+        "unreachable\n"),
+    "zero-size-set-insert-oom-abort": (
+        FIXTURES / "revise_zero_size_set_insert_oom_abort.cat",
+        "true\n1\n"),
+    "zero-size-map-insert-oom-abort": (
+        FIXTURES / "revise_zero_size_map_insert_oom_abort.cat",
+        "stored\n1\n"),
     "unit-value": (
         FRONTEND / "scalar_final" / "revise_unit_value.cat", "1\n10\n"),
     "implicit-return": (FIXTURES / "revise_implicit_return.cat", "42\n"),
@@ -75,6 +118,18 @@ ADMITTED = {
         "green\ntrue\nfalse\ntrue\ntrue\ntrue\ngreen\nblue\nred\n"
         "blue\n4\n1\n2\n3\n3\ntrue\nred\ngreen\ntrue\non\noff\n"
         "true\nSome(blue)\nNone\nOk(red)\n0\n41\n9\ntrue\n7\ntrue\n"),
+    # Bare-case sibling/generic inference (integrasi23): branch
+    # tails and generic arguments take the expected type the
+    # sibling branch or generic binding determines, either
+    # order, nested tails, payload case with branch local,
+    # ambiguous name picked by the sibling, generic choice,
+    # collection tail, shadow variable wins. Exact debug and
+    # release.
+    "bare-case-sibling-generic-native": (
+        FIXTURES / "revise_bare_case_sibling_generic_native.cat",
+        "green\ngreen\nred\ngreen\nred\nnone\ntrue\ngreen\ngreen\n"
+        "42\n7\noff\ngreen\ngreen\nred\ngreen\ngreen\ngreen\n"
+        "none\ngreen\ngreen\noff\ngreen\nred\nred\n"),
     "string-owner": (
         FIXTURES / "revise_string_owner.cat",
         "static literal\nstatic literal\nstatic literal\nstatic literal\n"
@@ -956,6 +1011,24 @@ ADMITTED = {
     "closure-bound-alias-native": (
         FIXTURES / "revise_closure_bound_alias_workspace" / "main.cat",
         "16\n0\n11\n18\n0\n12\n1\n"),
+    # Same contract, same-tailed `Stash` shapes in two modules:
+    # borrow into the call-only left implementation and `move`
+    # into the storing right one execute exact, debug and
+    # release; the both-storing variant rejects below.
+    "closure-bound-same-tail-native": (
+        FIXTURES / "revise_closure_bound_same_tail_workspace"
+        / "main.cat",
+        "16\n0\n12\n1\n"),
+    # Abstract bound dispatch legal pairs: a dead `share`
+    # template creating a borrow closure for the bound (never
+    # instantiated, storing implementation present), call-only
+    # instantiations direct, through a nested generic, and
+    # through a forwarding generic impl, plus a `move` into
+    # the storing implementation. Exact debug and release.
+    "closure-bound-abstract-native": (
+        FIXTURES / "revise_closure_bound_abstract_workspace"
+        / "main.cat",
+        "16\n16\n16\n0\n11\n1\n"),
     "closure-collection-native": (
         FIXTURES / "revise_closure_collection_native.cat",
         "3\n42\n5\n12\n4\n20\n33\n4\n36\n2\n101\n51\n0\n4\n4\n4\n"
@@ -1027,6 +1100,20 @@ ADMITTED = {
     "borrow-carrier-rebind-call-candidates": (
         FRONTEND / "revise_borrow_carrier_rebind_call_candidates.cat",
         "11\n15\n47\n24\n4\n34\n54\n65\n"),
+    # Carrier rebind from the builtin Default / a
+    # zero-candidate call (25 Des 2026): the result borrows
+    # no owner, so the previous owner is released, exact in
+    # both modes.
+    "borrow-carrier-rebind-default-stamp": (
+        FRONTEND / "revise_borrow_carrier_rebind_default_stamp.cat",
+        "4\ndog\n7\n30\nfish\n8\n33\n16\ndog\n"),
+    # Carrier merge of an unproven call with a payload-less
+    # branch (25 Des 2026): one distinct candidate owner
+    # binds the merged carrier, exact in both modes.
+    "borrow-carrier-merge-call-candidate": (
+        FRONTEND / "revise_borrow_carrier_merge_call_candidate.cat",
+        "4\n9\n2\n3\ncat\n42\n16\n4\n18\n9\n43\ncat\n"
+        "static\n10\n17\n5\n8\n14\n"),
 }
 # Bounds defects are named traps in every mode, like integer
 # overflow: the runtime defect function prints the exact fatal
@@ -1144,22 +1231,21 @@ PANICS = {
 # diagnostic before admission ever sees them. Each rejection pins the
 # specific diagnostic: a fixture rejected for the wrong reason must fail.
 REJECTED = {
-    # Zero-size non-Unit stored types (empty shape element /
-    # Pool payload / nested in a shape field) are staged: the
-    # element layout is not ratified and only Unit has the proven
-    # dummy slot. Admission names the zero-size type and tutors
-    # a stored field, instead of the generic "element does not
-    # resolve" message (Empty resolves as a plain value, and
-    # Arena[Empty] already runs -- recorded asymmetry).
-    "queue-zero-size-element": (
-        FIXTURES / "revise_queue_zero_size_element_rejected.cat",
-        "zero-size stored type 'Empty' is staged"),
-    "pool-zero-size-payload": (
-        FIXTURES / "revise_pool_zero_size_payload_rejected.cat",
-        "zero-size stored type 'Empty' is staged"),
-    "shape-field-zero-size-queue": (
-        FIXTURES / "revise_shape_field_zero_size_queue_rejected.cat",
-        "stores (zero-size stored type 'Empty' is staged"),
+    # Zero-size elements are legal in every container (Setya,
+    # 2026-12-25; see zero-size-containers above), but they do
+    # not cross `foreign c`: the internal dummy slot is not a
+    # C layout, so the signature is rejected by name at the
+    # declaration like other aggregates. Mutating the owner
+    # under a live scan borrow over zero-size elements stays
+    # CAT0202 -- no borrow exception for zero-size.
+    "foreign-zero-size": (
+        FIXTURES / "revise_foreign_zero_size_rejected.cat",
+        "Foreign function 'probe' parameter type 'Empty' is not "
+        "a supported `foreign c` type yet"),
+    "zero-size-borrow-mutate": (
+        FIXTURES / "revise_zero_size_borrow_mutate_rejected.cat",
+        "error[CAT0202]: Cannot create ref mut view of `values` "
+        "while `values` is still borrowed."),
     "builtin-has-capacity": (
         FIXTURES / "revise_builtin_rejected_has_capacity.cat",
         "`String.has_capacity(...)` is not available in Cat yet"),
@@ -1279,6 +1365,15 @@ REJECTED = {
     # implementation from the summary or monomorphization.
     "closure-bound-alias-escape": (
         FRONTEND / "revise_bad_closure_escape_bound_alias_store"
+        / "main.cat",
+        "error[CAT0202]: This borrow-capture closure escapes "
+        "its owner"),
+    # Same-tailed `Stash` implementations in two modules, both
+    # storing: the bound instantiation is the same CAT0202 at
+    # check and build.
+    "closure-bound-same-tail-escape": (
+        FRONTEND
+        / "revise_bad_closure_escape_bound_same_tail_store"
         / "main.cat",
         "error[CAT0202]: This borrow-capture closure escapes "
         "its owner"),

@@ -122,3 +122,7 @@ Self-hosting Cat dimulai pada 0.5 (lexer/parser ditulis dalam Cat sesudah prasya
 ## Keputusan Set/Map/Queue 24 Des 2026: `Hash` + `Equal`, urutan insertion, permukaan minimal
 
 Setya menyetujui rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` memakai dua kontrak builtin `Hash` dan `Equal` (bukan satu kontrak gabungan), iterasi mengikuti urutan insertion secara deterministik, permukaan method minimal `insert`/`get`/`contains`/`remove`/`len`/`is_empty` plus `scan`, `Queue` mencerminkan `Vec` (`push`/`try_push`/`pop`), literal `set(...)`/`map{...}` adalah konstruksi `Set`/`Map`, dan literal `Queue` staged (`Queue[T].default()` + `push` adalah satu-satunya cara hari ini).
+
+## Keputusan zero-size 25 Des 2026: semantik dulu, slot dummy, optimasi menyusul
+
+Setya memutuskan 25 Des 2026 — "Tetap dummy dulu, buktikan semantik, optimasi tanpa alokasi menyusul." Tipe zero-size sah di semua kontainer dan generik; representasi awalnya slot dummy internal satu byte; optimasi count-only tanpa alokasi menyusul tanpa mengubah semantik.

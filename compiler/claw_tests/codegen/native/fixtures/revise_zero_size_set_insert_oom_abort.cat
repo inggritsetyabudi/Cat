@@ -1,0 +1,13 @@
+// Infallible Set[Empty].insert allocation failure aborts:
+// the first insert grows cap 0 -> 4 hashed slots (one-byte
+// dummy element + trailing stored hash at stride 16), a
+// 64-byte realloc, which the runner fails.
+@derive(Hash, Equal)
+shape Empty {}
+
+fn main() -> Int32 {
+    var values = Set[Empty].default()
+    println(values.insert(Empty {}))
+    println(values.len())
+    return 0
+}

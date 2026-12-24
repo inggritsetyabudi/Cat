@@ -10,6 +10,18 @@ namespace claw::frontend {
 
 using namespace sema_detail;
 
+namespace {
+
+Expr* blockTailExpr(BlockStmt* block) {
+    if (!block || block->statements.empty()) {
+        return nullptr;
+    }
+    auto* tail = dynamic_cast<ExprStmt*>(block->statements.back().get());
+    return tail ? tail->expr.get() : nullptr;
+}
+
+} // namespace
+
 ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType* expectedType, bool valueRequired) {
     ResolvedType type = makeUnknownType();
     const ResolvedType conditionType = analyzeExpr(ifExpr->condition.get());
@@ -36,6 +48,24 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
         }
         type = makePlainType("Unit");
     } else {
+        // Without an expected type from outside, a branch tail
+        // holding a bare case takes its expected type from the
+        // sibling branch when that branch's type already
+        // determines it (deferred, then resolved once below);
+        // with an expected type the tails already receive it.
+        std::vector<Expr*> deferredTails;
+        if (!expectedType || expectedType->isUnknown()) {
+            deferredTails.push_back(blockTailExpr(ifExpr->thenBlock.get()));
+            if (ifExpr->elseBlock) {
+                deferredTails.push_back(
+                    blockTailExpr(ifExpr->elseBlock.get()));
+            }
+            for (size_t i = 0; i < deferredTails.size(); ++i) {
+                if (deferredTails[i]) {
+                    registerDeferredBareCase(deferredTails[i], i);
+                }
+            }
+        }
         enterSemanticScope();
         branchTypes.push_back(analyzeBlockValue(ifExpr->thenBlock.get(), expectedType));
         exitSemanticScope();
@@ -44,6 +74,7 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
             branchTypes.push_back(analyzeBlockValue(ifExpr->elseBlock.get(), expectedType));
             exitSemanticScope();
         }
+        resolveDeferredBranchTails(deferredTails, branchTypes);
     }
     --conditionalDepth;
     if (valueRequired) {
@@ -79,8 +110,24 @@ ResolvedType SemanticAnalyzer::analyzePickExpr(PickExpr* pickExpr, const Resolve
         reportError(pickExpr->value.get(), "Pick over a temporary owned tuple is unsupported; bind it to a local first.", "CAT0108");
     }
 
-    const std::vector<ResolvedType> branchTypes = analyzePickBranches(
+    // Same sibling rule as the value `if`: without an outside
+    // expected type, a branch tail holding a bare case is
+    // deferred and resolved against the sibling branch types.
+    std::vector<Expr*> deferredTails;
+    if (valueRequired && (!expectedType || expectedType->isUnknown())) {
+        for (size_t i = 0; i < pickExpr->branches.size(); ++i) {
+            deferredTails.push_back(
+                blockTailExpr(pickExpr->branches[i].body.get()));
+            if (deferredTails.back()) {
+                registerDeferredBareCase(deferredTails.back(), i);
+            }
+        }
+    }
+    std::vector<ResolvedType> branchTypes = analyzePickBranches(
         pickExpr->branches, pickExpr->value.get(), pickExpr->span, pickedType, expectedType, valueRequired);
+    if (valueRequired) {
+        resolveDeferredBranchTails(deferredTails, branchTypes);
+    }
 
     ResolvedType type = makePlainType("Unit");
     if (valueRequired) {

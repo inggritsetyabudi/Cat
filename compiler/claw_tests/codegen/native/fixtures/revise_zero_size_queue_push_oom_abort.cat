@@ -1,0 +1,15 @@
+// Infallible Queue[Empty].push growth failure aborts: cap
+// 4 -> 8 at the one-byte dummy stride is an 8-byte realloc,
+// which the runner fails.
+shape Empty {}
+
+fn main() -> Int32 {
+    var queue = Queue[Empty].default()
+    queue.push(Empty {})
+    queue.push(Empty {})
+    queue.push(Empty {})
+    queue.push(Empty {})
+    queue.push(Empty {})
+    println("unreachable")
+    return 0
+}

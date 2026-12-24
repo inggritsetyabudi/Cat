@@ -46,6 +46,26 @@ struct NamedBorrowScope {
     bool isFormalParameter = false;
 };
 
+// A branch tail or generic-call argument whose bare choice
+// cases sit in expected-type positions (the tail itself, a
+// nested if/pick tail, a collection element, a generic
+// call argument, a payload argument): analysis is deferred
+// until the sibling branches (or the generic binding from the
+// other arguments / expected result) determine the one type
+// the cases are checked against, exactly as an annotation
+// would supply it. `scope` and the depths are captured where
+// the expression sits, so resolution re-enters that context.
+struct DeferredBareCaseExpr {
+    Expr* expr = nullptr;
+    std::vector<std::string> caseNames;
+    size_t index = 0;
+    Scope* scope = nullptr;
+    int lexicalDepth = 0;
+    int conditionalDepth = 0;
+    int rawDepth = 0;
+    bool encountered = false;
+};
+
 class SemanticAnalyzer {
 public:
     explicit SemanticAnalyzer(std::vector<ImportedBinding> importedBindings = {}, TargetSpec target = defaultTargetSpec());
@@ -120,6 +140,13 @@ private:
     // nested calls never inherit statement context. Arena.reset is a
     // statement, not a value.
     bool statementCallPending = false;
+    // Deferred bare-case expressions awaiting their sibling /
+    // generic-binding expected type, keyed by the expression
+    // node; registered by analyzeIfExpr / analyzePickExpr /
+    // analyzeGenericCall, intercepted in analyzeExpr, resolved
+    // (and erased) by the registering frame.
+    std::unordered_map<const Expr*, DeferredBareCaseExpr>
+        deferredBareCaseExprs;
     // The static ident currently analyzed as a `take()` receiver;
     // every other direct use of a static with mutating methods is
     // rejected so `take()` stays the sole exclusive-access path.
@@ -255,6 +282,50 @@ private:
                              const std::shared_ptr<Symbol>& sym,
                              ResolvedType& type);
     bool rejectBareVariantValue(IdentExpr* ident, ResolvedType& type);
+    // Bare-case sibling/generic inference (in
+    // sema_bare_names.cpp): one rule with the annotation,
+    // return, concrete-argument, and comparison-operand forms
+    // -- a bare case is constructed where its expected type is
+    // already determined, here by the unique sibling-branch
+    // type or generic binding that declares the case. Register
+    // returns true when the expression holds a bare case in an
+    // expected-type position; analyzeExpr then defers it
+    // (tryDefer) instead of rejecting it, and the frame
+    // resolves it once against `candidates` (distinct sibling
+    // types, or the one substituted generic parameter type).
+    // `context` names the determining side for the mismatch
+    // tutor ("sibling" or "generic").
+    std::vector<std::string> bareCaseNamesInExpectedPosition(
+        Expr* expr) const;
+    bool bareCaseCandidateDetermines(
+        Expr* expr, const std::vector<std::string>& caseNames,
+        const ResolvedType& candidate) const;
+    bool deferredBareCaseHasDeterminingCandidate(
+        Expr* expr, const std::vector<ResolvedType>& candidates) const;
+    // A deferred construct whose own inner sibling already
+    // determines its type (an if/pick with a concrete branch
+    // tail, or a payload/element/argument of one): resolving
+    // it first lets its type determine the other deferred
+    // siblings/arguments, whatever their order.
+    bool deferredBareCaseSelfDetermining(Expr* expr);
+    bool registerDeferredBareCase(Expr* expr, size_t index);
+    bool tryDeferBareCaseExpr(Expr* expr,
+                              const ResolvedType* expectedType,
+                              bool valueRequired);
+    bool deferredBareCaseEncountered(const Expr* expr) const;
+    void eraseDeferredBareCase(const Expr* expr);
+    ResolvedType resolveDeferredBareCase(
+        Expr* expr, const std::vector<ResolvedType>& candidates,
+        std::string_view context);
+    // Resolve the deferred branch tails of one value if/pick
+    // against the non-deferred sibling branch types, writing
+    // each result back into `branchTypes` (an unresolved tail
+    // becomes Never for unification when a concrete sibling
+    // exists, so its CAT0116 root error never swallows a
+    // sibling mismatch whatever the branch order).
+    void resolveDeferredBranchTails(
+        const std::vector<Expr*>& tails,
+        std::vector<ResolvedType>& branchTypes);
     bool rejectBareMemberValue(MemberExpr* member, ResolvedType& type);
     bool rejectBareIndexValue(IndexExpr* index, ResolvedType& type);
     bool rejectBareNameCall(CallExpr* call, ResolvedType& type);
