@@ -19,6 +19,7 @@
 #include <chrono>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -575,7 +576,7 @@ int main(int argc, char** argv) {
             if (command == "build") buildProgress.advance();
         }
 
-        if (command == "mir" || command == "mir-check" || command == "lir" || command == "llvm" || command == "build") {
+        if (command == "check" || command == "mir" || command == "mir-check" || command == "lir" || command == "llvm" || command == "build") {
             std::vector<claw::frontend::MirUnitView> units;
             units.reserve(project.units.size());
             for (size_t i = 0; i < project.units.size(); ++i) {
@@ -586,7 +587,39 @@ int main(int argc, char** argv) {
                 project.units[project.entryIndex].path.filename() == "main.cat" &&
                 project.units[project.entryIndex].path.parent_path().lexically_normal() == project.packageRoot.lexically_normal();
 
-            if (command == "mir") {
+            if (command == "check") {
+                // `claw check` runs the same MIR gate as build
+                // (MS-06): lower every unit exactly as the build
+                // path does and enforce the definite findings, so
+                // a program the AST pass accepts but the MIR
+                // dataflow rejects (a borrow of a temporary stored
+                // in a Maybe, a closure returning such a borrow)
+                // fails check with the same code, span, and tutor
+                // help build gives, instead of a false green. No
+                // LIR lowering or codegen runs. Dead-code warnings
+                // above keep their check behavior (CAT0301 stays a
+                // warning here; only release builds promote it).
+                std::map<std::string, std::string> modulePaths;
+                std::map<std::string, size_t> moduleNameCounts;
+                for (const auto& unit : project.units) {
+                    ++moduleNameCounts[unit.ast->name];
+                }
+                for (const auto& unit : project.units) {
+                    // Only unambiguous names map to a file; a
+                    // duplicate module name keeps the entry-file
+                    // fallback rather than pointing at a wrong file.
+                    if (moduleNameCounts[unit.ast->name] == 1) {
+                        modulePaths[unit.ast->name] = unit.path.string();
+                    }
+                }
+                const auto program = claw::frontend::buildMirProgram(
+                    project.units[project.entryIndex].ast->name, units);
+                claw::frontend::mir_analysis::enforceMirCheck(
+                    program, modulePaths);
+                std::cout << "Check passed for module: "
+                          << project.units[project.entryIndex].ast->name
+                          << "\n";
+            } else if (command == "mir") {
                 if (emitWholeProject) {
                     std::cout << claw::frontend::emitMirProgram(project.units[project.entryIndex].ast->name, units);
                 } else {

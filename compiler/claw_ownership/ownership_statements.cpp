@@ -48,7 +48,7 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
     // The zero-iteration edge only flows out when the body may
     // be skipped; an unconditional loop leaves only through
     // `stop`, and a scan over an Array (always at least one
-    // element) or a provably non-empty range literal leaves
+    // element) or a provably non-empty range/vec/string literal leaves
     // through its body edges. `loop false`
     // keeps the entry state and its body's edges are dead.
     std::optional<std::unordered_map<std::string, TrackedVar>> afterState;
@@ -930,7 +930,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             exitScope();
             releaseScanBorrow();
         }, iterableType.name == "Array" ||
-                   rangeLiteralIsNonEmpty(scan->iterable.get())
+                   scanIterableLiteralMustEnter(scan->iterable.get())
                ? LoopEntry::BodyEdgesExit
                : LoopEntry::MaySkipBody);
         // The merged stop/skip edges may still carry the scan token;

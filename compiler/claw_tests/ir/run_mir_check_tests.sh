@@ -332,4 +332,68 @@ for mode in check mir-check lir; do
   fi
 done
 
+# `claw check` runs the same MIR gate as build (MS-06): a borrow
+# of an anonymous temporary stored into a Maybe carrier, or
+# returned from a closure, passes the AST pass but is a definite
+# temporary-borrow-escape in MIR. Check and the lir gate reject
+# both with the same CAT0202 user diagnostic (never an internal
+# error, never lifetime wording); mir-check reports the definite
+# finding. The named-owner pair passes check and the gate.
+check_ok "mir-temporary-borrow-maybe-named" "$SCRIPT_DIR/fixtures/mir-temporary-borrow-maybe-named.cat"
+named_output="$("$CLAW_EXE" check "$SCRIPT_DIR/fixtures/mir-temporary-borrow-maybe-named.cat" 2>&1)"
+if [[ "$named_output" != *"Check passed for module: mir-temporary-borrow-maybe-named"* ]]; then
+  echo "check must pass the named-owner Maybe/closure pair" >&2
+  echo "$named_output" >&2
+  exit 1
+fi
+for escape_fixture in \
+  "$SCRIPT_DIR/fixtures/mir-temporary-borrow-maybe-escape.cat" \
+  "$SCRIPT_DIR/fixtures/mir-temporary-borrow-closure-escape.cat"; do
+  for mode in check lir; do
+    if gate_output="$("$CLAW_EXE" "$mode" "$escape_fixture" 2>&1)"; then
+      echo "$mode $(basename "$escape_fixture") unexpectedly passed" >&2
+      echo "$gate_output" >&2
+      exit 1
+    fi
+    if [[ "$gate_output" != *"error[CAT0202]"* ||
+          "$gate_output" != *"borrows a temporary value"* ||
+          "$gate_output" == *"internal error"* ||
+          "$gate_output" == *"compiler bug"* ||
+          "$gate_output" == *"lifetime"* ]]; then
+      echo "$mode $(basename "$escape_fixture") framing is not CAT0202 user error" >&2
+      echo "$gate_output" >&2
+      exit 1
+    fi
+  done
+  if report="$("$CLAW_EXE" mir-check "$escape_fixture" 2>&1)"; then
+    echo "mir-check $(basename "$escape_fixture") unexpectedly passed" >&2
+    echo "$report" >&2
+    exit 1
+  fi
+  if [[ "$report" != *"code=temporary-borrow-escape"* ||
+        "$report" != *"definite=1"* ]]; then
+    echo "mir-check $(basename "$escape_fixture") missing definite temporary-borrow-escape" >&2
+    echo "$report" >&2
+    exit 1
+  fi
+done
+
+# The escape in an imported module is caught too: check lowers
+# every unit like build, and the diagnostic points at the
+# defining file (src/lib.cat), not the entry file.
+imported_fixture="$SCRIPT_DIR/fixtures/mir-check-imported-escape/main.cat"
+if gate_output="$("$CLAW_EXE" check "$imported_fixture" 2>&1)"; then
+  echo "check imported-module escape unexpectedly passed" >&2
+  echo "$gate_output" >&2
+  exit 1
+fi
+if [[ "$gate_output" != *"error[CAT0202]"* ||
+      "$gate_output" != *"src/lib.cat"* ||
+      "$gate_output" != *"part = Some(make().view())"* ||
+      "$gate_output" == *"lifetime"* ]]; then
+  echo "check imported-module escape diagnostic does not point at src/lib.cat" >&2
+  echo "$gate_output" >&2
+  exit 1
+fi
+
 echo "mir-check tests passed"

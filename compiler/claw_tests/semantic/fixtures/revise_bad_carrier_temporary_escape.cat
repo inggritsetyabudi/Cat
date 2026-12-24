@@ -1,0 +1,29 @@
+// Guard: returning the forwarded carrier of a local owner
+// escapes the owner, temporary argument or not.
+shape Holder {
+    value: Int32
+}
+
+implements Holder {
+    fn result_ref(self: ref) -> Result[ref Int32, ArenaError] {
+        return Ok(ref self.value)
+    }
+}
+
+fn pass_result(r: Result[ref Int32, ArenaError]) -> Result[ref Int32, ArenaError] {
+    return r
+}
+
+fn leak() -> Result[ref Int32, ArenaError] {
+    var h = Holder { value: 41 }
+    return pass_result(h.result_ref())
+}
+
+fn main() -> Int32 {
+    val r = leak()
+    pick r {
+        Ok(v) { println(v) }
+        Fail(_) { println(0) }
+    }
+    return 0
+}

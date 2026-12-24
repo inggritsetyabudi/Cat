@@ -1,0 +1,25 @@
+// Guard: the argument moves the receiver root out from under
+// the call; the deferred receiver borrow must not launder
+// the use of the moved root.
+shape Bag {
+    name: String
+    count: Int32
+}
+
+implements Bag {
+    fn add(self: ref mut, extra: String) {
+        self.count = self.count + extra.len() as Int32
+    }
+}
+
+fn consume(bag: Bag) -> String {
+    println(bag.count + bag.name.len() as Int32)
+    return "x".to_string()
+}
+
+fn main() -> Int32 {
+    var bag = Bag { name: "abcd".to_string(), count: 1 }
+    bag.add(consume(bag))
+    println(bag.count)
+    return 0
+}

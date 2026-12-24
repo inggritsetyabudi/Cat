@@ -1,6 +1,10 @@
 // A carrier defined outside a loop is read again on the next
-// iteration, so rebinding it inside the loop never releases
-// the borrow early inside the loop body.
+// iteration. An unconditional rebind inside the loop releases
+// the previous borrow through the flow proof
+// (revise_borrow_loop_recreate_closure), but a conditional
+// rebind may skip an iteration: the read after it can still
+// see the view from before the push, so the push stays
+// rejected.
 fn main() {
     var data = vec[1, 2, 3]
     var view: Span[Int32] = data.span()
@@ -8,7 +12,9 @@ fn main() {
     loop i < 2 {
         println(view[0])
         data.push(10 + i)
-        view = data.span()
+        if i == 0 {
+            view = data.span()
+        }
         println(view[0])
         i = i + 1
     }

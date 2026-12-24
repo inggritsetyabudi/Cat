@@ -1,0 +1,31 @@
+// A borrow of an anonymous temporary stored into a Maybe
+// carrier escapes the temporary owner, exactly like the named
+// binding form (mir-temporary-borrow-escape.cat) -- but the AST
+// pass cannot name this root, so only the MIR gate sees it.
+// `claw check` runs that gate (MS-06), so check rejects this
+// with the same CAT0202 diagnostic build gives; before, check
+// passed and only build rejected it. The named-owner pair is
+// mir-temporary-borrow-maybe-named.cat.
+shape Box {
+    text: String
+}
+
+implements Box {
+    fn view(self: ref) -> Str {
+        return self.text.as_str()
+    }
+}
+
+fn make() -> Box {
+    return Box { text: "hello".to_string() }
+}
+
+fn main() -> Int32 {
+    var part: Maybe[Str] = None
+    part = Some(make().view())
+    pick part {
+        Some(slice) { println(slice) }
+        None { println("none") }
+    }
+    return 0
+}

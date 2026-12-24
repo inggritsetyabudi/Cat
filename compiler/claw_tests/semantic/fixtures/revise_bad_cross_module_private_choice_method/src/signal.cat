@@ -1,0 +1,14 @@
+share choice Signal {
+    on
+    off
+}
+
+implements Signal {
+    fn secret_code(self: ref) -> Int32 {
+        return 5
+    }
+}
+
+share fn make_signal() -> Signal {
+    return on
+}

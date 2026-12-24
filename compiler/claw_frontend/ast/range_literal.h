@@ -68,7 +68,17 @@ inline int compareBounds(const std::pair<bool, std::string>& left,
 } // namespace range_literal_detail
 
 // True only for a `start..end` / `start..=end` literal that
-// provably yields at least one item.
+// provably yields at least one item, a `vec[...]` literal with
+// at least one element, or a non-empty string literal: a scan
+// over any of these always enters its body, exactly like a scan
+// over an `Array[T, N]` with N > 0 (the Array case is read off
+// the iterable type by the callers). A `Span` iterable proves
+// nothing here: its type carries no length, so a scan over a
+// span stays maybe-empty even when the span came from an Array.
+// Element expressions that diverge or abort never reach the
+// scan, so definite assignment after it stays sound.
+inline bool scanIterableLiteralMustEnter(const Expr* expr);
+
 inline bool rangeLiteralIsNonEmpty(const Expr* expr) {
     const auto* range = dynamic_cast<const BinaryExpr*>(expr);
     if (!range || (range->op != ".." && range->op != "..=")) {
@@ -81,6 +91,19 @@ inline bool rangeLiteralIsNonEmpty(const Expr* expr) {
     }
     const int order = range_literal_detail::compareBounds(*start, *end);
     return range->op == ".." ? order < 0 : order <= 0;
+}
+
+inline bool scanIterableLiteralMustEnter(const Expr* expr) {
+    if (rangeLiteralIsNonEmpty(expr)) {
+        return true;
+    }
+    if (const auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
+        return array->isVec && !array->elements.empty();
+    }
+    if (const auto* text = dynamic_cast<const StringExpr*>(expr)) {
+        return !text->value.empty();
+    }
+    return false;
 }
 
 } // namespace claw::frontend

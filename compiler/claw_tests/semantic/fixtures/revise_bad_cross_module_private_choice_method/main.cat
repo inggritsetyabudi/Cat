@@ -1,0 +1,6 @@
+import src.signal.{ Signal, make_signal }
+
+fn main() {
+    val signal = make_signal()
+    println(signal.secret_code())
+}

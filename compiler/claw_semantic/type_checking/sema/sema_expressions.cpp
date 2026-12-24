@@ -1656,12 +1656,18 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                 "name, for example `import ...{ " + objectType.name +
                                 " }`, or use a shared function from its module.", "CAT0110");
                     } else {
+                        // The type is fully visible here and simply
+                        // has no such field/member (a builtin, a
+                        // choice, a scalar): unknown member, not a
+                        // visibility rule. The not-imported branch
+                        // above stays CAT0110 because its fields
+                        // exist but are not exposed in this module.
                         reportError(
                             spanOr(member->memberSpan, member->span),
                             "Type '" + objectType.name +
                                 "' does not expose fields." +
                                 builtin_methods::nearMissMethodHint(
-                                    objectType.name, member->member), "CAT0110");
+                                    objectType.name, member->member), "CAT0103");
                     }
                 } else {
                     const auto fieldIt = shape->fields.find(member->member);

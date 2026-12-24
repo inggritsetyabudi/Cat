@@ -870,6 +870,28 @@ ADMITTED = {
     "ref-aggregate-field-temp": (
         FRONTEND / "revise_ref_aggregate_field_temp.cat",
         "7\n8\n8\n"),
+    # Residual borrow false-rejects (24 Des 2026), exact debug
+    # and release: two-phase `ref mut` receiver borrow, a
+    # borrow-carrier temporary forwarded through a by-value
+    # carrier parameter, a carrier recreated inside a loop
+    # releasing through the flow proof, a scan over a
+    # non-empty vec/string literal must-entering, and a
+    # downgrade temporary indexed in a larger expression.
+    "borrow-two-phase-receiver": (
+        FRONTEND / "revise_borrow_two_phase_receiver.cat",
+        "3\na\n30\n5\nstored\n3\nx\n4\na\na\n102\na\na\n"),
+    "borrow-carrier-temporary-arg": (
+        FRONTEND / "revise_borrow_carrier_temporary_arg.cat",
+        "42\n4\n43\n42\n4\n"),
+    "borrow-loop-recreate-closure": (
+        FRONTEND / "revise_borrow_loop_recreate_closure.cat",
+        "3\n5\n5\ndoggy\n1\n10\n1\n11\n5\n"),
+    "borrow-scan-literal-must-enter": (
+        FRONTEND / "revise_borrow_scan_literal_must_enter.cat",
+        "1\n10\n20\n4\n97\n98\nseen\n7\n"),
+    "downgrade-temporary-index": (
+        FRONTEND / "revise_downgrade_temporary_index.cat",
+        "30\n60\n149\n99\n"),
 }
 # Bounds defects are named traps in every mode, like integer
 # overflow: the runtime defect function prints the exact fatal
@@ -980,7 +1002,7 @@ REJECTED = {
         "`String.has_capacity(...)` is not available in Cat yet"),
     "builtin-span-unknown-method": (
         FIXTURES / "revise_builtin_rejected_span_unknown_method.cat",
-        "Type 'Span' does not provide method 'frobnicate'"),
+        "error[CAT0103]: Type 'Span' does not provide method 'frobnicate'"),
     # An untyped dependency call stays rejected by name even
     # inside `raw { }`: no signature exists for it anywhere, and
     # only `foreign c` scalar signatures cross the proven

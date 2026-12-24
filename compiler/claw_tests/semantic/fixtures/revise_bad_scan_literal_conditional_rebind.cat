@@ -1,0 +1,17 @@
+// Guard: the rebind inside a must-enter literal scan is
+// conditional, so a path through the scan may reach the read
+// after it with the view from before the push.
+fn main() -> Int32 {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    scan n over vec[10, 20] {
+        if n == 10 {
+            view = data.span()
+        }
+        println(n)
+    }
+    println(view[3])
+    return 0
+}

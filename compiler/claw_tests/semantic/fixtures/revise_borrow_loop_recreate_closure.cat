@@ -1,0 +1,41 @@
+// A borrow carrier defined outside a loop and recreated
+// inside it releases its previous borrow at the flow-proven
+// point, in `check` as in the MIR gate: a closure variable
+// outside the loop recreated each iteration from an owner
+// outside the loop, with the owner mutated between the call
+// and the recreate, and a Span carrier recreated after
+// growing its owner. The guards stay rejected: mutating the
+// owner while a loop-condition use keeps the carrier live
+// (revise_bad_loop_condition_carrier_mutate), mutating the
+// owner before the recreated closure's last call
+// (revise_bad_loop_closure_use_after_mutate), and storing a
+// closure that captures a loop-local owner into an outer
+// variable, which the native admission also rejects as a
+// closure escaping its owner
+// (revise_bad_loop_recreate_closure_use_after,
+// revise_bad_loop_recreate_closure_conditional).
+fn main() -> Int32 {
+    var outer = "cat".to_string()
+    var g: fn() -> USize = || 0 as USize
+    var j = 0
+    loop j < 3 {
+        g = || outer.len()
+        println(g())
+        outer = "doggy".to_string()
+        j = j + 1
+    }
+    println(outer)
+
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    var k = 0
+    loop k < 2 {
+        println(view[0])
+        data.push(10 + k)
+        view = data.span()
+        println(view[3 as USize + k as USize])
+        k = k + 1
+    }
+    println(data.len())
+    return 0
+}

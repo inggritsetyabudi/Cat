@@ -1,0 +1,15 @@
+// Guard: the recreated closure is called after the loop,
+// where the last iteration's captured owner is gone; no
+// rebind kill stands between the body and that use.
+fn main() -> Int32 {
+    var f: fn() -> USize = || 0 as USize
+    var i = 0
+    loop i < 3 {
+        val text = "cat".to_string()
+        f = || text.len()
+        println(f())
+        i = i + 1
+    }
+    println(f())
+    return 0
+}

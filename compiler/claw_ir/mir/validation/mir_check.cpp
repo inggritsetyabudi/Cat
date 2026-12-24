@@ -156,7 +156,9 @@ std::string borrowDiagnosticMessage(const std::string& message) {
 
 } // namespace
 
-void enforceMirCheck(const MirProgram& program) {
+void enforceMirCheck(
+    const MirProgram& program,
+    const std::map<std::string, std::string>& modulePaths) {
     const MirCheckResult result = checkMirProgram(program);
     if (result.definiteCount() == 0) {
         return;
@@ -167,10 +169,25 @@ void enforceMirCheck(const MirProgram& program) {
         if (finding.severity != MirFindingSeverity::Definite) {
             continue;
         }
+        std::string path;
+        if (const auto it = modulePaths.find(finding.moduleName);
+            it != modulePaths.end()) {
+            path = it->second;
+        }
         if (isBorrowConflict(finding.code)) {
+            // Explicit code, chosen here where the finding kind is
+            // known: moving an owner under a live borrow is the
+            // CAT0201 ownership-transfer family, every other
+            // borrow conflict is CAT0202. This matches what the
+            // stage heuristic in diagnostics.cpp derived from the
+            // message text before, without depending on wording.
             diagnostics.emplace_back(
                 "ownership", borrowDiagnosticMessage(finding.message),
-                SourceSpan{finding.span.line, finding.span.column, 1});
+                SourceSpan{finding.span.line, finding.span.column, 1},
+                path, DiagnosticSeverity::Error, std::string{},
+                std::vector<DiagnosticLabel>{},
+                finding.code == "move-while-borrowed" ? "CAT0201"
+                                                      : "CAT0202");
         } else {
             allBorrowConflicts = false;
             diagnostics.emplace_back(
@@ -185,7 +202,8 @@ void enforceMirCheck(const MirProgram& program) {
                     ". This is a compiler bug, not a problem in your "
                     "code; please report it with the source that "
                     "triggered it.",
-                SourceSpan{finding.span.line, finding.span.column, 1});
+                SourceSpan{finding.span.line, finding.span.column, 1},
+                path);
         }
         if (diagnostics.size() >= 8) {
             break;

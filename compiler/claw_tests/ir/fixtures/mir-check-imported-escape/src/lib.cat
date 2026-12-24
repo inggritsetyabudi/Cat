@@ -1,0 +1,22 @@
+share shape Box {
+    share text: String
+}
+
+implements Box {
+    share fn view(self: ref) -> Str {
+        return self.text.as_str()
+    }
+}
+
+fn make() -> Box {
+    return Box { text: "hello".to_string() }
+}
+
+share fn leak_len() -> USize {
+    var part: Maybe[Str] = None
+    part = Some(make().view())
+    pick part {
+        Some(slice) { return slice.len() }
+        None { return 0 }
+    }
+}

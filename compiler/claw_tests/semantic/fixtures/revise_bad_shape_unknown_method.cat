@@ -1,0 +1,15 @@
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+implements Point {
+    fn sum(self: ref) -> Int32 {
+        return self.x + self.y
+    }
+}
+
+fn main() {
+    val point = Point { x: 1, y: 2 }
+    println(point.frobnicate())
+}

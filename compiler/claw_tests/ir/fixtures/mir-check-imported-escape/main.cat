@@ -1,0 +1,10 @@
+// The temporary-borrow escape lives in the imported module,
+// not the entry file. `claw check` lowers every unit like
+// build does (MS-06), so check rejects this and the diagnostic
+// points at src/lib.cat, not at this file.
+import src.lib.{ leak_len }
+
+fn main() -> Int32 {
+    println(leak_len())
+    return 0
+}

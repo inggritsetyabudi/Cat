@@ -1,0 +1,26 @@
+// A `ref mut` -> `ref` downgrade temporary indexed or read
+// inside a larger expression: the result borrow exists only
+// after the inner call returns, and it ends with the
+// enclosing expression, so the owner may change right after.
+// Two downgrade temporaries live for the same outer call
+// stay rejected: the second downgrading callee may mutate
+// through its `ref mut` parameter while the first shared
+// view is live (revise_bad_downgrade_pair_temporary, and the
+// live-alias guards beside revise_downgrade_temporary_nested).
+fn downgrade(xs: ref mut Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return ref xs
+}
+
+fn read_all(values: ref Array[Int32, 3]) -> Int32 {
+    return values[0] + values[1] + values[2]
+}
+
+fn main() -> Int32 {
+    var other: Array[Int32, 3] = [10, 20, 30]
+    println(downgrade(ref mut other)[0] + other[1])
+    println(read_all(downgrade(ref mut other)))
+    other[0] = 99
+    println(read_all(downgrade(ref mut other)))
+    println(other[0])
+    return 0
+}

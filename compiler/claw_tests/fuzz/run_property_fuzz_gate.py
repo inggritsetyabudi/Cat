@@ -6,13 +6,23 @@ docs/design/memory-safety-invariants.md. It is *not* a
 coverage-guided fuzzing campaign: every case is generated from a
 fixed seed (default 20261223) so a failure reproduces byte-for-byte
 with the same command, and the case count is sized to finish inside
-a CI job. Families:
+a CI job. The original families keep their exact case stream; the
+2026-12-24 extension families draw from their own seeded streams
+appended after them. Families:
 
 - valid    structured programs (ownership/move/drop, borrow/span,
            definite assignment, choice payloads, boundary
            arithmetic/indexing) with an exact expected stdout.
            Property: an accepted program runs to completion with
            exactly that output and no stderr.
+- valid-release / trap-release
+           the valid and trap properties under `claw build
+           --release` (optimized; warnings are errors), so overflow,
+           bounds, division, stack-guard, pool-full, stale/OOB id,
+           and second-`take()` traps must stay named in release too.
+           A sampled slice of the module/arena-pool/closure valid
+           families also builds `--release` (kind suffix
+           `-release`).
 - reject   structured dangerous programs (use after move, double
            move, live borrow across mutation, use before definite
            assignment, move out of a container, non-exhaustive
@@ -21,9 +31,45 @@ a CI job. Families:
 - trap     programs whose defect is a runtime trap by design
            (integer overflow, out-of-bounds index, division by
            zero). Property: build succeeds, the run stops at the
-           defect, stderr carries the named `fatal:` trap, and the
+           defect, stderr carries the named `fatal:`/`panic:` trap
+           (pinned per case where the family knows it), and the
            marker after the defect never prints. A silent signal
            (crash without the named trap) is a failure.
+- module-valid / module-reject
+           multi-module workspaces (`main.cat` + `src/lib.cat`,
+           sometimes a third module and `claw.toml`) exercising
+           `share`/`import` (alias and group forms), cross-module
+           borrow results (`Span`/`ref` returned by a shared
+           method) used safely, and the dangerous twins: the same
+           borrow live across owner mutation/move, use after move
+           into a shared function, private name/field access, and
+           a borrow-capture closure escaping through a shared
+           storing function. Valid cases run with exact stdout;
+           reject cases must fail with a coded CAT diagnostic.
+- arena-pool-valid / arena-pool-reject
+           `Arena[T]`/`Pool[T, N]` generators: alloc/get/get_mut/
+           try_alloc/try_get/try_get_mut/reset/len, self-reference
+           through `Id[T]`, stale and foreign ids discriminated
+           through `ArenaError`, pool-full as `try_alloc` None,
+           owned payloads dropped by reset, and static `Pool`
+           `take()`. Reject twins keep a `get` borrow live across
+           reset/alloc or return a borrow out of its arena.
+- closure-valid / closure-reject
+           closure generators: borrow capture used locally and
+           through a parameter, `move` capture of owned values,
+           mutated move captures persisting across calls, returned
+           and stored move closures, per-iteration owners. Reject
+           twins are escapes and misuse: a borrow-capture closure
+           returned/stored/pushed/assigned outside its owner's
+           scope, captured by a returned move closure, passed
+           through a generic identity, owner reused after a `move`
+           capture, and mutating a borrow capture. Families whose
+           rejection lives at native admission rather than `check`
+           are kind `*-reject-build`: the product build must reject
+           them with the pinned named diagnostic (admission
+           rejections are named but carry no CAT code today; the
+           no-LLVM check-only run can only assert the check
+           property for those).
 - mutate   seeded mutations of valid sources (truncation, byte
            flips/insertions/deletions, token duplication, nesting,
            giant literals, invalid UTF-8). Property: `claw check`
@@ -32,6 +78,11 @@ a CI job. Families:
            are additionally compiled (build only, never executed:
            a mutated loop bound may legitimately run long) to catch
            codegen crashes on accepted input.
+- mutate-structured
+           the same mutation property over the module/arena-pool/
+           closure valid sources (one file of the workspace
+           mutated, entry checked/built as a whole), so the newer
+           syntax is mutation-covered too.
 - garbage  random bytes and token soup under the same check
            property as mutate.
 - corpus   fixed regression fixtures in corpus/ (seeds that once
@@ -86,13 +137,33 @@ MAX_MUTANT_BUILDS = 48
 
 
 class Case:
-    def __init__(self, case_id, kind, source, stdout=None):
+    def __init__(self, case_id, kind, source=None, stdout=None,
+                 files=None, entry="case.cat", expect_text=None):
         self.id = case_id
-        self.kind = kind  # valid|reject|trap|mutate|garbage|corpus-*
-        self.source = source if isinstance(source, bytes) \
-            else source.encode("utf-8")
+        # valid|valid-release|reject|trap|trap-release|module-*|
+        # arena-pool-*|closure-*|mutate|mutate-structured|garbage|
+        # corpus-*; a `-release` suffix builds with --release and a
+        # `-reject-build` suffix is rejected at native admission.
+        self.kind = kind
+        self.entry = entry
+        if files is not None:
+            self.files = {
+                rel: (body if isinstance(body, bytes)
+                      else body.encode("utf-8"))
+                for rel, body in files.items()
+            }
+            self.source = self.files[entry]
+        else:
+            self.source = source if isinstance(source, bytes) \
+                else source.encode("utf-8")
+            self.files = {entry: self.source}
         self.stdout = stdout
+        self.expect_text = expect_text
         self.build_mutant = False
+
+    @property
+    def release(self):
+        return self.kind.endswith("-release")
 
 
 # ------------------------------------------------------------------
@@ -370,6 +441,920 @@ def gen_trap(rng, i):
 
 
 # ------------------------------------------------------------------
+# Extension generators (2026-12-24): release mode, multi-module
+# share/import, Arena/Pool, closures. Each family draws from its own
+# seeded stream in build_cases, appended after the original stream
+# so the original 427 cases stay byte-identical for a given seed.
+# Expected stdout is computed in Python, never copied from compiler
+# output. Valid families are dead-code clean (no unused bindings or
+# imports) because a sampled slice builds with --release, where
+# warnings are errors.
+# ------------------------------------------------------------------
+
+def gen_trap_release(rng, i):
+    """Named traps that must stay named under --release."""
+    family = i % 11
+    k = rng.randint(1, 100)
+    if family == 0:
+        defect = (f"    var x: Int32 = 2147483647 - {k}\n"
+                  f"    x += {k + 1}\n    println(x)")
+        expect_text = "fatal: integer overflow"
+    elif family == 1:
+        defect = (f"    var x: Int32 = {rng.randint(100000, 200000)}\n"
+                  f"    println(x * x)")
+        expect_text = "fatal: integer overflow"
+    elif family == 2:
+        xs = ", ".join(str(rng.randint(1, 9)) for _ in range(3))
+        defect = (f"    val values = [{xs}]\n"
+                  f"    var idx: USize = 2 + {rng.randint(1, 5)}\n"
+                  f"    println(values[idx])")
+        expect_text = "fatal: index out of bounds"
+    elif family == 3:
+        defect = ("    var data = vec[1, 2, 3]\n"
+                  "    val view: Span[Int32] = data.span()\n"
+                  f"    var idx: USize = 2 + {rng.randint(1, 5)}\n"
+                  "    println(view[idx])")
+        expect_text = "fatal: index out of bounds"
+    elif family == 4:
+        defect = (f"    var x: Int32 = {rng.randint(1, 1000)}\n"
+                  f"    var y: Int32 = {k} - {k}\n"
+                  "    println(x / y)")
+        expect_text = "fatal: integer division or remainder by zero"
+    elif family == 5:
+        defect = (f"    var x: Int32 = {rng.randint(1, 1000)}\n"
+                  f"    var shift: Int32 = 30 + {rng.randint(2, 9)}\n"
+                  "    println(x << shift)")
+        expect_text = "fatal: shift count"
+    elif family == 6:
+        # Branching recursion the release optimizer cannot turn
+        # into a loop; the stack guard must name the exhaustion
+        # (bounded by RUN_TIMEOUT, exits 101 via the guard).
+        src = """fn dive(n: Int64) -> Int64 {
+    return dive(n + 1) + dive(n + 2)
+}
+fn main() -> Int32 {
+    println("before")
+    println(dive(0))
+    println("after")
+    return 0
+}
+"""
+        return Case(f"trap-release-{family}-{i}", "trap-release", src,
+                    expect_text="fatal: stack overflow")
+    elif family == 7:
+        defect = ("    var pool: Pool[Int32, 1] = Pool[Int32, 1].new()\n"
+                  f"    val first = pool.alloc({k})\n"
+                  "    println(pool.get(first))\n"
+                  f"    val second = pool.alloc({k + 1})\n"
+                  "    println(pool.get(second))")
+        expect_text = "fatal: Pool is full"
+    elif family == 8:
+        src = """static pool: Pool[Int32, 2] = Pool[Int32, 2].new()
+fn main() -> Int32 {
+    var taken = pool.take()
+    println("before")
+    println(taken.len())
+    var again = pool.take()
+    println(again.len())
+    println("after")
+    return 0
+}
+"""
+        return Case(f"trap-release-{family}-{i}", "trap-release", src,
+                    expect_text="panic: static value was already taken")
+    elif family == 9:
+        # Release `get` keeps only the bounds check: an id past
+        # the live length after reset+realloc panics out of
+        # bounds (debug would report the stale generation).
+        defect = ("    var pool: Pool[Int32, 2] = Pool[Int32, 2].new()\n"
+                  f"    val first = pool.alloc({k})\n"
+                  f"    val second = pool.alloc({k + 1})\n"
+                  "    println(pool.get(first))\n"
+                  "    pool.reset()\n"
+                  f"    val fresh = pool.alloc({k + 2})\n"
+                  "    println(pool.get(fresh))\n"
+                  "    println(pool.get(second))")
+        expect_text = "panic: pool id is out of bounds"
+    else:
+        # Stale arena id with no realloc: release bounds check
+        # fires (index past the reset length), still a named
+        # panic, never a silent read.
+        defect = ("    var arena: Arena[Int32] = Arena[Int32].new()\n"
+                  f"    val id = arena.alloc({k})\n"
+                  "    println(arena.get(id))\n"
+                  "    arena.reset()\n"
+                  "    println(arena.get(id))")
+        expect_text = "panic: arena id is out of bounds"
+    src = f"""fn main() -> Int32 {{
+    println("before")
+{defect}
+    println("after")
+    return 0
+}}
+"""
+    return Case(f"trap-release-{family}-{i}", "trap-release", src,
+                expect_text=expect_text)
+
+
+MODULE_LIB = """share shape Holder {
+    share values: Vec[Int32]
+    share value: Int32
+}
+implements Holder {
+    share fn view(self: ref) -> Span[Int32] {
+        return self.values.span()
+    }
+    share fn get(self: ref) -> ref Int32 {
+        return ref self.value
+    }
+    share fn view_of(self: ref, other: ref Vec[Int32]) -> Span[Int32] {
+        return other.span()
+    }
+}
+share fn make_holder() -> Holder {
+    return Holder { values: vec[%VALUES%], value: %VALUE% }
+}
+share fn compute(x: Int32) -> Int32 {
+    return x * %A% + %B%
+}
+share fn consume(text: String) -> USize {
+    return text.len()
+}
+share fn ident[T](value: T) -> T {
+    return value
+}
+share shape FnHolder {
+    share f: fn() -> USize
+}
+share fn stash(f: fn() -> USize) -> FnHolder {
+    return FnHolder { f: f }
+}
+"""
+
+
+def module_lib(values, value, a, b, extra=""):
+    return (MODULE_LIB.replace("%VALUES%", ", ".join(map(str, values)))
+            .replace("%VALUE%", str(value))
+            .replace("%A%", str(a)).replace("%B%", str(b)) + extra)
+
+
+def gen_module_valid(rng, i):
+    family = i % 6
+    values = [rng.randint(1, 30) for _ in range(3)]
+    value, a, b = rng.randint(1, 90), rng.randint(2, 9), rng.randint(1, 20)
+    lib = module_lib(values, value, a, b)
+    if family == 0:  # alias import of a shared function
+        x, y = rng.randint(1, 50), rng.randint(1, 50)
+        main = f"""import src.lib as lib
+fn main() -> Int32 {{
+    println(lib.compute({x}))
+    println(lib.compute({y}))
+    return 0
+}}
+"""
+        return Case(f"module-valid-{family}-{i}", "module-valid",
+                    files={"main.cat": main, "src/lib.cat": lib},
+                    entry="main.cat",
+                    stdout=f"{x * a + b}\n{y * a + b}\n")
+    if family == 1:  # cross-module Span borrow, mutate after last use
+        extra = rng.randint(1, 30)
+        main = f"""import src.lib.{{ Holder, make_holder }}
+fn main() -> Int32 {{
+    var holder = make_holder()
+    val view = holder.view()
+    println(view[0] + view[2])
+    println(view.len())
+    holder.values.push({extra})
+    println(holder.values.len())
+    println(holder.values[3])
+    return 0
+}}
+"""
+        return Case(f"module-valid-{family}-{i}", "module-valid",
+                    files={"main.cat": main, "src/lib.cat": lib},
+                    entry="main.cat",
+                    stdout=f"{values[0] + values[2]}\n3\n4\n{extra}\n")
+    if family == 2:  # borrow of a caller argument through a shared method
+        xs = [rng.randint(1, 30) for _ in range(3)]
+        extra = rng.randint(1, 30)
+        main = f"""import src.lib.{{ Holder, make_holder }}
+fn main() -> Int32 {{
+    var holder = make_holder()
+    var data = vec[{", ".join(map(str, xs))}]
+    val view = holder.view_of(ref data)
+    println(view[1])
+    println(view.len())
+    data.push({extra})
+    println(data.len())
+    println(data[3])
+    return 0
+}}
+"""
+        return Case(f"module-valid-{family}-{i}", "module-valid",
+                    files={"main.cat": main, "src/lib.cat": lib},
+                    entry="main.cat",
+                    stdout=f"{xs[1]}\n3\n4\n{extra}\n")
+    if family == 3:  # cross-module ref borrow, assign after last use
+        updated = value + rng.randint(1, 50)
+        main = f"""import src.lib.{{ Holder, make_holder }}
+fn main() -> Int32 {{
+    var holder = make_holder()
+    val current = holder.get()
+    println(current)
+    holder.value = {updated}
+    println(holder.value)
+    return 0
+}}
+"""
+        return Case(f"module-valid-{family}-{i}", "module-valid",
+                    files={"main.cat": main, "src/lib.cat": lib},
+                    entry="main.cat", stdout=f"{value}\n{updated}\n")
+    if family == 4:  # owned move into shared fn + generic identity
+        word = rng.choice(["alpha", "beta", "gamma", "delta"])
+        word2 = rng.choice(["one", "two", "three"])
+        n = rng.randint(1, 99)
+        main = f"""import src.lib.{{ consume, ident }}
+fn main() -> Int32 {{
+    val text = "{word}".to_string()
+    println(consume(text))
+    println(ident({n}))
+    println(ident("{word2}".to_string()))
+    return 0
+}}
+"""
+        return Case(f"module-valid-{family}-{i}", "module-valid",
+                    files={"main.cat": main, "src/lib.cat": lib},
+                    entry="main.cat",
+                    stdout=f"{len(word)}\n{n}\n{word2}\n")
+    # Three modules: main -> src.mid -> src.leaf, with claw.toml on
+    # alternating rounds so the workspace config path is covered.
+    x, c = rng.randint(1, 50), rng.randint(1, 20)
+    files = {
+        "main.cat": f"""import src.mid.{{ score }}
+fn main() -> Int32 {{
+    println(score({x}))
+    return 0
+}}
+""",
+        "src/mid.cat": f"""import src.leaf.{{ base }}
+share fn score(x: Int32) -> Int32 {{
+    return base(x) + {c}
+}}
+""",
+        "src/leaf.cat": f"""share fn base(x: Int32) -> Int32 {{
+    return x * {a} + {b}
+}}
+""",
+    }
+    if (i // 6) % 2 == 0:
+        files["claw.toml"] = ('[project]\nname = "fuzz-module"\n'
+                              'version = "0.1.0"\nedition = "2025"\n'
+                              '[dependencies]\n')
+    return Case(f"module-valid-{family}-{i}", "module-valid",
+                files=files, entry="main.cat",
+                stdout=f"{x * a + b + c}\n")
+
+
+def gen_module_reject(rng, i):
+    family = i % 8
+    values = [rng.randint(1, 30) for _ in range(3)]
+    value, a, b = rng.randint(1, 90), rng.randint(2, 9), rng.randint(1, 20)
+    word = rng.choice(["alpha", "beta", "gamma"])
+    extra = ""
+    if family == 0:  # Span live across owner push (realloc)
+        main = """import src.lib.{ Holder, make_holder }
+fn main() -> Int32 {
+    var holder = make_holder()
+    val view = holder.view()
+    holder.values.push(4)
+    println(view[0])
+    return 0
+}
+"""
+    elif family == 1:  # argument borrow live across caller push
+        main = """import src.lib.{ Holder, make_holder }
+fn main() -> Int32 {
+    var holder = make_holder()
+    var data = vec[7, 8, 9]
+    val view = holder.view_of(ref data)
+    data.push(10)
+    println(view[0])
+    return 0
+}
+"""
+    elif family == 2:  # ref borrow live across owner assignment
+        main = f"""import src.lib.{{ Holder, make_holder }}
+fn main() -> Int32 {{
+    var holder = make_holder()
+    val current = holder.get()
+    holder.value = {value + 1}
+    println(current)
+    return 0
+}}
+"""
+    elif family == 3:  # Span live across owner move
+        main = """import src.lib.{ Holder, make_holder }
+fn main() -> Int32 {
+    var holder = make_holder()
+    val view = holder.view()
+    val moved = holder
+    println(view[0])
+    println(moved.value)
+    return 0
+}
+"""
+    elif family == 4:  # use after move into a shared function
+        main = f"""import src.lib.{{ consume }}
+fn main() -> Int32 {{
+    val text = "{word}".to_string()
+    println(consume(text))
+    println(text.as_str())
+    return 0
+}}
+"""
+    elif family == 5:  # importing a private (non-share) function
+        extra = "\nfn hidden(x: Int32) -> Int32 {\n    return x + 100\n}\n"
+        main = """import src.lib.{ hidden }
+fn main() -> Int32 {
+    println(hidden(1))
+    return 0
+}
+"""
+    elif family == 6:  # reading a private field of a shared shape
+        lib = module_lib(values, value, a, b).replace(
+            "    share value: Int32\n}",
+            "    share value: Int32\n    secret: Int32\n}").replace(
+            f"value: {value} }}", f"value: {value}, secret: 7 }}")
+        main = """import src.lib.{ Holder, make_holder }
+fn main() -> Int32 {
+    val holder = make_holder()
+    println(holder.secret)
+    return 0
+}
+"""
+        return Case(f"module-reject-{family}-{i}", "module-reject",
+                    files={"main.cat": main, "src/lib.cat": lib},
+                    entry="main.cat")
+    else:  # borrow-capture closure escaping through a shared stash
+        main = f"""import src.lib.{{ stash, FnHolder }}
+fn make() -> FnHolder {{
+    val text = "{word}".to_string()
+    return stash(|| text.len())
+}}
+fn main() -> Int32 {{
+    val holder = make()
+    println(holder.f())
+    return 0
+}}
+"""
+    lib = module_lib(values, value, a, b, extra)
+    return Case(f"module-reject-{family}-{i}", "module-reject",
+                files={"main.cat": main, "src/lib.cat": lib},
+                entry="main.cat")
+
+
+def gen_arena_pool_valid(rng, i):
+    family = i % 6
+    if family == 0:  # Arena self-reference chain through Id[Node]
+        x, y, z, d = (rng.randint(1, 90) for _ in range(4))
+        src = f"""shape Node {{
+    value: Int32
+    next: Maybe[Id[Node]]
+}}
+fn main() -> Int32 {{
+    var arena: Arena[Node] = Arena[Node].new()
+    val first = arena.alloc(Node {{ value: {x}, next: None }})
+    val second = arena.alloc(Node {{ value: {y}, next: Some(first) }})
+    val third = arena.alloc(Node {{ value: {z}, next: Some(second) }})
+    println(arena.get(third).value)
+    pick arena.get(third).next {{
+        Some(id) {{ println(arena.get(id).value) }}
+        None {{ println(-1) }}
+    }}
+    pick arena.get(second).next {{
+        Some(id) {{ println(arena.get(id).value) }}
+        None {{ println(-1) }}
+    }}
+    arena.get_mut(first).value = {x + d}
+    println(arena.get(first).value)
+    println(arena.len())
+    return 0
+}}
+"""
+        return Case(f"arena-pool-valid-{family}-{i}", "arena-pool-valid",
+                    src, f"{z}\n{y}\n{x}\n{x + d}\n3\n")
+    if family == 1:  # owned payload, reset, stale id via try_get
+        word1 = rng.choice(["alpha", "beta", "gamma"])
+        word2 = rng.choice(["one", "two", "three", "four"])
+        src = f"""fn main() -> Int32 {{
+    var arena: Arena[String] = Arena[String].new()
+    val id = arena.alloc("{word1}".to_string())
+    println(arena.get(id).as_str())
+    arena.reset()
+    println(arena.len())
+    pick arena.try_get(id) {{
+        Ok(text) {{ println(text.as_str()) }}
+        Fail(error) {{
+            pick error {{
+                StaleId {{ println("stale") }}
+                ForeignId {{ println("foreign") }}
+                OutOfBounds {{ println("oob") }}
+            }}
+        }}
+    }}
+    val fresh = arena.alloc("{word2}".to_string())
+    println(arena.get(fresh).as_str())
+    println(arena.len())
+    return 0
+}}
+"""
+        return Case(f"arena-pool-valid-{family}-{i}", "arena-pool-valid",
+                    src, f"{word1}\n0\nstale\n{word2}\n1\n")
+    if family == 2:  # pool full try_alloc, foreign id, get_mut write
+        x, y, d = (rng.randint(1, 90) for _ in range(3))
+        src = f"""shape Node {{
+    value: Int32
+}}
+fn main() -> Int32 {{
+    var pool: Pool[Node, 2] = Pool[Node, 2].new()
+    val first = pool.alloc(Node {{ value: {x} }})
+    val second = pool.alloc(Node {{ value: {y} }})
+    pick pool.try_alloc(Node {{ value: {x + y} }}) {{
+        Some(id) {{ println(pool.get(id).value) }}
+        None {{ println("full") }}
+    }}
+    var other: Pool[Node, 2] = Pool[Node, 2].new()
+    val foreign_id = other.alloc(Node {{ value: {d} }})
+    pick pool.try_get(foreign_id) {{
+        Ok(node) {{ println(node.value) }}
+        Fail(error) {{
+            pick error {{
+                StaleId {{ println("stale") }}
+                ForeignId {{ println("foreign") }}
+                OutOfBounds {{ println("oob") }}
+            }}
+        }}
+    }}
+    pool.get_mut(first).value = {x + d}
+    println(pool.get(first).value + pool.get(second).value)
+    println(pool.len())
+    println(other.get(foreign_id).value)
+    return 0
+}}
+"""
+        return Case(f"arena-pool-valid-{family}-{i}", "arena-pool-valid",
+                    src, f"full\nforeign\n{x + d + y}\n2\n{d}\n")
+    if family == 3:  # static Pool take(), reset staleness, reuse
+        x, y, z = (rng.randint(1, 90) for _ in range(3))
+        src = f"""static pool: Pool[Int32, 3] = Pool[Int32, 3].new()
+fn main() -> Int32 {{
+    var taken = pool.take()
+    val first = taken.alloc({x})
+    val second = taken.alloc({y})
+    println(taken.get(first) + taken.get(second))
+    taken.reset()
+    println(taken.len())
+    pick taken.try_get(first) {{
+        Ok(value) {{ println(value) }}
+        Fail(_) {{ println("stale") }}
+    }}
+    val fresh = taken.alloc({z})
+    println(taken.get(fresh))
+    println(taken.len())
+    return 0
+}}
+"""
+        return Case(f"arena-pool-valid-{family}-{i}", "arena-pool-valid",
+                    src, f"{x + y}\n0\nstale\n{z}\n1\n")
+    if family == 4:  # try_alloc / try_get_mut / foreign arena id
+        x, y, d = (rng.randint(1, 90) for _ in range(3))
+        src = f"""shape Node {{
+    value: Int32
+}}
+fn main() -> Int32 {{
+    var arena: Arena[Node] = Arena[Node].new()
+    val first = arena.alloc(Node {{ value: {x} }})
+    pick arena.try_alloc(Node {{ value: {y} }}) {{
+        Some(id) {{ println(arena.get(id).value) }}
+        None {{ println(-1) }}
+    }}
+    pick arena.try_get_mut(first) {{
+        Ok(node) {{ node.value = {x + d} }}
+        Fail(_) {{ println(-1) }}
+    }}
+    println(arena.get(first).value)
+    var other: Arena[Node] = Arena[Node].new()
+    val foreign_id = other.alloc(Node {{ value: {d} }})
+    pick arena.try_get(foreign_id) {{
+        Ok(node) {{ println(node.value) }}
+        Fail(error) {{
+            pick error {{
+                StaleId {{ println("stale") }}
+                ForeignId {{ println("foreign") }}
+                OutOfBounds {{ println("oob") }}
+            }}
+        }}
+    }}
+    println(arena.len())
+    return 0
+}}
+"""
+        return Case(f"arena-pool-valid-{family}-{i}", "arena-pool-valid",
+                    src, f"{y}\n{x + d}\nforeign\n2\n")
+    # Owned pool payloads: full try_alloc drops its payload, reset
+    # drops the live prefix, slots reusable afterwards.
+    word1 = rng.choice(["alpha", "beta", "gamma"])
+    word2 = rng.choice(["one", "two", "three"])
+    word3 = rng.choice(["red", "green", "blue", "violet"])
+    src = f"""fn main() -> Int32 {{
+    var pool: Pool[String, 2] = Pool[String, 2].new()
+    val first = pool.alloc("{word1}".to_string())
+    val second = pool.alloc("{word2}".to_string())
+    pick pool.try_alloc("{word3}".to_string()) {{
+        Some(id) {{ println(pool.get(id).as_str()) }}
+        None {{ println("full") }}
+    }}
+    println(pool.get(first).len() + pool.get(second).len())
+    pool.reset()
+    println(pool.len())
+    val fresh = pool.alloc("{word3}".to_string())
+    println(pool.get(fresh).as_str())
+    return 0
+}}
+"""
+    return Case(f"arena-pool-valid-{family}-{i}", "arena-pool-valid",
+                src, f"full\n{len(word1) + len(word2)}\n0\n{word3}\n")
+
+
+def gen_arena_pool_reject(rng, i):
+    family = i % 5
+    x = rng.randint(1, 90)
+    if family == 0:  # get borrow live across reset
+        src = f"""shape Node {{
+    value: Int32
+}}
+fn main() -> Int32 {{
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node {{ value: {x} }})
+    val node = arena.get(id)
+    arena.reset()
+    println(node.value)
+    return 0
+}}
+"""
+    elif family == 1:  # get borrow live across alloc
+        src = f"""shape Node {{
+    value: Int32
+}}
+fn main() -> Int32 {{
+    var pool: Pool[Node, 4] = Pool[Node, 4].new()
+    val id = pool.alloc(Node {{ value: {x} }})
+    val borrowed = pool.get(id)
+    val other = pool.alloc(Node {{ value: {x + 1} }})
+    println(borrowed.value)
+    println(pool.get(other).value)
+    return 0
+}}
+"""
+    elif family == 2:  # borrow returned out of its arena
+        src = f"""shape Node {{
+    value: Int32
+}}
+fn make() -> ref Node {{
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node {{ value: {x} }})
+    return arena.get(id)
+}}
+fn main() -> Int32 {{
+    println(make().value)
+    return 0
+}}
+"""
+    elif family == 3:  # get_mut borrow live across alloc
+        src = f"""shape Node {{
+    value: Int32
+}}
+fn main() -> Int32 {{
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node {{ value: {x} }})
+    val node = arena.get_mut(id)
+    val other = arena.alloc(Node {{ value: {x + 1} }})
+    node.value = {x + 2}
+    println(arena.get(other).value)
+    return 0
+}}
+"""
+    else:  # get_mut borrow live across reset
+        src = f"""shape Node {{
+    value: Int32
+}}
+fn main() -> Int32 {{
+    var pool: Pool[Node, 4] = Pool[Node, 4].new()
+    val id = pool.alloc(Node {{ value: {x} }})
+    val node = pool.get_mut(id)
+    pool.reset()
+    node.value = {x + 1}
+    println(node.value)
+    println(pool.len())
+    return 0
+}}
+"""
+    return Case(f"arena-pool-reject-{family}-{i}", "arena-pool-reject", src)
+
+
+def gen_closure_valid(rng, i):
+    family = i % 6
+    if family == 0:  # borrow capture local + through a parameter
+        word = rng.choice(["alpha", "beta", "gamma", "delta"])
+        k = rng.randint(1, 20)
+        src = f"""fn apply(f: fn() -> USize) -> USize {{
+    return f()
+}}
+fn main() -> Int32 {{
+    val text = "{word}".to_string()
+    val bonus: USize = {k}
+    val measure = || text.len() + bonus
+    println(measure())
+    println(apply(measure))
+    println(text.as_str())
+    println(text.len())
+    return 0
+}}
+"""
+        return Case(f"closure-valid-{family}-{i}", "closure-valid", src,
+                    f"{len(word) + k}\n{len(word) + k}\n{word}\n"
+                    f"{len(word)}\n")
+    if family == 1:  # mutated move capture + move capture of owned
+        x, y = rng.randint(1, 50), rng.randint(1, 50)
+        word = rng.choice(["hello", "cat", "closure"])
+        src = f"""fn main() -> Int32 {{
+    var total = 0
+    val bump = move |amount: Int32| -> {{
+        total = total + amount
+        return total
+    }}
+    println(bump({x}))
+    println(bump({y}))
+    val text = "{word}".to_string()
+    val measure = move || text.len()
+    println(measure())
+    println(measure())
+    return 0
+}}
+"""
+        return Case(f"closure-valid-{family}-{i}", "closure-valid", src,
+                    f"{x}\n{x + y}\n{len(word)}\n{len(word)}\n")
+    if family == 2:  # returned move closure + stored in a Vec
+        a, b, c, v = (rng.randint(1, 50) for _ in range(4))
+        src = f"""fn make_adder(base: Int32) -> fn(Int32) -> Int32 {{
+    return move |x| x + base
+}}
+fn main() -> Int32 {{
+    val adder = make_adder({a})
+    println(adder({v}))
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    fs.push(move |x| x + {b})
+    fs.push(make_adder({c}))
+    println(fs.len())
+    println(fs[0]({v}))
+    println(fs[1]({v}))
+    return 0
+}}
+"""
+        return Case(f"closure-valid-{family}-{i}", "closure-valid", src,
+                    f"{a + v}\n2\n{b + v}\n{c + v}\n")
+    if family == 3:  # per-iteration owners, borrow + move closures
+        word = rng.choice(["cat", "dog", "bird"])
+        n = rng.randint(3, 6)
+        total = sum(len(word) + step + len(word) for step in range(n))
+        src = f"""fn main() -> Int32 {{
+    var total: USize = 0
+    var step = 0
+    loop step < {n} {{
+        val borrowed_word = "{word}".to_string()
+        val offset: USize = step as USize
+        val measure = || borrowed_word.len() + offset
+        val owned_word = "{word}".to_string()
+        val owned_len = move || owned_word.len()
+        total = total + measure() + owned_len()
+        step = step + 1
+    }}
+    println(total)
+    return 0
+}}
+"""
+        return Case(f"closure-valid-{family}-{i}", "closure-valid", src,
+                    f"{total}\n")
+    if family == 4:  # aggregate borrow + nested borrow inside move
+        word = rng.choice(["owned", "label", "shape"])
+        weight = rng.randint(1, 20)
+        base = rng.choice(["base", "root", "core"])
+        src = f"""shape Label {{
+    text: String
+    weight: USize
+}}
+fn main() -> Int32 {{
+    val label = Label {{ text: "{word}".to_string(), weight: {weight} }}
+    val label_size = || label.text.len() + label.weight
+    println(label_size())
+    println(label.text.as_str())
+    val root = "{base}".to_string()
+    val outer = move || -> {{
+        val inner = || root.len()
+        return inner() + 1
+    }}
+    println(outer())
+    println(outer())
+    return 0
+}}
+"""
+        return Case(f"closure-valid-{family}-{i}", "closure-valid", src,
+                    f"{len(word) + weight}\n{word}\n{len(base) + 1}\n"
+                    f"{len(base) + 1}\n")
+    # Move closure stored in a shape field + passed to a parameter.
+    word = rng.choice(["field", "holder", "stored"])
+    word2 = rng.choice(["param", "apply", "call"])
+    src = f"""shape Holder {{
+    f: fn() -> USize
+}}
+fn apply(f: fn() -> USize) -> USize {{
+    return f()
+}}
+fn main() -> Int32 {{
+    val text = "{word}".to_string()
+    val holder = Holder {{ f: move || text.len() }}
+    println(holder.f())
+    println(holder.f())
+    val other = "{word2}".to_string()
+    println(apply(move || other.len()))
+    return 0
+}}
+"""
+    return Case(f"closure-valid-{family}-{i}", "closure-valid", src,
+                f"{len(word)}\n{len(word)}\n{len(word2)}\n")
+
+
+# Closure reject families whose rejection is only visible at native
+# admission (build), not at `claw check` (probe-verified against the
+# basis compiler: same-scope Vec store, parameter store, Arena
+# store; every other escape family is rejected by `check` with a
+# coded CAT diagnostic).
+CLOSURE_REJECT_BUILD_FAMILIES = {8, 9, 10}
+
+
+def gen_closure_reject(rng, i):
+    family = i % 11
+    word = rng.choice(["alpha", "beta", "gamma"])
+    if family == 0:  # escape: returned through a storing function
+        src = f"""shape Holder {{
+    f: fn() -> USize
+}}
+fn stash(f: fn() -> USize) -> Holder {{
+    return Holder {{ f: f }}
+}}
+fn make() -> Holder {{
+    val text = "{word}".to_string()
+    return stash(|| text.len())
+}}
+fn main() -> Int32 {{
+    val holder = make()
+    println(holder.f())
+    return 0
+}}
+"""
+    elif family == 1:  # escape: assigned to an outer variable
+        src = f"""fn main() -> Int32 {{
+    var f: fn() -> USize = || 0 as USize
+    if true {{
+        val text = "{word}".to_string()
+        f = || text.len()
+    }}
+    println(f())
+    return 0
+}}
+"""
+    elif family == 2:  # escape: pushed into an outer Vec
+        src = f"""fn main() -> Int32 {{
+    var fs: Vec[fn() -> USize] = vec[]
+    if true {{
+        val text = "{word}".to_string()
+        fs.push(|| text.len())
+    }}
+    println(fs[0]())
+    return 0
+}}
+"""
+    elif family == 3:  # owner reused after a move capture
+        src = f"""fn main() -> Int32 {{
+    val text = "{word}".to_string()
+    val measure = move || text.len()
+    println(text.as_str())
+    println(measure())
+    return 0
+}}
+"""
+    elif family == 4:  # mutating a borrow capture
+        src = """fn main() -> Int32 {
+    var n = 0
+    val bump = || -> {
+        n = n + 1
+        return n
+    }
+    println(bump())
+    println(n)
+    return 0
+}
+"""
+    elif family == 5:  # borrow closure captured by returned move closure
+        src = f"""fn make() -> fn() -> USize {{
+    val text = "{word}".to_string()
+    val inner = || text.len()
+    return move || inner()
+}}
+fn main() -> Int32 {{
+    val f = make()
+    println(f())
+    return 0
+}}
+"""
+    elif family == 6:  # escape: stored in a field of an outer holder
+        src = f"""shape Holder {{
+    f: fn() -> USize
+}}
+fn main() -> Int32 {{
+    var holder = Holder {{ f: || 0 as USize }}
+    if true {{
+        val text = "{word}".to_string()
+        holder = Holder {{ f: || text.len() }}
+    }}
+    println(holder.f())
+    return 0
+}}
+"""
+    elif family == 7:  # escape: returned through a generic identity
+        src = f"""fn ident[T](value: T) -> T {{
+    return value
+}}
+fn make() -> fn() -> USize {{
+    val text = "{word}".to_string()
+    return ident(|| text.len())
+}}
+fn main() -> Int32 {{
+    val f = make()
+    println(f())
+    return 0
+}}
+"""
+    elif family == 8:  # escape: stored in a same-scope Vec (admission)
+        # `check` accepts (owner still in scope); native admission
+        # rejects the store by name, since the fn type does not
+        # distinguish borrow from move captures.
+        src = f"""fn main() -> Int32 {{
+    var fs: Vec[fn() -> USize] = vec[]
+    val text = "{word}".to_string()
+    fs.push(|| text.len())
+    println(fs[0]())
+    println(text.as_str())
+    return 0
+}}
+"""
+    elif family == 9:  # escape: stored through a parameter (admission)
+        base = rng.randint(1, 90)
+        src = f"""fn store(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {{
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    fs.push(f)
+    return fs
+}}
+fn main() -> Int32 {{
+    val base = {base}
+    val fs = store(|x: Int32| x + base)
+    println(fs[0](1))
+    return 0
+}}
+"""
+    elif family == 10:  # escape: stored in an Arena (admission)
+        src = f"""fn make() -> Arena[fn() -> USize] {{
+    var arena: Arena[fn() -> USize] = Arena[fn() -> USize].new()
+    val text = "{word}".to_string()
+    val id = arena.alloc(|| text.len())
+    println(arena.get(id)())
+    return arena
+}}
+fn main() -> Int32 {{
+    val arena = make()
+    println(arena.len())
+    return 0
+}}
+"""
+    kind = "closure-reject-build" \
+        if family in CLOSURE_REJECT_BUILD_FAMILIES else "closure-reject"
+    expect = "borrow-capture closure escapes its owner" \
+        if family in CLOSURE_REJECT_BUILD_FAMILIES else None
+    return Case(f"closure-reject-{family}-{i}", kind, src,
+                expect_text=expect)
+
+
+# ------------------------------------------------------------------
 # Mutation / garbage generation
 # ------------------------------------------------------------------
 
@@ -479,10 +1464,18 @@ def run_bounded(argv, timeout, cwd):
     return result, None
 
 
+def write_case(work, case):
+    """Materialize every file of the case; return the entry path."""
+    for rel, body in case.files.items():
+        path = work / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+    return work / case.entry
+
+
 def check_property(claw, case, work):
     """claw check must terminate with rc 0/1 and bounded diagnostics."""
-    path = work / "case.cat"
-    path.write_bytes(case.source)
+    path = write_case(work, case)
     result, error = run_bounded([claw, "check", path], CHECK_TIMEOUT, work)
     if error:
         return error, None
@@ -500,25 +1493,67 @@ def check_property(claw, case, work):
 def execute_case(claw, case, check_only):
     with tempfile.TemporaryDirectory(prefix="cat-fuzz-") as td:
         work = pathlib.Path(td)
-        if case.kind in ("mutate", "garbage", "reject",
-                         "corpus-check-fail", "corpus-check-pass"):
+        check_kinds = ("mutate", "mutate-structured", "garbage",
+                       "reject", "module-reject", "arena-pool-reject",
+                       "closure-reject", "corpus-check-fail",
+                       "corpus-check-pass")
+        if case.kind in check_kinds or case.kind.endswith("-reject-build"):
             error, result = check_property(claw, case, work)
             if error:
                 return error
-            if case.kind == "reject" or case.kind == "corpus-check-fail":
+            if case.kind.endswith("-reject") \
+                    or case.kind == "corpus-check-fail":
                 if result.returncode != 1:
                     return "dangerous program was accepted by check"
                 if b"error[CAT" not in result.stdout + result.stderr:
                     return "rejected without a coded CAT diagnostic"
-            if case.kind == "corpus-check-pass" and result.returncode != 0:
-                return ("corpus pass case now rejected:\n"
-                        + result.stderr.decode("utf-8", "replace")[:1000])
-            if case.kind == "mutate" and result.returncode == 0 \
+                return None
+            if case.kind == "corpus-check-pass":
+                if result.returncode != 0:
+                    return ("corpus pass case now rejected:\n"
+                            + result.stderr.decode("utf-8", "replace")[:1000])
+                return None
+            if case.kind.endswith("-reject-build"):
+                # Rejection lives at native admission, past `check`.
+                # The frontend-only build cannot see it; the product
+                # build must reject with a coded CAT diagnostic and
+                # produce no executable to run.
+                if check_only:
+                    return None
+                entry = work / case.entry
+                built, error = run_bounded(
+                    [claw, "build", entry, work / "case.exe"],
+                    BUILD_TIMEOUT, work)
+                if error:
+                    return error
+                if built.returncode == 0:
+                    return ("dangerous program was accepted by build "
+                            "(admission let it through)")
+                if built.returncode != 1:
+                    return (f"compiler died rc={built.returncode} "
+                            f"during build\n"
+                            + built.stderr.decode("utf-8", "replace")[:1000])
+                output = built.stdout + built.stderr
+                if case.expect_text is not None:
+                    if case.expect_text.encode() not in output:
+                        return ("rejected at build without the pinned "
+                                f"named diagnostic {case.expect_text!r}:\n"
+                                + built.stderr.decode("utf-8",
+                                                      "replace")[:1000])
+                elif b"error[CAT" not in output:
+                    return ("rejected at build without a coded CAT "
+                            "diagnostic:\n"
+                            + built.stderr.decode("utf-8", "replace")[:1000])
+                return None
+            # mutate / mutate-structured / garbage: check property
+            # only, plus a capped build of accepted mutants.
+            if case.kind.startswith("mutate") \
+                    and result.returncode == 0 \
                     and not check_only and case.build_mutant:
                 # Accepted mutant: codegen must not crash on it.
                 # Build only; never execute mutated code.
                 built, error = run_bounded(
-                    [claw, "build", work / "case.cat", work / "case.exe"],
+                    [claw, "build", work / case.entry, work / "case.exe"],
                     BUILD_TIMEOUT, work)
                 if error:
                     return "accepted mutant: " + error
@@ -528,9 +1563,9 @@ def execute_case(claw, case, check_only):
                             + built.stderr.decode("utf-8", "replace")[:1000])
             return None
 
-        # valid / trap / corpus-run / corpus-trap
-        path = work / "case.cat"
-        path.write_bytes(case.source)
+        # Run kinds: valid / trap families (incl. -release variants
+        # and the module/arena-pool/closure valid families) and
+        # corpus-run / corpus-trap.
         if check_only:
             error, result = check_property(claw, case, work)
             if error:
@@ -539,8 +1574,12 @@ def execute_case(claw, case, check_only):
                 return ("structured program rejected by check:\n"
                         + result.stderr.decode("utf-8", "replace")[:1000])
             return None
-        built, error = run_bounded([claw, "build", path, work / "case.exe"],
-                                   BUILD_TIMEOUT, work)
+        path = write_case(work, case)
+        build_argv = [claw, "build"]
+        if case.release:
+            build_argv.append("--release")
+        build_argv += [path, work / "case.exe"]
+        built, error = run_bounded(build_argv, BUILD_TIMEOUT, work)
         if error:
             return error
         if built.returncode != 0:
@@ -552,12 +1591,16 @@ def execute_case(claw, case, check_only):
             return error
         stdout = ran.stdout.decode("utf-8", "replace")
         stderr = ran.stderr.decode("utf-8", "replace")
-        if case.kind in ("trap", "corpus-trap"):
+        if case.kind.startswith("trap") or case.kind == "corpus-trap":
             if ran.returncode == 0:
                 return f"trap program exited 0, stdout={stdout!r}"
-            if "fatal:" not in stderr:
+            if "fatal:" not in stderr and "panic:" not in stderr:
                 return (f"silent crash rc={ran.returncode} without a "
-                        f"named fatal trap; stderr={stderr[:500]!r}")
+                        f"named trap; stderr={stderr[:500]!r}")
+            if case.expect_text is not None \
+                    and case.expect_text not in stderr:
+                return (f"trap fired but not the pinned one: want "
+                        f"{case.expect_text!r} in stderr={stderr[:500]!r}")
             if "after" in stdout:
                 return "execution continued past the defect"
             if "before" not in stdout:
@@ -571,8 +1614,6 @@ def execute_case(claw, case, check_only):
         if case.stdout is not None and stdout != case.stdout:
             return f"stdout mismatch: got {stdout!r}, want {case.stdout!r}"
         return None
-
-
 def build_cases(seed, scale):
     cases = []
     counts = {"valid": 40, "reject": 50, "trap": 32,
@@ -609,6 +1650,68 @@ def build_cases(seed, scale):
     rng = random.Random(seed ^ 0x6A9B)
     for i in range(counts["garbage"] * scale):
         cases.append(gen_garbage(rng, i))
+
+    # --- Extension families (2026-12-24), own seeded streams. ---
+    # Release mode over the valid/trap properties.
+    rng = random.Random(seed ^ 0xE1EA5E)
+    for i in range(16 * scale):
+        case = gen_valid(rng, i)
+        if i % 8 == 2:
+            # The definite-assignment family binds an unused pick
+            # payload: a warning in debug, an error under
+            # --release. The release copy renames it to `_`; the
+            # original valid stream is untouched.
+            case.source = case.source.replace(b"Some(v)", b"Some(_)")
+            case.files = {case.entry: case.source}
+        case.id = f"valid-release-{i % 8}-{i}"
+        case.kind = "valid-release"
+        cases.append(case)
+    rng = random.Random(seed ^ 0x7EA9E1)
+    for i in range(22 * scale):
+        cases.append(gen_trap_release(rng, i))
+    # Multi-module, Arena/Pool, and closure generators. A sampled
+    # slice of each valid family builds --release instead of debug
+    # (same case, kind suffix), so release coverage spans the new
+    # syntax without doubling the build count.
+    structured_bases = []
+    for gen, count, stream in (
+            (gen_module_valid, 18, 0x40D01E),
+            (gen_arena_pool_valid, 18, 0xA9E4A),
+            (gen_closure_valid, 18, 0xC10509E)):
+        rng = random.Random(seed ^ stream)
+        for i in range(count * scale):
+            case = gen(rng, i)
+            structured_bases.append(case)
+            if i % 4 == 3:
+                case.kind += "-release"
+                case.id += "-release"
+            cases.append(case)
+    for gen, count, stream in (
+            (gen_module_reject, 24, 0x40D02E),
+            (gen_arena_pool_reject, 15, 0xA9E4B),
+            (gen_closure_reject, 22, 0xC10509F)):
+        rng = random.Random(seed ^ stream)
+        for i in range(count * scale):
+            cases.append(gen(rng, i))
+    # Mutations of the structured sources: one .cat file of the
+    # workspace mutated, the entry checked (and, for a capped
+    # sample of accepted mutants, built -- never executed).
+    rng = random.Random(seed ^ 0x57A9C7)
+    structured_builds = 0
+    for i in range(48 * scale):
+        base = structured_bases[rng.randrange(len(structured_bases))]
+        rels = sorted(rel for rel in base.files
+                      if rel.endswith(".cat"))
+        rel = rels[rng.randrange(len(rels))]
+        files = dict(base.files)
+        files[rel] = mutate(rng, files[rel])
+        case = Case(f"mutate-structured-{i}", "mutate-structured",
+                    files=files, entry=base.entry)
+        case.build_mutant = structured_builds < 8 * scale \
+            and i % 6 == 0
+        if case.build_mutant:
+            structured_builds += 1
+        cases.append(case)
     return cases
 
 
@@ -680,11 +1783,20 @@ def main():
             print(f"[fuzz/fail] {case.id if case else 'budget'}: {error}",
                   file=sys.stderr)
             if case is not None:
-                saved = artifacts / f"{case.id}.cat"
-                saved.write_bytes(case.source)
+                if len(case.files) == 1:
+                    saved = artifacts / f"{case.id}.cat"
+                    saved.write_bytes(case.source)
+                    entry = saved
+                else:
+                    saved = artifacts / case.id
+                    for rel, body in case.files.items():
+                        target = saved / rel
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(body)
+                    entry = saved / case.entry
                 print(f"  source saved to {saved} "
                       f"(seed={args.seed}, reproduce: {claw} check "
-                      f"{saved})", file=sys.stderr)
+                      f"{entry})", file=sys.stderr)
         if len(failures) > 20:
             print(f"... and {len(failures) - 20} more failures",
                   file=sys.stderr)

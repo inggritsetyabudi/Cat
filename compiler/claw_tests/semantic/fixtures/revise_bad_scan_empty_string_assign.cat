@@ -1,0 +1,11 @@
+// Guard: an empty string literal scan may enter zero times,
+// so the assignment inside it is not definite.
+fn main() -> Int32 {
+    var text: String
+    scan c over "" {
+        text = "seen".to_string()
+        println(c)
+    }
+    println(text)
+    return 0
+}

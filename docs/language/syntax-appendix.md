@@ -1,14 +1,18 @@
-# Lampiran kanonik sintaks Cat (23 Des 2026)
+# Lampiran kanonik sintaks Cat (24 Des 2026)
 
-Basis: commit `01bbd87` (tree yang sama dengan main remote `07db92e`,
-PR #85) ditambah irisan monomorphization 2 lane A 23 Des 2026
-(metode generik + argumen owned/agregat native, changelog
-`2026-12-23-monomorph-method-owned-native`). Lampiran ini dokumen repo
+Basis: commit `941f1e1` (main remote, PR #121 integrasi17:
+taksonomi diagnostik CAT01xx + stack guard + penghapusan
+signature legacy `claw.toml`). Entri yang terdampak perubahan
+terakhir itu (kode CAT01xx, stack guard, signature `claw.toml`,
+`String.from` staged, `Id`/`Arena`/`Pool` tidak `Show`, method
+posisi byte hilang total) diverifikasi ulang dengan probe binary
+hasil build basis ini, bukan hanya teks dokumen; hasil probe
+dicatat di delta terakhir. Lampiran ini dokumen repo
 kanonik untuk status per bentuk sintaks; ia tidak menggantikan
 [SPEC](../../spec/SPEC.md) sebagai referensi bahasa, PRD sebagai
 keputusan desain, atau [STATUS](../compiler/STATUS.md) sebagai
 ringkasan status implementasi. Disusun dari dokumen sumber di bawah,
-tanpa probe build baru; hitungan tabelnya dijaga mekanis oleh
+hitungan tabelnya dijaga mekanis oleh
 `compiler/claw_tests/docs/check_syntax_appendix.py` (jalan di doc
 tests) agar entri dan tabel hitungan tidak berpisah diam-diam.
 
@@ -55,7 +59,7 @@ menyeberang modul, diimpor per nama (tanpa qualified type).
 | `import super.{ sibling }` | impor satu level ke atas, wajib kurung grup | N | SFI; FFI F-DECL-17 |
 | literal shape/view lintas modul | konstruksi hanya modul pendefinisi; luar lewat `share fn` factory/`Type.new` | R | CL22 share-contract-view-literal; FFI F-DECL-06, F-EXPR-07 |
 | field non-`share` diakses lintas modul (baca/tulis/borrow) | field privat modul pendefinisi | R | STATUS Modules; FFI F-DECL-05 |
-| field `view shape` non-`share` dibaca lintas modul | pengecualian visibilitas view, belum diputuskan Setya | ? | STATUS Modules; CL22 share-contract residual |
+| field `view shape` non-`share` dibaca lintas modul | pengecualian visibilitas view: hari ini baca field non-`share` view hasil factory lintas modul lolos `claw check` (probe workspace 24 Des 2026), tetapi ratifikasinya belum diputuskan Setya — status tetap `?`, perilaku aktual dicatat apa adanya | ? | STATUS Modules; CL22 share-contract residual |
 | `implements` inherent pada tipe impor (orphan) | blok inherent hanya di modul pendefinisi tipe | R | STATUS Modules; FFI F-DECL-11 |
 | qualified type `module.Name` (tipe/bound/literal/`api.Point.new()`) | bukan sintaks Cat; impor per nama/alias lalu nama polos | R | CL22 tutor-share-import; SFI Types |
 | import item privat/tidak ada/beda kapital/`static`/re-export | tiap sebab ditolak dengan tutor perbaikannya sendiri | R | CL22 tutor-share-import |
@@ -165,7 +169,7 @@ akses lewat `ref` tanpa operator `*`.
 | borrow `ref place` / `ref mut place` / `ref[s] place` | borrow tempat, bukan temporary | N | SFI; FFI F-EXPR-08 |
 | shape literal `Name { field: value }` modul pendefinisi | konstruksi lengkap dicek sema | N | SFI; FFI F-EXPR-07 |
 | `print(x)` / `println(x)` satu argumen scalar/Str/String | output domain terbatas; agregat/Unit/Float128 ditolak di argumen | N | SFI Builtin; FFI F-BUILTIN-01 |
-| `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect | N | BM; FFI F-BUILTIN-04 |
+| `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect; method tak dikenal di `Str`/`String` (termasuk nama posisi byte lama yang hilang total 23 Des 2026) adalah error umum berkode aktual `CAT0110` (lihat temuan delta terakhir soal peta kode) bertutor `starts_with`/`ends_with`/`contains`, `scan byte over text`, dan view range byte — bukan penolakan bernama khusus | N | BM; FFI F-BUILTIN-04; CL23 byte-method-surface-cleanup |
 | `String.as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit; salinan owned `clone()`, view `as_str()` | N | SFI Builtin; FFI F-BUILTIN-02; CL23 str-string-conversion |
 | `String.from(...)` | hanya sumber selain `Str` (Setya 2026-12-23); argumen `Str`/literal ditolak `CAT0113` bertutor `value.to_string()`, sumber non-`Str` (`Char`/`UInt8`/`Span[UInt8]`/`String`) belum diratifikasi jadi staged bernama, tidak diterima diam-diam | R | CL23 string-from-staged (`revise_bad_string_from_*`); PRD §12 |
 | `Str.as_str()` pinjaman identitas, `Str.to_string()` salinan owned | as_str tanpa alokasi terikat sumber sama (mutasi/move owner ditolak); to_string alloc+copy bebas sumber, drop sekali | N | CL23 str-string-conversion (`revise_str_string_conversion.cat` + workspace exact debug+release) |
@@ -173,7 +177,7 @@ akses lewat `ref` tanpa operator `*`.
 | `Char.from(UInt32) -> Maybe[Char]` | `None` untuk surrogate dan > U+10FFFF | N | SFI Builtin; FFI F-BUILTIN-03 |
 | postfix `x!` | rewrite/macro staged v1.x, penolakan generik | R | SFI; FFI F-EXPR-21 (generik, bukan bernama — dicatat apa adanya) |
 | raw string, multiline string | tidak ada di v1 | R | FFI F-LEX-10; SFI f-string row |
-| generic `of` | dikecualikan Setya, bentuk penyesuaian belum diputuskan | ? | SFI Keywords; FFI F-LEX-11 |
+| generic `of` | dikecualikan Setya (20 Des 2026), bentuk penyesuaian generic belum diputuskan; hari ini `of` identifier biasa (`val of = 41` lolos check, probe 24 Des 2026) dan tidak ada bentuk generic `of` yang diterima/ditolak bernama | ? | SFI Keywords; FFI F-LEX-11 |
 | semicolon pemisah statement | bukan sintaks Cat | R | SFI Statements |
 
 ## 5. Kontrol alur dan pattern
@@ -195,6 +199,7 @@ adalah satu-satunya pencocokan pola.
 | `val x = try expr else err { ... }` | handler wajib mengakhiri jalur | N | SFI; FFI F-STMT-06 |
 | `var x = try ...`, `return try ...`, `try` berantai | `try` hanya inisialisasi `val`, satu lapis `Result` | R | SFI Statements |
 | `return expr` / `return` | keluar fn bertipe signature | N | SFI; FFI F-STMT-09 |
+| rekursi fn langsung/tak langsung; kehabisan stack thread utama | rekursi native tanpa cek per panggilan; stack habis = defect bernama `fatal: stack overflow; ...` di stderr + exit 101 debug dan `--release` (handler SIGSEGV+sigaltstack, keputusan Setya 24 Des 2026), tanpa janji kedalaman maksimum/unwinding/cleanup; SIGSEGV bukan-overflow mempertahankan perilaku asal | N | SPEC (paragraf stack exhaustion); STATUS Stack-overflow guard; changelog `2026-12-24-stack-overflow-guard` |
 | assignment `place = expr` ident/field/index | statement bukan nilai; eval dan drop lama tepat sekali | N | SFI; FFI F-STMT-07 (batas indexed store disebut) |
 | compound `+= -= *= /= %=` ident/field/Span index | eval-sekali, overflow defect | N | SFI; FFI F-STMT-08 |
 | compound index `a[i] += x` Array/Vec plain numerik | index eval sekali, bounds-check sebelum RHS | N | STATUS Fixed arrays |
@@ -287,7 +292,7 @@ di kode, `claw.toml` hanya penautan.
 | `foreign c { fn ... }` signature scalar, dipanggil di `raw { }` | lowering native lawan libc default lewat external contract | N | SFI foreign row; FFI F-DECL-19; SPEC backend boundary |
 | `raw { ... }` berisi panggilan foreign scalar / isi lolos admission biasa | blok unsafe eksplisit ter-lower native dalam batas itu | N | FFI F-STMT-13; SFI raw row |
 | `raw CStr` (termasuk `as_c_str`, konversi teks implisit, callback `fn(...)`), variadic, Bool/Char/integer kecil/agregat ABI foreign | di luar irisan scalar terbukti; ditolak bernama bertutor, keputusan NUL/kepemilikan/callback/variadic menunggu Setya | R | SPEC backend boundary; SFI foreign row; changelog 2026-12-23-foreign-c-cstr-seal |
-| penautan pustaka non-libc (`claw.toml` linking keys) | kunci penautan belum dipin, hanya libc default teratasi | R | SPEC backend boundary; FFI F-DECL-19 |
+| penautan pustaka non-libc (`claw.toml` linking keys) | kunci penautan belum dipin, hanya libc default teratasi; entri berbentuk signature di `claw.toml` bukan permukaan khusus lagi (dihapus total 24 Des 2026) — error generik kunci config tak dikenal yang menutor `foreign c { ... }` di kode | R | SPEC backend boundary; FFI F-DECL-19; changelog `2026-12-24-claw-toml-signature-removal` |
 | `foreign` bahasa selain c / body / `self` / `share` / annotation / blok kosong | ditolak parser bernama | R | FFI F-DECL-19 |
 | tipe raw `raw CStr`, `Addr`/`RawPtr`/`RawMut`/`OwnedCStr` katalog | belum diratifikasi permukaan; `raw CStr` di signature foreign ditolak bernama di frontend pada deklarasi (dipakai atau tidak), handle lain ditolak admission | R | FFI F-TYPE-19 |
 | raw/FFI luas di luar irisan scalar | staged bernama, bukan lubang diam | R | STATUS Not available; SFI raw row |
@@ -329,11 +334,13 @@ hand-written/ArenaError Show + irisan return
 + irisan `String.from` staged non-`Str`
 + irisan penolakan payload choice borrowed
 + irisan `Anchor` Show
-23 Des 2026 + penghapusan signature `claw.toml` 24 Des 2026. Ini bukan
+23 Des 2026 + penghapusan signature `claw.toml` 24 Des 2026
++ satu entri N rekursi/stack guard pada rekonsiliasi basis
+`941f1e1` 24 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
 ledger G2 (509 ID: 96 `[diterima compiler]` / 289 `[diputuskan]`
-/ 124 `[diusulkan]` sesudah irisan `String.from` staged +
-Anchor Show native + pembersihan nama mati 23 Des 2026, CL23) —
+/ 124 `[diusulkan]`, dihitung ulang mekanis dari kolom Label
+baris tabel ledger pada basis `941f1e1` 24 Des 2026) —
 granularitas
 entri di sini dipilih per batas status, jadi persennya tidak boleh
 dibaca sebagai persen kelengkapan bahasa.
@@ -344,22 +351,23 @@ dibaca sebagai persen kelengkapan bahasa.
 | 2 Deklarasi | 16 | 2 | 9 | 0 | 27 |
 | 3 Tipe dan generik | 16 | 1 | 6 | 0 | 23 |
 | 4 Ekspresi/operator/auto-deref | 24 | 0 | 10 | 1 | 35 |
-| 5 Kontrol alur dan pattern | 14 | 0 | 5 | 0 | 19 |
+| 5 Kontrol alur dan pattern | 15 | 0 | 5 | 0 | 20 |
 | 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 7 | 0 | 20 |
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
 | 9 Foreign/raw | 2 | 0 | 5 | 0 | 7 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **117** | **7** | **64** | **2** | **190** |
+| **Total** | **118** | **7** | **64** | **2** | **191** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
 tercatat = diterima atau ditolak bernama), bukan karena bahasa
 gagal; C kecil karena banyak bentuk frontend-only lama sudah naik
 native atau memang ditolak bernama, dan entri campuran dipecah.
-Dua `?`: visibilitas field view lintas modul, generic `of`, dead
-code shape/choice/static/method — ketiganya keputusan/cakupan
-terbuka, bukan status yang dikarang.
+Dua `?`: visibilitas field view lintas modul dan generic `of` —
+keduanya keputusan Setya yang masih terbuka, bukan status yang
+dikarang; deskripsinya diverifikasi akurat pada rekonsiliasi
+24 Des 2026 tanpa memutuskannya.
 
 ## Delta status
 
@@ -837,3 +845,62 @@ compiler tidak dijalankan lokal (bukti CI).
   berubah (tanpa label baru; baris `G2-PRD-22-FOREIGN`
   diperbarui redaksi dan buktinya). Sumber changelog
   `2026-12-24-claw-toml-signature-removal`.
+
+### Rekonsiliasi integrasi17 di basis `941f1e1` (24 Des 2026)
+
+- **Delta entri**: satu entri N baru kelompok 5 (rekursi fn +
+  stack guard) — total 118/7/64/2 dari 191, dari 117/7/64/2
+  dari 190. Rekursi sebelumnya hanya implisit di entri `fn`
+  kelompok 2; guard stack keputusan Setya 24 Des 2026
+  (handler SIGSEGV+sigaltstack, pesan fatal bernama, exit 101)
+  membuatnya batas bentuk yang tercatat eksplisit. Entri lain
+  tidak berubah status; yang berubah redaksi/deskripsi agar
+  cocok dengan perilaku compiler basis ini.
+- **Probe binary build basis ini** (bukan hanya teks dokumen):
+  type mismatch `CAT0101` dan nama tak dikenal `CAT0102`
+  (taksonomi CAT01xx hidup, bucket lama `CAT0006` dan warning
+  signature `CAT0303` pensiun — tidak ada entri lampiran yang
+  masih mengutip keduanya); rekursi tak hingga debug dan
+  `--release` berakhir `fatal: stack overflow; ...` dengan
+  exit 101 pada executable-nya, rekursi dalam sah 50.000 exact
+  `1250025000`; entri berbentuk signature di `claw.toml`
+  ditolak error generik kunci config tak dikenal bertutor
+  `foreign c { ... }` di kode; `String.from` sumber `Str`
+  maupun `Char` ditolak `CAT0113` bertutor `value.to_string()`
+  / staged bernama; `Id`/`Arena`/`Pool` `.show()` ditolak
+  `CAT0109` bertutor `get(id)`/`try_get(id)` lalu `Show`
+  elemennya; payload choice `Span[T]` ditolak `CAT0114`;
+  `@test` berparameter ditolak `CAT0002`; method posisi byte
+  lama dan method tak dikenal lain di `Str` adalah error umum
+  yang sama bertutor `starts_with`/`ends_with`/`contains`,
+  `scan byte over text`, view range byte (nama lama tidak
+  muncul lagi sebagai penolakan bernama khusus).
+- **Temuan ketidaksesuaian dokumen vs compiler** (tidak
+  diperbaiki di lane dokumen ini): method tak dikenal
+  (`Str`/`Vec`/shape pengguna) berkode aktual `CAT0110`,
+  sedangkan [diagnostic-codes.md](../compiler/diagnostic-codes.md)
+  menaruh unknown field/method/member di `CAT0103` dan
+  `CAT0110` untuk visibilitas/`share`; unknown field memang
+  `CAT0103` sesuai peta. Jadi entri kelompok 4 mencatat kode
+  aktual `CAT0110` apa adanya; menyelaraskan kode compiler
+  atau peta kategorinya keputusan di luar lane ini.
+- **Dua `?` tetap `?`**: baca field non-`share` `view shape`
+  hasil factory lintas modul hari ini lolos `claw check`
+  (probe workspace), dan `of` hari ini identifier biasa
+  (`val of = 41` lolos check) tanpa bentuk generic yang
+  diterima/ditolak bernama. Keduanya dicatat sebagai perilaku
+  aktual; ratifikasi/bentuk finalnya tetap keputusan Setya,
+  tidak diputuskan di rekonsiliasi ini.
+- **Ledger G2**: dihitung ulang mekanis dari kolom Label
+  baris tabel `| G2-... |` pada basis ini — 509 ID =
+  96 `[diterima compiler]` + 289 `[diputuskan]` +
+  124 `[diusulkan]`, sama dengan ringkasan ledger (basis
+  hitungan kini tertulis eksplisit di ringkasan itu). Tidak
+  ada baris/label baru untuk stack guard atau taksonomi
+  CAT01xx (integrasi17 juga tidak menambahkannya; keduanya
+  bukan irisan semantik G2 tersendiri di ledger hari ini).
+  Redaksi baris `G2-PRD-15-CONFIG-LINK` dan
+  `G2-PRD-15-CONFIG-DUPLICATE` diselaraskan ke penghapusan
+  signature `claw.toml` (konfigurasi + opsi link; entri
+  signature = error generik kunci tak dikenal, bukan aturan
+  duplikat khusus), dicerminkan di source index.

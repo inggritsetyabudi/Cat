@@ -1,0 +1,17 @@
+// Guard: the loop condition reads the carrier before every
+// iteration, so growing the owner in the body without a
+// rebind leaves the next condition read on a stale view.
+fn main() -> Int32 {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    var i = 0
+    loop view[0] < 10 {
+        data.push(10 + i)
+        i = i + 1
+        if i > 2 {
+            stop
+        }
+    }
+    println(data.len())
+    return 0
+}

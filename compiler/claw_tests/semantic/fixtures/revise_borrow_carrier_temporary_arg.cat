@@ -1,0 +1,63 @@
+// A borrow-carrier temporary passed straight into a by-value
+// carrier parameter (`pass_result(h.result_ref())`) forwards
+// the borrow of its named owner exactly like binding it
+// first; the temporary is the carrier, not the owner. The
+// guards stay rejected: a carrier borrowing from an owned
+// temporary owner (revise_bad_carrier_temporary_temp_owner),
+// mutating the owner while the forwarded carrier is live
+// (revise_bad_carrier_temporary_mutate_after), returning the
+// forwarded carrier of a local owner
+// (revise_bad_carrier_temporary_escape), and a `ref mut`
+// argument aliasing the carrier's owner for the same call
+// (revise_bad_carrier_temporary_mut_alias).
+shape Holder {
+    values: Vec[Int32]
+    value: Int32
+}
+
+implements Holder {
+    fn maybe_view(self: ref) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+
+    fn result_ref(self: ref) -> Result[ref Int32, ArenaError] {
+        return Ok(ref self.value)
+    }
+}
+
+fn pass_maybe(m: Maybe[Span[Int32]]) -> Maybe[Span[Int32]] {
+    return m
+}
+
+fn pass_result(r: Result[ref Int32, ArenaError]) -> Result[ref Int32, ArenaError] {
+    return r
+}
+
+fn read_result(r: Result[ref Int32, ArenaError]) -> Int32 {
+    pick r {
+        Ok(v) { return v + 1 }
+        Fail(_) { return 0 }
+    }
+}
+
+fn main() -> Int32 {
+    var h = Holder { values: vec[1, 2, 3], value: 41 }
+    println(read_result(h.result_ref()))
+    val sp = pass_maybe(h.maybe_view())
+    pick sp {
+        Some(s) { println(s[0] + s[2]) }
+        None { println(0) }
+    }
+    pick pass_result(h.result_ref()) {
+        Ok(v) { println(v + 2) }
+        Fail(_) { println(0) }
+    }
+    val nested = pass_result(pass_result(h.result_ref()))
+    pick nested {
+        Ok(v) { println(v + 1) }
+        Fail(_) { println(0) }
+    }
+    h.values.push(4)
+    println(h.values[3])
+    return 0
+}

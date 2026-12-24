@@ -70,8 +70,14 @@
 //     releases early (the closure may run after any later
 //     statement);
 //   - a carrier defined outside the current loop/scan body
-//     never releases inside it (the next iteration uses it
-//     again);
+//     releases inside it only through the flow proof, which
+//     evaluates the body again for the next iteration, and
+//     never when its name appears in a loop condition (the
+//     condition use sits before the body, where a proof
+//     starting inside the body cannot see it); the textual
+//     last-use shortcut stays off inside a repeating body,
+//     because a use textually before the statement runs again
+//     on the next iteration;
 //   - a token shared with another live binding (pick/try
 //     carrier inheritance) never releases early;
 //   - shadowing a name only extends the recorded uses, so a
@@ -98,6 +104,7 @@ struct LastUseWalker {
     std::unordered_map<std::string, SourceSpan>& lastUseByName;
     std::unordered_set<std::string>& closureMentionedNames;
     std::unordered_set<std::string>& escapingUseNames;
+    std::unordered_set<std::string>& loopConditionUseNames;
     std::unordered_map<std::string, std::vector<CarrierLivenessEvent>>& eventsByName;
     std::vector<CarrierExitEvent>& exits;
     std::unordered_map<const void*, CarrierContextInfo>& contexts;
@@ -115,6 +122,7 @@ struct LastUseWalker {
     // capture borrow stays lexical.
     bool identUseAllowed = false;
     bool callArgUseAllowed = false;
+    bool inLoopCondition = false;
     size_t nextSequence = 0;
     // Enclosing conditional/repeating bodies, outermost first.
     std::vector<const void*> context;
@@ -161,6 +169,9 @@ struct LastUseWalker {
         }
         if (!identUseAllowed) {
             escapingUseNames.insert(ident->name);
+        }
+        if (inLoopCondition) {
+            loopConditionUseNames.insert(ident->name);
         }
         const auto existing = lastUseByName.find(ident->name);
         if (existing == lastUseByName.end() ||
@@ -466,7 +477,10 @@ struct LastUseWalker {
                          altBranch(ifStmt, ifStmt->elseBlock.get());
                      });
         } else if (const auto* loop = dynamic_cast<const LoopStmt*>(node)) {
+            const bool savedCondition = inLoopCondition;
+            inLoopCondition = true;
             expr(loop->condition.get());
+            inLoopCondition = savedCondition;
             CarrierContextInfo info;
             info.kind = CarrierContextKind::Repeat;
             const auto literal = loop->condition
@@ -487,11 +501,12 @@ struct LastUseWalker {
                          : nullptr;
             // A scan over an Array always has an element to
             // enter with, and so does a scan over a provably
-            // non-empty range literal; any other scan may be
-            // empty. Every scan ends after its last item.
+            // non-empty range/vec/string literal; any other
+            // scan may be empty. Every scan ends after its
+            // last item.
             info.maySkip = (!iterableType ||
                             iterableType->name != "Array") &&
-                           !rangeLiteralIsNonEmpty(scan->iterable.get());
+                           !scanIterableLiteralMustEnter(scan->iterable.get());
             info.fallthroughExits = true;
             inContext(scan->body.get(), info, [&] {
                 if (semantic) {
@@ -533,6 +548,7 @@ void OwnershipChecker::collectLastUses(const BlockStmt* body) {
     lastUseByName.clear();
     closureMentionedNames.clear();
     escapingUseNames.clear();
+    loopConditionUseNames.clear();
     carrierEventsByName.clear();
     carrierExits.clear();
     carrierContexts.clear();
@@ -540,7 +556,7 @@ void OwnershipChecker::collectLastUses(const BlockStmt* body) {
     stmtSequence.clear();
     stmtContext.clear();
     LastUseWalker walker{lastUseByName, closureMentionedNames,
-                         escapingUseNames,
+                         escapingUseNames, loopConditionUseNames,
                          carrierEventsByName, carrierExits, carrierContexts,
                          carrierAltGroups, stmtSequence, stmtContext,
                          semantic};
@@ -589,7 +605,14 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
         if (state.type.name == "Fn" && escapingUseNames.count(name)) {
             continue;
         }
-        if (state.definedLoopDepth < loopDepth) {
+        // A carrier defined outside this repeating body: the
+        // next iteration may read it again, so only the flow
+        // proof below (which re-evaluates the body for the
+        // back edge) may release it here, and a loop-condition
+        // use of its name blocks even that.
+        const bool outerCarrierInLoop =
+            state.definedLoopDepth < loopDepth;
+        if (outerCarrierInLoop && loopConditionUseNames.count(name)) {
             continue;
         }
         // The carrier's active tokens: the one it still holds
@@ -636,8 +659,9 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
             continue;
         }
         const auto lastUse = lastUseByName.find(name);
-        if (lastUse == lastUseByName.end() ||
-            spanBefore(lastUse->second, stmt->span)) {
+        if (!outerCarrierInLoop &&
+            (lastUse == lastUseByName.end() ||
+             spanBefore(lastUse->second, stmt->span))) {
             dead.push_back(DeadCarrier{name, borrowIds, state.lexicalBorrow});
             continue;
         }

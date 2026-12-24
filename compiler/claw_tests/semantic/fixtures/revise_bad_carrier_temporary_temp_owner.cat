@@ -1,0 +1,29 @@
+// Guard: the carrier temporary borrows from an owned
+// temporary owner, which drops at the end of the statement;
+// forwarding the carrier does not extend the owner.
+shape Holder {
+    value: Int32
+}
+
+implements Holder {
+    fn result_ref(self: ref) -> Result[ref Int32, ArenaError] {
+        return Ok(ref self.value)
+    }
+}
+
+fn make_holder() -> Holder {
+    return Holder { value: 41 }
+}
+
+fn pass_result(r: Result[ref Int32, ArenaError]) -> Result[ref Int32, ArenaError] {
+    return r
+}
+
+fn main() -> Int32 {
+    val r = pass_result(make_holder().result_ref())
+    pick r {
+        Ok(v) { println(v) }
+        Fail(_) { println(0) }
+    }
+    return 0
+}
