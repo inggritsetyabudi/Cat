@@ -1,15 +1,12 @@
-// Unit in Set/Map/Queue positions, pinned as-is (2026-12-24
-// reconciliation): Queue[Unit] and Map[K, Unit] check and run
-// natively (dummy-slot element, like Vec[Unit]) even though the
-// PRD Set/Map/Queue text still calls Unit staged there -- that
-// conflict is recorded in the PRD and spec/semantics, not
-// ratified by this fixture. Set[Unit] and Map[Unit, V] stay
-// rejected in check because Unit implements neither Hash nor
-// Equal (frontend companions revise_smq_bad_unit_set.cat and
-// revise_smq_bad_unit_map_key.cat). A shape key may still carry
-// a Unit field, but @derive(Hash, Equal) on it is rejected
-// field-by-field (Unit has neither contract), so both contracts
-// are written by hand below.
+// Unit in Set/Map/Queue non-key positions: Queue[Unit] and
+// Map[K, Unit] check and run natively (dummy-slot element,
+// like Vec[Unit]). Since Setya's 2026-12-24 decision Unit also
+// has builtin Hash+Equal (constant hash, equality always
+// true), so Set[Unit]/Map[Unit, V] and @derive(Hash, Equal) on
+// a shape with a Unit field are legal too -- that surface is
+// pinned by revise_smq_unit_hash_equal.cat. The shape key
+// below keeps hand-written Hash/Equal as the manual-form
+// companion.
 shape Key {
     u: Unit
     x: Int32

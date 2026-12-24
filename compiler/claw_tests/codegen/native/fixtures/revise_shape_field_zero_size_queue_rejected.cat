@@ -1,0 +1,14 @@
+// The zero-size blocker nested in a shape field type is named
+// through the field hint, not left as a generic shape rejection.
+shape Empty {}
+
+shape Holder {
+    q: Queue[Empty]
+}
+
+fn main() -> Int32 {
+    var holder = Holder { q: Queue[Empty].default() }
+    holder.q.push(Empty {})
+    println(holder.q.len())
+    return 0
+}

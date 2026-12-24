@@ -1,9 +1,0 @@
-// Set[Unit] is rejected in check: Unit implements neither
-// Hash nor Equal, so it cannot be a Set element (the non-key
-// positions Queue[Unit]/Map[K, Unit] run natively; see
-// revise_smq_unit_elements.cat and the recorded PRD conflict).
-fn main() -> Int32 {
-    var s = set((), ())
-    println(s.len())
-    return 0
-}

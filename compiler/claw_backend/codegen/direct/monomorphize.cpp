@@ -30,6 +30,22 @@ Overloaded(Ts...) -> Overloaded<Ts...>;
 // an unbounded expansion.
 constexpr std::size_t kMaxInstantiations = 128;
 
+// Contract identity, mirroring sema's sameContract: the
+// defining-module identity decides when both sides carry one,
+// so an import alias (`Runner as Handler`) resolves to the same
+// implementation the closure-escape summary resolved, and a
+// same-spelled contract from another module does not. The
+// spelling is only the fallback for a side with no identity.
+bool same_contract(const std::string& left_name,
+                   const std::string& left_identity,
+                   const std::string& right_name,
+                   const std::string& right_identity) {
+    if (!left_identity.empty() && !right_identity.empty()) {
+        return left_identity == right_identity;
+    }
+    return left_name == right_name;
+}
+
 bool is_scalar_spelling(const std::string& type) {
     static const std::set<std::string> scalars = {
         "Bool", "Char", "Float32", "Float64", "USize",
@@ -1002,6 +1018,7 @@ struct Monomorphizer {
             instantiate_template(caller, call, templ, subst);
         finish_direct_call(call, name, symbol);
         call.contractName.clear();
+        call.contractIdentity.clear();
     }
 
     // Generic method call: a method of a generic `implements`
@@ -1032,7 +1049,9 @@ struct Monomorphizer {
         std::vector<const LirFunction*> candidates;
         for (const LirFunction* fn : methods) {
             if (fn->name == wanted_name &&
-                fn->contractName == call.contractName &&
+                same_contract(fn->contractName, fn->contractIdentity,
+                              call.contractName,
+                              call.contractIdentity) &&
                 fn->params.size() == call.args.size() + 1) {
                 candidates.push_back(fn);
             }

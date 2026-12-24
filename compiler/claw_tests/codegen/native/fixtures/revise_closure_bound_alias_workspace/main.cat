@@ -1,0 +1,42 @@
+// Bound-contract dispatch through import aliases, both
+// directions, exact stdout debug+release: the `share` template
+// bounds on `Runner` while the local implementations spell the
+// contract `Handler` (borrow closure into the call-only
+// `Caller`, `move` closure stored by `Stash`); the local
+// template bounds on the alias `Guard` while the `share`
+// implementations in `src.keeper` spell it `Keeper` (borrow
+// into call-only `Greeter`, `move` stored by `Vault`). Contract
+// identity is the defining module, never the alias spelling.
+import src.lib.{ Runner as Handler, run_bound }
+import src.keeper.{ Keeper as Guard, Vault, Greeter }
+shape Caller { n: Int32 }
+implements Caller with Handler {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}
+shape Stash { fs: Vec[fn(Int32) -> Int32] }
+implements Stash with Handler {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn run_guard[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Guard {
+    return v.run(f)
+}
+fn main() -> Int32 {
+    val base = 10
+    var caller = Caller { n: 5 }
+    var stash = Stash { fs: vec[] }
+    var greeter = Greeter.new(7)
+    var vault = Vault.new()
+    println(run_bound(ref mut caller, |x: Int32| x + base))
+    println(run_bound(ref mut stash, move |x: Int32| x + base))
+    println(stash.fs[0](1))
+    println(run_guard(ref mut greeter, |x: Int32| x + base))
+    println(run_guard(ref mut vault, move |x: Int32| x + base))
+    println(vault.fs[0](2))
+    println(vault.fs.len())
+    return 0
+}

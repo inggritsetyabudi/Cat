@@ -1,0 +1,209 @@
+// Unit Hash+Equal builtin (Setya, 2026-12-24, closing the
+// recorded Set/Map/Queue conflict): the hash is one fixed
+// constant for every Unit value and equality is always true,
+// reading no element memory. Set[Unit] therefore holds at most
+// one element (a second insert is an ordinary duplicate) and
+// Map[Unit, V] exactly one key (insert replaces the value and
+// returns the old one). A Unit field derives Hash/Equal
+// contributing that constant/true; direct hash()/equal() and
+// generic `with T: Hash` / `T: Equal` bounds instantiated at
+// Unit are the same builtin. Float stays a non-key.
+@derive(Hash, Equal)
+shape Key {
+    u: Unit
+    name: String
+}
+
+@derive(Hash, Equal)
+shape OnlyUnit {
+    u: Unit
+}
+
+shape Holder {
+    s: Set[Unit]
+    m: Map[Unit, Int32]
+}
+
+fn hash_of[T](value: ref T) -> UInt64 with T: Hash {
+    return value.hash()
+}
+
+fn same[T](a: ref T, b: ref T) -> Bool with T: Equal {
+    return a.equal(ref b)
+}
+
+fn collect[T](first: T, second: T) -> Set[T] with T: Hash, T: Equal {
+    var values = Set[T].default()
+    println(values.insert(first))
+    println(values.insert(second))
+    return values
+}
+
+fn main() -> Int32 {
+    val u: Unit = ()
+    val v: Unit = ()
+    println(u.hash() == v.hash())
+    println(u.equal(ref v))
+    println(hash_of(ref u) == u.hash())
+    println(same(ref u, ref v))
+
+    var s = set((), (), ())
+    println(s.len())
+    println(s.is_empty())
+    println(s.contains(ref u))
+    println(s.insert(()))
+    println(s.len())
+    var seen: Int32 = 0
+    scan item over s {
+        if item == () { seen += 1 }
+    }
+    println(seen)
+    println(s.remove(ref u))
+    println(s.len())
+    println(s.contains(ref u))
+    println(s.remove(ref u))
+    println(s.insert(()))
+    println(s.len())
+    var empty = Set[Unit].default()
+    println(empty.is_empty())
+    println(empty.insert(()))
+    println(empty.insert(()))
+    val collected = collect((), ())
+    println(collected.len())
+
+    var m = map{(): 1, (): 2}
+    println(m.len())
+    pick m.get(ref u) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    println(m.contains(ref u))
+    pick m.insert((), 3) {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    println(m.len())
+    scan entry over m {
+        if entry.0 == () { println(entry.1) }
+    }
+    pick m.remove(ref u) {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    println(m.len())
+    println(m.contains(ref u))
+    pick m.get(ref u) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    pick m.insert((), 4) {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    println(m.len())
+
+    var labels = Map[Unit, String].default()
+    val label_first = labels.insert((), "first".to_string())
+    pick label_first {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    val label_second = labels.insert((), "second".to_string())
+    pick label_second {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    pick labels.get(ref u) {
+        Some(value) { println(value.clone()) }
+        None { println("none") }
+    }
+    val label_removed = labels.remove(ref u)
+    pick label_removed {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    println(labels.is_empty())
+
+    var keys = set(
+        Key { u: (), name: "a".to_string() },
+        Key { u: (), name: "a".to_string() },
+        Key { u: (), name: "b".to_string() })
+    println(keys.len())
+    val probe_a = Key { u: (), name: "a".to_string() }
+    val probe_c = Key { u: (), name: "c".to_string() }
+    println(probe_a.u == ())
+    println(keys.contains(ref probe_a))
+    println(keys.contains(ref probe_c))
+    println(probe_a.hash() == probe_a.hash())
+    println(probe_a.equal(ref probe_a))
+    println(probe_a.equal(ref probe_c))
+    scan key over keys {
+        println(key.name.clone())
+    }
+    println(keys.remove(ref probe_a))
+    println(keys.len())
+    println(keys.insert(Key { u: (), name: "a".to_string() }))
+    scan key over keys {
+        println(key.name.clone())
+    }
+
+    val only = OnlyUnit { u: () }
+    val only2 = OnlyUnit { u: () }
+    println(only.u == ())
+    println(only.hash() == only2.hash())
+    println(only.equal(ref only2))
+
+    var holder = Holder { s: set(()), m: map{(): 7} }
+    println(holder.s.len())
+    println(holder.s.insert(()))
+    pick holder.m.get(ref u) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+
+    var nested = Map[Unit, Set[Unit]].default()
+    val nested_first = nested.insert((), set((), ()))
+    pick nested_first {
+        Some(old) { println(old.len()) }
+        None { println("none") }
+    }
+    pick nested.get(ref u) {
+        Some(inner) { println(inner.len()) }
+        None { println(0) }
+    }
+    val nested_second = nested.insert((), Set[Unit].default())
+    pick nested_second {
+        Some(old) { println(old.len()) }
+        None { println("none") }
+    }
+    val nested_removed = nested.remove(ref u)
+    pick nested_removed {
+        Some(old) { println(old.len()) }
+        None { println(0) }
+    }
+
+    var churn = Set[Unit].default()
+    var i: Int32 = 0
+    var churn_ok: Int32 = 0
+    loop i < 200 {
+        if churn.insert(()) { churn_ok += 1 }
+        if churn.remove(ref u) { churn_ok += 1 }
+        i += 1
+    }
+    println(churn_ok)
+    println(churn.is_empty())
+
+    var counter = Map[Unit, Int32].default()
+    var j: Int32 = 0
+    var total: Int32 = 0
+    loop j < 100 {
+        pick counter.insert((), j) {
+            Some(old) { total += old }
+            None { total += 1000 }
+        }
+        j += 1
+    }
+    println(total)
+    println(counter.len())
+    return 0
+}

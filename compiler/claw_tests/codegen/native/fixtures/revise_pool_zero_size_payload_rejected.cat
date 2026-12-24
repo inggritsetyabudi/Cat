@@ -1,0 +1,13 @@
+// Pool[Empty, N] takes the same zero-size boundary as the
+// collection element check: staged by name with the
+// stored-field tutor. (Arena[Empty] already admits and runs;
+// that asymmetry is recorded, not silently extended here.)
+shape Empty {}
+
+fn main() -> Int32 {
+    var p = Pool[Empty, 4].new()
+    val id = p.alloc(Empty {})
+    val got = p.try_get(id)
+    pick got { Ok(_) { println("ok") } Fail(_) { println("fail") } }
+    return 0
+}

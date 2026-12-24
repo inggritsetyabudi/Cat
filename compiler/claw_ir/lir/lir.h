@@ -237,6 +237,10 @@ struct LirCallInst {
     // MIR (PRD section 22 points 1-3).
     std::vector<std::string> typeArgs;
     std::string contractName;
+    // Defining-module contract identity from MIR; bound dispatch
+    // resolution in monomorphization keys on this, so an import
+    // alias at either side resolves to the same contract.
+    std::string contractIdentity;
 };
 
 struct LirFieldInst {
@@ -344,6 +348,7 @@ struct LirFunction {
     std::vector<std::string> typeParams;
     std::vector<BoundInfo> bounds;
     std::string contractName;
+    std::string contractIdentity;
     size_t spanLine = 0;
     size_t spanColumn = 0;
     std::vector<LirParam> params;

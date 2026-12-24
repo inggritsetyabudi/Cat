@@ -1,0 +1,26 @@
+share contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+share shape Stash {
+    share fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash {
+    share fn new() -> Stash { return Stash { fs: vec[] } }
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+share shape Caller {
+    share n: Int32
+}
+implements Caller {
+    share fn new(n: Int32) -> Caller { return Caller { n: n } }
+}
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}

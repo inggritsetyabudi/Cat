@@ -356,6 +356,14 @@ llvm::Value* FunctionBuilder::emit_hash_value(
         return call_manual_contract(*this, decl, {address}, "hash.manual");
     }
     auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    if (target == "Unit") {
+        // Builtin Unit Hash (Setya, 2026-12-24): one fixed
+        // constant for every Unit value. The address is never
+        // loaded -- Unit is zero-size and its slot is a dummy
+        // byte whose contents mean nothing.
+        return builder.getInt64(static_cast<std::int64_t>(
+            0x9e3779b97f4a7c15ULL));
+    }
     if (target == "Bool" || target == "Char" ||
         is_direct_integer_type(target)) {
         llvm::Value* value = load_from(address, target, temp_name("hash.value"));
@@ -499,6 +507,11 @@ llvm::Value* FunctionBuilder::emit_equal_values(
             direct_handwritten_equal(module_builder.program, target)) {
         return call_manual_contract(
             *this, decl, {left_address, right_address}, "equal.manual");
+    }
+    if (target == "Unit") {
+        // Builtin Unit Equal (Setya, 2026-12-24): always true;
+        // neither zero-size operand address is loaded.
+        return builder.getTrue();
     }
     if (target == "Bool" || target == "Char" ||
         is_direct_integer_type(target)) {

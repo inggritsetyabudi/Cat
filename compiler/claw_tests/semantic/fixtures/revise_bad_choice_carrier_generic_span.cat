@@ -1,0 +1,17 @@
+// A user choice cannot carry a borrow: instantiating the
+// generic payload with Span is rejected at the annotation
+// (CAT0114), and constructing its cases afterwards is not a
+// second undefined-name cascade.
+choice W[T] {
+    none
+    some(T)
+}
+
+fn main() -> Int32 {
+    var values: Vec[Int32] = vec[1, 2]
+    var held: W[Span[Int32]] = some(values.span())
+    held = none
+    values.push(3)
+    println(values.len())
+    return 0
+}

@@ -1,0 +1,19 @@
+// Generic contract through an alias: the template bounds on
+// `Handler[Int32]`, this module implements `Runner[Int32]` (the
+// same contract under its alias) and stores the closure, so
+// `check` rejects the borrow-capture creation (CAT0202).
+import src.lib.{ Handler as Runner, run_bound }
+shape Stash { fs: Vec[fn(Int32) -> Int32] }
+implements Stash with Runner[Int32] {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash { fs: vec[] }
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](1))
+    return 0
+}

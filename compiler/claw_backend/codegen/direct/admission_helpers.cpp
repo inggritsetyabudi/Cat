@@ -54,6 +54,99 @@ std::string tail_segment(std::string_view text) {
     return pos == std::string_view::npos ? std::string(text) : std::string(text.substr(pos + 1));
 }
 
+// A zero-size non-Unit stored type (an empty shape, or a shape of
+// only Unit/zero-size fields) inside a collection or Pool is the
+// one element boundary resolve_collection_element and the Pool
+// payload check reject by size alone (admission_types.cpp): the
+// element type itself resolves, so the generic "does not resolve"
+// tutor would mislead. Name it instead. The layout of such an
+// element (size, alignment, stride, drop) is not ratified yet --
+// only Unit itself has the proven one-byte dummy slot -- so this
+// stays a staged rejection, not a silent admission. Returns the
+// innermost zero-size stored type spelling, when that is the
+// blocker. Arena[Empty] is deliberately absent: it already admits
+// and runs, and naming it here would reject working code.
+std::optional<std::string> zero_size_stored_type(
+    const DirectProgram& program, std::string_view type_text, int depth = 0) {
+    if (depth > 8) {
+        return std::nullopt;
+    }
+    std::string trimmed = trim_text(type_text);
+    for (const std::string_view prefix : {"ref mut ", "ref "}) {
+        if (starts_with(trimmed, prefix)) {
+            trimmed = trim_text(std::string_view(trimmed).substr(prefix.size()));
+            break;
+        }
+    }
+    const std::size_t bracket = trimmed.find('[');
+    if (bracket == std::string::npos || trimmed.back() != ']') {
+        return std::nullopt;
+    }
+    const std::string base = trim_text(std::string_view(trimmed).substr(0, bracket));
+    const std::string tail = tail_segment(base);
+    if (tail != "Vec" && tail != "Set" && tail != "Queue" && tail != "Map" &&
+        tail != "Array" && tail != "Span" && tail != "Pool") {
+        return std::nullopt;
+    }
+    const std::string_view inner =
+        std::string_view(trimmed).substr(bracket + 1, trimmed.size() - bracket - 2);
+    std::vector<std::string> args;
+    int bracket_depth = 0;
+    int paren_depth = 0;
+    std::size_t start = 0;
+    for (std::size_t i = 0; i < inner.size(); ++i) {
+        const char c = inner[i];
+        if (c == '[') ++bracket_depth;
+        if (c == ']') --bracket_depth;
+        if (c == '(') ++paren_depth;
+        if (c == ')') --paren_depth;
+        if (c == ',' && bracket_depth == 0 && paren_depth == 0) {
+            args.push_back(trim_text(inner.substr(start, i - start)));
+            start = i + 1;
+        }
+    }
+    args.push_back(trim_text(inner.substr(start)));
+    for (const std::string& arg : args) {
+        if (arg.empty() || starts_with(arg, "ref ") || starts_with(arg, "ref mut ")) {
+            continue;
+        }
+        // Array[T, N] / Pool[T, N] length literal, not a type.
+        if (arg.find_first_not_of("0123456789") == std::string::npos) {
+            continue;
+        }
+        auto resolved = resolve_direct_type(program, arg);
+        if (!resolved.has_value() && arg.find('[') == std::string::npos) {
+            resolved = resolve_direct_type(program, tail_segment(arg));
+        }
+        if (resolved.has_value() && resolved->size_bytes == 0 &&
+            resolved->kind != DirectTypeKind::Unit) {
+            // Display the plain type name, not the module path
+            // (Queue[queue::Empty] tutors 'Empty').
+            const std::size_t scope = arg.rfind("::");
+            return tail_segment(scope == std::string::npos
+                                    ? arg
+                                    : arg.substr(scope + 2));
+        }
+        if (auto nested = zero_size_stored_type(program, arg, depth + 1)) {
+            return nested;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string zero_size_staged_detail(const std::string& zero_size_type) {
+    return " (zero-size stored type '" + zero_size_type +
+           "' is staged: a stored element needs a decided layout -- "
+           "size, alignment, stride, and drop -- and only Unit itself "
+           "has the proven one-byte dummy-slot storage in collections "
+           "today; the type itself resolves, so this is not an "
+           "unresolved or borrowed element). Hint: give '" +
+           zero_size_type +
+           "' a stored field (for example `tag: Int32`) so each "
+           "element has a layout today, or store a plain Int32/Bool "
+           "element instead";
+}
+
 DirectTypeInfo require_admitted_type(
     const FunctionContext& context, std::string_view type_text, const std::string& role) {
     if (auto resolved = resolve_direct_type(context.program, type_text);
@@ -94,6 +187,9 @@ DirectTypeInfo require_admitted_type(
     } else if (mentions("Float128")) {
         detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"
                   ". Hint: use Float64 for floating-point values today";
+    } else if (const auto zero_size =
+                   zero_size_stored_type(context.program, type_text_str)) {
+        detail += zero_size_staged_detail(*zero_size);
     } else if (mentions("Pool")) {
         detail += " (Pool[T, N] inline storage is admitted when its payload "
                   "type resolves natively, owned drop payloads included; "
@@ -157,6 +253,13 @@ DirectTypeInfo require_admitted_type(
             const auto field_info =
                 resolve_direct_type(context.program, field.type);
             if (!field_info.has_value()) {
+                if (const auto zero_size =
+                        zero_size_stored_type(context.program, field.type)) {
+                    detail += ". Hint: field '" + base + "." + field.name +
+                              ": " + field.type + "' stores" +
+                              zero_size_staged_detail(*zero_size);
+                    break;
+                }
                 detail += ". Hint: field '" + base + "." + field.name + ": " + field.type +
                           "' is what blocks this shape; change that field to a "
                           "supported type";
@@ -198,6 +301,15 @@ DirectTypeInfo require_admitted_type(
                     break;
                 }
                 if (!resolve_direct_type(context.program, payload).has_value()) {
+                    if (const auto zero_size =
+                            zero_size_stored_type(context.program, payload)) {
+                        detail += ". Hint: case '" + base + "." +
+                                  choice_case.name + "' payload '" + payload +
+                                  "' stores" +
+                                  zero_size_staged_detail(*zero_size);
+                        named = true;
+                        break;
+                    }
                     detail += ". Hint: case '" + base + "." + choice_case.name +
                               "' payload '" + payload +
                               "' is what blocks this choice; change that payload "

@@ -477,6 +477,63 @@ void testClosureEscapeBoundDispatch() {
                .empty(),
            "call-only bound instantiation is clean with a "
            "storing implementation present");
+
+    // Contract identity is the defining module, not the import
+    // alias spelling: the implementations spell the contract
+    // `Handler` (the alias they were written through) while the
+    // bound dispatch spells it `Runner`, and both carry the
+    // identity `src.lib::Runner`. Resolution must still select
+    // the storing instantiation and only that one.
+    callerRun.contractName = "Handler";
+    callerRun.contractIdentity = "src.lib::Runner";
+    stashRun.contractName = "Handler";
+    stashRun.contractIdentity = "src.lib::Runner";
+    dispatch.contractName = "Runner";
+    dispatch.contractIdentity = "src.lib::Runner";
+    runBound = namedFn("run_bound", {dispatch, ret()});
+    runBound.typeParams = {"T"};
+    runBound.params = {param("v", "ref mut T"),
+                       param("f", "fn(Int32) -> Int32")};
+    const MirProgram aliasBoth = programWith({
+        create("%t0", 10), runBoundCall("Caller", "%t0"),
+        create("%t1", 11), runBoundCall("Stash", "%t1"),
+        ret(),
+    });
+    const std::vector<MirFinding> aliasFindings =
+        checkMirClosureEscapes(aliasBoth,
+                               buildMirSignatures(aliasBoth));
+    expect(aliasFindings.size() == 1 &&
+               aliasFindings[0].code == "borrow-closure-escape" &&
+               aliasFindings[0].span.line == 11,
+           "aliased bound dispatch escapes only at the storing "
+           "instantiation");
+    const MirProgram aliasCallOnly = programWith({
+        create("%t0", 10), runBoundCall("Caller", "%t0"), ret(),
+    });
+    expect(checkMirClosureEscapes(
+               aliasCallOnly, buildMirSignatures(aliasCallOnly))
+               .empty(),
+           "aliased call-only bound instantiation is clean");
+
+    // A same-spelled contract from another module is a different
+    // contract: with the dispatch identity pointing at
+    // `src.other::Runner`, neither implementation above is a
+    // candidate, so the summary stays optimistic (sema rejects
+    // the bound itself; the summary claims no escape it cannot
+    // prove) instead of resolving by spelling.
+    dispatch.contractIdentity = "src.other::Runner";
+    runBound = namedFn("run_bound", {dispatch, ret()});
+    runBound.typeParams = {"T"};
+    runBound.params = {param("v", "ref mut T"),
+                       param("f", "fn(Int32) -> Int32")};
+    const MirProgram otherContract = programWith({
+        create("%t1", 11), runBoundCall("Stash", "%t1"), ret(),
+    });
+    expect(checkMirClosureEscapes(
+               otherContract, buildMirSignatures(otherContract))
+               .empty(),
+           "same-spelled contract of another module does not "
+           "resolve by spelling");
 }
 
 void testEnforceGate() {
@@ -957,6 +1014,7 @@ int main() {
     claw::frontend::mir_analysis_tests::testReborrow();
     claw::frontend::mir_analysis_tests::testCarrierProvenance();
     claw::frontend::mir_analysis_tests::testCarrierRebindPayloadlessFlow();
+    claw::frontend::mir_analysis_tests::testCarrierRebindCandidateCallFlow();
     claw::frontend::mir_analysis_tests::testPickTryTokenInheritance();
     claw::frontend::mir_analysis_tests::testClosureCaptureProvenance();
     claw::frontend::mir_analysis_tests::testBranchTempProvenance();

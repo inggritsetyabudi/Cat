@@ -291,7 +291,8 @@ const frontend::LirFunction* direct_handwritten_show(
 // Native `Hash.hash() -> UInt64` / `Equal.equal(ref Self) ->
 // Bool` surface (Set/Map key contract): builtin integers,
 // Bool, Char, USize, Str and String hash/compare structurally
-// (text by exact bytes); an `@derive(Hash)` / `@derive(Equal)`
+// (text by exact bytes) and Unit hashes to one fixed constant
+// with equality always true (no element memory is read); an `@derive(Hash)` / `@derive(Equal)`
 // shape recurses field by field in declaration order; a
 // hand-written `implements ... with Hash` / `with Equal` type
 // dispatches to its method (generic impls at concrete

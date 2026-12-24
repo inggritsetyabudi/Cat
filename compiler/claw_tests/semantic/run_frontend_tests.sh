@@ -577,6 +577,11 @@ run_check_fail "carrier copy keeps the owner after the original rebinds to None"
 run_check_fail "scan assigning Some(view) keeps the owner borrowed after the scan" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_scan_some_push.cat" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
 run_check_fail "conditional None rebind keeps the owner borrowed after the branch" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_conditional_none_push.cat" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
 run_check_fail "rebind to another view keeps the new owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_some_other_push_new.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
+run_check_pass "carrier rebind from an unproven call releases owners outside its candidate inputs" "$FIXTURE_DIR/revise_borrow_carrier_rebind_call_candidates.cat"
+run_check_fail "unproven call that may borrow the mutated owner keeps it borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_call_candidate_owner.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
+run_check_fail "conditional rebind from an unproven call keeps the old owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_call_conditional.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
+run_check_fail "carrier copy keeps the owner after the original rebinds from an unproven call" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_call_copy_live.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
+run_check_fail "carrier-typed candidate argument keeps its owner borrowed after rebind" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_call_carrier_arg_owner.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
 run_check_pass "owned aggregate reassigned from an if/pick expression" "$SCRIPT_DIR/../codegen/native/fixtures/revise_assign_if_expr_owned_native.cat"
 run_check_fail "Maybe[Span] carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_owner_push.cat" "Cannot create ref mut view of \`h.values\` while \`h\` is still borrowed"
 run_check_fail "branch-retargeted carrier keeps both owners borrowed" "$FIXTURE_DIR/revise_bad_borrow_branch_assign.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
@@ -875,6 +880,10 @@ run_check_fail "choice Span payload escape is rejected" "$FIXTURE_DIR/revise_bad
 run_check_fail "choice Maybe[Span] payload is rejected" "$FIXTURE_DIR/revise_bad_choice_maybe_span_payload.cat" "Choice 'MaybeSpanView' cannot store \`Maybe[Span[Int32]]\`"
 run_check_fail "choice second Span payload is rejected" "$FIXTURE_DIR/revise_bad_choice_span_second_payload.cat" "Choice 'TaggedSpanView' cannot store \`Span[Int32]\`"
 run_check_fail "choice Maybe[Str] payload is rejected" "$FIXTURE_DIR/revise_bad_choice_maybe_str_payload.cat" "Choice 'MaybeStrView' cannot store \`Maybe[ref Str]\`"
+run_check_fail "bare payload-less case without expected type names its choice" "$FIXTURE_DIR/revise_bad_bare_variant_no_expected.cat" "\`green\` is a case of choice \`Color\`, not a variable"
+run_check_fail "bare case declared by two choices is ambiguous without expected type" "$FIXTURE_DIR/revise_bad_bare_variant_ambiguous.cat" "\`none\` is a case of choices \`A\` and \`B\`"
+run_check_fail "bare case spelling is case-sensitive" "$FIXTURE_DIR/revise_bad_bare_variant_case_miss.cat" "did you mean \`None\`, a case of choice \`Maybe\`"
+run_check_fail "generic choice Span carrier is rejected at the annotation" "$FIXTURE_DIR/revise_bad_choice_carrier_generic_span.cat" "Type \`W[Span[Int32]]\` cannot store a borrowed view inside its payload"
 run_check_fail "test_frontend/revise_bad_return_local_ref.cat" "$FIXTURE_DIR/revise_bad_return_local_ref.cat" "Returned ref value must come from one of the function's ref parameters."
 
 run_check_pass "test_frontend/revise_scope_refs.cat" "$FIXTURE_DIR/revise_scope_refs.cat"
@@ -2055,13 +2064,9 @@ run_check_fail "Float set element has no Hash/Equal by design" \
 run_check_fail "Float map key has no Hash/Equal by design" \
   "$FIXTURE_DIR/revise_smq_bad_float_map_key.cat" \
   "cannot be used as a Map key"
-run_check_fail "Unit set element is gated by Hash/Equal, not staged" \
-  "$FIXTURE_DIR/revise_smq_bad_unit_set.cat" \
-  "Type 'Unit' cannot be used as a Set element: it does not implement \`Hash\` and \`Equal\`"
-run_check_fail "Unit map key is gated by Hash/Equal, not staged" \
-  "$FIXTURE_DIR/revise_smq_bad_unit_map_key.cat" \
-  "Type 'Unit' cannot be used as a Map key: it does not implement \`Hash\` and \`Equal\`"
-run_check_pass "Queue[Unit] and Map value Unit check (recorded conflict)" \
+run_check_pass "Unit Hash+Equal builtin: Set[Unit]/Map[Unit, V]/derive/direct/bound check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_smq_unit_hash_equal.cat"
+run_check_pass "Queue[Unit] and Map value Unit check" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_smq_unit_elements.cat"
 run_check_fail "key shape without Hash/Equal is gated at construction" \
   "$FIXTURE_DIR/revise_smq_bad_key_no_hash_equal.cat" \
@@ -3182,6 +3187,28 @@ run_check_fail "closure escape through share bound template to local impl reject
 run_check_fail "closure escape through share bound impl rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_bound_share_impl" \
   "error[CAT0202]: This borrow-capture closure escapes its owner"
+# Contract identity in MIR is the defining module, not the import
+# alias spelling: bound dispatch through `Runner as Handler`
+# resolves the same implementation in the escape summary and in
+# monomorphization, in both directions, for a generic contract,
+# and between same-spelled contracts of two modules.
+run_check_fail "closure escape through aliased bound contract rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_bound_alias_store" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through alias bound to share impl rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_bound_alias_impl" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through aliased generic bound contract rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_bound_alias_generic" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through same-name aliased bound contract rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_bound_alias_same_name" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through aliased bound to generic impl rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_bound_alias_generic_impl" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_pass "aliased bound dispatch call-only and move pairs check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_closure_bound_alias_workspace"
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,

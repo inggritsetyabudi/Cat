@@ -637,6 +637,33 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     }
 
     if (auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get())) {
+        if (expectedType && expectedType->isUnknown() &&
+            !expectedType->isOpaqueExternal()) {
+            // The expected choice type itself was already rejected
+            // (for example `W[Span[Int32]]` storing a borrowed
+            // payload, CAT0114 at the annotation): constructing
+            // its case here is not a second, undefined-name error.
+            // Still analyze the arguments so their own errors
+            // surface.
+            if (const auto* choiceInfo = lookupChoiceForType(*expectedType);
+                choiceInfo &&
+                choiceInfo->variants.contains(calleeIdent->name)) {
+                const auto variantInfo =
+                    choice_utils::resolveChoiceVariantInfo(
+                        *choiceInfo, *expectedType, calleeIdent->name);
+                for (size_t i = 0; i < call->args.size(); ++i) {
+                    const ResolvedType* payloadType =
+                        variantInfo &&
+                                i < variantInfo->payloadTypes.size()
+                            ? &variantInfo->payloadTypes[i]
+                            : nullptr;
+                    analyzeExpr(call->args[i].get(), payloadType);
+                }
+                type = makeUnknownType(calleeIdent->name);
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
+        }
         if (expectedType && !expectedType->isUnknown() && !expectedType->isOpaqueExternal()) {
             if (const auto* choiceInfo = lookupChoiceForType(*expectedType)) {
                 if (const auto variantInfo = choice_utils::resolveChoiceVariantInfo(*choiceInfo, *expectedType, calleeIdent->name)) {

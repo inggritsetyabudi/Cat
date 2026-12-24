@@ -108,7 +108,25 @@ rebind `None` sebelum mutasi di tiap iterasi melepasnya),
 copy carrier men-snapshot provenance saat copy (rebind
 original ke `None` tidak melepas copy), dan rebind tak
 dikenal mempertahankan root lama sebagai unresolved, tidak
-pernah membersihkannya. Exit scan must-enter mengambil state
+pernah membersihkannya. Rebind dari call yang sumber
+borrow-nya tidak terbukti dari body (method kontrak/generic
+bound, ringkasan ekspor tak terbukti, sumber turunan yang
+tidak dibuktikan body) bukan tak dikenal: lowering men-stamp
+may-set kandidat (input bertipe borrow: receiver bertipe
+borrow + argumen ref/carrier/Fn, cermin penjaga
+multi-kandidat frontend), jadi rebind memegang persis root
+kandidat itu dan melepas owner di luar himpunan, sedangkan
+owner kandidat sendiri tetap terikat; hasil tanpa stamp itu
+(foreign/builtin, atau tanpa input kandidat sama sekali)
+tetap tak dikenal dan konservatif. Fixture
+`revise_borrow_carrier_rebind_call_candidates` (frontend +
+native exact debug/release) dan empat
+`revise_bad_borrow_carrier_rebind_call_*`; unit MIR
+`testCarrierRebindCandidateCallFlow` memaku pasangan
+sah/berbahaya di level MIR (kandidat bukan owner, kandidat
+adalah owner, kondisional, copy snapshot, unknown tetap
+konservatif, sumber turunan tak terbukti, argumen carrier
+dan Fn). Exit scan must-enter mengambil state
 back-edge saja (mirror split liveness first-arrival), jadi
 rebind `None` di body scan literal non-kosong melepas owner
 untuk mutasi sesudah scan; scan maybe-empty mempertahankan

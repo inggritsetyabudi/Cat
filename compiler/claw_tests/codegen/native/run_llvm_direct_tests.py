@@ -65,6 +65,16 @@ ADMITTED = {
     "anchor-choice": (FIXTURES / "revise_anchor_choice.cat", "choice\nnone\n"),
     "string-shape-drop": (FIXTURES / "revise_string_shape_drop.cat", "after\n"),
     "string-choice-drop": (FIXTURES / "revise_string_choice_drop.cat", "drop-ok\n"),
+    # Payload-less user choice variants (integrasi22): all-less
+    # and mixed choices, bare-case construction at every
+    # expected-type position including a comparison operand,
+    # pick/is/derive Show, owned-to-payload-less rebind drop.
+    # Exact debug and release.
+    "choice-payloadless-native": (
+        FIXTURES / "revise_choice_payloadless_native.cat",
+        "green\ntrue\nfalse\ntrue\ntrue\ntrue\ngreen\nblue\nred\n"
+        "blue\n4\n1\n2\n3\n3\ntrue\nred\ngreen\ntrue\non\noff\n"
+        "true\nSome(blue)\nNone\nOk(red)\n0\n41\n9\ntrue\n7\ntrue\n"),
     "string-owner": (
         FIXTURES / "revise_string_owner.cat",
         "static literal\nstatic literal\nstatic literal\nstatic literal\n"
@@ -814,19 +824,34 @@ ADMITTED = {
         "2\ntrue\ntrue\n2\ntrue\ntrue\n"
         "2\n1\n3\n3\n2\n"
         "200\n100\n10000\ntrue\nfalse\n"),
-    # Unit in Set/Map/Queue positions, pinned as actual
-    # behaviour (recorded conflict, not ratification):
-    # Queue[Unit] and Map[K, Unit] run natively (dummy slot),
-    # a shape key may carry a Unit field via hand-written
-    # Hash/Equal (derive on it is rejected per field), nested
-    # Queue/Map[Queue[Unit]] drop cleanly. Set[Unit] and
-    # Map[Unit, V] stay rejected by the Hash/Equal gate
-    # (frontend revise_smq_bad_unit_set/map_key).
+    # Unit in Set/Map/Queue non-key positions: Queue[Unit]
+    # and Map[K, Unit] run natively (dummy slot), a shape key
+    # may carry a Unit field via hand-written Hash/Equal
+    # (derive on it is legal too since the 2026-12-24 Unit
+    # Hash+Equal decision; see smq-unit-hash-equal), nested
+    # Queue/Map[Queue[Unit]] drop cleanly.
     "smq-unit-elements": (
         FIXTURES / "revise_smq_unit_elements.cat",
         "true\n0\n3\n3\nnone\n4\n4\nnone\n3\n203\n203\n"
         "2\ntrue\nfalse\nsome\nnone\n3\n306\ntrue\n2\n"
         "true\nnone\n1\n2\ntrue\n1\n1\n1\n2\nnone\n1\n"),
+    # Unit Hash+Equal builtin (Setya, 2026-12-24): constant
+    # hash, equality always true. Set[Unit] holds at most one
+    # element, Map[Unit, V] one key (insert replaces, old value
+    # returned), derive shape with a Unit field, direct
+    # hash()/equal(), generic Hash/Equal bounds at Unit,
+    # Holder/nested Map[Unit, Set[Unit]], churn loops.
+    "smq-unit-hash-equal": (
+        FIXTURES / "revise_smq_unit_hash_equal.cat",
+        "true\ntrue\ntrue\ntrue\n1\nfalse\ntrue\nfalse\n"
+        "1\n1\ntrue\n0\nfalse\nfalse\ntrue\n1\n"
+        "true\ntrue\nfalse\ntrue\nfalse\n1\n1\n2\n"
+        "true\n2\n1\n3\n3\n0\nfalse\n0\n"
+        "0\n1\nnone\nfirst\nsecond\nsecond\ntrue\n2\n"
+        "true\ntrue\nfalse\ntrue\ntrue\nfalse\na\nb\n"
+        "true\n1\ntrue\nb\na\ntrue\ntrue\ntrue\n"
+        "1\nfalse\n7\nnone\n1\n1\n0\n400\n"
+        "true\n5851\n1\n"),
     # Hand-written Hash/Equal travel with their shared shape
     # across a module boundary (constant hash, Equal by id).
     "smq-cross-module-manual-key": (
@@ -922,6 +947,15 @@ ADMITTED = {
     "closure-bound-native": (
         FIXTURES / "revise_closure_bound_native.cat",
         "16\n16\n16\n16\n0\n11\n1\n"),
+    # The same bound dispatch through contract import aliases in
+    # both directions (template bounds on the defining spelling,
+    # implementations under the alias, and vice versa): contract
+    # identity is the defining module, so the call-only borrow
+    # instantiations and the storing `move` instantiations
+    # resolve and execute exact, debug and release.
+    "closure-bound-alias-native": (
+        FIXTURES / "revise_closure_bound_alias_workspace" / "main.cat",
+        "16\n0\n11\n18\n0\n12\n1\n"),
     "closure-collection-native": (
         FIXTURES / "revise_closure_collection_native.cat",
         "3\n42\n5\n12\n4\n20\n33\n4\n36\n2\n101\n51\n0\n4\n4\n4\n"
@@ -987,6 +1021,12 @@ ADMITTED = {
         FRONTEND / "revise_borrow_carrier_rebind_payloadless.cat",
         "4\n5\n6\n6\n7\n9\n11\n30\n40\n50\n7\n8\n9\ndog\n"
         "16\n8\n62\n63\n64\n4\n2\n9\n"),
+    # Carrier rebind from an unproven call (24 Des 2026): the
+    # candidate may-set stamp releases owners outside the
+    # call's borrow-typed inputs, exact in both modes.
+    "borrow-carrier-rebind-call-candidates": (
+        FRONTEND / "revise_borrow_carrier_rebind_call_candidates.cat",
+        "11\n15\n47\n24\n4\n34\n54\n65\n"),
 }
 # Bounds defects are named traps in every mode, like integer
 # overflow: the runtime defect function prints the exact fatal
@@ -1104,6 +1144,22 @@ PANICS = {
 # diagnostic before admission ever sees them. Each rejection pins the
 # specific diagnostic: a fixture rejected for the wrong reason must fail.
 REJECTED = {
+    # Zero-size non-Unit stored types (empty shape element /
+    # Pool payload / nested in a shape field) are staged: the
+    # element layout is not ratified and only Unit has the proven
+    # dummy slot. Admission names the zero-size type and tutors
+    # a stored field, instead of the generic "element does not
+    # resolve" message (Empty resolves as a plain value, and
+    # Arena[Empty] already runs -- recorded asymmetry).
+    "queue-zero-size-element": (
+        FIXTURES / "revise_queue_zero_size_element_rejected.cat",
+        "zero-size stored type 'Empty' is staged"),
+    "pool-zero-size-payload": (
+        FIXTURES / "revise_pool_zero_size_payload_rejected.cat",
+        "zero-size stored type 'Empty' is staged"),
+    "shape-field-zero-size-queue": (
+        FIXTURES / "revise_shape_field_zero_size_queue_rejected.cat",
+        "stores (zero-size stored type 'Empty' is staged"),
     "builtin-has-capacity": (
         FIXTURES / "revise_builtin_rejected_has_capacity.cat",
         "`String.has_capacity(...)` is not available in Cat yet"),
@@ -1215,6 +1271,15 @@ REJECTED = {
     # in ADMITTED as closure-bound-native.
     "closure-bound-escape-staged": (
         FIXTURES / "revise_closure_bound_escape_rejected.cat",
+        "error[CAT0202]: This borrow-capture closure escapes "
+        "its owner"),
+    # Through a contract import alias (`Runner as Handler`) the
+    # storing instantiation is the same CAT0202 at check and
+    # build; the alias spelling no longer hides the
+    # implementation from the summary or monomorphization.
+    "closure-bound-alias-escape": (
+        FRONTEND / "revise_bad_closure_escape_bound_alias_store"
+        / "main.cat",
         "error[CAT0202]: This borrow-capture closure escapes "
         "its owner"),
     "closure-field-owned-signature-staged": (

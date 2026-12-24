@@ -1,9 +1,0 @@
-// Map[Unit, V] is rejected in check: Unit implements neither
-// Hash nor Equal, so it cannot be a Map key (a Unit value,
-// Map[K, Unit], runs natively; see revise_smq_unit_elements.cat
-// and the recorded PRD conflict).
-fn main() -> Int32 {
-    var m = map{(): 1}
-    println(m.len())
-    return 0
-}

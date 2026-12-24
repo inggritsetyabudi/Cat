@@ -31,6 +31,22 @@ std::string valueIdentity(const MirValue& value) {
     return identity(value.bindingKey, value.text);
 }
 
+// Contract identity, mirroring sema's sameContract: the
+// defining-module identity decides when both sides carry one,
+// so an import alias (`Runner as Handler`) is the same contract
+// at the bound and at the implementation, and a same-spelled
+// contract from another module is a different one. The spelling
+// is only the fallback for a side with no identity stamped.
+bool sameContract(const std::string& leftName,
+                  const std::string& leftIdentity,
+                  const std::string& rightName,
+                  const std::string& rightIdentity) {
+    if (!leftIdentity.empty() && !rightIdentity.empty()) {
+        return leftIdentity == rightIdentity;
+    }
+    return leftName == rightName;
+}
+
 bool isOutlinedClosure(const MirFunction& function) {
     return function.name.rfind("closure#", 0) == 0;
 }
@@ -363,7 +379,8 @@ struct EscapeAnalysis {
     // generic template, an unresolved Generic.method) to the
     // implementation instance this instantiation selects, using
     // monomorphization's own receiver resolution: candidate
-    // methods by receiver base tail + member + contract + arity,
+    // methods by receiver base tail + member + contract identity
+    // (an import alias is the same contract) + arity,
     // exact module-qualified symbol first, a unique candidate
     // otherwise, generic-impl substitution unified from the
     // `self` pattern. Nullopt when the receiver is still
@@ -395,7 +412,9 @@ struct EscapeAnalysis {
         for (size_t f = 0; f < functions.size(); ++f) {
             const MirFunction& fn = *functions[f].function;
             if (fn.name == wantedName &&
-                fn.contractName == call.contractName &&
+                sameContract(fn.contractName, fn.contractIdentity,
+                             call.contractName,
+                             call.contractIdentity) &&
                 fn.params.size() == call.args.size() + 1) {
                 candidates.push_back(f);
             }

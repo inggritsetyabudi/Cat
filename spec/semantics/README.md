@@ -38,7 +38,7 @@ mengubah keduanya.
 | 2 | `implements` generik + orphan | `G2-PRD-22-GENERIC-IMPLEMENTS` [diterima compiler] | Frontend; lowering native metode generik staged bernama |
 | 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend + lowering native Show bawaan skalar/teks/Unit, `@derive(Show)` bentuk konstruksi (23 Des 2026), dan Default bawaan/kontainer/`@derive(Default)` shape; derive choice Default ditolak by design, Show kontainer/field tulisan tangan/`ArenaError` native bentuk konstruksi, `Set`/`Map`/`Queue` Show staged bernama ditolak di `check` `CAT0109` tutor `scan`/`len()`, threading sesudah v1 |
 | 4 | `Span[T]` | `G2-PRD-22-SPAN` [diterima compiler] | Frontend + native backend default elemen ter-resolve native; konflik `span()` terbuka |
-| 5 | Elemen koleksi bebas + borrow dataflow | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] | Frontend + native `Array`/`Vec`/`Span`/`Set`/`Map`/`Queue` (24 Des 2026); checker dataflow penuh staged; `Unit` di `Queue`/`Map` value native vs teks staged = konflik terbuka 11 |
+| 5 | Elemen koleksi bebas + borrow dataflow | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] | Frontend + native `Array`/`Vec`/`Span`/`Set`/`Map`/`Queue` (24 Des 2026); checker dataflow penuh staged; `Unit` sah di semua posisi Set/Map/Queue lewat `Hash`+`Equal` builtin (keputusan Setya 24 Des 2026, butir 11 selesai) |
 | 6 | `foreign c` + `claw.toml` | `G2-PRD-22-FOREIGN` [diterima compiler] | Frontend + lowering native skalar ke libc default; kunci penautan/`raw CStr` staged bernama |
 | 7 | Annotation `@` | `G2-PRD-22-ANNOTATION` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; `@inline` konflik terbuka |
 | 8 | Payload `choice` posisional | (tanpa atom §22 sendiri) | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler] |
@@ -48,7 +48,7 @@ mengubah keduanya.
 | 12 | `Char`/`String`/`Unit` | `G2-PRD-22-CHAR-STRING-UNIT` [diputuskan] | Irisan `G2-SCALAR-FINAL` [diterima compiler]; elemen koleksi `Unit` + lowering `Unit` tersimpan native (21 Des 2026); aritmetika Char terbuka |
 | 13 | Overflow panic semua mode | `G2-PRD-22-OVERFLOW` [diterima compiler] | Backend default; `x.to[T]()` integer→integer `Maybe[T]` terimplementasi (21 Des 2026) |
 | 14 | `Pool[T, N]` + `static` `take()` | `G2-PRD-22-POOL` [diputuskan] | Irisan `G2-ARENA-FINAL`, `G2-POOL-FRONTEND`, `G2-POOL-NATIVE`, `G2-STATIC-TAKE` [diterima compiler] |
-| 15 | `Set`/`Map`/`Queue`: `Hash`+`Equal`, urutan insertion (24 Des 2026) | `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`, `G2-PRD-2-HASH-EQUALITY`, `G2-PRD-2-EQUALITY` [diterima compiler] | Semantik beku di butir 15; literal/method/scan/storage native exact debug+release sejak gate integrasi 24 Des 2026; posisi `Unit` = konflik terbuka 11 |
+| 15 | `Set`/`Map`/`Queue`: `Hash`+`Equal`, urutan insertion (24 Des 2026) | `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`, `G2-PRD-2-HASH-EQUALITY`, `G2-PRD-2-EQUALITY` [diterima compiler] | Semantik beku di butir 15; literal/method/scan/storage native exact debug+release sejak gate integrasi 24 Des 2026; posisi `Unit` ditutup keputusan Setya 24 Des 2026 (`Hash`+`Equal` builtin, butir 11 selesai) |
 
 ## 1. Fungsi generik dan klausa `with`
 
@@ -183,10 +183,10 @@ dan
   `Map[K, V]`, dan `Arena[T]` juga tidak dibatasi; drop berjalan per
   elemen dalam urutan terbalik. Elemen borrowed dan `Float128`
   ditolak bernama di check. Posisi `Unit`: elemen `Vec`/`Span`/`Array`/
-  `Queue` dan value `Map[K, Unit]` berjalan native, sedangkan
-  `Set[Unit]`/`Map[Unit, V]` ditolak gerbang `Hash`/`Equal` (butir 15);
-  teks staged `Unit` di butir 15 yang bertentangan dengan perilaku itu
-  dicatat sebagai konflik terbuka 11, bukan dihapus diam-diam.
+  `Queue`, value `Map[K, Unit]`, elemen `Set[Unit]`, dan kunci
+  `Map[Unit, V]` semuanya berjalan native — keputusan Setya
+  24 Des 2026 memberi `Unit` `Hash`+`Equal` builtin (hash konstanta
+  tetap, equality selalu `true`; butir 15, konflik 11 selesai).
 - Indeks berarti pinjam, bukan pindah: `names[0]` meminjam elemen, dan
   mengambil elemen keluar memakai `replace`, misalnya
   `val old = names.replace(0, "z")` dengan receiver `ref mut`. `scan` atas
@@ -419,12 +419,11 @@ payload Arena/Pool, `ref Unit`, `static`, `==`/`!=`). Elemen koleksi
 `Pool[Unit, N]`, dan lowering native `Unit` tersimpan terimplementasi
 21 Des 2026 (slot dummy satu byte mengikuti stride layout
 `max(size, 1)`; nilai tersimpan `[0 x i8]`; exact debug+release).
-Elemen `Unit` di `Queue[Unit]` dan value `Map[K, Unit]` ternyata ikut
-berjalan native bersama storage-nya (slot dummy yang sama), sedangkan
-`Set[Unit]`/`Map[Unit, V]` ditolak di check karena `Unit` tidak
-mengimplementasikan `Hash`/`Equal`; itu bertentangan dengan teks
-staged `Unit` butir 15 — **[conflict]** konflik terbuka 11, menunggu
-keputusan Setya, bukan ratifikasi. Elemen zero-size non-`Unit`
+Elemen `Unit` di `Queue[Unit]`, value `Map[K, Unit]`, elemen
+`Set[Unit]`, dan kunci `Map[Unit, V]` semuanya sah dan native:
+keputusan Setya 24 Des 2026 memberi `Unit` `Hash`+`Equal` builtin
+(hash konstanta tetap, equality selalu `true`), menutup konflik
+terbuka 11 (butir 15). Elemen zero-size non-`Unit`
 ditolak bernama di admission. Aritmetika `Char` tidak diputuskan butir ini dan tetap
 terbuka. Bukti: fixture
 [`compiler/claw_tests/semantic/fixtures/scalar_final/revise_unit_value.cat`](../../compiler/claw_tests/semantic/fixtures/scalar_final/revise_unit_value.cat),
@@ -546,7 +545,12 @@ menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
   Keduanya kontrak terpisah (bukan satu kontrak gabungan), bebas kapital
   seperti builtin lain, dan sah sebagai bound `with K: Hash, K: Equal`.
   Implementasi builtin: semua lebar integer, `USize`, `Bool`, `Char`,
-  `String` (atas byte UTF-8). `Str` `Hash`/`Equal` sebagai nilai
+  `String` (atas byte UTF-8), dan `Unit` (keputusan Setya 24 Des
+  2026: hash satu konstanta tetap untuk semua nilai `Unit`, equality
+  selalu `true`, tanpa membaca memori elemen zero-size; jadi
+  `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` tepat satu
+  kunci yang insert-nya mengganti value, dan field `Unit` ikut
+  `@derive(Hash, Equal)` menyumbang konstanta/`true` itu). `Str` `Hash`/`Equal` sebagai nilai
   pinjaman, tetapi elemen borrowed tidak disimpan, jadi kunci teks
   tersimpan adalah `String` dan `Set[Str]`/`Map[Str, V]` ditolak.
   `Float32`/`Float64`/`Float128` tidak punya `Hash`/`Equal` builtin dan
@@ -576,12 +580,9 @@ menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
   value lama di-drop tepat sekali). `remove` menghapus posisi; insert
   ulang sesudahnya masuk di akhir.
 - **`Set[T]`** (syarat `T: Hash`, `T: Equal`; elemen borrowed/
-  `Float128` ditolak bernama, `Unit` staged): konstruksi hanya literal
-  **[conflict]** Perilaku aktual: `Set[Unit]` memang ditolak di check,
-  tetapi alasannya gerbang `Hash`/`Equal` (`Unit` tidak
-  mengimplementasikan keduanya), bukan penolakan staged khusus `Unit`;
-  lihat konflik terbuka 11.
-  `set(...)`, `set()` butuh konteks `Set[T]`, atau kosong lewat
+  `Float128` ditolak bernama; `Unit` sah lewat `Hash`+`Equal`
+  builtin-nya dan set-nya paling banyak satu elemen): konstruksi
+  hanya literal `set(...)`, `set()` butuh konteks `Set[T]`, atau kosong lewat
   `Set[T].default()` (kontrak `Default` kontainer); tanpa
   konstruktor `new`/`from`.
   `insert(value: T) -> Bool` receiver `ref mut` (`true` baru masuk,
@@ -592,11 +593,8 @@ menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
   `is_empty() -> Bool` receiver `ref`; `scan item over set` meminjam
   set, elemen `ref T` (plain maupun owned).
 - **`Map[K, V]`** (syarat `K: Hash`, `K: Equal`; `V` bebas termasuk
-  drop; borrowed/`Float128` ditolak bernama, `Unit` staged):
-  **[conflict]** Perilaku aktual membelah posisi itu: kunci
-  `Map[Unit, V]` ditolak gerbang `Hash`/`Equal`, tetapi value
-  `Map[K, Unit]` check + native exact; teks staged di atas tidak
-  dihapus sampai Setya memutuskan (konflik terbuka 11).
+  drop; borrowed/`Float128` ditolak bernama; `Unit` sah sebagai
+  kunci — satu kunci, insert mengganti value — dan sebagai value):
   konstruksi literal `map{k: v, ...}`, `map{}` butuh konteks
   `Map[K, V]`, atau kosong lewat `Map[K, V].default()`. `insert(key: K, value: V) -> Maybe[V]` receiver
   `ref mut`, must-use (`None` kunci baru; `Some(value_lama)` value
@@ -613,11 +611,8 @@ menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
   tidak pernah bisa diubah di dalam map. `get_mut` tidak diputuskan
   dan staged bernama; ganti value lewat `insert` ulang.
 - **`Queue[T]`** (tanpa syarat hash; elemen bebas termasuk drop,
-  borrowed/`Float128` ditolak bernama, `Unit` staged): konstruksi
-  **[conflict]** Perilaku aktual: `Queue[Unit]` check + native exact
-  (slot dummy seperti `Vec[Unit]`), bertentangan dengan teks staged
-  di atas; teks itu dipertahankan sampai Setya memutuskan
-  (konflik terbuka 11).
+  borrowed/`Float128` ditolak bernama; `Queue[Unit]` sah, native
+  slot dummy seperti `Vec[Unit]`): konstruksi
   `Queue[T].default()` + `push`; literal `Queue` staged ditolak bernama
   bertutor bentuk itu, `Queue.new()` bukan bentuk Cat.
   `push(value: T)` receiver `ref mut` (belakang, OOM abort),
@@ -696,8 +691,9 @@ Inventaris permukaan yang melacaknya:
    implementasi `Hash` manual yang buruk adalah bug logika, tidak pernah
    memory-unsafe). Storage/literal/method `Set`/`Map`/`Queue` diterima
    native pada gate integrasi 24 Des 2026 dan kelima labelnya naik
-   [diterima compiler]; sisa konfliknya hanya posisi `Unit`
-   (konflik terbuka 11).
+   [diterima compiler]; sisa konflik posisi `Unit` ditutup
+   keputusan Setya 24 Des 2026 (`Unit` `Hash`+`Equal` builtin,
+   butir 11 selesai).
 7. **[conflict] Bentuk permukaan `of`.** Generic `of` dikecualikan Setya
    20 Des 2026: boleh dipakai dengan penyesuaian desain saat ini, tetapi
    bentuk penyesuaiannya keputusan terbuka Setya. Ia tidak dipin ditolak
@@ -728,25 +724,24 @@ Inventaris permukaan yang melacaknya:
     tanpa kontrak ratifikasi (misalnya `Vec.truncate`/`clear`/`reserve`)
     tetap staged dan ditolak bernama. Dokumen ini tidak menaikkan builtin
     mana pun menjadi semantik normatif.
-11. **[conflict] `Unit` di `Set`/`Map`/`Queue`.** Teks keputusan
-    24 Des 2026 (butir 15; PRD bagian akhir) menyatakan elemen `Unit`
-    `Set` ditolak bernama dan `Unit` di `Map`/`Queue` staged, mengikuti
-    batas elemen butir 5. Perilaku compiler aktual (probe + fixture
-    `revise_smq_unit_elements.cat` exact debug+release, negatif
-    `revise_smq_bad_unit_set.cat`/`revise_smq_bad_unit_map_key.cat`,
-    24 Des 2026): `Queue[Unit]` dan value `Map[K, Unit]` check dan
-    berjalan native (slot dummy satu byte seperti `Vec[Unit]`, butir
-    12: `Unit` nilai tersimpan, elemen koleksi tidak dibatasi butir 5),
-    sedangkan `Set[Unit]` dan kunci `Map[Unit, V]` ditolak di check
-    semata karena `Unit` tidak mengimplementasikan `Hash`/`Equal` —
-    shape berfield `Unit` tetap bisa jadi kunci lewat
-    `implements ... with Hash`/`Equal` manual (`@derive(Hash, Equal)`
-    atasnya ditolak per field). Jadi larangan normatifnya tidak ditegakkan
-    apa adanya di posisi non-kunci, dan alasan penolakan di posisi
-    kunci berbeda dari teksnya. Dokumen ini tidak memilih: pilihannya
-    keputusan Setya — (a) ratifikasi perilaku aktual (non-kunci bebas,
-    kunci tetap tanpa `Hash`/`Equal`), (b) tegakkan staged dengan
-    penolakan bernama khusus `Unit` di `Queue`/value `Map`, atau
-    (c) beri `Unit` `Hash`/`Equal` builtin sehingga `Set[Unit]`/
-    `Map[Unit, V]` ikut sah. Sampai diputuskan, fixture di atas memin
-    perilaku aktual apa adanya, bukan ratifikasi.
+11. **[selesai 24 Des 2026] `Unit` di `Set`/`Map`/`Queue`.** Dulu
+    konflik terbuka: teks keputusan 24 Des 2026 (butir 15; PRD bagian
+    akhir) menyatakan elemen `Unit` `Set` ditolak bernama dan `Unit`
+    di `Map`/`Queue` staged, sedangkan compiler menjalankan
+    `Queue[Unit]`/value `Map[K, Unit]` native dan menolak
+    `Set[Unit]`/kunci `Map[Unit, V]` hanya lewat gerbang
+    `Hash`/`Equal`. Setya menutupnya 24 Des 2026 dengan opsi (c):
+    `Unit` mendapat `Hash`+`Equal` builtin — hash satu konstanta
+    tetap untuk semua nilai `Unit`, equality selalu `true`, tanpa
+    membaca memori elemen zero-size. Maka `Set[Unit]` sah (paling
+    banyak satu elemen; insert kedua duplikat biasa), `Map[Unit, V]`
+    sah (tepat satu kunci; insert mengganti value, value lama kembali
+    `Maybe[V]` must-use; remove lalu insert lagi seperti kunci lain),
+    `@derive(Hash, Equal)` pada shape berfield `Unit` sah (field itu
+    menyumbang konstanta hash dan equality `true`), bound generik
+    `with T: Hash`/`T: Equal` terinstansiasi `Unit` sah, dan
+    `Queue[Unit]`/value `Map[K, Unit]` tetap native apa adanya.
+    `Float` tetap bukan kunci. Bukti: fixture
+    `revise_smq_unit_hash_equal.cat` exact debug+release di samping
+    `revise_smq_unit_elements.cat`, changelog
+    `2026-12-24-unit-hash-equal.md`.

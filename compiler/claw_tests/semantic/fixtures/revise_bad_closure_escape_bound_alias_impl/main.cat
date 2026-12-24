@@ -1,0 +1,17 @@
+// The other alias direction: contract and storing implementation
+// are `share` in `src.lib` under the spelling `Runner`; the local
+// template bounds on the import alias `Handler`. The instantiation
+// still selects the storing implementation, so `check` rejects
+// the borrow-capture creation (CAT0202) even though a call-only
+// implementation of the same contract is in the program.
+import src.lib.{ Runner as Handler, Stash }
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Handler {
+    return v.run(f)
+}
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash.new()
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](1))
+    return 0
+}

@@ -87,7 +87,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | `val (a, b) = tuple` destructuring (bersarang) | bongkar tuple plain konkret; batas owned/view ditolak bernama | N | SFI; FFI F-STMT-04 |
 | `shape Name { field: Type }` | tipe produk nominal; field borrowed dilarang di shape biasa | N | SFI; FFI F-DECL-05 |
 | `view shape Name[s] { field: ref[s] T }` | shape pembawa borrow ter-scope lokal | N | SFI; FFI F-DECL-06 |
-| `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja | N | SFI; FFI F-DECL-07 |
+| `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja; varian payload-less (semua/campuran) native di binding beranotasi/parameter/return/field shape/elemen Vec-Array-Map/pick/`is`/derive Show, operand perbandingan `color == green` mengambil expected type dari operand choice lain; nama case telanjang tanpa expected type ditolak `CAT0116` bernama choice-nya + tutor anotasi (bukan `Undefined variable`), ambigu dua choice dinamai keduanya, salah kapital dinamai ejaan persisnya | N | SFI; FFI F-DECL-07; CL24 choice-payloadless (`revise_choice_payloadless_native.cat` exact debug+release + 4 fixture bad bare-variant/carrier) |
 | payload choice bernama (deklarasi/pattern/konstruksi) | ditolak + hint bungkus shape | R | SFI; FFI F-DECL-07 |
 | payload choice borrowed (`ref`/`Str`/`Span[T]`, termasuk `Maybe[Span[T]]`/`Maybe[Str]`/`Result[ref T, ArenaError]` bersarang dan payload kedua) | payload choice wajib owned seperti field shape biasa; borrow tidak dilacak masuk choice, jadi ditolak `CAT0114` bertutor simpan owned/keep local | R | CL23 choice-span-payload (`revise_bad_choice_span_payload.cat` + 3 fixture sejenis) |
 | `contract Name { fn ... }` signature saja | kontrak perilaku; body metode bukan default method | C | FFI F-DECL-08 (MIR tanpa representasi contract) |
@@ -253,9 +253,9 @@ itu juga (fixture exact debug+release + fault-injection OOM).
 | `replace(i, v)` Array/Vec `ref mut` | ambil elemen keluar, bounds-check semua mode | N | BM replace; STATUS Span range |
 | index sebagai borrow, move-out elemen owned | elemen owned dibaca lewat borrow, keluar lewat `replace`/`pop` | N | STATUS Span range collection elements |
 | elemen borrowed/`Float128` di Vec/Span | ditolak check bernama | R | SFI Vec/Span rows; BM |
-| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks, `@derive(Hash, Equal)` shape, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan Setya 24 Des 2026); `Unit` bukan kunci (`Set[Unit]`/`Map[Unit, V]` ditolak gerbang `Hash`/`Equal`) tetapi value `Map[K, Unit]` native — konflik tercatat PRD/spec-semantics 11 | N | `revise_set_map_queue_native.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue 24 Des 2026 |
+| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks/`Unit`, `@derive(Hash, Equal)` shape termasuk berfield `Unit`, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan Setya 24 Des 2026); `Unit` kunci sah lewat `Hash` konstanta tetap + `Equal` selalu `true` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11): `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` satu kunci insert ganti value, value `Map[K, Unit]` native | N | `revise_set_map_queue_native.cat` + `revise_smq_unit_hash_equal.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue + `Unit` `Hash`/`Equal` 24 Des 2026 |
 | `set(...)`, `map{...}`, `Set[T].default()`/`Map[K, V].default()` kosong, metode Set/Map (`insert/get/contains/remove/len/is_empty`, `scan` Set `ref T` / Map `entry: ref (K, V)`) | semantik Setya 24 Des 2026: urutan insertion deterministik bebas hash/collision, duplikat pertahankan kunci+posisi pertama (Map ganti value, kembalikan lama `Maybe[V]` must-use; Set `insert -> Bool`, argumen duplikat di-drop tepat sekali), `get(ref K) -> Maybe[ref V]` meminjam owner, literal = insert berurutan, remove menggeser dan insert ulang masuk akhir, OOM insert abort `fatal: collection allocation failed.` | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_smq_set_map_queue.cat` check; alloc-fault Set/Map insert abort; changelog `2026-12-24-set-map-queue-hash-equal` |
-| `Queue[T]` tipe, `Queue[T].default()`, `push/try_push/pop/len/is_empty`, `scan` depan-ke-belakang `ref T` | semantik Setya 24 Des 2026 cermin `Vec`: FIFO, `pop -> Maybe[T]` must-use tidak panic, `push` OOM abort, `try_push -> Maybe[T]` kembalikan elemen saat OOM tanpa mengubah antrean; literal `Queue` staged bertutor `Queue[T].default()` + `push`, `Queue.new()` bukan bentuk Cat; `Queue[Unit]` native exact walau teks keputusan menyebut `Unit` staged — konflik tercatat PRD/spec-semantics 11 (`revise_smq_unit_elements.cat`) | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_queue_try_push_oom.cat` fault-injection exact + alloc/free report; PRD keputusan 24 Des 2026 |
+| `Queue[T]` tipe, `Queue[T].default()`, `push/try_push/pop/len/is_empty`, `scan` depan-ke-belakang `ref T` | semantik Setya 24 Des 2026 cermin `Vec`: FIFO, `pop -> Maybe[T]` must-use tidak panic, `push` OOM abort, `try_push -> Maybe[T]` kembalikan elemen saat OOM tanpa mengubah antrean; literal `Queue` staged bertutor `Queue[T].default()` + `push`, `Queue.new()` bukan bentuk Cat; `Queue[Unit]` native exact slot dummy seperti `Vec[Unit]` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11; `revise_smq_unit_elements.cat`) | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_queue_try_push_oom.cat` fault-injection exact + alloc/free report; PRD keputusan 24 Des 2026 |
 | `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | heap homogen, `alloc` → `Id[T]`, OOM abort/`None`, reset drop terbalik tepat sekali | N | STATUS Arena final; BM Arena |
 | `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot | N | STATUS Arena final Pool; BM Pool |
 | `Id[T]` simpan di Array/Vec/Span, `==`/`!=` | self-reference lewat id indeks+generasi+tag | N | STATUS Arena final; FFI F-BUILTIN-06 |
@@ -970,3 +970,22 @@ compiler tidak dijalankan lokal (bukti CI).
   `[diputuskan]`→`[diterima compiler]` (509 ID,
   101/284/124). `Show` Set/Map/Queue, `get_mut`, indeks, dan
   literal Queue tetap R/staged bernama.
+
+### `Unit` `Hash`+`Equal` builtin (keputusan Setya 24 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  121/6/62/2 dari 191; kelompok 7 tetap 15/0/5/0). Yang berubah
+  cakupan di dalam entri `Set[T]`/`Map[K, V]` dan `Queue[T]` yang
+  sudah N: konflik posisi `Unit` (PRD/spec-semantics 11) ditutup
+  Setya dengan memberi `Unit` `Hash`+`Equal` builtin — hash satu
+  konstanta tetap, equality selalu `true` — sehingga `Set[Unit]`
+  (paling banyak satu elemen), kunci `Map[Unit, V]` (satu kunci,
+  insert ganti value), `().hash()`/`equal(ref)` langsung, bound
+  generik `with T: Hash`/`T: Equal` terinstansiasi `Unit`, dan
+  `@derive(Hash, Equal)` shape berfield `Unit` semuanya native
+  exact debug+release (`revise_smq_unit_hash_equal.cat`); negatif
+  frontend lama `revise_smq_bad_unit_set/map_key` dihapus karena
+  bentuknya kini sah. `Float` tetap bukan kunci. Ledger G2: tanpa
+  baris/label baru (509 ID, 101/284/124 tetap); teks
+  `G2-PRD-2-HASH-EQUALITY`/`G2-PRD-2-EQUALITY` dan celah
+  `G2-PRD-22-CHAR-STRING-UNIT` disamakan ke keputusan ini.

@@ -828,6 +828,333 @@ void testCarrierRebindPayloadlessFlow() {
     }
 }
 
+void testCarrierRebindCandidateCallFlow() {
+    // A carrier result whose borrow source is not body-proven
+    // (contract/generic-bound method, unproven export summary)
+    // carries the candidate may-set stamp: provenance is the
+    // borrow-typed inputs, so rebinding from such a call
+    // replaces the carrier's previous roots with exactly the
+    // candidate roots. An owner outside the candidate set is
+    // released; every candidate owner stays borrowed; an
+    // unstamped (unknown) call result stays conservative and
+    // keeps the previous roots.
+    const std::string localKey = "$local.binding.1";
+    const std::string aKey = "$local.binding.2";
+    const std::string bKey = "$local.binding.3";
+    const std::string cKey = "$local.binding.4";
+    const std::string hKey = "$local.binding.5";
+    const std::string maybeSpan = "Maybe[Span[Int32]]";
+    const auto someSpan = [&](const std::string& spanTemp,
+                              const std::string& resultTemp,
+                              const std::string& ownerName,
+                              const std::string& ownerKey) {
+        return std::vector<MirInst>{
+            borrowCall(spanTemp, ownerName, ownerKey, "Span[Int32]"),
+            choiceMake(resultTemp, maybeSpan, "Some",
+                       {carrierValue(spanTemp, "Span[Int32]")})};
+    };
+    const auto append = [](std::vector<MirInst>& insts,
+                           std::vector<MirInst> more) {
+        insts.insert(insts.end(), more.begin(), more.end());
+    };
+    const auto refArg = [](const std::string& name,
+                           const std::string& key) {
+        MirValue arg = owned(name, key);
+        arg.type = "Vec[Int32]";
+        arg.useKind = MirUseKind::Borrow;
+        return arg;
+    };
+    // h.pick_view(a, b) through a generic bound: owned
+    // receiver in builtinReceiver, two ref arguments, result
+    // stamped with the candidate may-set (or, with
+    // `stamped` false, the unknown foreign/builtin shape).
+    const auto candidateCall = [&](const std::string& result,
+                                   const std::string& firstName,
+                                   const std::string& firstKey,
+                                   const std::string& secondName,
+                                   const std::string& secondKey,
+                                   bool stamped) {
+        MirCallInst call;
+        call.result = result;
+        call.callee = "h.pick_view";
+        call.builtinTag = std::string("Generic.method");
+        call.builtinReceiver = owned("h", hKey);
+        call.receiverParamKind = MirPlaceKind::Owned;
+        call.args = {refArg(firstName, firstKey),
+                     refArg(secondName, secondKey)};
+        call.argParamKinds = {MirPlaceKind::Ref, MirPlaceKind::Ref};
+        call.borrowFromCandidateInputs = stamped;
+        call.type = maybeSpan;
+        call.span = IrSpan{15, 1};
+        return call;
+    };
+    const auto entryWithCarrier = [&]() {
+        std::vector<MirInst> insts{bindOwned("local", localKey),
+                                   bindOwned("a", aKey),
+                                   bindOwned("b", bKey),
+                                   bindOwned("h", hKey)};
+        append(insts, someSpan("%t0", "%t1", "local", localKey));
+        insts.push_back(carrierBind("c", cKey, "%t1", maybeSpan));
+        return insts;
+    };
+
+    // Straight rebind from a candidate call over other owners:
+    // mutating the previous owner while the carrier is still
+    // used passes, and the carrier is tracked. Mutating a
+    // candidate owner conflicts: the result may borrow it.
+    {
+        std::vector<MirInst> insts = entryWithCarrier();
+        insts.push_back(
+            candidateCall("%t2", "a", aKey, "b", bKey, true));
+        insts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        insts.push_back(redefine("local", localKey));
+        insts.push_back(useCarrier("c", cKey));
+        insts.push_back(ret());
+        const MirFunction clean = fn({block("entry", insts)});
+        expect(definite(allFindings(clean)) == 0,
+               "rebind from candidate call releases previous owner");
+        expect(untrackedOf(clean) == 0,
+               "candidate call carrier rebind is tracked");
+
+        for (const auto& owner :
+             {std::pair{"a", aKey}, std::pair{"b", bKey}}) {
+            std::vector<MirInst> badInsts = entryWithCarrier();
+            badInsts.push_back(
+                candidateCall("%t2", "a", aKey, "b", bKey, true));
+            badInsts.push_back(
+                carrierStore("c", cKey, "%t2", maybeSpan));
+            badInsts.push_back(redefine(owner.first, owner.second));
+            badInsts.push_back(useCarrier("c", cKey));
+            badInsts.push_back(ret());
+            const MirFunction bad = fn({block("entry", badInsts)});
+            expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                           MirFindingSeverity::Definite),
+                   "candidate owner stays borrowed after rebind");
+        }
+
+        // The call really may borrow the mutated owner when
+        // that owner is one of its candidate inputs.
+        std::vector<MirInst> badInsts = entryWithCarrier();
+        badInsts.push_back(
+            candidateCall("%t2", "local", localKey, "b", bKey, true));
+        badInsts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        badInsts.push_back(redefine("local", localKey));
+        badInsts.push_back(useCarrier("c", cKey));
+        badInsts.push_back(ret());
+        const MirFunction bad = fn({block("entry", badInsts)});
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "candidate call borrowing mutated owner conflicts");
+    }
+
+    // An unstamped call result is unknown provenance: the
+    // rebind keeps the previous roots (the conservative
+    // foreign/builtin boundary), so the same shape conflicts.
+    {
+        std::vector<MirInst> insts = entryWithCarrier();
+        insts.push_back(
+            candidateCall("%t2", "a", aKey, "b", bKey, false));
+        insts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        insts.push_back(redefine("local", localKey));
+        insts.push_back(useCarrier("c", cKey));
+        insts.push_back(ret());
+        const MirFunction bad = fn({block("entry", insts)});
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "unknown call rebind keeps previous owner");
+    }
+
+    // An unproven derived source (borrowSourceArg) beside the
+    // candidate stamp: every candidate stays borrowed, not
+    // only the derived one, and the previous owner is released.
+    {
+        const auto unprovenCall = [&]() {
+            MirCallInst call =
+                candidateCall("%t2", "a", aKey, "b", bKey, true);
+            call.borrowSourceArg = 0;
+            return call;
+        };
+        std::vector<MirInst> cleanInsts = entryWithCarrier();
+        cleanInsts.push_back(unprovenCall());
+        cleanInsts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        cleanInsts.push_back(redefine("local", localKey));
+        cleanInsts.push_back(useCarrier("c", cKey));
+        cleanInsts.push_back(ret());
+        const MirFunction clean = fn({block("entry", cleanInsts)});
+        expect(definite(allFindings(clean)) == 0,
+               "unproven call rebind releases previous owner");
+
+        std::vector<MirInst> badInsts = entryWithCarrier();
+        badInsts.push_back(unprovenCall());
+        badInsts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        badInsts.push_back(redefine("b", bKey));
+        badInsts.push_back(useCarrier("c", cKey));
+        badInsts.push_back(ret());
+        const MirFunction bad = fn({block("entry", badInsts)});
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "unproven call keeps non-derived candidate borrowed");
+    }
+
+    MirBranchInst branch;
+    branch.condition = value("flag");
+    branch.trueLabel = "then";
+    branch.falseLabel = "else";
+    branch.span = IrSpan{16, 1};
+
+    // Conditional candidate rebind: one path still holds
+    // Some(local view), so mutating after the join conflicts.
+    // Rebinding in both branches releases the previous owner.
+    {
+        std::vector<MirInst> entry = entryWithCarrier();
+        entry.push_back(branch);
+        const auto rebindBranch = [&](const std::string& temp) {
+            return std::vector<MirInst>{
+                candidateCall(temp, "a", aKey, "b", bKey, true),
+                carrierStore("c", cKey, temp, maybeSpan),
+                go("join")};
+        };
+        const MirFunction bad = fn({
+            block("entry", entry),
+            block("then", rebindBranch("%t2")),
+            block("else", {go("join")}),
+            block("join", {redefine("local", localKey),
+                           useCarrier("c", cKey), ret()}),
+        });
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "conditional candidate rebind keeps previous owner");
+        const MirFunction clean = fn({
+            block("entry", entry),
+            block("then", rebindBranch("%t2")),
+            block("else", rebindBranch("%t3")),
+            block("join", {redefine("local", localKey),
+                           useCarrier("c", cKey), ret()}),
+        });
+        expect(definite(allFindings(clean)) == 0,
+               "both branches candidate rebind releases owner");
+    }
+
+    // A copy snapshots the old provenance: rebinding the
+    // original from a candidate call does not release the
+    // previous owner while the copy is still used.
+    {
+        const std::string copyKey = "$local.binding.6";
+        MirBindingInst copy;
+        copy.name = "again";
+        copy.type = maybeSpan;
+        copy.init = carrierValue("c", maybeSpan);
+        copy.init->bindingKey = cKey;
+        copy.bindingKey = copyKey;
+        copy.placeKind = MirPlaceKind::Carrier;
+        copy.span = IrSpan{17, 1};
+        std::vector<MirInst> insts = entryWithCarrier();
+        insts.push_back(copy);
+        insts.push_back(
+            candidateCall("%t2", "a", aKey, "b", bKey, true));
+        insts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        insts.push_back(redefine("local", localKey));
+        insts.push_back(useCarrier("again", copyKey));
+        insts.push_back(useCarrier("c", cKey));
+        insts.push_back(ret());
+        const MirFunction bad = fn({block("entry", insts)});
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "carrier copy keeps owner after candidate rebind");
+    }
+
+    // A carrier-typed candidate argument contributes its own
+    // roots: Some(a view) as an argument keeps `a` borrowed
+    // and releases the previous owner.
+    {
+        const auto carrierArgCall = [&]() {
+            MirCallInst call;
+            call.result = "%t4";
+            call.callee = "h.pick_carrier";
+            call.builtinTag = std::string("Generic.method");
+            call.builtinReceiver = owned("h", hKey);
+            call.receiverParamKind = MirPlaceKind::Owned;
+            call.args = {carrierValue("%t3", maybeSpan),
+                         carrierValue("%t5", maybeSpan)};
+            call.argParamKinds = {MirPlaceKind::Carrier,
+                                  MirPlaceKind::Carrier};
+            call.borrowFromCandidateInputs = true;
+            call.type = maybeSpan;
+            call.span = IrSpan{18, 1};
+            return call;
+        };
+        const auto build = [&](const std::string& mutateName,
+                               const std::string& mutateKey) {
+            std::vector<MirInst> insts = entryWithCarrier();
+            append(insts, someSpan("%t2", "%t3", "a", aKey));
+            insts.push_back(
+                choiceMake("%t5", maybeSpan, "None", {}));
+            insts.push_back(carrierArgCall());
+            insts.push_back(
+                carrierStore("c", cKey, "%t4", maybeSpan));
+            insts.push_back(redefine(mutateName, mutateKey));
+            insts.push_back(useCarrier("c", cKey));
+            insts.push_back(ret());
+            return fn({block("entry", insts)});
+        };
+        expect(definite(allFindings(build("local", localKey))) == 0,
+               "carrier candidate argument releases previous owner");
+        expect(hasCode(allFindings(build("a", aKey)),
+                       "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "carrier candidate argument keeps its owner borrowed");
+    }
+
+    // An Fn-typed candidate argument contributes its captures:
+    // a closure capturing `local` keeps `local` borrowed after
+    // the rebind, even with a plain parameter kind stamp.
+    {
+        const std::string fKey = "$local.binding.7";
+        MirCallInst create;
+        create.result = std::string("%t2");
+        create.callee = "closure#0";
+        create.builtinTag = std::string("Closure.create");
+        create.args = {owned("local", localKey)};
+        create.argParamKinds = {MirPlaceKind::Ref};
+        create.type = "fn() -> Maybe[Span[Int32]]";
+        create.span = IrSpan{19, 1};
+        MirBindingInst fBind;
+        fBind.name = "make";
+        fBind.type = "fn() -> Maybe[Span[Int32]]";
+        fBind.init = value("%t2");
+        fBind.init->placeKind = MirPlaceKind::Ref;
+        fBind.bindingKey = fKey;
+        fBind.placeKind = MirPlaceKind::Ref;
+        fBind.span = IrSpan{20, 1};
+        MirCallInst call;
+        call.result = "%t3";
+        call.callee = "h.pick_with";
+        call.builtinTag = std::string("Generic.method");
+        call.builtinReceiver = owned("h", hKey);
+        call.receiverParamKind = MirPlaceKind::Owned;
+        MirValue fnArg = value("make", fKey);
+        fnArg.type = "fn() -> Maybe[Span[Int32]]";
+        fnArg.placeKind = MirPlaceKind::Plain;
+        call.args = {fnArg, refArg("a", aKey)};
+        call.argParamKinds = {MirPlaceKind::Plain, MirPlaceKind::Ref};
+        call.borrowFromCandidateInputs = true;
+        call.type = maybeSpan;
+        call.span = IrSpan{21, 1};
+        std::vector<MirInst> insts = entryWithCarrier();
+        insts.push_back(create);
+        insts.push_back(fBind);
+        insts.push_back(call);
+        insts.push_back(carrierStore("c", cKey, "%t3", maybeSpan));
+        insts.push_back(redefine("local", localKey));
+        insts.push_back(useCarrier("c", cKey));
+        insts.push_back(ret());
+        const MirFunction bad = fn({block("entry", insts)});
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "Fn candidate argument keeps captured owner borrowed");
+    }
+}
+
 void testPickTryTokenInheritance() {
     const std::string arenaKey = "$local.binding.1";
     const std::string nodeKey = "$local.binding.2";

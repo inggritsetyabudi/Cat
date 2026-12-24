@@ -349,6 +349,22 @@ struct MirCallInst {
     // The result is a static borrow (a view-returning fn/method
     // whose every return is static text): it borrows no owner.
     bool borrowStaticResult = false;
+    // The result carries a borrow but no single source is
+    // body-proven: a contract/generic-bound method or an export
+    // summary whose conservative signature derivation is
+    // ambiguous (several borrow-typed inputs, no view receiver)
+    // or merely unproven (one derived source the defining body
+    // did not prove). Provenance is then the may-set of the
+    // borrow-typed inputs (receiver and arguments, Fn-typed
+    // included), mirroring the frontend multi-candidate guard:
+    // a safe implementation can only hand back a borrow of a
+    // borrow-typed input or a static, so an owner outside that
+    // set is not borrowed by the result. A body-proven exact
+    // source, a static result, a closure call (its own may-set
+    // stamp above), a builtin, and a foreign call never carry
+    // this stamp; those results keep their existing provenance
+    // (foreign/builtin unstamped results stay unknown).
+    bool borrowFromCandidateInputs = false;
     IrSpan span;
     // Monomorphization type arguments of a generic call, and the
     // contract a method call resolved through (PRD section 22
@@ -356,6 +372,13 @@ struct MirCallInst {
     // Generic.call, Generic.method, Show.show, Default.default.
     std::vector<std::string> typeArgs;
     std::string contractName;
+    // Defining-module identity of that contract
+    // (`src.lib::Runner`, `builtin::Show`): the spelling above is
+    // the one in the call's module, so an import alias
+    // (`Runner as Handler`) spells the same contract differently
+    // at the bound and at the implementation. Dispatch
+    // resolution keys on this identity, never the spelling.
+    std::string contractIdentity;
     // Ownership category of each parameter, stamped at lowering
     // from the resolved signature (builtin, foreign, closure,
     // print/f-string, and user calls alike), aligned with args
@@ -475,6 +498,11 @@ struct MirFunction {
     std::vector<std::string> typeParams;
     std::vector<BoundInfo> bounds;
     std::string contractName;
+    // Defining-module identity of `contractName` (see
+    // MirCallInst::contractIdentity): an implementation written
+    // through an import alias carries the alias spelling here
+    // and the defining module's identity beside it.
+    std::string contractIdentity;
     size_t spanLine = 0;
     size_t spanColumn = 0;
     std::vector<MirParam> params;

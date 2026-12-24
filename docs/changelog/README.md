@@ -2,8 +2,14 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (302 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (308 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-24-closure-bound-contract-alias.md`](./2026-12-24-closure-bound-contract-alias.md) — Identitas kontrak di MIR/LIR: dispatch bound lewat alias impor paritas `check`/build — 24 Des 2026
+- [`2026-12-24-mir-carrier-rebind-call-candidates.md`](./2026-12-24-mir-carrier-rebind-call-candidates.md) — Presisi dataflow MIR: rebind carrier dari call tak terbukti — 24 Des 2026
+- [`2026-12-24-choice-payloadless-variants.md`](./2026-12-24-choice-payloadless-variants.md) — Varian payload-less choice pengguna: audit + expected type perbandingan — 24 Des 2026
+- [`2026-12-24-dead-code-release-error-order.md`](./2026-12-24-dead-code-release-error-order.md) — Dead code release tidak lagi menutupi error sema — 24 Des 2026
+- [`2026-12-24-queue-zero-size-element-staged.md`](./2026-12-24-queue-zero-size-element-staged.md) — Elemen zero-size non-`Unit` di koleksi: penolakan bernama dirapikan, layout belum diratifikasi — 24 Des 2026
+- [`2026-12-24-unit-hash-equal.md`](./2026-12-24-unit-hash-equal.md) — `Unit` `Hash`+`Equal` builtin: konflik Set/Map/Queue ditutup — 24 Des 2026
 - [`2026-12-24-set-map-stored-hash-slots.md`](./2026-12-24-set-map-stored-hash-slots.md) — Set/Map menyimpan hash per slot: lookup tanpa hitung ulang, benchmark sebelum/sesudah — 24 Des 2026
 - [`2026-12-24-closure-bound-dispatch-escape.md`](./2026-12-24-closure-bound-dispatch-escape.md) — Ringkasan closure sensitif-instansiasi: escape lewat dispatch bound-contract ditolak `check` — 24 Des 2026
 - [`2026-12-24-mir-carrier-rebind-payloadless.md`](./2026-12-24-mir-carrier-rebind-payloadless.md) — Presisi dataflow MIR: rebind carrier payload-less — 24 Des 2026
