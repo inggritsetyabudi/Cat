@@ -211,11 +211,13 @@ std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProje
         project.config.has_value() && !project.config->name.empty()
             ? project.config->name
             : project.units[project.entryIndex].path.stem().string();
+    const std::string fileName =
+        sanitizeStem(preferredName) + std::string(nativeExecutableSuffix());
     if (project.structuredPackage) {
         return project.packageRoot / "target" /
-            (profile == NativeBuildProfile::Release ? "release" : "debug") / sanitizeStem(preferredName);
+            (profile == NativeBuildProfile::Release ? "release" : "debug") / fileName;
     }
-    return project.packageRoot / "build" / (sanitizeStem(preferredName) + ".exe");
+    return project.packageRoot / "build" / fileName;
 }
 
 std::filesystem::path buildNativeExecutable(

@@ -640,12 +640,12 @@ int main(int argc, char** argv) {
                 }
 #endif
             } else {
-                std::filesystem::path outputPath = outputArg.empty()
+                // An explicit output path is used exactly as given;
+                // only the default name carries the target OS
+                // executable suffix (see nativeExecutableSuffix).
+                const std::filesystem::path outputPath = outputArg.empty()
                     ? claw::driver::defaultNativeOutputPath(project, buildProfile)
                     : resolveOutputPath(outputArg);
-                if (!outputPath.has_extension() && !outputArg.empty()) {
-                    outputPath += ".exe";
-                }
                 buildProgress.setContext(buildUnitContext(project, project.units[project.entryIndex], projectName));
                 const auto builtPath = claw::driver::buildNativeExecutable(
                     project,

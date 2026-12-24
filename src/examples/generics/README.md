@@ -13,7 +13,7 @@ ditolak bernama di admission, bukan jalan diam-diam.
 generik pada argumen konkret seperti `Box[String].default()`.
 
 Compile+run dari root repo:
-`claw build src/examples/generics/main.cat /tmp/generics.exe && /tmp/generics.exe`
+`claw build src/examples/generics/main.cat /tmp/generics && /tmp/generics`
 
 Output diharapkan (dijaga exact oleh ctest `public-examples-default`):
 

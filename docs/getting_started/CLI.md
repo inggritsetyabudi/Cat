@@ -48,8 +48,8 @@ For structured packages rooted at `main.cat`, MIR/LIR/LLVM output includes the l
 ```bash
 claw check ./hello.cat
 claw validate ./my-app
-claw build ./my-app ./out/my-app.exe
-claw build --release ./my-app ./out/my-app-release.exe
+claw build ./my-app ./out/my-app
+claw build --release ./my-app ./out/my-app-release
 claw hir ./hello.cat > ./hello.hir
 claw mir ./hello.cat > ./hello.mir
 claw lir ./hello.cat > ./hello.lir
@@ -61,7 +61,7 @@ The examples assume you have created the referenced source files/workspace. Pass
 
 ## Build output and runtime
 
-The output path must not be one of the program's own source files: `claw build main.cat main.cat` (including `./main.cat`, a symlink, or a hard link to a loaded unit) is refused before anything is written, instead of replacing the source with the executable. Without an output argument, Claw writes `build/<name>.exe` under the package root. `<name>` comes from the manifest project name when available, otherwise the entry file stem; unsupported filename characters are sanitized. An explicit output without an extension receives `.exe`. The extension is a naming convention, not cross-compilation: Linux builds remain Linux binaries.
+The output path must not be one of the program's own source files: `claw build main.cat main.cat` (including `./main.cat`, a symlink, or a hard link to a loaded unit) is refused before anything is written, instead of replacing the source with the executable. Without an output argument, Claw writes `build/<name>` under the package root, with the target OS executable suffix (`.exe` on Windows, no extension on Linux/macOS). `<name>` comes from the manifest project name when available, otherwise the entry file stem; unsupported filename characters are sanitized. An explicit output path is used exactly as given, with no suffix appended.
 
 On the single `llvm-direct-lld` backend a sibling `.ll` file (verified IR) and `.cat.o` object are retained after success or link failure. A rejection for an unsupported program writes neither and does not create the output directory. Output parent directories are created as needed once emission begins. Artifacts are published through unique staging files renamed over the destination: a symlinked destination is replaced rather than written through, hardlinks are broken rather than mutated, a prior executable's permission bits are preserved (owner-execute added if absent, never widened to group/other), and a failed link leaves the prior executable byte-identical. Giving `--native-backend=` (or `--release`) more than once is an error, never silent last-wins.
 
@@ -89,7 +89,7 @@ A successful debug build ends with:
 
 ```text
 Completed `[debug + unoptimized]` build in 0.123s
-     Output /absolute/path/to/hello.exe
+     Output /absolute/path/to/build/hello
 ```
 
 `--release` prints ``Completed `release` build in ...`` instead. Time is measured with a monotonic clock and the output path is the actual absolute artifact path.
@@ -102,7 +102,7 @@ Completed `[debug + unoptimized]` build in 0.123s
 Hello, Cat!
 ```
 
-The `Running` path is relative to the working directory when the binary lives under it (a project run from its root shows `target/debug/<name>`, a single file shows `build/<name>.exe`), and absolute otherwise. Status lines go to stderr and program output stays on stdout, so redirecting stdout captures only the program. Non-interactive stderr has no animation and no ANSI; on a color terminal the `Completed` summary and the `Running` label are green. `NO_COLOR` or `TERM=dumb` disables color, as for build progress.
+The `Running` path is relative to the working directory when the binary lives under it (a project run from its root shows `target/debug/<name>`, a single file shows `build/<name>`, plus `.exe` on Windows), and absolute otherwise. Status lines go to stderr and program output stays on stdout, so redirecting stdout captures only the program. Non-interactive stderr has no animation and no ANSI; on a color terminal the `Completed` summary and the `Running` label are green. `NO_COLOR` or `TERM=dumb` disables color, as for build progress.
 
 Build diagnostics use `warning[CATxxxx]:`/`error[CATxxxx]:` headers with stable codes, source locations/snippets, tutor `= help:` lines, and available ownership labels. Warning headers are amber (orange-yellow) and error headers red on a color terminal. Other commands retain their existing stage-qualified diagnostic headers. A failed build ends with `error: build failed for ` followed by the project/input name in backticks. Compilation stops when later stages would be invalid; warnings do not prevent continuing. Internal Cat diagnostics print when discovered. On the transitional paths, POSIX Clang stderr is still captured through the existing hardened descriptor and replayed after Clang exits; live streaming and restyling of external diagnostics are not implemented.
 

@@ -5,7 +5,7 @@ Kepemilikan `String`: satu pemilik, pindah saat diteruskan/dikembalikan,
 Diadaptasi dari fixture native `revise_string_owner.cat`.
 
 Compile+run dari root repo:
-`claw build src/examples/ownership/main.cat /tmp/ownership.exe && /tmp/ownership.exe`
+`claw build src/examples/ownership/main.cat /tmp/ownership && /tmp/ownership`
 
 Output diharapkan (dijaga exact oleh ctest `public-examples-default`):
 
