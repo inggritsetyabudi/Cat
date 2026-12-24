@@ -378,22 +378,52 @@ for escape_fixture in \
   fi
 done
 
-# The escape in an imported module is caught too: check lowers
-# every unit like build, and the diagnostic points at the
-# defining file (src/lib.cat), not the entry file.
+# The escape in an imported module is caught too, and every
+# command that runs the MIR gate points the diagnostic at the
+# defining file (src/lib.cat:17:5, with its source snippet),
+# never at the entry file: the span's line/column belong to
+# src/lib.cat, and main.cat has no line 17 to show. The source
+# path travels with the unit into MIR, so check and the
+# MIR -> LIR boundary (lir/llvm/build) agree exactly on code,
+# path, span, and tutor help. Build/llvm run only on the
+# product binary; the frontend-only variant rejects them by
+# name before the gate, and lir pins the same boundary there.
 imported_fixture="$SCRIPT_DIR/fixtures/mir-check-imported-escape/main.cat"
-if gate_output="$("$CLAW_EXE" check "$imported_fixture" 2>&1)"; then
-  echo "check imported-module escape unexpectedly passed" >&2
-  echo "$gate_output" >&2
-  exit 1
+imported_modes=(check lir)
+version_output="$("$CLAW_EXE" --version 2>&1 || true)"
+if [[ "$version_output" != *"no-LLVM frontend-only variant"* ]]; then
+  imported_modes+=(llvm build)
 fi
-if [[ "$gate_output" != *"error[CAT0202]"* ||
-      "$gate_output" != *"src/lib.cat"* ||
-      "$gate_output" != *"part = Some(make().view())"* ||
-      "$gate_output" == *"lifetime"* ]]; then
-  echo "check imported-module escape diagnostic does not point at src/lib.cat" >&2
-  echo "$gate_output" >&2
-  exit 1
-fi
+imported_tmp="$(mktemp -d)"
+trap 'rm -rf "$imported_tmp"' EXIT
+for mode in "${imported_modes[@]}"; do
+  if [[ "$mode" == "build" ]]; then
+    if gate_output="$("$CLAW_EXE" build "$imported_fixture" "$imported_tmp/out" 2>&1)"; then
+      echo "build imported-module escape unexpectedly passed" >&2
+      echo "$gate_output" >&2
+      exit 1
+    fi
+    if [[ -e "$imported_tmp/out" ]]; then
+      echo "build imported-module escape produced an executable" >&2
+      exit 1
+    fi
+  elif gate_output="$("$CLAW_EXE" "$mode" "$imported_fixture" 2>&1)"; then
+    echo "$mode imported-module escape unexpectedly passed" >&2
+    echo "$gate_output" >&2
+    exit 1
+  fi
+  if [[ "$gate_output" != *"error[CAT0202]"* ||
+        "$gate_output" != *"src/lib.cat:17:5"* ||
+        "$gate_output" != *"part = Some(make().view())"* ||
+        "$gate_output" != *"Keep the owner in its own variable first"* ||
+        "$gate_output" == *"mir-check-imported-escape/main.cat"* ||
+        "$gate_output" == *"internal error"* ||
+        "$gate_output" == *"compiler bug"* ||
+        "$gate_output" == *"lifetime"* ]]; then
+    echo "$mode imported-module escape diagnostic does not point at src/lib.cat:17:5" >&2
+    echo "$gate_output" >&2
+    exit 1
+  fi
+done
 
 echo "mir-check tests passed"

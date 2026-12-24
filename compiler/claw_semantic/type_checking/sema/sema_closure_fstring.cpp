@@ -306,6 +306,22 @@ bool SemanticAnalyzer::typeHasShow(const ResolvedType& type) const {
     return typeImplementsContract(peeled, "Show", {});
 }
 
+void SemanticAnalyzer::reportBorrowClosureStore(
+    const Expr* value, const ResolvedType& valueType,
+    const std::string& storedWhere) {
+    if (valueType.name != "Fn" || !valueType.isView()) {
+        return;
+    }
+    reportError(
+        value,
+        "This closure captures by borrow, so it cannot be stored " +
+            storedWhere +
+            " where it may outlive the captured variables. Hint: "
+            "write `move |...| ...` to take ownership of the "
+            "captures, or keep the closure local and only call it.",
+        "CAT0114");
+}
+
 ResolvedType SemanticAnalyzer::analyzeClosureExpr(
     ClosureExpr* closure, const ResolvedType* expectedType) {
     const bool expectedFn = expectedType && expectedType->name == "Fn" &&

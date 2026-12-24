@@ -19,7 +19,6 @@
 #include <chrono>
 #include <filesystem>
 #include <iostream>
-#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -580,7 +579,7 @@ int main(int argc, char** argv) {
             std::vector<claw::frontend::MirUnitView> units;
             units.reserve(project.units.size());
             for (size_t i = 0; i < project.units.size(); ++i) {
-                units.push_back(claw::frontend::MirUnitView{project.units[i].ast.get(), analyzers[i].get(), &ownershipCheckers[i]->result()});
+                units.push_back(claw::frontend::MirUnitView{project.units[i].ast.get(), analyzers[i].get(), &ownershipCheckers[i]->result(), project.units[i].path.string()});
             }
 
             const bool emitWholeProject = project.structuredPackage &&
@@ -599,23 +598,14 @@ int main(int argc, char** argv) {
                 // LIR lowering or codegen runs. Dead-code warnings
                 // above keep their check behavior (CAT0301 stays a
                 // warning here; only release builds promote it).
-                std::map<std::string, std::string> modulePaths;
-                std::map<std::string, size_t> moduleNameCounts;
-                for (const auto& unit : project.units) {
-                    ++moduleNameCounts[unit.ast->name];
-                }
-                for (const auto& unit : project.units) {
-                    // Only unambiguous names map to a file; a
-                    // duplicate module name keeps the entry-file
-                    // fallback rather than pointing at a wrong file.
-                    if (moduleNameCounts[unit.ast->name] == 1) {
-                        modulePaths[unit.ast->name] = unit.path.string();
-                    }
-                }
+                // Each unit carries its source path into MIR
+                // (MirUnitView::sourcePath), so a finding in an
+                // imported module points at that module's file
+                // here and at the MIR -> LIR boundary build uses,
+                // with no per-command path map to keep in sync.
                 const auto program = claw::frontend::buildMirProgram(
                     project.units[project.entryIndex].ast->name, units);
-                claw::frontend::mir_analysis::enforceMirCheck(
-                    program, modulePaths);
+                claw::frontend::mir_analysis::enforceMirCheck(program);
                 std::cout << "Check passed for module: "
                           << project.units[project.entryIndex].ast->name
                           << "\n";
@@ -635,7 +625,9 @@ int main(int argc, char** argv) {
                     program = claw::frontend::buildMirProgram(entryModule, units);
                 } else {
                     claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
-                    program = claw::frontend::MirProgram{entryModule, entryModule + "::main", {mir.lowerModule(project.units[project.entryIndex].ast.get())}};
+                    claw::frontend::MirModule entryMir = mir.lowerModule(project.units[project.entryIndex].ast.get());
+                    entryMir.sourcePath = project.units[project.entryIndex].path.string();
+                    program = claw::frontend::MirProgram{entryModule, entryModule + "::main", {std::move(entryMir)}};
                 }
                 const auto result = claw::frontend::mir_analysis::checkMirProgram(program);
                 std::cout << claw::frontend::mir_analysis::formatMirCheckReport(result);
@@ -646,7 +638,9 @@ int main(int argc, char** argv) {
                 } else {
                     claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
                     const std::string entryModule = project.units[project.entryIndex].ast->name;
-                    const claw::frontend::MirProgram program{entryModule, entryModule + "::main", {mir.lowerModule(project.units[project.entryIndex].ast.get())}};
+                    claw::frontend::MirModule entryMir = mir.lowerModule(project.units[project.entryIndex].ast.get());
+                    entryMir.sourcePath = project.units[project.entryIndex].path.string();
+                    const claw::frontend::MirProgram program{entryModule, entryModule + "::main", {std::move(entryMir)}};
                     std::cout << claw::frontend::emitLirProgram(program);
                 }
             } else if (command == "llvm") {
@@ -659,7 +653,8 @@ int main(int argc, char** argv) {
                 const auto lir = claw::frontend::buildLirProgram(
                     project.units[project.entryIndex].ast->name, units);
                 try {
-                    std::cout << claw::codegen::emitDirectNativeIr(lir, false);
+                    std::cout << claw::codegen::emitDirectNativeIr(
+                        lir, false, claw::driver::moduleSourcePaths(project));
                 } catch (const std::exception& error) {
                     const std::string message = error.what();
                     if (message.rfind("unsupported for native compilation:", 0) != 0) {

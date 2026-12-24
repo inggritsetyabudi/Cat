@@ -24,7 +24,6 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "starts_with",
         "ends_with",
         "contains",
-        "slice",
         "span",
         "try_span",
         "capacity",
@@ -64,13 +63,6 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "saturating_rem",
         "saturating_neg",
         "replace",
-    };
-    return methods.contains(std::string(name));
-}
-
-bool requiresBoundsCheck(std::string_view name) {
-    static const std::unordered_set<std::string> methods = {
-        "slice",
     };
     return methods.contains(std::string(name));
 }
@@ -145,10 +137,13 @@ LirSafetyTag classifyCallSafety(const MirCallInst& call) {
     // Bounded span(a, b) and replace(i, v) panic out of range in
     // every mode (PRD section 22), so LIR carries the bounds
     // requirement; whole-collection span() and try_span (None on
-    // out of range) need no defect edge.
+    // out of range) need no defect edge. Only a call the frontend
+    // tagged as the builtin carries it: a user method that merely
+    // shares the name is an ordinary direct call, never a bounds
+    // check against a receiver it does not have.
     const bool boundedSpan = builtinName == "span" && call.args.size() == 2;
-    return (requiresBoundsCheck(builtinName) || boundedSpan ||
-            builtinName == "replace")
+    return (call.builtinTag.has_value() &&
+            (boundedSpan || builtinName == "replace"))
         ? LirSafetyTag::BoundsCheckRequired
         : LirSafetyTag::ProvenSafe;
 }

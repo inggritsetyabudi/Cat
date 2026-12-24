@@ -66,8 +66,7 @@ appended after them. Families:
            capture, and mutating a borrow capture. Families whose
            rejection lives at native admission rather than `check`
            are kind `*-reject-build`: the product build must reject
-           them with the pinned named diagnostic (admission
-           rejections are named but carry no CAT code today; the
+           them with the pinned coded CAT diagnostic (the
            no-LLVM check-only run can only assert the check
            property for those).
 - mutate   seeded mutations of valid sources (truncation, byte
@@ -1195,11 +1194,13 @@ fn main() -> Int32 {{
 
 
 # Closure reject families whose rejection is only visible at native
-# admission (build), not at `claw check` (probe-verified against the
-# basis compiler: same-scope Vec store, parameter store, Arena
-# store; every other escape family is rejected by `check` with a
-# coded CAT diagnostic).
-CLOSURE_REJECT_BUILD_FAMILIES = {8, 9, 10}
+# admission (build), not at `claw check`: the parameter store
+# (family 9), where only the admission param-escape proof sees that
+# the callee stores its closure argument; that rejection is a coded
+# CAT0202 diagnostic. Same-scope Vec/Arena stores (families 8/10)
+# are rejected by `check` (CAT0114) since 24 Des 2026, like every
+# other escape family.
+CLOSURE_REJECT_BUILD_FAMILIES = {9}
 
 
 def gen_closure_reject(rng, i):
@@ -1305,10 +1306,10 @@ fn main() -> Int32 {{
     return 0
 }}
 """
-    elif family == 8:  # escape: stored in a same-scope Vec (admission)
-        # `check` accepts (owner still in scope); native admission
-        # rejects the store by name, since the fn type does not
-        # distinguish borrow from move captures.
+    elif family == 8:  # escape: stored in a same-scope Vec
+        # The store itself is the escape (the fn type does not
+        # distinguish borrow from move captures), so `check`
+        # rejects it CAT0114 even though the owner is in scope.
         src = f"""fn main() -> Int32 {{
     var fs: Vec[fn() -> USize] = vec[]
     val text = "{word}".to_string()
@@ -1319,6 +1320,8 @@ fn main() -> Int32 {{
 }}
 """
     elif family == 9:  # escape: stored through a parameter (admission)
+        # `check` cannot see the callee's store; native admission's
+        # param-escape proof rejects it as a coded CAT0202.
         base = rng.randint(1, 90)
         src = f"""fn store(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {{
     var fs: Vec[fn(Int32) -> Int32] = vec[]
@@ -1332,7 +1335,8 @@ fn main() -> Int32 {{
     return 0
 }}
 """
-    elif family == 10:  # escape: stored in an Arena (admission)
+    elif family == 10:  # escape: stored in an Arena
+        # Same store escape as family 8: `check` rejects CAT0114.
         src = f"""fn make() -> Arena[fn() -> USize] {{
     var arena: Arena[fn() -> USize] = Arena[fn() -> USize].new()
     val text = "{word}".to_string()
@@ -1348,7 +1352,8 @@ fn main() -> Int32 {{
 """
     kind = "closure-reject-build" \
         if family in CLOSURE_REJECT_BUILD_FAMILIES else "closure-reject"
-    expect = "borrow-capture closure escapes its owner" \
+    expect = ("error[CAT0202]: This borrow-capture closure "
+              "escapes its owner") \
         if family in CLOSURE_REJECT_BUILD_FAMILIES else None
     return Case(f"closure-reject-{family}-{i}", kind, src,
                 expect_text=expect)
@@ -1537,10 +1542,10 @@ def execute_case(claw, case, check_only):
                 if case.expect_text is not None:
                     if case.expect_text.encode() not in output:
                         return ("rejected at build without the pinned "
-                                f"named diagnostic {case.expect_text!r}:\n"
+                                f"diagnostic {case.expect_text!r}:\n"
                                 + built.stderr.decode("utf-8",
                                                       "replace")[:1000])
-                elif b"error[CAT" not in output:
+                if b"error[CAT" not in output:
                     return ("rejected at build without a coded CAT "
                             "diagnostic:\n"
                             + built.stderr.decode("utf-8", "replace")[:1000])

@@ -20,7 +20,7 @@ from message text. Stage families whose code is the stage itself
 | --- | --- |
 | `CAT0000` | Internal / summary (suppressed-diagnostics note, unclassified stage) |
 | `CAT0001` | Lexer |
-| `CAT0002` | Parse (including named rejections of legacy or staged syntax) |
+| `CAT0002` | Parse (including named rejections of staged or forbidden syntax) |
 | `CAT0003` | Module loading and imports |
 | `CAT0004` | Entry point (`main.cat` placement and signature at the driver) |
 | `CAT0005` | Unallocated; never issued |

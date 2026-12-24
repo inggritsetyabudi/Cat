@@ -132,16 +132,30 @@ CASES = [
      '    } else {\n        "text"\n    }\n    println(selected)\n}\n', True,
      "Incompatible branch types in if expression: Int32 and ref Str.",
      (5, 9, 6), "every branch of a value if expression must produce the same type", None),
-    # Legacy spellings keep exactly their current rejection: the
-    # generic undefined-name / unknown-method tutors must not fire.
-    ("legacy_hold_no_generic_tutor",
+    # No removed spelling is special-cased (Setya, 2026-12-23):
+    # a word outside the keyword vocabulary is an ordinary
+    # identifier, so an undefined one gets the generic tutor, and
+    # an unknown method on text/Vec gets the generic receiver
+    # tutor without naming any removed method as a feature.
+    ("undefined_ordinary_name_generic_tutor",
      "fn main() {\n    hold x = 1\n    println(x)\n}\n", True,
      "Undefined variable: hold",
-     None, None, "did you mean"),
-    ("legacy_byte_at_span_only",
+     None, "a variable must be declared with `val` or `var`", None),
+    ("unknown_text_method_generic_tutor",
      'fn main() {\n    val s: String = "hi".to_string()\n    println(s.byte_at(0))\n}\n', True,
      "error[CAT0103]: Type 'String' does not provide method 'byte_at'",
-     (3, 15, 7), None, "methods come from the receiver type"),
+     (3, 15, 7), "walk the bytes explicitly with `scan byte over text",
+     "methods come from the receiver type"),
+    ("unknown_vec_method_generic_tutor",
+     "fn main() {\n    var values = vec[1, 2, 3]\n"
+     "    println(values.slice(0, 2))\n}\n", True,
+     "error[CAT0103]: Type 'Vec' does not provide method 'slice'.",
+     (3, 20, 5), "values.try_span(start, end)", "Cat has no"),
+    ("unknown_vec_method_same_tutor",
+     "fn main() {\n    var values = vec[1, 2, 3]\n"
+     "    println(values.frobnicate())\n}\n", True,
+     "error[CAT0103]: Type 'Vec' does not provide method 'frobnicate'.",
+     (3, 20, 10), "values.try_span(start, end)", "Cat has no"),
     ("valid_control",
      "fn main() {\n    val count: Int32 = 3\n    println(count)\n}\n", False,
      "Check passed",

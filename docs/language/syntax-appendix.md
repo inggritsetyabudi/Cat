@@ -904,3 +904,34 @@ compiler tidak dijalankan lokal (bukti CI).
   signature `claw.toml` (konfigurasi + opsi link; entri
   signature = error generik kunci tak dikenal, bukan aturan
   duplikat khusus), dicerminkan di source index.
+
+### Audit legacy lanjutan (24 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  118/7/64/2 dari 191). Audit ulang permukaan aktif menemukan
+  sisa soft-delete terakhir di luar tabel: daftar nama lama di
+  tutor nama-tak-terdefinisi sema (menekan hint generik) dan
+  near-miss sub-view khusus di `Vec`/`Array`/`String` yang masih
+  menyebut nama terhapus. Keduanya dihapus total: nama di luar
+  kosakata keyword adalah identifier biasa dengan tutor generik
+  yang sama, dan method tak dikenal di `Vec`/`Array`/`String`
+  adalah error umum bertutor cara sah (`span`/`try_span` dari
+  owner; search/`scan byte`/range view di teks) tanpa nama
+  terhapus dikhususkan. Jalur bounds-check mati untuk nama
+  sub-view lama di LIR/admission/builder/runtime ikut dihapus;
+  bounds check LIR kini hanya untuk call bertag builtin
+  `span(a, b)`/`replace(i, v)`, jadi method pengguna yang
+  kebetulan bernama sama adalah panggilan langsung biasa yang
+  terbukti native exact. Banner dua dokumen rencana bertanggal
+  yang masih menyebut kode/backend pensiun sebagai hidup
+  diselaraskan; isi historisnya tidak ditulis ulang. Yang
+  ambigu tetap keputusan Setya dan tidak diubah di sini:
+  `span()` utuh di samping `span(a, b)`, `@inline` disebut PRD
+  §22 butir 7 vs daftar annotation tertutup, aritmetika `Char`,
+  permukaan byte scan/range dan `starts_with`/`ends_with`/
+  `contains` yang hidup native belum teratifikasi tertulis,
+  katalog nama raw `Addr`/`RawPtr`/`RawMut`/`OwnedCStr`
+  (di luar daftar builtin teratifikasi PRD/SPEC), serta alias
+  CLI `emit-*`/`build-native` dan flag `--native-backend=`
+  bernilai tunggal. Sumber changelog
+  `2026-12-24-legacy-audit-slice-hint`.

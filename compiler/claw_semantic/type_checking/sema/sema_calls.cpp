@@ -589,6 +589,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             ? &variantInfo->payloadTypes[i]
                             : nullptr;
                         const ResolvedType argType = analyzeExpr(call->args[i].get(), payloadType);
+                        reportBorrowClosureStore(
+                            call->args[i].get(), argType,
+                            "in a choice payload");
                         if (argType.isOpaqueExternal()) {
                             reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "constructor argument"), "CAT0115");
                             continue;
@@ -1192,6 +1195,38 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         for (size_t i = 0; i < call->args.size(); ++i) {
             const ResolvedType* paramType = i < signature->paramTypes.size() ? &signature->paramTypes[i] : nullptr;
             ResolvedType argType = analyzeExpr(call->args[i].get(), paramType);
+            // A storing builtin (`push`/`try_push`/`replace` into
+            // a Vec/Array, `alloc`/`try_alloc` into an Arena/Pool)
+            // keeps its argument in the receiver: storing a
+            // borrow-capture closure there is an escape even in
+            // the owner's own scope, rejected here at `check`
+            // instead of only at native admission.
+            if ((vecMethodName == "push" || vecMethodName == "try_push") &&
+                i == 0) {
+                reportBorrowClosureStore(
+                    call->args[i].get(), argType,
+                    "in a Vec with `" + vecMethodName + "(...)`");
+            } else if (vecMethodName == "replace" && i == 1) {
+                reportBorrowClosureStore(
+                    call->args[i].get(), argType,
+                    "in a " +
+                        (vecReceiverType.has_value()
+                             ? vecReceiverType->name
+                             : std::string("collection")) +
+                        " with `replace(...)`");
+            } else if ((arenaMethodName == "alloc" ||
+                        arenaMethodName == "try_alloc") &&
+                       i == 0) {
+                const std::string owner =
+                    arenaReceiverType.has_value()
+                        ? arenaReceiverType->name
+                        : std::string("Arena");
+                reportBorrowClosureStore(
+                    call->args[i].get(), argType,
+                    std::string("in ") +
+                        (owner == "Arena" ? "an " : "a ") + owner +
+                        " with `" + arenaMethodName + "(...)`");
+            }
             if (isBuiltinPrint && isNumericLiteralType(argType)) {
                 // Dynamic print parameters supply no concrete context.
                 // Finish default literal inference, including range checks,

@@ -1384,6 +1384,17 @@ if [[ "$uninit_short_circuit_stdout" != $'true\n1\nfalse\n2\ntrue\n3\nfalse\n4\n
   exit 1
 fi
 
+echo "[build/pass] owned aggregate reassigned from an if/pick expression on the default backend"
+assign_if_expr_output="$ARTIFACT_DIR/revise_assign_if_expr_owned_native.exe"
+rm -f "$assign_if_expr_output" "${assign_if_expr_output%.exe}.ll"
+"$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_assign_if_expr_owned_native.cat" "$assign_if_expr_output" >/dev/null
+expect_generated_ll "$assign_if_expr_output"
+assign_if_expr_stdout="$(normalize_stdout "$assign_if_expr_output")"
+if [[ "$assign_if_expr_stdout" != $'5\n0\n5\n6\nhello\n1\nx\n2\n8\n0' ]]; then
+  echo "assign if-expr owned native output was unexpected: $assign_if_expr_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] span returned from a ref Vec parameter on the default backend"
 vec_span_return_output="$ARTIFACT_DIR/revise_vec_span_return.exe"
 rm -f "$vec_span_return_output" "${vec_span_return_output%.exe}.ll"

@@ -1,0 +1,12 @@
+// A borrow-capture closure stored in a choice payload is an
+// escape even in the owner's scope; `move` is the spelling
+// for a closure that may be stored in a payload.
+fn main() -> Int32 {
+    val text = "alpha".to_string()
+    val wrapped: Maybe[fn() -> USize] = Some(|| text.len())
+    pick wrapped {
+        Some(g) { println(g()) }
+        None { println(0) }
+    }
+    return 0
+}

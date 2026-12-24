@@ -1,0 +1,76 @@
+// Reassigning an owned aggregate from an `if` expression:
+// checking the value merges the branch ownership states by
+// replacing the tracked-variable map, so the assignment
+// target must be re-found in the merged map. Reading it
+// through the iterator found before the value was checked
+// was a dangling-iterator crash (`std::bad_alloc`) in
+// `claw check` and `claw build` alike, on legal code.
+fn maybe_value(flag: Bool) -> Int32 {
+    var part: Maybe[Int32] = None
+    part = if flag {
+        Some(5)
+    } else {
+        None
+    }
+    pick part {
+        Some(value) { return value }
+        None { return 0 }
+    }
+}
+
+fn result_value(flag: Bool) -> Int32 {
+    var part: Result[Int32, Int32] = Ok(1)
+    part = if flag {
+        Ok(5)
+    } else {
+        Fail(6)
+    }
+    pick part {
+        Ok(value) { return value }
+        Fail(error) { return error }
+    }
+}
+
+fn vec_value(flag: Bool) -> Int32 {
+    var values: Vec[String] = vec["a".to_string()]
+    values = if flag {
+        vec["hello".to_string()]
+    } else {
+        vec["x".to_string(), "yy".to_string()]
+    }
+    println(values[0])
+    return values.len() as Int32
+}
+
+fn pick_value(flag: Bool) -> Int32 {
+    var part: Maybe[Int32] = Some(9)
+    val source: Maybe[Int32] = if flag {
+        Some(7)
+    } else {
+        None
+    }
+    part = pick source {
+        Some(value) {
+            Some(value + 1)
+        }
+        None {
+            None
+        }
+    }
+    pick part {
+        Some(value) { return value }
+        None { return 0 }
+    }
+}
+
+fn main() -> Int32 {
+    println(maybe_value(true))
+    println(maybe_value(false))
+    println(result_value(true))
+    println(result_value(false))
+    println(vec_value(true))
+    println(vec_value(false))
+    println(pick_value(true))
+    println(pick_value(false))
+    return 0
+}

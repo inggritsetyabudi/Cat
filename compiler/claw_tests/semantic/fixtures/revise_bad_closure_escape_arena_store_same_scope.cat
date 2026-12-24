@@ -1,0 +1,17 @@
+// Allocating a borrow-capture closure into an Arena is the
+// same store escape as pushing it into a Vec, even in one
+// scope and even when the arena is returned afterwards.
+// `move` is the spelling for a closure that may be stored.
+fn make() -> Arena[fn() -> USize] {
+    var arena: Arena[fn() -> USize] = Arena[fn() -> USize].new()
+    val text = "alpha".to_string()
+    val id = arena.alloc(|| text.len())
+    println(arena.get(id)())
+    return arena
+}
+
+fn main() -> Int32 {
+    val arena = make()
+    println(arena.len())
+    return 0
+}

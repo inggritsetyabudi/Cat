@@ -1,0 +1,9 @@
+// `try_get_mut(...)` returns a Result, not the payload; the
+// diagnostic must tutor `pick` and writing through the Ok carrier.
+fn main() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(1)
+    arena.try_get_mut(id) = 5
+    println(arena.get(id))
+    return 0
+}

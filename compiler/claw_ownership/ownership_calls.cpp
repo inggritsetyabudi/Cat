@@ -136,8 +136,10 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
     // closure stored into a receiver declared outside the
     // captured owner's scope escapes exactly like an outer
     // assignment, so adopt its guard on the receiver root and
-    // scope-check it there. A local receiver keeps the staged
-    // native boundary (admission rejects the store by name).
+    // scope-check it there. Sema already rejects storing a
+    // borrow closure value itself at `check` in any scope
+    // (CAT0114); this guard covers container-wrapped values
+    // whose capture tokens travel with the argument.
     const bool storingBuiltinMethod =
         methodSignature.has_value() && methodSignature->isBuiltin &&
         (methodSignature->name == "push" ||

@@ -732,16 +732,9 @@ ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind) {
 } // namespace sema_detail
 
 std::string SemanticAnalyzer::undefinedNameHint(const std::string& name) {
-    // Legacy spellings keep exactly the rejection they already
-    // have; the legacy cleanup owns their tutor, so this generic
-    // one must not fire for them.
-    static const char* legacyNames[] = {
-        "hold", "slot", "give", "look", "edit", "when", "otherwise",
-        "realm", "air", "oir", "lift", "Rune", "Bits", "break", "continue",
-    };
-    for (const char* legacy : legacyNames) {
-        if (name == legacy) return {};
-    }
+    // No name is special here: a word outside the keyword
+    // vocabulary is an ordinary identifier (F-LEX-11), so an
+    // undefined one gets the same tutor as any other.
     // Visible names, innermost scope first; sorted before scoring
     // so the suggestion never depends on hash iteration order.
     std::vector<std::string> candidates;

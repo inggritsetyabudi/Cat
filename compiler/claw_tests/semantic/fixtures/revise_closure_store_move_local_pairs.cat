@@ -1,0 +1,21 @@
+// Legal pairs for the same-scope store rule: `move` closures
+// may be pushed, allocated, and replaced into collections in
+// the owner's scope, and a borrow closure passed to a
+// parameter that only calls it stays local.
+fn apply(f: fn() -> USize) -> USize { return f() }
+
+fn main() -> Int32 {
+    var fs: Vec[fn() -> USize] = vec[]
+    val text = "alpha".to_string()
+    fs.push(move || text.len())
+    println(fs[0]())
+
+    var arena: Arena[fn() -> USize] = Arena[fn() -> USize].new()
+    val other = "beta".to_string()
+    val id = arena.alloc(move || other.len())
+    println(arena.get(id)())
+
+    val local = "gamma".to_string()
+    println(apply(|| local.len()))
+    return 0
+}

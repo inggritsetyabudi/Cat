@@ -1,6 +1,7 @@
 // A borrow-capture closure stored into a collection escapes
-// its owner: admission rejects it by name, and `move` is the
-// spelling for a closure that may be stored.
+// its owner even in the owner's scope: sema rejects the store
+// at `check` (CAT0114), and `move` is the spelling for a
+// closure that may be stored.
 fn main() -> Int32 {
     var fs: Vec[fn(Int32) -> Int32] = vec[]
     val base = 10

@@ -17,6 +17,12 @@ namespace claw::codegen::direct {
 // Shape/choice declarations that no admitted function references are
 // collected for type resolution but never emitted on their own.
 struct DirectProgram {
+    // Module name -> source path, supplied by the driver so a
+    // coded admission diagnostic (borrow-closure escape,
+    // CAT0202) points at the right file in a multi-module
+    // program. Empty for hand-built LIR; the diagnostic then
+    // falls back to the driver's entry path.
+    std::unordered_map<std::string, std::string> module_paths;
     std::vector<const frontend::LirFunction*> functions;
     std::vector<const frontend::LirStatic*> statics;
     const frontend::LirFunction* entry_function = nullptr;
@@ -45,13 +51,17 @@ struct DirectProgram {
 };
 
 // Throws std::runtime_error with an admission diagnostic for anything
-// outside the direct admission. Pure LIR validation, no LLVM types.
+// outside the direct admission, except the borrow-closure escape
+// rejection, which is a user error and throws a coded CAT0202
+// frontend::DiagnosticError with span and tutor help. Pure LIR
+// validation, no LLVM types.
 // require_entry is false only for `claw llvm` inspection of a
 // library module without `fn main`: every function is still
 // admission-validated, but no native entry wrapper is produced.
 // Builds always require the entry function.
 DirectProgram admit_direct_program(
-    const frontend::LirProgram& program, bool require_entry = true);
+    const frontend::LirProgram& program, bool require_entry = true,
+    std::unordered_map<std::string, std::string> module_paths = {});
 
 // A carried callee symbol resolves exactly by identity. Without one,
 // exact unique bare name first, then unique tail segment, mirroring

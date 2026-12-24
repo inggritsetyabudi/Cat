@@ -272,21 +272,19 @@ std::string nearMissMethodHint(
                "`text.as_str()." +
                methodName + "(...)`.";
     }
-    // Sub-views are spans, not slices (PRD section 22 point 4);
-    // this near-miss covers the owning collections and String.
-    // A Str receiver falls through to the generic text tutor
-    // below, and a Span receiver to the generic span tutor.
-    if (methodName == "slice" &&
-        (receiverName == "Vec" || receiverName == "Array")) {
-        return " Hint: Cat has no `slice`; take a sub-span from "
-               "the owner with `values.span(start, end)` (traps "
-               "out of range) or `values.try_span(start, end)` "
-               "(returns `Maybe[Span[T]]`).";
-    }
-    if (methodName == "slice" && receiverName == "String") {
-        return " Hint: Cat has no `slice` on text; take a "
-               "byte-range view with `text[start..end]` after "
-               "borrowing it with `text.as_str()`.";
+    // Any unknown method on an owning collection gets the same
+    // generic tutor (PRD section 22 point 4): sub-views are spans
+    // taken from the owner. No removed sub-view name is
+    // special-cased; the diagnostic only echoes the caller's own
+    // spelling. A Str/String receiver falls through to the
+    // generic text tutor below, and a Span receiver to the
+    // generic span tutor.
+    if (receiverName == "Vec" || receiverName == "Array") {
+        return " Hint: take a sub-span from the owner with "
+               "`values.span(start, end)` (traps out of range) or "
+               "`values.try_span(start, end)` (returns "
+               "`Maybe[Span[T]]`), or use `len()`, `is_empty()`, "
+               "indexing and `scan` on the collection directly.";
     }
     // Any unknown method on a Span gets the same generic tutor:
     // sub-spans are made from the owning collection, never from

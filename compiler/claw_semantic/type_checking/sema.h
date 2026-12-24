@@ -139,8 +139,7 @@ private:
 
     // Tutor tail for an undefined name: a did-you-mean over the
     // visible names when one is close, else how a name becomes
-    // visible. Empty for legacy spellings, whose rejection is
-    // owned by the legacy cleanup, not by this generic tutor.
+    // visible. No spelling is special-cased.
     std::string undefinedNameHint(const std::string& name);
     // Every semantic diagnostic carries its explicit CAT01xx
     // category code (docs/compiler/diagnostic-codes.md); there is
@@ -294,6 +293,23 @@ private:
     // Closure / f-string (PRD section 22 points 10-11), implemented
     // in sema_closure_fstring.cpp.
     ResolvedType analyzeClosureExpr(ClosureExpr* closure, const ResolvedType* expectedType);
+    // A borrow-capture closure value (Fn type, View category) may
+    // be bound and called locally, but storing it -- into a
+    // collection, an Arena/Pool, a choice payload, a literal
+    // element -- is an escape however near the owner is: the
+    // `fn(A) -> R` type does not distinguish borrow from move
+    // captures, so the stored value could be called after the
+    // captured owner is gone. Reports CAT0114 (the view/scope
+    // family, like the shape-field store) when `valueType` is a
+    // borrow-capture closure; a no-op for move/non-capturing
+    // closures and every other type. `storedWhere` completes
+    // "cannot be stored ..." (for example "in a Vec with
+    // `push(...)`"). Escapes sema cannot see (a callee storing
+    // its closure parameter) reject at native admission as a
+    // coded CAT0202 diagnostic instead.
+    void reportBorrowClosureStore(
+        const Expr* value, const ResolvedType& valueType,
+        const std::string& storedWhere);
     ResolvedType analyzeFStringExpr(FStringExpr* fstring);
     // Declared `fn(A) -> R` signature of a closure stored in the
     // member's shape/tuple field, or nullopt when the member is

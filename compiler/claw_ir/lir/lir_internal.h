@@ -66,7 +66,6 @@ bool isRuntimeCall(std::string_view callee);
 
 bool isKnownBuiltinMethod(std::string_view name);
 
-bool requiresBoundsCheck(std::string_view name);
 
 bool isOpaqueExternalType(std::string_view type);
 

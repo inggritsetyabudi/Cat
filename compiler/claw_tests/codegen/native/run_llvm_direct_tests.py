@@ -240,6 +240,10 @@ ADMITTED = {
     # contains. Exact stdout pinned debug+release.
     "str-text-walk": (FIXTURES / "revise_str_text_walk.cat",
                       "true\ntrue\nh\no\n104\n111\n2\n2\ntrue\n"),
+    # User methods named slice/span/replace are ordinary direct
+    # calls, not builtin bounds checks (2026-12-24 legacy audit).
+    "user-method-names": (
+        FIXTURES / "revise_user_method_names_native.cat", "13\n6\n13\n"),
     "string-escapes": (FIXTURES / "revise_string_escapes.cat",
                        "A\"'\\\n\t\n\x00\U0001f600\U0001f600!\n"),  # \r normalized by text capture
     "string-temporary-cleanup": (
@@ -616,6 +620,12 @@ ADMITTED = {
     "ref-mut-scalar-write-through": (
         FIXTURES / "revise_ref_mut_scalar_write_through.cat",
         "2\n3\n5\n5\n16\n42\ntrue\n11\n12\n11\n11\n2\n"),
+    # Bound Arena/Pool scalar carrier write-through (get_mut and
+    # try_get_mut Ok carrier, plain + compound): the legal form
+    # the direct `get_mut(...) = value` diagnostic tutors.
+    "arena-pool-scalar-carrier": (
+        FIXTURES / "revise_arena_pool_scalar_carrier.cat",
+        "7\n7\n21\n21\n101\n101\n1021\n1021\n"),
     # View + ref[s] slice: scoped borrows and view shapes as one unit.
     # Expected stdout is pinned exactly.
     "view-shape": (FIXTURES / "revise_view_shape_scope.cat", "hello\n"),
@@ -1071,17 +1081,20 @@ REJECTED = {
         FIXTURES / "revise_fstring_derived_rejected.cat",
         "field 'revise_fstring_derived_rejected::Bag.items: "
         "Set[Int32]' is what blocks this shape"),
-    # Closure staged subsets (PRD section 22 point 10): a
-    # borrow-capture closure that escapes its owner (stored
-    # through a parameter or into a collection, or assigned to
-    # a variable declared outside the owner's scope and called
-    # after the owner drops) and owned signatures (including a
-    # field signature) reject by name with sentinels intact.
-    # Borrow captures of owned values that stay local and owned
-    # closure collection storage execute above.
+    # Closure escape rejections (PRD section 22 point 10): a
+    # borrow-capture closure that escapes its owner rejects
+    # with a coded CAT diagnostic -- CAT0202 from the frontend
+    # ownership pass or, for the parameter store only admission
+    # can see, from admission itself; a direct store into a
+    # collection rejects at `check` (sema CAT0114). Owned
+    # signatures (including a field signature) stay staged by
+    # name. Sentinels stay intact; borrow captures of owned
+    # values that stay local and owned closure collection
+    # storage execute above.
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
-        "borrow-capture closure escapes its owner"),
+        "error[CAT0202]: This borrow-capture closure escapes "
+        "its owner"),
     # The frontend ownership check now catches the outer-assign
     # escape at `check` (audit 2026-12-23 check/build parity),
     # framed as a CAT0202 user diagnostic; the MIR borrow gate
@@ -1092,16 +1105,19 @@ REJECTED = {
         "owner: `f` may still be called after `text` is gone."),
     "closure-borrow-collection-staged": (
         FIXTURES / "revise_closure_borrow_collection_rejected.cat",
-        "borrow-capture closure escapes its owner"),
+        "error[CAT0114]: This closure captures by borrow, so it "
+        "cannot be stored in a Vec with `push(...)`"),
     "closure-borrow-param-store-staged": (
         FIXTURES / "revise_closure_borrow_param_store_rejected.cat",
-        "borrow-capture closure escapes its owner"),
+        "error[CAT0202]: This borrow-capture closure escapes "
+        "its owner"),
     "closure-field-owned-signature-staged": (
         FIXTURES / "revise_closure_field_owned_signature_rejected.cat",
         "has a closure signature that is staged"),
     "closure-borrow-return-binding-staged": (
         FIXTURES / "revise_closure_return_binding_rejected.cat",
-        "borrow-capture closure escapes its owner"),
+        "error[CAT0202]: This borrow-capture closure escapes "
+        "its owner"),
     "closure-owned-signature-staged": (
         FIXTURES / "revise_closure_owned_signature_rejected.cat",
         "closure lowering admits a `fn(A) -> R` value with "),

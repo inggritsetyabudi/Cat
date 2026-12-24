@@ -535,9 +535,11 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    namanya), generator multi-modul `share`/`import` (borrow
    `Span`/`ref` lintas modul sah dan berbahaya), generator
    `Arena`/`Pool` (alloc/get/reset/`take()`, id basi/asing) dan
-   closure (tangkap pinjam/`move`, escape berbahaya wajib ditolak;
-   tiga keluarga escape hanya tertolak di admission native dengan
-   diagnostik bernama terpaku, belum berkode CAT), serta mutasi
+   closure (tangkap pinjam/`move`, escape berbahaya wajib ditolak
+   berkode CAT; simpan langsung satu scope ditolak `check`
+   `CAT0114` dan escape lewat parameter hanya tertolak di
+   admission native sebagai `CAT0202` ber-span sejak slice
+   24 Des 2026 berikutnya), serta mutasi
    berseed atas sumber terstruktur baru itu. Mutan yang diterima
    tetap hanya di-build, tidak dieksekusi.
    Ini bukan kampanye fuzzing coverage-guided/berkelanjutan: seed

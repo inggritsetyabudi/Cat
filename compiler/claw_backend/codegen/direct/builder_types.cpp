@@ -238,10 +238,6 @@ llvm::Function* ModuleBuilder::span_out_of_bounds_function() {
     return bounds_defect_function("claw.runtime.defect.span_out_of_bounds", 3);
 }
 
-llvm::Function* ModuleBuilder::slice_out_of_bounds_function() {
-    return bounds_defect_function("claw.runtime.defect.slice_out_of_bounds", 3);
-}
-
 llvm::Function* ModuleBuilder::str_range_out_of_bounds_function() {
     return bounds_defect_function(
         "claw.runtime.defect.str_range_out_of_bounds", 3);

@@ -394,29 +394,11 @@ void FunctionBuilder::build_bounds_check(const LirBoundsCheckInst& check) {
         builder.SetInsertPoint(continue_block);
         return;
     }
-    llvm::Value* receiver_value = materialize_value(receiver, receiver.type);
-    llvm::Value* length = builder.CreateExtractValue(receiver_value, {1}, temp_name("str.len"));
-    llvm::BasicBlock* fail_block = blocks_by_label.at(check.failLabel);
-    llvm::BasicBlock* continue_block = inline_block("bounds.ok");
-    // slice: start <= length, then count <= length - start. The
-    // fail block calls the named slice defect with the stashed
-    // start, count and length.
-    llvm::Value* start_value = materialize_for(check.args[0], "USize");
-    llvm::Value* count_value = materialize_for(check.args[1], "USize");
-    defect_calls_by_label[check.failLabel] = PendingDefectCall{
-        module_builder.slice_out_of_bounds_function(),
-        {start_value, count_value, length}};
-    llvm::Value* start_ok =
-        builder.CreateICmpULE(start_value, length, temp_name("bounds.slice.start"));
-    llvm::BasicBlock* start_ok_block = inline_block("bounds.slice.start_ok");
-    builder.CreateCondBr(start_ok, start_ok_block, fail_block);
-    builder.SetInsertPoint(start_ok_block);
-    llvm::Value* remaining =
-        builder.CreateSub(length, start_value, temp_name("bounds.slice.remaining"));
-    llvm::Value* count_ok =
-        builder.CreateICmpULE(count_value, remaining, temp_name("bounds.slice.count"));
-    builder.CreateCondBr(count_ok, continue_block, fail_block);
-    builder.SetInsertPoint(continue_block);
+    // Admission admits only span/replace bounds checks; anything
+    // else reaching the builder is a compiler bug, so fail closed
+    // with the generic bounds defect instead of guessing a check.
+    builder.CreateCall(module_builder.generic_bounds_defect_function(), {});
+    builder.CreateUnreachable();
 }
 
 DirectFieldInfo FunctionBuilder::field_info_for(

@@ -255,7 +255,7 @@ void validate_store_index(FunctionContext& context, const LirStoreIndexInst& sto
 }
 
 void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& check) {
-    if (check.kind != "slice" && check.kind != "span" && check.kind != "replace") {
+    if (check.kind != "span" && check.kind != "replace") {
         reject_admission(context.where() + ": bounds check kind '" + check.kind +
             "' is not supported by the native backend yet.");
     }
@@ -268,19 +268,15 @@ void validate_bounds_check(FunctionContext& context, const LirBoundsCheckInst& c
     const std::string stripped = strip_direct_ref(receiver.normalized);
     const auto receiver_info = resolve_direct_type(context.program, stripped);
     const bool receiver_ok = receiver_info.has_value() &&
-        (((check.kind == "slice" || check.kind == "span") &&
-          receiver_info->kind == DirectTypeKind::Str) ||
-         (check.kind == "slice" && receiver_info->kind == DirectTypeKind::Span) ||
-         ((check.kind == "span" || check.kind == "replace") &&
-          (receiver_info->kind == DirectTypeKind::Array ||
-           receiver_info->kind == DirectTypeKind::Vec)));
+        (receiver_info->kind == DirectTypeKind::Array ||
+         receiver_info->kind == DirectTypeKind::Vec);
     if (!receiver_ok) {
         reject_admission(context.where() + ": bounds check '" + check.kind +
             "' receiver type '" + check.receiver->type +
             "' is not supported by the native backend yet.");
     }
     validate_value(context, *check.receiver, check.receiver->type, "bounds check receiver");
-    // slice/span carry two USize bounds; replace(index, value)
+    // span carries two USize bounds; replace(index, value)
     // carries a USize index plus the new element value, validated
     // against the element type here and again at the builtin call.
     const std::size_t expected_args = 2;

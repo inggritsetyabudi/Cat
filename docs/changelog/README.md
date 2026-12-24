@@ -2,8 +2,13 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (287 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (292 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-24-assign-if-expr-ownership-crash.md`](./2026-12-24-assign-if-expr-ownership-crash.md) — Crash checker: assignment agregat owned dari ekspresi `if`/`pick` — 24 Des 2026
+- [`2026-12-24-get-mut-assign-diagnostic.md`](./2026-12-24-get-mut-assign-diagnostic.md) — Diagnostik assignment lewat `get_mut(...)` — 24 Des 2026
+- [`2026-12-24-closure-escape-coded-diagnostic.md`](./2026-12-24-closure-escape-coded-diagnostic.md) — Escape closure pinjam berkode CAT: store langsung ditolak `check`, lewat parameter `CAT0202` di admission — 24 Des 2026
+- [`2026-12-24-mir-imported-module-diagnostic-path.md`](./2026-12-24-mir-imported-module-diagnostic-path.md) — Path diagnostik temuan MIR modul impor benar di build — 24 Des 2026
+- [`2026-12-24-legacy-audit-slice-hint.md`](./2026-12-24-legacy-audit-slice-hint.md) — Audit legacy lanjutan: sisa soft-delete slice + tutor nama (24 Des 2026)
 - [`2026-12-24-diagnostic-unknown-method-code.md`](./2026-12-24-diagnostic-unknown-method-code.md) — Kode method/member tak dikenal diselaraskan ke peta CAT01xx — 24 Des 2026
 - [`2026-12-24-executable-suffix-target-os.md`](./2026-12-24-executable-suffix-target-os.md) — Suffix executable mengikuti target OS — 24 Des 2026
 - [`2026-12-24-property-fuzz-gate-extension.md`](./2026-12-24-property-fuzz-gate-extension.md) — Perluasan property/fuzz gate: release, multi-modul, Arena/Pool, closure — 24 Des 2026

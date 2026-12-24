@@ -6,6 +6,7 @@
 #include "claw_frontend/diagnostics/diagnostics.h"
 
 #include <sstream>
+#include <utility>
 #include <variant>
 
 namespace claw::frontend::mir_analysis {
@@ -28,11 +29,19 @@ MirCheckResult checkMirProgram(const MirProgram& program) {
     MirCheckResult result;
     const MirSignatures signatures = buildMirSignatures(program);
     for (const MirModule& module : program.modules) {
-        std::vector<MirFinding> placeholders =
-            validateMirModulePlaceholders(module);
-        result.findings.insert(
-            result.findings.end(), placeholders.begin(),
-            placeholders.end());
+        // Every finding from this module carries the module's own
+        // source file, so the enforced diagnostic points at the
+        // defining file even when the module was imported.
+        const auto appendFindings =
+            [&result, &module](std::vector<MirFinding> findings) {
+                for (MirFinding& finding : findings) {
+                    if (finding.sourcePath.empty()) {
+                        finding.sourcePath = module.sourcePath;
+                    }
+                    result.findings.push_back(std::move(finding));
+                }
+            };
+        appendFindings(validateMirModulePlaceholders(module));
         for (const MirDecl& decl : module.decls) {
             const auto* fn = std::get_if<MirFunction>(&decl);
             if (!fn) {
@@ -42,17 +51,12 @@ MirCheckResult checkMirProgram(const MirProgram& program) {
             ++result.stats.functions;
             result.stats.blocks += fn->blocks.size();
             result.stats.edges += cfg.edges.size();
-            std::vector<MirFinding> structural =
-                validateMirFunction(module.name, *fn, cfg);
-            result.findings.insert(
-                result.findings.end(), structural.begin(), structural.end());
+            appendFindings(validateMirFunction(module.name, *fn, cfg));
             MirDropAnalysisResult drops = analyzeMirDrops(module.name, *fn, cfg);
             result.stats.trackedBindings += drops.trackedBindings;
             result.stats.trackedDrops += drops.trackedDrops;
             result.stats.untrackedDrops += drops.untrackedDrops;
-            result.findings.insert(
-                result.findings.end(), drops.findings.begin(),
-                drops.findings.end());
+            appendFindings(std::move(drops.findings));
             MirMoveAnalysisResult moves =
                 analyzeMirMoves(module.name, *fn, cfg, signatures);
             result.stats.movesInferred += moves.movesInferred;
@@ -60,17 +64,13 @@ MirCheckResult checkMirProgram(const MirProgram& program) {
             result.stats.untrackedReceivers += moves.untrackedReceivers;
             result.stats.scrutineeConsumes += moves.scrutineeConsumes;
             result.stats.scanBorrows += moves.scanBorrows;
-            result.findings.insert(
-                result.findings.end(), moves.findings.begin(),
-                moves.findings.end());
+            appendFindings(std::move(moves.findings));
             MirBorrowCheckResult borrows =
                 checkMirBorrows(module.name, *fn, cfg, signatures);
             result.stats.trackedBorrows += borrows.trackedBorrows;
             result.stats.untrackedBorrowBindings +=
                 borrows.untrackedBorrowBindings;
-            result.findings.insert(
-                result.findings.end(), borrows.findings.begin(),
-                borrows.findings.end());
+            appendFindings(std::move(borrows.findings));
         }
     }
     return result;
@@ -156,9 +156,7 @@ std::string borrowDiagnosticMessage(const std::string& message) {
 
 } // namespace
 
-void enforceMirCheck(
-    const MirProgram& program,
-    const std::map<std::string, std::string>& modulePaths) {
+void enforceMirCheck(const MirProgram& program) {
     const MirCheckResult result = checkMirProgram(program);
     if (result.definiteCount() == 0) {
         return;
@@ -169,11 +167,10 @@ void enforceMirCheck(
         if (finding.severity != MirFindingSeverity::Definite) {
             continue;
         }
-        std::string path;
-        if (const auto it = modulePaths.find(finding.moduleName);
-            it != modulePaths.end()) {
-            path = it->second;
-        }
+        // The finding carries its defining module's file; empty
+        // only for hand-built MIR, where the driver falls back to
+        // the entry file.
+        const std::string& path = finding.sourcePath;
         if (isBorrowConflict(finding.code)) {
             // Explicit code, chosen here where the finding kind is
             // known: moving an owner under a live borrow is the

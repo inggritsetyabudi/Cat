@@ -521,6 +521,13 @@ using MirDecl = std::variant<MirFunction, MirShape, MirChoice, MirStatic>;
 
 struct MirModule {
     std::string name;
+    // Source file this module was lowered from; empty when the
+    // caller did not know it (hand-built MIR in tests). A MIR
+    // finding in this module points its diagnostic here, so a
+    // finding in an imported module names that module's file in
+    // every command (check, build, lir, llvm), not the entry file
+    // the span's line/column do not belong to.
+    std::string sourcePath;
     std::vector<MirDecl> decls;
 };
 
@@ -534,6 +541,9 @@ struct MirUnitView {
     const ModuleDecl* module = nullptr;
     const SemanticAnalyzer* sema = nullptr;
     const OwnershipResult* ownership = nullptr;
+    // Source file of this unit, carried into MirModule::sourcePath
+    // by buildMirProgram; empty when unknown.
+    std::string sourcePath;
 };
 
 class MirEmitter {

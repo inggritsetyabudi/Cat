@@ -1,6 +1,7 @@
 #include "claw_driver/native_build.h"
 
 #include "claw_backend/codegen/llvm.h"
+#include "claw_frontend/ast/ast.h"
 #include "claw_ir/lir/lir.h"
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
 #include "claw_backend/codegen/llvm_direct.h"
@@ -206,6 +207,24 @@ std::string llvmArtifactNote(const std::filesystem::path& llvmPath) {
 
 namespace claw::driver {
 
+std::map<std::string, std::string> moduleSourcePaths(
+    const claw::workspace::LoadedProject& project) {
+    std::map<std::string, size_t> moduleNameCounts;
+    for (const auto& unit : project.units) {
+        ++moduleNameCounts[unit.ast->name];
+    }
+    std::map<std::string, std::string> modulePaths;
+    for (const auto& unit : project.units) {
+        // Only unambiguous names map to a file; a duplicate
+        // module name keeps the entry-file fallback rather than
+        // pointing at a wrong file.
+        if (moduleNameCounts[unit.ast->name] == 1) {
+            modulePaths[unit.ast->name] = unit.path.string();
+        }
+    }
+    return modulePaths;
+}
+
 std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project, NativeBuildProfile profile) {
     const std::string preferredName =
         project.config.has_value() && !project.config->name.empty()
@@ -285,9 +304,11 @@ std::filesystem::path buildNativeExecutable(
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
     {
         // Admission runs before the output directory or any artifact is
-        // touched, so a rejection leaves no trace. Only an admission
-        // rejection gets the boundary/rerun wording; builder, verifier
-        // and I/O failures are reported as themselves.
+        // touched, so a rejection leaves no trace. Only a
+        // backend-subset admission rejection gets the boundary
+        // wording; a coded user diagnostic from admission (the
+        // CAT0202 borrow-closure escape), builder, verifier and
+        // I/O failures are reported as themselves.
         const auto rethrowWithBoundary = [&](const std::exception& error) -> void {
             const std::string message = error.what();
             if (message.rfind("unsupported for native compilation:", 0) != 0) {
@@ -299,7 +320,8 @@ std::filesystem::path buildNativeExecutable(
                 "uses something outside that subset. No fallback was attempted.");
         };
         try {
-            claw::codegen::admitDirectNativeProgram(lir);
+            claw::codegen::admitDirectNativeProgram(
+                lir, moduleSourcePaths(project));
         } catch (const std::exception& error) {
             rethrowWithBoundary(error);
         }
@@ -309,7 +331,9 @@ std::filesystem::path buildNativeExecutable(
         std::string verifiedIr;
         try {
             verifiedIr = claw::codegen::emitDirectNativeObject(
-                lir, nativeInputPath, profile == NativeBuildProfile::Release);
+                lir, nativeInputPath,
+                profile == NativeBuildProfile::Release,
+                moduleSourcePaths(project));
         } catch (const std::exception& error) {
             rethrowWithBoundary(error);
         }

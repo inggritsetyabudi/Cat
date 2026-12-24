@@ -1,0 +1,9 @@
+// A borrow-capture closure as an Array literal element is a
+// store escape even with an annotated element type and the
+// owner in scope; `move` closures may be Array elements.
+fn main() -> Int32 {
+    val text = "alpha".to_string()
+    val fs: Array[fn() -> USize, 1] = [|| text.len()]
+    println(fs[0]())
+    return 0
+}

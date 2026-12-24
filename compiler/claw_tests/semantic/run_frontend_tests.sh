@@ -563,6 +563,7 @@ run_check_fail "cross-module method argument-sourced Span keeps the argument own
 run_check_pass "cross-module method borrow used before owner mutation stays legal" "$FIXTURE_DIR/revise_cross_module_method_borrow"
 run_check_pass "cross-module borrow sources are proven from the defining body" "$FIXTURE_DIR/revise_cross_module_borrow_precision"
 run_check_pass "Maybe/Result carrier returns and generic-bound forwarding" "$FIXTURE_DIR/revise_borrow_carrier_returns.cat"
+run_check_pass "owned aggregate reassigned from an if/pick expression" "$SCRIPT_DIR/../codegen/native/fixtures/revise_assign_if_expr_owned_native.cat"
 run_check_fail "Maybe[Span] carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_owner_push.cat" "Cannot create ref mut view of \`h.values\` while \`h\` is still borrowed"
 run_check_fail "branch-retargeted carrier keeps both owners borrowed" "$FIXTURE_DIR/revise_bad_borrow_branch_assign.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
 run_check_fail "Vec cannot store a borrow carrier element" "$FIXTURE_DIR/revise_bad_vec_borrow_carrier.cat" "borrowed element type 'Maybe[Span[Int32]]' cannot be stored"
@@ -942,6 +943,14 @@ run_check_fail "arena_final/try_get_mut_borrowed" "$arena_final_dir/revise_bad_a
 run_check_fail "arena_final/scalar_write_through_reset" "$arena_final_dir/revise_bad_arena_scalar_write_through_reset.cat" "error[CAT0202]: Cannot create ref mut view of \`arena\` while \`arena\` is still borrowed."
 run_check_fail "arena_final/pool_scalar_write_through_reset" "$arena_final_dir/revise_bad_pool_scalar_write_through_reset.cat" "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
 run_check_fail "arena_final/try_get_mut_scalar_write_through_reset" "$arena_final_dir/revise_bad_try_get_mut_scalar_write_through_reset.cat" "error[CAT0202]: Cannot create ref mut view of \`arena\` while \`arena\` is still borrowed."
+# Direct assignment to a get/get_mut/try_get_mut result stays
+# rejected (open design conflict); each diagnostic tutors the
+# legal form for that payload instead of a bare unsupported target.
+run_check_fail "arena_final/get_mut_scalar_assign" "$arena_final_dir/revise_bad_arena_get_mut_scalar_assign.cat" "= help: bind the view first, for example \`val cell = arena.get_mut(id)\`, then write through it with \`cell = value\`."
+run_check_fail "arena_final/pool_get_mut_scalar_compound_assign" "$arena_final_dir/revise_bad_pool_get_mut_scalar_compound_assign.cat" "= help: bind the view first, for example \`val cell = pool.get_mut(id)\`, then write through it with \`cell += value\`."
+run_check_fail "arena_final/try_get_mut_scalar_assign" "$arena_final_dir/revise_bad_arena_try_get_mut_scalar_assign.cat" "it returns \`Result[ref mut Int32, ArenaError]\`, not the payload"
+run_check_fail "arena_final/get_mut_shape_assign" "$arena_final_dir/revise_bad_arena_get_mut_shape_assign.cat" "= help: assign a field instead, for example \`arena.get_mut(id).field = value\`"
+run_check_fail "arena_final/get_field_assign" "$arena_final_dir/revise_bad_arena_get_field_assign.cat" "Cannot assign a field through \`get(...)\`: \`get(...)\` returns a read-only \`ref\` view"
 run_check_fail "arena_final/discard_try_alloc" "$arena_final_dir/revise_bad_arena_final_discard_try_alloc.cat" "the \`Maybe\` from \`try_alloc\` must be used"
 run_check_fail "arena_final/discard_try_get" "$arena_final_dir/revise_bad_arena_final_discard_try_get.cat" "the \`Result\` from \`try_get\` must be used"
 run_check_fail "arena_final/immutable_alloc" "$arena_final_dir/revise_bad_arena_final_immutable_alloc.cat" "\`alloc\` needs a mutable arena"
@@ -1477,7 +1486,7 @@ done
 
 run_check_pass "Str Range[Int32] indexing, get Maybe provenance, and UTF-8 boundaries" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_str_range_views.cat"
-run_check_fail "String sub-view near miss tutors byte-range view" \
+run_check_fail "String unknown sub-view method gets generic text tutor" \
   "$FIXTURE_DIR/revise_bad_string_subview_method.cat" "take a byte-range view"
 run_check_fail "Maybe[ref Str] from Str.get cannot escape a local receiver" \
   "$FIXTURE_DIR/revise_bad_str_range_local_return.cat" \
@@ -2566,7 +2575,7 @@ run_check_fail "String.to_string points at clone()" \
 run_check_fail "Str.to_string arity is checked" \
   "$FIXTURE_DIR/revise_bad_str_to_string_arity.cat" \
   "expects 0 arguments, got 1"
-run_check_fail "Vec sub-view near miss points at span/try_span" \
+run_check_fail "Vec unknown sub-view method gets generic span tutor" \
   "$FIXTURE_DIR/revise_bad_vec_subview_method.cat" \
   "values.try_span(start, end)"
 run_check_fail "String.from(Str literal) points at to_string()" \
@@ -2795,7 +2804,7 @@ run_check_fail "moving receiver root in argument stays rejected" \
   "error[CAT0201]: Use of moved value -> bag."
 run_check_fail "self-capturing closure push stays rejected" \
   "$FIXTURE_DIR/revise_bad_two_phase_self_capture_push.cat" \
-  "error[CAT0202]: Cannot create ref mut view of \`fs\` while \`fs\` is still borrowed."
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored in a Vec with \`push(...)\`"
 run_check_fail "explicit ref argument aliasing receiver stays rejected" \
   "$FIXTURE_DIR/revise_bad_two_phase_ref_arg_alias.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`bag\` while \`bag.name\` is still borrowed."
@@ -2858,16 +2867,20 @@ run_check_pass "returned closure capture guard adopts on receiver" \
 run_check_fail "closure capture owner mutate before last call stays rejected" \
   "$FIXTURE_DIR/revise_bad_closure_capture_live_use.cat" \
   "error[CAT0201]: Cannot assign to \`factor\` while \`factor\` is still borrowed."
-run_check_fail "escaped closure capture stays lexical" \
+run_check_fail "escaped closure capture store rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_capture_escape.cat" \
-  "error[CAT0201]: Cannot assign to \`factor\` while \`factor\` is still borrowed."
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored in a choice payload"
 run_check_pass "field access through ref aggregate call result" \
   "$FIXTURE_DIR/revise_ref_aggregate_field_temp.cat"
 
 # Check/build parity for closure escape and static take
 # (audit 2026-12-23): six patterns passed `check` and were
 # rejected only at build (MIR drop-while-borrowed /
-# borrowed-again). A borrow-capture closure assigned to a
+# borrowed-again). Direct stores among them (Maybe/Array/
+# choice payload, push, returned container) now reject even
+# earlier, at the store itself (sema CAT0114, 24 Des 2026);
+# the outer-assignment and generic-identity routes keep the
+# ownership CAT0202. A borrow-capture closure assigned to a
 # binding outside its owner's scope is an escape however it
 # is wrapped (plain, Maybe, Array, choice payload, generic
 # identity, a storing push), returning it in a container is
@@ -2884,13 +2897,13 @@ run_check_fail "closure escape to outer variable rejected at check" \
   "error[CAT0202]: This borrow-capture closure escapes its owner"
 run_check_fail "closure escape through Maybe to outer variable rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_maybe_outer.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
 run_check_fail "closure escape through Array to outer variable rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_array_outer.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
 run_check_fail "closure escape through choice payload to outer variable rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_choice_outer.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
 run_check_fail "closure escape through generic identity to outer variable rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_generic_outer.cat" \
   "error[CAT0202]: This borrow-capture closure escapes its owner"
@@ -2899,19 +2912,49 @@ run_check_fail "closure escape through generic identity return rejected at check
   "error[CAT0202]: This borrow-capture closure escapes its owner"
 run_check_fail "closure escape through returned container rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_return_container.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
 run_check_fail "closure escape through push to outer Vec rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_push_outer.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
 run_check_fail "closure escape from branch-local owner rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_if_branch.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
 run_check_fail "second live static take handle rejected at check" \
   "$FIXTURE_DIR/revise_bad_static_take_twice_live.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
 run_check_fail "closure-call view owner replacement rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_call_borrow_conflict.cat" \
   "Cannot assign to \`text\` while \`text\` is still borrowed."
+
+# Same-scope store escape (24 Des 2026): pushing or allocating
+# a borrow-capture closure into a Vec/Arena in the owner's own
+# scope used to pass `check` and reject only at native
+# admission, unnamed by any CAT code. The store itself is the
+# escape (the `fn` type does not distinguish borrow from move
+# captures), so sema rejects it CAT0114 like a field store;
+# `move` stores and a call-only parameter stay accepted. The
+# parameter-store family still rejects at admission, now as a
+# coded CAT0202 diagnostic (direct suite pin).
+run_check_fail "closure escape through same-scope Vec push rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_vec_store_same_scope.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
+run_check_fail "closure escape through same-scope Arena alloc rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_arena_store_same_scope.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
+run_check_fail "closure escape through binding push rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_binding_push.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
+run_check_fail "closure escape through choice payload rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_choice_payload.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
+run_check_fail "closure escape through Vec literal rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_vec_literal.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
+run_check_fail "closure escape through Array literal rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_array_literal.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
+run_check_pass "move closure stores and call-only borrow parameter stay accepted" \
+  "$FIXTURE_DIR/revise_closure_store_move_local_pairs.cat"
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,

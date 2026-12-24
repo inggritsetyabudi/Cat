@@ -1,7 +1,9 @@
 // The temporary-borrow escape lives in the imported module,
 // not the entry file. `claw check` lowers every unit like
-// build does (MS-06), so check rejects this and the diagnostic
-// points at src/lib.cat, not at this file.
+// build does (MS-06), and the source path travels with each
+// unit into MIR, so check, lir, llvm, and build all reject
+// this with the diagnostic pointing at src/lib.cat:17:5,
+// not at this file.
 import src.lib.{ leak_len }
 
 fn main() -> Int32 {

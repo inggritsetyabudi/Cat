@@ -85,9 +85,9 @@ DirectTypeInfo require_admitted_type(
                   "and scalar/Str parameters and a scalar/Str/Unit "
                   "return in this slice, stored in a field, "
                   "collection element, or payload when the closure "
-                  "is owned; a borrow-capture closure that escapes "
-                  "its owner and owned/aggregate/borrowed/nested fn "
-                  "signatures are staged)"
+                  "is owned; owned/aggregate/borrowed/nested fn "
+                  "signatures are staged, and a borrow-capture "
+                  "closure must stay local or capture by `move`)"
                   ". Hint: keep the closure signature scalar/Str, "
                   "keep a borrow closure local or capture by "
                   "`move`, or use a named `fn` today";
