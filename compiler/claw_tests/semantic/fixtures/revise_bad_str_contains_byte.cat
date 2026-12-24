@@ -1,4 +1,0 @@
-fn main() {
-    val text: Str = "hello"
-    println(text.contains_byte(101_UInt8))
-}
