@@ -1,0 +1,17 @@
+// Guard: the recreated closure is still called after the
+// loop, so mutating its captured owner inside the loop
+// conflicts with the capture borrow; the flow proof only
+// releases when no use follows the mutation before a kill.
+fn main() -> Int32 {
+    var text = "cat".to_string()
+    var f: fn() -> USize = || 0 as USize
+    var i = 0
+    loop i < 2 {
+        f = || text.len()
+        println(f())
+        text = "doggy".to_string()
+        i = i + 1
+    }
+    println(f())
+    return 0
+}

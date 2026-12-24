@@ -1,0 +1,26 @@
+// Guard: a `ref mut` argument aliasing the carrier
+// temporary's owner conflicts with the carrier borrow held
+// for the call; the callee could mutate under the view.
+shape Holder {
+    value: Int32
+}
+
+implements Holder {
+    fn result_ref(self: ref) -> Result[ref Int32, ArenaError] {
+        return Ok(ref self.value)
+    }
+}
+
+fn pair_mut(r: Result[ref Int32, ArenaError], h: ref mut Holder) -> Int32 {
+    h.value = 99
+    pick r {
+        Ok(v) { return v }
+        Fail(_) { return 0 }
+    }
+}
+
+fn main() -> Int32 {
+    var h = Holder { value: 41 }
+    println(pair_mut(h.result_ref(), ref mut h))
+    return 0
+}

@@ -124,7 +124,7 @@ run_mir_fail "membership rejects a non-scalar left operand" "$FIXTURE_DIR/semant
 run_mir_fail "Str slicing rejects Range[Int8]" "$FIXTURE_DIR/semantic/fixtures/revise_bad_str_int8_range_index.cat" "Index expression must have type USize, got Range[Int8]"
 run_mir_fail "range operators are non-associative" "$FIXTURE_DIR/semantic/fixtures/revise_bad_int32_range_chain.cat" 'Range operators `..` and `..=` are non-associative'
 run_mir_fail "range comparisons are unsupported" "$FIXTURE_DIR/semantic/fixtures/revise_bad_range_comparison.cat" 'Range values support `in` membership only'
-run_mir_fail "trailing decimal dot remains a single-dot projection" "$FIXTURE_DIR/semantic/fixtures/revise_bad_trailing_decimal_dot.cat" "Type 'IntLiteral' does not expose fields."
+run_mir_fail "trailing decimal dot remains a single-dot projection" "$FIXTURE_DIR/semantic/fixtures/revise_bad_trailing_decimal_dot.cat" "error[CAT0103]: Type 'IntLiteral' does not expose fields."
 run_mir_fail "tuple projection index out of range" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_projection.cat" "Tuple projection index 2 is out of range"
 run_mir_fail "nested tuple projection assignment remains unsupported" "$FIXTURE_DIR/semantic/fixtures/revise_bad_nested_tuple_assignment.cat" "Nested field assignment is not supported yet."
 run_mir_fail "tuple field without a safe destructor remains rejected" "$FIXTURE_DIR/semantic/fixtures/revise_bad_tuple_owned_field.cat" "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T"

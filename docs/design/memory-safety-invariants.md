@@ -167,6 +167,8 @@ melanggar invariant lapisan mana pun di §3:
 Pipeline nyata (`compiler/claw_driver/main.cpp`): lexer/parser →
 sema → ownership checker (AST) → MIR → gerbang MIR pada batas
 MIR→LIR → LIR → admission backend → builder LLVM langsung + runtime
+(`claw check` berhenti sesudah gerbang MIR yang sama atas semua
+unit, tanpa LIR/codegen)
 IR → `verifyModule` → objek → LLD. HIR (`compiler/claw_ir/hir/`)
 adalah emiter teks untuk inspeksi (`claw hir`), **bukan** lapisan
 yang dilalui program menuju codegen; invariant keamanan tidak boleh
@@ -339,9 +341,27 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   fixture itu kini ditolak lebih awal di frontend `check`
   (`CAT0114` bertutor, paritas check/build), jadi tidak lagi
   mencapai temuan definite MIR; lapisan MIR tetap gerbang
-  kedua untuk bentuk yang mencapainya. Residual: `claw check`
-  belum menjalankan gerbang MIR untuk kelas lain yang hanya
-  terlihat di MIR (kelas §6 butir 2).
+  kedua untuk bentuk yang mencapainya. Residual itu ditutup
+  24 Des 2026: `claw check` kini menurunkan MIR semua unit
+  persis jalur build dan menjalankan `enforceMirCheck` yang
+  sama tanpa LIR/codegen, jadi kelas yang hanya terlihat di
+  MIR — terbukti: borrow temporary disimpan ke carrier
+  `Maybe[Str]`/`Maybe[Span[T]]` (termasuk di cabang/loop dan
+  di modul impor) dan closure yang mengembalikan borrow
+  temporary — ditolak `check` dengan kode, span, dan tutor
+  yang sama seperti build (`CAT0202`; span menunjuk file
+  modul pendefinisi). Pasangan sah owner bernama tetap lolos
+  `check` dan jalan exact; `CAT0301` tetap warning di
+  `check`. Bukti: fixture
+  `mir-temporary-borrow-maybe-escape.cat`,
+  `mir-temporary-borrow-closure-escape.cat`,
+  `mir-temporary-borrow-maybe-named.cat` (sah), dan
+  `mir-check-imported-escape/` di `run_mir_check_tests.sh`,
+  changelog `2026-12-24-check-mir-gate.md`. Yang tersisa
+  bukan kelas MIR: penolakan yang hanya ada di admission
+  backend/subset native staged dan promosi warning release
+  tetap hanya di build, jadi `check` hijau bukan janji build
+  sukses — hanya janji tidak ada temuan definite MIR.
 - **M4 — Fallback tersegel.** Bentuk yang tidak bisa dilower ke MIR
   ditolak bernama, tidak diganti placeholder diam-diam (seal
   fallback MIR, 22 Des 2026). MIR yang tidak lengkap tidak pernah
@@ -509,6 +529,17 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    rusak) dan input sampah yang wajib berakhir cepat tanpa crash
    compiler, hang, atau banjir diagnostik; korpus regresi seed
    yang pernah gagal disimpan di `compiler/claw_tests/fuzz/corpus/`.
+   Perluasan 24 Des 2026 (427 → 628 kasus, stream lama byte-identik):
+   jalur `--release` untuk valid exact + trap bernama (termasuk
+   stack guard, Pool penuh, `take()` kedua, id basi/OOB terpaku
+   namanya), generator multi-modul `share`/`import` (borrow
+   `Span`/`ref` lintas modul sah dan berbahaya), generator
+   `Arena`/`Pool` (alloc/get/reset/`take()`, id basi/asing) dan
+   closure (tangkap pinjam/`move`, escape berbahaya wajib ditolak;
+   tiga keluarga escape hanya tertolak di admission native dengan
+   diagnostik bernama terpaku, belum berkode CAT), serta mutasi
+   berseed atas sumber terstruktur baru itu. Mutan yang diterima
+   tetap hanya di-build, tidak dieksekusi.
    Ini bukan kampanye fuzzing coverage-guided/berkelanjutan: seed
    dan jumlah kasus tetap agar selesai di CI dan kegagalan dapat
    direproduksi persis; cakupan di luar keluarga generator dan
@@ -536,7 +567,7 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 | O1, O3, O5 | Ownership checker CAT0201/CAT0202 | Probe borrow/dataflow audit; fixture last-use/rebind; gerbang MIR M2–M3 sebagai pemeriksa kedua |
 | O2 | Ownership CAT0200 + admission L2 | Fixture uninit; celah short-circuit lolos `check`, tertolak build (§6) |
 | O6/B4 | Sema static + atomik builder | Fixture Pool static `take()`; probe `take()` dua kali tertolak build |
-| M1–M4 (MS-06 di M3) | Gerbang definite tiap build | Tes analisis MIR termasuk `testTemporaryBorrowEscape`; fixture `mir-temporary-borrow-escape.cat` ditolak frontend `CAT0114` di check/mir-check/lir + `mir-temporary-borrow-transient.cat` definite 0 di `run_mir_check_tests.sh`; `claw mir-check` melaporkan definite vs note |
+| M1–M4 (MS-06 di M3) | Gerbang definite tiap build dan tiap `claw check` (semua unit, tanpa codegen) | Tes analisis MIR termasuk `testTemporaryBorrowEscape`; fixture `mir-temporary-borrow-escape.cat` ditolak frontend `CAT0114` di check/mir-check/lir + `mir-temporary-borrow-transient.cat` definite 0; escape carrier `Maybe`/closure/impor ditolak `check`+lir `CAT0202` dan pasangan owner bernama lolos, di `run_mir_check_tests.sh`; `claw mir-check` melaporkan definite vs note |
 | L1, L4 | Admission menolak bernama | Matriks penolakan staged terpaku; direct sweep fixture native |
 | L2 | Must-analysis admission | Menangkap 6 pola lolos-`check` + celah O2 pada audit; fixture native |
 | B1 | Bounds/trap runtime semua mode | Audit false-accept: 25 trap bernama + 11 trap SIGILL tanpa pesan — 11 itu kini bernama berisi indeks/panjang (irisan 23 Des 2026); matriks trap batas stderr eksak debug+release |
@@ -649,12 +680,21 @@ counterexample-nya menjadi fixture regresi bernama.
    CAT0114, atau mendaftarkannya sebagai borrow terlacak penuh —
    pilihan semantiknya keputusan Setya/lane perbaikan, bukan
    dokumen ini.
-2. **`check` lebih lemah dari build.** Enam pola escape borrow
-   (closure disimpan keluar scope pemilik lewat var luar/`Maybe[fn]`/
-   `Array[fn]`/generic identity/payload choice, dan `take()` dua
-   kali) lolos `check`, ditolak build. Aman menurut teorema
-   (build disyaratkan), tetapi hijau palsu bagi pemakai yang
-   menjadikan `check` gerbang setara.
+2. **`check` lebih lemah dari build — tertutup untuk kelas
+   gerbang MIR (24 Des 2026).** Enam pola escape borrow audit
+   23 Des (closure disimpan keluar scope pemilik lewat var
+   luar/`Maybe[fn]`/`Array[fn]`/generic identity/payload
+   choice, dan `take()` dua kali) sudah ditolak frontend di
+   `check` lebih dulu; residual sesudahnya adalah kelas yang
+   hanya terlihat gerbang MIR (borrow temporary disimpan ke
+   carrier `Maybe`, closure mengembalikan borrow temporary,
+   termasuk di modul impor), yang lolos `check` dan ditolak
+   build pada basis `941f1e1`. Kini `claw check` menjalankan
+   gerbang MIR yang sama dengan build atas semua unit (M3),
+   jadi tidak ada lagi hijau palsu dari kelas itu. Perbedaan
+   check/build yang tersisa disengaja dan bukan kelas MIR:
+   admission subset native staged dan promosi warning pada
+   build release hanya ada di build.
 3. **Definite assignment short-circuit (O2).** Assign di operand
    kanan `and`/`or` dianggap pasti; baca sesudahnya lolos `check`
    dan `mir-check` (note `maybe-use-of-uninitialized`, definite=0),
@@ -691,11 +731,33 @@ counterexample-nya menjadi fixture regresi bernama.
    kelas tersebut, bukan batas maybe secara umum.
 7. **Checker borrow belum dataflow CFG penuh.** Spesifikasi PRD
    adalah dataflow; implementasi utama lexical/path-based +
-   last-use/rebind-kill + gerbang MIR. False-reject terbukti masih
-   ada (capture borrow closure dianggap hidup sepanjang scope
-   binding, bukan last-use; `v.push(v[0].clone())` ditolak tanpa
-   two-phase borrow; beberapa pola sah lain pada audit
-   false-reject). False-reject tidak melanggar teorema, tetapi
+   last-use/rebind-kill + gerbang MIR. Residual false-reject
+   yang tercatat ditutup 24 Des 2026 dengan fixture pasangan
+   berbahaya masing-masing: two-phase borrow receiver
+   `ref mut` berbentuk place ident/member-chain
+   (`v.push(v[0].clone())` sah; Span hidup, argumen `ref`
+   eksplisit yang mengalias receiver, move root receiver di
+   argumen, dan closure self-capture yang disimpan ke Vec-nya
+   sendiri tetap ditolak), carrier temporary langsung sebagai
+   argumen by-value (`pass_result(h.result_ref())` sah; carrier
+   dari temporary owner, mutasi di bawah carrier yang
+   diteruskan, dan escape owner lokal tetap ditolak),
+   loop-recreate closure/carrier ke var luar lewat bukti flow
+   yang sama di `check` dan gerbang MIR (mutasi owner sebelum
+   call terakhir closure hasil recreate dan use di kondisi
+   loop tetap ditolak; closure yang menangkap owner lokal
+   loop dan disimpan ke var luar tetap ditolak di `check`
+   maupun admission native sebagai escape, bukan false-reject
+   yang dibuka slice ini), downgrade `ref mut` ke `ref`
+   bersarang/terindeks (dua downgrade hidup untuk satu call
+   yang sama tetap ditolak karena callee kedua dapat mutasi
+   di bawah view pertama), dan rebind/definite-assign di scan
+   atas literal `vec[...]`/`"..."` non-kosong yang must-enter
+   seperti Array/range literal (scan atas variabel Vec atau
+   Span tetap maybe-empty karena tipenya tidak membawa bukti
+   panjang, dan rebind kondisional di scan literal tetap
+   ditolak). False-reject lain di luar daftar itu mungkin
+   masih ada; false-reject tidak melanggar teorema, tetapi
    menekan pemakai ke workaround dan menandakan presisi analisis
    belum final — presisi yang sama yang, bila salah arah, menjadi
    false-accept.

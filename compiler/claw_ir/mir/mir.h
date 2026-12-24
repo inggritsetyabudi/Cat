@@ -239,7 +239,7 @@ struct MirScanInst {
     // legal and must not conflict with the scan borrow.
     std::string iterablePath;
     // The scan provably enters its body at least once (a
-    // non-empty range literal; Array[T, N] with N > 0 is read
+    // non-empty range/vec/string literal; Array[T, N] with N > 0 is read
     // off the iterable type by the borrow gate). Lowering stamps
     // it from the same AST predicate the ownership checker
     // trusts, so first-arrival header liveness matches.

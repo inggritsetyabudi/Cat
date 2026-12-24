@@ -1,0 +1,27 @@
+// A closure that returns a borrow of an anonymous temporary
+// hands the caller a view whose owner is already destroyed.
+// The AST pass cannot name this root; the MIR gate reports the
+// definite temporary-borrow-escape. `claw check` runs that gate
+// (MS-06), so check and build reject this with the same CAT0202
+// diagnostic. The named-owner pair is
+// mir-temporary-borrow-maybe-named.cat.
+shape Box {
+    text: String
+}
+
+implements Box {
+    fn view(self: ref) -> Str {
+        return self.text.as_str()
+    }
+}
+
+fn make() -> Box {
+    return Box { text: "hello".to_string() }
+}
+
+fn main() -> Int32 {
+    val leak = || make().view()
+    val part = leak()
+    println(part)
+    return 0
+}

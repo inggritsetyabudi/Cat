@@ -127,10 +127,13 @@ struct TrackedVar {
     // assignment is an error (Setya, 2026-12-22).
     bool declaredUninitialized = false;
     // Loop/scan nesting depth where this binding was defined.
-    // Last-use borrow release never fires for a carrier defined
-    // outside a repeating body while checking inside it: the
-    // next iteration would use the carrier again after the
-    // release point (dataflow borrow, PRD section 22 point 5).
+    // A carrier defined outside a repeating body only releases
+    // inside it through the structured flow proof (no path,
+    // including the next iteration, reads it before a rebind
+    // kill), never through the textual last-use shortcut: the
+    // next iteration would use the carrier again after a
+    // release point the shortcut cannot see (dataflow borrow,
+    // PRD section 22 point 5).
     size_t definedLoopDepth = 0;
 };
 
@@ -282,6 +285,13 @@ private:
     // copy/call result whose new binding adopts the capture
     // tokens). An escaping use keeps the capture borrow lexical.
     std::unordered_set<std::string> escapingUseNames;
+    // Names used in a loop condition. The condition re-evaluates
+    // before every iteration, but its use event sits textually
+    // before the body, so the flow proof starting inside the
+    // body cannot see it: a carrier defined outside the loop
+    // whose name appears in any loop condition never releases
+    // inside a loop body. Name-based, like the other guards.
+    std::unordered_set<std::string> loopConditionUseNames;
     // Borrow ids of the capture tokens each closure expression
     // currently being checked acquired, one frame per closure.
     // A binding/assignment whose value creates the closure tags

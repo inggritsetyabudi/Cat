@@ -388,7 +388,7 @@ std::optional<size_t> lowerStmt(
                 iterableRootKey,
                 iterableRootName,
                 iterablePath,
-                rangeLiteralIsNonEmpty(scan->iterable.get())});
+                scanIterableLiteralMustEnter(scan->iterable.get())});
         // Temporary owners behind the iterable (a view of a
         // temporary, or an owned temporary iterable itself) live
         // for the whole scan and drop at exit/unwind, never leak.

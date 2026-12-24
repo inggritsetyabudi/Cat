@@ -368,7 +368,7 @@ run_check_fail "membership rejects a non-scalar left operand" "$FIXTURE_DIR/revi
 run_check_fail "Str slicing rejects Range[Int8]" "$FIXTURE_DIR/revise_bad_str_int8_range_index.cat" "Index expression must have type USize, got Range[Int8]"
 run_check_fail "range operators are non-associative" "$FIXTURE_DIR/revise_bad_int32_range_chain.cat" 'Range operators `..` and `..=` are non-associative'
 run_check_fail "range comparisons are not implicit membership" "$FIXTURE_DIR/revise_bad_range_comparison.cat" 'Range values support `in` membership only'
-run_check_fail "trailing decimal dot remains a single-dot projection" "$FIXTURE_DIR/revise_bad_trailing_decimal_dot.cat" "Type 'IntLiteral' does not expose fields."
+run_check_fail "trailing decimal dot remains a single-dot projection" "$FIXTURE_DIR/revise_bad_trailing_decimal_dot.cat" "error[CAT0103]: Type 'IntLiteral' does not expose fields."
 run_check_pass "plain tuple literals, types, projections, and branch values" "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuples.cat"
 run_check_pass "inline value composition in builtin/user calls, nested branches, pick, widths, and owned Strings" "$SCRIPT_DIR/../codegen/native/fixtures/revise_inline_value_composition.cat"
 run_check_fail "inline if branches reject incompatible types" "$FIXTURE_DIR/revise_bad_inline_incompatible_branch.cat" "Incompatible branch types in if expression: Int32 and String."
@@ -582,10 +582,11 @@ run_check_pass "same-named contracts from different modules stay distinct" "$FIX
 run_check_pass "shared contract implementation for a builtin type exports" "$FIXTURE_DIR/revise_cross_module_contract_builtin_target"
 run_check_pass "manual Show implementation exports with its shared shape" "$FIXTURE_DIR/revise_cross_module_manual_show"
 run_check_pass "shared generic contract exports with its implementation" "$FIXTURE_DIR/revise_cross_module_generic_contract"
-run_check_fail "non-shared method stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_method" "does not provide method 'secret'"
+run_check_fail "non-shared method stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_method" "error[CAT0110]: Type 'Point' does not provide method 'secret'"
+run_check_fail "non-shared choice method stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_choice_method" "error[CAT0110]: Type 'Signal' does not provide method 'secret_code'"
 run_check_pass "shared fields read and write across modules" "$FIXTURE_DIR/revise_cross_module_fields"
-run_check_fail "non-shared field read stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_field_read" "Field 'secret' of Vault (from src.vault) is private to its defining module"
-run_check_fail "non-shared field write stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_field_write" "Field 'secret' of Vault (from src.vault) is private to its defining module"
+run_check_fail "non-shared field read stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_field_read" "error[CAT0110]: Field 'secret' of Vault (from src.vault) is private to its defining module"
+run_check_fail "non-shared field write stays in its defining module" "$FIXTURE_DIR/revise_bad_cross_module_private_field_write" "error[CAT0110]: Field 'secret' of Vault (from src.vault) is private to its defining module"
 run_check_fail "receiver method through the type name is rejected" "$FIXTURE_DIR/revise_bad_typepath_receiver_method.cat" "needs a receiver value, so \`Point.get(...)\` cannot call it through the type name"
 run_check_fail "by-value, ref mut, and choice receiver methods through the type name are rejected" "$FIXTURE_DIR/revise_bad_typepath_receiver_method_kinds.cat" "needs a receiver value, so \`Signal.code(...)\` cannot call it through the type name"
 run_check_fail "contract receiver method through type and contract names is rejected" "$FIXTURE_DIR/revise_bad_typepath_contract_method.cat" "needs a receiver value, so \`Measurable.measure(...)\` cannot call it through the contract name"
@@ -605,11 +606,11 @@ run_check_pass "module alias calls and imported alias case stay legal" "$FIXTURE
 run_check_fail "inherent methods on an imported shape are orphan" "$FIXTURE_DIR/revise_bad_cross_module_orphan_inherent" "Orphan implementation: inherent methods for 'Vault' can only be declared in its defining module"
 run_check_fail "share fn in a contract implementation is rejected by name" "$FIXTURE_DIR/revise_bad_share_method_contract_impl" "share fn\` cannot be used inside a contract implementation"
 run_check_fail "share fn on an unshared shape is rejected by name" "$FIXTURE_DIR/revise_bad_share_method_unshared_shape" "is not a \`share shape\` declared in this module"
-run_check_fail "field access does not borrow a same-named shape from another module" "$FIXTURE_DIR/revise_bad_same_name_field_cross_module" "Point (from src.left) does not expose its fields here"
+run_check_fail "field access does not borrow a same-named shape from another module" "$FIXTURE_DIR/revise_bad_same_name_field_cross_module" "error[CAT0110]: Type Point (from src.left) does not expose its fields here"
 run_check_fail "pick does not borrow a same-named choice from another module" "$FIXTURE_DIR/revise_bad_same_name_pick_cross_module" "Tag (from src.left), whose variants are not visible here"
 run_check_fail "same-spelled shape from another module is a different type" "$FIXTURE_DIR/revise_bad_same_name_assign_cross_module" "expected Point (from support.right), got Point (from src.left)"
-run_check_fail "method does not cross to a same-named shape from another module" "$FIXTURE_DIR/revise_bad_same_name_method_cross_module" "does not provide method 'get'"
-run_check_fail "static stays private to its module" "$FIXTURE_DIR/revise_bad_module_static_access" "does not expose a value member 'secret'"
+run_check_fail "method does not cross to a same-named shape from another module" "$FIXTURE_DIR/revise_bad_same_name_method_cross_module" "error[CAT0110]: Type 'Point' does not provide method 'get'"
+run_check_fail "static stays private to its module" "$FIXTURE_DIR/revise_bad_module_static_access" "error[CAT0110]: Module 'left' does not expose a value member 'secret'"
 run_check_fail "test_frontend/revise_bad_duplicate_module_aliases" "$FIXTURE_DIR/revise_bad_duplicate_module_aliases" "Duplicate imported name: math"
 run_check_pass "test_frontend/revise_super_import" "$FIXTURE_DIR/revise_super_import"
 run_check_fail "test_frontend/revise_bad_super_directory" "$FIXTURE_DIR/revise_bad_super_directory" "Unable to resolve sibling module 'ghost' via super import."
@@ -720,7 +721,7 @@ if ! diff -u "$FIXTURE_DIR/revise_numeric_literals.hir.golden" <(printf '%s\n' "
 fi
 run_check_fail "test_frontend/revise_bad_numeric_literal.cat" "$FIXTURE_DIR/revise_bad_numeric_literal.cat" "Integer literal '340282366920938463463374607431768211456' does not fit target type UInt128."
 run_check_fail "test_frontend/revise_bad_str_search_argument.cat" "$FIXTURE_DIR/revise_bad_str_search_argument.cat" 'Call argument type mismatch: expected ref Str, got integer literal'
-run_check_fail "test_frontend/revise_bad_str_search_receiver.cat" "$FIXTURE_DIR/revise_bad_str_search_receiver.cat" "Type 'Int32' does not provide method 'starts_with'."
+run_check_fail "test_frontend/revise_bad_str_search_receiver.cat" "$FIXTURE_DIR/revise_bad_str_search_receiver.cat" "error[CAT0103]: Type 'Int32' does not provide method 'starts_with'."
 
 run_check_pass "test_frontend/revise_error_handling.cat" "$FIXTURE_DIR/revise_error_handling.cat"
 echo "[hir/pass] test_frontend/revise_error_handling.cat"
@@ -837,7 +838,7 @@ run_check_fail "span with one argument stays an arity error" \
   "expects 0 arguments, got 1"
 run_check_fail "Span.span sub-span stays an unknown method" \
   "$FIXTURE_DIR/revise_bad_span_sub_span.cat" \
-  "Type 'Span' does not provide method 'span'."
+  "error[CAT0103]: Type 'Span' does not provide method 'span'."
 
 run_check_pass "test_frontend/revise_field_borrow_paths.cat" "$FIXTURE_DIR/revise_field_borrow_paths.cat"
 run_check_fail "test_frontend/revise_bad_field_prefix_borrow.cat" "$FIXTURE_DIR/revise_bad_field_prefix_borrow.cat" 'Cannot create ref mut view of `local.db.port` while `local.db` is still borrowed.'
@@ -945,7 +946,7 @@ run_check_fail "arena_final/discard_try_alloc" "$arena_final_dir/revise_bad_aren
 run_check_fail "arena_final/discard_try_get" "$arena_final_dir/revise_bad_arena_final_discard_try_get.cat" "the \`Result\` from \`try_get\` must be used"
 run_check_fail "arena_final/immutable_alloc" "$arena_final_dir/revise_bad_arena_final_immutable_alloc.cat" "\`alloc\` needs a mutable arena"
 run_check_fail "arena_final/unknown_constructor" "$arena_final_dir/revise_bad_arena_final_unknown_constructor.cat" "has no constructor"
-run_check_fail "arena_final/unknown_method" "$arena_final_dir/revise_bad_arena_final_unknown_method.cat" "Type 'Arena' does not provide method 'frobnicate'"
+run_check_fail "arena_final/unknown_method" "$arena_final_dir/revise_bad_arena_final_unknown_method.cat" "error[CAT0103]: Type 'Arena' does not provide method 'frobnicate'"
 run_check_fail "arena_final/id_order" "$arena_final_dir/revise_bad_arena_final_id_order.cat" "handles support \`==\` and \`!=\` only"
 run_check_fail "arena_final/arity" "$arena_final_dir/revise_bad_arena_final_arity.cat" "expects 1 argument, got 0"
 run_check_fail "arena_final/float128_payload" "$arena_final_dir/revise_bad_arena_final_float128_payload.cat" "\`Float128\` cannot be an arena payload"
@@ -991,7 +992,7 @@ run_check_fail "pool/missing_capacity" "$arena_final_dir/revise_bad_pool_missing
 run_check_fail "pool/borrowed_payload" "$arena_final_dir/revise_bad_pool_borrowed_payload.cat" "payloads must be owned and cannot borrow"
 run_check_fail "pool/alloc_borrowed" "$arena_final_dir/revise_bad_pool_alloc_borrowed.cat" "still borrowed"
 run_check_fail "pool/immutable_alloc" "$arena_final_dir/revise_bad_pool_immutable_alloc.cat" "\`alloc\` needs a mutable pool"
-run_check_fail "pool/free" "$arena_final_dir/revise_bad_pool_free.cat" "does not provide method 'free'"
+run_check_fail "pool/free" "$arena_final_dir/revise_bad_pool_free.cat" "error[CAT0103]: Type 'Pool' does not provide method 'free'"
 run_check_fail "pool/layout_cycle" "$arena_final_dir/revise_bad_pool_layout_cycle.cat" "Owned type layout cycle requires indirection"
 # Static Pool + take (Setya decision, 2026-12-21): plain payload
 # admitted (drop need follows T), drop payload rejected, direct
@@ -1845,6 +1846,22 @@ run_check_fail "unratified Vec.has_capacity is rejected in sema" \
 run_check_fail "unknown Span method gets the generic span tutor" \
   "$FIXTURE_DIR/revise_bad_span_unknown_method.cat" \
   "take a sub-span from the owning collection"
+# Diagnostic taxonomy: an unknown method/member on a fully visible
+# type is CAT0103, not the CAT0110 visibility/share family (which
+# stays for a non-shared method/field across a module boundary,
+# pinned above).
+run_check_fail "unknown Str method is CAT0103" \
+  "$FIXTURE_DIR/revise_bad_str_unknown_method.cat" \
+  "error[CAT0103]: Type 'Str' does not provide method 'frobnicate'"
+run_check_fail "unknown Vec method is CAT0103" \
+  "$FIXTURE_DIR/revise_bad_vec_unknown_method.cat" \
+  "error[CAT0103]: Type 'Vec' does not provide method 'frobnicate'"
+run_check_fail "unknown method on a local shape is CAT0103" \
+  "$FIXTURE_DIR/revise_bad_shape_unknown_method.cat" \
+  "error[CAT0103]: Type 'Point' does not provide method 'frobnicate'"
+run_check_fail "unknown Str member read is CAT0103" \
+  "$FIXTURE_DIR/revise_bad_str_unknown_member.cat" \
+  "error[CAT0103]: Type 'Str' does not expose fields."
 # Collections: vec[...] over plain scalar elements is implemented; staged
 # set/map literals and registered-but-unlowered collection methods
 # are rejected by name in check, never left to fail in a backend.
@@ -2645,7 +2662,7 @@ run_check_fail "old view read after push before rebind stays rejected" \
 run_check_fail "conditional rebind does not kill at the branch join" \
   "$FIXTURE_DIR/revise_bad_borrow_conditional_reassign.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
-run_check_fail "outer carrier rebind inside loop stays rejected" \
+run_check_fail "conditional outer carrier rebind inside loop stays rejected" \
   "$FIXTURE_DIR/revise_bad_borrow_loop_outer_reassign.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
 run_check_fail "closure-captured carrier rebind stays rejected" \
@@ -2747,6 +2764,77 @@ run_check_fail "downgrade under live alias stays rejected" \
 run_check_fail "downgrade then ref mut argument stays rejected" \
   "$FIXTURE_DIR/revise_bad_downgrade_then_mut_arg.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`other\` while \`other\` is still borrowed."
+run_check_pass "downgrade temporary indexed in larger expression" \
+  "$FIXTURE_DIR/revise_downgrade_temporary_index.cat"
+run_check_fail "two downgrade temporaries in one call stay rejected" \
+  "$FIXTURE_DIR/revise_bad_downgrade_pair_temporary.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`other\` while \`other\` is still borrowed."
+
+# Residual borrow false-rejects (24 Des 2026): a `ref mut`
+# method receiver is reserved while its arguments evaluate
+# (two-phase borrow), a borrow-carrier temporary forwards its
+# named owner's borrow through a by-value carrier parameter, a
+# carrier recreated inside a loop releases through the flow
+# proof in check as in the MIR gate, and a scan over a
+# non-empty vec/string literal must-enters like an Array or
+# range literal. Every dangerous pair stays rejected: a live
+# Span or explicit ref alias across the call, moving the
+# receiver root in an argument, a self-capturing closure
+# stored into its own Vec, a carrier borrowing from a
+# temporary owner or escaping a local one, mutating under a
+# live forwarded carrier, calling a loop-recreated closure
+# after its owner's iteration, a loop-condition carrier use,
+# and a conditional or empty-literal scan rebind/assign.
+run_check_pass "two-phase ref mut receiver borrow" \
+  "$FIXTURE_DIR/revise_borrow_two_phase_receiver.cat"
+run_check_fail "live Span across two-phase push stays rejected" \
+  "$FIXTURE_DIR/revise_bad_two_phase_live_span.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`v\` while \`v\` is still borrowed."
+run_check_fail "moving receiver root in argument stays rejected" \
+  "$FIXTURE_DIR/revise_bad_two_phase_move_receiver.cat" \
+  "error[CAT0201]: Use of moved value -> bag."
+run_check_fail "self-capturing closure push stays rejected" \
+  "$FIXTURE_DIR/revise_bad_two_phase_self_capture_push.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`fs\` while \`fs\` is still borrowed."
+run_check_fail "explicit ref argument aliasing receiver stays rejected" \
+  "$FIXTURE_DIR/revise_bad_two_phase_ref_arg_alias.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`bag\` while \`bag.name\` is still borrowed."
+run_check_pass "borrow-carrier temporary as by-value argument" \
+  "$FIXTURE_DIR/revise_borrow_carrier_temporary_arg.cat"
+run_check_fail "carrier temporary from temporary owner stays rejected" \
+  "$FIXTURE_DIR/revise_bad_carrier_temporary_temp_owner.cat" \
+  "error[CAT0114]: This view refers to a temporary value that is about to be destroyed."
+run_check_fail "mutating under forwarded carrier stays rejected" \
+  "$FIXTURE_DIR/revise_bad_carrier_temporary_mutate_after.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`h.values\` while \`h\` is still borrowed."
+run_check_fail "returning forwarded carrier of local stays rejected" \
+  "$FIXTURE_DIR/revise_bad_carrier_temporary_escape.cat" \
+  "error[CAT0114]: Returned ref value must come from one of the function's ref parameters."
+run_check_fail "ref mut alias of carrier temporary owner stays rejected" \
+  "$FIXTURE_DIR/revise_bad_carrier_temporary_mut_alias.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`h\` while \`h\` is still borrowed."
+run_check_pass "loop-recreated closure and carrier release" \
+  "$FIXTURE_DIR/revise_borrow_loop_recreate_closure.cat"
+run_check_fail "loop-recreated closure called after loop stays rejected" \
+  "$FIXTURE_DIR/revise_bad_loop_recreate_closure_use_after.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "conditional loop recreate read after stays rejected" \
+  "$FIXTURE_DIR/revise_bad_loop_recreate_closure_conditional.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "loop-condition carrier mutate stays rejected" \
+  "$FIXTURE_DIR/revise_bad_loop_condition_carrier_mutate.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
+run_check_fail "mutate before recreated closure last call stays rejected" \
+  "$FIXTURE_DIR/revise_bad_loop_closure_use_after_mutate.cat" \
+  "error[CAT0201]: Cannot assign to \`text\` while \`text\` is still borrowed."
+run_check_pass "scan over non-empty vec/string literal must-enters" \
+  "$FIXTURE_DIR/revise_borrow_scan_literal_must_enter.cat"
+run_check_fail "scan over empty string literal does not definite-assign" \
+  "$FIXTURE_DIR/revise_bad_scan_empty_string_assign.cat" \
+  "error[CAT0200]: Use of possibly uninitialized value -> text."
+run_check_fail "conditional rebind in literal scan stays rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_literal_conditional_rebind.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
 
 # False-reject audit fixes (23 Des 2026): a vec literal element
 # starting with a builtin-named variable is not type arguments;

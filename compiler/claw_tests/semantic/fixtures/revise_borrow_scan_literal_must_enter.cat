@@ -1,0 +1,37 @@
+// A scan over a provably non-empty literal iterable always
+// enters its body, like a scan over an Array or a non-empty
+// range literal: a `vec[...]` literal with an element and a
+// non-empty string literal definite-assign and kill a carrier
+// rebind on every path to the read after the scan. An empty
+// string literal proves nothing
+// (revise_bad_scan_empty_string_assign), a conditional rebind
+// inside the literal scan may never run
+// (revise_bad_scan_literal_conditional_rebind), and a scan
+// over a Vec variable or a Span stays maybe-empty: the type
+// carries no length proof, so the rebind there is not
+// definite.
+fn main() -> Int32 {
+    var data = vec[1, 2, 3]
+    var view: Span[Int32] = data.span()
+    println(view[0])
+    data.push(4)
+    scan n over vec[10, 20] {
+        view = data.span()
+        println(n)
+    }
+    println(view[3])
+
+    var text: String
+    scan c over "ab" {
+        text = "seen".to_string()
+        println(c)
+    }
+    println(text)
+
+    var count: Int32
+    scan n over vec[7] {
+        count = n
+    }
+    println(count)
+    return 0
+}

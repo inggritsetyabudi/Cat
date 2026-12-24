@@ -62,6 +62,26 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         bool spanReceiver = false;
     };
     std::vector<BorrowedArg> borrowedArgs;
+    // Two-phase borrow for a `ref mut` method receiver whose
+    // place is a plain ident/member chain (`v.push(v[0].clone())`,
+    // `bag.add(bag.name.clone())`): the receiver borrow is
+    // reserved while the arguments evaluate and only acquired
+    // once they are done, so a transient shared borrow inside
+    // an argument that produces an owned/scalar value does not
+    // conflict with the receiver it feeds. The token is still
+    // acquired before the call itself, so anything the
+    // arguments leave live across the call still conflicts: a
+    // named view or Span from before the call, a carrier or
+    // borrow-capture closure argument the callee may keep, and
+    // an explicit `ref` argument aliasing the receiver. A
+    // receiver place that crosses an index or a call
+    // (`bags[0].items.push(...)`, `arena.get_mut(id).push(...)`)
+    // is not deferred: its address may be materialized before
+    // the arguments run, and an argument that grows the
+    // container behind it would leave that address stale.
+    Expr* deferredReceiver = nullptr;
+    ResolvedType deferredReceiverType;
+    std::string deferredReceiverRoot;
     if (methodSignature.has_value()) {
         if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
             if (methodSignature->receiverType.isView()) {
@@ -81,12 +101,26 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
                     receiverViewType.viewKind == "ref") {
                     receiverViewType.viewKind = "ref mut";
                 }
-                if (spanReceiver) {
+                const Expr* placeRoot = member->object.get();
+                while (const auto* placeMember =
+                           dynamic_cast<const MemberExpr*>(placeRoot)) {
+                    placeRoot = placeMember->object.get();
+                }
+                const auto* placeRootIdent =
+                    dynamic_cast<const IdentExpr*>(placeRoot);
+                if (!spanReceiver &&
+                    receiverViewType.viewKind == "ref mut" &&
+                    placeRootIdent) {
+                    deferredReceiver = member->object.get();
+                    deferredReceiverType = receiverViewType;
+                    deferredReceiverRoot = placeRootIdent->name;
+                } else if (spanReceiver) {
                     acquireView(member->object.get(), receiverViewType, spanReceiver);
+                    borrowedArgs.push_back({member->object.get(), receiverViewType, spanReceiver});
                 } else {
                     acquireReceiverView(member->object.get(), receiverViewType);
+                    borrowedArgs.push_back({member->object.get(), receiverViewType, spanReceiver});
                 }
-                borrowedArgs.push_back({member->object.get(), receiverViewType, spanReceiver});
             } else if (methodSignature->receiverType.isOwned()) {
                 // An owned receiver is passed by value. Consume the complete
                 // receiver binding; do not attempt field-level bookkeeping
@@ -175,6 +209,28 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
                     }
                 }
             }
+        }
+    }
+
+    if (deferredReceiver) {
+        // The arguments ran before the receiver borrow was
+        // acquired, so they could move the receiver's root out
+        // from under the call (`bag.add(consume(bag))`): that
+        // is a use of the moved root, exactly as if the borrow
+        // had been held across the argument. Rebinding the
+        // root to a fresh value first stays legal; the place
+        // is the same slot either way.
+        const auto rootIt = varStates.find(deferredReceiverRoot);
+        if (rootIt != varStates.end() &&
+            !isDefinitelyInitialized(rootIt->second.storageState)) {
+            reportError(
+                call,
+                unavailableValueMessage(rootIt->second.storageState,
+                                        deferredReceiverRoot));
+        } else {
+            acquireReceiverView(deferredReceiver, deferredReceiverType);
+            borrowedArgs.push_back(
+                {deferredReceiver, deferredReceiverType, false});
         }
     }
 

@@ -1,0 +1,28 @@
+// Legal pair for the Maybe temporary-borrow escape: the owner
+// lives in its own variable first, so storing its view in a
+// Maybe carrier is fine. `claw check` (with the MIR gate,
+// MS-06) passes, mir-check reports definite=0, and the program
+// builds and prints hello.
+shape Box {
+    text: String
+}
+
+implements Box {
+    fn view(self: ref) -> Str {
+        return self.text.as_str()
+    }
+}
+
+fn make() -> Box {
+    return Box { text: "hello".to_string() }
+}
+
+fn main() -> Int32 {
+    val box = make()
+    var part: Maybe[Str] = Some(box.view())
+    pick part {
+        Some(slice) { println(slice) }
+        None { println("none") }
+    }
+    return 0
+}

@@ -1,0 +1,18 @@
+// Guard: the recreate is conditional, so a later iteration
+// may call the previous iteration's closure after its
+// captured owner dropped.
+fn main() -> Int32 {
+    var f: fn() -> USize = || 0 as USize
+    var i = 0
+    loop i < 3 {
+        val text = "cat".to_string()
+        if i == 0 {
+            f = || text.len()
+        }
+        println(f())
+        i = i + 1
+    }
+    f = || 7 as USize
+    println(f())
+    return 0
+}

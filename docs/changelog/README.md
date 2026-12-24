@@ -2,9 +2,12 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (284 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (287 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-24-diagnostic-unknown-method-code.md`](./2026-12-24-diagnostic-unknown-method-code.md) — Kode method/member tak dikenal diselaraskan ke peta CAT01xx — 24 Des 2026
 - [`2026-12-24-executable-suffix-target-os.md`](./2026-12-24-executable-suffix-target-os.md) — Suffix executable mengikuti target OS — 24 Des 2026
+- [`2026-12-24-property-fuzz-gate-extension.md`](./2026-12-24-property-fuzz-gate-extension.md) — Perluasan property/fuzz gate: release, multi-modul, Arena/Pool, closure — 24 Des 2026
+- [`2026-12-24-check-mir-gate.md`](./2026-12-24-check-mir-gate.md) — `claw check` menjalankan gerbang MIR yang sama dengan build — 24 Des 2026
 - [`2026-12-24-claw-toml-signature-removal.md`](./2026-12-24-claw-toml-signature-removal.md) — Penghapusan signature `claw.toml` — breaking (24 Des 2026)
 - [`2026-12-24-diagnostic-cat01xx-taxonomy.md`](./2026-12-24-diagnostic-cat01xx-taxonomy.md) — Taksonomi diagnostik CAT01xx — 24 Des 2026
 - [`2026-12-24-stack-overflow-guard.md`](./2026-12-24-stack-overflow-guard.md) — Guard stack overflow bernama (SIGSEGV + sigaltstack) — 24 Des 2026

@@ -1548,14 +1548,14 @@
       "id": "G2-PRD-15-CONFIG-LINK",
       "source": "PRD:15",
       "source_anchor": "docs/design/prd/PRD.md#15-foreign-c-annotation-dan-rewrite",
-      "requirement_description": "claw.toml hanya menyimpan opsi link (pustaka/path), bukan signature.",
+      "requirement_description": "claw.toml hanya menyimpan konfigurasi dan opsi link (pustaka/path), bukan signature.",
       "source_excerpt": "`claw.toml` hanya menyimpan konfigurasi dan opsi link (pustaka, path), bukan signature."
     },
     {
       "id": "G2-PRD-15-CONFIG-DUPLICATE",
       "source": "PRD:15",
       "source_anchor": "docs/design/prd/PRD.md#15-foreign-c-annotation-dan-rewrite",
-      "requirement_description": "Signature ganda pada TOML dan source adalah error; terpisah dari pembatasan isi konfigurasi.",
+      "requirement_description": "Entri berbentuk signature di claw.toml adalah error generik kunci config tak dikenal yang menutor `foreign c` di kode (signature legacy dihapus total 24 Des 2026); bukan aturan duplikat khusus dan terpisah dari pembatasan isi konfigurasi.",
       "source_excerpt": "Entri berbentuk signature di toml = error generik kunci config tak dikenal yang menutor `foreign c` di kode (dihapus total 24 Des 2026)."
     },
     {

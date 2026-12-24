@@ -533,6 +533,8 @@ bool callsBorrowingMethodOnOwnedTemporary(const SemanticAnalyzer& sema, const Ex
     return returnsBorrowFromReceiver && isOwnedTemporaryExpression(sema, receiver);
 }
 
+bool expressionReturnsBorrowFromOwnedTemporary(const SemanticAnalyzer& sema, const Expr* expr);
+
 bool callReturnsBorrowFromOwnedTemporaryArgument(
     const SemanticAnalyzer& sema,
     const CallExpr* call,
@@ -544,6 +546,19 @@ bool callReturnsBorrowFromOwnedTemporaryArgument(
 
     for (size_t i = 0; i < call->args.size(); ++i) {
         if (!isOwnedTemporaryExpression(sema, call->args[i].get())) {
+            continue;
+        }
+        // A borrow-carrier temporary (`h.result_ref()` passed
+        // straight into `pass_result(...)`) is not the owner:
+        // the borrow it carries points at a named owner the
+        // provenance tracking already guards, so forwarding it
+        // by value is the same program as binding it first.
+        // Only a carrier that itself borrows from an owned
+        // temporary (`make_holder().result_ref()`) still
+        // counts, through the recursion.
+        const ResolvedType* argType = sema.lookupExprType(call->args[i].get());
+        if (argType && hasBorrowedStorageType(*argType) &&
+            !expressionReturnsBorrowFromOwnedTemporary(sema, call->args[i].get())) {
             continue;
         }
         const bool signatureReturnsBorrowFromArg = signature &&

@@ -1,0 +1,16 @@
+// Guard: the first downgrade temporary's shared view is live
+// for the outer call while the second downgrading callee
+// runs with `ref mut` and may mutate under that view.
+fn downgrade(xs: ref mut Array[Int32, 3]) -> ref Array[Int32, 3] {
+    return ref xs
+}
+
+fn pair(a: ref Array[Int32, 3], b: ref Array[Int32, 3]) -> Int32 {
+    return a[0] + b[0]
+}
+
+fn main() -> Int32 {
+    var other: Array[Int32, 3] = [10, 20, 30]
+    println(pair(downgrade(ref mut other), downgrade(ref mut other)))
+    return 0
+}

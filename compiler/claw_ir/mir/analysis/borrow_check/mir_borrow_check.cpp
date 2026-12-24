@@ -134,7 +134,7 @@ bool isIdentifier(const std::string& name) {
 }
 
 // Scan over Array[T, N] with N > 0, or over a provably
-// non-empty range literal (stamped at lowering), always enters
+// non-empty range/vec/string literal (stamped at lowering), always enters
 // the body at least once (the AST must-enter rule); the CFG
 // header exit edge is only taken after an iteration has run.
 bool scanMustEnter(const MirScanInst& scan) {
@@ -803,7 +803,7 @@ MirBorrowCheckResult checkMirBorrows(
     };
     const size_t count = fn.blocks.size();
     // Must-enter scan headers (Array[T, N] with N > 0, or a
-    // non-empty range literal): the exit
+    // non-empty range/vec/string literal): the exit
     // edge is never taken on the first arrival, only after an
     // iteration has run. Liveness into the header therefore
     // splits by arrival: an entry predecessor sees only what

@@ -1,0 +1,10 @@
+// Guard: a borrow-capture closure stored into the very Vec it
+// captures would be called after the Vec changes or drops;
+// the capture borrow left live by the argument conflicts
+// with the receiver borrow acquired for the call.
+fn main() -> Int32 {
+    var fs: Vec[fn() -> USize] = vec[]
+    fs.push(|| fs.len())
+    println(fs.len())
+    return 0
+}

@@ -75,6 +75,15 @@ Boundary rules that keep the categories disjoint:
   is `CAT0103`, not `CAT0113`.
 - An unknown variant in expression position is `CAT0103`; the same
   name in a pick pattern is `CAT0108`.
+- An unknown method or member on a fully visible type (a builtin
+  such as `Str`/`Vec`, or a shape/choice declared in the same
+  module) is `CAT0103`. A method absent from an imported type's
+  shared surface is `CAT0110`: from the caller's module it is
+  indistinguishable from a private (non-`share`) method, exactly
+  like a module member that is not exposed. An unknown associated
+  member named through the type itself (`Point.frobnicate()`) is
+  `CAT0103`, as is an unknown field, whose name list is visible
+  even on an imported shape.
 - A bare contract name used as a value is `CAT0116`; a contract that
   is not implemented is `CAT0109`.
 - Borrow conflicts proven by ownership dataflow are `CAT02xx`;

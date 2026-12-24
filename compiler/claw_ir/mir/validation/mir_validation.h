@@ -21,6 +21,7 @@
 #include "claw_ir/mir/mir.h"
 
 #include <cstddef>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -106,10 +107,18 @@ MirCheckResult checkMirProgram(const MirProgram& program);
 // report format, also used by tests.
 std::string formatMirCheckReport(const MirCheckResult& result);
 
-// Pipeline gate: throws DiagnosticError (internal compiler error)
-// when any definite finding exists. Called at the MIR -> LIR
-// boundary so build/lir/llvm all pass through it; `claw mir` stays
-// a pure inspection dump and `claw mir-check` reports instead.
-void enforceMirCheck(const MirProgram& program);
+// Pipeline gate: throws DiagnosticError when any definite
+// finding exists (borrow conflicts as CAT0201/CAT0202 user
+// diagnostics, the rest as internal compiler errors). Called at
+// the MIR -> LIR boundary so build/lir/llvm all pass through it,
+// and by `claw check` so check and build reject the same
+// programs; `claw mir` stays a pure inspection dump and
+// `claw mir-check` reports instead. `modulePaths` maps a module
+// name to its source file when the caller knows it (the driver
+// does; the LIR boundary does not), so a finding in an imported
+// module points at that module's file, not the entry file.
+void enforceMirCheck(
+    const MirProgram& program,
+    const std::map<std::string, std::string>& modulePaths = {});
 
 } // namespace claw::frontend::mir_analysis

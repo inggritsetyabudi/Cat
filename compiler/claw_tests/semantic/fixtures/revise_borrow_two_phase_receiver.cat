@@ -1,0 +1,77 @@
+// Two-phase borrow for a `ref mut` method receiver: the
+// receiver borrow is reserved while the arguments evaluate
+// and acquired once they are done, so an argument that
+// transiently borrows the receiver to produce an owned or
+// scalar value (`v.push(v[0].clone())`) is legal. The guards
+// stay rejected: a live Span across the push
+// (revise_bad_two_phase_live_span), moving the receiver root
+// in an argument (revise_bad_two_phase_move_receiver), a
+// borrow-capture closure stored into its own captured Vec
+// (revise_bad_two_phase_self_capture_push), and an explicit
+// `ref` argument aliasing the receiver for the whole call
+// (revise_bad_two_phase_ref_arg_alias).
+shape Bag {
+    name: String
+    count: Int32
+}
+
+implements Bag {
+    fn add(self: ref mut, extra: String) {
+        self.count = self.count + extra.len() as Int32
+    }
+}
+
+shape Holder {
+    values: Vec[String]
+}
+
+fn append_clone(values: ref mut Vec[String]) {
+    values.push(values[0].clone())
+}
+
+fn grow_and_clone(values: ref mut Vec[String]) -> String {
+    var i = 0
+    loop i < 100 {
+        values.push("z".to_string())
+        i = i + 1
+    }
+    return values[0].clone()
+}
+
+fn main() -> Int32 {
+    var v: Vec[String] = vec["a".to_string(), "bb".to_string()]
+    v.push(v[0].clone())
+    println(v.len())
+    println(v[2])
+    var n: Vec[Int32] = vec[10, 20]
+    n.push(n[0] + n[1])
+    println(n[2])
+
+    var bag = Bag { name: "abcd".to_string(), count: 1 }
+    bag.add(bag.name.clone())
+    println(bag.count)
+
+    var words: Vec[String] = vec["x".to_string()]
+    words.push(words[0].clone())
+    val attempted = words.try_push(words[1].clone())
+    pick attempted {
+        Some(_) { println("full") }
+        None { println("stored") }
+    }
+    println(words.len())
+    println(words[2])
+
+    var holder = Holder { values: vec["a".to_string(), "bb".to_string()] }
+    holder.values.push(holder.values[0].clone())
+    append_clone(ref mut holder.values)
+    println(holder.values.len())
+    println(holder.values[2])
+    println(holder.values[3])
+
+    var grown: Vec[String] = vec["a".to_string()]
+    grown.push(grow_and_clone(ref mut grown))
+    println(grown.len())
+    println(grown[0])
+    println(grown[101])
+    return 0
+}

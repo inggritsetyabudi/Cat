@@ -1038,6 +1038,26 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     // callee analysis instead.
                     const ShapeInfo* receiverShape =
                         lookupShapeForType(receiverType);
+                    // Diagnostic taxonomy (docs/compiler/
+                    // diagnostic-codes.md): an unknown method on a
+                    // fully visible type (builtin or declared in
+                    // this module) is CAT0103. A receiver whose
+                    // declaration lives in another module only
+                    // exposes its shared surface here, so a method
+                    // absent from that surface is indistinguishable
+                    // from a private one and stays CAT0110
+                    // (visibility/share), like a module member that
+                    // is not exposed. That covers an imported shape
+                    // or choice (its nominal identity names another
+                    // module; builtin choices carry no identity) and
+                    // a type whose declaration was never imported
+                    // here at all.
+                    const bool foreignReceiver =
+                        (receiverShape && receiverShape->isForeign) ||
+                        (!receiverType.nominalIdentity.empty() &&
+                         receiverType.nominalIdentity !=
+                             nominalTypeIdentity(currentModuleName,
+                                                 receiverType.name));
                     const std::string nearMiss =
                         builtin_methods::nearMissMethodHint(
                             receiverType.name, member->member);
@@ -1046,7 +1066,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         "Type '" + receiverType.name +
                             "' does not provide method '" + member->member +
                             "'." + nearMiss +
-                            (receiverShape && receiverShape->isForeign
+                            (foreignReceiver
                                  ? " Hint: only `share fn` methods of '" +
                                        receiverType.name +
                                        "' cross its module boundary; a "
@@ -1068,7 +1088,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                                     receiverType.name +
                                                     "', so this call needs a "
                                                     "receiver that provides '" +
-                                                    member->member + "'.")), "CAT0110");
+                                                    member->member + "'.")), foreignReceiver ? "CAT0110" : "CAT0103");
                     skipCalleeAnalysis = true;
                 } else if (receiverType.isUnknown()) {
                     // The receiver was already analyzed above and its

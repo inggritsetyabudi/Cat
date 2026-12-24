@@ -1,0 +1,20 @@
+// Guard: an explicit `ref` argument aliasing the `ref mut`
+// receiver stays live for the whole call, unlike a transient
+// borrow that only produces the argument value.
+shape Bag {
+    name: String
+    count: Int32
+}
+
+implements Bag {
+    fn take_view(self: ref mut, view: ref String) {
+        self.count = self.count + view.len() as Int32
+    }
+}
+
+fn main() -> Int32 {
+    var bag = Bag { name: "abcd".to_string(), count: 1 }
+    bag.take_view(ref bag.name)
+    println(bag.count)
+    return 0
+}
