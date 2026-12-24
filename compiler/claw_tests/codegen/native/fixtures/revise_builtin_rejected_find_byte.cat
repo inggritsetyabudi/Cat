@@ -1,5 +1,0 @@
-fn main() -> Int32 {
-    val text: Str = "hello"
-    println(text.find_byte(101_UInt8))
-    return 0
-}
