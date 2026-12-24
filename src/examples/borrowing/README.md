@@ -8,7 +8,7 @@ Diadaptasi dari fixture native `revise_ref_scalar_borrow.cat` dan
 `revise_ref_mut_scalar_write_through.cat`.
 
 Compile+run dari root repo:
-`claw build src/examples/borrowing/main.cat /tmp/borrowing.exe && /tmp/borrowing.exe`
+`claw build src/examples/borrowing/main.cat /tmp/borrowing && /tmp/borrowing`
 
 Output diharapkan (dijaga exact oleh ctest `public-examples-default`):
 

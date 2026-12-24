@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 FIXTURES = HERE.parent / "semantic" / "fixtures"
 WINDOWS_NATIVE = os.name == "nt" or sys.platform.startswith(("msys", "cygwin"))
+EXE_SUFFIX = ".exe" if WINDOWS_NATIVE else ""
 
 
 def native_arg(path: Path) -> str:
@@ -142,8 +143,18 @@ def run_dead_code_and_run_tests(root: Path) -> None:
     running = single.stderr.find("     Running ")
     if completed < 0 or running < completed:
         fail("claw run must print Completed before the Running line", single)
-    if "build/hello.exe" not in single.stderr[running:]:
+    if f"build/hello{EXE_SUFFIX}" not in single.stderr[running:]:
         fail("claw run Running line must name the target binary", single)
+
+    # Explicit output path is used exactly as given: no suffix is
+    # appended on any platform, and an explicit .exe name chosen by
+    # the user stays .exe even where the target suffix is empty.
+    explicit = run("build", hello, root / "explicit-out", cwd=root)
+    assert_build(explicit, root / "explicit-out", "debug + unoptimized")
+    if (root / "explicit-out.exe").exists() and EXE_SUFFIX == "":
+        fail("explicit output without extension gained a .exe suffix", explicit)
+    chosen = run("build", hello, root / "chosen.exe", cwd=root)
+    assert_build(chosen, root / "chosen.exe", "debug + unoptimized")
 
     # claw run, project folder: Running target/debug/<name> relative path.
     project = root / "my_project"

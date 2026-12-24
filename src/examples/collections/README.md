@@ -9,7 +9,7 @@ Diadaptasi dari fixture native `revise_vec_push_pop.cat`,
 `revise_pool_native.cat`. `Set`/`Map`/`Queue` masih staged.
 
 Compile+run dari root repo:
-`claw build src/examples/collections/main.cat /tmp/collections.exe && /tmp/collections.exe`
+`claw build src/examples/collections/main.cat /tmp/collections && /tmp/collections`
 
 Output diharapkan (dijaga exact oleh ctest `public-examples-default`):
 

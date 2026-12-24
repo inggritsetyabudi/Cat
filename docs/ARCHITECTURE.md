@@ -23,7 +23,7 @@ flowchart TD
     H["LLVM IR"]
     LLVM["claw llvm output"]
     I["llvm-direct-lld only backend (direct LLVM + IR runtime + in-process LLD)"]
-    J["native executable (.exe on the current documented flow)"]
+    J["native executable (.exe only on Windows; no extension on Linux/macOS)"]
 
     A --> B
     B --> C
@@ -95,7 +95,7 @@ This is an internal compiler ABI for the generated code, not a promise of a stab
 
 The project is built as a C++20 CMake target. [`CMakeLists.txt`](../CMakeLists.txt) builds the `claw_frontend` library from frontend, analysis, IR, codegen, workspace, and diagnostics sources, then links the `claw` executable with `Threads::Threads`. The current [CI matrix](../.github/workflows/ci.yml) uses Clang, CMake, and Ninja on Linux; Windows jobs are parked disabled and Windows has no native backend until a product Windows backend exists. See [Building](getting_started/BUILDING.md).
 
-For `claw build`, the driver performs input resolution, project loading, entry validation, semantic checks, ownership checks, and LIR lowering, then builds with the product default backend `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`; GNU/Linux x86_64). `--native-backend=clang` was retired on 2026-12-20 (Fase 3) and is rejected as a generic unknown build option; `--native-backend=llvm-object`/`=llvm-direct` were retired in Fase 4 (2026-12-20) and are rejected as a generic unknown build option. Plain `claw build` selects the debug/unoptimized native profile and `--release` the optimized profile; neither is complete PRD debug/release language semantics. The output path defaults according to the project and receives an `.exe` extension when no extension is supplied.
+For `claw build`, the driver performs input resolution, project loading, entry validation, semantic checks, ownership checks, and LIR lowering, then builds with the product default backend `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`; GNU/Linux x86_64). `--native-backend=clang` was retired on 2026-12-20 (Fase 3) and is rejected as a generic unknown build option; `--native-backend=llvm-object`/`=llvm-direct` were retired in Fase 4 (2026-12-20) and are rejected as a generic unknown build option. Plain `claw build` selects the debug/unoptimized native profile and `--release` the optimized profile; neither is complete PRD debug/release language semantics. The default output name carries the target OS executable suffix (`.exe` on Windows, no extension on Linux/macOS; `nativeExecutableSuffix` in `claw_driver/native_build.h` is the one place that decides it), and an explicit output path is used exactly as given.
 
 The product build links the exact LLVM 23.1.3 SDK into the compiler (CMake default; `-DCLAW_WITHOUT_LLVM=ON` is the explicit frontend-only variant: check/fmt/doc/mir-check and IR inspection work, native build/run and every `llvm-*` backend are rejected honestly with a diagnostic naming the rebuild with the exact LLVM SDK 23.1.3, never a silent fallback). Admission boundaries are rejected before artifacts are overwritten; the final Arena surface is inside the admission. Windows has no native backend until a product Windows backend exists, and Windows CI stays parked disabled; GNU/Linux x86_64 is the only proven target.
 

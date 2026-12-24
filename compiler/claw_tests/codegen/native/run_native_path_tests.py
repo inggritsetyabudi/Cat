@@ -15,6 +15,7 @@ ARTIFACTS = HERE / "artifacts" / "native path regression"
 SOURCE_TEXT = 'fn main() -> Int32 {\n    println("native-path-ok")\n    return 7\n}\n'
 EXPECTED = "native-path-ok\n"
 WINDOWS_NATIVE = os.name == "nt" or sys.platform.startswith(("msys", "cygwin"))
+EXE_SUFFIX = ".exe" if WINDOWS_NATIVE else ""
 
 
 def native_arg(path: Path) -> str:
@@ -64,7 +65,7 @@ def assert_build(compiler_path: Path, command: str, source: Path, output: Path, 
         raise AssertionError(f"{command} failed ({result.returncode}):\n{result.stdout}")
     ll = output.with_suffix(".ll")
     if not output.is_file() or not ll.is_file():
-        raise AssertionError(f"{command} omitted expected .exe/.ll: {output}")
+        raise AssertionError(f"{command} omitted expected executable/.ll: {output}")
     executed = run([output], cwd=cwd)
     stdout = executed.stdout.replace("\r\n", "\n").replace("\r", "\n")
     if executed.returncode != 7 or stdout != EXPECTED:
@@ -77,7 +78,7 @@ def assert_default_build(compiler_path: Path, command: str, source: Path, output
     if result.returncode:
         raise AssertionError(f"{command} default output failed ({result.returncode}):\n{result.stdout}")
     if not output.is_file() or not output.with_suffix(".ll").is_file():
-        raise AssertionError(f"{command} default output omitted expected .exe/.ll: {output}")
+        raise AssertionError(f"{command} default output omitted expected executable/.ll: {output}")
     executed = run([output], cwd=cwd)
     stdout = executed.stdout.replace("\r\n", "\n").replace("\r", "\n")
     if executed.returncode != 7 or stdout != EXPECTED:
@@ -109,7 +110,7 @@ def main() -> None:
         # No explicit target: both public native-build spellings must choose their default safely.
         default_dir = source.parent / "build"
         for alias in ("build", "build-native"):
-            default = default_dir / "input_file_with_spaces.exe"
+            default = default_dir / f"input_file_with_spaces{EXE_SUFFIX}"
             assert_default_build(copied_compiler, alias, source, default, unrelated_cwd)
 
         # A no-space control uses a separate staging tree and still leaves inspectable artifacts here.

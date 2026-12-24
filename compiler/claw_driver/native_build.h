@@ -11,6 +11,22 @@
 namespace claw::driver {
 
 enum class NativeBuildProfile { Debug, Release };
+
+// Suffix of a native executable for the target OS. Claw builds for
+// the host target today, so the suffix follows the host platform:
+// Windows PE binaries carry ".exe"; ELF (Linux) and Mach-O (macOS)
+// executables have no extension. When cross-compilation lands this
+// must come from the target triple, not the host. This is the one
+// place that decides it. An explicit output path from the user is
+// used exactly as given; no suffix is ever appended to it.
+constexpr std::string_view nativeExecutableSuffix() {
+#if defined(_WIN32)
+    return ".exe";
+#else
+    return "";
+#endif
+}
+
 enum class NativeBuildStage { Resolving, Checking, Ownership, Lowering, Emitting, Linking };
 
 std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project, NativeBuildProfile profile = NativeBuildProfile::Debug);

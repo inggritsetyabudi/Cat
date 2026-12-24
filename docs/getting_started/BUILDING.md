@@ -111,11 +111,11 @@ With `CLAW_EXE` still set to the absolute compiler path:
 
 ```bash
 "$CLAW_EXE" check /path/to/hello.cat
-"$CLAW_EXE" build /path/to/hello.cat /path/to/hello.exe
-/path/to/hello.exe
+"$CLAW_EXE" build /path/to/hello.cat /path/to/hello
+/path/to/hello
 ```
 
-Replace the illustrative paths with your actual paths; quote any path containing spaces. Claw appends `.exe` when an explicit output has no extension. Without an explicit output, it creates `build/<name>.exe` under the loaded package root, using the manifest project name if present or the entry source stem otherwise. A sibling `.ll` file is retained for inspection. On Linux, the output is a Linux native binary despite the `.exe` name. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
+Replace the illustrative paths with your actual paths; quote any path containing spaces. An explicit output path is used exactly as given. Without one, Claw creates `build/<name>` under the loaded package root (manifest project name if present, else the entry source stem), with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. A sibling `.ll` file is retained for inspection. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
 
 For a structured workspace, put `main.cat` at its root and run `check`, `validate`, or `build` on the directory or `claw.toml`. A minimal manifest is:
 
