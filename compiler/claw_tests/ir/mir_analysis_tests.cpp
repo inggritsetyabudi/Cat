@@ -354,6 +354,131 @@ void testClosureEscapeSummary() {
            "escape finding carries the module source path");
 }
 
+
+// Instantiation-sensitive bound dispatch: `run_bound[T]`
+// forwards its closure parameter through the unresolved
+// Generic.method `v.run(f)`. The same template instantiated at
+// the call-only `Caller` implementation is clean and at the
+// storing `Stash` implementation escapes, in one program; a
+// program with only the call-only instantiation (the storing
+// implementation still present) has no finding.
+void testClosureEscapeBoundDispatch() {
+    const auto param = [](const std::string& name,
+                          const std::string& type) {
+        MirParam p;
+        p.name = name;
+        p.type = type;
+        return p;
+    };
+    const auto namedFn = [](const std::string& name,
+                            std::vector<MirInst> insts) {
+        MirFunction f = fn({block("entry", std::move(insts))});
+        f.name = name;
+        f.linkage.symbol = "test::" + name;
+        return f;
+    };
+    const auto create = [](const std::string& result, size_t line) {
+        MirCallInst call;
+        call.result = result;
+        call.callee = "closure#0";
+        call.calleeSymbol = "test::closure#0";
+        call.args = {value("base")};
+        call.type = "fn(Int32) -> Int32";
+        call.builtinTag = "Closure.create";
+        call.span = IrSpan{line, 5};
+        return call;
+    };
+    const auto runBoundCall = [](const std::string& receiverType,
+                                 const std::string& arg) {
+        MirCallInst call;
+        call.result = "%r";
+        call.callee = "run_bound";
+        call.calleeSymbol = "test::run_bound";
+        call.builtinTag = "Generic.call";
+        call.typeArgs = {receiverType};
+        MirValue receiver = value("v");
+        receiver.type = "ref mut " + receiverType;
+        call.args = {receiver, value(arg)};
+        call.type = "Int32";
+        return call;
+    };
+
+    MirCallInst closureCall;
+    closureCall.result = "%t0";
+    closureCall.callee = "f";
+    closureCall.builtinTag = "Closure.call";
+    closureCall.builtinReceiver = value("f");
+    closureCall.args = {value("1")};
+    closureCall.type = "Int32";
+    MirFunction callerRun = namedFn("Caller.run", {closureCall, ret()});
+    callerRun.contractName = "Runner";
+    callerRun.params = {param("self", "ref mut Caller"),
+                        param("f", "fn(Int32) -> Int32")};
+
+    MirCallInst push;
+    push.callee = "fs.push";
+    push.builtinTag = "Vec.push";
+    push.builtinReceiver = value("fs");
+    push.args = {value("f")};
+    push.type = "Unit";
+    MirFunction stashRun = namedFn("Stash.run", {push, ret()});
+    stashRun.contractName = "Runner";
+    stashRun.params = {param("self", "ref mut Stash"),
+                       param("f", "fn(Int32) -> Int32")};
+
+    MirCallInst dispatch;
+    dispatch.result = "%t0";
+    dispatch.callee = "v.run";
+    dispatch.builtinTag = "Generic.method";
+    dispatch.contractName = "Runner";
+    MirValue receiver = value("v");
+    receiver.type = "ref mut T";
+    dispatch.builtinReceiver = receiver;
+    dispatch.args = {value("f")};
+    dispatch.type = "Int32";
+    MirFunction runBound = namedFn("run_bound", {dispatch, ret()});
+    runBound.typeParams = {"T"};
+    runBound.params = {param("v", "ref mut T"),
+                       param("f", "fn(Int32) -> Int32")};
+
+    const auto programWith = [&](std::vector<MirInst> mainInsts) {
+        MirFunction main = namedFn("main", std::move(mainInsts));
+        MirProgram program;
+        program.entryModule = "test";
+        MirModule module;
+        module.name = "test";
+        module.sourcePath = "src/test.cat";
+        module.decls.push_back(callerRun);
+        module.decls.push_back(stashRun);
+        module.decls.push_back(runBound);
+        module.decls.push_back(main);
+        program.modules.push_back(module);
+        return program;
+    };
+
+    const MirProgram both = programWith({
+        create("%t0", 10), runBoundCall("Caller", "%t0"),
+        create("%t1", 11), runBoundCall("Stash", "%t1"),
+        ret(),
+    });
+    const std::vector<MirFinding> bothFindings =
+        checkMirClosureEscapes(both, buildMirSignatures(both));
+    expect(bothFindings.size() == 1 &&
+               bothFindings[0].code == "borrow-closure-escape" &&
+               bothFindings[0].span.line == 11,
+           "bound dispatch escapes only at the storing "
+           "instantiation");
+
+    const MirProgram callOnly = programWith({
+        create("%t0", 10), runBoundCall("Caller", "%t0"), ret(),
+    });
+    expect(checkMirClosureEscapes(
+               callOnly, buildMirSignatures(callOnly))
+               .empty(),
+           "call-only bound instantiation is clean with a "
+           "storing implementation present");
+}
+
 void testEnforceGate() {
     MirProgram program;
     program.entryModule = "test";
@@ -831,6 +956,7 @@ int main() {
     claw::frontend::mir_analysis_tests::testBorrowRebindKill();
     claw::frontend::mir_analysis_tests::testReborrow();
     claw::frontend::mir_analysis_tests::testCarrierProvenance();
+    claw::frontend::mir_analysis_tests::testCarrierRebindPayloadlessFlow();
     claw::frontend::mir_analysis_tests::testPickTryTokenInheritance();
     claw::frontend::mir_analysis_tests::testClosureCaptureProvenance();
     claw::frontend::mir_analysis_tests::testBranchTempProvenance();
@@ -839,6 +965,7 @@ int main() {
     claw::frontend::mir_analysis_tests::testClosureCallProvenance();
     claw::frontend::mir_analysis_tests::testTemporaryBorrowEscape();
     testClosureEscapeSummary();
+    testClosureEscapeBoundDispatch();
     testEnforceGate();
     testPlaceholderFindings();
     if (claw::frontend::mir_analysis_tests::failures != 0) {

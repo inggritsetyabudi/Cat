@@ -146,9 +146,25 @@ void FunctionBuilder::materialize_iter_binding(const PendingIterBinding& binding
         llvm::Value* iterable = materialize_value(binding.iterable, binding.iterable.type);
         llvm::Value* pointer =
             builder.CreateExtractValue(iterable, {0}, temp_name("str.ptr"));
-        element_pointer = builder.CreateInBoundsGEP(
-            slot_abi_type(binding.item_type), pointer, {index},
-            temp_name("iter.item.ptr"));
+        if (iterable_info.kind == DirectTypeKind::Set ||
+            iterable_info.kind == DirectTypeKind::Map) {
+            // Set/Map slots carry the trailing stored hash; the
+            // element/pair still sits at the slot base, in
+            // insertion order.
+            const DirectTypeInfo slot = type_info(iterable_info.element_type);
+            llvm::Value* offset = builder.CreateMul(
+                index,
+                builder.getInt64(static_cast<std::int64_t>(
+                    direct_hash_slot_stride(slot))),
+                temp_name("iter.item.offset"));
+            element_pointer = builder.CreateInBoundsGEP(
+                llvm::Type::getInt8Ty(module_builder.context), pointer,
+                {offset}, temp_name("iter.item.ptr"));
+        } else {
+            element_pointer = builder.CreateInBoundsGEP(
+                slot_abi_type(binding.item_type), pointer, {index},
+                temp_name("iter.item.ptr"));
+        }
     }
     // An owned element binds as `ref T` (PRD section 22 point 5):
     // the item identity holds the element address inside the

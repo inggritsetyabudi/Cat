@@ -1,0 +1,178 @@
+// A carrier rebound to a payload-less value (`None`,
+// `Fail(...)`, `Some("static")`) on every path reaching an
+// owner mutation no longer borrows the old owner at that
+// point, even while the carrier itself is still used later:
+// straight rebind, rebind in both `if`/`pick` branches,
+// mutation inside the branch where the carrier is `None`
+// while the other branch assigns `Some(view)`, rebind inside
+// a loop/scan body before the mutation, and a must-enter
+// scan whose body rebinds before the mutation after it.
+// The dangerous pairs (mutation after a Some/None join, in
+// the branch that keeps `Some(view)`, while a copy still
+// holds the view, after a scan that may assign `Some(view)`)
+// are the revise_bad_borrow_carrier_rebind_* fixtures.
+shape Holder {
+    value: Int32
+}
+
+fn take_after_none(v: ref mut Vec[Int32]) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = Some(v.span())
+    c = None
+    v.push(4)
+    return c
+}
+
+fn main() -> Int32 {
+    var v = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(v.span())
+    c = None
+    v.push(4)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(v[3]) }
+    }
+    val flag = v.len() == 4
+    var d: Maybe[Span[Int32]] = Some(v.span())
+    if flag { d = None } else { d = None }
+    v.push(5)
+    pick d {
+        Some(s) { println(s[0]) }
+        None { println(v[4]) }
+    }
+    var e: Maybe[Span[Int32]] = None
+    if flag { e = Some(v.span()) } else { v.push(99) }
+    pick e {
+        Some(s) { println(s[0] + s[4]) }
+        None { println(9) }
+    }
+    var f: Maybe[Span[Int32]] = None
+    if not flag { f = Some(v.span()) } else { v.push(6) }
+    pick f {
+        Some(s) { println(s[0]) }
+        None { println(v[5]) }
+    }
+    val input: Maybe[Int32] = None
+    var g: Maybe[Span[Int32]] = Some(v.span())
+    pick input {
+        Some(_) { g = Some(v.span()) }
+        None {
+            g = None
+            v.push(7)
+        }
+    }
+    pick g {
+        Some(s) { println(s[0]) }
+        None { println(v[6]) }
+    }
+    var h: Maybe[Span[Int32]] = Some(v.span())
+    var i = 0
+    loop i < 2 {
+        h = None
+        v.push(8 + i)
+        i = i + 1
+    }
+    pick h {
+        Some(s) { println(s[0]) }
+        None { println(v.len()) }
+    }
+    var j: Maybe[Span[Int32]] = Some(v.span())
+    scan n over vec[10, 20] {
+        j = None
+        v.push(n)
+    }
+    pick j {
+        Some(s) { println(s[0]) }
+        None { println(v.len()) }
+    }
+    var k: Maybe[Span[Int32]] = Some(v.span())
+    scan n over vec[30, 40] {
+        k = None
+        println(n)
+    }
+    v.push(50)
+    pick k {
+        Some(s) { println(s[0]) }
+        None { println(v[v.len() - 1]) }
+    }
+    var holder = Holder { value: 41 }
+    var r: Result[ref Int32, ArenaError] = Ok(ref holder.value)
+    r = Fail(StaleId)
+    holder.value = 7
+    pick r {
+        Ok(x) { println(x) }
+        Fail(_) { println(holder.value) }
+    }
+    var r2: Result[ref Int32, ArenaError] = Fail(StaleId)
+    if not flag { r2 = Ok(ref holder.value) } else { holder.value = 8 }
+    pick r2 {
+        Ok(x) { println(x) }
+        Fail(_) { println(holder.value) }
+    }
+    var maybe_ref: Maybe[ref Int32] = Some(ref holder.value)
+    maybe_ref = None
+    holder.value = 9
+    pick maybe_ref {
+        Some(x) { println(x) }
+        None { println(holder.value) }
+    }
+    var name = "cat".to_string()
+    var text: Maybe[Str] = Some(name.as_str())
+    text = None
+    name = "dog".to_string()
+    pick text {
+        Some(s) { println(s) }
+        None { println(name) }
+    }
+    var other = vec[7, 8, 9]
+    var m: Maybe[Span[Int32]] = Some(v.span())
+    m = Some(other.span())
+    v.push(60)
+    pick m {
+        Some(s) { println(s[0] + s[2]) }
+        None { println(9) }
+    }
+    var n: Maybe[Span[Int32]] = Some(v.span())
+    if flag { n = Some(other.span()) } else { n = None }
+    v.push(61)
+    pick n {
+        Some(s) { println(s[1]) }
+        None { println(9) }
+    }
+    var uninit: Maybe[Span[Int32]]
+    if flag { uninit = None } else { uninit = None }
+    v.push(62)
+    pick uninit {
+        Some(s) { println(s[0]) }
+        None { println(v[v.len() - 1]) }
+    }
+    val empty: Maybe[Span[Int32]] = None
+    var copied: Maybe[Span[Int32]] = Some(v.span())
+    copied = empty
+    v.push(63)
+    pick copied {
+        Some(s) { println(s[0]) }
+        None { println(v[v.len() - 1]) }
+    }
+    var merged: Maybe[Span[Int32]] = Some(v.span())
+    merged = if flag { None } else { None }
+    v.push(64)
+    pick merged {
+        Some(s) { println(s[0]) }
+        None { println(v[v.len() - 1]) }
+    }
+    val returned = take_after_none(ref mut other)
+    pick returned {
+        Some(s) { println(s[0]) }
+        None { println(other[3]) }
+    }
+    var moved = vec[1, 2]
+    var moved_carrier: Maybe[Span[Int32]] = Some(moved.span())
+    moved_carrier = None
+    val taken = moved
+    println(taken.len())
+    pick moved_carrier {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

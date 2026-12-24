@@ -156,6 +156,7 @@ cross_module_methods_output="$ARTIFACT_DIR/revise_cross_module_methods.exe"
 cross_module_borrow_precision_output="$ARTIFACT_DIR/revise_cross_module_borrow_precision.exe"
 borrow_carrier_returns_output="$ARTIFACT_DIR/revise_borrow_carrier_returns.exe"
 borrow_carrier_merge_none_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_none.exe"
+borrow_carrier_rebind_payloadless_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_payloadless.exe"
 cross_module_contracts_output="$ARTIFACT_DIR/revise_cross_module_contracts.exe"
 cross_module_fields_output="$ARTIFACT_DIR/revise_cross_module_fields.exe"
 maybe_output="$ARTIFACT_DIR/revise_maybe.exe"
@@ -843,6 +844,15 @@ expect_generated_ll "$borrow_carrier_merge_none_output"
 borrow_carrier_merge_none_stdout="$(normalize_stdout "$borrow_carrier_merge_none_output")"
 if [[ "$borrow_carrier_merge_none_stdout" != $'4\n9\n8\n4\n3\n4\n6\ncat\nstatic\ncat\n42\n0\n4\n9' ]]; then
   echo "borrow carrier merge none native build produced unexpected output: $borrow_carrier_merge_none_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_carrier_rebind_payloadless.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_rebind_payloadless.cat" "$borrow_carrier_rebind_payloadless_output" >/dev/null
+expect_generated_ll "$borrow_carrier_rebind_payloadless_output"
+borrow_carrier_rebind_payloadless_stdout="$(normalize_stdout "$borrow_carrier_rebind_payloadless_output")"
+if [[ "$borrow_carrier_rebind_payloadless_stdout" != $'4\n5\n6\n6\n7\n9\n11\n30\n40\n50\n7\n8\n9\ndog\n16\n8\n62\n63\n64\n4\n2\n9' ]]; then
+  echo "borrow carrier rebind payloadless native build produced unexpected output: $borrow_carrier_rebind_payloadless_stdout" >&2
   exit 1
 fi
 

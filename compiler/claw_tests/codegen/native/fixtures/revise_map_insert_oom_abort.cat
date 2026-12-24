@@ -1,6 +1,7 @@
 // Infallible Map.insert growth failure aborts: four entries
-// fill cap 4, inserting a fifth grows Tuple[Int32, Int32]
-// storage to cap 8 (64-byte realloc), which the runner fails.
+// fill cap 4, inserting a fifth grows the 16-byte hashed
+// Tuple[Int32, Int32] slots (pair + trailing stored hash) to
+// cap 8 (128-byte realloc), which the runner fails.
 fn main() -> Int32 {
     var values = map{1: 10, 2: 20, 3: 30, 4: 40}
     val inserted = values.insert(5, 50)

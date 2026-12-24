@@ -1,0 +1,21 @@
+// Cross-module: a shared `@derive(Show)` shape holding a
+// Set is rejected at its declaration, and a shared
+// `T: Show` bound instantiated with a Queue in the
+// importing module is rejected at that call site; both in
+// `claw check` (CAT0109) with the `scan`/`len()` tutor.
+@derive(Show)
+share shape Holder {
+    items: Set[Int32]
+}
+
+share fn make_holder() -> Holder {
+    return Holder { items: set(1, 2) }
+}
+
+share fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+share fn make_scores() -> Map[Int32, Int32] {
+    return map{1: 2}
+}

@@ -1,0 +1,186 @@
+// Unit in Set/Map/Queue positions, pinned as-is (2026-12-24
+// reconciliation): Queue[Unit] and Map[K, Unit] check and run
+// natively (dummy-slot element, like Vec[Unit]) even though the
+// PRD Set/Map/Queue text still calls Unit staged there -- that
+// conflict is recorded in the PRD and spec/semantics, not
+// ratified by this fixture. Set[Unit] and Map[Unit, V] stay
+// rejected in check because Unit implements neither Hash nor
+// Equal (frontend companions revise_smq_bad_unit_set.cat and
+// revise_smq_bad_unit_map_key.cat). A shape key may still carry
+// a Unit field, but @derive(Hash, Equal) on it is rejected
+// field-by-field (Unit has neither contract), so both contracts
+// are written by hand below.
+shape Key {
+    u: Unit
+    x: Int32
+}
+
+implements Key with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return self.x.hash()
+    }
+}
+
+implements Key with Equal {
+    fn equal(self: ref, other: ref Key) -> Bool {
+        val same_unit = self.u == other.u
+        if same_unit {
+            return self.x == other.x
+        }
+        return false
+    }
+}
+
+shape Holder {
+    q: Queue[Unit]
+    m: Map[Int32, Unit]
+}
+
+fn grow(q: ref mut Queue[Unit]) {
+    q.push(())
+}
+
+fn make() -> Queue[Unit] {
+    var q = Queue[Unit].default()
+    q.push(())
+    q.push(())
+    return q
+}
+
+fn count[T](q: ref Queue[T]) -> USize {
+    return q.len()
+}
+
+fn push_one[T](q: ref mut Queue[T], value: T) {
+    q.push(value)
+}
+
+fn main() -> Int32 {
+    var q = Queue[Unit].default()
+    println(q.is_empty())
+    println(q.len())
+    q.push(())
+    q.push(())
+    grow(ref mut q)
+    println(q.len())
+    var seen: Int32 = 0
+    scan item over q {
+        if item == () { seen += 1 }
+    }
+    println(seen)
+    val tried = q.try_push(())
+    pick tried {
+        Some(_) { println("some") }
+        None { println("none") }
+    }
+    println(q.len())
+    var popped: Int32 = 0
+    loop q.is_empty() == false {
+        val front = q.pop()
+        pick front {
+            Some(u) { if u == () { popped += 1 } }
+            None { println("empty") }
+        }
+    }
+    println(popped)
+    val last = q.pop()
+    pick last {
+        Some(_) { println("some") }
+        None { println("none") }
+    }
+    var big = make()
+    push_one(ref mut big, ())
+    println(count(ref big))
+    var i: Int32 = 0
+    loop i < 200 {
+        big.push(())
+        i += 1
+    }
+    println(big.len())
+    var drained: Int32 = 0
+    loop big.is_empty() == false {
+        val front = big.pop()
+        pick front {
+            Some(_) { drained += 1 }
+            None { println("empty") }
+        }
+    }
+    println(drained)
+
+    var m = map{1: (), 2: (), 1: ()}
+    println(m.len())
+    val one = 1
+    val got = m.get(ref one)
+    pick got {
+        Some(u) { println(u == ()) }
+        None { println("none") }
+    }
+    val nine = 9
+    println(m.contains(ref nine))
+    val old = m.insert(2, ())
+    pick old {
+        Some(_) { println("some") }
+        None { println("none") }
+    }
+    val fresh = m.insert(3, ())
+    pick fresh {
+        Some(_) { println("some") }
+        None { println("none") }
+    }
+    println(m.len())
+    var total: Int32 = 0
+    scan entry over m {
+        total += entry.0
+        if entry.1 == () { total += 100 }
+    }
+    println(total)
+    val removed = m.remove(ref one)
+    pick removed {
+        Some(u) { println(u == ()) }
+        None { println("none") }
+    }
+    println(m.len())
+    var empty: Map[Int32, Unit] = Map[Int32, Unit].default()
+    println(empty.is_empty())
+    val inserted = empty.insert(7, ())
+    pick inserted {
+        Some(_) { println("some") }
+        None { println("none") }
+    }
+    println(empty.len())
+
+    var keys = set(Key { u: (), x: 1 }, Key { u: (), x: 1 }, Key { u: (), x: 2 })
+    println(keys.len())
+    val probe = Key { u: (), x: 2 }
+    println(keys.contains(ref probe))
+
+    var holder = Holder { q: Queue[Unit].default(), m: map{1: ()} }
+    holder.q.push(())
+    println(holder.q.len())
+    println(holder.m.len())
+    var outer = Queue[Queue[Unit]].default()
+    var inner = Queue[Unit].default()
+    inner.push(())
+    inner.push(())
+    outer.push(inner)
+    println(outer.len())
+    val taken = outer.pop()
+    pick taken {
+        Some(inner_q) { println(inner_q.len()) }
+        None { println(0) }
+    }
+    var table: Map[Int32, Queue[Unit]] = Map[Int32, Queue[Unit]].default()
+    var stored = Queue[Unit].default()
+    stored.push(())
+    val replaced = table.insert(1, stored)
+    pick replaced {
+        Some(old_q) { println(old_q.len()) }
+        None { println("none") }
+    }
+    val current = table.get(ref one)
+    pick current {
+        Some(stored_q) { println(stored_q.len()) }
+        None { println(0) }
+    }
+    return 0
+}

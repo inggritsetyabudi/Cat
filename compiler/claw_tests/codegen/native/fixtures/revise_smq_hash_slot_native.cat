@@ -1,0 +1,230 @@
+// Set/Map stored-hash slots (2026-12-24): each slot keeps the
+// key hash computed once at insertion next to the element/pair,
+// so search compares stored hashes and only equality runs on a
+// hash match. The Noisy key prints from its hand-written Hash:
+// exactly one call per operation (the probe/incoming key),
+// never one per stored candidate. Constant-hash collisions,
+// removal shifting later slots (hash travels with its element),
+// duplicate insert keeping the first occurrence, Map value
+// replacement keeping key/position/hash, reinsertion appending
+// at the end, derived/String/Int128/small keys, nested owned
+// containers dropping through the hashed stride, and growth
+// past several reallocations all keep insertion order.
+shape Noisy {
+    code: Int32
+}
+
+implements Noisy with Hash {
+    fn hash(self: ref) -> UInt64 {
+        println(f"h{self.code}")
+        return (self.code as UInt64) * 2
+    }
+}
+
+implements Noisy with Equal {
+    fn equal(self: ref, other: ref Noisy) -> Bool {
+        return self.code == other.code
+    }
+}
+
+shape Token {
+    code: Int32
+    label: String
+}
+
+implements Token with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return 7
+    }
+}
+
+implements Token with Equal {
+    fn equal(self: ref, other: ref Token) -> Bool {
+        return self.code == other.code
+    }
+}
+
+@derive(Hash, Equal)
+shape Key {
+    name: String
+    rank: Int32
+}
+
+shape Bag {
+    items: Set[String]
+    table: Map[String, String]
+}
+
+fn main() -> Int32 {
+    var noisy = Set[Noisy].default()
+    println(noisy.insert(Noisy { code: 10 }))
+    println(noisy.insert(Noisy { code: 20 }))
+    println(noisy.insert(Noisy { code: 30 }))
+    val thirty = Noisy { code: 30 }
+    println(noisy.contains(ref thirty))
+    val ninetynine = Noisy { code: 99 }
+    println(noisy.contains(ref ninetynine))
+    val ten = Noisy { code: 10 }
+    println(noisy.remove(ref ten))
+    val twenty = Noisy { code: 20 }
+    println(noisy.contains(ref twenty))
+    println(noisy.insert(Noisy { code: 20 }))
+    scan item over noisy {
+        println(item.code)
+    }
+
+    var tokens = Set[Token].default()
+    println(tokens.insert(Token { code: 1, label: "a".to_string() }))
+    println(tokens.insert(Token { code: 2, label: "bb".to_string() }))
+    println(tokens.insert(Token { code: 3, label: "ccc".to_string() }))
+    val two = Token { code: 2, label: "x".to_string() }
+    println(tokens.remove(ref two))
+    val three = Token { code: 3, label: "y".to_string() }
+    println(tokens.contains(ref three))
+    println(tokens.insert(Token { code: 2, label: "zz".to_string() }))
+    println(tokens.insert(Token { code: 1, label: "duplicate".to_string() }))
+    scan token over tokens {
+        println(token.code)
+        println(token.label.len())
+    }
+
+    var words = set("aa".to_string(), "b".to_string(), "aa".to_string(), "ccc".to_string())
+    println(words.len())
+    val aa = "aa".to_string()
+    println(words.remove(ref aa))
+    val ccc = "ccc".to_string()
+    println(words.contains(ref ccc))
+    println(words.insert("aa".to_string()))
+    scan word over words {
+        println(word.len())
+    }
+
+    var table = Map[String, Int32].default()
+    val first = table.insert("a".to_string(), 1)
+    pick first {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    val second = table.insert("b".to_string(), 2)
+    pick second {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    val third = table.insert("c".to_string(), 3)
+    pick third {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    val replaced = table.insert("b".to_string(), 22)
+    pick replaced {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    val bee = "b".to_string()
+    val got_bee = table.get(ref bee)
+    pick got_bee {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    val ay = "a".to_string()
+    val removed_ay = table.remove(ref ay)
+    pick removed_ay {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    val cee = "c".to_string()
+    val got_cee = table.get(ref cee)
+    pick got_cee {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    val reinserted = table.insert("a".to_string(), 11)
+    pick reinserted {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    scan entry over table {
+        println(entry.0.clone())
+        println(entry.1)
+    }
+
+    var keys = Set[Key].default()
+    println(keys.insert(Key { name: "x".to_string(), rank: 1 }))
+    println(keys.insert(Key { name: "y".to_string(), rank: 2 }))
+    println(keys.insert(Key { name: "x".to_string(), rank: 1 }))
+    val key_x = Key { name: "x".to_string(), rank: 1 }
+    println(keys.remove(ref key_x))
+    val key_y = Key { name: "y".to_string(), rank: 2 }
+    println(keys.contains(ref key_y))
+    println(keys.len())
+    scan key over keys {
+        println(key.name.len() + (key.rank as USize))
+    }
+
+    var wide = Set[Int128].default()
+    println(wide.insert(170141183460469231731687303715884105727))
+    println(wide.insert(-5))
+    println(wide.insert(12345678901234567890))
+    val minus_five: Int128 = -5
+    println(wide.remove(ref minus_five))
+    val big: Int128 = 12345678901234567890
+    println(wide.contains(ref big))
+    scan value over wide {
+        println(value)
+    }
+
+    var flags = set(true, false, true)
+    println(flags.len())
+    val yes = true
+    println(flags.remove(ref yes))
+    val no = false
+    println(flags.contains(ref no))
+    var letters = set('a', 'b', 'a')
+    println(letters.len())
+    val letter_a = 'a'
+    println(letters.remove(ref letter_a))
+    val letter_b = 'b'
+    println(letters.contains(ref letter_b))
+
+    var bag = Bag {
+        items: set("one".to_string(), "two".to_string()),
+        table: map{"k".to_string(): "v".to_string()}
+    }
+    println(bag.items.len())
+    println(bag.table.len())
+    scan item over bag.items {
+        println(item.len())
+    }
+    scan entry over bag.table {
+        println(entry.0.len() + entry.1.len())
+    }
+
+    var grown = Set[Int64].default()
+    scan i over 0..200 {
+        val inserted = grown.insert(i as Int64)
+        if inserted == false {
+            println(9001)
+        }
+    }
+    println(grown.len())
+    scan i over 0..200 {
+        if i % 2 == 0 {
+            val probe = i as Int64
+            val removed = grown.remove(ref probe)
+            if removed == false {
+                println(9002)
+            }
+        }
+    }
+    println(grown.len())
+    var odd_sum: Int64 = 0
+    scan value over grown {
+        odd_sum = odd_sum + value
+    }
+    println(odd_sum)
+    val last_odd: Int64 = 199
+    println(grown.contains(ref last_odd))
+    val removed_even: Int64 = 100
+    println(grown.contains(ref removed_even))
+    return 0
+}

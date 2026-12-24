@@ -1,0 +1,25 @@
+// The staged container Show rejection recurses: a Set/Map/
+// Queue nested inside a showing container, a generic derive
+// instantiation, or a derived field is still rejected in
+// `claw check` (CAT0109), and the tutor names the nested
+// container's `scan`/`len()` alternative.
+@derive(Show)
+shape Box[T] {
+    value: T
+}
+
+@derive(Show)
+shape QueueBag {
+    queues: Vec[Queue[Int32]]
+}
+
+fn main() {
+    var nested: Vec[Set[Int32]] = vec[set(1)]
+    println(nested.show())
+    var maybe_scores: Maybe[Map[Int32, Int32]] = Some(map{1: 2})
+    println(f"scores={maybe_scores}")
+    val boxed: Box[Set[Int32]] = Box { value: set(1) }
+    println(boxed.show())
+    val bag = QueueBag { queues: vec[Queue[Int32].default()] }
+    println(bag.queues.len())
+}

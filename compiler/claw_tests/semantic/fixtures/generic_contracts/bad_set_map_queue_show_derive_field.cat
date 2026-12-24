@@ -1,0 +1,40 @@
+// A Set/Map field or Queue payload does not satisfy
+// `@derive(Show)`: the derive is rejected at the declaration
+// in `claw check` (CAT0109), unused or not, with a
+// `scan`/`len()` tutor. Writing `implements Holder with
+// Show` by hand and scanning the field stays available.
+@derive(Show)
+shape SetHolder {
+    items: Set[Int32]
+}
+
+@derive(Show)
+shape MapHolder {
+    scores: Map[Int32, Int32]
+}
+
+@derive(Show)
+choice QueueHolder {
+    full(Queue[Int32]),
+    empty
+}
+
+fn main() {
+    // The holders themselves are used legally (construction
+    // and `len()`), so the derive rejection is the only
+    // diagnostic in every mode, release included.
+    val set_holder = SetHolder { items: set(1) }
+    println(set_holder.items.len())
+    val map_holder = MapHolder { scores: map{1: 2} }
+    println(map_holder.scores.len())
+    val queue_holder: QueueHolder = full(Queue[Int32].default())
+    pick queue_holder {
+        full(queue) { println(queue.len()) }
+        empty { println(0) }
+    }
+    val empty_holder: QueueHolder = empty
+    pick empty_holder {
+        full(queue) { println(queue.len()) }
+        empty { println(0) }
+    }
+}

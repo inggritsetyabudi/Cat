@@ -545,9 +545,11 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    `Arena`/`Pool` (alloc/get/reset/`take()`, id basi/asing) dan
    closure (tangkap pinjam/`move`, escape berbahaya wajib ditolak
    berkode CAT; simpan langsung satu scope ditolak `check`
-   `CAT0114` dan escape lewat parameter tertolak di `check`
-   sebagai `CAT0202` ber-span dari ringkasan param-escape
-   frontend sejak slice 24 Des 2026 berikutnya; keluarga
+    `CAT0114` dan escape lewat parameter/dispatch
+    bound-contract tertolak di `check` sebagai `CAT0202`
+    ber-span dari ringkasan param-escape
+    sensitif-instansiasi frontend sejak slice 24 Des 2026;
+    keluarga
    `closure-reject-build` fuzz kosong karenanya), serta mutasi
    berseed atas sumber terstruktur baru itu. Mutan yang diterima
    tetap hanya di-build, tidak dieksekusi.
@@ -769,12 +771,14 @@ counterexample-nya menjadi fixture regresi bernama.
    panjang, dan rebind kondisional di scan literal tetap
    ditolak), dan merge carrier satu sisi `Some(view)`/`None`
    di ekspresi `if`/`pick` (provenance eksak sisi view;
-   call tak-terbukti + `None` tetap konservatif). Yang
-   masih false-reject dari keluarga yang sama: provenance
-   MIR flow-insensitive menolak rebind carrier ke `None`
-   di semua jalur lalu mutasi owner sebelum carrier
-   dipakai lagi, dan mutasi owner di cabang tempat carrier
-   bernilai `None`. False-reject lain di luar daftar itu mungkin
+   call tak-terbukti + `None` tetap konservatif), dan
+   provenance MIR flow-sensitive per titik program untuk
+   rebind carrier payload-less (rebind `None`/`Fail` di
+   semua jalur lalu mutasi owner sebelum carrier dipakai
+   lagi, dan mutasi owner di cabang tempat carrier bernilai
+   `None`, kini sah; join/back-edge yang mungkin masih
+   memegang `Some(view)`, copy carrier, dan rebind tak
+   dikenal tetap mengikat owner). False-reject lain di luar daftar itu mungkin
    masih ada; false-reject tidak melanggar teorema, tetapi
    menekan pemakai ke workaround dan menandakan presisi analisis
    belum final — presisi yang sama yang, bila salah arah, menjadi

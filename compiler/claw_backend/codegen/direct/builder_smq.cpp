@@ -148,16 +148,82 @@ void commit_append(FunctionBuilder& fb, llvm::Value* header) {
         {header});
 }
 
+// The stored key hash trailing a Set/Map slot (layout in
+// admission.h): written once at insertion from the incoming
+// key's hash, read by every later search, moved with its slot
+// by shift-remove, and carried bitwise by buffer growth. It is
+// never recomputed from the stored key, so a hand-written Hash
+// runs only on the probe/incoming key of each operation. A Map
+// value replacement leaves key and hash untouched; a duplicate
+// insert stores nothing. The invariant is the Hash contract's
+// own: equal keys hash equal, and a stored key's hash/equality
+// must not change while it is stored (no ref mut to a stored
+// key exists; interior mutation through a field would break
+// the same invariant a hash table relies on).
+llvm::Value* stored_hash_address(
+    FunctionBuilder& fb, llvm::Value* slot_address,
+    const DirectTypeInfo& slot) {
+    return fb.builder.CreateInBoundsGEP(
+        llvm::Type::getInt8Ty(fb.module_builder.context), slot_address,
+        {fb.builder.getInt64(
+            static_cast<std::int64_t>(direct_hash_slot_offset(slot)))},
+        fb.temp_name("smq.stored.hash.ptr"));
+}
+
+void store_stored_hash(
+    FunctionBuilder& fb, llvm::Value* slot_address,
+    const DirectTypeInfo& slot, llvm::Value* hash) {
+    llvm::StoreInst* store = fb.builder.CreateStore(
+        hash, stored_hash_address(fb, slot_address, slot));
+    store->setAlignment(llvm::Align(8));
+}
+
+llvm::Value* load_stored_hash(
+    FunctionBuilder& fb, llvm::Value* slot_address,
+    const DirectTypeInfo& slot) {
+    llvm::LoadInst* load = fb.builder.CreateLoad(
+        llvm::Type::getInt64Ty(fb.module_builder.context),
+        stored_hash_address(fb, slot_address, slot),
+        fb.temp_name("smq.stored.hash"));
+    load->setAlignment(llvm::Align(8));
+    return load;
+}
+
+// Append one Set/Map slot: reserve at the hashed stride (OOM
+// aborts before anything is stored, exactly like Vec.push),
+// store the element/pair at the slot base and its key hash in
+// the trailing bytes, then commit publishes both together.
+void append_hashed_slot(
+    FunctionBuilder& fb, llvm::Value* header,
+    const std::string& slot_type, llvm::Value* incoming,
+    llvm::Value* key_hash) {
+    const DirectTypeInfo slot = fb.type_info(slot_type);
+    llvm::Value* destination = reserve_append_slot(
+        fb, header, direct_hash_slot_stride(slot),
+        direct_hash_slot_align(slot));
+    llvm::Value* value = fb.load_from_align(
+        incoming, slot_type, slot.align_bytes,
+        fb.temp_name("smq.append.value"));
+    fb.store_to_align(destination, slot_type, slot.align_bytes, value);
+    store_stored_hash(fb, destination, slot, key_hash);
+    commit_append(fb, header);
+}
+
 // Remove the slot at `index` by shifting every later slot down
 // one, preserving insertion order, then len -= 1. The caller
 // has already moved out or dropped the removed slot's owned
 // parts exactly once; the duplicated bits left beyond the new
-// len are never dropped. Caller proves index < len.
+// len are never dropped. Caller proves index < len. Set/Map
+// slots (`hashed_slots`) shift at the hashed stride and the
+// stored hash moves with its element/pair; Queue slots keep
+// the plain element stride.
 void shift_remove(
     FunctionBuilder& fb, llvm::Value* header,
-    const std::string& slot_type, llvm::Value* index) {
+    const std::string& slot_type, llvm::Value* index, bool hashed_slots) {
     const DirectTypeInfo slot = fb.type_info(slot_type);
-    const std::size_t stride = direct_slot_stride(slot);
+    const std::size_t stride = hashed_slots
+        ? direct_hash_slot_stride(slot)
+        : direct_slot_stride(slot);
     auto* i64_type = llvm::Type::getInt64Ty(fb.module_builder.context);
     llvm::Value* data = buffer_data(fb, header);
     llvm::Value* length = buffer_len(fb, header);
@@ -182,6 +248,10 @@ void shift_remove(
     llvm::Value* moved = fb.load_from_align(
         source, slot_type, slot.align_bytes, fb.temp_name("smq.shift.value"));
     fb.store_to_align(destination, slot_type, slot.align_bytes, moved);
+    if (hashed_slots) {
+        store_stored_hash(
+            fb, destination, slot, load_stored_hash(fb, source, slot));
+    }
     fb.builder.CreateStore(next, cursor_slot);
     fb.builder.CreateBr(cond_block);
     fb.builder.SetInsertPoint(done_block);
@@ -196,20 +266,23 @@ struct SearchOutcome {
     llvm::Value* index = nullptr; // i64, valid when found
 };
 
-// Linear insertion-order search: the stored key's hash filters
-// candidates and equality decides, so a hash collision can
-// never produce a false hit and equal keys are found even
-// when a hand-written Hash is constant. `key_offset` is the
-// key's byte offset inside the slot (0 for Set, the pair's
-// first field for Map). Borrows the container and the key;
-// drops nothing.
+// Linear insertion-order search: each slot's stored hash
+// (written at insertion, never recomputed from the stored key)
+// filters candidates and equality decides, so a hash collision
+// can never produce a false hit and equal keys are found even
+// when a hand-written Hash is constant. The key sits at the
+// slot base (the element for Set, the pair's first field for
+// Map). The loop carries only the index: the first hash match
+// that equality confirms exits straight to done, so the
+// per-candidate path is one stored-hash load, one compare, and
+// one well-predicted branch. Borrows the container and the
+// key; drops nothing.
 SearchOutcome search_buffer(
     FunctionBuilder& fb, llvm::Value* header,
-    const std::string& slot_type, std::size_t key_offset,
-    const std::string& key_type, llvm::Value* key_address,
-    llvm::Value* key_hash) {
+    const std::string& slot_type, const std::string& key_type,
+    llvm::Value* key_address, llvm::Value* key_hash) {
     const DirectTypeInfo slot = fb.type_info(slot_type);
-    const std::size_t stride = direct_slot_stride(slot);
+    const std::size_t stride = direct_hash_slot_stride(slot);
     auto* i64_type = llvm::Type::getInt64Ty(fb.module_builder.context);
     auto* i1_type = llvm::Type::getInt1Ty(fb.module_builder.context);
     llvm::Value* data = buffer_data(fb, header);
@@ -233,25 +306,14 @@ SearchOutcome search_buffer(
     fb.builder.SetInsertPoint(cond_block);
     llvm::Value* index =
         fb.builder.CreateLoad(i64_type, index_slot, fb.temp_name("smq.search.index"));
-    llvm::Value* within = fb.builder.CreateICmpSLT(
-        index, length, fb.temp_name("smq.search.within"));
-    llvm::Value* already = fb.builder.CreateLoad(
-        i1_type, found_slot, fb.temp_name("smq.search.already"));
     fb.builder.CreateCondBr(
-        fb.builder.CreateAnd(
-            within,
-            fb.builder.CreateNot(already, fb.temp_name("smq.search.open")),
-            fb.temp_name("smq.search.more")),
+        fb.builder.CreateICmpSLT(index, length, fb.temp_name("smq.search.within")),
         body_block, done_block);
     fb.builder.SetInsertPoint(body_block);
-    llvm::Value* slot_address = slot_at(fb, data, index, stride, "smq.search.slot");
-    llvm::Value* candidate_key = key_offset == 0
-        ? slot_address
-        : fb.builder.CreateInBoundsGEP(
-              llvm::Type::getInt8Ty(fb.module_builder.context), slot_address,
-              {fb.builder.getInt64(static_cast<std::int64_t>(key_offset))},
-              fb.temp_name("smq.search.key"));
-    llvm::Value* candidate_hash = fb.emit_hash_value(candidate_key, key_type);
+    llvm::Value* candidate_key =
+        slot_at(fb, data, index, stride, "smq.search.slot");
+    llvm::Value* candidate_hash =
+        load_stored_hash(fb, candidate_key, slot);
     fb.builder.CreateCondBr(
         fb.builder.CreateICmpEQ(
             candidate_hash, key_hash, fb.temp_name("smq.search.hash.eq")),
@@ -265,7 +327,7 @@ SearchOutcome search_buffer(
     llvm::Value* found_index =
         fb.builder.CreateLoad(i64_type, index_slot, fb.temp_name("smq.search.found.index"));
     fb.builder.CreateStore(found_index, result_slot);
-    fb.builder.CreateBr(cond_block);
+    fb.builder.CreateBr(done_block);
     fb.builder.SetInsertPoint(next_block);
     llvm::Value* current =
         fb.builder.CreateLoad(i64_type, index_slot, fb.temp_name("smq.search.current"));
@@ -624,7 +686,7 @@ void FunctionBuilder::build_smq_builtin(
             }
             llvm::Value* key_hash = emit_hash_value(key_address, key_type);
             const SearchOutcome outcome = search_buffer(
-                *this, header, slot_type, 0, key_type, key_address, key_hash);
+                *this, header, slot_type, key_type, key_address, key_hash);
             llvm::BasicBlock* duplicate_block =
                 inline_block("smq.literal.duplicate");
             llvm::BasicBlock* append_block = inline_block("smq.literal.append");
@@ -641,7 +703,7 @@ void FunctionBuilder::build_smq_builtin(
                 llvm::Value* stored_data = buffer_data(*this, header);
                 llvm::Value* stored = slot_at(
                     *this, stored_data, outcome.index,
-                    direct_slot_stride(slot), "smq.literal.stored");
+                    direct_hash_slot_stride(slot), "smq.literal.stored");
                 llvm::Value* stored_value = builder.CreateInBoundsGEP(
                     abi_type(slot_type), stored,
                     {builder.getInt32(0), builder.getInt32(1)},
@@ -668,13 +730,7 @@ void FunctionBuilder::build_smq_builtin(
             }
             builder.CreateBr(join_block);
             builder.SetInsertPoint(append_block);
-            llvm::Value* destination = reserve_append_slot(
-                *this, header, direct_slot_stride(slot), slot.align_bytes);
-            llvm::Value* value =
-                load_from_align(incoming, slot_type, slot.align_bytes,
-                                temp_name("smq.literal.value"));
-            store_to_align(destination, slot_type, slot.align_bytes, value);
-            commit_append(*this, header);
+            append_hashed_slot(*this, header, slot_type, incoming, key_hash);
             builder.CreateBr(join_block);
             builder.SetInsertPoint(join_block);
         }
@@ -794,7 +850,7 @@ void FunctionBuilder::build_smq_builtin(
             front, slot_type, slot.align_bytes, temp_name("queue.pop.value"));
         // FIFO: the front moves to the caller, the rest shift
         // down preserving order; nothing is dropped here.
-        shift_remove(*this, header, slot_type, builder.getInt64(0));
+        shift_remove(*this, header, slot_type, builder.getInt64(0), false);
         construct_some_value(result_slot, value, slot_type);
         builder.CreateBr(join_block);
         builder.SetInsertPoint(none_block);
@@ -842,7 +898,7 @@ void FunctionBuilder::build_smq_builtin(
         }
         llvm::Value* key_hash = emit_hash_value(key_address, key_type);
         const SearchOutcome outcome = search_buffer(
-            *this, header, slot_type, 0, key_type, key_address, key_hash);
+            *this, header, slot_type, key_type, key_address, key_hash);
         llvm::BasicBlock* found_block = inline_block("smq.insert.found");
         llvm::BasicBlock* append_block = inline_block("smq.insert.append");
         llvm::BasicBlock* join_block = inline_block("smq.insert.join");
@@ -857,13 +913,7 @@ void FunctionBuilder::build_smq_builtin(
             builder.CreateStore(builder.getFalse(), result_slot);
             builder.CreateBr(join_block);
             builder.SetInsertPoint(append_block);
-            llvm::Value* destination = reserve_append_slot(
-                *this, header, direct_slot_stride(slot), slot.align_bytes);
-            llvm::Value* value = load_from_align(
-                incoming, slot_type, slot.align_bytes,
-                temp_name("set.insert.value"));
-            store_to_align(destination, slot_type, slot.align_bytes, value);
-            commit_append(*this, header);
+            append_hashed_slot(*this, header, slot_type, incoming, key_hash);
             builder.CreateStore(builder.getTrue(), result_slot);
             builder.CreateBr(join_block);
             builder.SetInsertPoint(join_block);
@@ -882,7 +932,7 @@ void FunctionBuilder::build_smq_builtin(
             const DirectTypeInfo pair = type_info(slot_type);
             llvm::Value* data = buffer_data(*this, header);
             llvm::Value* stored = slot_at(
-                *this, data, outcome.index, direct_slot_stride(slot),
+                *this, data, outcome.index, direct_hash_slot_stride(slot),
                 "map.insert.stored");
             llvm::Value* stored_value = builder.CreateInBoundsGEP(
                 abi_type(slot_type), stored,
@@ -909,13 +959,7 @@ void FunctionBuilder::build_smq_builtin(
         builder.CreateBr(join_block);
         builder.SetInsertPoint(append_block);
         {
-            llvm::Value* destination = reserve_append_slot(
-                *this, header, direct_slot_stride(slot), slot.align_bytes);
-            llvm::Value* value = load_from_align(
-                incoming, slot_type, slot.align_bytes,
-                temp_name("map.insert.pair"));
-            store_to_align(destination, slot_type, slot.align_bytes, value);
-            commit_append(*this, header);
+            append_hashed_slot(*this, header, slot_type, incoming, key_hash);
             construct_choice(result_slot, call.type, "None", {});
         }
         builder.CreateBr(join_block);
@@ -935,7 +979,7 @@ void FunctionBuilder::build_smq_builtin(
     llvm::Value* key_address = materialize_address(key_arg, key_arg.type);
     llvm::Value* key_hash = emit_hash_value(key_address, key_type);
     const SearchOutcome outcome = search_buffer(
-        *this, header, slot_type, 0, key_type, key_address, key_hash);
+        *this, header, slot_type, key_type, key_address, key_hash);
     if (method == "contains") {
         bind_value(outcome.found);
         return;
@@ -951,12 +995,12 @@ void FunctionBuilder::build_smq_builtin(
         {
             llvm::Value* data = buffer_data(*this, header);
             llvm::Value* stored = slot_at(
-                *this, data, outcome.index, direct_slot_stride(slot),
+                *this, data, outcome.index, direct_hash_slot_stride(slot),
                 "set.remove.slot");
             if (slot.owned_drop) {
                 emit_owned_drop(slot_type, stored);
             }
-            shift_remove(*this, header, slot_type, outcome.index);
+            shift_remove(*this, header, slot_type, outcome.index, true);
             builder.CreateStore(builder.getTrue(), result_slot);
         }
         builder.CreateBr(join_block);
@@ -975,7 +1019,7 @@ void FunctionBuilder::build_smq_builtin(
         const DirectTypeInfo pair = type_info(slot_type);
         llvm::Value* data = buffer_data(*this, header);
         llvm::Value* stored = slot_at(
-            *this, data, outcome.index, direct_slot_stride(slot),
+            *this, data, outcome.index, direct_hash_slot_stride(slot),
             "map.search.stored");
         llvm::Value* value_ptr = builder.CreateInBoundsGEP(
             abi_type(slot_type), stored,
@@ -1004,7 +1048,7 @@ void FunctionBuilder::build_smq_builtin(
                     temp_name("map.remove.key.ptr"));
                 emit_owned_drop(container.key_type, stored_key);
             }
-            shift_remove(*this, header, slot_type, outcome.index);
+            shift_remove(*this, header, slot_type, outcome.index, true);
             construct_some_value(result_slot, value, container.value_type);
         }
     }

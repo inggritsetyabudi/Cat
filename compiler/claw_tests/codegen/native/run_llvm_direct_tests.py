@@ -791,6 +791,42 @@ ADMITTED = {
         "2\n1\n99\n2\n20\n2\na\nnew\nb\nbee\n"
         "none\n2\na\nbb\n1\nnone\ndeep\n1\n1\n"
         "none\nin-pool\n1\ntrue\nfalse\n1\n1\n2\n1\n2\n"),
+    # Stored-hash slots: the key hash is computed once at
+    # insertion and kept beside the element/pair, so the Noisy
+    # hand-written Hash prints exactly once per operation (the
+    # probe/incoming key), never per stored candidate; constant
+    # collisions, shift-remove, duplicate-first, Map replace,
+    # reinsert-at-end, derived/String/Int128/small keys, nested
+    # owned drop, and growth keep insertion order. Exact
+    # debug+release.
+    "smq-hash-slot-native": (
+        FIXTURES / "revise_smq_hash_slot_native.cat",
+        "h10\ntrue\nh20\ntrue\nh30\ntrue\nh30\ntrue\nh99\nfalse\n"
+        "h10\ntrue\nh20\ntrue\nh20\nfalse\n20\n30\n"
+        "true\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n"
+        "1\n1\n3\n3\n2\n2\n"
+        "3\ntrue\ntrue\ntrue\n1\n3\n2\n"
+        "none\nnone\nnone\n2\n22\n1\n3\nnone\n"
+        "b\n22\nc\n3\na\n11\n"
+        "true\ntrue\nfalse\ntrue\ntrue\n1\n3\n"
+        "true\ntrue\ntrue\ntrue\ntrue\n"
+        "170141183460469231731687303715884105727\n12345678901234567890\n"
+        "2\ntrue\ntrue\n2\ntrue\ntrue\n"
+        "2\n1\n3\n3\n2\n"
+        "200\n100\n10000\ntrue\nfalse\n"),
+    # Unit in Set/Map/Queue positions, pinned as actual
+    # behaviour (recorded conflict, not ratification):
+    # Queue[Unit] and Map[K, Unit] run natively (dummy slot),
+    # a shape key may carry a Unit field via hand-written
+    # Hash/Equal (derive on it is rejected per field), nested
+    # Queue/Map[Queue[Unit]] drop cleanly. Set[Unit] and
+    # Map[Unit, V] stay rejected by the Hash/Equal gate
+    # (frontend revise_smq_bad_unit_set/map_key).
+    "smq-unit-elements": (
+        FIXTURES / "revise_smq_unit_elements.cat",
+        "true\n0\n3\n3\nnone\n4\n4\nnone\n3\n203\n203\n"
+        "2\ntrue\nfalse\nsome\nnone\n3\n306\ntrue\n2\n"
+        "true\nnone\n1\n2\ntrue\n1\n1\n1\n2\nnone\n1\n"),
     # Hand-written Hash/Equal travel with their shared shape
     # across a module boundary (constant hash, Equal by id).
     "smq-cross-module-manual-key": (
@@ -877,6 +913,15 @@ ADMITTED = {
     # environment once, mutated captures persisting through the
     # element, and a closure binding/parameter returned or stored
     # through a parameter. Borrow storage rejects below.
+    # Bound-contract dispatch, instantiation-sensitive closure
+    # escape summary: borrow closures instantiated only at the
+    # call-only implementation (direct, nested generic,
+    # created in the template, second of two bounds) execute
+    # with the storing implementation present in the program;
+    # a `move` closure through the bound stores and calls back.
+    "closure-bound-native": (
+        FIXTURES / "revise_closure_bound_native.cat",
+        "16\n16\n16\n16\n0\n11\n1\n"),
     "closure-collection-native": (
         FIXTURES / "revise_closure_collection_native.cat",
         "3\n42\n5\n12\n4\n20\n33\n4\n36\n2\n101\n51\n0\n4\n4\n4\n"
@@ -934,6 +979,14 @@ ADMITTED = {
     "downgrade-temporary-index": (
         FRONTEND / "revise_downgrade_temporary_index.cat",
         "30\n60\n149\n99\n"),
+    # Payload-less carrier rebind (24 Des 2026): provenance is
+    # flow-sensitive per program point, so mutating the old
+    # owner after a `None`/`Fail` rebind on every reaching
+    # path is exact in both modes.
+    "borrow-carrier-rebind-payloadless": (
+        FRONTEND / "revise_borrow_carrier_rebind_payloadless.cat",
+        "4\n5\n6\n6\n7\n9\n11\n30\n40\n50\n7\n8\n9\ndog\n"
+        "16\n8\n62\n63\n64\n4\n2\n9\n"),
 }
 # Bounds defects are named traps in every mode, like integer
 # overflow: the runtime defect function prints the exact fatal
@@ -1081,14 +1134,14 @@ REJECTED = {
         FIXTURES / "revise_foreign_aggregate_rejected" / "main.cat",
         "Foreign function 'measure' parameter type 'String' is "
         "not a supported `foreign c` type yet"),
-    # F-string interpolation of a Set stays rejected by name at
-    # admission (Vec/Array/Span container Show and hand-written
-    # Show dispatch lower natively; Set storage lowers, but
-    # Set/Map/Queue Show stays staged by name); sentinels
-    # byte-identical.
+    # F-string interpolation of a Set stays rejected by name in
+    # `claw check` (CAT0109, scan/len tutor; Vec/Array/Span
+    # container Show and hand-written Show dispatch lower
+    # natively, Set storage lowers, but Set/Map/Queue Show has
+    # no decided text form); sentinels byte-identical.
     "fstring-user-show-staged": (
         FIXTURES / "revise_fstring_rejected.cat",
-        "Show on 'Set[Int32]' is staged"),
+        "`Set[Int32]` does not implement `Show`"),
     # Derived choice Default is rejected by design in the
     # frontend (Setya, 2026-12-23: no variant chosen, not even
     # the first, whether or not `default()` is called;
@@ -1116,16 +1169,14 @@ REJECTED = {
         "'fn(String) -> String' (an owned/aggregate/borrowed "
         "closure signature is staged"),
     # A derived shape over a Set field: Vec/Array/Span fields
-    # render in construction form, but Set/Map/Queue Show is
-    # staged, so admission rejects by name. The needle spans
-    # both stages: before the frontend lays Set out as the
-    # 24-byte backend header, the shape layout mismatch names
-    # the field ("...items: Set[Int32]' is what blocks this
-    # shape"); after it, the Show blocker names the type
-    # ("Show on 'Set[Int32]' is staged"). Sentinel identical.
+    # render in construction form, but Set/Map/Queue Show has
+    # no decided text form, so the derive itself is rejected
+    # in `claw check` (CAT0109 at the field, scan/len tutor)
+    # before any backend stage. Sentinel identical.
     "fstring-derived-show-staged": (
         FIXTURES / "revise_fstring_derived_rejected.cat",
-        "Set[Int32]' is"),
+        "field 'items' has type 'Set[Int32]', which does not "
+        "implement 'Show'"),
     # Closure escape rejections (PRD section 22 point 10): a
     # borrow-capture closure that escapes its owner rejects
     # with a coded CAT diagnostic -- CAT0202 from the frontend
@@ -1155,6 +1206,15 @@ REJECTED = {
         "cannot be stored in a Vec with `push(...)`"),
     "closure-borrow-param-store-staged": (
         FIXTURES / "revise_closure_borrow_param_store_rejected.cat",
+        "error[CAT0202]: This borrow-capture closure escapes "
+        "its owner"),
+    # Bound-contract dispatch instantiated at the storing
+    # implementation: the instantiation-sensitive summary
+    # resolves the bound and rejects at check/build (CAT0202);
+    # the call-only instantiation of the same template executes
+    # in ADMITTED as closure-bound-native.
+    "closure-bound-escape-staged": (
+        FIXTURES / "revise_closure_bound_escape_rejected.cat",
         "error[CAT0202]: This borrow-capture closure escapes "
         "its owner"),
     "closure-field-owned-signature-staged": (

@@ -1,0 +1,52 @@
+// Bound-contract dispatch, instantiation-sensitive closure
+// escape summary: the storing `Stash` implementation exists in
+// the program, but every borrow-capture closure below is only
+// instantiated at the call-only `Caller` implementation
+// (directly, through a nested generic, created inside the
+// template, and as the second of two bounds), so none is an
+// escape. A `move` closure through the bound into `Stash`
+// stores and calls back. Exact stdout, debug and release.
+contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Caller { n: Int32 }
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+fn relay_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return run_bound(v, f)
+}
+fn make_and_run[T](v: ref mut T) -> Int32 with T: Runner {
+    val base = 10
+    return v.run(|x: Int32| x + base)
+}
+fn run_second[A, B](_: ref mut A, b: ref mut B, f: fn(Int32) -> Int32) -> Int32 with A: Runner, B: Runner {
+    return b.run(f)
+}
+fn main() -> Int32 {
+    val base = 10
+    var caller = Caller { n: 5 }
+    var stash = Stash { fs: vec[] }
+    println(run_bound(ref mut caller, |x: Int32| x + base))
+    println(relay_bound(ref mut caller, |x: Int32| x + base))
+    println(make_and_run(ref mut caller))
+    println(run_second(ref mut stash, ref mut caller, |x: Int32| x + base))
+    println(run_bound(ref mut stash, move |x: Int32| x + base))
+    println(stash.fs[0](1))
+    println(stash.fs.len())
+    return 0
+}

@@ -2,9 +2,12 @@
 // passed to a parameter that only calls it, forwarded to a
 // call-only parameter, recursed through a call-only parameter,
 // lent as `ref`, and forwarded through a generic bound whose
-// instantiated implementation only calls it; plus `move` and
-// non-capturing closures passed to a storing parameter. None of
-// these may be rejected at `check` or build.
+// instantiated implementation only calls it -- directly and
+// through a nested generic -- even though a storing
+// implementation of the same contract exists in the program;
+// plus `move` and non-capturing closures passed to a storing
+// parameter and a `move` closure stored through the bound.
+// None of these may be rejected at `check` or build.
 fn apply(f: fn(Int32) -> Int32) -> Int32 { return f(1) }
 fn forward(f: fn(Int32) -> Int32) -> Int32 { return apply(f) }
 fn recurse(f: fn(Int32) -> Int32, n: Int32) -> Int32 {
@@ -31,8 +34,20 @@ implements Caller with Runner {
         return f(1) + self.n
     }
 }
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
 fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
     return v.run(f)
+}
+fn relay_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return run_bound(v, f)
 }
 
 fn main() -> Int32 {
@@ -43,7 +58,11 @@ fn main() -> Int32 {
     val g = |x: Int32| x + base
     println(apply_ref(ref g))
     var caller = Caller { n: 0 }
+    var stash = Stash { fs: vec[] }
     println(run_bound(ref mut caller, |x: Int32| x + base))
+    println(relay_bound(ref mut caller, |x: Int32| x + base))
+    println(run_bound(ref mut stash, move |x: Int32| x + base))
+    println(stash.fs[0](1))
     val moved = store(move |x: Int32| x + base)
     println(moved[0](1))
     val plain = store(|x: Int32| x + 1)

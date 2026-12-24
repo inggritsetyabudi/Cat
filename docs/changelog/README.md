@@ -2,8 +2,13 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (297 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (302 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-24-set-map-stored-hash-slots.md`](./2026-12-24-set-map-stored-hash-slots.md) — Set/Map menyimpan hash per slot: lookup tanpa hitung ulang, benchmark sebelum/sesudah — 24 Des 2026
+- [`2026-12-24-closure-bound-dispatch-escape.md`](./2026-12-24-closure-bound-dispatch-escape.md) — Ringkasan closure sensitif-instansiasi: escape lewat dispatch bound-contract ditolak `check` — 24 Des 2026
+- [`2026-12-24-mir-carrier-rebind-payloadless.md`](./2026-12-24-mir-carrier-rebind-payloadless.md) — Presisi dataflow MIR: rebind carrier payload-less — 24 Des 2026
+- [`2026-12-24-set-map-queue-show-check.md`](./2026-12-24-set-map-queue-show-check.md) — Show Set/Map/Queue ditolak di `claw check`, bukan admission — 24 Des 2026
+- [`2026-12-24-smq-unit-elements-conflict.md`](./2026-12-24-smq-unit-elements-conflict.md) — Rekonsiliasi `Unit` di Set/Map/Queue: perilaku dipin, konflik dicatat — 24 Des 2026
 - [`2026-12-24-closure-param-escape-summary.md`](./2026-12-24-closure-param-escape-summary.md) — Ringkasan param-escape closure frontend: escape lewat parameter/method/generik/`share` ditolak `check` — 24 Des 2026
 - [`2026-12-24-borrow-carrier-merge-none.md`](./2026-12-24-borrow-carrier-merge-none.md) — Merge carrier satu sisi `Some(view)`/`None` — 24 Des 2026
 - [`2026-12-24-stale-id-panic-message-mir-check-path.md`](./2026-12-24-stale-id-panic-message-mir-check-path.md) — Pesan panic id basi disamakan debug/release + path di laporan `claw mir-check` — 24 Des 2026

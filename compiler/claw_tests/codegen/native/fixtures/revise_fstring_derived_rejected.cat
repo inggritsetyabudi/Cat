@@ -2,8 +2,9 @@
 // stays rejected by name: derived Show lowers natively in
 // construction form and recurses through container and
 // hand-written fields, but Set/Map/Queue Show is not decided
-// (storage itself is native), so admission names the blocking field
-// type; no format is invented.
+// (storage itself is native), so the derive is rejected in
+// `claw check` (CAT0109 at the field, scan/len tutor); no
+// format is invented.
 @derive(Show)
 shape Bag {
     items: Set[Int32]

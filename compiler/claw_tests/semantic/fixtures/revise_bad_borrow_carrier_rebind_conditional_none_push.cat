@@ -1,0 +1,15 @@
+// A conditional rebind to `None` may be skipped: after the
+// branch the carrier may still hold `Some(view)`, so the
+// owner may not grow before its last use.
+fn main() -> Int32 {
+    var v = vec[1, 2, 3]
+    val flag = v.len() == 3
+    var c: Maybe[Span[Int32]] = Some(v.span())
+    if flag { c = None }
+    v.push(4)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

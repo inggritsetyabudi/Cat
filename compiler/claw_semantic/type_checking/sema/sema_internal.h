@@ -107,8 +107,11 @@ ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind);
 // Builtin stdlib contracts of PRD section 22 point 3.
 bool isBuiltinContractName(const std::string& name);
 // Tutor for the builtin types with no canonical Show/Default
-// (`Id`/`Arena`/`Pool`): empty for every other type, so callers
-// fall back to the derive/implements hint those types can use.
+// (`Id`/`Arena`/`Pool` by design, `Set`/`Map`/`Queue` Show
+// staged with the `scan`/`len()` tutor, including nested
+// inside a showing container): empty for every other type, so
+// callers fall back to the derive/implements hint those types
+// can use.
 std::string builtinNoShowDefaultHint(const ResolvedType& type,
                                      const std::string& contract);
 // Tutor tail for a type with no `Hash`/`Equal` (Setya,

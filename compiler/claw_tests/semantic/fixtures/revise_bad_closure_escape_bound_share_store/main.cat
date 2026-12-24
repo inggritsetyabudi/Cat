@@ -1,0 +1,21 @@
+// Bound escape across modules: the `share` generic template in
+// `src.lib` dispatches through the `Runner` bound, and the
+// local instantiation resolves to this module's storing
+// implementation, so `check` rejects the creation (CAT0202).
+import src.lib.{ Runner, run_bound }
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash { fs: vec[] }
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](1))
+    return 0
+}

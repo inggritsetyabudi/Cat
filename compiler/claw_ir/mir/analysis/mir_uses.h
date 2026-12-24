@@ -36,7 +36,10 @@
 //     scrutinee's borrow provenance (token inheritance), a
 //     choice/view-shape aggregate holds its borrow fields'
 //     provenance, and a borrow-capture closure holds one
-//     provenance source per capture;
+//     provenance source per capture; a carrier choice variant
+//     with no borrow payload (`None`, `Fail(...)`) records
+//     static provenance, so a payload-less rebind is a known
+//     no-owner value in the borrow dataflow, not an unknown;
 //   - discard, branch condition, unary/binary operands, and
 //     field/index objects are reads;
 //   - store-field / store-index objects and through-borrow store

@@ -1,0 +1,25 @@
+// The borrow closure is created inside the generic template and
+// handed to the bound dispatch; instantiated at the storing
+// implementation, the creation inside the template is the
+// escape and `check` rejects it (CAT0202) at that span.
+contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn make_and_run[T](v: ref mut T) -> Int32 with T: Runner {
+    val base = 10
+    return v.run(|x: Int32| x + base)
+}
+fn main() -> Int32 {
+    var stash = Stash { fs: vec[] }
+    println(make_and_run(ref mut stash))
+    return 0
+}

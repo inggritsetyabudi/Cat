@@ -1,0 +1,35 @@
+// Bound-contract dispatch instantiated at the storing
+// implementation: the instantiation-sensitive summary resolves
+// the bound to `Stash.run` and rejects the borrow-capture
+// argument at `check` and build alike (CAT0202, creation span,
+// `move` tutor), the same diagnostic admission gave after
+// monomorphization. The call-only `Caller` implementation in
+// the same program does not save this instantiation.
+contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Caller { n: Int32 }
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash { fs: vec[] }
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](1))
+    return 0
+}

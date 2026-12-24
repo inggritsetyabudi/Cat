@@ -1,9 +1,9 @@
 // `@derive(Show)` lowers natively in construction form and
 // recurses through container fields and hand-written Show
 // fields (dispatching to the method), but a derived shape whose
-// field is a `Map` stays rejected by name at admission:
-// Set/Map/Queue Show is not decided (storage itself is native),
-// and admission names the blocking field type.
+// field is a `Map` stays rejected by name in `claw check`
+// (CAT0109 at the derive field, scan/len tutor):
+// Set/Map/Queue Show is not decided (storage itself is native).
 @derive(Show)
 shape Holder {
     counts: Map[String, Int32]

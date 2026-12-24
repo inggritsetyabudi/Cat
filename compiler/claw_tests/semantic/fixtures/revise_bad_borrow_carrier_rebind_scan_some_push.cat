@@ -1,0 +1,17 @@
+// A scan body that assigns `Some(view)` may have run, so
+// the carrier may hold the view after the scan and the
+// owner may not grow before its last use.
+fn main() -> Int32 {
+    var v = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = None
+    scan n over vec[10, 20] {
+        c = Some(v.span())
+        println(n)
+    }
+    v.push(4)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

@@ -347,7 +347,7 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
                    "(`@derive(Default)` on a choice is rejected by "
                    "design).";
         } else if (const std::string builtin_hint =
-                       builtinNoShowDefaultHint(targetType, "Default");
+                       noShowDefaultHint(targetType, "Default");
                    !builtin_hint.empty()) {
             hint = builtin_hint;
         } else {

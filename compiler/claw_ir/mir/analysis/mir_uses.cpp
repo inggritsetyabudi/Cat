@@ -185,6 +185,21 @@ bool borrowTypedValue(const MirValue& value) {
         value.type.find("[ref mut ") != std::string::npos;
 }
 
+// A carrier choice type (`Maybe[Span[T]]`, `Maybe[ref Str]`,
+// `Maybe[Str]`, `Result[ref T, ArenaError]`): a variant with
+// no borrow payload (`None`, `Fail(...)`, `Some("static")`)
+// borrows no owner, so its result temp carries static
+// provenance instead of no provenance. Without that, a
+// payload-less rebind (`c = None`) is indistinguishable from
+// an unknown call result and the carrier keeps its previous
+// owner in the borrow dataflow.
+bool carrierChoiceType(const std::string& type) {
+    return type.rfind("Maybe[Span[", 0) == 0 ||
+        type.rfind("Maybe[Str]", 0) == 0 ||
+        type.find("[ref ") != std::string::npos ||
+        type.find("[ref mut ") != std::string::npos;
+}
+
 } // namespace
 
 std::vector<MirOperandEvent> mirInstEvents(
@@ -402,15 +417,28 @@ std::vector<MirOperandEvent> mirInstEvents(
         // Some(view) / Ok(ref x): the carrier result holds the
         // payload's borrow. Several borrow payloads would need
         // several roots; record each and let the borrow check
-        // union them.
+        // union them. A carrier variant with no borrow payload
+        // (`None`, `Fail(...)`, `Some("static")` when the static
+        // payload is not itself stamped as a borrow) borrows no
+        // owner: record static provenance so a payload-less
+        // rebind kills the carrier's previous provenance in the
+        // borrow dataflow instead of looking unknown.
+        bool anyBorrowPayload = false;
         for (const MirValue& payload : choice->payloads) {
             if (borrowTypedValue(payload)) {
+                anyBorrowPayload = true;
                 out.provenance(
                     payload,
                     payload.placeKind == MirPlaceKind::RefMut ||
                         payload.useKind == MirUseKind::BorrowMut,
                     std::string{}, choice->result);
             }
+        }
+        if (!anyBorrowPayload && carrierChoiceType(choice->type)) {
+            MirValue staticSource;
+            staticSource.text = "\"\"";
+            out.provenance(
+                staticSource, false, std::string{}, choice->result);
         }
     } else if (const auto* call = std::get_if<MirCallInst>(&inst)) {
         if (call->builtinReceiver.has_value()) {

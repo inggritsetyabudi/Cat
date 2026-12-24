@@ -1118,7 +1118,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                            !satisfiesContract(receiverType, "Show", {},
                                               currentBounds)) {
                     const std::string builtin_hint =
-                        builtinNoShowDefaultHint(receiverType, "Show");
+                        noShowDefaultHint(receiverType, "Show");
                     reportError(
                         spanOr(member->memberSpan, member->span),
                         "Type '" + receiverType.describe() +

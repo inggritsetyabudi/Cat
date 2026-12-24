@@ -26,6 +26,18 @@
 // after it read the new borrow; writing through a borrow is a
 // mutation event and keeps the carrier live.
 //
+// Provenance is flow-sensitive per program point (forward
+// may-dataflow over the CFG, union at joins, fixpoint over
+// loops): a carrier rebound to a payload-less value
+// (`c = None`, `r = Fail(...)`, `s = "static"`) on every path
+// reaching an owner mutation holds no owner there, and a
+// mutation inside the branch where the carrier is `None`
+// does not conflict with the `Some(view)` assigned in the
+// other branch. A join or loop back edge that may still hold
+// `Some(view)` keeps the owner root, a copy snapshots the
+// provenance at copy time, and an unknown rebind keeps the
+// previous roots (unresolved) instead of clearing them.
+//
 // Honest limits of this slice:
 //   - The AST ownership pass releases lexical borrows at the
 //     carrier's last use or same-context rebind and is otherwise
