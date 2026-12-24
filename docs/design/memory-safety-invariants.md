@@ -120,7 +120,15 @@ ditemukan audit sudah ditutup dan menjadi fixture regresi:
    Return carrier `Maybe[Span]`/`Maybe[Str]`/
    `Result[ref T, ArenaError]` dari metode dan forwarding
    lewat generic bound sah dan terikat owner yang sama;
-   payload `Ok(ref place)` menyimpan alamat place owner,
+   merge cabang `if`/`pick` satu sisi view dan sisi lain
+   payload-less (`None`/`Fail(...)`/`Some("static")`)
+   berprovenance persis owner sisi view bila provenance
+   sisi itu eksak (call tak-terbukti yang di-merge dengan
+   `None` tetap ditolak konservatif agar guard
+   multi-kandidat tidak terlewati), fixture
+   `revise_borrow_carrier_merge_none` +
+   `revise_bad_borrow_carrier_merge_*`; payload
+   `Ok(ref place)` menyimpan alamat place owner,
    bukan salinan. Walk provenance hanya membuktikan metode
    sibling bila tipe nominal receiver adalah tipe impl-nya
    dan metode builtin hanya pada receiver builtin; carrier
@@ -537,9 +545,10 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    `Arena`/`Pool` (alloc/get/reset/`take()`, id basi/asing) dan
    closure (tangkap pinjam/`move`, escape berbahaya wajib ditolak
    berkode CAT; simpan langsung satu scope ditolak `check`
-   `CAT0114` dan escape lewat parameter hanya tertolak di
-   admission native sebagai `CAT0202` ber-span sejak slice
-   24 Des 2026 berikutnya), serta mutasi
+   `CAT0114` dan escape lewat parameter tertolak di `check`
+   sebagai `CAT0202` ber-span dari ringkasan param-escape
+   frontend sejak slice 24 Des 2026 berikutnya; keluarga
+   `closure-reject-build` fuzz kosong karenanya), serta mutasi
    berseed atas sumber terstruktur baru itu. Mutan yang diterima
    tetap hanya di-build, tidak dieksekusi.
    Ini bukan kampanye fuzzing coverage-guided/berkelanjutan: seed
@@ -758,7 +767,14 @@ counterexample-nya menjadi fixture regresi bernama.
    seperti Array/range literal (scan atas variabel Vec atau
    Span tetap maybe-empty karena tipenya tidak membawa bukti
    panjang, dan rebind kondisional di scan literal tetap
-   ditolak). False-reject lain di luar daftar itu mungkin
+   ditolak), dan merge carrier satu sisi `Some(view)`/`None`
+   di ekspresi `if`/`pick` (provenance eksak sisi view;
+   call tak-terbukti + `None` tetap konservatif). Yang
+   masih false-reject dari keluarga yang sama: provenance
+   MIR flow-insensitive menolak rebind carrier ke `None`
+   di semua jalur lalu mutasi owner sebelum carrier
+   dipakai lagi, dan mutasi owner di cabang tempat carrier
+   bernilai `None`. False-reject lain di luar daftar itu mungkin
    masih ada; false-reject tidak melanggar teorema, tetapi
    menekan pemakai ke workaround dan menandakan presisi analisis
    belum final — presisi yang sama yang, bila salah arah, menjadi

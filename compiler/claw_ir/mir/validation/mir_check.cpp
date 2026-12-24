@@ -1,4 +1,5 @@
 #include "claw_ir/mir/analysis/borrow_check/mir_borrow_check.h"
+#include "claw_ir/mir/analysis/closure_escape/mir_closure_escape.h"
 #include "claw_ir/mir/analysis/drop_analysis/mir_drop_analysis.h"
 #include "claw_ir/mir/analysis/move_analysis/mir_move_analysis.h"
 #include "claw_ir/mir/validation/mir_validation.h"
@@ -73,6 +74,15 @@ MirCheckResult checkMirProgram(const MirProgram& program) {
             appendFindings(std::move(borrows.findings));
         }
     }
+    // Whole-program borrow-closure param-escape summary: the
+    // callee that stores/returns/forwards-to-storage a closure
+    // parameter may live in another module, so this runs once
+    // over the program, not per function. Findings carry their
+    // defining module's path already.
+    for (MirFinding& finding :
+         checkMirClosureEscapes(program, signatures)) {
+        result.findings.push_back(std::move(finding));
+    }
     return result;
 }
 
@@ -88,7 +98,18 @@ std::string formatFinding(const MirFinding& finding) {
     if (!finding.blockLabel.empty()) {
         out << " block=" << finding.blockLabel;
     }
-    if (finding.span.line != 0) {
+    if (!finding.sourcePath.empty()) {
+        // Same path:line:col shape the diagnostic formatter prints
+        // for check/build (diagnostics.cpp), so a finding in an
+        // imported module names its defining file here too, not
+        // just a line number in an unnamed file.
+        out << " at=" << finding.sourcePath;
+        if (finding.span.line != 0) {
+            out << ":" << finding.span.line << ":" << finding.span.column;
+        }
+    } else if (finding.span.line != 0) {
+        // Hand-built MIR with no source file (unit tests): keep
+        // the bare span rather than inventing a path.
         out << " line=" << finding.span.line << " col=" << finding.span.column;
     }
     if (!finding.bindingKey.empty()) {
@@ -137,7 +158,11 @@ bool isBorrowConflict(const std::string& code) {
         code == "move-while-borrowed" ||
         code == "drop-while-borrowed" ||
         code == "conflicting-borrows" ||
-        code == "temporary-borrow-escape";
+        code == "temporary-borrow-escape" ||
+        // A borrow-capture closure escaping through a parameter
+        // is the same CAT0202 user error admission gives it;
+        // the summary at this gate rejects it at `check` too.
+        code == "borrow-closure-escape";
 }
 
 std::string borrowDiagnosticMessage(const std::string& message) {

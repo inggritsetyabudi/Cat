@@ -1039,6 +1039,9 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             if (is_pool) {
                 // Debug panics on foreign/stale id; release keeps
                 // only the bounds check, mirroring arena.check.
+                // Stale and bounds share the panic_invalid_id
+                // defect so both modes print the same combined
+                // message (see runtime_memory.cpp).
                 if (!module_builder.release) {
                     emit_defect_branch(
                         builder.CreateICmpNE(
@@ -1051,7 +1054,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
                             generation,
                             load_pool_field(1, "pool.get.generation"),
                             temp_name("pool.get.stale")),
-                        defect_function("claw.runtime.pool.panic_stale"),
+                        defect_function("claw.runtime.pool.panic_invalid_id"),
                         "pool.get.stale");
                 }
                 llvm::Value* in_bounds = builder.CreateAnd(
@@ -1062,7 +1065,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
                     temp_name("pool.get.in_bounds"));
                 emit_defect_branch(
                     builder.CreateNot(in_bounds, temp_name("pool.get.out_of_bounds")),
-                    defect_function("claw.runtime.pool.panic_out_of_bounds"),
+                    defect_function("claw.runtime.pool.panic_invalid_id"),
                     "pool.get.bounds");
                 slot = slot_at(index);
             } else {

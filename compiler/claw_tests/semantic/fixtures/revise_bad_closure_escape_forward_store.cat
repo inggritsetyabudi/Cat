@@ -1,0 +1,20 @@
+// Forwarding does not launder the escape: `forward` only passes
+// its parameter on, but to a parameter that stores it, so the
+// summary poisons `forward` too and a borrow-capture argument
+// is rejected at `check` (CAT0202).
+fn store(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    fs.push(f)
+    return fs
+}
+
+fn forward(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {
+    return store(f)
+}
+
+fn main() -> Int32 {
+    val base = 10
+    val fs = forward(|x: Int32| x + base)
+    println(fs[0](1))
+    return 0
+}

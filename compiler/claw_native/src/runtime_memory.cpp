@@ -30,6 +30,16 @@ llvm::Value* mallocOrFatal(RuntimeIr& rt, llvm::Function* fn,
     return ptr;
 }
 
+// One combined invalid-id message for arena.check's stale
+// (debug) and bounds (every mode) paths; see the arena.check
+// comment for why neither mode may claim the other's cause. A
+// single constant so the two paths cannot drift apart again.
+constexpr const char* kArenaInvalidIdPanic =
+    "panic: arena id is invalid for this arena: it is stale "
+    "(issued before the last `reset()`), belongs to a "
+    "different arena, or is out of bounds; use `try_get` or "
+    "`try_get_mut` to handle an invalid id\n";
+
 llvm::Value* fieldPtr(RuntimeIr& rt, llvm::Value* arena, unsigned index) {
     return rt.builder.CreateStructGEP(rt.arenaTy, arena, index);
 }
@@ -468,7 +478,12 @@ void addMemoryDefinitions(RuntimeIr& rt) {
     }
     { // arena.check(ptr, index, generation, tag, debug) -> slot:
       // debug panics on foreign/stale id (English), release keeps
-      // only the bounds check.
+      // only the bounds check. The stale and bounds paths print
+      // one combined message: debug proves the generation stale
+      // (the index may still be in bounds after a refill), release
+      // proves only the index out of bounds (the cause may be a
+      // stale or foreign id), so neither mode may claim the other
+      // mode's cause. The disjunction is true on both paths.
         auto* fn = rt.defineRuntime(
             "claw.runtime.arena.check", rt.ptrTy,
             {rt.ptrTy, rt.i64Ty, rt.i64Ty, rt.i64Ty, rt.i64Ty});
@@ -494,7 +509,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         rt.builder.CreateCondBr(
             rt.builder.CreateICmpNE(fn->getArg(2), loadField(arena, 3)), stale, bounds);
         rt.builder.SetInsertPoint(stale);
-        rt.emitFatal("panic: arena id is stale: it was issued before the last `reset()`\n");
+        rt.emitFatal(kArenaInvalidIdPanic);
         rt.builder.SetInsertPoint(bounds);
         auto* index = fn->getArg(1);
         auto* inBounds = rt.builder.CreateAnd(
@@ -502,7 +517,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
             rt.builder.CreateICmpSLT(index, loadField(arena, 1)));
         rt.builder.CreateCondBr(inBounds, ok, outOfBounds);
         rt.builder.SetInsertPoint(outOfBounds);
-        rt.emitFatal("panic: arena id is out of bounds for this arena\n");
+        rt.emitFatal(kArenaInvalidIdPanic);
         rt.builder.SetInsertPoint(ok);
         rt.builder.CreateRet(rt.builder.CreateCall(slotFn, {arena, index}));
     }
@@ -567,13 +582,23 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         "claw.runtime.pool.full",
         "fatal: Pool is full; `alloc` cannot store another value. "
         "Use `try_alloc` to handle a full pool, or `reset()` first.\n");
-    // get/get_mut debug panics, mirroring arena.check wording.
+    // get/get_mut debug panic on a foreign id, mirroring
+    // arena.check wording.
     definePoolFatal(
         "claw.runtime.pool.panic_foreign",
         "panic: pool id belongs to a different pool\n");
+    // Stale (debug generation check) and out-of-bounds (the only
+    // check release keeps) share one defect and one combined
+    // message, mirroring arena.check: debug proves staleness but
+    // not bounds, release proves bounds but not staleness, so the
+    // message states the disjunction and claims neither cause
+    // alone. Panic/exit semantics are unchanged.
     definePoolFatal(
-        "claw.runtime.pool.panic_stale",
-        "panic: pool id is stale: it was issued before the last `reset()`\n");
+        "claw.runtime.pool.panic_invalid_id",
+        "panic: pool id is invalid for this pool: it is stale "
+        "(issued before the last `reset()`), belongs to a "
+        "different pool, or is out of bounds; use `try_get` or "
+        "`try_get_mut` to handle an invalid id\n");
     // Static take (Setya decision): exclusive access is claimed
     // exactly once per program; a second take() panics in every
     // mode, like a stale id in debug.
@@ -581,9 +606,6 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         "claw.runtime.static.take_twice",
         "panic: static value was already taken; `take()` may be "
         "called only once\n");
-    definePoolFatal(
-        "claw.runtime.pool.panic_out_of_bounds",
-        "panic: pool id is out of bounds for this pool\n");
 }
 
 } // namespace claw::native::runtime::detail

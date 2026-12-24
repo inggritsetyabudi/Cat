@@ -426,4 +426,37 @@ for mode in "${imported_modes[@]}"; do
   fi
 done
 
+# The mir-check report itself names the defining file per finding
+# (at=<path>:<line>:<col>, the check/build diagnostic shape), for
+# an imported module and for the entry file alike; a bare
+# line=/col= without a path is not enough to locate a finding.
+echo "[mir-check/path] imported-escape report path"
+if report="$("$CLAW_EXE" mir-check "$imported_fixture" 2>&1)"; then
+  echo "mir-check imported-escape unexpectedly passed" >&2
+  echo "$report" >&2
+  exit 1
+fi
+if [[ "$report" != *"code=temporary-borrow-escape"* ||
+      "$report" != *"at="*"src/lib.cat:17:5"* ||
+      "$report" == *"mir-check-imported-escape/main.cat"* ||
+      "$report" == *" line="* ]]; then
+  echo "mir-check imported-escape finding does not point at src/lib.cat:17:5" >&2
+  echo "$report" >&2
+  exit 1
+fi
+echo "[mir-check/path] entry-escape report path"
+entry_escape_fixture="$SCRIPT_DIR/fixtures/mir-temporary-borrow-maybe-escape.cat"
+if report="$("$CLAW_EXE" mir-check "$entry_escape_fixture" 2>&1)"; then
+  echo "mir-check entry-escape unexpectedly passed" >&2
+  echo "$report" >&2
+  exit 1
+fi
+if [[ "$report" != *"code=temporary-borrow-escape"* ||
+      "$report" != *"at="*"fixtures/mir-temporary-borrow-maybe-escape.cat:25:5"* ||
+      "$report" == *" line="* ]]; then
+  echo "mir-check entry-escape finding does not point at its file:25:5" >&2
+  echo "$report" >&2
+  exit 1
+fi
+
 echo "mir-check tests passed"

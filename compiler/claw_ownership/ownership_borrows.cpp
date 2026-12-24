@@ -44,11 +44,38 @@ void OwnershipChecker::releaseReceiverView(Expr* expr, const ResolvedType& viewT
     }
 }
 
+std::optional<std::string> OwnershipChecker::borrowCarrierVariant(
+    const Expr* expr) const {
+    if (!expr || !semantic) return std::nullopt;
+    const auto it = semantic->result().choiceConstructors.find(expr);
+    if (it == semantic->result().choiceConstructors.end() ||
+        !(isBorrowedStrMaybeType(it->second.resultType) ||
+          isBorrowedSpanMaybeType(it->second.resultType) ||
+          isBorrowedArenaResultType(it->second.resultType))) {
+        return std::nullopt;
+    }
+    return it->second.variantName;
+}
+
 bool OwnershipChecker::isStaticBorrowExpr(Expr* expr) const {
     if (!expr) return false;
     const auto cached = borrowProvenance.find(expr);
     if (cached != borrowProvenance.end()) return cached->second.isStaticBorrow;
     if (dynamic_cast<StringExpr*>(expr)) return true;
+    // A payload-less carrier borrows no owner, and a carrier
+    // wrapping a static payload borrows none either: `None`,
+    // `Fail(...)`, and `Some("static")` merge with a
+    // view-carrying branch without adding an owner.
+    if (const auto variant = borrowCarrierVariant(expr)) {
+        if (*variant == "None" || *variant == "Fail") return true;
+        if ((*variant == "Some" || *variant == "Ok") &&
+            dynamic_cast<CallExpr*>(expr) &&
+            dynamic_cast<CallExpr*>(expr)->args.size() == 1) {
+            return isStaticBorrowExpr(
+                dynamic_cast<CallExpr*>(expr)->args.front().get());
+        }
+        return false;
+    }
     if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
         const auto it = varStates.find(ident->name);
         return it != varStates.end() && it->second.isStaticBorrow;
@@ -71,6 +98,47 @@ bool OwnershipChecker::isStaticBorrowExpr(Expr* expr) const {
                 auto* stmt = dynamic_cast<ExprStmt*>(branch.body->statements.back().get());
                 return stmt && isStaticBorrowExpr(stmt->expr.get());
             });
+    }
+    return false;
+}
+
+bool OwnershipChecker::borrowProvenanceIsExact(Expr* expr) const {
+    if (!expr) return false;
+    if (isStaticBorrowExpr(expr)) return true;
+    if (const auto variant = borrowCarrierVariant(expr)) {
+        auto* call = dynamic_cast<CallExpr*>(expr);
+        return (*variant == "Some" || *variant == "Ok") && call &&
+            call->args.size() == 1 &&
+            borrowProvenanceIsExact(call->args.front().get());
+    }
+    if (dynamic_cast<IdentExpr*>(expr)) return true;
+    if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+        return borrowProvenanceIsExact(member->object.get());
+    }
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        return borrowProvenanceIsExact(index->object.get());
+    }
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        return borrowProvenanceIsExact(borrow->target.get());
+    }
+    const auto tailExact = [this](const BlockStmt* block) {
+        if (!block || block->statements.empty()) return false;
+        auto* stmt = dynamic_cast<ExprStmt*>(block->statements.back().get());
+        return stmt && borrowProvenanceIsExact(stmt->expr.get());
+    };
+    if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        return tailExact(ifExpr->thenBlock.get()) &&
+            tailExact(ifExpr->elseBlock.get());
+    }
+    if (auto* pick = dynamic_cast<PickExpr*>(expr)) {
+        return !pick->branches.empty() &&
+            std::all_of(pick->branches.begin(), pick->branches.end(),
+                [&](const PickBranch& branch) {
+                    return tailExact(branch.body.get());
+                });
+    }
+    if (dynamic_cast<CallExpr*>(expr)) {
+        return !callResultSourceUnproven(expr);
     }
     return false;
 }
@@ -158,22 +226,54 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
             auto* stmt = dynamic_cast<ExprStmt*>(block->statements.back().get());
             return stmt ? stmt->expr.get() : nullptr;
         };
-        const auto thenToken = resolveBorrowPath(tail(ifExpr->thenBlock.get()));
-        const auto elseToken = resolveBorrowPath(tail(ifExpr->elseBlock.get()));
+        Expr* thenTail = tail(ifExpr->thenBlock.get());
+        Expr* elseTail = tail(ifExpr->elseBlock.get());
+        const auto thenToken = resolveBorrowPath(thenTail);
+        const auto elseToken = resolveBorrowPath(elseTail);
         if (thenToken.has_value() && elseToken.has_value() && thenToken == elseToken) return thenToken;
+        // One branch carries the view and the other provably
+        // borrows no owner (`None`, `Fail(...)`, a static
+        // payload): the merged carrier may borrow exactly the
+        // view branch's owner, provided that branch's
+        // provenance is exact (an unproven call may borrow a
+        // different candidate the single token does not name).
+        if (thenToken.has_value() && !elseToken.has_value() &&
+            isStaticBorrowExpr(elseTail) &&
+            borrowProvenanceIsExact(thenTail)) {
+            return thenToken;
+        }
+        if (elseToken.has_value() && !thenToken.has_value() &&
+            isStaticBorrowExpr(thenTail) &&
+            borrowProvenanceIsExact(elseTail)) {
+            return elseToken;
+        }
         return std::nullopt;
     }
     if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
         std::optional<BorrowToken> common;
+        bool sawPayloadLess = false;
+        bool tokenBranchesExact = true;
         for (const auto& branch : pickExpr->branches) {
             if (!branch.body || branch.body->statements.empty()) return std::nullopt;
             auto* stmt = dynamic_cast<ExprStmt*>(branch.body->statements.back().get());
             if (!stmt) return std::nullopt;
             const auto token = resolveBorrowPath(stmt->expr.get());
-            if (!token.has_value()) return std::nullopt;
+            if (!token.has_value()) {
+                // A payload-less branch (`None`, `Fail(...)`, a
+                // static payload) adds no owner to the merge;
+                // an unknown-provenance branch still does.
+                if (!isStaticBorrowExpr(stmt->expr.get())) {
+                    return std::nullopt;
+                }
+                sawPayloadLess = true;
+                continue;
+            }
+            tokenBranchesExact = tokenBranchesExact &&
+                borrowProvenanceIsExact(stmt->expr.get());
             if (!common.has_value()) common = token;
             else if (*common != *token) return std::nullopt;
         }
+        if (sawPayloadLess && !tokenBranchesExact) return std::nullopt;
         return common;
     }
     if (auto* call = dynamic_cast<CallExpr*>(expr)) {

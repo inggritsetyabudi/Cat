@@ -1,6 +1,7 @@
 // Release get keeps only the bounds check: an id whose index is
-// past the live length panics out of bounds (in debug the stale
-// generation is reported first, revise_pool_stale_get_panic.cat).
+// past the live length panics with the combined invalid-id
+// message (in debug the stale generation fires first, same text;
+// revise_pool_stale_get_panic.cat).
 fn main() -> Int32 {
     var pool: Pool[Int32, 2] = Pool[Int32, 2].new()
     val first = pool.alloc(1)

@@ -22,6 +22,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_ir/mir/analysis/drop_analysis/mir_drop_analysis.cpp
     compiler/claw_ir/mir/analysis/move_analysis/mir_move_analysis.cpp
     compiler/claw_ir/mir/analysis/borrow_check/mir_borrow_check.cpp
+    compiler/claw_ir/mir/analysis/closure_escape/mir_closure_escape.cpp
     compiler/claw_ir/mir/validation/mir_validation.cpp
     compiler/claw_ir/mir/validation/mir_check.cpp
     compiler/claw_ir/lir/lir_helpers.cpp

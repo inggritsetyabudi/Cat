@@ -1,0 +1,14 @@
+// The same escape through a generic parameter: `T` instantiates
+// with the closure type and the generic body stores the value,
+// so a borrow-capture argument is rejected at `check`
+// (CAT0202), exactly like the concrete parameter store.
+fn store[T](value: T) -> Vec[T] {
+    return vec[value]
+}
+
+fn main() -> Int32 {
+    val base = 10
+    val fs = store(|x: Int32| x + base)
+    println(fs[0](1))
+    return 0
+}

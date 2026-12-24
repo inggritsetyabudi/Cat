@@ -1,0 +1,17 @@
+// Same guard through a `pick` merge: one branch carries the
+// view, the other is `None`, and the owner may not move or
+// grow while the merged carrier is live.
+fn main() -> Int32 {
+    var v = vec[1, 2, 3]
+    val input: Maybe[Int32] = Some(1)
+    val m: Maybe[Span[Int32]] = pick input {
+        Some(_) { Some(v.span()) }
+        None { None }
+    }
+    v.push(4)
+    pick m {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

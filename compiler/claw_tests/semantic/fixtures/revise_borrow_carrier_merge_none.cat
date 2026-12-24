@@ -1,0 +1,104 @@
+// A carrier merged from one view branch and one payload-less
+// branch (`Some(view)`/`None`, `Ok(ref)`/`Fail(...)`,
+// `Some("static")`) may borrow exactly the view branch's
+// owner: the merged provenance is that owner, so using the
+// carrier first and mutating the owner after its last use
+// stays legal, and mutating an unrelated owner while the
+// carrier is live is not a conflict. The dangerous pairs
+// (owner mutated or moved while the merged carrier is live,
+// two different owners, an unproven call merged with `None`)
+// are the revise_bad_borrow_carrier_merge_* fixtures.
+shape Holder {
+    values: Vec[Int32]
+    name: String
+    value: Int32
+}
+
+implements Holder {
+    fn maybe_view(self: ref, flag: Bool) -> Maybe[Span[Int32]] {
+        return if flag { Some(self.values.span()) } else { None }
+    }
+
+    fn result_ref(self: ref, flag: Bool) -> Result[ref Int32, ArenaError] {
+        return if flag { Ok(ref self.value) } else { Fail(StaleId) }
+    }
+}
+
+fn forward(m: Maybe[Span[Int32]], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { m } else { None }
+}
+
+fn main() -> Int32 {
+    var h = Holder { values: vec[1, 2, 3], name: "cat".to_string(), value: 41 }
+    var other = vec[7, 8]
+    val flag = other.len() == 2
+    val a = h.maybe_view(flag)
+    other.push(9)
+    pick a {
+        Some(s) { println(s[0] + s[2]) }
+        None { println(9) }
+    }
+    val b = h.maybe_view(not flag)
+    pick b {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    val c: Maybe[Span[Int32]] = if flag { None } else { Some(h.values.span()) }
+    pick c {
+        Some(s) { println(s[1]) }
+        None { println(8) }
+    }
+    val input: Maybe[Int32] = Some(1)
+    val d: Maybe[Span[Int32]] = pick input {
+        Some(_) { Some(h.values.span()) }
+        None { None }
+    }
+    pick d {
+        Some(s) { println(s[0] + s[2]) }
+        None { println(9) }
+    }
+    val e: Maybe[Span[Int32]] = if flag { h.values.try_span(0, 2) } else { None }
+    pick e {
+        Some(s) { println(s[0] + s[1]) }
+        None { println(9) }
+    }
+    val inner: Maybe[Span[Int32]] = Some(h.values.span())
+    val f = forward(inner, flag)
+    pick f {
+        Some(s) { println(s[0] + s[2]) }
+        None { println(9) }
+    }
+    val g: Maybe[Span[Int32]] = if flag {
+        if not flag { Some(h.values.span()) } else { None }
+    } else { None }
+    pick g {
+        Some(s) { println(s[0]) }
+        None { println(6) }
+    }
+    val n: Maybe[Str] = if flag { Some(h.name.as_str()) } else { None }
+    pick n {
+        Some(s) { println(s) }
+        None { println("none") }
+    }
+    val st: Maybe[Str] = if not flag { Some(h.name.as_str()) } else { Some("static") }
+    pick st {
+        Some(s) { println(s) }
+        None { println("none") }
+    }
+    val view: Str = if flag { h.name.as_str() } else { "static" }
+    println(view)
+    val r = h.result_ref(flag)
+    pick r {
+        Ok(v) { println(v + 1) }
+        Fail(_) { println(0) }
+    }
+    val r2 = h.result_ref(not flag)
+    pick r2 {
+        Ok(v) { println(v) }
+        Fail(_) { println(0) }
+    }
+    h.values.push(4)
+    println(h.values[3])
+    println(other[2])
+    return 0
+}

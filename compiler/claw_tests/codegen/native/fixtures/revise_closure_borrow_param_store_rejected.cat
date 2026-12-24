@@ -1,10 +1,12 @@
 // The `fn(A) -> R` type does not distinguish borrow from move
 // captures, so a parameter that stores its closure into a
 // collection makes every borrow-capture argument an escape:
-// `check` cannot see the callee's store, so admission's
-// param-escape proof rejects it at build as a coded CAT0202
-// diagnostic with span and tutor help; `move` is the spelling
-// for a closure that may be stored through a parameter.
+// the frontend param-escape summary sees the callee's store and
+// rejects it at `check` (and therefore build) as a coded
+// CAT0202 diagnostic with span and tutor help, the same
+// diagnostic admission's escape proof gave; `move` is the
+// spelling for a closure that may be stored through a
+// parameter.
 fn store(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {
     var fs: Vec[fn(Int32) -> Int32] = vec[]
     fs.push(f)

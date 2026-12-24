@@ -342,8 +342,12 @@ owned/agregat/pinjaman/fn bersarang, tangkapan pinjam borrowed
 storage, tangkapan mutasi bersarang, tangkapan zero-size) lowering
 staged dan ditolak bernama di admission. Tipe `fn` belum
 membedakan tangkapan pinjam/milik di tipenya sendiri: sema
-melacak literal pinjam sebagai view dan admission membuktikan
-non-escape untuk rute lain, termasuk escape lewat parameter.
+melacak literal pinjam sebagai view, ringkasan param-escape
+frontend di gerbang MIR membuktikan non-escape lewat
+parameter/method/generik/`share` di `check` (`CAT0202`), dan
+admission menjaga bukti yang sama sebagai backstop (termasuk
+dispatch bound-contract generik yang implementasi menyimpannya
+baru bernama sesudah monomorphization).
 Bukti: fixture
 [`compiler/claw_tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat`](../../compiler/claw_tests/semantic/fixtures/closure_fstring/revise_closure_basic.cat),
 [`compiler/claw_tests/codegen/native/fixtures/revise_closure_native.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_closure_native.cat),

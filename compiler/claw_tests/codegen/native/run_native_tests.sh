@@ -155,6 +155,7 @@ same_name_cross_module_output="$ARTIFACT_DIR/revise_same_name_cross_module.exe"
 cross_module_methods_output="$ARTIFACT_DIR/revise_cross_module_methods.exe"
 cross_module_borrow_precision_output="$ARTIFACT_DIR/revise_cross_module_borrow_precision.exe"
 borrow_carrier_returns_output="$ARTIFACT_DIR/revise_borrow_carrier_returns.exe"
+borrow_carrier_merge_none_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_none.exe"
 cross_module_contracts_output="$ARTIFACT_DIR/revise_cross_module_contracts.exe"
 cross_module_fields_output="$ARTIFACT_DIR/revise_cross_module_fields.exe"
 maybe_output="$ARTIFACT_DIR/revise_maybe.exe"
@@ -833,6 +834,15 @@ expect_generated_ll "$borrow_carrier_returns_output"
 borrow_carrier_returns_stdout="$(normalize_stdout "$borrow_carrier_returns_output")"
 if [[ "$borrow_carrier_returns_stdout" != $'4\ncat\n42\n9\n2\n3\n42\n9\n4' ]]; then
   echo "borrow carrier returns native build produced unexpected output: $borrow_carrier_returns_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_carrier_merge_none.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_merge_none.cat" "$borrow_carrier_merge_none_output" >/dev/null
+expect_generated_ll "$borrow_carrier_merge_none_output"
+borrow_carrier_merge_none_stdout="$(normalize_stdout "$borrow_carrier_merge_none_output")"
+if [[ "$borrow_carrier_merge_none_stdout" != $'4\n9\n8\n4\n3\n4\n6\ncat\nstatic\ncat\n42\n0\n4\n9' ]]; then
+  echo "borrow carrier merge none native build produced unexpected output: $borrow_carrier_merge_none_stdout" >&2
   exit 1
 fi
 

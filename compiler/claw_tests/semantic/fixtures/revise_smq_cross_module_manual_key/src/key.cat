@@ -1,0 +1,28 @@
+// A shared shape with hand-written Hash/Equal in its defining
+// module: the manual implementations travel with the shape,
+// exactly like a derived pair or a manual Show, so an
+// importer can use it as a Set element / Map key. Hash is
+// constant, so every candidate collides and Equal (by id
+// alone) decides identity.
+share shape Key {
+    share id: Int32
+    share tag: String
+}
+
+implements Key {
+    share fn new(id: Int32, tag: String) -> Key {
+        return Key { id: id, tag: tag }
+    }
+}
+
+implements Key with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return 0
+    }
+}
+
+implements Key with Equal {
+    fn equal(self: ref, other: ref Key) -> Bool {
+        return self.id == other.id
+    }
+}

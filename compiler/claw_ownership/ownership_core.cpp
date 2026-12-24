@@ -322,14 +322,23 @@ bool OwnershipChecker::pickTypeContainsOwned(
     const ResolvedType& type, std::unordered_set<std::string>& visiting, int depth) {
     // Choice and tuple types carry the Owned category as containers;
     // what matters is whether a payload inside them owns data.
-    if (type.name == "Id" || type.name == "Span") {
-        // Plain handles: Id stores no payload, Span is a borrowed
-        // view, so Maybe[Id[T]] and Maybe[Span[T]] own nothing and
-        // may be picked straight from a try_alloc/try_span call.
-        return false;
-    }
     const bool container = type.name == "Tuple" ||
         (semantic && semantic->lookupChoiceForType(type) != nullptr);
+    if (type.name == "Id" || type.name == "Span" ||
+        (type.isView() && !container)) {
+        // Plain handles and borrowed views: Id stores no
+        // payload, and Span / ref T / Str own nothing even when
+        // the referent is owned, so Maybe[Id[T]], Maybe[Span[T]]
+        // and the Map.get result Maybe[ref Vec[T]] own nothing
+        // and may be picked straight from a try_alloc/try_span
+        // call. Recursing into such a view's parameters would
+        // mistake the owner's data for the carrier's. A view
+        // of a choice/tuple is different: the pattern
+        // destructures inside the referent, so
+        // ref Result[String, E] still contains the owned
+        // payload it would move out.
+        return false;
+    }
     if (!container && type.isOwned()) {
         return true;
     }

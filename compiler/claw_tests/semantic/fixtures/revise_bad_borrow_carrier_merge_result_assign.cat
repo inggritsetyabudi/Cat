@@ -1,0 +1,19 @@
+// The Ok(ref)/Fail(...) merge keeps the owner borrowed: the
+// merged Result may hold the ref, so writing the owner while
+// it is live is rejected.
+shape Holder { value: Int32 }
+
+fn pick_ref(h: ref Holder, flag: Bool) -> Result[ref Int32, ArenaError] {
+    return if flag { Ok(ref h.value) } else { Fail(StaleId) }
+}
+
+fn main() -> Int32 {
+    var h = Holder { value: 41 }
+    val r = pick_ref(ref h, h.value == 41)
+    h.value = 7
+    pick r {
+        Ok(v) { println(v + 1) }
+        Fail(_) { println(0) }
+    }
+    return 0
+}

@@ -1,0 +1,7 @@
+share fn store(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    fs.push(f)
+    return fs
+}
+
+share fn apply(f: fn(Int32) -> Int32) -> Int32 { return f(1) }

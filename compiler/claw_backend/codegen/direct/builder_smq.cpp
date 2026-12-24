@@ -565,9 +565,12 @@ void FunctionBuilder::build_smq_builtin(
             is_map ? container.key_type : container.element_type;
         // Empty header first (one freeable byte, len == cap ==
         // 0, like the empty Vec literal), then each incoming
-        // element/pair in order: the first occurrence of a key
-        // keeps its position, a later duplicate is dropped
-        // exactly once and never stored.
+        // element/pair in order, exactly as sequential inserts:
+        // the first occurrence of a key keeps its key and
+        // position; a duplicate Set element is dropped exactly
+        // once and never stored, while a duplicate Map pair
+        // replaces the stored value in place (the old value and
+        // the incoming key each drop exactly once).
         llvm::Value* header = create_entry_alloca(
             module_builder.buffer_type, 8,
             temp_name(call.result.has_value()
@@ -628,7 +631,39 @@ void FunctionBuilder::build_smq_builtin(
             llvm::BasicBlock* join_block = inline_block("smq.literal.join");
             builder.CreateCondBr(outcome.found, duplicate_block, append_block);
             builder.SetInsertPoint(duplicate_block);
-            if (slot.owned_drop) {
+            if (is_map) {
+                // Sequential-insert semantics: the stored key
+                // and position stay, the incoming value moves
+                // in, and the old value (no caller receives it
+                // from a literal) plus the incoming key each
+                // drop exactly once.
+                const DirectTypeInfo pair = type_info(slot_type);
+                llvm::Value* stored_data = buffer_data(*this, header);
+                llvm::Value* stored = slot_at(
+                    *this, stored_data, outcome.index,
+                    direct_slot_stride(slot), "smq.literal.stored");
+                llvm::Value* stored_value = builder.CreateInBoundsGEP(
+                    abi_type(slot_type), stored,
+                    {builder.getInt32(0), builder.getInt32(1)},
+                    temp_name("smq.literal.stored.value.ptr"));
+                llvm::Value* incoming_value = builder.CreateInBoundsGEP(
+                    abi_type(slot_type), incoming,
+                    {builder.getInt32(0), builder.getInt32(1)},
+                    temp_name("smq.literal.incoming.value.ptr"));
+                llvm::Value* new_value = load_from_align(
+                    incoming_value, container.value_type,
+                    pair.fields[1].align_bytes,
+                    temp_name("smq.literal.new.value"));
+                if (type_info(container.value_type).owned_drop) {
+                    emit_owned_drop(container.value_type, stored_value);
+                }
+                store_to_align(
+                    stored_value, container.value_type,
+                    pair.fields[1].align_bytes, new_value);
+                if (type_info(container.key_type).owned_drop) {
+                    emit_owned_drop(container.key_type, key_address);
+                }
+            } else if (slot.owned_drop) {
                 emit_owned_drop(slot_type, incoming);
             }
             builder.CreateBr(join_block);
