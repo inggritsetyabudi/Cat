@@ -1,0 +1,36 @@
+// The unproven call really may borrow the mutated owner:
+// `local` is one of its candidate inputs, so rebinding the
+// carrier from the call does not release `local`.
+contract Picker {
+    fn pick_view(self, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]]
+}
+
+shape Holder { values: Vec[Int32] }
+
+implements Holder with Picker {
+    fn pick_view(self, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+        if self.values.len() == 999 { return None }
+        var c: Maybe[Span[Int32]] = None
+        if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+        return c
+    }
+}
+
+fn via[T](h: T, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Int32 with T: Picker {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(a.span())
+    c = h.pick_view(ref local, b, flag)
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}
+
+fn main() -> Int32 {
+    val h = Holder { values: vec[9] }
+    val a = vec[7, 8]
+    val b = vec[5, 6]
+    return via(h, ref a, ref b, true)
+}

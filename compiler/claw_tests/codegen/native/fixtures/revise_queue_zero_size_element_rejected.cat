@@ -1,0 +1,14 @@
+// A zero-size non-Unit element (empty shape) in Queue[T] is
+// staged: the element layout (size, alignment, stride, drop) is
+// not ratified yet, and only Unit itself has the proven one-byte
+// dummy-slot storage. Admission must reject this by name with
+// the stored-field tutor, never with the generic "element does
+// not resolve" message (Empty resolves fine as a value).
+shape Empty {}
+
+fn main() -> Int32 {
+    var q = Queue[Empty].default()
+    q.push(Empty {})
+    println(q.len())
+    return 0
+}

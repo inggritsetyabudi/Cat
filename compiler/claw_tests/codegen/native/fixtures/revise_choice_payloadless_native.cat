@@ -1,0 +1,147 @@
+// Payload-less user choice variants (integrasi22): an
+// all-payload-less choice and a mixed choice outside the
+// builtin Maybe/Result. Construction by bare case name where
+// the expected type is known (annotated binding, parameter,
+// return, shape field, Vec/Array element, Map value, pick
+// branch, comparison operand against a manual Equal), pick
+// exhaustive with binding, `is` without consuming, derive
+// Show construction form, and rebind from an owned payload
+// variant to the payload-less variant dropping the payload
+// exactly once. Exact stdout in debug and release.
+@derive(Show)
+choice Color {
+    red
+    green
+    blue
+}
+
+choice Signal {
+    none
+    level(Int32)
+    text(String)
+}
+
+choice Wrap {
+    empty
+    has(Color)
+}
+
+@derive(Show)
+choice Flag[T] {
+    off
+    on
+}
+
+shape Car {
+    color: Color
+    doors: Int32
+}
+
+implements Color with Equal {
+    fn equal(self: ref, other: ref Color) -> Bool {
+        if self is red {
+            return other is red
+        }
+        if self is green {
+            return other is green
+        }
+        return other is blue
+    }
+}
+
+fn flip(color: Color) -> Color {
+    return pick color {
+        red { green }
+        green { blue }
+        blue { red }
+    }
+}
+
+fn code(signal: Signal) -> Int32 {
+    return pick signal {
+        none { 0 }
+        level(value) { value }
+        text(_) { 9 }
+    }
+}
+
+fn main() -> Int32 {
+    val start: Color = green
+    println(start.show())
+    println(start is green)
+    println(start is red)
+    println(start == green)
+    println(start != red)
+    println(green == start)
+    println(flip(red).show())
+    println(flip(green).show())
+    println(flip(blue).show())
+
+    val car = Car { color: blue, doors: 4 }
+    println(car.color.show())
+    println(car.doors)
+
+    var colors: Vec[Color] = vec[red, green]
+    colors.push(blue)
+    scan color over colors {
+        pick color {
+            red { println(1) }
+            green { println(2) }
+            blue { println(3) }
+        }
+    }
+    val fixed: Array[Color, 3] = [blue, red, green]
+    pick fixed[0] {
+        red { println(1) }
+        green { println(2) }
+        blue { println(3) }
+    }
+
+    var by_number: Map[Int32, Color] = Map[Int32, Color].default()
+    val replaced = by_number.insert(1, red)
+    println(replaced is None)
+    val previous = by_number.insert(1, blue)
+    pick previous {
+        Some(color) { println(color.show()) }
+        None { println("none") }
+    }
+
+    val wrapped: Wrap = has(green)
+    pick wrapped {
+        empty { println("empty") }
+        has(color) { println(color.show()) }
+    }
+    val empty_wrap: Wrap = empty
+    println(empty_wrap is empty)
+
+    val flag_on: Flag[Int32] = on
+    val flag_off: Flag[Int32] = off
+    println(flag_on.show())
+    println(flag_off.show())
+    println(flag_on is on)
+
+    val maybe_color: Maybe[Color] = Some(blue)
+    val no_color: Maybe[Color] = None
+    println(maybe_color.show())
+    println(no_color.show())
+    val result_color: Result[Color, Int32] = Ok(red)
+    println(result_color.show())
+
+    println(code(none))
+    println(code(level(41)))
+    println(code(text("hi".to_string())))
+
+    var signal: Signal = text("owned".to_string())
+    signal = none
+    println(signal is none)
+    signal = level(7)
+    pick signal {
+        none { println(0) }
+        level(value) { println(value) }
+        text(message) { println(message) }
+    }
+    var held: Signal = text("held".to_string())
+    held = none
+    println(held is none)
+    return 0
+}

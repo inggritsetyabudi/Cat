@@ -254,6 +254,7 @@ private:
     bool rejectBareNameValue(IdentExpr* ident,
                              const std::shared_ptr<Symbol>& sym,
                              ResolvedType& type);
+    bool rejectBareVariantValue(IdentExpr* ident, ResolvedType& type);
     bool rejectBareMemberValue(MemberExpr* member, ResolvedType& type);
     bool rejectBareIndexValue(IndexExpr* index, ResolvedType& type);
     bool rejectBareNameCall(CallExpr* call, ResolvedType& type);

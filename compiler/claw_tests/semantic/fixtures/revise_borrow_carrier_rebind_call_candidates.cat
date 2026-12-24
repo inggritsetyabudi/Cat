@@ -1,0 +1,164 @@
+// A carrier rebound from a call whose borrow source is not
+// body-proven (a contract method reached through a generic
+// bound: the receiver is owned and two borrow-typed inputs
+// make the conservative signature derivation ambiguous, so
+// lowering stamps no single source) borrows exactly the
+// candidate owners -- the borrow-typed inputs -- and no
+// owner outside that set. Rebinding a carrier that held
+// `Some(local.span())` from such a call therefore releases
+// `local`: straight rebind, rebind in both branches, a
+// mutation inside the branch that rebinds, and carrier-typed
+// candidate arguments all let `local` grow while the carrier
+// is still used afterwards. The last two shapes in `main`
+// rebind from a direct implementation call whose derived
+// source the body did not prove (its returns merge two
+// parameter sources) and from a generic-bound forwarding
+// call, with the same release. The dangerous pairs (the call
+// really may borrow the mutated owner, a conditional rebind,
+// a live copy of the old carrier) are the
+// revise_bad_borrow_carrier_rebind_call_* fixtures.
+contract Picker {
+    fn pick_view(self, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]]
+    fn pick_carrier(self, x: Maybe[Span[Int32]], y: Maybe[Span[Int32]], flag: Bool) -> Maybe[Span[Int32]]
+}
+
+contract Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+shape Holder { values: Vec[Int32] }
+
+implements Holder with Picker {
+    fn pick_view(self, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+        if self.values.len() == 999 { return None }
+        var c: Maybe[Span[Int32]] = None
+        if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+        return c
+    }
+
+    fn pick_carrier(self, x: Maybe[Span[Int32]], y: Maybe[Span[Int32]], flag: Bool) -> Maybe[Span[Int32]] {
+        if self.values.len() == 999 { return None }
+        var c: Maybe[Span[Int32]] = None
+        if flag { c = x } else { c = y }
+        return c
+    }
+}
+
+implements Holder with Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+fn grab[T](h: ref T, other: ref Vec[Int32]) -> Maybe[Span[Int32]] with T: Viewer {
+    return h.maybe_view(other)
+}
+
+fn via_rebind[T](h: T, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) with T: Picker {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(local.span())
+    c = h.pick_view(a, b, flag)
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0] + local[3]) }
+        None { println(9) }
+    }
+}
+
+fn via_both_branches[T](h: T, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) with T: Picker {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(local.span())
+    if flag { c = h.pick_view(a, b, true) } else { c = h.pick_view(b, a, false) }
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0] + s[1]) }
+        None { println(9) }
+    }
+}
+
+fn via_branch_push[T](h: T, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) with T: Picker {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(local.span())
+    if flag {
+        c = h.pick_view(a, b, flag)
+        local.push(40)
+    } else {
+        c = Some(local.span())
+    }
+    pick c {
+        Some(s) { println(s[0] + local[local.len() - 1]) }
+        None { println(9) }
+    }
+}
+
+fn via_carrier_args[T](h: T, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) with T: Picker {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(local.span())
+    c = h.pick_carrier(Some(a.span()), Some(b.span()), flag)
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0] + local[3]) }
+        None { println(9) }
+    }
+}
+
+fn via_call_then_none[T](h: T, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) with T: Picker {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = h.pick_view(ref local, b, flag)
+    c = None
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0] + a[0]) }
+        None { println(local[3]) }
+    }
+}
+
+fn via_initial[T](h: T, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) with T: Picker {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = h.pick_view(a, b, flag)
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0] + local[3]) }
+        None { println(9) }
+    }
+}
+
+fn main() -> Int32 {
+    val a = vec[7, 8]
+    val b = vec[5, 6]
+    val h1 = Holder { values: vec[9] }
+    via_rebind(h1, ref a, ref b, true)
+    val h2 = Holder { values: vec[9] }
+    via_both_branches(h2, ref a, ref b, false)
+    val h3 = Holder { values: vec[9] }
+    via_branch_push(h3, ref a, ref b, true)
+    val wide = vec[20, 8]
+    val h4 = Holder { values: vec[9] }
+    via_carrier_args(h4, ref wide, ref b, true)
+    val h5 = Holder { values: vec[9] }
+    via_call_then_none(h5, ref a, ref b, true)
+    val tall = vec[30, 8]
+    val h6 = Holder { values: vec[9] }
+    via_initial(h6, ref tall, ref b, true)
+    var v = vec[1, 2, 3]
+    var other = vec[50, 8, 9]
+    var far2 = vec[70, 8]
+    val h7 = Holder { values: vec[9] }
+    var c: Maybe[Span[Int32]] = Some(v.span())
+    c = h7.pick_view(ref other, ref far2, true)
+    v.push(4)
+    pick c {
+        Some(s) { println(s[0] + v[3]) }
+        None { println(9) }
+    }
+    var holder = Holder { values: vec[9, 9] }
+    var far = vec[60, 8]
+    var d: Maybe[Span[Int32]] = Some(v.span())
+    d = grab(ref holder, ref far)
+    v.push(5)
+    pick d {
+        Some(s) { println(s[0] + v[4]) }
+        None { println(9) }
+    }
+    return 0
+}

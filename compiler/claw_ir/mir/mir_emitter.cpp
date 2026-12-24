@@ -116,6 +116,7 @@ MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, s
         context.function.typeParams = signature->typeParams;
         context.function.bounds = signature->bounds;
         context.function.contractName = signature->contractName;
+        context.function.contractIdentity = signature->contractIdentity;
     }
     if (fn) {
         size_t nonSelfParamIdx = 0;

@@ -227,6 +227,7 @@ void testFieldPathPrecision();
 void testParamRootBorrows();
 void testCarrierProvenance();
 void testCarrierRebindPayloadlessFlow();
+void testCarrierRebindCandidateCallFlow();
 void testPickTryTokenInheritance();
 void testClosureCaptureProvenance();
 void testBranchTempProvenance();

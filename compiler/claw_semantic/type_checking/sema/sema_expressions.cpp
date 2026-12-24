@@ -84,7 +84,36 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
     // which later lowers as a void runtime argument. Preserve normal inference
     // whenever the caller has no concrete expected type.
     if (expectedType && expectedType->isUnknown()) {
-        expectedType = nullptr;
+        // One exception: an expected choice type that was itself
+        // rejected (for example `W[Span[Int32]]`, CAT0114 at the
+        // annotation) still identifies its cases, so constructing
+        // one here is not a second undefined-name cascade. The
+        // ident/call paths below suppress that cascade; every
+        // other expression keeps normal inference.
+        const IdentExpr* caseIdent = dynamic_cast<IdentExpr*>(expr);
+        if (!caseIdent) {
+            if (const auto* call = dynamic_cast<CallExpr*>(expr)) {
+                caseIdent = dynamic_cast<IdentExpr*>(call->callee.get());
+            }
+        }
+        const ChoiceInfo* expectedChoice =
+            caseIdent ? lookupChoiceForType(*expectedType) : nullptr;
+        // A collection literal under a rejected element type
+        // (`Vec[W[Span[Int32]]]`) likewise keeps its expected
+        // type so each element case reaches the suppression
+        // above instead of cascading as a bare case.
+        const bool collectionLiteral =
+            dynamic_cast<ArrayExpr*>(expr) &&
+            (expectedType->name == "Vec" ||
+             expectedType->name == "Array" ||
+             expectedType->name == "Set" ||
+             expectedType->name == "Map" ||
+             expectedType->name == "Queue");
+        if (!collectionLiteral &&
+            (!expectedChoice ||
+             !expectedChoice->variants.contains(caseIdent->name))) {
+            expectedType = nullptr;
+        }
     }
     ResolvedType type = makeUnknownType();
 
@@ -820,6 +849,20 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
     } else if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
         const ChoiceInfo* expectedChoiceInfo = nullptr;
+        if (expectedType && expectedType->isUnknown() &&
+            !expectedType->isOpaqueExternal()) {
+            // The expected choice type itself was already rejected
+            // (for example `W[Span[Int32]]` storing a borrowed
+            // payload, CAT0114 at the annotation): a case of that
+            // choice here is not a second, undefined-name error.
+            if (const auto* choiceInfo = lookupChoiceForType(*expectedType);
+                choiceInfo &&
+                choiceInfo->variants.contains(ident->name)) {
+                type = makeUnknownType(ident->name);
+                analysisResult.exprTypes[expr] = type;
+                return type;
+            }
+        }
         if (expectedType && !expectedType->isUnknown() && !expectedType->isOpaqueExternal()) {
             if (const auto* choiceInfo = lookupChoiceForType(*expectedType)) {
                 expectedChoiceInfo = choiceInfo;
@@ -830,6 +873,9 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             "Constructor '" + ident->name + "' requires " +
                                 std::to_string(variantInfo->payloadTypes.size()) +
                                 (variantInfo->payloadTypes.size() == 1 ? " argument. Use call syntax." : " arguments. Use call syntax."), "CAT0104");
+                        type = makeUnknownType(ident->name);
+                        analysisResult.exprTypes[expr] = type;
+                        return type;
                     } else {
                         ChoiceConstructorInfo constructorInfo;
                         constructorInfo.resultType = *expectedType;
@@ -921,7 +967,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             memberListHint(expectedType->name, "variants",
                                            expectedChoiceInfo->variantOrder,
                                            "add a '" + ident->name + "' variant to '" + expectedType->name + "'"), "CAT0103");
-                } else {
+                } else if (!rejectBareVariantValue(ident, type)) {
                     reportError(ident, "Undefined variable: " + ident->name +
                                            undefinedNameHint(ident->name), "CAT0102");
                 }
@@ -1428,17 +1474,63 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         const bool isComparison = binary->op == "==" || binary->op == "!=" || binary->op == "<" || binary->op == "<=" ||
             binary->op == ">" || binary->op == ">=";
         const ResolvedType* operandExpected = (expectedType && isConcreteNumericType(*expectedType)) ? expectedType : nullptr;
+        // A bare case name in comparison position (`color ==
+        // green`, `green == color`) takes its expected type from
+        // the other operand when that operand is a choice: the
+        // comparison is exactly a place where the expected type
+        // is known, like an annotated binding. Only a name with
+        // no binding of its own is a case candidate; a local
+        // variable of the same name keeps its meaning.
+        const auto bareCaseCandidate = [this](Expr* operand) {
+            const IdentExpr* ident = dynamic_cast<IdentExpr*>(operand);
+            if (!ident) {
+                if (const auto* call = dynamic_cast<CallExpr*>(operand)) {
+                    ident = dynamic_cast<IdentExpr*>(call->callee.get());
+                }
+            }
+            return ident && !lookupSymbol(ident->name);
+        };
+        const auto choiceOperandExpected =
+            [this](const ResolvedType& other) -> std::optional<ResolvedType> {
+            if (other.isUnknown() || !lookupChoiceForType(other)) {
+                return std::nullopt;
+            }
+            ResolvedType expected = other;
+            expected.viewKind.clear();
+            expected.viewScope.clear();
+            expected.scopeName.clear();
+            return expected;
+        };
         // Auto-deref plain-scalar borrows in operator position:
         // `value + 1`, `value & 3`, `a + b` over `ref` operands
         // read through the borrow. Owned aggregates keep their
         // view type, so operator methods and comparisons on them
         // are unchanged.
-        ResolvedType leftType = autoDerefScalarType(analyzeExpr(binary->left.get(), operandExpected));
-        // The right operand of `and`/`or` may not execute, so a
-        // carrier assignment inside it merges borrow sources.
-        if (isLogical) ++conditionalDepth;
-        ResolvedType rightType = autoDerefScalarType(analyzeExpr(binary->right.get(), operandExpected));
-        if (isLogical) --conditionalDepth;
+        ResolvedType leftType;
+        ResolvedType rightType;
+        if (isComparison && bareCaseCandidate(binary->left.get()) &&
+            !bareCaseCandidate(binary->right.get())) {
+            rightType = autoDerefScalarType(
+                analyzeExpr(binary->right.get(), operandExpected));
+            const auto expected = choiceOperandExpected(rightType);
+            leftType = autoDerefScalarType(analyzeExpr(
+                binary->left.get(),
+                expected ? &*expected : operandExpected));
+        } else {
+            leftType = autoDerefScalarType(
+                analyzeExpr(binary->left.get(), operandExpected));
+            const auto expected =
+                isComparison && bareCaseCandidate(binary->right.get())
+                    ? choiceOperandExpected(leftType)
+                    : std::nullopt;
+            // The right operand of `and`/`or` may not execute, so a
+            // carrier assignment inside it merges borrow sources.
+            if (isLogical) ++conditionalDepth;
+            rightType = autoDerefScalarType(analyzeExpr(
+                binary->right.get(),
+                expected ? &*expected : operandExpected));
+            if (isLogical) --conditionalDepth;
+        }
 
         const auto preferredType = numericLiteralContextType(operandExpected, leftType, rightType);
         if (preferredType.has_value()) {

@@ -1,0 +1,7 @@
+// Cases are case-sensitive: `none` is not the builtin
+// payload-less case `None`.
+fn main() -> Int32 {
+    val value = none
+    println(1)
+    return 0
+}

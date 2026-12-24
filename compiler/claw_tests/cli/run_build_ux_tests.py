@@ -90,6 +90,179 @@ def assert_no_override(stderr: str) -> None:
         raise AssertionError(f"native build emitted override-module message/diagnostic flag: {stderr!r}")
 
 
+def assert_diagnostic_order(result: subprocess.CompletedProcess[str],
+                            expected: tuple[str, ...]) -> None:
+    """Each pinned diagnostic appears exactly once, in this order."""
+    positions = []
+    for token in expected:
+        if result.stderr.count(token) != 1:
+            fail(f"diagnostic must appear exactly once: {token}", result)
+        positions.append(result.stderr.find(token))
+    if positions != sorted(positions):
+        fail(f"diagnostics out of order: {expected}", result)
+
+
+def run_dead_code_error_order_tests(root: Path) -> None:
+    """Dead code must neither hide nor be hidden by a real error.
+
+    The release gate used to run before semantic/ownership/MIR
+    analysis, so `build --release` on a program with an unused
+    function plus a type/borrow error reported only CAT0301. The
+    pinned order in every mode is: stage errors first (coded, span,
+    tutor help), then CAT0301 (warning in check/debug, error in
+    release), then the CAT0008 release summary last.
+    """
+    type_error = ("error[CAT0101]: Initializer type mismatch for 'n': "
+                  "expected Int32, got ref Str.")
+    dead_warning = "warning[CAT0301]: unused private function 'unused_helper'"
+    dead_error = "error[CAT0301]: unused private function 'unused_helper'"
+    release_summary = ("error[CAT0008]: warnings are treated as errors in a "
+                       "release build, and dead code (CAT0301) must be fixed "
+                       "before release")
+
+    dead_type = root / "dead-type.cat"
+    dead_type.write_text(
+        "fn unused_helper() -> Int32 { return 41 }\n"
+        "fn main() -> Int32 {\n"
+        "    val n: Int32 = \"not a number\"\n"
+        "    println(n)\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    for argv in (("check", dead_type),
+                 ("build", dead_type, root / "dead-type.exe")):
+        result = run(*argv)
+        if result.returncode != 1 or result.stdout:
+            fail("dead code + type error must fail on stderr only", result)
+        assert_diagnostic_order(result, (type_error, dead_warning))
+        if "= help: make this value `Int32`" not in result.stderr:
+            fail("type error lost its tutor help", result)
+    release_output = root / "dead-type-release.exe"
+    release = run("build", "--release", dead_type, release_output)
+    if release.returncode != 1 or release.stdout:
+        fail("release dead code + type error must fail on stderr only", release)
+    assert_diagnostic_order(release, (type_error, dead_error, release_summary))
+    if "warning[CAT0301]" in release.stderr or "Completed" in release.stderr:
+        fail("release must not warn-and-continue past dead code", release)
+    if release_output.exists():
+        fail("release dead code + type error created an executable", release)
+
+    # Borrow conflict (ownership CAT0202) and MIR-gate escape
+    # (CAT0202 at the MIR -> LIR boundary) likewise outrank CAT0301
+    # in a release build instead of being covered by it.
+    dead_borrow = root / "dead-borrow.cat"
+    dead_borrow.write_text(
+        "fn unused_helper() -> Int32 { return 41 }\n"
+        "fn main() {\n"
+        "    var x = 1\n"
+        "    val a: ref mut Int32 = ref mut x\n"
+        "    a = 5\n"
+        "    val b: ref mut Int32 = ref mut x\n"
+        "    println(a + b)\n"
+        "}\n", encoding="utf-8")
+    borrow = run("build", "--release", dead_borrow, root / "dead-borrow.exe")
+    if borrow.returncode != 1 or borrow.stdout:
+        fail("release dead code + borrow error must fail", borrow)
+    assert_diagnostic_order(borrow, (
+        "error[CAT0202]: Cannot create ref mut view of `x` while `x` is "
+        "still borrowed.", dead_error, release_summary))
+
+    dead_mir = root / "dead-mir.cat"
+    dead_mir.write_text(
+        "fn unused_helper() -> Int32 { return 41 }\n"
+        "shape Box {\n"
+        "    text: String\n"
+        "}\n"
+        "implements Box {\n"
+        "    fn view(self: ref) -> Str {\n"
+        "        return self.text.as_str()\n"
+        "    }\n"
+        "}\n"
+        "fn make() -> Box {\n"
+        "    return Box { text: \"hello\".to_string() }\n"
+        "}\n"
+        "fn main() -> Int32 {\n"
+        "    var part: Maybe[Str] = None\n"
+        "    part = Some(make().view())\n"
+        "    pick part {\n"
+        "        Some(slice) { println(slice) }\n"
+        "        None { println(\"none\") }\n"
+        "    }\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    mir = run("build", "--release", dead_mir, root / "dead-mir.exe")
+    if mir.returncode != 1 or mir.stdout:
+        fail("release dead code + MIR error must fail", mir)
+    assert_diagnostic_order(mir, (
+        "error[CAT0202]: 'part' borrows a temporary value that is destroyed "
+        "at the end of the statement.", dead_error, release_summary))
+
+    # Dead code in an imported module plus a type error in main:
+    # both files are named, main's error first.
+    project = root / "dead-import"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "lib.cat").write_text(
+        "fn unused_in_lib() -> Int32 { return 9 }\n"
+        "share fn add(left: Int32, right: Int32) -> Int32 {\n"
+        "    return left + right\n"
+        "}\n", encoding="utf-8")
+    (project / "main.cat").write_text(
+        "import src.lib.{ add }\n"
+        "fn main() -> Int32 {\n"
+        "    val n: Int32 = \"not a number\"\n"
+        "    println(add(n, 1))\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    imported = run("build", "--release", project / "main.cat",
+                   root / "dead-import.exe")
+    if imported.returncode != 1 or imported.stdout:
+        fail("release imported dead code + type error must fail", imported)
+    assert_diagnostic_order(imported, (
+        type_error,
+        "error[CAT0301]: unused private function 'unused_in_lib'",
+        release_summary))
+    if "lib.cat:1:4" not in imported.stderr:
+        fail("imported dead code must point at the defining module", imported)
+
+    # Many dead declarations plus many type errors: every one of
+    # them is reported once, errors before dead code.
+    many = root / "dead-many.cat"
+    many.write_text(
+        "fn unused_one() -> Int32 { return 1 }\n"
+        "fn unused_two() -> Int32 { return 2 }\n"
+        "fn main() -> Int32 {\n"
+        "    val unused_value: Int32 = 7\n"
+        "    val n: Int32 = \"not a number\"\n"
+        "    val flag: Bool = 42\n"
+        "    println(n)\n"
+        "    println(flag)\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    many_release = run("build", "--release", many, root / "dead-many.exe")
+    if many_release.returncode != 1 or many_release.stdout:
+        fail("release many dead + many errors must fail", many_release)
+    assert_diagnostic_order(many_release, (
+        type_error,
+        "error[CAT0101]: Initializer type mismatch for 'flag': "
+        "expected Bool, got integer literal.",
+        "error[CAT0301]: unused private function 'unused_one'",
+        "error[CAT0301]: unused private function 'unused_two'",
+        "error[CAT0301]: unused variable 'unused_value'",
+        release_summary))
+
+    # Dead code alone still passes check with a warning, rc 0.
+    dead_only = root / "dead-only.cat"
+    dead_only.write_text(
+        "fn unused_helper() -> Int32 { return 41 }\n"
+        "fn main() -> Int32 {\n"
+        "    println(\"alive\")\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    checked = run("check", dead_only)
+    if checked.returncode != 0 or "Check passed" not in checked.stdout:
+        fail("dead code alone must pass check", checked)
+    assert_diagnostic_order(checked, (dead_warning,))
+
+
 def run_dead_code_and_run_tests(root: Path) -> None:
     """CAT0301: amber warning in debug, error in release; claw run
     prints Completed, then the green Running line, then program output."""
@@ -404,6 +577,7 @@ def main() -> int:
         if check.returncode != 1 or check.stdout or "Usage:" not in check.stderr:
             fail("check must reject an extra positional argument", check)
         run_dead_code_and_run_tests(root)
+        run_dead_code_error_order_tests(root)
 
     print("[build-ux/pass] native build UX contract")
     return 0

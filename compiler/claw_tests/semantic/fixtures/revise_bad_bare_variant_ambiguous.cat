@@ -1,0 +1,17 @@
+// Two choices declare the same payload-less case name; with
+// no expected type the name alone does not say which choice.
+choice A {
+    none
+    some(Int32)
+}
+
+choice B {
+    none
+    other
+}
+
+fn main() -> Int32 {
+    val value = none
+    println(1)
+    return 0
+}

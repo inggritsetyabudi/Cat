@@ -1040,6 +1040,10 @@ MirValue lowerExpr(
         const std::string callContract =
             methodSignature.has_value() ? methodSignature->contractName
                                         : std::string{};
+        const std::string callContractIdentity =
+            methodSignature.has_value()
+                ? methodSignature->contractIdentity
+                : std::string{};
         // Parameter-kind stamps for the move/borrow dataflow: the
         // resolved signature is the truth for builtin, foreign,
         // closure, and print calls too, not only for callees that
@@ -1110,6 +1114,7 @@ MirValue lowerExpr(
                 std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
             inst.typeArgs = callTypeArgs;
             inst.contractName = callContract;
+            inst.contractIdentity = callContractIdentity;
             inst.argParamKinds = argParamKinds;
             inst.receiverParamKind = receiverParamKind;
             appendInst(context, blockIndex, std::move(inst));
@@ -1134,6 +1139,7 @@ MirValue lowerExpr(
             result, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowFromReceiver};
         inst.typeArgs = callTypeArgs;
         inst.contractName = callContract;
+        inst.contractIdentity = callContractIdentity;
         inst.argParamKinds = std::move(argParamKinds);
         inst.receiverParamKind = receiverParamKind;
         // Borrow provenance stamps the fn/method source index
@@ -1145,6 +1151,38 @@ MirValue lowerExpr(
         inst.borrowStaticResult = !closureCall &&
             callResultCarriesBorrowedStorage &&
             callReturnsStaticBorrow(callableSignature);
+        // A carrier/borrow result whose source is not body-proven
+        // (a contract or generic-bound method, an export summary
+        // the body walk could not prove, a local fn whose returns
+        // merge several parameter sources into one derived index)
+        // may borrow any borrow-typed input, not only the derived
+        // source above -- and no owner outside that input set,
+        // because a safe body may only return a borrow of a
+        // borrow-typed parameter/receiver or a static. Stamp the
+        // candidate may-set so the MIR gate tracks exactly the
+        // frontend multi-candidate owners instead of treating
+        // the result as unknown (which kept a rebound carrier
+        // bound to its previous owner forever). Builtin and
+        // foreign results keep their existing stamps/unknown
+        // provenance; a generic call/method is a user declaration
+        // and is included.
+        const bool borrowSourceProven =
+            (callableSignature &&
+             callableSignature->viewReturnSourceProven) ||
+            (methodSignature.has_value() &&
+             (methodSignature->function.viewReturnSourceProven ||
+              (methodSignature->isBuiltin &&
+               (methodSignature->viewReturnFromReceiver ||
+                methodSignature->viewReturnSourceArg.has_value()))));
+        const bool exactBorrowSource =
+            borrowSourceArg.has_value() || borrowFromReceiver;
+        inst.borrowFromCandidateInputs = !closureCall &&
+            !inst.borrowStaticResult &&
+            !callExternalInfo.has_value() &&
+            (!callBuiltinTag.has_value() || genericCall) &&
+            callResultResolvedType &&
+            typeCarriesBorrow(*callResultResolvedType) &&
+            !(exactBorrowSource && borrowSourceProven);
         appendInst(context, blockIndex, std::move(inst));
         appendPostCallDrops();
         MirValue resultValue{result, type, false};

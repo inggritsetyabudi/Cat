@@ -200,6 +200,26 @@ bool carrierChoiceType(const std::string& type) {
         type.find("[ref mut ") != std::string::npos;
 }
 
+// One input a borrow-carrying call result may borrow when no
+// single source is body-proven (the candidate may-set lowering
+// stamps, mirroring the frontend multi-candidate guard): a
+// ref/ref mut/carrier parameter, a borrow-typed argument value
+// (Span/Str/ref/carrier spelling lowering did not stamp), or
+// an Fn-typed argument whose captures the callee could hand
+// back. An owned/plain input cannot be the source: a safe
+// body may only return a borrow of a borrow-typed
+// parameter/receiver or a static.
+bool candidateBorrowInput(const MirValue& value, MirPlaceKind paramKind) {
+    return inheritsBorrow(paramKind) ||
+        inheritsBorrow(value.placeKind) ||
+        value.useKind == MirUseKind::Borrow ||
+        value.useKind == MirUseKind::BorrowMut ||
+        borrowTypedValue(value) ||
+        value.type.rfind("fn(", 0) == 0 ||
+        value.type.rfind("Fn[", 0) == 0 ||
+        value.type.find("[fn(") != std::string::npos;
+}
+
 } // namespace
 
 std::vector<MirOperandEvent> mirInstEvents(
@@ -545,10 +565,43 @@ std::vector<MirOperandEvent> mirInstEvents(
                     i < call->argParamKinds.size()
                         ? call->argParamKinds[i]
                         : MirPlaceKind::Unknown;
-                if (inheritsBorrow(paramKind) ||
-                    inheritsBorrow(call->args[i].placeKind) ||
-                    call->args[i].useKind == MirUseKind::Borrow ||
-                    call->args[i].useKind == MirUseKind::BorrowMut) {
+                if (candidateBorrowInput(call->args[i], paramKind)) {
+                    out.provenance(
+                        call->args[i], mut, std::string{},
+                        *call->result);
+                }
+            }
+        }
+        if (call->result.has_value() &&
+            call->borrowFromCandidateInputs) {
+            // No single source is body-proven (contract or
+            // generic-bound method, unproven export summary, a
+            // derived source the body did not prove): the result
+            // may borrow any borrow-typed input -- the receiver
+            // when it is borrow-typed (a generic-bound receiver
+            // rides in builtinReceiver, a user method's in
+            // args[0]) and each borrow/Fn-typed argument -- and
+            // no owner outside that set. Recording the may-set
+            // replaces a rebound carrier's previous provenance
+            // with exactly these roots; recording nothing left
+            // the result unknown and kept the previous owner
+            // bound forever. With no candidate input at all the
+            // result stays unknown and conservative.
+            const bool mut =
+                call->type.find("ref mut") != std::string::npos;
+            if (call->builtinReceiver.has_value() &&
+                candidateBorrowInput(*call->builtinReceiver,
+                                     call->receiverParamKind)) {
+                out.provenance(
+                    *call->builtinReceiver, mut, std::string{},
+                    *call->result);
+            }
+            for (size_t i = 0; i < call->args.size(); ++i) {
+                const MirPlaceKind paramKind =
+                    i < call->argParamKinds.size()
+                        ? call->argParamKinds[i]
+                        : MirPlaceKind::Unknown;
+                if (candidateBorrowInput(call->args[i], paramKind)) {
                     out.provenance(
                         call->args[i], mut, std::string{},
                         *call->result);

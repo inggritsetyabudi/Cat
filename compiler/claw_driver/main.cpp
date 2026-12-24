@@ -429,6 +429,52 @@ int main(int argc, char** argv) {
     std::string source;
     std::string diagnosticPath;
     std::string buildName = std::filesystem::path(filepath).stem().string();
+    // Project warnings (dead code CAT0301 and friends) are collected
+    // once the project loads but emitted late, exactly once: after
+    // the primary diagnostics when a later stage rejects the
+    // program, or just before the success output when nothing does.
+    // Emitting (and, in a release build, promoting) them up front
+    // used to return before semantic/ownership/MIR analysis ran, so
+    // a release build with dead code plus a type or borrow error
+    // reported only CAT0301 and hid the real error. The order is
+    // now deterministic in every mode: stage errors first (coded,
+    // with span and tutor help), then the project warnings --
+    // promoted to errors with the CAT0008 summary last in a release
+    // build, plain warnings otherwise.
+    std::vector<claw::frontend::Diagnostic> projectWarnings;
+    bool projectWarningsEmitted = false;
+    const bool releaseBuild = command == "build" &&
+        buildProfile == claw::driver::NativeBuildProfile::Release;
+    const auto emitProjectWarnings = [&]() {
+        if (projectWarningsEmitted || projectWarnings.empty()) {
+            projectWarningsEmitted = true;
+            return;
+        }
+        projectWarningsEmitted = true;
+        buildProgress.beforeMessage();
+        if (!releaseBuild) {
+            std::cerr << formatDiagnosticsWithSources(
+                             projectWarnings, diagnosticPath, source,
+                             command == "build")
+                      << "\n";
+            return;
+        }
+        // Release treats warnings as errors: show them as errors,
+        // and name dead code (CAT0301) explicitly so it is clear
+        // it must be fixed, not merely noted, before release.
+        auto releaseDiagnostics = projectWarnings;
+        bool hasDeadCode = false;
+        for (auto& diagnostic : releaseDiagnostics) {
+            if (diagnostic.stage == "dead-code") hasDeadCode = true;
+            diagnostic.severity = claw::frontend::DiagnosticSeverity::Error;
+        }
+        std::cerr << formatDiagnosticsWithSources(releaseDiagnostics, diagnosticPath, source, true) << "\n";
+        if (hasDeadCode) {
+            std::cerr << "error[CAT0008]: warnings are treated as errors in a release build, and dead code (CAT0301) must be fixed before release. Hint: fix the diagnostics above, or build without --release while iterating.\n";
+        } else {
+            std::cerr << "error[CAT0008]: warnings are treated as errors in a release build. Hint: fix the warnings above, or build without --release while iterating.\n";
+        }
+    };
     try {
         if (!resolveInputPath(filepath, &openedPath, &triedPaths)) {
             buildProgress.beforeMessage();
@@ -481,30 +527,13 @@ int main(int argc, char** argv) {
         buildProgress.advance();
         buildProgress.stage(claw::driver::NativeBuildStage::Checking);
 
-        const auto warnings = collectProjectWarnings(project);
-        if (!warnings.empty() && command == "build" && buildProfile == claw::driver::NativeBuildProfile::Release) {
-            buildProgress.beforeMessage();
-            // Release treats warnings as errors: show them as errors,
-            // and name dead code (CAT0301) explicitly so it is clear
-            // it must be fixed, not merely noted, before release.
-            auto releaseDiagnostics = warnings;
-            bool hasDeadCode = false;
-            for (auto& diagnostic : releaseDiagnostics) {
-                if (diagnostic.stage == "dead-code") hasDeadCode = true;
-                diagnostic.severity = claw::frontend::DiagnosticSeverity::Error;
-            }
-            std::cerr << formatDiagnosticsWithSources(releaseDiagnostics, diagnosticPath, source, true) << "\n";
-            if (hasDeadCode) {
-                std::cerr << "error[CAT0008]: warnings are treated as errors in a release build, and dead code (CAT0301) must be fixed before release. Hint: fix the diagnostics above, or build without --release while iterating.\n";
-            } else {
-                std::cerr << "error[CAT0008]: warnings are treated as errors in a release build. Hint: fix the warnings above, or build without --release while iterating.\n";
-            }
-            return 1;
-        }
-        if (!warnings.empty()) {
-            buildProgress.beforeMessage();
-            std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, command == "build") << "\n";
-        }
+        // Collect now, emit late (see emitProjectWarnings above):
+        // entry/semantic/ownership/MIR errors must be reported
+        // first and must never be hidden behind dead code, in a
+        // release build or any other mode. The release gate itself
+        // sits in the build branch, after lowering and admission
+        // validation, so it cannot cover those diagnostics either.
+        projectWarnings = collectProjectWarnings(project);
         neutralizeRootEntrySharedDecls(project);
         validateMainDeclarations(project);
         validateMainCalls(project);
@@ -546,15 +575,18 @@ int main(int argc, char** argv) {
             const bool emitWholeProject = project.structuredPackage &&
                 project.units[project.entryIndex].path.filename() == "main.cat" &&
                 project.units[project.entryIndex].path.parent_path().lexically_normal() == project.packageRoot.lexically_normal();
+            std::string hirText;
             if (emitWholeProject) {
                 for (size_t i = 0; i < project.units.size(); ++i) {
                     claw::frontend::HirEmitter hir(*analyzers[i]);
-                    std::cout << hir.emit(project.units[i].ast.get());
+                    hirText += hir.emit(project.units[i].ast.get());
                 }
             } else {
                 claw::frontend::HirEmitter hir(*analyzers[project.entryIndex]);
-                std::cout << hir.emit(project.units[project.entryIndex].ast.get());
+                hirText = hir.emit(project.units[project.entryIndex].ast.get());
             }
+            emitProjectWarnings();
+            std::cout << hirText;
             return 0;
         }
 
@@ -596,8 +628,10 @@ int main(int argc, char** argv) {
                 // fails check with the same code, span, and tutor
                 // help build gives, instead of a false green. No
                 // LIR lowering or codegen runs. Dead-code warnings
-                // above keep their check behavior (CAT0301 stays a
-                // warning here; only release builds promote it).
+                // keep their check behavior (CAT0301 stays a
+                // warning here; only release builds promote it) and
+                // are emitted after this gate, so a MIR error is
+                // reported before them, never behind them.
                 // Each unit carries its source path into MIR
                 // (MirUnitView::sourcePath), so a finding in an
                 // imported module points at that module's file
@@ -606,16 +640,20 @@ int main(int argc, char** argv) {
                 const auto program = claw::frontend::buildMirProgram(
                     project.units[project.entryIndex].ast->name, units);
                 claw::frontend::mir_analysis::enforceMirCheck(program);
+                emitProjectWarnings();
                 std::cout << "Check passed for module: "
                           << project.units[project.entryIndex].ast->name
                           << "\n";
             } else if (command == "mir") {
+                std::string mirText;
                 if (emitWholeProject) {
-                    std::cout << claw::frontend::emitMirProgram(project.units[project.entryIndex].ast->name, units);
+                    mirText = claw::frontend::emitMirProgram(project.units[project.entryIndex].ast->name, units);
                 } else {
                     claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
-                    std::cout << mir.emit(project.units[project.entryIndex].ast.get());
+                    mirText = mir.emit(project.units[project.entryIndex].ast.get());
                 }
+                emitProjectWarnings();
+                std::cout << mirText;
             } else if (command == "mir-check") {
                 // Internal check mode: same MIR the pipeline gate sees,
                 // but findings are reported instead of enforced.
@@ -631,18 +669,22 @@ int main(int argc, char** argv) {
                 }
                 const auto result = claw::frontend::mir_analysis::checkMirProgram(program);
                 std::cout << claw::frontend::mir_analysis::formatMirCheckReport(result);
+                emitProjectWarnings();
                 return result.definiteCount() == 0 ? 0 : 1;
             } else if (command == "lir") {
+                std::string lirText;
                 if (emitWholeProject) {
-                    std::cout << claw::frontend::emitLirProgram(project.units[project.entryIndex].ast->name, units);
+                    lirText = claw::frontend::emitLirProgram(project.units[project.entryIndex].ast->name, units);
                 } else {
                     claw::frontend::MirEmitter mir(*analyzers[project.entryIndex], &ownershipCheckers[project.entryIndex]->result());
                     const std::string entryModule = project.units[project.entryIndex].ast->name;
                     claw::frontend::MirModule entryMir = mir.lowerModule(project.units[project.entryIndex].ast.get());
                     entryMir.sourcePath = project.units[project.entryIndex].path.string();
                     const claw::frontend::MirProgram program{entryModule, entryModule + "::main", {std::move(entryMir)}};
-                    std::cout << claw::frontend::emitLirProgram(program);
+                    lirText = claw::frontend::emitLirProgram(program);
                 }
+                emitProjectWarnings();
+                std::cout << lirText;
             } else if (command == "llvm") {
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
                 // Fase 4: inspection prints exactly what the default
@@ -652,8 +694,9 @@ int main(int argc, char** argv) {
                 // never displayed as if it could be built.
                 const auto lir = claw::frontend::buildLirProgram(
                     project.units[project.entryIndex].ast->name, units);
+                std::string irText;
                 try {
-                    std::cout << claw::codegen::emitDirectNativeIr(
+                    irText = claw::codegen::emitDirectNativeIr(
                         lir, false, claw::driver::moduleSourcePaths(project));
                 } catch (const std::exception& error) {
                     const std::string message = error.what();
@@ -666,8 +709,49 @@ int main(int argc, char** argv) {
                         "program uses something outside that subset. No "
                         "fallback was attempted.");
                 }
+                emitProjectWarnings();
+                std::cout << irText;
 #endif
             } else {
+                if (releaseBuild && !projectWarnings.empty()) {
+                    // The release gate (warnings, dead code CAT0301
+                    // included, are errors) runs only after every
+                    // stage that can reject the program on its own
+                    // merits has had its say: entry/semantic/
+                    // ownership above, and here the MIR gate inside
+                    // LIR lowering plus native admission -- the same
+                    // validation buildNativeExecutable performs
+                    // before touching any artifact, repeated here so
+                    // a MIR/admission error (e.g. a CAT0202 borrow
+                    // escape) is reported first instead of being
+                    // hidden behind CAT0301. Only a program that
+                    // passes all of that is rejected for its
+                    // warnings alone, with no artifact produced.
+                    const auto lir = claw::frontend::buildLirProgram(
+                        project.units[project.entryIndex].ast->name, units);
+#if defined(CLAW_ENABLE_LLVM_OBJECT)
+                    try {
+                        claw::codegen::admitDirectNativeProgram(
+                            lir, claw::driver::moduleSourcePaths(project));
+                    } catch (const std::exception& error) {
+                        // Same boundary wording buildNativeExecutable
+                        // gives an admission subset rejection; a coded
+                        // user diagnostic passes through as itself.
+                        const std::string message = error.what();
+                        if (message.rfind("unsupported for native compilation:", 0) != 0) {
+                            throw;
+                        }
+                        throw std::runtime_error(
+                            message + " The 'llvm-direct-lld' backend (the default) "
+                            "supports a defined subset of the language today; this "
+                            "program uses something outside that subset. No "
+                            "fallback was attempted.");
+                    }
+#endif
+                    (void)lir; // admission input; unused in the frontend-only variant
+                    emitProjectWarnings();
+                    return 1;
+                }
                 // An explicit output path is used exactly as given;
                 // only the default name carries the target OS
                 // executable suffix (see nativeExecutableSuffix).
@@ -706,6 +790,10 @@ int main(int argc, char** argv) {
                     { std::ofstream o(infoDir / "dependency-info");
                       if (project.config.has_value()) for (const auto& [n, v] : project.config->dependencies) o << n << " " << v << "\n"; }
                 }
+                // Debug warnings surface here, after a successful
+                // build and before Completed: a failed build reports
+                // its error first (see the catch blocks below).
+                emitProjectWarnings();
                 buildProgress.succeed();
                 const std::string finished = std::string("Completed ") +
                     (buildProfile == claw::driver::NativeBuildProfile::Release ? "`release`" : "`[debug + unoptimized]`") +
@@ -749,6 +837,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (command == "validate") {
+            emitProjectWarnings();
             std::cout << "Workspace graph validated";
             if (project.config.has_value()) {
                 std::cout << " for project " << project.config->name
@@ -759,11 +848,17 @@ int main(int argc, char** argv) {
             return 0;
         }
 
+        emitProjectWarnings();
         std::cout << "Check passed for module: " << project.units[project.entryIndex].ast->name
                   << "\n";
     } catch (const claw::frontend::DiagnosticError& e) {
+        // Primary stage errors first, then the project warnings
+        // (promoted errors in a release build): dead code neither
+        // hides the real error nor is swallowed by it, and the
+        // once-only emitter keeps either from being duplicated.
         buildProgress.beforeMessage();
         std::cerr << formatDiagnosticsWithSources(e.diagnostics(), diagnosticPath, source, command == "build") << "\n";
+        emitProjectWarnings();
         if (command == "build") printBuildFailure(buildName);
         buildProgress.fail("build failed; see the errors above");
         return 1;
@@ -771,10 +866,11 @@ int main(int argc, char** argv) {
         buildProgress.beforeMessage();
         if (command == "build") {
             printBuildError(e.what());
-            printBuildFailure(buildName);
         } else {
             std::cerr << "error: " << e.what() << "\n";
         }
+        emitProjectWarnings();
+        if (command == "build") printBuildFailure(buildName);
         buildProgress.fail("native build failed; see error above");
         return 1;
     }

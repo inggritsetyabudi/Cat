@@ -116,6 +116,7 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
     lowered.typeParams = fn.typeParams;
     lowered.bounds = fn.bounds;
     lowered.contractName = fn.contractName;
+    lowered.contractIdentity = fn.contractIdentity;
     lowered.params.reserve(fn.params.size());
     for (const auto& param : fn.params) {
         lowered.params.push_back(
@@ -339,6 +340,7 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                         value.span,
                         value.typeArgs,
                         value.contractName,
+                        value.contractIdentity,
                     });
                 },
                 [&](const MirFieldInst& value) {

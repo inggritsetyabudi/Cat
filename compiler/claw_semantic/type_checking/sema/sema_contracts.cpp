@@ -40,7 +40,10 @@ bool isBuiltinContractName(const std::string& name) {
 }
 
 // Builtin `Hash`/`Equal` types (Setya, 2026-12-24): the integer
-// types, USize, Bool, Char and text. Float is excluded by
+// types, USize, Bool, Char, text and Unit (one fixed constant
+// hash, equality always true -- the only Unit value equals
+// itself, so Set[Unit] holds at most one element and
+// Map[Unit, V] exactly one key). Float is excluded by
 // design: NaN is not equal to itself and -0.0 equals 0.0, so no
 // float hash can honour "equal keys hash equally" without a
 // chosen bit-pattern policy the language does not invent.
@@ -48,7 +51,7 @@ bool isBuiltinHashEqualType(const std::string& name) {
     static const std::unordered_set<std::string> types = {
         "Bool", "Char", "Int8", "Int16", "Int32", "Int64", "Int128",
         "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize",
-        "Str", "String"};
+        "Str", "String", "Unit"};
     return types.contains(name);
 }
 
@@ -75,7 +78,7 @@ std::string hashEqualTutorHint(const ResolvedType& type,
     static const std::unordered_set<std::string> builtinComposite = {
         "Vec", "Set", "Map", "Queue", "Array", "Tuple", "Maybe",
         "Result", "Range", "Arena", "Pool", "Id", "Anchor", "Span",
-        "Unit", "OwnedCStr", "ForeignFn"};
+        "OwnedCStr", "ForeignFn"};
     if (builtinComposite.contains(type.name)) {
         return " Hint: builtin `" + type.describe() +
                "` has no `Hash`/`Equal` of its own. Use an integer, "

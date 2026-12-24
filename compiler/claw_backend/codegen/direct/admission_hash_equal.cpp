@@ -61,10 +61,12 @@ const LirFunction* handwritten_contract(
 
 bool is_builtin_hash_equal_type(const std::string& target) {
     // Frozen builtin surface: integers (USize included), Bool,
-    // Char, Str, String. Floats are deliberately absent: no
-    // hash/equality contract is invented for them here.
+    // Char, Str, String, and Unit (Setya, 2026-12-24: constant
+    // hash, equality always true). Floats are deliberately
+    // absent: no hash/equality contract is invented for them.
     return target == "Bool" || target == "Char" || target == "Str" ||
-        target == "String" || is_direct_integer_type(target);
+        target == "String" || target == "Unit" ||
+        is_direct_integer_type(target);
 }
 
 // Innermost type whose Hash/Equal does not lower natively, or

@@ -25,12 +25,17 @@ tidak menyebut implementasi di badan template, tetapi instansiasi
 sama. Dispatch bound yang belum teresolusi (`Generic.method`
 tanpa callee) diresolusi per instansiasi dengan resolusi receiver
 monomorphization sendiri — kandidat method dari base tail
-receiver + member + kontrak + arity, simbol berkualifikasi modul
-persis lebih dulu, kandidat tunggal selain itu, substitusi
+receiver + member + identitas kontrak + arity, simbol
+berkualifikasi modul persis lebih dulu, kandidat tunggal selain itu, substitusi
 generic-impl di-unify dari pola `self` — jadi ringkasan menilai
 implementasi yang sama dengan yang akan diinstansiasi
 monomorphization, termasuk lintas modul/`share`, generik
 bersarang, kontrak generik, dan kreasi di dalam template.
+Identitas kontrak adalah modul pendefinisinya
+(`src.lib::Runner`) yang dibawa MIR/LIR dari sema, bukan ejaan
+di modul pemakai: alias impor (`Runner as Handler`) di sisi
+bound maupun implementasi adalah kontrak yang sama, dan
+kontrak berejaan sama dari modul lain adalah kontrak berbeda.
 
 Klasifikasi pemakaian meniru bukti escape admission native
 (`admission_closure.cpp`) instruksi demi instruksi: nilai turunan

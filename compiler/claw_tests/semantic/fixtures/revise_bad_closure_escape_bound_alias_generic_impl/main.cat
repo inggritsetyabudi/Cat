@@ -1,0 +1,20 @@
+// Bound dispatch through an alias resolving to a generic-impl
+// implementation: `Box[T]` implements `Handler` (the alias of
+// `src.lib`'s `Runner`) by storing, and the bound is
+// instantiated at `Box[Int32]`, so the borrow-capture argument
+// is rejected at `check` (CAT0202).
+import src.lib.{ Runner as Handler, run_bound }
+shape Box[T] { item: T, fs: Vec[fn(Int32) -> Int32] }
+implements Box[T] with Handler {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn main() -> Int32 {
+    val base = 10
+    var box: Box[Int32] = Box { item: 1, fs: vec[] }
+    println(run_bound(ref mut box, |x: Int32| x + base))
+    println(box.item)
+    return 0
+}

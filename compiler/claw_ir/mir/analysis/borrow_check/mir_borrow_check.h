@@ -36,7 +36,15 @@
 // other branch. A join or loop back edge that may still hold
 // `Some(view)` keeps the owner root, a copy snapshots the
 // provenance at copy time, and an unknown rebind keeps the
-// previous roots (unresolved) instead of clearing them.
+// previous roots (unresolved) instead of clearing them. A
+// rebind from a call with no body-proven single borrow source
+// is not unknown: lowering stamps the candidate may-set (the
+// borrow-typed inputs, mirroring the frontend multi-candidate
+// guard), so the rebind holds exactly those candidate roots
+// and releases every owner outside the set, while a candidate
+// owner itself stays borrowed. Only a result with no such
+// stamp (foreign/builtin, or no candidate input at all) stays
+// unknown and conservative.
 //
 // Honest limits of this slice:
 //   - The AST ownership pass releases lexical borrows at the

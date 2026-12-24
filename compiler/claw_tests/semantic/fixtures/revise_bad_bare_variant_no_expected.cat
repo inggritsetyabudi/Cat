@@ -1,0 +1,14 @@
+// A payload-less case with no expected type is a declared
+// case, not an undefined variable: the diagnostic names the
+// choice and tutors annotating the binding.
+choice Color {
+    red
+    green
+    blue
+}
+
+fn main() -> Int32 {
+    val color = green
+    println(1)
+    return 0
+}

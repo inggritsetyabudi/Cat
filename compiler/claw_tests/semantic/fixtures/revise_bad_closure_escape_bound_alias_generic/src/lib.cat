@@ -1,0 +1,6 @@
+share contract Handler[U] {
+    fn run(self: ref mut, f: fn(U) -> U) -> U
+}
+share fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Handler[Int32] {
+    return v.run(f)
+}

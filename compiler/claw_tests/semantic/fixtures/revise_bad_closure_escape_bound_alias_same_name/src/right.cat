@@ -1,0 +1,14 @@
+share contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+share shape Stash {
+    share n: Int32
+}
+implements Stash {
+    share fn new() -> Stash { return Stash { n: 5 } }
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}

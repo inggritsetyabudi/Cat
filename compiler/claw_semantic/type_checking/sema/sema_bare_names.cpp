@@ -3,6 +3,7 @@
 #include "claw_frontend/ast/ast.h"
 
 #include <algorithm>
+#include <cctype>
 
 // Bare names as values: a type, contract, module, or function
 // name names a declaration, not a stored value. Simple means
@@ -296,6 +297,109 @@ bool SemanticAnalyzer::rejectBareNameValue(
         break;
     }
     type = makeUnknownType(name);
+    return true;
+}
+
+// A bare case name (`green`, `some(1)`, `None`) where no
+// expected choice type is known: the name is a declared case,
+// not an undefined variable, so name the choice(s) declaring
+// it and tutor the one legal spelling -- annotate the binding
+// with the choice, or pass the case where that choice is
+// expected. A case-only miss (`none` for `None`) names the
+// exact spelling. Returns false when no visible choice
+// declares a case of this name, leaving the ordinary
+// undefined-variable diagnostic in place.
+bool SemanticAnalyzer::rejectBareVariantValue(IdentExpr* ident,
+                                              ResolvedType& type) {
+    struct Match {
+        std::string choice;
+        const ChoiceInfo* info;
+        std::string variant;
+        bool hasPayload;
+    };
+    const auto folded = [](const std::string& text) {
+        std::string lower = text;
+        for (char& ch : lower) {
+            ch = static_cast<char>(
+                std::tolower(static_cast<unsigned char>(ch)));
+        }
+        return lower;
+    };
+    std::vector<Match> exact;
+    std::vector<Match> caseOnly;
+    for (const auto& [choiceName, info] : analysisResult.choicesByName) {
+        // Skip the lowercase canonical alias of a builtin choice
+        // (`maybe` beside `Maybe`); one entry per choice.
+        if (choiceName.empty() ||
+            !std::isupper(static_cast<unsigned char>(choiceName.front()))) {
+            continue;
+        }
+        for (const std::string& variant : info.variantOrder) {
+            const auto it = info.variants.find(variant);
+            const bool hasPayload =
+                it != info.variants.end() && !it->second.payloadTypes.empty();
+            if (variant == ident->name) {
+                exact.push_back({choiceName, &info, variant, hasPayload});
+            } else if (folded(variant) == folded(ident->name)) {
+                caseOnly.push_back({choiceName, &info, variant, hasPayload});
+            }
+        }
+    }
+    const bool caseMiss = exact.empty();
+    std::vector<Match>& matches = caseMiss ? caseOnly : exact;
+    if (matches.empty()) {
+        return false;
+    }
+    std::sort(matches.begin(), matches.end(),
+              [](const Match& a, const Match& b) {
+                  return a.choice < b.choice;
+              });
+    const auto example = [](const Match& match) {
+        return "`val value: " +
+               spelledChoiceType(match.choice, match.info) + " = " +
+               match.variant + (match.hasPayload ? "(...)" : "") + "`";
+    };
+    std::string message;
+    if (caseMiss) {
+        message = "`" + ident->name +
+                  "` is not a case spelling here; did you mean `" +
+                  matches.front().variant + "`, a case of choice `" +
+                  matches.front().choice +
+                  "`? Cases are case-sensitive. Hint: construct the case "
+                  "where the expected type is known, for example " +
+                  example(matches.front()) + ".";
+    } else if (matches.size() == 1) {
+        message = "`" + ident->name + "` is a case of choice `" +
+                  matches.front().choice +
+                  "`, not a variable: a case is constructed where the "
+                  "expected type is known. Hint: annotate the binding, for "
+                  "example " +
+                  example(matches.front()) +
+                  ", or pass the case where a `" +
+                  spelledChoiceType(matches.front().choice,
+                                    matches.front().info) +
+                  "` is expected.";
+    } else {
+        std::string choices;
+        std::string examples;
+        for (size_t i = 0; i < matches.size(); ++i) {
+            if (i != 0) {
+                choices += i + 1 == matches.size() ? " and " : ", ";
+                examples += " or ";
+            }
+            choices += "`" + matches[i].choice + "`";
+            examples += example(matches[i]);
+        }
+        message = "`" + ident->name + "` is a case of choices " + choices +
+                  ", not a variable: a case is constructed where the "
+                  "expected type is known, and the name alone does not say "
+                  "which choice. Hint: annotate the binding with the "
+                  "choice you mean, for example " +
+                  examples +
+                  ", or pass the case where that choice is expected.";
+    }
+    reportError(ident, message, "CAT0116");
+    type = makeUnknownType(ident->name);
     return true;
 }
 

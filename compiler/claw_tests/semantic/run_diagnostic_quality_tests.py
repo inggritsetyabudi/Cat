@@ -156,6 +156,40 @@ CASES = [
      "    println(values.frobnicate())\n}\n", True,
      "error[CAT0103]: Type 'Vec' does not provide method 'frobnicate'.",
      (3, 20, 10), "values.try_span(start, end)", "Cat has no"),
+    # A bare case name with no expected type is a declared
+    # case, not an undefined variable (integrasi22): name the
+    # choice, tutor annotating the binding, and never cascade
+    # into "Undefined variable" -- including when the expected
+    # choice type itself was already rejected as a borrowed
+    # carrier.
+    ("bare_variant_no_expected",
+     "choice Color { red, green, blue }\n"
+     "fn main() {\n    val color = green\n    println(1)\n}\n", True,
+     "error[CAT0116]: `green` is a case of choice `Color`, not a variable",
+     (3, 17, 5), "annotate the binding, for example `val value: Color = green`",
+     "Undefined variable"),
+    ("bare_variant_ambiguous",
+     "choice A { none, some(Int32) }\nchoice B { none, other }\n"
+     "fn main() {\n    val value = none\n    println(1)\n}\n", True,
+     "`none` is a case of choices `A` and `B`, not a variable",
+     (4, 17, 4), "annotate the binding with the choice you mean",
+     "Undefined variable"),
+    ("bare_variant_case_miss",
+     "fn main() {\n    val value = none\n    println(1)\n}\n", True,
+     "did you mean `None`, a case of choice `Maybe`",
+     (2, 17, 4), "Cases are case-sensitive",
+     "Undefined variable"),
+    ("choice_carrier_generic_span_no_cascade",
+     "choice W[T] { none, some(T) }\n"
+     "fn main() -> Int32 {\n"
+     "    var values: Vec[Int32] = vec[1, 2]\n"
+     "    var held: W[Span[Int32]] = some(values.span())\n"
+     "    held = none\n"
+     "    values.push(3)\n"
+     "    return values.len()\n}\n", True,
+     "error[CAT0114]: Type `W[Span[Int32]]` cannot store a borrowed view",
+     None, "use `String` for owned text",
+     "Undefined variable"),
     ("valid_control",
      "fn main() {\n    val count: Int32 = 3\n    println(count)\n}\n", False,
      "Check passed",

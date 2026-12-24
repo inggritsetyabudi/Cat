@@ -40,6 +40,13 @@
 //     with no borrow payload (`None`, `Fail(...)`) records
 //     static provenance, so a payload-less rebind is a known
 //     no-owner value in the borrow dataflow, not an unknown;
+//     a borrow-carrying call result with no body-proven single
+//     source (contract/generic-bound method, unproven export
+//     summary) records one provenance source per borrow-typed
+//     input (the candidate may-set lowering stamps), so a
+//     rebind from such a call holds exactly the candidate
+//     owners instead of looking unknown and keeping the
+//     carrier's previous owner;
 //   - discard, branch condition, unary/binary operands, and
 //     field/index objects are reads;
 //   - store-field / store-index objects and through-borrow store

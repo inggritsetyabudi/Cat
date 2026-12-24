@@ -690,7 +690,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     }
     if (tag == "Hash.hash" || tag == "Equal.equal") {
         // Key contract (Set/Map): builtin integers/Bool/Char/
-        // USize/Str/String structural, `@derive(Hash)` /
+        // USize/Str/String/Unit structural, `@derive(Hash)` /
         // `@derive(Equal)` shape fieldwise, hand-written
         // `implements ... with Hash` / `with Equal` dispatched
         // to its method. Anything else rejects by name here,
@@ -713,7 +713,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 "' is not supported by the native backend yet: " +
                 (hash ? "Hash" : "Equal") + " on '" + blocker +
                 "' is staged; only builtin integer/Bool/Char/"
-                "USize/Str/String, `@derive(" +
+                "USize/Str/String/Unit, `@derive(" +
                 (hash ? "Hash" : "Equal") +
                 ")` shape (fieldwise), and hand-written "
                 "`implements ... with " + (hash ? "Hash" : "Equal") +
@@ -779,7 +779,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                     " on '" + blocker +
                     "' is staged; a Set element / Map key needs "
                     "Hash and Equal (builtin integer/Bool/Char/"
-                    "USize/Str/String, `@derive(Hash, Equal)` "
+                    "USize/Str/String/Unit, `@derive(Hash, Equal)` "
                     "shape fieldwise, or hand-written "
                     "`implements ... with Hash` and `with Equal`); "
                     "derive or implement both for '" + blocker +

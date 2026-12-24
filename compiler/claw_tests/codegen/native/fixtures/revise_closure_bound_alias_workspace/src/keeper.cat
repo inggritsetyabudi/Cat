@@ -1,0 +1,26 @@
+share contract Keeper {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+share shape Vault {
+    share fs: Vec[fn(Int32) -> Int32]
+}
+implements Vault {
+    share fn new() -> Vault { return Vault { fs: vec[] } }
+}
+implements Vault with Keeper {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+share shape Greeter {
+    share n: Int32
+}
+implements Greeter {
+    share fn new(n: Int32) -> Greeter { return Greeter { n: n } }
+}
+implements Greeter with Keeper {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}
