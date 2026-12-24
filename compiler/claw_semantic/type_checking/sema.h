@@ -142,10 +142,13 @@ private:
     // visible. Empty for legacy spellings, whose rejection is
     // owned by the legacy cleanup, not by this generic tutor.
     std::string undefinedNameHint(const std::string& name);
-    void reportError(const std::string& msg);
-    void reportError(const SourceSpan& span, const std::string& msg);
-    void reportError(const AstNode* node, const std::string& msg);
-    void reportWarning(const AstNode* node, const std::string& msg);
+    // Every semantic diagnostic carries its explicit CAT01xx
+    // category code (docs/compiler/diagnostic-codes.md); there is
+    // no default, so a new reporting site must choose a category.
+    void reportError(const std::string& msg, const char* code);
+    void reportError(const SourceSpan& span, const std::string& msg, const char* code);
+    void reportError(const AstNode* node, const std::string& msg, const char* code);
+    void reportWarning(const AstNode* node, const std::string& msg, const char* code);
     void warnNonTailValueExpression(const Stmt* stmt, bool isDiscardedTail = false);
     void enterSemanticScope();
     void exitSemanticScope();

@@ -33,24 +33,6 @@ run_check_pass() {
   "$CLAW_EXE" check "$path"
 }
 
-run_check_warning() {
-  count_case
-  local label="$1"
-  local path="$2"
-  local expect="$3"
-  echo "[check/warning] $label"
-  local output
-  if ! output="$("$CLAW_EXE" check "$path" 2>&1)"; then
-    echo "$label unexpectedly failed:\n$output" >&2
-    exit 1
-  fi
-  if [[ "$output" != *"warning[CAT0006]"* || "$output" != *"$expect"* ]]; then
-    echo "$label did not report the expected nonfatal warning: $expect" >&2
-    echo "$output" >&2
-    exit 1
-  fi
-}
-
 run_check_warning_code() {
   count_case
   local label="$1"
@@ -328,7 +310,7 @@ if [[ "$static_hir_output" != *"hir.static accent: Char = 233"* ]]; then
   echo "HIR dropped the static declaration:\n$static_hir_output" >&2
   exit 1
 fi
-run_check_warning "implicit block-tail return" "$SCRIPT_DIR/../codegen/native/fixtures/revise_implicit_return.cat" "only the final expression in a block returns implicitly"
+run_check_warning_code "implicit block-tail return" "$SCRIPT_DIR/../codegen/native/fixtures/revise_implicit_return.cat" "CAT0106" "only the final expression in a block returns implicitly"
 run_check_fail "middle expression is not an implicit return" "$FIXTURE_DIR/revise_bad_implicit_return.cat" "must end with a value of type Int32 or use explicit return."
 run_check_pass "Int32 ranges, membership, Float64 literals, and tuple projections" "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range.cat"
 run_check_pass "Range[Int32] scans with optional USize index" "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range_scan.cat"
@@ -439,7 +421,7 @@ run_check_fail "generic Shape specialization cannot nest Anchor payloads" "$FIXT
 run_check_fail "Anchor.new cannot wrap a Shape with an Anchor field" "$FIXTURE_DIR/revise_bad_anchor_nested_shape_payload.cat" 'is unsupported because an Anchor payload cannot contain another Anchor'
 run_check_pass "valid AnchorBox[Int32] and Anchor[Int32] specializations" "$SCRIPT_DIR/../codegen/native/fixtures/revise_anchor_box_specialization.cat"
 run_check_fail "Anchor cannot store a borrowed Str payload" "$FIXTURE_DIR/revise_bad_anchor_borrowed_str.cat" '= help: create owned text with `view.to_string()` before anchoring it.'
-run_check_warning "overloaded Add returning discarded Anchor" "$SCRIPT_DIR/../codegen/native/fixtures/revise_discarded_binary_anchor_temporary.cat" "only the final expression in a block returns implicitly"
+run_check_warning_code "overloaded Add returning discarded Anchor" "$SCRIPT_DIR/../codegen/native/fixtures/revise_discarded_binary_anchor_temporary.cat" "CAT0106" "only the final expression in a block returns implicitly"
 run_check_fail "discarded ShapeInit temporary is rejected with a discard hint" "$FIXTURE_DIR/revise_bad_discarded_shape_init.cat" '= help: bind it to a name'
 run_check_fail "owned temporary as if-statement branch tail is rejected, not leaked" "$FIXTURE_DIR/revise_bad_discarded_owned_if_tail.cat" "Cannot discard owned temporary of type \`String\`"
 run_check_fail "owned temporary as loop body tail is rejected, not leaked" "$FIXTURE_DIR/revise_bad_discarded_owned_loop_tail.cat" "Cannot discard owned temporary of type \`Vec[Int32]\`"
@@ -608,16 +590,16 @@ run_check_fail "receiver method through the type name is rejected" "$FIXTURE_DIR
 run_check_fail "by-value, ref mut, and choice receiver methods through the type name are rejected" "$FIXTURE_DIR/revise_bad_typepath_receiver_method_kinds.cat" "needs a receiver value, so \`Signal.code(...)\` cannot call it through the type name"
 run_check_fail "contract receiver method through type and contract names is rejected" "$FIXTURE_DIR/revise_bad_typepath_contract_method.cat" "needs a receiver value, so \`Measurable.measure(...)\` cannot call it through the contract name"
 run_check_fail "shared receiver method through the type name is rejected across modules" "$FIXTURE_DIR/revise_bad_typepath_share_method" "needs a receiver value, so \`Vault.reveal(...)\` cannot call it through the type name"
-run_check_fail "bare choice name as a value is rejected in every position" "$FIXTURE_DIR/revise_bare_name_choice.cat" "error[CAT0006]: \`Signal\` is a choice type, not a value"
-run_check_fail "bare contract name as a value is rejected" "$FIXTURE_DIR/revise_bare_name_contract.cat" "error[CAT0006]: \`Measurable\` is a contract, not a value"
-run_check_fail "bare module and imported type aliases as values are rejected" "$FIXTURE_DIR/revise_bare_name_module" "error[CAT0006]: \`logic\` is a module, not a value"
-run_check_fail "bare builtin type and contract names as values are rejected by name" "$FIXTURE_DIR/revise_bare_name_builtin.cat" "error[CAT0006]: \`Int32\` is a builtin type, not a value"
-run_check_fail "spelled type instantiation as a value is rejected" "$FIXTURE_DIR/revise_bare_name_instantiated.cat" "error[CAT0006]: \`Packet[Int32]\` is a choice type, not a value"
-run_check_fail "qualified choice case construction is rejected" "$FIXTURE_DIR/revise_bare_name_qualified_variant.cat" "error[CAT0006]: \`Signal.on\` is not how a case is constructed"
-run_check_fail "named function as a value is rejected" "$FIXTURE_DIR/revise_bare_name_fn_value.cat" "error[CAT0006]: \`double_it\` is a function, not a value"
-run_check_fail "method name through its type as a value is rejected" "$FIXTURE_DIR/revise_bare_name_member.cat" "error[CAT0006]: \`Point.new\` is a function, not a value"
-run_check_fail "unknown member of a choice or contract name is rejected" "$FIXTURE_DIR/revise_bare_name_unknown_member.cat" "error[CAT0006]: \`Signal\` does not declare a member \`bogus\`"
-run_check_fail "calling a choice or contract name is rejected" "$FIXTURE_DIR/revise_bare_name_call.cat" "error[CAT0006]: \`Signal\` is a choice type, not a callable"
+run_check_fail "bare choice name as a value is rejected in every position" "$FIXTURE_DIR/revise_bare_name_choice.cat" "error[CAT0116]: \`Signal\` is a choice type, not a value"
+run_check_fail "bare contract name as a value is rejected" "$FIXTURE_DIR/revise_bare_name_contract.cat" "error[CAT0116]: \`Measurable\` is a contract, not a value"
+run_check_fail "bare module and imported type aliases as values are rejected" "$FIXTURE_DIR/revise_bare_name_module" "error[CAT0116]: \`logic\` is a module, not a value"
+run_check_fail "bare builtin type and contract names as values are rejected by name" "$FIXTURE_DIR/revise_bare_name_builtin.cat" "error[CAT0116]: \`Int32\` is a builtin type, not a value"
+run_check_fail "spelled type instantiation as a value is rejected" "$FIXTURE_DIR/revise_bare_name_instantiated.cat" "error[CAT0116]: \`Packet[Int32]\` is a choice type, not a value"
+run_check_fail "qualified choice case construction is rejected" "$FIXTURE_DIR/revise_bare_name_qualified_variant.cat" "error[CAT0116]: \`Signal.on\` is not how a case is constructed"
+run_check_fail "named function as a value is rejected" "$FIXTURE_DIR/revise_bare_name_fn_value.cat" "error[CAT0116]: \`double_it\` is a function, not a value"
+run_check_fail "method name through its type as a value is rejected" "$FIXTURE_DIR/revise_bare_name_member.cat" "error[CAT0116]: \`Point.new\` is a function, not a value"
+run_check_fail "unknown member of a choice or contract name is rejected" "$FIXTURE_DIR/revise_bare_name_unknown_member.cat" "error[CAT0103]: \`Signal\` does not declare a member \`bogus\`"
+run_check_fail "calling a choice or contract name is rejected" "$FIXTURE_DIR/revise_bare_name_call.cat" "error[CAT0116]: \`Signal\` is a choice type, not a callable"
 run_check_pass "legal spellings around a type name stay legal" "$FIXTURE_DIR/revise_bare_name_guards.cat"
 run_check_pass "module alias calls and imported alias case stay legal" "$FIXTURE_DIR/revise_bare_name_module_guards"
 run_check_fail "inherent methods on an imported shape are orphan" "$FIXTURE_DIR/revise_bad_cross_module_orphan_inherent" "Orphan implementation: inherent methods for 'Vault' can only be declared in its defining module"
@@ -996,7 +978,12 @@ run_check_fail "foreign_c/callback" "$foreign_c_dir/revise_foreign_c_callback.ca
 run_check_fail "foreign_c/variadic" "$foreign_c_dir/revise_foreign_c_variadic.cat" "Variadic parameters"
 run_check_fail "foreign_c/owned_cstr" "$foreign_c_dir/revise_foreign_c_owned_cstr.cat" "\`OwnedCStr\` is not a Cat type yet"
 run_check_fail "foreign_c/link_keys" "$foreign_c_dir/revise_foreign_c_link_keys" "the linking keys are not pinned yet"
-run_check_warning_code "foreign_c/legacy_toml_signature_deprecated" "$SCRIPT_DIR/../codegen/native/fixtures/revise_foreign_safe_contract/main.cat" "CAT0303" "declares function signatures in claw.toml, which is deprecated"
+# A signature-shaped entry in claw.toml is a generic unknown-key
+# config error tutoring `foreign c` in code (no special legacy
+# rejection); a normal claw.toml beside foreign c wrappers passes.
+run_check_fail "foreign_c/toml_signature_unknown_key" "$foreign_c_dir/revise_foreign_c_toml_signature" "Unknown dependency config key: 'abs'"
+run_check_fail "foreign_c/toml_signature_tutor" "$foreign_c_dir/revise_foreign_c_toml_signature" "foreign signatures belong in code, in a \`foreign c { fn name(...) -> Type }\` block"
+run_check_pass "foreign_c/workspace_wrappers" "$SCRIPT_DIR/../codegen/native/fixtures/revise_foreign_c_wrappers/main.cat"
 run_check_pass "pool/basic" "$arena_final_dir/revise_pool_basic.cat"
 run_check_pass "pool/field_param" "$arena_final_dir/revise_pool_field_param.cat"
 run_check_fail "pool/zero_capacity" "$arena_final_dir/revise_bad_pool_zero_capacity.cat" "Pool capacity must be a positive integer literal"
@@ -1944,7 +1931,7 @@ run_check_pass "Array index store via ref mut param, field, val view" \
 # owner exclusively borrowed against a second Span.
 run_check_fail "returning a ref mut view of a parameter is rejected" \
   "$FIXTURE_DIR/revise_bad_return_ref_mut_alias.cat" \
-  'error[CAT0006]: Safe functions cannot return ref mut views.'
+  'error[CAT0114]: Safe functions cannot return ref mut views.'
 run_check_fail "a second returned mutable Span aliasing the first is rejected" \
   "$FIXTURE_DIR/revise_bad_span_return_alias.cat" \
   'Cannot create ref mut view of `values` while `values` is still borrowed.'
@@ -2258,9 +2245,9 @@ run_check_fail "discarded owned temporary hints explicit drop" \
 # posisional, bitwise + `is`.
 run_check_pass "builtin annotations constructor and test" \
   "$FIXTURE_DIR/revise_annotation_builtins.cat"
-run_check_warning "deprecated call warns" \
+run_check_warning_code "deprecated call warns" \
   "$FIXTURE_DIR/revise_annotation_deprecated.cat" \
-  "is deprecated"
+  "CAT0118" "is deprecated"
 run_check_fail "unknown annotation is an error" \
   "$FIXTURE_DIR/revise_bad_annotation_unknown.cat" \
   "Unknown annotation '@sparkle'"

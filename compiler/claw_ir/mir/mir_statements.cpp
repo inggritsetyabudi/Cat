@@ -610,7 +610,7 @@ std::optional<size_t> lowerStmt(
     if (dynamic_cast<const StopStmt*>(stmt)) {
         const auto* loop = context.currentLoop();
         if (!loop) {
-            // Sema rejects `stop` outside a loop (CAT0006); an
+            // Sema rejects `stop` outside a loop (CAT0112); an
             // empty target label here is a lowering gap.
             throwMirInternal(stmt->span, "stop with no enclosing loop");
         }

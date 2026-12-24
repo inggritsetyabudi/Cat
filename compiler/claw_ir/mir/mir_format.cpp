@@ -42,7 +42,7 @@ std::string externalCallSuffix(const std::optional<MirExternalCallInfo>& info) {
     out << " [extern abi=" << (info->abi.empty() ? std::string("unknown") : info->abi)
         << " dep=" << (info->dependencyRoot.empty() ? std::string("<external>") : info->dependencyRoot)
         << " symbol=" << (info->linkageName.empty() ? std::string("<callee>") : info->linkageName)
-        << (info->rawOnly ? " raw" : " safe");
+        << " raw";
     if (info->opaqueResult) {
         out << " opaque-result";
     }

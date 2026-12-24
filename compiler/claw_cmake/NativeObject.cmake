@@ -100,6 +100,7 @@ add_library(claw_native_object STATIC
     compiler/claw_native/src/runtime_memory.cpp
     compiler/claw_native/src/runtime_vec.cpp
     compiler/claw_native/src/runtime_string.cpp
+    compiler/claw_native/src/runtime_stack_guard.cpp
     compiler/claw_backend/linker/crt_discovery.cpp
     compiler/claw_backend/linker/elf_linker.cpp)
 target_include_directories(claw_native_object PRIVATE src)
@@ -221,6 +222,13 @@ if(BUILD_TESTING)
         --compiler "$<TARGET_FILE:claw>"
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-overflow-artifacts")
     set_tests_properties(native-overflow PROPERTIES TIMEOUT 600)
+    # Stack-overflow guard: named fatal + exit 101 on main-thread
+    # exhaustion, non-overflow SIGSEGV keeps its original behaviour.
+    add_test(NAME native-stack-guard COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_stack_guard_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-stack-guard-artifacts")
+    set_tests_properties(native-stack-guard PROPERTIES TIMEOUT 300)
     set_tests_properties(native-alloc-fault PROPERTIES TIMEOUT 240)
     set_tests_properties(native-object-api native-direct-integration native-direct-lld-integration PROPERTIES TIMEOUT 240)
     set_tests_properties(native-direct-sweep PROPERTIES TIMEOUT 1200)
@@ -229,7 +237,7 @@ if(BUILD_TESTING)
             native-direct-integration native-direct-lld-integration
             public-examples-default native-default-matrix
             native-direct-sweep
-            native-alloc-fault native-overflow PROPERTIES
+            native-alloc-fault native-overflow native-stack-guard PROPERTIES
             ENVIRONMENT "CLAW_SANITIZER_CLANG=${bindir}/clang")
     endif()
 endif()

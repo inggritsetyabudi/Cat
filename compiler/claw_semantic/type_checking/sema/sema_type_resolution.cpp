@@ -21,7 +21,7 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
                 "implements block, where it names the implementing "
                 "type. Hint: write the concrete type here, or move "
                 "this signature into a contract method such as "
-                "`fn clone(self: ref) -> Self`.");
+                "`fn clone(self: ref) -> Self`.", "CAT0112");
             return makeUnknownType("Self");
         }
         // `Self` is the implementing type parameter of a contract or
@@ -49,7 +49,7 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
             "(`as_c_str`, nullability, who frees it) is staged "
             "pending a design decision. Hint: keep Cat text as "
             "`Str` / `String` and pass scalars across the "
-            "`foreign c` boundary today.");
+            "`foreign c` boundary today.", "CAT0115");
     }
     if (node && node->isRawForeign && !inForeignSignature) {
         reportError(
@@ -57,7 +57,7 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
             "`raw CStr` may only appear in a `foreign c` signature. "
             "Hint: declare the C function inside `foreign c { ... }` "
             "and call it from a safe wrapper inside `raw { }`; Cat "
-            "values use `Str` / `String`.");
+            "values use `Str` / `String`.", "CAT0115");
     }
     ResolvedType type = typeCatalog.resolveType(node, localTypeParams, &diagnostics, target);
     if (node) {
@@ -84,7 +84,7 @@ std::unordered_map<std::string, ResolvedType> SemanticAnalyzer::buildTypeBinding
     if (paramNames.size() != argTypes.size()) {
         reportError(
             "Generic argument count mismatch for " + context + ": expected " +
-            std::to_string(paramNames.size()) + ", got " + std::to_string(argTypes.size()));
+            std::to_string(paramNames.size()) + ", got " + std::to_string(argTypes.size()), "CAT0104");
     }
 
     return buildTypeBindings(paramNames, argTypes);

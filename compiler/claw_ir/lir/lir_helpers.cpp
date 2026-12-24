@@ -91,7 +91,7 @@ std::string sanitizeHookSegment(std::string_view text) {
 std::optional<LirExternalCallInfo> lowerExternalInfo(const MirCallInst& call) {
     if (call.externalInfo.has_value()) {
         const auto& info = *call.externalInfo;
-        return LirExternalCallInfo{info.dependencyRoot, info.abi, info.linkageName, info.rawOnly, info.opaqueResult, info.fromForeignBlock};
+        return LirExternalCallInfo{info.dependencyRoot, info.abi, info.linkageName, info.opaqueResult};
     }
 
     if (!isOpaqueExternalType(call.type)) {
@@ -103,7 +103,7 @@ std::optional<LirExternalCallInfo> lowerExternalInfo(const MirCallInst& call) {
     if (dependencyRoot.empty()) {
         dependencyRoot = linkageName;
     }
-    return LirExternalCallInfo{dependencyRoot, "opaque", linkageName, true, true};
+    return LirExternalCallInfo{dependencyRoot, "opaque", linkageName, true};
 }
 
 std::string externalInfoSuffix(const std::optional<LirExternalCallInfo>& info) {
@@ -115,7 +115,7 @@ std::string externalInfoSuffix(const std::optional<LirExternalCallInfo>& info) {
     out << " [abi=" << (info->abi.empty() ? std::string("unknown") : info->abi)
         << " dep=" << (info->dependencyRoot.empty() ? std::string("<external>") : info->dependencyRoot)
         << " symbol=" << (info->linkageName.empty() ? std::string("<callee>") : info->linkageName)
-        << (info->rawOnly ? " raw" : " safe");
+        << " raw";
     if (info->opaqueResult) {
         out << " opaque-result";
     }

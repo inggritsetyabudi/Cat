@@ -65,7 +65,7 @@ declarations, with non-fatal warnings carried on the module).
 | `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/Unit/integer widths/USize/Float32/Float64 literal only, plus `Pool[T, N]` with a no-drop payload initialized `Pool[T, N].new()` and accessed only through `take()`; other types and non-literal initializers honestly rejected |
 | `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice/contract imports; cycles/privacy/duplicates rejected |
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
-| `foreign` declarations / PRD `foreign c` | scalar slice accepted | `foreign c` scalar signatures called inside `raw { }` lower natively against the default libc through the shared external contract; `raw CStr`, variadic, and non-libc linking (claw.toml linking keys unpinned) rejected by name or unimplemented; legacy safe-contract workspace fixture keeps working |
+| `foreign` declarations / PRD `foreign c` | scalar slice accepted | `foreign c` scalar signatures in code called inside `raw { }` behind safe wrappers lower natively against the default libc; `raw CStr`, variadic, and non-libc linking (claw.toml linking keys unpinned) rejected by name or unimplemented; `claw.toml` holds configuration only, and a signature-shaped entry there is a generic unknown-key config error tutoring `foreign c` |
 | generic functions `fn name[T](args) with T: Contract` | accepted+validated | PRD section 22 point 1: bounds checked at the definition, explicit/inferred type arguments, instantiation tracked in HIR/MIR/LIR; monomorphization slices 1-3 lower generic free functions and generic methods at concrete type arguments/receivers natively, owned/aggregate included (`revise_monomorph_scalar.cat`, `revise_monomorph_method_owned.cat`), and a closure mentioning a type parameter instantiates per concrete type argument (`revise_monomorph_closure.cat`); a `ref T` carrier capture and an owned closure signature at an owned type argument stay rejected by name at admission (`revise_monomorph_staged.cat`, `revise_monomorph_closure_owned_signature_rejected.cat`) |
 | generic `implements Box[T] with Contract with T: Bound` | accepted+validated | PRD section 22 point 2: orphan rule, overlap (incl. generic-vs-concrete) rejected, no specialization; native generic-method lowering staged by name (`generic_contracts/generic_implements.cat`) |
 | `@derive(Show, Default)` / `Type.default()` / `value.show()` | accepted+validated | PRD section 22 point 3: checked per field/payload, conditional on generic parameters; `Send`/`Sync` auto-derived, manual implementation rejected; builtin scalar/text/Unit Show, `@derive(Show)` construction-form Show (2026-12-23), and builtin/container/`@derive(Default)` shape/hand-written-dispatch Default lower natively (`revise_builtin_show_default.cat`, `revise_derive_show_native.cat`, `revise_derive_default_native.cat`, `revise_default_dispatch_native.cat`); derived choice Default rejected by design, container (`Vec`/`Array`/`Span` collection literal, `Range` `1..3`)/hand-written-field/`ArenaError` Show lowers natively (`revise_container_show_native.cat`), Set/Map/Queue Show staged by name |
@@ -215,18 +215,16 @@ conflict is reported rather than silently followed either way),
 these items are stopped at classification. This inventory does not
 resolve them, invent a third design, or simplify them away.
 
-- **[conflict] `foreign c` vs legacy `claw.toml` signatures.**
+- **[closed 2026-12-24] `foreign c` vs `claw.toml` signatures.**
   PRD section 15: "`foreign c`: jadi bentuk resmi deklarasi fungsi
   C" and "`claw.toml` hanya menyimpan opsi link (pustaka, path),
-  bukan signature. Signature ganda di toml dan source = error."
-  The live compiler path was the opposite when this was recorded.
-  Update 2026-12-21: Setya decided the point (PRD section 22 item
-  6); `foreign c` parses, tracks through the frontend, and its
-  scalar slice lowers natively against the default libc, while
-  legacy `claw.toml` signatures are deprecated (CAT0303), still
-  working, and await their own removal slice. The `claw.toml`
-  linking keys remain unpinned. Inventory row above says only
-  what is true today.
+  bukan signature." Setya decided the point (PRD section 22 item
+  6, 2026-12-19); `foreign c` parses, tracks through the
+  frontend, and its scalar slice lowers natively against the
+  default libc. The `claw.toml` signature entries were removed
+  outright on 2026-12-24 (breaking): a signature-shaped entry is
+  a generic unknown-key config error tutoring `foreign c` in
+  code. The `claw.toml` linking keys remain unpinned.
 - **[conflict] generic `Array[T, N]` vs the implemented element
   boundary.** PRD section 2 defines `Array[T, N]` generically
   ("`Array[T, N]` (panjang tetap, N bagian dari tipe)") and the

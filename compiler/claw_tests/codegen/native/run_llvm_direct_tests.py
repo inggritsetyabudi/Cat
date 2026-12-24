@@ -253,12 +253,11 @@ ADMITTED = {
         "-12345678901234567890|170141183460469231731687303715884105727\n"
         "0|340282366920938463463374607431768211455\n-1\n"
         "170141183460469231731687303715884105728\n"),
-    # Foreign slice: the safe dependency-contract scalar boundary
-    # (legacy claw.toml contract, abi = "c", libc symbols) plus the
-    # PRD `foreign c` scalar boundary through the same external
-    # contract, called only inside `raw { }` behind safe wrappers.
-    "foreign-safe-contract": (
-        FIXTURES / "revise_foreign_safe_contract" / "main.cat",
+    # Foreign slice: the PRD `foreign c` scalar boundary,
+    # signatures in code only, called only inside `raw { }`
+    # behind safe wrappers; claw.toml holds configuration only.
+    "foreign-c-wrappers": (
+        FIXTURES / "revise_foreign_c_wrappers" / "main.cat",
         "42\n123456789\ntrue\nfalse\n65\n7\n"),
     "foreign-c-abs": (
         FIXTURES / "revise_foreign_c_abs" / "main.cat", "42\n"),
@@ -982,13 +981,14 @@ REJECTED = {
     "builtin-span-unknown-method": (
         FIXTURES / "revise_builtin_rejected_span_unknown_method.cat",
         "Type 'Span' does not provide method 'frobnicate'"),
-    # Legacy raw-only claw.toml contracts stay rejected by name even
-    # inside `raw { }`: only `foreign c` scalar signatures (and the
-    # legacy safe contract) cross the proven boundary. Per-instruction
-    # admission span: the abs(...) call is at 5:17.
-    "foreign-raw-contract": (
+    # An untyped dependency call stays rejected by name even
+    # inside `raw { }`: no signature exists for it anywhere, and
+    # only `foreign c` scalar signatures cross the proven
+    # boundary. Per-instruction admission span: the abs(...)
+    # call is at 9:9.
+    "foreign-opaque-dependency": (
         FIXTURES / "revise_foreign_raw_rejected" / "main.cat",
-        "main:5:17: function 'main' block 'raw_0': "
+        "main:9:9: function 'main' block 'raw_0': "
         "raw-only or opaque external call 'abs' is not supported by "
         "the native backend yet"),
     # `raw CStr` crosses no proven boundary yet: a `foreign c`
@@ -999,11 +999,12 @@ REJECTED = {
         FIXTURES / "revise_foreign_c_cstr_rejected.cat",
         "Foreign function 'test_cstr_source' return type "
         "`raw CStr` is rejected by name"),
-    "foreign-aggregate-contract": (
+    # An aggregate `foreign c` parameter is rejected by name in
+    # the frontend at the declaration; no C layout is invented.
+    "foreign-aggregate": (
         FIXTURES / "revise_foreign_aggregate_rejected" / "main.cat",
-        "main:4:13: function 'main' block 'entry': "
-        "external call 'measure' linkage 'measure' (abi 'claw') is "
-        "not supported by the native backend yet"),
+        "Foreign function 'measure' parameter type 'String' is "
+        "not a supported `foreign c` type yet"),
     # F-string interpolation of a Set stays rejected by name at
     # admission (Vec/Array/Span container Show and hand-written
     # Show dispatch lower natively; Set/Map/Queue storage is

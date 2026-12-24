@@ -1562,8 +1562,8 @@
       "id": "G2-PRD-15-FFI-CONTRACT",
       "source": "PRD:15",
       "source_anchor": "docs/design/prd/PRD.md#15-foreign-c-annotation-dan-rewrite",
-      "requirement_description": "Hasil parse foreign c diisi ke struktur external contract yang sama dengan claw.toml; tidak ada dua jalur logika.",
-      "source_excerpt": "Hasil parse diisi ke struktur *external contract* yang sama dengan yang dipakai `claw.toml`, jadi tidak ada dua jalur logika."
+      "requirement_description": "Hasil parse foreign c diisi ke struktur external contract raw-only, satu-satunya jalur signature foreign; claw.toml tidak mendeklarasikan signature.",
+      "source_excerpt": "Hasil parse diisi ke struktur *external contract* raw-only, satu-satunya jalur signature foreign; `claw.toml` tidak mendeklarasikan signature."
     },
     {
       "id": "G2-PRD-15-FFI-RAW",

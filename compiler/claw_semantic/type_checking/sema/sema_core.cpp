@@ -192,21 +192,26 @@ const TargetSpec& SemanticAnalyzer::targetSpec() const {
     return target;
 }
 
-void SemanticAnalyzer::reportError(const std::string& msg) {
-    diagnostics.push_back(Diagnostic{"semantic", msg, {}});
+void SemanticAnalyzer::reportError(const std::string& msg, const char* code) {
+    Diagnostic diagnostic{"semantic", msg, {}};
+    diagnostic.code = code;
+    diagnostics.push_back(std::move(diagnostic));
 }
 
-void SemanticAnalyzer::reportError(const SourceSpan& span, const std::string& msg) {
-    diagnostics.push_back(Diagnostic{"semantic", msg, span});
+void SemanticAnalyzer::reportError(const SourceSpan& span, const std::string& msg, const char* code) {
+    Diagnostic diagnostic{"semantic", msg, span};
+    diagnostic.code = code;
+    diagnostics.push_back(std::move(diagnostic));
 }
 
-void SemanticAnalyzer::reportError(const AstNode* node, const std::string& msg) {
-    reportError(node ? node->span : SourceSpan{}, msg);
+void SemanticAnalyzer::reportError(const AstNode* node, const std::string& msg, const char* code) {
+    reportError(node ? node->span : SourceSpan{}, msg, code);
 }
 
-void SemanticAnalyzer::reportWarning(const AstNode* node, const std::string& msg) {
+void SemanticAnalyzer::reportWarning(const AstNode* node, const std::string& msg, const char* code) {
     Diagnostic diagnostic{"semantic", msg, node ? node->span : SourceSpan{}};
     diagnostic.severity = DiagnosticSeverity::Warning;
+    diagnostic.code = code;
     semanticWarnings.push_back(std::move(diagnostic));
 }
 
@@ -226,13 +231,13 @@ void SemanticAnalyzer::warnNonTailValueExpression(const Stmt* stmt, bool isDisca
         reportError(
             expressionStmt,
             "Cannot discard an expression projected from an owned temporary because its owner cannot be safely destroyed on this path. "
-            "Hint: bind the owner to a local variable first, then use the projection.");
+            "Hint: bind the owner to a local variable first, then use the projection.", "CAT0114");
         return;
     }
     if (typeContainsBorrowedStorage(*type) && expressionReturnsBorrowFromOwnedTemporary(*this, expr)) {
         reportError(
             expressionStmt,
-            "Cannot discard a borrowed view whose owner is a temporary. Hint: consume it in the same expression, or bind the owner to a local variable.");
+            "Cannot discard a borrowed view whose owner is a temporary. Hint: consume it in the same expression, or bind the owner to a local variable.", "CAT0114");
         return;
     }
     if (type->name == "Unit" || type->name == "Never") {
@@ -251,7 +256,7 @@ void SemanticAnalyzer::warnNonTailValueExpression(const Stmt* stmt, bool isDisca
                      ? "` as the final expression of a block whose value is discarded. Hint: bind it to a name if you need it, or write "
                        "`val _ = ...` to drop it explicitly."
                      : "` as a bare statement. Hint: bind it to a name if you need it, or write "
-                       "`val _ = ...` to drop it explicitly."));
+                       "`val _ = ...` to drop it explicitly."), "CAT0106");
         return;
     }
 
@@ -260,7 +265,7 @@ void SemanticAnalyzer::warnNonTailValueExpression(const Stmt* stmt, bool isDisca
     }
     reportWarning(
         expressionStmt,
-        "Non-final expression value is ignored; only the final expression in a block returns implicitly.");
+        "Non-final expression value is ignored; only the final expression in a block returns implicitly.", "CAT0106");
 }
 
 } // namespace claw::frontend

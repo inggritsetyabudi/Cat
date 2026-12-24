@@ -204,11 +204,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                                 ". Hint: '" + fn->name +
                                 "' is already declared in this module; rename "
                                 "one of them, or remove the duplicate. Cat has "
-                                "no overloading, so one name means one function.");
+                                "no overloading, so one name means one function.", "CAT0105");
             }
         } else if (auto* shape = dynamic_cast<ShapeDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, shape->name, nullptr)) {
-                reportError(shape, reservedBuiltinTypeMessage(shape->name, "shape"));
+                reportError(shape, reservedBuiltinTypeMessage(shape->name, "shape"), "CAT0105");
                 continue;
             }
             sym->name = shape->name;
@@ -219,11 +219,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                             "Duplicate type declaration: " + shape->name +
                                 ". Hint: '" + shape->name +
                                 "' is already declared in this module; rename "
-                                "one of them, or remove the duplicate.");
+                                "one of them, or remove the duplicate.", "CAT0105");
             }
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, choice)) {
-                reportError(choice, reservedBuiltinTypeMessage(choice->name, "choice"));
+                reportError(choice, reservedBuiltinTypeMessage(choice->name, "choice"), "CAT0105");
                 continue;
             }
             sym->name = choice->name;
@@ -234,7 +234,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                             "Duplicate type declaration: " + choice->name +
                                 ". Hint: '" + choice->name +
                                 "' is already declared in this module; rename "
-                                "one of them, or remove the duplicate.");
+                                "one of them, or remove the duplicate.", "CAT0105");
             }
         } else if (auto* stat = dynamic_cast<StaticDecl*>(decl.get())) {
             sym->name = stat->name;
@@ -246,7 +246,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                             "Duplicate static declaration: " + stat->name +
                                 ". Hint: '" + stat->name +
                                 "' is already declared in this module; rename "
-                                "one of them, or remove the duplicate.");
+                                "one of them, or remove the duplicate.", "CAT0105");
             }
         } else if (auto* contract = dynamic_cast<ContractDecl*>(decl.get())) {
             if (isBuiltinContractName(contract->name)) {
@@ -260,11 +260,11 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                         (contract->name == "Show" || contract->name == "Default"
                              ? " or derive it with `@derive(" + contract->name + ")`"
                              : std::string{}) +
-                        ", or choose a different contract name.");
+                        ", or choose a different contract name.", "CAT0105");
                 continue;
             }
             if (isReservedBuiltinTypeDecl(typeCatalog, contract->name, nullptr)) {
-                reportError(contract, reservedBuiltinTypeMessage(contract->name, "contract"));
+                reportError(contract, reservedBuiltinTypeMessage(contract->name, "contract"), "CAT0105");
                 continue;
             }
             analysisResult.localContractNames.insert(contract->name);
@@ -276,7 +276,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
                             "Duplicate contract declaration: " + contract->name +
                                 ". Hint: '" + contract->name +
                                 "' is already declared in this module; rename "
-                                "one of them, or remove the duplicate.");
+                                "one of them, or remove the duplicate.", "CAT0105");
             }
         }
     }
@@ -301,7 +301,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             if (sym) {
                 sym->type = resolveTypeNode(stat->type.get(), {});
                 if (sym->type.name == "Array") {
-                    reportError(stat, "Global fixed Array values are out of scope; Array is supported only as a local or function value.");
+                    reportError(stat, "Global fixed Array values are out of scope; Array is supported only as a local or function value.", "CAT0111");
                 } else if (sym->type.name == "Pool" && sym->type.viewKind.empty()) {
                     // Static Pool (Setya decision, 2026-12-21): a
                     // fixed address with no heap. The drop rule for
@@ -333,14 +333,14 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             "Static '" + stat->name + "' type '" + sym->type.describe() +
                                 "' is not a supported static type (supported: Bool, Char, Str, Unit, "
                                 "integer widths, USize, Float32, Float64, and Pool[T, N] "
-                                "whose payload needs no drop).");
+                                "whose payload needs no drop).", "CAT0111");
                     }
                 }
             }
             if (stat->init) {
                 const ResolvedType initType = analyzeExpr(stat->init.get(), sym ? &sym->type : nullptr);
                 if (sym && !canAssignType(initType, sym->type)) {
-                    reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeWithOrigin() + ", got " + initType.describeWithOrigin() + "." + mismatchHint(sym->type, initType, "change the declared type of '" + stat->name + "'"));
+                    reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeWithOrigin() + ", got " + initType.describeWithOrigin() + "." + mismatchHint(sym->type, initType, "change the declared type of '" + stat->name + "'"), "CAT0111");
                 }
                 const bool isPoolStatic = sym && sym->type.name == "Pool" &&
                     sym->type.viewKind.empty();
@@ -380,13 +380,13 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                 sym->type.describe() +
                                 ".new()`. Hint: a static pool starts empty; "
                                 "fill it through the exclusive handle from `" +
-                                stat->name + ".take()`.");
+                                stat->name + ".take()`.", "CAT0111");
                     }
                 } else if (!isLiteral) {
-                    reportError(stat->init.get(), "Static variable initializer must be a compile-time literal expression.");
+                    reportError(stat->init.get(), "Static variable initializer must be a compile-time literal expression.", "CAT0111");
                 }
             } else {
-                reportError(stat, "Static variable requires an initializer.");
+                reportError(stat, "Static variable requires an initializer.", "CAT0111");
             }
         } else if (auto* contract = dynamic_cast<ContractDecl*>(decl.get())) {
             if (isBuiltinContractName(contract->name) ||
@@ -436,7 +436,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                 "Duplicate method '" + method->name + "' in contract '" +
                                     contract->name +
                                     "'. Hint: keep one declaration of '" + method->name +
-                                    "'; contracts cannot overload a method name.");
+                                    "'; contracts cannot overload a method name.", "CAT0105");
                     continue;
                 }
                 info.methods[method->name] = sig;
@@ -461,7 +461,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                     "' must be dropped exactly once, and a static is never "
                     "dropped. Hint: use a payload with no drop effect, for "
                     "example `Pool[Node, N]` with plain fields, or keep the "
-                    "pool in a local `var` so its payloads drop at scope exit.");
+                    "pool in a local `var` so its payloads drop at scope exit.", "CAT0111");
         }
     }
 
@@ -485,7 +485,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         "parameters. Hint: declare the parameter in "
                         "brackets, for example `fn " + fn->name +
                         "[T](value: T) with T: Show`, or drop the `with` "
-                        "clause.");
+                        "clause.", "CAT0109");
             }
             if (fn->name == "main" && !fn->typeParams.empty()) {
                 reportError(
@@ -493,14 +493,13 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                     "`main` cannot be generic: the entry point takes no "
                     "type parameters. Hint: move the generic logic into "
                     "a helper `fn` and call it from `main` with a "
-                    "concrete type.");
+                    "concrete type.", "CAT0111");
             }
             std::unordered_set<std::string> typeParams(
                 fn->typeParams.begin(), fn->typeParams.end());
 
-            // `foreign c` signatures (PRD section 22.6) enter the same
-            // external-contract structure the legacy claw.toml
-            // dependency contracts use, raw-only: calls are legal only
+            // `foreign c` signatures (PRD section 22.6) are the only
+            // typed external contract, raw-only: calls are legal only
             // inside `raw { }`, behind a safe wrapper. The supported
             // signature types are exactly the boundary already proven
             // at admission (Int32/Int64/UInt32/UInt64/USize/Float32/
@@ -547,7 +546,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             ". Hint: cross the boundary with "
                             "scalars today (for example a length or "
                             "status Int32/USize), behind a safe "
-                            "wrapper.");
+                            "wrapper.", "CAT0115");
                     return;
                 }
                 if (isReturn && type.name == "Unit" && type.viewKind.empty()) {
@@ -577,7 +576,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                "scalar foreign functions from it instead."
                              : "). Hint: convert at the safe wrapper "
                                "boundary, for example pass an Int32 length "
-                               "instead of a String."));
+                               "instead of a String."), "CAT0115");
             };
 
             for (const auto& param : fn->params) {
@@ -601,11 +600,11 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         "`main` cannot be declared in `foreign c`: the "
                         "entry point is a Cat function. Hint: declare "
                         "`fn main()` in Cat and call foreign functions "
-                        "from it through a safe wrapper.");
+                        "from it through a safe wrapper.", "CAT0111");
                 }
                 signature.isExternal = true;
                 signature.externalInfo = ExternalCallableInfo{
-                    "", "c", fn->name, true, true};
+                    "", "c", fn->name};
             } else {
                 signature.identity = currentModuleName + "::" + fn->name;
             }
@@ -629,7 +628,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         "`main` must take no parameters and return Unit or Int32. Got `main(" +
                             params + ") -> " + signature.returnType.describe() +
                             "`. Hint: move inputs into a helper function called from `main`, "
-                            "and return an exit code as Int32 or nothing (Unit).");
+                            "and return an exit code as Int32 or nothing (Unit).", "CAT0111");
                 }
             }
 
@@ -677,7 +676,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             "Unknown type '" + impl->typeName +
                                 "' in implements declaration. Hint: declare `shape " +
                                 impl->typeName + " { ... }` (or import it) before " +
-                                "implementing methods for it.");
+                                "implementing methods for it.", "CAT0102");
             }
             std::vector<BoundInfo> implBounds = resolveBounds(
                 impl->bounds, implTypeParams, impl->span,
@@ -689,7 +688,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                     "no type parameters. Hint: write the parameter in "
                     "the target, for example `implements " + impl->typeName +
                     "[T] with Show with T: Show { ... }`, or drop the "
-                    "bound clause.");
+                    "bound clause.", "CAT0109");
             }
             if (impl->contractName.has_value()) {
                 const std::string& contractName = *impl->contractName;
@@ -704,7 +703,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             "bound `T: " + contractName +
                             "` already sees the derived fact, and a type "
                             "that must not cross threads keeps the "
-                            "offending part out of its fields.");
+                            "offending part out of its fields.", "CAT0109");
                 } else if (!localType &&
                            !analysisResult.localContractNames.contains(contractName)) {
                     reportError(
@@ -720,7 +719,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             "' or '" + contractName +
                             "', or wrap the value in your own shape "
                             "and implement '" + contractName +
-                            "' for the wrapper.");
+                            "' for the wrapper.", "CAT0109");
                 }
             } else if (knownTarget && !localType && !builtinTarget) {
                 // Inherent methods belong to the defining module:
@@ -736,7 +735,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                 "module. Hint: move this block there, call "
                                 "a `share fn` method the shape already "
                                 "offers, or wrap the value in your own "
-                                "shape and implement methods on that.");
+                                "shape and implement methods on that.", "CAT0109");
             } else if (builtinTarget) {
                 // Inherent methods on a builtin type would be
                 // silently shadowed by the builtin method.
@@ -747,7 +746,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                 "methods on that shape instead, or implement a "
                                 "contract defined in this module with "
                                 "`implements " + impl->typeName +
-                                " with YourContract { ... }`.");
+                                " with YourContract { ... }`.", "CAT0109");
             }
             std::unordered_map<std::string, FunctionSignature> implMethodSignatures;
             // `Self` in an implements method signature names the
@@ -773,7 +772,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         "as one unit with its `share shape` and "
                         "`share contract`, so `share` on one method "
                         "would have no effect. Hint: remove `share`; "
-                        "share the shape and the contract instead.");
+                        "share the shape and the contract instead.", "CAT0110");
                 } else if (method->isShared &&
                            !analysisResult.localSharedShapeNames.contains(
                                impl->typeName)) {
@@ -786,7 +785,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             "Hint: declare `share shape " +
                             impl->typeName +
                             "` in its defining module, or remove "
-                            "`share` from the method.");
+                            "`share` from the method.", "CAT0110");
                 }
                 FunctionSignature signature;
                 signature.typeParams = implTypeParams;
@@ -845,7 +844,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                     "' for '" + impl->typeName +
                                     "'; methods cannot be overloaded, "
                                     "redefined, or specialized for one "
-                                    "instantiation.");
+                                    "instantiation.", "CAT0105");
                     continue;
                 }
                 analysisResult.functionSignatures[method.get()] = signature;
@@ -917,7 +916,7 @@ void SemanticAnalyzer::validateContractImplementation(
                 " { ... }` in this module, import a `share contract " +
                 contractName +
                 "` from its defining module, or use a builtin contract "
-                "such as `Show` or `Default`.");
+                "such as `Show` or `Default`.", "CAT0109");
         return;
     }
     if (impl.contractArgs.size() != contractIt->second.typeParams.size()) {
@@ -929,7 +928,7 @@ void SemanticAnalyzer::validateContractImplementation(
                 std::to_string(impl.contractArgs.size()) +
                 ". Hint: write the contract with its type arguments, "
                 "for example `implements " + impl.typeName + " with " +
-                contractName + "[Int32] { ... }`.");
+                contractName + "[Int32] { ... }`.", "CAT0104");
         return;
     }
     // Implementing the same contract twice for one type is the
@@ -940,7 +939,7 @@ void SemanticAnalyzer::validateContractImplementation(
     for (const auto& [methodName, contractSig] : contract.methods) {
         const auto implIt = implMethods.find(methodName);
         if (implIt == implMethods.end()) {
-            reportError(&impl, "Contract '" + contractName + "' is not fully implemented: missing method '" + methodName + "'.");
+            reportError(&impl, "Contract '" + contractName + "' is not fully implemented: missing method '" + methodName + "'.", "CAT0109");
             continue;
         }
 
@@ -972,12 +971,12 @@ void SemanticAnalyzer::validateContractImplementation(
         };
 
         if (contractSig.receiverType.has_value() != implSig.receiverType.has_value()) {
-            reportError(&impl, "Method '" + methodName + "' receiver type does not match contract '" + contractName + "'.");
+            reportError(&impl, "Method '" + methodName + "' receiver type does not match contract '" + contractName + "'.", "CAT0109");
         } else if (contractSig.receiverType.has_value()) {
             const ResolvedType expectedReceiver = substituteSelf(contractSig.receiverType.value());
             if (expectedReceiver.isView() != implSig.receiverType->isView() || 
                 expectedReceiver.viewKind != implSig.receiverType->viewKind) {
-                reportError(&impl, "Method '" + methodName + "' receiver type does not match contract '" + contractName + "': expected " + expectedReceiver.describe() + ", got " + implSig.receiverType->describe() + ".");
+                reportError(&impl, "Method '" + methodName + "' receiver type does not match contract '" + contractName + "': expected " + expectedReceiver.describe() + ", got " + implSig.receiverType->describe() + ".", "CAT0109");
             }
         }
 
@@ -985,7 +984,7 @@ void SemanticAnalyzer::validateContractImplementation(
             reportError(&impl, "Method '" + methodName + "' does not match contract '" + contractName +
                                  "': expected " + std::to_string(contractSig.paramTypes.size()) +
                                  (contractSig.paramTypes.size() == 1 ? " parameter, got " : " parameters, got ") +
-                                 std::to_string(implSig.paramTypes.size()) + ".");
+                                 std::to_string(implSig.paramTypes.size()) + ".", "CAT0109");
             continue;
         }
 
@@ -995,7 +994,7 @@ void SemanticAnalyzer::validateContractImplementation(
             if (expected.describe() != actual.describe()) {
                 reportError(&impl, "Method '" + methodName + "' parameter " + std::to_string(i) +
                                      " does not match contract '" + contractName + "': expected " +
-                                     expected.describe() + ", got " + actual.describe() + ".");
+                                     expected.describe() + ", got " + actual.describe() + ".", "CAT0109");
             }
         }
 
@@ -1003,7 +1002,7 @@ void SemanticAnalyzer::validateContractImplementation(
         if (expectedReturn.describe() != implSig.returnType.describe()) {
             reportError(&impl, "Method '" + methodName + "' return type does not match contract '" +
                                  contractName + "': expected " + expectedReturn.describe() +
-                                 ", got " + implSig.returnType.describe() + ".");
+                                 ", got " + implSig.returnType.describe() + ".", "CAT0109");
         }
     }
 }
@@ -1041,7 +1040,7 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
                     if (containsOwnedTupleValue(fieldIt->second)) {
                         reportError(
                             field.span,
-                            "Shape fields cannot contain tuples with owned fields yet; cleanup of owned tuple fields inside a shape is not implemented.");
+                            "Shape fields cannot contain tuples with owned fields yet; cleanup of owned tuple fields inside a shape is not implemented.", "CAT0113");
                         hadSpecificError = true;
                     }
                     hadSpecificError = validateOwnedLayoutDependency(shape->name, fieldIt->second, field.span, stack) || hadSpecificError;
@@ -1051,7 +1050,7 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
             ResolvedType type = makeOwnedType(shape->name);
             const auto layout = computeTypeLayout(type, analysisResult, target);
             if (!layout.has_value() && !hadSpecificError) {
-                reportError(shape, "Type layout could not be resolved for '" + shape->name + "'. Use indirection or remove recursive owned fields.");
+                reportError(shape, "Type layout could not be resolved for '" + shape->name + "'. Use indirection or remove recursive owned fields.", "CAT0111");
             }
         } else if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
             if (isReservedBuiltinTypeDecl(typeCatalog, choice->name, choice)) {
@@ -1084,7 +1083,7 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
             ResolvedType type = makeOwnedType(choice->name);
             const auto layout = computeTypeLayout(type, analysisResult, target);
             if (!layout.has_value() && !hadSpecificError) {
-                reportError(choice, "Type layout could not be resolved for '" + choice->name + "'. Use indirection or remove recursive owned payloads.");
+                reportError(choice, "Type layout could not be resolved for '" + choice->name + "'. Use indirection or remove recursive owned payloads.", "CAT0111");
             }
         }
     }
@@ -1166,7 +1165,7 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
             cycle += *it;
         }
         cycle += " -> " + stackKey;
-        reportError(span, "Owned type layout cycle requires indirection: " + cycle + ".");
+        reportError(span, "Owned type layout cycle requires indirection: " + cycle + ".", "CAT0111");
         return true;
     }
 

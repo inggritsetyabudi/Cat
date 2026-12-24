@@ -432,7 +432,7 @@ void SemanticAnalyzer::defineVariable(
     }
 
     if (!scopes.define(name, sym)) {
-        reportError(duplicateSpan, duplicateMessage);
+        reportError(duplicateSpan, duplicateMessage, "CAT0105");
     }
 }
 

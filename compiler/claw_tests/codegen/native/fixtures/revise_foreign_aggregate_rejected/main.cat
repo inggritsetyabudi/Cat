@@ -1,5 +1,12 @@
-import host.{ measure }
+// An aggregate (String) parameter has no proven C ABI: the
+// `foreign c` declaration itself is rejected by name in the
+// frontend, used or not, instead of inventing a layout.
+foreign c {
+    fn measure(value: String) -> Int32
+}
 
 fn main() {
-    println(measure("cat".to_string()))
+    raw {
+        println(measure("cat".to_string()))
+    }
 }

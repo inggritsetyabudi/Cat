@@ -124,9 +124,9 @@ LirSafetyTag classifyCallSafety(const MirCallInst& call) {
     }
 
     if (call.externalInfo.has_value()) {
-        return (call.externalInfo->rawOnly || call.externalInfo->opaqueResult)
-            ? LirSafetyTag::UnsafeBoundary
-            : LirSafetyTag::ProvenSafe;
+        // `foreign c` and untyped dependency calls alike cross an
+        // unsafe boundary; no external call is proven safe.
+        return LirSafetyTag::UnsafeBoundary;
     }
 
     if (isOpaqueExternalType(call.type) || call.type == "<unknown>") {

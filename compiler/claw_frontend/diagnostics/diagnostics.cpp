@@ -8,7 +8,12 @@ namespace claw::frontend {
 namespace {
 
 std::string diagnosticCode(const Diagnostic& d) {
-    // Stable CATxxxx codes by stage; message text stays tutor-style.
+    // An explicit code from the reporting site wins: semantic
+    // diagnostics carry their CAT01xx category this way, chosen at
+    // the site that knows the rule, never guessed from the message
+    // text. The stage mapping below covers the families whose code
+    // is the stage (lexer/parse/module/entry/doc/dead-code).
+    if (!d.code.empty()) return d.code;
     if (d.stage == "lexer") return "CAT0001";
     if (d.stage == "parse") return "CAT0002";
     if (d.stage == "module") return "CAT0003";
@@ -23,13 +28,13 @@ std::string diagnosticCode(const Diagnostic& d) {
         if (d.message.find("borrow") != std::string::npos) return "CAT0202";
         return "CAT0200";
     }
-    if (d.stage == "semantic") return "CAT0006";
+    // Defensive only: every semantic reporting site passes an
+    // explicit CAT01xx code, so a codeless semantic diagnostic is
+    // a compiler-side omission, reported as the residual category
+    // instead of resurrecting the retired generic bucket.
+    if (d.stage == "semantic") return "CAT0119";
     if (d.stage == "doc") return "CAT0007";
     if (d.stage == "dead-code") return "CAT0301";
-    // CAT0303 is the legacy claw.toml dependency-signature
-    // deprecation (PRD section 22.6): signatures belong in
-    // `foreign c` blocks in code, claw.toml keeps linking only.
-    if (d.stage == "deprecated-config-signature") return "CAT0303";
     return "CAT0000";
 }
 std::string severityName(DiagnosticSeverity severity) {

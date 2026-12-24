@@ -55,7 +55,7 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                         "are written by their bare name where the "
                         "expected type is known, for example `val "
                         "value: " +
-                        objectName + " = " + caseSpelled + "`.");
+                        objectName + " = " + caseSpelled + "`.", "CAT0116");
             } else if (memberName == "show") {
                 reportError(
                     call,
@@ -64,7 +64,7 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                         qualifiedName +
                         "(...)` cannot call it through the type "
                         "name. Hint: call it on a value, for "
-                        "example `value.show()`.");
+                        "example `value.show()`.", "CAT0116");
             } else if (memberName == "new") {
                 // Suggesting `Box.new(...)` here would be circular:
                 // that is exactly the constructor that is missing.
@@ -103,7 +103,7 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                                          " { fn new(...) -> " + objectName +
                                          " { ... } }`, or put "
                                          "`@constructor` on the shape to "
-                                         "generate it from its fields."));
+                                         "generate it from its fields."), "CAT0103");
             } else {
                 reportError(
                     call,
@@ -112,7 +112,7 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                         "`. Hint: receiver methods are called on a "
                         "value (`value.method(...)`) and associated "
                         "functions are called through the type (`" +
-                        objectName + ".new(...)`).");
+                        objectName + ".new(...)`).", "CAT0103");
             }
             type = makeUnknownType();
             analysisResult.exprTypes[call] = type;
@@ -126,7 +126,7 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                 "call it on a value, for example `value." + memberName +
                 "(...)`; only associated functions without `self`, "
                 "such as `" + objectName +
-                ".new(...)`, are called through the type.");
+                ".new(...)`, are called through the type.", "CAT0116");
         type = makeUnknownType();
         analysisResult.exprTypes[call] = type;
         return true;
@@ -154,7 +154,7 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                 "(...)` cannot call it through the contract name. "
                 "Hint: call it on a value whose type implements `" +
                 objectName + "`, for example `value." + memberName +
-                "(...)`.");
+                "(...)`.", "CAT0116");
     } else if (contractMethod) {
         reportError(
             call,
@@ -162,7 +162,7 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                 objectName + "`, but `" + objectName + "." + memberName +
                 "(...)` names no implementing type to call it on. "
                 "Hint: call it through the implementing type, for "
-                "example `Point." + memberName + "(...)`.");
+                "example `Point." + memberName + "(...)`.", "CAT0116");
     } else {
         reportError(
             call,
@@ -170,7 +170,7 @@ bool SemanticAnalyzer::analyzeTypePathCall(CallExpr* call,
                 memberName +
                 "`. Hint: call contract methods on a value whose type "
                 "implements `" + objectName +
-                "`, for example `value.method(...)`.");
+                "`, for example `value.method(...)`.", "CAT0103");
     }
     type = makeUnknownType();
     analysisResult.exprTypes[call] = type;

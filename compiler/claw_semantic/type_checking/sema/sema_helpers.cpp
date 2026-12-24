@@ -699,15 +699,11 @@ std::string opaqueExternalRawRequirementMessage(const Expr* callee) {
         "' requires an explicit raw block or a shared typed import contract.";
 }
 
-std::string typedExternalRawRequirementMessage(const Expr* callee, bool fromForeignBlock) {
-    if (fromForeignBlock) {
-        return "Foreign call '" + describeCalleeExpr(callee) +
-            "' may only be called inside a `raw { }` block, wrapped by a "
-            "safe Cat function. Hint: move the call into `raw { ... }` "
-            "inside a wrapper whose signature stays safe.";
-    }
-    return "External call '" + describeCalleeExpr(callee) +
-        "' is declared raw-only and requires an explicit raw block.";
+std::string typedExternalRawRequirementMessage(const Expr* callee) {
+    return "Foreign call '" + describeCalleeExpr(callee) +
+        "' may only be called inside a `raw { }` block, wrapped by a "
+        "safe Cat function. Hint: move the call into `raw { ... }` "
+        "inside a wrapper whose signature stays safe.";
 }
 
 ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind) {

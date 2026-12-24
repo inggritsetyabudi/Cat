@@ -7,13 +7,12 @@
 
 namespace claw::codegen::direct {
 
-// External contract call, one path for both spellings (PRD section
-// 22.6): the legacy safe claw.toml contract and a `foreign c`
-// signature called inside `raw { }`. Declare
+// `foreign c` call (PRD section 22.6): a signature declared in
+// code, called inside `raw { }`. Declare
 // <return> @<linkageName>(<scalar params>) with no extension
 // attributes, pass scalars by value, bind the result when present;
 // the symbol resolves against the default libc on the LLD link line.
-// Admission has already rejected legacy raw-only/opaque contracts
+// Admission has already rejected untyped opaque dependency calls
 // and every non-scalar boundary type, `raw CStr` included.
 void FunctionBuilder::build_external_call(const LirCallInst& call) {
     const std::string return_type = normalize_direct_type(call.type);

@@ -18,35 +18,35 @@ def main() -> int:
         # Span is the offending branch value ("wrong".to_string()),
         # not the `if` keyword.
         ("incompatible", (fixtures / "revise_bad_inline_incompatible_branch.cat").read_text(),
-         "Incompatible branch types in if expression: Int32 and String.", 5, 9),
+         "Incompatible branch types in if expression: Int32 and String.", "CAT0101", 5, 9),
         ("missing_else", (fixtures / "revise_bad_inline_missing_else.cat").read_text(),
-         "'if' as a value requires an 'else' branch.", 2, 13),
-        ("unit_direct", "fn main() {\n    println(println(1))\n}\n", "type Unit", 2, 13),
+         "'if' as a value requires an 'else' branch.", "CAT0112", 2, 13),
+        ("unit_direct", "fn main() {\n    println(println(1))\n}\n", "type Unit", "CAT0101", 2, 13),
         ("unit_if", "fn main() {\n    println(if true { println(1) } else { println(2) })\n}\n",
-         "type Unit", 2, 13),
+         "type Unit", "CAT0101", 2, 13),
         ("unit_pick", "choice Route { left right }\nfn main() {\n    val route: Route = left\n    println(pick route { left { println(1) } right { println(2) } })\n}\n",
-         "type Unit", 4, 13),
+         "type Unit", "CAT0101", 4, 13),
         ("tuple_if", "fn main() {\n    println(if true { (1, 2) } else { (3, 4) })\n}\n",
-         "type Tuple", 2, 13),
+         "type Tuple", "CAT0101", 2, 13),
         ("array_if", "fn main() {\n    println(if true { [1, 2] } else { [3, 4] })\n}\n",
-         "type Array", 2, 13),
-        ("range", "fn main() {\n    println(1..3)\n}\n", "type Range", 2, 13),
+         "type Array", "CAT0101", 2, 13),
+        ("range", "fn main() {\n    println(1..3)\n}\n", "type Range", "CAT0101", 2, 13),
         ("choice", "choice Route { left right }\nfn main() {\n    val route: Route = left\n    println(route)\n}\n",
-         "type Route", 4, 13),
+         "type Route", "CAT0101", 4, 13),
         ("shape", "shape Point { x: Int32 }\nfn main() {\n    println(Point { x: 1 })\n}\n",
-         "type Point", 3, 13),
-        ("print_unit", "fn main() {\n    print(println(1))\n}\n", "type Unit", 2, 11),
-        ("arity_zero", "fn main() {\n    println()\n}\n", "Call to 'println' expects 1 argument, got 0", 2, 5),
-        ("arity_many", "fn main() {\n    print(1, 2)\n}\n", "Call to 'print' expects 1 argument, got 2", 2, 5),
+         "type Point", "CAT0101", 3, 13),
+        ("print_unit", "fn main() {\n    print(println(1))\n}\n", "type Unit", "CAT0101", 2, 11),
+        ("arity_zero", "fn main() {\n    println()\n}\n", "Call to 'println' expects 1 argument, got 0", "CAT0104", 2, 5),
+        ("arity_many", "fn main() {\n    print(1, 2)\n}\n", "Call to 'print' expects 1 argument, got 2", "CAT0104", 2, 5),
         ("shadowed_builtin", "fn main() {\n    val println = 1\n    println(2)\n}\n",
-         "Expression is not callable: println", 3, 5),
+         "Expression is not callable: println", "CAT0104", 3, 5),
         ("float128", "fn unsupported(value: Float128) {\n    println(value)\n}\nfn main() {}\n",
-         "type Float128", 2, 13),
+         "type Float128", "CAT0101", 2, 13),
     ]
     env = dict(os.environ, NO_COLOR="1")
     with tempfile.TemporaryDirectory(prefix="claw-inline-errors-") as temporary:
         root = Path(temporary)
-        for name, source, diagnostic, line, column in cases:
+        for name, source, diagnostic, code, line, column in cases:
             path = root / f"{name}.cat"
             path.write_text(source, encoding="utf-8")
             reference_messages = None
@@ -65,10 +65,10 @@ def main() -> int:
                     final = ("", f"build failed for `{name}`")
                     diagnostic_ok = (bool(headers) and headers[-1] == final
                                      and headers.count(final) == 1
-                                     and all(stage == "CAT0006" for stage, _ in headers[:-1]))
+                                     and all(stage == code for stage, _ in headers[:-1]))
                     messages = [message for _, message in headers[:-1]]
                 else:
-                    diagnostic_ok = bool(headers) and all(stage == "CAT0006" for stage, _ in headers)
+                    diagnostic_ok = bool(headers) and all(stage == code for stage, _ in headers)
                     messages = [message for _, message in headers]
                 # Some existing semantic cases intentionally produce multiple errors;
                 # preserve their complete messages consistently across all commands.

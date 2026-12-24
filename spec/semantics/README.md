@@ -229,7 +229,7 @@ plus irisan skalar native: signature terparse dan terlacak sema/HIR/MIR/LIR
 sebagai external contract raw-only, dan panggilan skalar (parameter
 `Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`, return
 skalar/`Unit`) ter-lower native dan tertaut libc default lewat admission dan
-builder external contract yang sama dengan kontrak aman legacy. Kunci
+builder external contract. Kunci
 penautan `claw.toml` belum dipin, jadi library non-libc belum bisa ditautkan
 dan simbol float libc (libm) belum dieksekusi (kunci/section penautan tebakan
 seperti `[link]`/`libraries` ditolak bernama dengan batas itu, bukan error
@@ -239,9 +239,9 @@ generik); parameter/return `raw CStr` ditolak bernama di frontend pada deklarasi
 callback `fn(...)` serta variadic `...` ditolak bernama — contoh PRD §15
 belum meratifikasi jaminan NUL, interior NUL, kepemilikan/nullability hasil,
 mutabilitas, trampoline callback, ABI variadic, atau ejaan kunci penautan,
-jadi tidak ada irisan native CStr yang dikarang; signature legacy di
-`claw.toml` dideprekasikan `warning[CAT0303]` dan masih bekerja, jadi
-penghapusannya tetap irisan tersendiri. Bukti: fixture
+jadi tidak ada irisan native CStr yang dikarang; entri berbentuk signature
+di `claw.toml` adalah error generik kunci config tak dikenal yang
+menutor `foreign c` di kode (dihapus 24 Des 2026, breaking). Bukti: fixture
 [`compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat`](../../compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat)
 dan
 [`compiler/claw_tests/codegen/native/fixtures/revise_foreign_c_scalar.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_foreign_c_scalar.cat).

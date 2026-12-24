@@ -18,28 +18,28 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
     if (auto* bind = dynamic_cast<BindingStmt*>(stmt)) {
         if (bind->tuplePattern) {
             if (bind->isMutable) {
-                reportError(bind, "Tuple destructuring is currently supported only for immutable `val` bindings.");
+                reportError(bind, "Tuple destructuring is currently supported only for immutable `val` bindings.", "CAT0112");
             }
             if (!bind->value) {
-                reportError(bind, "Tuple destructuring requires an initializer.");
+                reportError(bind, "Tuple destructuring requires an initializer.", "CAT0112");
                 return;
             }
 
             const ResolvedType valueType = analyzeExpr(bind->value.get());
             if (valueType.isOpaqueExternal()) {
-                reportError(bind->value.get(), opaqueExternalValueUseMessage(valueType, "tuple destructuring"));
+                reportError(bind->value.get(), opaqueExternalValueUseMessage(valueType, "tuple destructuring"), "CAT0115");
                 return;
             }
             if (valueType.name != "Tuple") {
-                reportError(bind, "Tuple destructuring requires a tuple value, got " + valueType.describe() + ".");
+                reportError(bind, "Tuple destructuring requires a tuple value, got " + valueType.describe() + ".", "CAT0108");
                 return;
             }
             if (valueType.isView() || !valueType.viewKind.empty()) {
-                reportError(bind, "Tuple destructuring consumes the tuple value and cannot destructure a view tuple.");
+                reportError(bind, "Tuple destructuring consumes the tuple value and cannot destructure a view tuple.", "CAT0114");
                 return;
             }
             if (bind->tuplePattern->kind != PickPatternKind::Tuple) {
-                reportError(bind, "Tuple destructuring requires a tuple pattern.");
+                reportError(bind, "Tuple destructuring requires a tuple pattern.", "CAT0108");
                 return;
             }
             if (valueType.params.size() != bind->tuplePattern->elements.size()) {
@@ -48,7 +48,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     "Tuple destructuring expects " + std::to_string(bind->tuplePattern->elements.size()) +
                         (bind->tuplePattern->elements.size() == 1 ? " binding, but the tuple has " : " bindings, but the tuple has ") +
                         std::to_string(valueType.params.size()) +
-                        (valueType.params.size() == 1 ? " field." : " fields."));
+                        (valueType.params.size() == 1 ? " field." : " fields."), "CAT0108");
                 return;
             }
 
@@ -57,7 +57,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     bind,
                     "Nested tuple destructuring currently supports only plain, concrete, non-view tuple values; got " +
-                        valueType.describe() + ".");
+                        valueType.describe() + ".", "CAT0108");
                 return;
             }
 
@@ -68,7 +68,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         reportError(
                             pattern->span,
                             "Nested tuple destructuring pattern at element " + path + " requires a tuple value, got " +
-                                patternType.describe() + ".");
+                                patternType.describe() + ".", "CAT0108");
                         return;
                     }
                     if (pattern->elements.size() != patternType.params.size()) {
@@ -78,7 +78,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 std::to_string(pattern->elements.size()) +
                                 (pattern->elements.size() == 1 ? " binding, but the tuple has " : " bindings, but the tuple has ") +
                                 std::to_string(patternType.params.size()) +
-                                (patternType.params.size() == 1 ? " field." : " fields."));
+                                (patternType.params.size() == 1 ? " field." : " fields."), "CAT0108");
                         return;
                     }
                     for (size_t i = 0; i < pattern->elements.size(); ++i) {
@@ -94,7 +94,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     reportError(
                         pattern->span,
                         "Tuple destructuring currently supports plain fields and Anchor[T] fields with plain T; element " +
-                            path + " has type " + patternType.describe() + ".");
+                            path + " has type " + patternType.describe() + ".", "CAT0108");
                     return;
                 }
                 if (pattern->kind == PickPatternKind::Binding) {
@@ -137,7 +137,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         if (opaqueInitializer) {
             reportError(
                 bind->value.get(),
-                opaqueExternalValueUseMessage(valueType, "binding initializer for '" + bind->name + "'"));
+                opaqueExternalValueUseMessage(valueType, "binding initializer for '" + bind->name + "'"), "CAT0115");
             if (!bind->type) {
                 finalType = makeUnknownType();
             }
@@ -147,13 +147,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 bind->value.get(),
                 "Type `" + finalType.describe() +
-                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: keep the view as a local `Span`/`Str`/`Maybe`/`Result` value, or store owned data instead.");
+                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: keep the view as a local `Span`/`Str`/`Maybe`/`Result` value, or store owned data instead.", "CAT0114");
         }
         if (bind->value && typeContainsBorrowedStorage(valueType) &&
             expressionReturnsBorrowFromOwnedTemporary(*this, bind->value.get())) {
             reportError(
                 bind->value.get(),
-                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.", "CAT0114");
         }
         const bool bindingTypeMatches = finalType.isView()
             ? canPassArgumentType(bind->value.get(), valueType, finalType)
@@ -164,7 +164,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 "Initializer type mismatch for '" + bind->name + "': expected " +
                     finalType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
                     mismatchHint(finalType, valueType,
-                                 "change the declared type of '" + bind->name + "'"));
+                                 "change the declared type of '" + bind->name + "'"), "CAT0101");
         }
 
         if (!bind->type && bind->value && isIntegerLiteralType(valueType)) {
@@ -173,7 +173,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         }
 
         if (rawDepth == 0 && isRawAddressType(finalType)) {
-            reportError(bind, "Raw address values may only appear inside raw blocks.");
+            reportError(bind, "Raw address values may only appear inside raw blocks.", "CAT0115");
         }
         validateScopedViewType(finalType, bind, "bindings");
         if (bind->value && finalType.isView() && !finalType.viewScope.empty()) {
@@ -184,21 +184,21 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 bind,
                 "Scoped ref `" + valueType.describe() + "` cannot be stored in binding '" + bind->name +
-                    "'. Keep it inside `scope " + valueType.viewScope + "` or store an owned value instead.");
+                    "'. Keep it inside `scope " + valueType.viewScope + "` or store an owned value instead.", "CAT0114");
         }
 
         std::vector<std::string> finalScopes;
         collectNamedScopeNames(finalType, finalScopes);
         for (const auto& scopeName : finalScopes) {
             if (!isNamedScopeActive(scopeName)) {
-                reportError(bind, "Type " + finalType.describe() + " is only valid inside `scope " + scopeName + "`, which is not active here.");
+                reportError(bind, "Type " + finalType.describe() + " is only valid inside `scope " + scopeName + "`, which is not active here.", "CAT0114");
             }
         }
         std::vector<std::string> valueScopes;
         collectNamedScopeNames(valueType, valueScopes);
         for (const auto& scopeName : valueScopes) {
             if (!isNamedScopeActive(scopeName)) {
-                reportError(bind, "Initializer value for '" + bind->name + "' uses scope `" + scopeName + "`, which is not active here.");
+                reportError(bind, "Initializer value for '" + bind->name + "' uses scope `" + scopeName + "`, which is not active here.", "CAT0114");
             }
         }
 
@@ -229,18 +229,18 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         if (tryStmt->isMutable) {
             reportError(
                 tryStmt,
-                "`try` is only allowed in a `val` initializer. Use `val t = try ...` and then `var x = t`.");
+                "`try` is only allowed in a `val` initializer. Use `val t = try ...` and then `var x = t`.", "CAT0112");
         }
 
         if (outcomeType.isOpaqueExternal()) {
-            reportError(tryStmt->expr.get(), opaqueExternalValueUseMessage(outcomeType, "try operand"));
+            reportError(tryStmt->expr.get(), opaqueExternalValueUseMessage(outcomeType, "try operand"), "CAT0115");
         } else if (!outcomeType.isUnknown()) {
             if (outcomeType.name != "Result" || outcomeType.params.size() != 2) {
-                reportError(tryStmt->expr.get(), "`try` requires a Result value, got " + outcomeType.describe());
+                reportError(tryStmt->expr.get(), "`try` requires a Result value, got " + outcomeType.describe(), "CAT0101");
             } else {
                 const auto* outcomeInfo = lookupChoiceForType(outcomeType);
                 if (!outcomeInfo || !choice_utils::isOutcomeLikeChoice(*outcomeInfo)) {
-                    reportError(tryStmt->expr.get(), "`try` requires Result to define Ok(T) and Fail(E) single-payload variants.");
+                    reportError(tryStmt->expr.get(), "`try` requires Result to define Ok(T) and Fail(E) single-payload variants.", "CAT0112");
                 }
                 okType = outcomeType.params[0];
                 failType = outcomeType.params[1];
@@ -258,13 +258,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     "`try` binding type mismatch for '" + tryStmt->name + "': expected " +
                         finalType.describeWithOrigin() + ", got " + okType.describeWithOrigin() + "." +
                         mismatchHint(finalType, okType,
-                                     "change the declared type of '" + tryStmt->name + "'"));
+                                     "change the declared type of '" + tryStmt->name + "'"), "CAT0101");
             }
         }
 
         if (tryStmt->autoPropagate) {
             if (!currentSignature || currentSignature->returnType.name != "Result" || currentSignature->returnType.params.size() != 2) {
-                reportError(tryStmt, "`try` shorthand requires the current function to return Result[T, E].");
+                reportError(tryStmt, "`try` shorthand requires the current function to return Result[T, E].", "CAT0112");
             } else if (!failType.isUnknown()) {
                 const ResolvedType& currentFailType = currentSignature->returnType.params[1];
                 if (!sameType(failType, currentFailType)) {
@@ -275,15 +275,15 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             ". Hint: `try` propagates the Fail value unchanged, so "
                             "this function's error type must match it; change the "
                             "function's `Result[T, E]` error type, or handle the "
-                            "failure here with `try ... else` instead.");
+                            "failure here with `try ... else` instead.", "CAT0101");
                 }
             }
         } else {
             if (!tryStmt->failBlock || tryStmt->failName.empty()) {
-                reportError(tryStmt, "`try ... else` requires a failure binding and block.");
+                reportError(tryStmt, "`try ... else` requires a failure binding and block.", "CAT0112");
             } else {
                 if (!blockDefinitelyTerminates(tryStmt->failBlock.get())) {
-                    reportError(tryStmt, "`try ... else` failure block must terminate the current control path.");
+                    reportError(tryStmt, "`try ... else` failure block must terminate the current control path.", "CAT0112");
                 }
 
                 enterSemanticScope();
@@ -304,10 +304,10 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         }
 
         if (rawDepth == 0 && isRawAddressType(finalType)) {
-            reportError(tryStmt, "Raw address values may only appear inside raw blocks.");
+            reportError(tryStmt, "Raw address values may only appear inside raw blocks.", "CAT0115");
         }
         if (!finalType.scopeName.empty() && !isNamedScopeActive(finalType.scopeName)) {
-            reportError(tryStmt, "Type " + finalType.describe() + " is only valid inside `scope " + finalType.scopeName + "`, which is not active here.");
+            reportError(tryStmt, "Type " + finalType.describe() + " is only valid inside `scope " + finalType.scopeName + "`, which is not active here.", "CAT0114");
         }
         validateScopedViewType(finalType, tryStmt, "`try` bindings");
         if (finalType.isView() && !finalType.viewScope.empty()) {
@@ -337,7 +337,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 assign->value.get(),
                 "This closure captures by borrow, so it cannot be stored "
                 "where it may outlive the captured variables. Hint: write "
-                "`move |...| ...` to take ownership of the captures.");
+                "`move |...| ...` to take ownership of the captures.", "CAT0114");
         }
 
         if (assign->op != "=") {
@@ -352,7 +352,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     assign,
                     "Compound assignment '" + assign->op +
                         "' on Char is not supported: Char is a Unicode scalar value, "
-                        "not an integer (comparison and Char ranges remain supported).");
+                        "not an integer (comparison and Char ranges remain supported).", "CAT0101");
             } else if (((assign->op == "%=" || bitwiseCompound) && !integerTarget) ||
                        (assign->op != "%=" && !bitwiseCompound && !numericTarget)) {
                 reportError(
@@ -360,12 +360,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     "Compound assignment '" + assign->op + "' requires " +
                         ((assign->op == "%=" || bitwiseCompound)
                              ? "an integer target."
-                             : "a numeric target."));
+                             : "a numeric target."), "CAT0101");
             }
         }
 
         if (rawDepth == 0 && (isRawAddressType(valueType) || isRawAddressType(targetType))) {
-            reportError(assign, "Raw address values may only appear inside raw blocks.");
+            reportError(assign, "Raw address values may only appear inside raw blocks.", "CAT0115");
         }
 
         const bool opaqueAssignedValue = assign->value && valueType.isOpaqueExternal();
@@ -378,14 +378,14 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 assign->value.get(),
                 "Type `" + stored.describe() +
-                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: keep the view as a local `Span`/`Str`/`Maybe`/`Result` value, or store owned data instead.");
+                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: keep the view as a local `Span`/`Str`/`Maybe`/`Result` value, or store owned data instead.", "CAT0114");
         }
 
         if (assign->value && typeContainsBorrowedStorage(valueType) &&
             expressionReturnsBorrowFromOwnedTemporary(*this, assign->value.get())) {
             reportError(
                 assign->value.get(),
-                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.", "CAT0114");
         }
 
         if (auto* ident = dynamic_cast<IdentExpr*>(assign->target.get())) {
@@ -411,7 +411,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             if (!sym) {
                 if (ident->name != "_") {
                     reportError(ident, "Undefined variable: " + ident->name +
-                                           undefinedNameHint(ident->name));
+                                           undefinedNameHint(ident->name), "CAT0102");
                 }
                 // `_` was already reported by the target analysis above:
                 // it never binds, so there is nothing to assign to.
@@ -421,7 +421,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         assign,
                         "Assignment target '" + ident->name +
                             "' is not mutable storage. Hint: assign to a `var` variable or a "
-                            "field of a `var` shape instead.");
+                            "field of a `var` shape instead.", "CAT0112");
                 } else if (!sym->isMutable && !writeThroughRefMutScalar && !deferredInit &&
                            !refMutRebindShape) {
                     std::string hint;
@@ -438,13 +438,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             "change, or bind the new value with a new `val`.";
                     }
                     reportError(
-                        assign, "Cannot assign to immutable binding: " + ident->name + "." + hint);
+                        assign, "Cannot assign to immutable binding: " + ident->name + "." + hint, "CAT0112");
                 }
 
                 if (opaqueAssignedValue) {
                     reportError(
                         assign->value.get(),
-                        opaqueExternalValueUseMessage(valueType, "assignment to '" + ident->name + "'"));
+                        opaqueExternalValueUseMessage(valueType, "assignment to '" + ident->name + "'"), "CAT0115");
                 } else {
                     std::vector<std::string> valueScopes;
                     collectNamedScopeNames(valueType, valueScopes);
@@ -454,7 +454,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 assign,
                                 "Cannot store a value that is only valid inside `scope " + scopeName +
                                     "` in binding '" + ident->name +
-                                    "' declared outside that scope. Move the binding inside the scope or return an owned value.");
+                                    "' declared outside that scope. Move the binding inside the scope or return an owned value.", "CAT0114");
                         }
                     }
 
@@ -522,7 +522,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 assign,
                                 "Cannot rebind `ref mut` view binding '" + ident->name +
                                     "' to a different value. Hint: bind a new view with a new `val` in a narrower scope, or write through the existing view with `" +
-                                    ident->name + " = value`.");
+                                    ident->name + " = value`.", "CAT0112");
                         } else {
                             reportError(
                                 assign->value.get(),
@@ -530,7 +530,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                     sym->type.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
                                     mismatchHint(sym->type, valueType,
                                                  "bind the new value with a new `val` of the other type ('" +
-                                                     ident->name + "' keeps its declared type)"));
+                                                     ident->name + "' keeps its declared type)"), "CAT0101");
                         }
                     }
                     if (!writeThroughRefMutScalar && sym->type.isView() && !sym->type.viewScope.empty()) {
@@ -541,7 +541,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         reportError(
                             assign,
                             "Scoped ref `" + valueType.describe() + "` cannot be stored in `" + ident->name +
-                                "`. Keep it inside `scope " + valueType.viewScope + "` or store an owned value instead.");
+                                "`. Keep it inside `scope " + valueType.viewScope + "` or store an owned value instead.", "CAT0114");
                     }
 
                     if (!writeThroughRefMutScalar && assign->op == "=" &&
@@ -589,36 +589,36 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     assign,
                     "Nested field assignment is not supported yet. "
-                    "Hint: borrow the inner value first, for example `val inner = ref mut outer.inner` then `inner.field = ...`, or replace the whole inner field.");
+                    "Hint: borrow the inner value first, for example `val inner = ref mut outer.inner` then `inner.field = ...`, or replace the whole inner field.", "CAT0112");
             } else if (!canMutate) {
                 reportError(
                     assign,
                     "Member assignment requires mutable storage or a ref mut view. "
                     "Hint: declare the owner with `var` instead of `val`, or take a "
-                    "`ref mut` view of it first.");
+                    "`ref mut` view of it first.", "CAT0112");
             }
 
             if (const auto* objectType = lookupExprType(member->object.get());
                 objectType && objectType->name == "Tuple" && targetType.isOwned()) {
                 reportError(
                     assign,
-                    "Replacing an owned tuple field directly is unsupported; destructure the tuple and rebuild it instead.");
+                    "Replacing an owned tuple field directly is unsupported; destructure the tuple and rebuild it instead.", "CAT0112");
             }
 
             if (opaqueAssignedValue) {
-                reportError(assign->value.get(), opaqueExternalValueUseMessage(valueType, "member assignment"));
+                reportError(assign->value.get(), opaqueExternalValueUseMessage(valueType, "member assignment"), "CAT0115");
             } else if (!canAssignType(valueType, targetType)) {
                 reportError(
                     assign->value.get(),
                     "Assigned value type mismatch for member access: expected " +
                         targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
                         mismatchHint(targetType, valueType,
-                                     "change the field's declared type in its shape"));
+                                     "change the field's declared type in its shape"), "CAT0101");
             }
         } else if (auto* index = dynamic_cast<IndexExpr*>(assign->target.get())) {
             const auto* indexObjectType = lookupExprType(index->object.get());
             if (indexObjectType && (indexObjectType->name == "Str" || indexObjectType->name == "String")) {
-                reportError(assign, "Indexed assignment is not supported for " + indexObjectType->name + ": text is UTF-8 and cannot be indexed by an integer.");
+                reportError(assign, "Indexed assignment is not supported for " + indexObjectType->name + ": text is UTF-8 and cannot be indexed by an integer.", "CAT0101");
             } else if (indexObjectType && indexObjectType->name == "Array") {
                 // Compound forms (`a[i] += x`) share the plain store
                 // rule: the numeric-target check above already rejects
@@ -626,7 +626,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 // object and index once, loads bounds-checked, then
                 // stores through the same index-store path.
                 if (!isSupportedFixedArrayType(*indexObjectType)) {
-                    reportError(assign, "Indexed assignment is supported only for a fixed Array[T, N] value.");
+                    reportError(assign, "Indexed assignment is supported only for a fixed Array[T, N] value.", "CAT0112");
                 } else {
                     // Same rule as Vec below: mutability is judged on
                     // the owner place, so a `ref mut` parameter, an
@@ -640,7 +640,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             assign,
                             "Array element assignment requires mutable storage or a ref mut view. "
                             "Hint: declare the owner with `var` instead of `val`, or take a "
-                            "`ref mut` view of it first.");
+                            "`ref mut` view of it first.", "CAT0112");
                     }
                 }
             } else if (indexObjectType && indexObjectType->name == "Vec") {
@@ -654,27 +654,27 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         assign,
                         "Vec element assignment requires mutable storage or a ref mut view. "
                         "Hint: declare the owner with `var` instead of `val`, or take a "
-                        "`ref mut` view of it first.");
+                        "`ref mut` view of it first.", "CAT0112");
                 }
             } else if (!canBorrowExprAsRefMut(index)) {
                 reportError(
                     assign,
                     "Index assignment requires mutable storage or a ref mut view. "
                     "Hint: declare the owner with `var` instead of `val`, or take a "
-                    "`ref mut` view of it first.");
+                    "`ref mut` view of it first.", "CAT0112");
             }
             if (opaqueAssignedValue) {
-                reportError(assign->value.get(), opaqueExternalValueUseMessage(valueType, "index assignment"));
+                reportError(assign->value.get(), opaqueExternalValueUseMessage(valueType, "index assignment"), "CAT0115");
             } else if (!canAssignType(valueType, targetType)) {
                 reportError(
                     assign->value.get(),
                     "Assigned value type mismatch for index access: expected " +
                         targetType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
                         mismatchHint(targetType, valueType,
-                                     "use a collection of the other element type"));
+                                     "use a collection of the other element type"), "CAT0101");
             }
         } else {
-            reportError(assign, "Unsupported assignment target.");
+            reportError(assign, "Unsupported assignment target.", "CAT0112");
         }
         return;
     }
@@ -688,21 +688,21 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 returnStmt->value.get(),
                 "This closure captures by borrow, so it cannot be returned "
                 "where it may outlive the captured variables. Hint: write "
-                "`move |...| ...` to take ownership of the captures.");
+                "`move |...| ...` to take ownership of the captures.", "CAT0114");
         }
         if (returnStmt->value && typeStoresBorrowedCarrier(valueType)) {
             reportError(
                 returnStmt->value.get(),
                 "Type `" + valueType.describe() +
-                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: return the view as a `Span`/`Str`/`Maybe`/`Result` value, or return owned data instead.");
+                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: return the view as a `Span`/`Str`/`Maybe`/`Result` value, or return owned data instead.", "CAT0114");
         }
         if (returnStmt->value && typeContainsBorrowedStorage(valueType) &&
             expressionReturnsBorrowFromOwnedTemporary(*this, returnStmt->value.get())) {
             reportError(
                 returnStmt->value.get(),
-                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.", "CAT0114");
         } else if (valueType.isOpaqueExternal()) {
-            reportError(returnStmt->value.get(), opaqueExternalValueUseMessage(valueType, "return value"));
+            reportError(returnStmt->value.get(), opaqueExternalValueUseMessage(valueType, "return value"), "CAT0115");
         } else if (typeContainsScopeName(valueType) &&
                    !(currentSignature && typeContainsScopeName(currentSignature->returnType))) {
             std::vector<std::string> valueScopes;
@@ -712,17 +712,17 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 reportError(
                     returnStmt,
                     "Scoped ref `" + valueType.describe() + "` cannot leave `scope " + valueType.viewScope +
-                        "`. Return an owned value instead or keep the view inside that scope.");
+                        "`. Return an owned value instead or keep the view inside that scope.", "CAT0114");
             } else if (!valueType.scopeName.empty()) {
                 reportError(
                     returnStmt,
                     "Cannot return value `" + valueType.describe() + "` because it is only valid inside `scope " +
-                        valueType.scopeName + "`. Return owned data or keep the borrowed value inside that scope.");
+                        valueType.scopeName + "`. Return owned data or keep the borrowed value inside that scope.", "CAT0114");
             } else {
                 reportError(
                     returnStmt,
                     "Cannot return value `" + valueType.describe() +
-                        "` because it contains a view that is only valid inside `scope " + scopeName + "`.");
+                        "` because it contains a view that is only valid inside `scope " + scopeName + "`.", "CAT0114");
             }
         } else if (currentSignature &&
                    (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
@@ -737,17 +737,17 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     "Return type mismatch in function '" + currentFunction->name + "': expected " +
                         currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
                         mismatchHint(currentSignature->returnType, valueType,
-                                     "change the return type of '" + currentFunction->name + "'"));
+                                     "change the return type of '" + currentFunction->name + "'"), "CAT0101");
             }
             const auto sourceParamIndex = returnStmt->value ? resolveViewSourceParam(returnStmt->value.get()) : std::nullopt;
             if (!sourceParamIndex.has_value()) {
-                reportError(returnStmt, "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.");
+                reportError(returnStmt, "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.", "CAT0114");
             } else if (sourceParamIndex.value() != SIZE_MAX) {
                 if (!currentViewReturnSourceParam.has_value() || currentViewReturnSourceParam.value() == SIZE_MAX) {
                     currentViewReturnSourceParam = sourceParamIndex;
                     currentViewReturnSeen = true;
                 } else if (currentViewReturnSourceParam != sourceParamIndex) {
-                    reportError(returnStmt, "All returned ref values in a function must come from the same parameter.");
+                    reportError(returnStmt, "All returned ref values in a function must come from the same parameter.", "CAT0114");
                 }
             } else if (!currentViewReturnSeen) {
                 currentViewReturnSourceParam = sourceParamIndex;
@@ -760,11 +760,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 "Return type mismatch in function '" + currentFunction->name + "': expected " +
                     currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
                     mismatchHint(currentSignature->returnType, valueType,
-                                 "change the return type of '" + currentFunction->name + "'"));
+                                 "change the return type of '" + currentFunction->name + "'"), "CAT0101");
         }
 
         if (rawDepth == 0 && isRawAddressType(valueType)) {
-            reportError(returnStmt, "Raw address values may only appear inside raw blocks.");
+            reportError(returnStmt, "Raw address values may only appear inside raw blocks.", "CAT0115");
         }
         return;
     }
@@ -799,7 +799,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             const ResolvedType exprType = analyzeExpr(exprStmt->expr.get(), expectedType, false, valueTail);
             statementCallPending = savedStatementCallPending;
             if (rawDepth == 0 && isRawAddressType(exprType)) {
-                reportError(exprStmt, "Raw address values may only appear inside raw blocks.");
+                reportError(exprStmt, "Raw address values may only appear inside raw blocks.", "CAT0115");
             }
             if (!isImplicitTailExpr(exprStmt) && typeIsMustUse(exprType)) {
                 std::string arenaMustUse;
@@ -878,7 +878,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                               "or bind it to `_` explicitly if you intend to "
                               "ignore it; a `Result`/`Maybe` carries a failure "
                               "that must not be dropped silently."
-                        : arenaMustUse);
+                        : arenaMustUse, "CAT0106");
             }
         }
         return;
@@ -887,9 +887,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
     if (auto* ifStmt = dynamic_cast<IfStmt*>(stmt)) {
         const ResolvedType conditionType = analyzeExpr(ifStmt->condition.get());
         if (conditionType.isOpaqueExternal()) {
-            reportError(ifStmt->condition.get(), opaqueExternalValueUseMessage(conditionType, "'if' condition"));
+            reportError(ifStmt->condition.get(), opaqueExternalValueUseMessage(conditionType, "'if' condition"), "CAT0115");
         } else if (!isConditionLike(conditionType)) {
-            reportError(ifStmt->condition.get(), "'if' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.");
+            reportError(ifStmt->condition.get(), "'if' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.", "CAT0101");
         }
 
         ++conditionalDepth;
@@ -910,9 +910,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         if (loop->condition) {
             const ResolvedType conditionType = analyzeExpr(loop->condition.get());
             if (conditionType.isOpaqueExternal()) {
-                reportError(loop->condition.get(), opaqueExternalValueUseMessage(conditionType, "'loop' condition"));
+                reportError(loop->condition.get(), opaqueExternalValueUseMessage(conditionType, "'loop' condition"), "CAT0115");
             } else if (!isConditionLike(conditionType)) {
-                reportError(loop->condition.get(), "'loop' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.");
+                reportError(loop->condition.get(), "'loop' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.", "CAT0101");
             }
         }
 
@@ -929,7 +929,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
     if (auto* scan = dynamic_cast<ScanStmt*>(stmt)) {
         const ResolvedType iterableType = analyzeExpr(scan->iterable.get());
         if (iterableType.isOpaqueExternal()) {
-            reportError(scan->iterable.get(), opaqueExternalValueUseMessage(iterableType, "scan iterable"));
+            reportError(scan->iterable.get(), opaqueExternalValueUseMessage(iterableType, "scan iterable"), "CAT0115");
         }
         const bool supportedFixedArray = isSupportedFixedArrayType(iterableType);
         // Scan whitelist: Range, Str, and the sequence collections
@@ -955,7 +955,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 "scan iterable type '" + iterableType.describe() +
                     "' is not a supported iterable (only Range, Array[T, N], "
                     "Vec[T], Span[T], and Str)." +
-                    builtin_methods::stagedCollectionHint(iterableType.name));
+                    builtin_methods::stagedCollectionHint(iterableType.name), "CAT0101");
         }
         ResolvedType itemType = makeUnknownType();
         if (iterableType.name == "Str") {
@@ -988,7 +988,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             scan->indexBindingKey = "$scan.binding." + std::to_string(nextScanBindingIdentity++);
             analysisResult.scanIndexTypes[scan] = indexType;
             if (!isSupportedRangeType(iterableType) && !supportedFixedArray) {
-                reportError(scan, "An indexed scan is supported only over supported Range values or a fixed Array[T, N].");
+                reportError(scan, "An indexed scan is supported only over supported Range values or a fixed Array[T, N].", "CAT0112");
             }
             defineVariable(
                 scan->indexName,
@@ -1031,14 +1031,14 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(
                 pick,
                 "A `pick` needs at least one branch. Hint: add a branch for each "
-                "case, or the '_' catch-all branch to handle every value.");
+                "case, or the '_' catch-all branch to handle every value.", "CAT0108");
         }
         if (valueType.isOpaqueExternal()) {
-            reportError(pick->value.get(), opaqueExternalValueUseMessage(valueType, "pick value"));
+            reportError(pick->value.get(), opaqueExternalValueUseMessage(valueType, "pick value"), "CAT0115");
         }
         if (valueType.name == "Tuple" && valueType.isOwned() &&
             !dynamic_cast<IdentExpr*>(pick->value.get())) {
-            reportError(pick->value.get(), "Pick over a temporary owned tuple is unsupported; bind it to a local first.");
+            reportError(pick->value.get(), "Pick over a temporary owned tuple is unsupported; bind it to a local first.", "CAT0108");
         }
         ++conditionalDepth;
         analyzePickBranches(pick->branches, pick->value.get(), pick->span, valueType, nullptr, false);
@@ -1057,14 +1057,14 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
     if (dynamic_cast<StopStmt*>(stmt)) {
         if (loopDepth == 0) {
-            reportError(stmt, "'stop' is only valid inside loops.");
+            reportError(stmt, "'stop' is only valid inside loops.", "CAT0112");
         }
         return;
     }
 
     if (dynamic_cast<SkipStmt*>(stmt)) {
         if (loopDepth == 0) {
-            reportError(stmt, "'skip' is only valid inside loops.");
+            reportError(stmt, "'skip' is only valid inside loops.", "CAT0112");
         }
         return;
     }

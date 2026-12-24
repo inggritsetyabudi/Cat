@@ -72,7 +72,7 @@ bool SemanticAnalyzer::analyzeGenericCall(
             call,
             "Function '" + calleeName +
                 "' is not generic, so it takes no type arguments. Hint: "
-                "call it without brackets, `" + calleeName + "(...)`.");
+                "call it without brackets, `" + calleeName + "(...)`.", "CAT0104");
         for (auto& arg : call->args) {
             analyzeExpr(arg.get());
         }
@@ -96,7 +96,7 @@ bool SemanticAnalyzer::analyzeGenericCall(
                     " type argument(s), got " +
                     std::to_string(call->typeArgs.size()) + ". Hint: write `" +
                     calleeName + "[T](...)` with one type per parameter, "
-                    "or drop the brackets and let the arguments infer them.");
+                    "or drop the brackets and let the arguments infer them.", "CAT0104");
         }
         for (size_t i = 0; i < call->typeArgs.size() &&
                             i < signature.typeParams.size();
@@ -114,7 +114,7 @@ bool SemanticAnalyzer::analyzeGenericCall(
                 (signature.paramTypes.size() == 1 ? " argument, got "
                                                   : " arguments, got ") +
                 std::to_string(call->args.size()) +
-                argumentCountHint(calleeName, signature.paramTypes));
+                argumentCountHint(calleeName, signature.paramTypes), "CAT0104");
     }
 
     // Analyze arguments once, against the substituted parameter type
@@ -135,7 +135,7 @@ bool SemanticAnalyzer::analyzeGenericCall(
         }
         if (argType.isOpaqueExternal()) {
             reportError(call->args[i].get(),
-                        opaqueExternalValueUseMessage(argType, "call argument"));
+                        opaqueExternalValueUseMessage(argType, "call argument"), "CAT0115");
         }
         argTypes.push_back(argType);
     }
@@ -156,7 +156,7 @@ bool SemanticAnalyzer::analyzeGenericCall(
                     argTypes[i].describe() +
                     "'. Hint: make the arguments agree on one type, or "
                     "name it explicitly, for example `" + calleeName + "[" +
-                    bindings[conflictParam].describe() + "](...)`.");
+                    bindings[conflictParam].describe() + "](...)`.", "CAT0117");
         }
     }
     if (expectedType && !expectedType->isUnknown()) {
@@ -171,7 +171,7 @@ bool SemanticAnalyzer::analyzeGenericCall(
                 "Cannot infer type parameter '" + param + "' of '" +
                     calleeName +
                     "' from the arguments. Hint: name it explicitly, "
-                    "for example `" + calleeName + "[Int32](...)`.");
+                    "for example `" + calleeName + "[Int32](...)`.", "CAT0117");
             bindings[param] = makeUnknownType(param);
         }
     }
@@ -189,12 +189,12 @@ bool SemanticAnalyzer::analyzeGenericCall(
                     expected.describeWithOrigin() + ", got " +
                     argTypes[i].describeWithOrigin() + "." +
                     mismatchHint(expected, argTypes[i],
-                                 "change the parameter type"));
+                                 "change the parameter type"), "CAT0101");
         }
         if (rawDepth == 0 && isRawAddressType(argTypes[i])) {
             reportError(call->args[i].get(),
                         "Raw address values may only cross call boundaries "
-                        "inside raw blocks.");
+                        "inside raw blocks.", "CAT0115");
         }
     }
 
@@ -292,7 +292,7 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
             "Type '" + typeName +
                 "' has both `@derive(Default)` and a hand-written "
                 "`default` method. Hint: keep one definition of the "
-                "default value; remove the derive or the method.");
+                "default value; remove the derive or the method.", "CAT0105");
         type = makeUnknownType();
         analysisResult.exprTypes[call] = type;
         return true;
@@ -325,7 +325,7 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
                 ".default()` takes no arguments. Hint: the default "
                 "value comes from the `Default` contract; pass values "
                 "to a constructor such as `" + typeName + ".new(...)` "
-                "instead.");
+                "instead.", "CAT0104");
         for (auto& arg : call->args) {
             analyzeExpr(arg.get());
         }
@@ -361,7 +361,7 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
             "Type '" + targetType.describe() +
                 "' does not implement contract 'Default', so `" +
                 targetType.describe() + ".default()` is not available." +
-                hint);
+                hint, "CAT0109");
         type = makeUnknownType();
         analysisResult.exprTypes[call] = type;
         return true;

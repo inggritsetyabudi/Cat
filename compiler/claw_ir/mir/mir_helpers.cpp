@@ -180,9 +180,7 @@ std::optional<MirExternalCallInfo> externalCallInfo(
                 info.dependencyRoot,
                 info.abi.empty() ? std::string("claw") : info.abi,
                 info.linkageName.empty() ? tailSegment(callee) : info.linkageName,
-                info.rawOnly,
-                false,
-                info.fromForeignBlock};
+                false};
         }
     }
 
@@ -195,7 +193,7 @@ std::optional<MirExternalCallInfo> externalCallInfo(
     if (dependencyRoot.empty()) {
         dependencyRoot = linkageName;
     }
-    return MirExternalCallInfo{dependencyRoot, "opaque", linkageName, true, true};
+    return MirExternalCallInfo{dependencyRoot, "opaque", linkageName, true};
 }
 
 std::optional<std::string> builtinCallTag(const SemanticAnalyzer& sema, const CallExpr* call) {

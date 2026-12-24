@@ -55,6 +55,7 @@ std::unique_ptr<llvm::Module> buildRuntimeModule(llvm::LLVMContext& context) {
     detail::addMemoryDefinitions(rt);
     detail::addVecDefinitions(rt);
     detail::addStringDefinitions(rt);
+    detail::addStackGuardDefinitions(rt);
     return module;
 }
 

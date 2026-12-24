@@ -32,7 +32,7 @@ void SemanticAnalyzer::registerPrelude() {
         sym->isBuiltin = true;
         sym->type = makeUnknownType(name);
         if (!scopes.define(name, sym)) {
-            reportError("Duplicate prelude name: " + name);
+            reportError("Duplicate prelude name: " + name, "CAT0105");
         }
     };
 
@@ -162,7 +162,7 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
             const auto& type = analysisResult.exprTypes.at(expr);
             const auto literal = splitNumericLiteralText(expr->value);
             if (isFloatTypeName(type.name) && !floatLiteralFitsTarget(literal.magnitude, type.name)) {
-                reportError(expr, "Float literal '" + literal.magnitude + "' does not fit target type " + type.name + ".");
+                reportError(expr, "Float literal '" + literal.magnitude + "' does not fit target type " + type.name + ".", "CAT0107");
             }
         }
     }
@@ -188,7 +188,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
             reportError(
                 span,
                 "'" + name + "' is a Bool literal and cannot be used as a name. "
-                "Choose a different name, for example 'is_" + name + "'.");
+                "Choose a different name, for example 'is_" + name + "'.", "CAT0111");
             return;
         }
         if (allowDiscard && name == "_") {
@@ -209,7 +209,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                 "'" + name + "' is a reserved collection literal word and cannot be used as a " +
                     std::string(category == "Function name" ? "function" :
                                 category == "Parameter name" ? "parameter" : "variable") +
-                    " name. Choose a different name, for example '" + name + "_values'.");
+                    " name. Choose a different name, for example '" + name + "_values'.", "CAT0111");
             return;
         }
 
@@ -227,7 +227,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                         "' is a built-in type name (builtin names ignore "
                         "capitalization, so it is the same name as '" +
                         *builtin + "'). Choose a different name, for example '" +
-                        name + "Value'.");
+                        name + "Value'.", "CAT0111");
                 return;
             }
         }
@@ -247,7 +247,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                          ? "type names are PascalCase, so a type is never "
                            "confused with a value."
                          : "value and function names are snake_case, so a "
-                           "value is never confused with a type."));
+                           "value is never confused with a type."), "CAT0111");
         }
     };
 
@@ -255,14 +255,14 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
         std::unordered_set<std::string> seen;
         for (const auto& name : names) {
             if (!seen.insert(name).second) {
-                reportError(span, "Duplicate type parameter '" + name + "'. Hint: each type parameter needs its own name, for example [T, U].");
+                reportError(span, "Duplicate type parameter '" + name + "'. Hint: each type parameter needs its own name, for example [T, U].", "CAT0105");
                 continue;
             }
             if (typeCatalog.isBuiltinTypeName(name)) {
                 reportError(
                     span,
                     "'" + name + "' is a built-in type name and cannot be used as a type "
-                    "parameter. Choose a different parameter name, for example 'T'.");
+                    "parameter. Choose a different parameter name, for example 'T'.", "CAT0111");
                 continue;
             }
             requireCase(name, span, true, "Type parameter");
@@ -409,7 +409,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
                     reportError(
                         variant.span,
                         "'" + variant.tag + "' is a Bool literal and cannot be used as a name. "
-                        "Choose a different variant name, for example 'is_" + variant.tag + "'.");
+                        "Choose a different variant name, for example 'is_" + variant.tag + "'.", "CAT0111");
                 }
             }
         } else if (const auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
@@ -465,7 +465,7 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
         if (!scopes.define(name, sym)) {
             reportError(span,
                         "Duplicate imported name: " + name +
-                            ". Hint: import one of them under a different alias, for example `import src.math as left_math`, or remove the duplicate import.");
+                            ". Hint: import one of them under a different alias, for example `import src.math as left_math`, or remove the duplicate import.", "CAT0105");
         }
     };
 
@@ -486,7 +486,7 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
                         "Duplicate imported name: " + binding.name +
                             ". Hint: import one of them under a different alias, for example `import ...{ " +
                             binding.name + " as other_" + binding.name +
-                            " }`, or remove the duplicate import.");
+                            " }`, or remove the duplicate import.", "CAT0105");
         }
     };
 
@@ -551,7 +551,7 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
                         "Duplicate imported name: " + binding.name +
                             ". Hint: import one of them under a different alias, for example `import ...{ " +
                             binding.name + " as Other" + binding.name +
-                            " }`, or remove the duplicate import.");
+                            " }`, or remove the duplicate import.", "CAT0105");
         }
     };
 
@@ -566,7 +566,7 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
             reportError("Duplicate imported name: " + binding.name +
                         " is a builtin stdlib contract and cannot be "
                         "shadowed by an import. Hint: import it under "
-                        "a different alias.");
+                        "a different alias.", "CAT0105");
         } else if (binding.contractInfo.has_value()) {
             analysisResult.contractsByName[binding.name] =
                 *binding.contractInfo;
@@ -586,7 +586,7 @@ void SemanticAnalyzer::registerImports(const ModuleDecl* module) {
                         "Duplicate imported name: " + binding.name +
                             ". Hint: import one of them under a different alias, for example `import ...{ " +
                             binding.name + " as Other" + binding.name +
-                            " }`, or remove the duplicate import.");
+                            " }`, or remove the duplicate import.", "CAT0105");
         }
     };
 

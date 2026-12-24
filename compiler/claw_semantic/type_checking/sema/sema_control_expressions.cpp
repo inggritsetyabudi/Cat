@@ -14,13 +14,13 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
     ResolvedType type = makeUnknownType();
     const ResolvedType conditionType = analyzeExpr(ifExpr->condition.get());
     if (conditionType.isOpaqueExternal()) {
-        reportError(ifExpr->condition.get(), opaqueExternalValueUseMessage(conditionType, "'if' condition"));
+        reportError(ifExpr->condition.get(), opaqueExternalValueUseMessage(conditionType, "'if' condition"), "CAT0115");
     } else if (!isConditionLike(conditionType)) {
-        reportError(ifExpr->condition.get(), "'if' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.");
+        reportError(ifExpr->condition.get(), "'if' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.", "CAT0101");
     }
 
     if (!ifExpr->elseBlock && valueRequired) {
-        reportError(ifExpr, "'if' as a value requires an 'else' branch.");
+        reportError(ifExpr, "'if' as a value requires an 'else' branch.", "CAT0112");
     }
 
     std::vector<ResolvedType> branchTypes;
@@ -57,7 +57,7 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
              blockTailReturnsBorrowFromOwnedTemporary(*this, ifExpr->elseBlock.get()))) {
             reportError(
                 ifExpr,
-                "Borrowed view from a temporary owner cannot cross an `if` expression branch. Hint: keep the owner in a local variable before the branch, or use the view only inside each branch.");
+                "Borrowed view from a temporary owner cannot cross an `if` expression branch. Hint: keep the owner in a local variable before the branch, or use the view only inside each branch.", "CAT0114");
         }
     }
     return type;
@@ -69,14 +69,14 @@ ResolvedType SemanticAnalyzer::analyzePickExpr(PickExpr* pickExpr, const Resolve
         reportError(
             pickExpr,
             "A `pick` needs at least one branch. Hint: add a branch for each "
-            "case, or the '_' catch-all branch to handle every value.");
+            "case, or the '_' catch-all branch to handle every value.", "CAT0108");
     }
     if (pickedType.isOpaqueExternal()) {
-        reportError(pickExpr->value.get(), opaqueExternalValueUseMessage(pickedType, "pick value"));
+        reportError(pickExpr->value.get(), opaqueExternalValueUseMessage(pickedType, "pick value"), "CAT0115");
     }
     if (pickedType.name == "Tuple" && pickedType.isOwned() &&
         !dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
-        reportError(pickExpr->value.get(), "Pick over a temporary owned tuple is unsupported; bind it to a local first.");
+        reportError(pickExpr->value.get(), "Pick over a temporary owned tuple is unsupported; bind it to a local first.", "CAT0108");
     }
 
     const std::vector<ResolvedType> branchTypes = analyzePickBranches(
@@ -95,7 +95,7 @@ ResolvedType SemanticAnalyzer::analyzePickExpr(PickExpr* pickExpr, const Resolve
         })) {
         reportError(
             pickExpr,
-            "Borrowed view from a temporary owner cannot cross a `pick` expression branch. Hint: keep the owner in a local variable before the `pick`, or use the view only within each branch.");
+            "Borrowed view from a temporary owner cannot cross a `pick` expression branch. Hint: keep the owner in a local variable before the `pick`, or use the view only within each branch.", "CAT0114");
     }
     return type;
 }

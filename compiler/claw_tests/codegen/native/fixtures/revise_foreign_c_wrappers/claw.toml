@@ -1,0 +1,6 @@
+[project]
+name = "revise_foreign_c_wrappers"
+version = "0.1.0"
+edition = "2025"
+
+[dependencies]

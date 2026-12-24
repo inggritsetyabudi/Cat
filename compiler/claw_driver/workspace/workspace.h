@@ -29,17 +29,6 @@ struct LoadedUnit {
     std::vector<ImportedBinding> importedBindings;
 };
 
-struct DependencyFunctionContract {
-    std::string declaration;
-    bool rawOnly = true;
-};
-
-struct DependencySpec {
-    std::string version;
-    std::string abi = "claw";
-    std::unordered_map<std::string, DependencyFunctionContract> functions;
-};
-
 struct ProjectConfig {
     std::filesystem::path path;
     std::string name;
@@ -47,8 +36,11 @@ struct ProjectConfig {
     std::string edition;
     std::string license;
     std::string entry;
+    // Dependency name -> version. claw.toml holds project and
+    // dependency configuration (plus linking options once those
+    // keys are pinned); foreign signatures live only in code, in
+    // `foreign c { ... }` blocks (PRD section 22.6).
     std::unordered_map<std::string, std::string> dependencies;
-    std::unordered_map<std::string, DependencySpec> dependencySpecs;
 };
 
 struct LoadedProject {

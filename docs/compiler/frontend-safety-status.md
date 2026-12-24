@@ -10,9 +10,9 @@ The frontend currently enforces these core rules:
 - lexical `ref` / `ref mut` borrow checking for local bindings
 - validation for safe borrow returns
 - raw-address fencing in safe code paths
-- typed external contracts: `foreign c { ... }` signatures live in code (PRD section 22 point 6); legacy dependency signatures in `claw.toml` still work during deprecation but warn `warning[CAT0303]`, and `claw.toml` keeps linking options only
+- typed external contracts: `foreign c { ... }` signatures live only in code (PRD section 22 point 6); `claw.toml` holds configuration and, once pinned, linking options only — a signature-shaped entry there is a generic unknown-key config error tutoring `foreign c`
 - canonical type layout, aggregate ABI pass classification, and linkage metadata across MIR and LIR
-- foreign ABI hardening so non-`claw` safe external contracts only accept FFI-stable boundary types
+- foreign ABI hardening so `foreign c` signatures only accept the proven scalar boundary types
 - explicit drop scheduling for reassignment, block exit, `return`, and loop-control exits
 
 Regression coverage now exists for:
@@ -57,7 +57,7 @@ bash compiler/claw_tests/run_all_tests.sh
 ## Current Notes
 
 - MIR and LIR preserve explicit raw-region tagging across nested control-flow blocks, so unsafe boundaries remain visible before backend lowering.
-- dependency-backed external calls without shared signatures still lower as opaque external results, require explicit `raw`, and are only allowed as standalone statements.
-- dependency-backed external calls with legacy `claw.toml` contracts carry typed signatures plus ABI, dependency-root, and symbol metadata through MIR and LIR, and warn `warning[CAT0303]`; `foreign c` signatures in code are the decided form (native lowering/linking still staged by name).
-- safe external contracts that target non-`claw` ABIs are forced onto FFI-stable boundary types, so internal string/view types and handles cannot masquerade as foreign safe values.
+- dependency-backed external calls without a `foreign c` signature still lower as opaque external results, require explicit `raw`, and are only allowed as standalone statements; admission rejects them by name.
+- `foreign c` calls carry typed signatures plus ABI and symbol metadata through MIR and LIR; the scalar slice lowers natively against the default libc, and non-libc linking stays staged by name (linking keys unpinned).
+- `foreign c` signatures are forced onto the proven scalar boundary types in the frontend, so internal string/view types and handles cannot masquerade as foreign values.
 - the frontend is strong enough to support the current first LLVM backend path, but the revised surface migration still needs more cleanup before we call that story settled.
