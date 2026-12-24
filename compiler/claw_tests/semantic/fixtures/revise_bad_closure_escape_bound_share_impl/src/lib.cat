@@ -1,0 +1,20 @@
+share contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+share shape Stash {
+    share fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash {
+    share fn new() -> Stash {
+        return Stash { fs: vec[] }
+    }
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+share fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}

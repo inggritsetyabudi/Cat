@@ -199,6 +199,19 @@ private:
                            std::vector<std::string>& visiting) const;
     void checkBoundChecks(const std::vector<BoundCheck>& checks, const AstNode* node,
                           const std::string& context);
+    // Tutor for a type with no Show/Default: the builtin tutor
+    // (builtinNoShowDefaultHint), extended through a user
+    // shape/choice's fields/payloads so a derived or generic
+    // type blocked by a nested Set/Map/Queue (or Id/Arena/Pool)
+    // names that blocker's scan/len (or get) tutor instead of
+    // suggesting `@derive` on a type that already derives, or
+    // an `implements` the orphan rule would reject across
+    // modules. Empty when no builtin blocker is inside.
+    std::string noShowDefaultHint(const ResolvedType& type,
+                                  const std::string& contract) const;
+    std::string noShowDefaultHint(const ResolvedType& type,
+                                  const std::string& contract,
+                                  std::vector<std::string>& visiting) const;
     void registerContractImpl(ContractImplInfo impl, const AstNode* node);
     void registerDerives(const ModuleDecl* module);
     void validateDeriveFields(const ModuleDecl* module);

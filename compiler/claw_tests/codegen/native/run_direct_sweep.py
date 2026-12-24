@@ -47,6 +47,10 @@ EXPECTED_BUILD_FAIL = {
     "revise_closure_borrow_outer_assign_rejected.cat",
     "revise_closure_borrow_collection_rejected.cat",
     "revise_closure_borrow_param_store_rejected.cat",
+    # Bound-contract dispatch instantiated at the storing
+    # implementation: CAT0202 at check/build from the
+    # instantiation-sensitive closure-escape summary.
+    "revise_closure_bound_escape_rejected.cat",
     "revise_closure_field_owned_signature_rejected.cat",
     "revise_closure_owned_signature_rejected.cat",
     "revise_closure_return_binding_rejected.cat",

@@ -1,0 +1,34 @@
+// Escape through bound-contract dispatch: the generic template
+// names no implementation, but this instantiation resolves to
+// the storing `Stash` implementation, so the borrow-capture
+// argument is rejected at `check` (CAT0202) with the creation
+// span -- the call-only `Caller` implementation also in the
+// program does not save the storing instantiation.
+contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Caller { n: Int32 }
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash { fs: vec[] }
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](1))
+    return 0
+}

@@ -1,0 +1,15 @@
+// Rebinding to another owner's view releases the old owner
+// only: the new owner stays borrowed while the carrier is
+// still used after the mutation.
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    var c: Maybe[Span[Int32]] = Some(a.span())
+    c = Some(b.span())
+    b.push(10)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

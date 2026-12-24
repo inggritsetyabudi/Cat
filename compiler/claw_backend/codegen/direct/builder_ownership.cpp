@@ -361,8 +361,13 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
             // reverse order, innermost buffer last at every
             // level. A Map pair is Tuple[K, V], so its drop is
             // the tuple drop: key, then value, per pair.
+            const bool hashed = info.kind == DirectTypeKind::Set ||
+                info.kind == DirectTypeKind::Map;
             builder.CreateCall(
-                module_builder.vec_drop_function(info.element_type), {address});
+                hashed
+                    ? module_builder.hashed_drop_function(info.element_type)
+                    : module_builder.vec_drop_function(info.element_type),
+                {address});
             return;
         }
         // Plain scalar and Id[T] elements carry no drop glue, so
@@ -566,7 +571,7 @@ void FunctionBuilder::emit_arena_drop_payloads_loop(
 }
 
 void FunctionBuilder::emit_vec_drop_loop(
-    llvm::Value* address, std::string_view element_type) {
+    llvm::Value* address, std::string_view element_type, bool hashed_slots) {
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
     auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
     auto* void_type = llvm::Type::getVoidTy(module_builder.context);
@@ -595,9 +600,20 @@ void FunctionBuilder::emit_vec_drop_loop(
     llvm::Value* slot_index =
         builder.CreateSub(index, builder.getInt64(1), temp_name("vec.drop.slot.index"));
     builder.CreateStore(slot_index, index_slot);
-    llvm::Value* slot = builder.CreateInBoundsGEP(
-        slot_abi_type(element_type), data, {slot_index},
-        temp_name("vec.drop.element.addr"));
+    // Set/Map slots are wider than the element (trailing stored
+    // hash); the element itself still sits at the slot base.
+    llvm::Value* slot = hashed_slots
+        ? builder.CreateInBoundsGEP(
+              llvm::Type::getInt8Ty(module_builder.context), data,
+              {builder.CreateMul(
+                  slot_index,
+                  builder.getInt64(static_cast<std::int64_t>(
+                      direct_hash_slot_stride(type_info(element_type)))),
+                  temp_name("vec.drop.slot.offset"))},
+              temp_name("vec.drop.element.addr"))
+        : builder.CreateInBoundsGEP(
+              slot_abi_type(element_type), data, {slot_index},
+              temp_name("vec.drop.element.addr"));
     emit_owned_drop(element_type, slot);
     builder.CreateBr(cond_block);
     builder.SetInsertPoint(done_block);
@@ -784,8 +800,11 @@ llvm::Function* declare_drop_function(
         llvm::Type::getVoidTy(owner.context), {pointer_type}, false);
     const char* prefix = kind == ModuleBuilder::DropGlueKind::Arena
         ? "claw.drop.arena."
-        : kind == ModuleBuilder::DropGlueKind::Anchor ? "claw.drop.anchor."
-                                                      : "claw.drop.vec.";
+        : kind == ModuleBuilder::DropGlueKind::Anchor
+            ? "claw.drop.anchor."
+            : kind == ModuleBuilder::DropGlueKind::HashedBuffer
+                ? "claw.drop.hashed."
+                : "claw.drop.vec.";
     const std::string symbol = std::string(prefix) +
         std::to_string(cache.size());
     auto* function = llvm::Function::Create(
@@ -815,6 +834,13 @@ llvm::Function* ModuleBuilder::vec_drop_function(std::string_view element_type) 
         element_type);
 }
 
+llvm::Function* ModuleBuilder::hashed_drop_function(
+    std::string_view element_type) {
+    return declare_drop_function(
+        *this, hashed_drop_functions, drop_function_queue,
+        DropGlueKind::HashedBuffer, element_type);
+}
+
 void ModuleBuilder::build_drop_functions() {
     // Drain until empty: a glue body can queue the glue for a
     // nested Arena/Anchor/Vec payload or element type it drops.
@@ -824,7 +850,9 @@ void ModuleBuilder::build_drop_functions() {
             ? arena_drop_functions.at(payload_type)
             : kind == DropGlueKind::Anchor
                 ? anchor_drop_functions.at(payload_type)
-                : vec_drop_functions.at(payload_type);
+                : kind == DropGlueKind::HashedBuffer
+                    ? hashed_drop_functions.at(payload_type)
+                    : vec_drop_functions.at(payload_type);
         LirFunction synthetic;
         synthetic.name = function->getName().str();
         FunctionBuilder builder(*this, synthetic);
@@ -834,8 +862,10 @@ void ModuleBuilder::build_drop_functions() {
         llvm::Value* handle = function->getArg(0);
         if (kind == DropGlueKind::Arena) {
             builder.emit_arena_drop_payloads_loop(handle, payload_type);
-        } else if (kind == DropGlueKind::Vec) {
-            builder.emit_vec_drop_loop(handle, payload_type);
+        } else if (kind == DropGlueKind::Vec ||
+                   kind == DropGlueKind::HashedBuffer) {
+            builder.emit_vec_drop_loop(
+                handle, payload_type, kind == DropGlueKind::HashedBuffer);
         } else {
             builder.emit_owned_drop(payload_type, handle);
             auto* pointer_type = llvm::PointerType::getUnqual(context);

@@ -1,0 +1,13 @@
+// The other cross-module direction: contract, storing
+// implementation, and bound template are all `share` in
+// `src.lib`; instantiating the bound at the imported `Stash`
+// here makes the borrow-capture argument an escape rejected
+// at `check` (CAT0202).
+import src.lib.{ Stash, run_bound }
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash.new()
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](1))
+    return 0
+}

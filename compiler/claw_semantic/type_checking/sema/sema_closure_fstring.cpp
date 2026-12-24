@@ -300,9 +300,9 @@ bool SemanticAnalyzer::typeHasShow(const ResolvedType& type) const {
     }
     // The same satisfaction `.show()` uses: hand-written and
     // `@derive`d impls, containers of Show values, and a generic
-    // parameter whose bound promises Show. Native lowering admits
-    // only the builtin scalar/text subset today and rejects the
-    // rest by name at admission.
+    // parameter whose bound promises Show. Set/Map/Queue do not
+    // satisfy it (no decided text form), so interpolation of
+    // one rejects here in `check`, like every Show position.
     return typeImplementsContract(peeled, "Show", {});
 }
 
@@ -548,7 +548,7 @@ ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
         }
         if (!typeHasShow(partType)) {
             const std::string builtin_hint =
-                builtinNoShowDefaultHint(partType, "Show");
+                noShowDefaultHint(partType, "Show");
             reportError(
                 part.expr.get(),
                 "F-string interpolation requires the `Show` contract, but `" +

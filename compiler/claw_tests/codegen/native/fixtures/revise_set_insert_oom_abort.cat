@@ -1,6 +1,7 @@
 // Infallible Set.insert growth failure aborts: four elements
-// fill cap 4, inserting a fifth grows Int32 storage to cap 8
-// (32-byte realloc), which the runner fails.
+// fill cap 4, inserting a fifth grows the 16-byte hashed
+// Int32 slots (element + trailing stored hash) to cap 8
+// (128-byte realloc), which the runner fails.
 fn main() -> Int32 {
     var values = set(10, 20, 30, 40)
     println(values.insert(50))

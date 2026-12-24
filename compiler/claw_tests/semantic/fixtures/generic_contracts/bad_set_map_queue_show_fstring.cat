@@ -1,0 +1,12 @@
+// F-string interpolation requires `Show`; Set/Map/Queue do
+// not implement it yet, so interpolation is rejected in
+// `claw check` (CAT0109) with a `scan`/`len()` tutor.
+fn main() {
+    var numbers = set(1, 2)
+    println(f"numbers={numbers}")
+    var scores = map{1: 2}
+    println(f"scores={scores}")
+    var queue = Queue[Int32].default()
+    queue.push(1)
+    println(f"queue={queue}")
+}

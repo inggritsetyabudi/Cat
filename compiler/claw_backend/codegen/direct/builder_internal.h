@@ -54,10 +54,14 @@ struct ModuleBuilder {
     // Arena[Node] }, Node { kids: Vec[Node] }), so their drop is a
     // real function call, never inline expansion: recursion depth
     // follows the data, not the type.
-    enum class DropGlueKind { Arena, Anchor, Vec };
+    enum class DropGlueKind { Arena, Anchor, Vec, HashedBuffer };
     std::unordered_map<std::string, llvm::Function*> arena_drop_functions;
     std::unordered_map<std::string, llvm::Function*> anchor_drop_functions;
     std::unordered_map<std::string, llvm::Function*> vec_drop_functions;
+    // Set/Map buffers: same reverse-order element drop as Vec,
+    // but slots carry the trailing stored hash, so the stride
+    // is direct_hash_slot_stride, not the element stride.
+    std::unordered_map<std::string, llvm::Function*> hashed_drop_functions;
     std::vector<std::pair<DropGlueKind, std::string>> drop_function_queue;
 
     // Outlined derived-Show glue, keyed by type text: one
@@ -156,6 +160,7 @@ struct ModuleBuilder {
     llvm::Function* arena_drop_function(std::string_view payload_type);
     llvm::Function* anchor_drop_function(std::string_view payload_type);
     llvm::Function* vec_drop_function(std::string_view element_type);
+    llvm::Function* hashed_drop_function(std::string_view element_type);
     void build_drop_functions();
 };
 
@@ -448,7 +453,9 @@ struct FunctionBuilder {
     // only the outlined glue body calls this, so an element
     // containing its own Vec[T] recurses through the function
     // boundary. The address points at the buffer header.
-    void emit_vec_drop_loop(llvm::Value* address, std::string_view element_type);
+    void emit_vec_drop_loop(
+        llvm::Value* address, std::string_view element_type,
+        bool hashed_slots = false);
     void build_drop(const LirDropInst& drop);
     void set_drop_flag(const std::string& identity, bool value);
     void build_str_range_view(const LirStrRangeViewInst& view);

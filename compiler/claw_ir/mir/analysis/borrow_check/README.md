@@ -90,3 +90,33 @@ terlacak. Residual jujur: `claw check` belum menjalankan
 gerbang MIR (konflik hasil call closure dan escape ini baru
 ditolak saat build/lir), dan presisi provenance closure
 per-literal masih may-set konservatif.
+
+Provenance kini flow-sensitive per titik program (24 Des 2026,
+menutup residual merge carrier `Some(view)`/`None`): dataflow
+maju may-analysis di atas CFG mencatat root yang mungkin
+dipegang nilai carrier saat ini — rebind yang diketahui
+mengganti state (payload-less `c = None`/`r = Fail(...)`/
+`s = "static"` adalah root statis, jadi mutasi owner sesudah
+rebind di semua jalur, mutasi di cabang tempat carrier
+`None`, dan mutasi sesudah join yang semua cabangnya
+payload-less tidak lagi konflik walau carrier masih dipakai
+sesudahnya), join meng-union (assign `Some(view)` satu sisi
+tetap mengikat owner sesudah join dan di cabang lain yang
+mempertahankan `Some(view)`), loop iterasi fixpoint (back
+edge `Some(view)` mencapai mutasi di awal iterasi berikut;
+rebind `None` sebelum mutasi di tiap iterasi melepasnya),
+copy carrier men-snapshot provenance saat copy (rebind
+original ke `None` tidak melepas copy), dan rebind tak
+dikenal mempertahankan root lama sebagai unresolved, tidak
+pernah membersihkannya. Exit scan must-enter mengambil state
+back-edge saja (mirror split liveness first-arrival), jadi
+rebind `None` di body scan literal non-kosong melepas owner
+untuk mutasi sesudah scan; scan maybe-empty mempertahankan
+state pra-scan di exit. Edge `try` membawa snapshot state
+tepat sesudah instruksi try ke blok fail. Fixture
+`revise_borrow_carrier_rebind_payloadless` (frontend + native
+exact debug/release) dan enam
+`revise_bad_borrow_carrier_rebind_*`; unit MIR
+`testCarrierRebindPayloadlessFlow` memaku pasangan
+sah/berbahaya di level MIR (join, cabang lain, loop
+back-edge, copy snapshot, Result `Fail`).

@@ -1,0 +1,28 @@
+// The same bound escape through a nested generic: `relay_bound`
+// forwards its closure parameter to `run_bound` at the same type
+// parameter, and the concrete instantiation is the storing
+// implementation, so `check` rejects the creation (CAT0202).
+contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+fn relay_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return run_bound(v, f)
+}
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash { fs: vec[] }
+    println(relay_bound(ref mut stash, |x: Int32| x + base))
+    return 0
+}

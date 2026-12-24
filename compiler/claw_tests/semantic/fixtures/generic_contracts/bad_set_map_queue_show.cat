@@ -1,0 +1,13 @@
+// Set/Map/Queue have no decided text form, so `Show` for the
+// container itself is staged: `.show()` is rejected in
+// `claw check` (CAT0109) with a `scan`/`len()` tutor, never
+// left to a backend admission rejection at build time.
+fn main() {
+    var numbers = set(1, 2)
+    println(numbers.show())
+    var scores = map{1: 2}
+    println(scores.show())
+    var queue = Queue[Int32].default()
+    queue.push(1)
+    println(queue.show())
+}

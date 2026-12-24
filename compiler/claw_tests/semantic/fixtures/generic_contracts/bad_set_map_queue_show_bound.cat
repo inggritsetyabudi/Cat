@@ -1,0 +1,17 @@
+// Instantiating a `T: Show` bound with Set/Map/Queue is
+// rejected at the call site in `claw check` (CAT0109) with
+// a `scan`/`len()` tutor; the generic definition itself is
+// checked against its bound and stays legal.
+fn show_it[T](value: ref T) -> String with T: Show {
+    return value.show()
+}
+
+fn main() {
+    var numbers = set(1, 2)
+    println(show_it(ref numbers))
+    var scores = map{1: 2}
+    println(show_it(ref scores))
+    var queue = Queue[Int32].default()
+    queue.push(1)
+    println(show_it(ref queue))
+}

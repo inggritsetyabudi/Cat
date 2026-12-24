@@ -469,6 +469,37 @@ MirCallInst useCarrier(const std::string& name, const std::string& key) {
     return inst;
 }
 
+MirValue carrierValue(const std::string& text, const std::string& type) {
+    MirValue v = value(text);
+    v.type = type;
+    v.placeKind = MirPlaceKind::Carrier;
+    return v;
+}
+
+MirChoiceMakeInst choiceMake(
+    const std::string& result, const std::string& type,
+    const std::string& variant, std::vector<MirValue> payloads) {
+    MirChoiceMakeInst inst;
+    inst.result = result;
+    inst.type = type;
+    inst.variantName = variant;
+    inst.payloads = std::move(payloads);
+    inst.span = IrSpan{13, 1};
+    return inst;
+}
+
+// c = %t9  (plain store rebinding a carrier binding)
+MirStoreInst carrierStore(
+    const std::string& name, const std::string& key,
+    const std::string& temp, const std::string& type) {
+    MirStoreInst inst;
+    inst.target = name;
+    inst.value = carrierValue(temp, type);
+    inst.targetBindingKey = key;
+    inst.span = IrSpan{14, 1};
+    return inst;
+}
+
 size_t untrackedOf(const MirFunction& f) {
     const MirCfg cfg = buildMirCfg(f);
     return checkMirBorrows("test", f, cfg, {}).untrackedBorrowBindings;
@@ -547,6 +578,254 @@ void testCarrierProvenance() {
            "method receiver borrow provenance conflicts with mutate");
     expect(untrackedOf(methodBad) == 0,
            "method receiver borrow binding tracked");
+}
+
+void testCarrierRebindPayloadlessFlow() {
+    const std::string xKey = "$local.binding.1";
+    const std::string cKey = "$local.binding.2";
+    const std::string maybeSpan = "Maybe[Span[Int32]]";
+    const auto someSpan = [&](const std::string& spanTemp,
+                              const std::string& resultTemp,
+                              const std::string& ownerName,
+                              const std::string& ownerKey) {
+        return std::vector<MirInst>{
+            borrowCall(spanTemp, ownerName, ownerKey, "Span[Int32]"),
+            choiceMake(resultTemp, maybeSpan, "Some",
+                       {carrierValue(spanTemp, "Span[Int32]")})};
+    };
+    const auto append = [](std::vector<MirInst>& insts,
+                           std::vector<MirInst> more) {
+        insts.insert(insts.end(), more.begin(), more.end());
+    };
+
+    // Straight rebind to None, then mutate the old owner while
+    // the carrier is still used afterwards: the held value is
+    // payload-less at the mutation, so no conflict. Rebinding
+    // back to Some(view) before the mutation conflicts again.
+    {
+        std::vector<MirInst> insts{bindOwned("values", xKey)};
+        append(insts, someSpan("%t0", "%t1", "values", xKey));
+        insts.push_back(carrierBind("c", cKey, "%t1", maybeSpan));
+        insts.push_back(choiceMake("%t2", maybeSpan, "None", {}));
+        insts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        insts.push_back(redefine("values", xKey));
+        insts.push_back(useCarrier("c", cKey));
+        insts.push_back(ret());
+        const MirFunction clean = fn({block("entry", insts)});
+        expect(definite(allFindings(clean)) == 0,
+               "rebind carrier to None releases old owner at mutate");
+        expect(untrackedOf(clean) == 0,
+               "payload-less carrier rebind is tracked");
+
+        std::vector<MirInst> badInsts{bindOwned("values", xKey)};
+        append(badInsts, someSpan("%t0", "%t1", "values", xKey));
+        badInsts.push_back(carrierBind("c", cKey, "%t1", maybeSpan));
+        badInsts.push_back(choiceMake("%t2", maybeSpan, "None", {}));
+        badInsts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        append(badInsts, someSpan("%t3", "%t4", "values", xKey));
+        badInsts.push_back(carrierStore("c", cKey, "%t4", maybeSpan));
+        badInsts.push_back(redefine("values", xKey));
+        badInsts.push_back(useCarrier("c", cKey));
+        badInsts.push_back(ret());
+        const MirFunction bad = fn({block("entry", badInsts)});
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "rebind back to Some(view) keeps owner borrowed");
+    }
+
+    // Result carrier rebound to Fail(...) releases the owner
+    // the same way.
+    {
+        const std::string resultRef = "Result[ref Int32, ArenaError]";
+        MirValue stale = value("StaleId");
+        stale.type = "ArenaError";
+        const MirFunction clean = fn({block("entry", {
+            bindOwned("holder", xKey),
+            borrowCall("%t0", "holder", xKey, resultRef),
+            carrierBind("r", cKey, "%t0", resultRef),
+            choiceMake("%t1", resultRef, "Fail", {stale}),
+            carrierStore("r", cKey, "%t1", resultRef),
+            redefine("holder", xKey), useCarrier("r", cKey), ret(),
+        })});
+        expect(definite(allFindings(clean)) == 0,
+               "rebind Result carrier to Fail releases old owner");
+    }
+
+    MirBranchInst branch;
+    branch.condition = value("flag");
+    branch.trueLabel = "then";
+    branch.falseLabel = "else";
+    branch.span = IrSpan{11, 1};
+
+    // Mutate in the branch where the carrier is None while
+    // the other branch assigns Some(view): clean inside the
+    // None branch, definite after the join where the carrier
+    // may hold the view.
+    {
+        std::vector<MirInst> entry{bindOwned("values", xKey),
+            choiceMake("%t0", maybeSpan, "None", {}),
+            carrierBind("c", cKey, "%t0", maybeSpan), branch};
+        std::vector<MirInst> thenInsts;
+        append(thenInsts, someSpan("%t1", "%t2", "values", xKey));
+        thenInsts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        thenInsts.push_back(go("join"));
+        const MirFunction clean = fn({
+            block("entry", entry),
+            block("then", thenInsts),
+            block("else", {redefine("values", xKey), go("join")}),
+            block("join", {useCarrier("c", cKey), ret()}),
+        });
+        expect(definite(allFindings(clean)) == 0,
+               "mutate owner in None branch passes");
+
+        const MirFunction bad = fn({
+            block("entry", entry),
+            block("then", thenInsts),
+            block("else", {go("join")}),
+            block("join", {redefine("values", xKey),
+                           useCarrier("c", cKey), ret()}),
+        });
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "mutate owner after Some/None join conflicts");
+    }
+
+    // Both branches rebind to None: the join state is
+    // payload-less, so mutating after the join passes.
+    {
+        std::vector<MirInst> entry{bindOwned("values", xKey)};
+        append(entry, someSpan("%t0", "%t1", "values", xKey));
+        entry.push_back(carrierBind("c", cKey, "%t1", maybeSpan));
+        entry.push_back(branch);
+        const auto noneBranch = [&](const std::string& temp) {
+            return std::vector<MirInst>{
+                choiceMake(temp, maybeSpan, "None", {}),
+                carrierStore("c", cKey, temp, maybeSpan), go("join")};
+        };
+        const MirFunction clean = fn({
+            block("entry", entry),
+            block("then", noneBranch("%t2")),
+            block("else", noneBranch("%t3")),
+            block("join", {redefine("values", xKey),
+                           useCarrier("c", cKey), ret()}),
+        });
+        expect(definite(allFindings(clean)) == 0,
+               "both branches rebind None releases owner at join");
+    }
+
+    // Branch rebind to another owner's view: after the join
+    // the carrier may borrow either owner, so mutating either
+    // conflicts; a straight rebind releases the old owner.
+    {
+        const std::string bKey = "$local.binding.3";
+        std::vector<MirInst> entry{bindOwned("first", xKey),
+                                   bindOwned("second", bKey)};
+        append(entry, someSpan("%t0", "%t1", "first", xKey));
+        entry.push_back(carrierBind("c", cKey, "%t1", maybeSpan));
+        std::vector<MirInst> thenInsts;
+        append(thenInsts, someSpan("%t2", "%t3", "second", bKey));
+        thenInsts.push_back(carrierStore("c", cKey, "%t3", maybeSpan));
+        thenInsts.push_back(go("join"));
+        std::vector<MirInst> branchEntry = entry;
+        branchEntry.push_back(branch);
+        for (const auto& owner :
+             {std::pair{"first", xKey}, std::pair{"second", bKey}}) {
+            const MirFunction bad = fn({
+                block("entry", branchEntry),
+                block("then", thenInsts),
+                block("else", {go("join")}),
+                block("join", {redefine(owner.first, owner.second),
+                               useCarrier("c", cKey), ret()}),
+            });
+            expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                           MirFindingSeverity::Definite),
+                   "branch-retargeted carrier keeps both owners");
+        }
+        std::vector<MirInst> straight = entry;
+        append(straight, someSpan("%t2", "%t3", "second", bKey));
+        straight.push_back(carrierStore("c", cKey, "%t3", maybeSpan));
+        straight.push_back(redefine("first", xKey));
+        straight.push_back(useCarrier("c", cKey));
+        straight.push_back(ret());
+        const MirFunction clean = fn({block("entry", straight)});
+        expect(definite(allFindings(clean)) == 0,
+               "straight rebind to other view releases old owner");
+    }
+
+    // Loop back edge: the carrier assigned Some(view) at the
+    // end of the body may hold the view at the mutation near
+    // the top of the next iteration, even though it starts
+    // as None. Rebinding to None before the mutation on every
+    // iteration releases it.
+    {
+        MirBranchInst loopBranch = branch;
+        loopBranch.trueLabel = "body";
+        loopBranch.falseLabel = "exit";
+        const std::vector<MirInst> entry{
+            bindOwned("values", xKey),
+            choiceMake("%t0", maybeSpan, "None", {}),
+            carrierBind("c", cKey, "%t0", maybeSpan), go("head")};
+        const auto body = [&](bool rebindNoneFirst) {
+            std::vector<MirInst> insts;
+            if (rebindNoneFirst) {
+                insts.push_back(
+                    choiceMake("%t1", maybeSpan, "None", {}));
+                insts.push_back(
+                    carrierStore("c", cKey, "%t1", maybeSpan));
+            }
+            insts.push_back(redefine("values", xKey));
+            insts.push_back(useCarrier("c", cKey));
+            append(insts, someSpan("%t2", "%t3", "values", xKey));
+            insts.push_back(carrierStore("c", cKey, "%t3", maybeSpan));
+            insts.push_back(go("head"));
+            return insts;
+        };
+        const MirFunction bad = fn({
+            block("entry", entry),
+            block("head", {loopBranch}),
+            block("body", body(false)),
+            block("exit", {useCarrier("c", cKey), ret()}),
+        });
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "loop back-edge Some(view) conflicts at mutate");
+        const MirFunction clean = fn({
+            block("entry", entry),
+            block("head", {loopBranch}),
+            block("body", body(true)),
+            block("exit", {useCarrier("c", cKey), ret()}),
+        });
+        expect(definite(allFindings(clean)) == 0,
+               "loop rebind None before mutate releases owner");
+    }
+
+    // A copy snapshots the provenance: rebinding the original
+    // to None does not release the owner while the copy is
+    // still used.
+    {
+        const std::string copyKey = "$local.binding.3";
+        MirBindingInst copy;
+        copy.name = "again";
+        copy.type = maybeSpan;
+        copy.init = carrierValue("c", maybeSpan);
+        copy.init->bindingKey = cKey;
+        copy.bindingKey = copyKey;
+        copy.placeKind = MirPlaceKind::Carrier;
+        copy.span = IrSpan{12, 1};
+        std::vector<MirInst> insts{bindOwned("values", xKey)};
+        append(insts, someSpan("%t0", "%t1", "values", xKey));
+        insts.push_back(carrierBind("c", cKey, "%t1", maybeSpan));
+        insts.push_back(copy);
+        insts.push_back(choiceMake("%t2", maybeSpan, "None", {}));
+        insts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        insts.push_back(redefine("values", xKey));
+        insts.push_back(useCarrier("again", copyKey));
+        insts.push_back(ret());
+        const MirFunction bad = fn({block("entry", insts)});
+        expect(hasCode(allFindings(bad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "carrier copy keeps owner after original rebind None");
+    }
 }
 
 void testPickTryTokenInheritance() {

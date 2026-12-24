@@ -1,0 +1,19 @@
+// Rebinding to `None` in one branch does not release the
+// owner in the other branch, where the carrier still holds
+// `Some(view)` at the mutation.
+fn main() -> Int32 {
+    var v = vec[1, 2, 3]
+    val flag = v.len() == 3
+    var c: Maybe[Span[Int32]] = Some(v.span())
+    if flag {
+        c = None
+        v.push(4)
+    } else {
+        v.push(5)
+    }
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

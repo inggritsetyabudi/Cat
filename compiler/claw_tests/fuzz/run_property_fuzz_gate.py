@@ -65,9 +65,13 @@ appended after them. Families:
            through a generic identity, owner reused after a `move`
            capture, and mutating a borrow capture. Every closure
            reject family rejects at `check` with a coded CAT
-           diagnostic (the param-escape summary closed the last
-           admission-only family, stored through a parameter, on
-           24 Des 2026); the generic `-reject-build` kind remains
+           diagnostic (the param-escape summary closed the
+           admission-only stored-through-a-parameter family, and
+           its instantiation-sensitive bound dispatch closed the
+           stored-through-a-bound family, both on 24 Des 2026;
+           the valid twin instantiates the same bound at a
+           call-only implementation with a storing one present);
+           the generic `-reject-build` kind remains
            for a future family whose rejection lives at native
            admission rather than `check`.
 - mutate   seeded mutations of valid sources (truncation, byte
@@ -1066,7 +1070,47 @@ fn main() -> Int32 {{
 
 
 def gen_closure_valid(rng, i):
-    family = i % 6
+    family = i % 7
+    if family == 6:  # bound dispatch at a call-only implementation
+        # A storing implementation of the same contract exists
+        # in the program; the borrow closure is only ever
+        # instantiated at the call-only one (and a `move`
+        # closure stores through the bound), so the
+        # instantiation-sensitive summary must not reject it.
+        base, n = rng.randint(1, 90), rng.randint(1, 9)
+        src = f"""contract Runner {{
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}}
+shape Caller {{ n: Int32 }}
+implements Caller with Runner {{
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {{
+        return f(1) + self.n
+    }}
+}}
+shape Stash {{
+    fs: Vec[fn(Int32) -> Int32]
+}}
+implements Stash with Runner {{
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {{
+        self.fs.push(f)
+        return 0
+    }}
+}}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {{
+    return v.run(f)
+}}
+fn main() -> Int32 {{
+    val base = {base}
+    var caller = Caller {{ n: {n} }}
+    var stash = Stash {{ fs: vec[] }}
+    println(run_bound(ref mut caller, |x: Int32| x + base))
+    println(run_bound(ref mut stash, move |x: Int32| x + base))
+    println(stash.fs[0](1))
+    return 0
+}}
+"""
+        return Case(f"closure-valid-{family}-{i}", "closure-valid", src,
+                    f"{base + 1 + n}\n0\n{base + 1}\n")
     if family == 0:  # borrow capture local + through a parameter
         word = rng.choice(["alpha", "beta", "gamma", "delta"])
         k = rng.randint(1, 20)
@@ -1198,13 +1242,15 @@ fn main() -> Int32 {{
 
 
 # Every closure reject family rejects at `claw check`: same-scope
-# Vec/Arena stores (families 8/10) by sema CAT0114 and the
+# Vec/Arena stores (families 8/10) by sema CAT0114, the
 # parameter store (family 9) by the frontend param-escape
-# summary CAT0202, both since 24 Des 2026.
+# summary CAT0202, and the bound-dispatch store (family 11) by
+# the same summary resolved per instantiation, all since
+# 24 Des 2026.
 
 
 def gen_closure_reject(rng, i):
-    family = i % 11
+    family = i % 12
     word = rng.choice(["alpha", "beta", "gamma"])
     if family == 0:  # escape: returned through a storing function
         src = f"""shape Holder {{
@@ -1347,6 +1393,42 @@ fn main() -> Int32 {{
 fn main() -> Int32 {{
     val arena = make()
     println(arena.len())
+    return 0
+}}
+"""
+    elif family == 11:  # escape: stored through bound dispatch
+        # The template names no implementation; the concrete
+        # instantiation is the storing one, so the
+        # instantiation-sensitive summary rejects it at `check`
+        # as a coded CAT0202 (the call-only implementation in
+        # the same program does not save it).
+        base = rng.randint(1, 90)
+        src = f"""contract Runner {{
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}}
+shape Caller {{ n: Int32 }}
+implements Caller with Runner {{
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {{
+        return f(1) + self.n
+    }}
+}}
+shape Stash {{
+    fs: Vec[fn(Int32) -> Int32]
+}}
+implements Stash with Runner {{
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {{
+        self.fs.push(f)
+        return 0
+    }}
+}}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {{
+    return v.run(f)
+}}
+fn main() -> Int32 {{
+    val base = {base}
+    var stash = Stash {{ fs: vec[] }}
+    println(run_bound(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](1))
     return 0
 }}
 """

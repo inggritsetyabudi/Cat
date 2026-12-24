@@ -1,0 +1,27 @@
+// Bound dispatch resolving to a generic-impl implementation:
+// `Box[T]` implements `Runner` by storing, and the bound is
+// instantiated at `Box[Int32]`, so the borrow-capture argument
+// is rejected at `check` (CAT0202).
+contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Box[T] {
+    item: T
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Box[T] with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+fn main() -> Int32 {
+    val base = 10
+    var box: Box[Int32] = Box { item: 1, fs: vec[] }
+    println(run_bound(ref mut box, |x: Int32| x + base))
+    println(box.item)
+    return 0
+}

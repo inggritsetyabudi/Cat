@@ -112,7 +112,8 @@ CASES = {**ADMITTED, **EXTRA}
 
 # Staged rejections pinned by this gate itself (contract clear in
 # SPEC/PRD, no direct-suite entry): Float128 lowering is v0.4 staged,
-# Set Show f-string interpolation is staged and a
+# Set Show f-string interpolation is staged (rejected in
+# `claw check`, CAT0109) and a
 # borrow-capture closure that escapes its owner is rejected
 # (builtin, `@derive(Show)`, container, and hand-written Show,
 # scalar/plain and owned borrow captures that stay local, and
@@ -127,9 +128,10 @@ EXTRA_REJECTED = {
                           "Float128 is planned for v0.4"),
     # Builtin, derived, container, and hand-written Show
     # interpolation execute (S12/S22 rows); a Set stays rejected
-    # by name with sentinel intact.
+    # by name in `claw check` (CAT0109, scan/len tutor), so the
+    # build below fails in sema with sentinel intact.
     "fstring-interpolation": (FIXTURES / "revise_fstring_rejected.cat",
-                              "Show on 'Set[Int32]' is staged"),
+                              "`Set[Int32]` does not implement `Show`"),
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "error[CAT0202]: This borrow-capture closure escapes "
@@ -144,12 +146,14 @@ EXTRA_REJECTED = {
     # Show executes in construction form (S22 row,
     # "derive-show-native" + "container-show-native", container
     # fields and hand-written Show dispatch included); a derived
-    # shape over a Map field stays rejected by name. Builtin and
+    # shape over a Map field stays rejected by name in
+    # `claw check` (CAT0109 at the derive field). Builtin and
     # `@derive(Default)` shape/container Default executes (S22
     # row); this fixture's Map field is the pinned rejection.
     "derive-show-staged": (
         GENERIC_CONTRACTS / "admission_derive_show.cat",
-        "Show on 'Map[String, Int32]' is staged"),
+        "field 'counts' has type 'Map[String, Int32]', "
+        "which does not implement 'Show'"),
 }
 REJECTED = {**REJECTED, **EXTRA_REJECTED}
 

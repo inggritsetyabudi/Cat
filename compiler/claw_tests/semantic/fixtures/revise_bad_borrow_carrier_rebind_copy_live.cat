@@ -1,0 +1,19 @@
+// A copy snapshots the carrier's view: rebinding the
+// original to `None` does not release the owner while the
+// copy is still used after the mutation.
+fn main() -> Int32 {
+    var v = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(v.span())
+    val d = c
+    c = None
+    v.push(4)
+    pick d {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(8) }
+    }
+    return 0
+}

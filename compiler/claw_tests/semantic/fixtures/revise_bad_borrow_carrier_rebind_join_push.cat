@@ -1,0 +1,16 @@
+// Assigning `Some(view)` on one side of a branch keeps the
+// owner borrowed after the join: the carrier may hold the
+// view there, so pushing the owner before its last use is
+// rejected even though the other path held `None`.
+fn main() -> Int32 {
+    var v = vec[1, 2, 3]
+    val flag = v.len() == 3
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(v.span()) }
+    v.push(4)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

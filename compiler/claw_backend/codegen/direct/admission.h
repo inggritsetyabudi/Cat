@@ -208,6 +208,31 @@ inline std::size_t direct_slot_stride(const DirectTypeInfo& info) {
     return info.size_bytes == 0 ? std::size_t{1} : info.size_bytes;
 }
 
+// Set/Map slot layout (2026-12-24): the element/pair sits at
+// offset 0 exactly as in a Vec slot, and the key's UInt64 hash
+// -- computed once from the incoming key at insertion -- is
+// stored in the trailing eight bytes, so search filters on the
+// stored hash and never recomputes a stored key's hash (a
+// hand-written Hash runs once per operation, on the probe or
+// incoming key only). The hash offset rounds the element size
+// up to eight; the stride rounds offset + 8 up to the slot
+// alignment (at least eight), so every slot keeps the element
+// alignment and the hash stays eight-aligned. Queue slots keep
+// the plain direct_slot_stride: no key, no hash. Admission,
+// builder, drop glue, and scan share these three definitions.
+inline std::size_t direct_hash_slot_align(const DirectTypeInfo& info) {
+    return info.align_bytes < 8 ? std::size_t{8} : info.align_bytes;
+}
+inline std::size_t direct_hash_slot_offset(const DirectTypeInfo& info) {
+    const std::size_t size = direct_slot_stride(info);
+    return (size + 7) & ~std::size_t{7};
+}
+inline std::size_t direct_hash_slot_stride(const DirectTypeInfo& info) {
+    const std::size_t align = direct_hash_slot_align(info);
+    const std::size_t end = direct_hash_slot_offset(info) + 8;
+    return (end + align - 1) & ~(align - 1);
+}
+
 // Native `Default.default()` surface (PRD section 22 point 3):
 // builtin scalar/text/Unit, containers (empty Vec, elementwise
 // Array, `None` Maybe, elementwise tuple), `@derive(Default)`

@@ -1,6 +1,8 @@
 #include "claw_ir/mir/analysis/closure_escape/mir_closure_escape.h"
 
 #include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -33,71 +35,588 @@ bool isOutlinedClosure(const MirFunction& function) {
     return function.name.rfind("closure#", 0) == 0;
 }
 
-// True when a type spelling mentions one of the function's
-// type parameters as a whole token (`ref mut T`, `Box[T]`).
-bool mentionsTypeParam(
-    const MirFunction& function, const std::string& type) {
-    const auto isTokenChar = [](char c) {
-        return c == '_' || (c >= 'a' && c <= 'z') ||
-            (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-    };
-    for (const std::string& param : function.typeParams) {
-        size_t at = type.find(param);
-        while (at != std::string::npos) {
-            const bool leftOk = at == 0 || !isTokenChar(type[at - 1]);
-            const size_t after = at + param.size();
-            const bool rightOk =
-                after >= type.size() || !isTokenChar(type[after]);
-            if (leftOk && rightOk) {
-                return true;
-            }
-            at = type.find(param, at + 1);
+bool isIdentChar(char c) {
+    return c == '_' || (c >= 'a' && c <= 'z') ||
+        (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+// True when a type spelling mentions `name` as a whole,
+// unqualified token (`ref mut T`, `Box[T]`; a module-qualified
+// `src.lib::T` is a different type that shares the tail name).
+bool mentionsToken(const std::string& type, const std::string& name) {
+    size_t at = type.find(name);
+    while (at != std::string::npos) {
+        const bool leftOk = at == 0 || !isIdentChar(type[at - 1]);
+        const bool qualified =
+            at >= 2 && type[at - 1] == ':' && type[at - 2] == ':';
+        const size_t after = at + name.size();
+        const bool rightOk =
+            after >= type.size() || !isIdentChar(type[after]);
+        if (leftOk && !qualified && rightOk) {
+            return true;
         }
+        at = type.find(name, at + 1);
     }
     return false;
 }
 
-// (function index, parameter index) -> the parameter value may
-// escape inside that function.
-using ParamEscapes = std::map<std::pair<size_t, size_t>, bool>;
+using Substitution = std::map<std::string, std::string>;
+
+// Replace whole type-parameter tokens in a type spelling, the
+// same substitution monomorphization applies to an
+// instantiation (`T`, `ref T`, `Vec[T]`, `fn(T) -> T`); a token
+// qualified with `::` is a module type and is left alone.
+std::string substituteType(
+    const std::string& text, const Substitution& subst) {
+    if (subst.empty()) {
+        return text;
+    }
+    std::string out;
+    out.reserve(text.size());
+    size_t i = 0;
+    while (i < text.size()) {
+        if (isIdentChar(text[i]) &&
+            !(text[i] >= '0' && text[i] <= '9')) {
+            size_t j = i;
+            while (j < text.size() && isIdentChar(text[j])) {
+                ++j;
+            }
+            const std::string token = text.substr(i, j - i);
+            const bool qualified =
+                i >= 2 && text[i - 1] == ':' && text[i - 2] == ':';
+            const auto found = subst.find(token);
+            if (!qualified && found != subst.end()) {
+                out += found->second;
+            } else {
+                out += token;
+            }
+            i = j;
+        } else {
+            out += text[i++];
+        }
+    }
+    return out;
+}
+
+std::string trim(const std::string& text) {
+    const size_t first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+        return "";
+    }
+    const size_t last = text.find_last_not_of(" \t");
+    return text.substr(first, last - first + 1);
+}
+
+std::string stripRefPrefix(std::string type) {
+    type = trim(type);
+    while (true) {
+        if (type.rfind("ref mut ", 0) == 0) {
+            type = trim(type.substr(8));
+        } else if (type.rfind("ref ", 0) == 0) {
+            type = trim(type.substr(4));
+        } else {
+            return type;
+        }
+    }
+}
+
+std::string tailSegment(const std::string& text) {
+    const size_t pos = text.rfind('.');
+    return pos == std::string::npos ? text : text.substr(pos + 1);
+}
+
+std::string baseTail(const std::string& base) {
+    const size_t pos = base.rfind("::");
+    return pos == std::string::npos ? base : base.substr(pos + 2);
+}
+
+// Split a type spelling into its head and bracket arguments:
+// `src.lib::Pair[T, Int32]` -> (`src.lib::Pair`, [`T`, `Int32`]),
+// `Int32` -> (`Int32`, []). Nullopt for a spelling that is not a
+// plain head application (`fn(T) -> T`, a tuple spelling). This
+// mirrors monomorphization's receiver resolution exactly, so the
+// implementation this summary resolves for a bound dispatch is
+// the one monomorphization would instantiate.
+struct TypeHead {
+    std::string base;
+    std::vector<std::string> args;
+};
+
+std::optional<TypeHead> parseTypeHead(const std::string& type) {
+    const std::string normalized = trim(type);
+    const size_t bracket = normalized.find('[');
+    if (bracket == std::string::npos) {
+        if (normalized.find_first_of("(),") != std::string::npos) {
+            return std::nullopt;
+        }
+        return TypeHead{normalized, {}};
+    }
+    if (normalized.empty() || normalized.back() != ']') {
+        return std::nullopt;
+    }
+    TypeHead head;
+    head.base = trim(normalized.substr(0, bracket));
+    const std::string inner =
+        normalized.substr(bracket + 1, normalized.size() - bracket - 2);
+    int depth = 0;
+    size_t start = 0;
+    for (size_t i = 0; i < inner.size(); ++i) {
+        const char c = inner[i];
+        if (c == '[' || c == '(') {
+            ++depth;
+        } else if (c == ']' || c == ')') {
+            --depth;
+        } else if (c == ',' && depth == 0) {
+            head.args.push_back(trim(inner.substr(start, i - start)));
+            start = i + 1;
+        }
+    }
+    if (depth != 0) {
+        return std::nullopt;
+    }
+    head.args.push_back(trim(inner.substr(start)));
+    return head;
+}
+
+// Unify a generic-impl `self` type pattern (`ref Pair[T, Int32]`)
+// with the concrete receiver type, binding each type parameter,
+// exactly as monomorphization does. False when the receiver is
+// not an instantiation of the pattern.
+bool unifySelfPattern(
+    const std::string& pattern, const std::string& concrete,
+    const std::set<std::string>& params, Substitution& subst) {
+    const std::string patternType = stripRefPrefix(pattern);
+    const std::string concreteType = stripRefPrefix(concrete);
+    if (params.contains(patternType)) {
+        const auto existing = subst.find(patternType);
+        if (existing != subst.end()) {
+            return existing->second == concreteType;
+        }
+        subst[patternType] = concreteType;
+        return true;
+    }
+    const auto patternHead = parseTypeHead(patternType);
+    const auto concreteHead = parseTypeHead(concreteType);
+    if (!patternHead.has_value() || !concreteHead.has_value()) {
+        return patternType == concreteType;
+    }
+    if (baseTail(patternHead->base) != baseTail(concreteHead->base)) {
+        return false;
+    }
+    if (patternHead->base.find("::") != std::string::npos &&
+        concreteHead->base.find("::") != std::string::npos &&
+        patternHead->base != concreteHead->base) {
+        return false;
+    }
+    if (patternHead->args.size() != concreteHead->args.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < patternHead->args.size(); ++i) {
+        if (!unifySelfPattern(
+                patternHead->args[i], concreteHead->args[i], params,
+                subst)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// One instantiation of a function: a concrete function (empty
+// substitution), a generic template at the type arguments a
+// reachable call site supplies, a generic-impl method at the
+// substitution its receiver unifies, or an outlined closure body
+// under its creator's substitution. The param-escape summary is
+// per instance, because whether a bound-contract dispatch inside
+// the body stores its argument depends on the concrete receiver
+// type the instantiation supplies: `run_bound[Stash]` escapes
+// where `run_bound[Caller]` only calls, in the same program.
+//
+// `abstractNames` are the type-parameter names in the
+// substitution values that no concrete instantiation has bound
+// yet. They only arise when lowering stamped no type arguments
+// for a generic call (the identity-substitution fallback);
+// a bound dispatch whose receiver still mentions one names no
+// implementation, so it stays optimistic and admission decides
+// after monomorphization, exactly as before this summary became
+// instantiation-sensitive.
+struct Instance {
+    size_t function = 0;
+    Substitution subst;
+    std::set<std::string> abstractNames;
+    std::vector<char> paramEscapes;
+};
+
+// Monomorphization caps distinct instantiations at 128 and
+// rejects beyond it by name at build; this summary stops
+// discovering generic instances past a slack cap and treats
+// forwarding to an undiscovered instance optimistically, so a
+// polymorphic-recursion program keeps its named build rejection
+// instead of a false CAT0202 or an unbounded expansion here.
+constexpr size_t kMaxGenericInstances = 256;
 
 struct EscapeAnalysis {
     std::vector<FunctionRef> functions;
     std::unordered_map<const MirFunction*, size_t> indexByFunction;
     const MirSignatures* signatures = nullptr;
-    ParamEscapes paramEscapes;
+    std::vector<Instance> instances;
+    std::unordered_map<std::string, size_t> instanceByKey;
+    size_t genericInstances = 0;
 
-    const FunctionRef* resolve(const MirCallInst& call) const {
+    std::optional<size_t> resolve(const MirCallInst& call) const {
         if (call.calleeSymbol.empty()) {
-            return nullptr;
+            return std::nullopt;
         }
         const auto found = signatures->bySymbol.find(call.calleeSymbol);
         if (found == signatures->bySymbol.end()) {
-            return nullptr;
+            return std::nullopt;
         }
         const auto index = indexByFunction.find(found->second);
         return index == indexByFunction.end()
-            ? nullptr
-            : &functions[index->second];
+            ? std::nullopt
+            : std::optional<size_t>(index->second);
     }
 
-    size_t indexOf(const FunctionRef& ref) const {
-        return static_cast<size_t>(&ref - functions.data());
+    std::optional<size_t> addInstance(
+        size_t function, Substitution subst,
+        std::set<std::string> abstractNames) {
+        std::string key = std::to_string(function);
+        for (const auto& [name, type] : subst) {
+            key += "|" + name + "=" + type;
+        }
+        key += "#";
+        for (const std::string& name : abstractNames) {
+            key += name + ",";
+        }
+        if (const auto found = instanceByKey.find(key);
+            found != instanceByKey.end()) {
+            return found->second;
+        }
+        if (!subst.empty() &&
+            genericInstances >= kMaxGenericInstances) {
+            return std::nullopt;
+        }
+        Instance instance;
+        instance.function = function;
+        instance.subst = std::move(subst);
+        instance.abstractNames = std::move(abstractNames);
+        instance.paramEscapes.assign(
+            functions[function].function->params.size(), 0);
+        if (!instance.subst.empty()) {
+            ++genericInstances;
+        }
+        const size_t index = instances.size();
+        instances.push_back(std::move(instance));
+        instanceByKey.emplace(std::move(key), index);
+        return index;
+    }
+
+    // Type-parameter names still abstract in the caller's
+    // context: names the caller's own substitution left unbound,
+    // plus the ones its substitution values carry.
+    std::set<std::string> callerAbstract(
+        size_t function, const Substitution& subst,
+        const std::set<std::string>& abstractNames) const {
+        std::set<std::string> abstract = abstractNames;
+        for (const std::string& param :
+             functions[function].function->typeParams) {
+            if (!subst.contains(param)) {
+                abstract.insert(param);
+            }
+        }
+        return abstract;
+    }
+
+    // The abstract names a callee substitution carries over from
+    // the caller: substitution values mentioning a name that is
+    // still abstract in the caller.
+    static std::set<std::string> carriedAbstract(
+        const Substitution& subst,
+        const std::set<std::string>& callerAbstractNames) {
+        std::set<std::string> carried;
+        for (const auto& [name, type] : subst) {
+            for (const std::string& abstract : callerAbstractNames) {
+                if (mentionsToken(type, abstract)) {
+                    carried.insert(abstract);
+                }
+            }
+        }
+        return carried;
+    }
+
+    // Identity substitution for a generic callee whose call site
+    // stamped no usable type arguments: the body is still
+    // summarized (a direct store escapes), but every bound
+    // dispatch inside stays abstract and optimistic.
+    std::optional<size_t> identityInstance(size_t function) {
+        Substitution subst;
+        std::set<std::string> abstractNames;
+        for (const std::string& param :
+             functions[function].function->typeParams) {
+            subst[param] = param;
+            abstractNames.insert(param);
+        }
+        return addInstance(
+            function, std::move(subst), std::move(abstractNames));
+    }
+
+    // Resolve a bound-contract dispatch (`v.run(f)` inside a
+    // generic template, an unresolved Generic.method) to the
+    // implementation instance this instantiation selects, using
+    // monomorphization's own receiver resolution: candidate
+    // methods by receiver base tail + member + contract + arity,
+    // exact module-qualified symbol first, a unique candidate
+    // otherwise, generic-impl substitution unified from the
+    // `self` pattern. Nullopt when the receiver is still
+    // abstract, no candidate resolves, the match is ambiguous,
+    // or the receiver is not an instantiation of the impl's
+    // `self` pattern -- every one of those is a named rejection
+    // at monomorphization/admission, so the summary stays
+    // optimistic rather than claiming a CAT0202 it cannot prove.
+    std::optional<size_t> boundDispatchInstance(
+        const MirCallInst& call, const Substitution& subst,
+        const std::set<std::string>& callerAbstractNames) {
+        if (!call.builtinReceiver.has_value()) {
+            return std::nullopt;
+        }
+        const std::string receiverType =
+            substituteType(call.builtinReceiver->type, subst);
+        for (const std::string& abstract : callerAbstractNames) {
+            if (mentionsToken(receiverType, abstract)) {
+                return std::nullopt;
+            }
+        }
+        const std::string member = tailSegment(call.callee);
+        const std::string stripped = stripRefPrefix(receiverType);
+        const auto head = parseTypeHead(stripped);
+        const std::string base = head.has_value() ? head->base : stripped;
+        const std::string wantedName = baseTail(base) + "." + member;
+        const std::string wantedSymbol = base + "." + member;
+        std::vector<size_t> candidates;
+        for (size_t f = 0; f < functions.size(); ++f) {
+            const MirFunction& fn = *functions[f].function;
+            if (fn.name == wantedName &&
+                fn.contractName == call.contractName &&
+                fn.params.size() == call.args.size() + 1) {
+                candidates.push_back(f);
+            }
+        }
+        std::optional<size_t> chosen;
+        for (const size_t f : candidates) {
+            if (functions[f].function->linkage.symbol == wantedSymbol) {
+                if (chosen.has_value()) {
+                    chosen = std::nullopt;
+                    break;
+                }
+                chosen = f;
+            }
+        }
+        if (!chosen.has_value() && candidates.size() == 1) {
+            chosen = candidates.front();
+        }
+        if (!chosen.has_value()) {
+            return std::nullopt;
+        }
+        const MirFunction& impl = *functions[*chosen].function;
+        if (impl.typeParams.empty()) {
+            return addInstance(*chosen, {}, {});
+        }
+        Substitution implSubst;
+        const std::set<std::string> params(
+            impl.typeParams.begin(), impl.typeParams.end());
+        if (impl.params.empty() ||
+            !unifySelfPattern(
+                impl.params.front().type, receiverType, params,
+                implSubst)) {
+            return std::nullopt;
+        }
+        return addInstance(
+            *chosen, implSubst,
+            carriedAbstract(implSubst, callerAbstractNames));
+    }
+
+    struct CalleeResolution {
+        std::optional<size_t> instance;
+        // No instance, but forwarding a derived value is not
+        // proven an escape either: bound dispatch that names no
+        // implementation in this instantiation, or an instance
+        // past the discovery cap. Admission/monomorphization
+        // decides those, by name, at build.
+        bool optimistic = false;
+    };
+
+    // Callee resolution is fixed per (instance, call): the
+    // substitution never changes and instances are never
+    // removed, so the fixpoint's repeated scans reuse it
+    // instead of rebuilding instance keys and rescanning bound
+    // candidates. Only the parameter summaries read live.
+    std::map<std::pair<size_t, const MirCallInst*>, CalleeResolution>
+        resolutionCache;
+
+    CalleeResolution calleeResolution(
+        size_t instanceIndex, const MirCallInst& call) {
+        const auto key = std::make_pair(instanceIndex, &call);
+        if (const auto found = resolutionCache.find(key);
+            found != resolutionCache.end()) {
+            return found->second;
+        }
+        const size_t function = instances[instanceIndex].function;
+        const Substitution subst = instances[instanceIndex].subst;
+        const std::set<std::string> abstractNames =
+            instances[instanceIndex].abstractNames;
+        CalleeResolution resolution =
+            calleeInstance(call, function, subst, abstractNames);
+        resolutionCache.emplace(key, resolution);
+        return resolution;
+    }
+
+    // The callee instance a call forwards to, under the caller's
+    // substitution. A generic free call instantiates its
+    // template at the stamped type arguments (substituted by the
+    // caller's own), a resolved generic method unifies its impl
+    // substitution from the receiver, an unresolved generic
+    // method is bound dispatch, and an outlined closure body
+    // inherits its creator's substitution.
+    CalleeResolution calleeInstance(
+        const MirCallInst& call, size_t callerFunction,
+        const Substitution& subst,
+        const std::set<std::string>& abstractNames) {
+        const std::string tag = call.builtinTag.value_or("");
+        const std::set<std::string> abstract =
+            callerAbstract(callerFunction, subst, abstractNames);
+        if (tag == "Closure.create" || tag == "Closure.create_move") {
+            const auto outlined = resolve(call);
+            if (!outlined.has_value()) {
+                return {std::nullopt, true};
+            }
+            return {
+                addInstance(*outlined, subst, abstract),
+                false};
+        }
+        const auto callee = resolve(call);
+        if (tag == "Generic.method" && !callee.has_value()) {
+            const auto bound =
+                boundDispatchInstance(call, subst, abstract);
+            return {bound, !bound.has_value()};
+        }
+        if (!callee.has_value()) {
+            // Builtin, foreign, print: no summary, and handing a
+            // derived value there is an escape, as admission
+            // treats it. (Only reached for a plain call; other
+            // builtin tags never consult this.)
+            return {std::nullopt, false};
+        }
+        const MirFunction& fn = *functions[*callee].function;
+        if (fn.typeParams.empty()) {
+            return {addInstance(*callee, {}, {}), false};
+        }
+        if (tag == "Generic.method" && call.builtinReceiver.has_value()) {
+            const std::string receiverType =
+                substituteType(call.builtinReceiver->type, subst);
+            Substitution implSubst;
+            const std::set<std::string> params(
+                fn.typeParams.begin(), fn.typeParams.end());
+            if (!fn.params.empty() &&
+                unifySelfPattern(
+                    fn.params.front().type, receiverType, params,
+                    implSubst) &&
+                implSubst.size() == fn.typeParams.size()) {
+                return {
+                    addInstance(
+                        *callee, implSubst,
+                        carriedAbstract(implSubst, abstract)),
+                    false};
+            }
+        }
+        if (call.typeArgs.size() == fn.typeParams.size()) {
+            Substitution calleeSubst;
+            for (size_t i = 0; i < fn.typeParams.size(); ++i) {
+                calleeSubst[fn.typeParams[i]] =
+                    substituteType(call.typeArgs[i], subst);
+            }
+            const auto instance = addInstance(
+                *callee, calleeSubst,
+                carriedAbstract(calleeSubst, abstract));
+            return {instance, !instance.has_value()};
+        }
+        const auto instance = identityInstance(*callee);
+        return {instance, !instance.has_value()};
+    }
+
+    // Reachable instances, mirroring monomorphization:
+    // ordinary functions are roots whether or not they are
+    // called (admission validates every admitted function); a
+    // generic template, generic-impl method, bound-contract
+    // implementation, or outlined closure body is reachable
+    // only through a reachable call that instantiates it, so an
+    // uninstantiated template's creations are not reported and
+    // a storing implementation no instantiation selects does
+    // not poison a call-only instantiation.
+    void discoverInstances() {
+        std::vector<size_t> work;
+        std::unordered_set<size_t> queued;
+        const auto enqueue = [&](std::optional<size_t> instance) {
+            if (instance.has_value() &&
+                queued.insert(*instance).second) {
+                work.push_back(*instance);
+            }
+        };
+        for (size_t f = 0; f < functions.size(); ++f) {
+            const MirFunction& function = *functions[f].function;
+            if (function.typeParams.empty() &&
+                !isOutlinedClosure(function)) {
+                enqueue(addInstance(f, {}, {}));
+            }
+        }
+        while (!work.empty()) {
+            const size_t index = work.back();
+            work.pop_back();
+            const size_t function = instances[index].function;
+            for (const MirBlock& block :
+                 functions[function].function->blocks) {
+                for (const MirInst& inst : block.insts) {
+                    const auto* call = std::get_if<MirCallInst>(&inst);
+                    if (call == nullptr) {
+                        continue;
+                    }
+                    const std::string tag =
+                        call->builtinTag.value_or("");
+                    if (!tag.empty() && tag != "Generic.call" &&
+                        tag != "Generic.method" &&
+                        tag != "Closure.create" &&
+                        tag != "Closure.create_move") {
+                        continue;
+                    }
+                    enqueue(calleeResolution(index, *call).instance);
+                }
+            }
+        }
     }
 
     // True when handing a derived value to parameter `param` of
-    // `callee` is proven non-escaping by the summary.
-    bool forwardsSafely(const FunctionRef& callee, size_t param) const {
-        const auto found = paramEscapes.find({indexOf(callee), param});
-        return found != paramEscapes.end() && !found->second;
+    // the resolved callee instance is proven non-escaping.
+    bool forwardsSafely(
+        const CalleeResolution& callee, size_t param) const {
+        if (callee.optimistic) {
+            return true;
+        }
+        if (!callee.instance.has_value()) {
+            return false;
+        }
+        const Instance& instance = instances[*callee.instance];
+        return param < instance.paramEscapes.size() &&
+            !instance.paramEscapes[param];
     }
 
-    // Tracks identities derived from `seed` inside `function`;
-    // true when a derived value escapes. The use classification
-    // mirrors admission's derived_value_escapes over LIR, with
-    // MIR binding initialization as the local-slot store.
-    bool derivedValueEscapes(
-        const MirFunction& function, const std::string& seed) const {
+    // Tracks identities derived from `seed` inside one instance
+    // of a function; true when a derived value escapes. The use
+    // classification mirrors admission's derived_value_escapes
+    // over LIR, with MIR binding initialization as the
+    // local-slot store. Only the call classification is
+    // instantiation-sensitive: forwarding is judged against the
+    // callee instance this substitution selects.
+    bool derivedValueEscapes(size_t instanceIndex, const std::string& seed) {
+        const size_t functionIndex = instances[instanceIndex].function;
+        const MirFunction& function = *functions[functionIndex].function;
         std::unordered_set<std::string> derived{seed};
         bool changed = true;
         while (changed) {
@@ -159,39 +678,19 @@ struct EscapeAnalysis {
                             }
                             continue;
                         }
-                        const FunctionRef* callee =
+                        const CalleeResolution callee =
                             tag.empty() || tag == "Generic.call" ||
                                     tag == "Generic.method"
-                                ? resolve(*call)
-                                : nullptr;
-                        // Bound-contract dispatch: an unresolved
-                        // Generic.method whose receiver type
-                        // mentions an enclosing type parameter
-                        // names no implementation in the program
-                        // (the concrete receiver decides after
-                        // monomorphization). Treating it as an
-                        // escape would false-reject a borrow
-                        // closure forwarded to a bound whose
-                        // instantiated implementation only calls
-                        // it, so it is optimistic here and
-                        // admission decides; every other
-                        // unresolved call is an escape.
-                        const bool boundDispatch =
-                            tag == "Generic.method" && callee == nullptr &&
-                            call->builtinReceiver.has_value() &&
-                            mentionsTypeParam(
-                                function,
-                                call->builtinReceiver->type);
+                                ? calleeResolution(instanceIndex, *call)
+                                : CalleeResolution{};
                         if (call->builtinReceiver.has_value() &&
                             isDerived(*call->builtinReceiver)) {
                             // A generic method's receiver is its
                             // `self` parameter (parameter 0); any
                             // other builtin receiver (push, alloc,
                             // Show, ...) keeps the value.
-                            if (!boundDispatch &&
-                                (callee == nullptr ||
-                                 tag != "Generic.method" ||
-                                 !forwardsSafely(*callee, 0))) {
+                            if (tag != "Generic.method" ||
+                                !forwardsSafely(callee, 0)) {
                                 return true;
                             }
                         }
@@ -207,10 +706,7 @@ struct EscapeAnalysis {
                             if (!isDerived(call->args[a])) {
                                 continue;
                             }
-                            if (!boundDispatch &&
-                                (callee == nullptr ||
-                                 !forwardsSafely(
-                                     *callee, a + paramOffset))) {
+                            if (!forwardsSafely(callee, a + paramOffset)) {
                                 return true;
                             }
                         }
@@ -230,8 +726,7 @@ struct EscapeAnalysis {
                         const auto* index =
                             std::get_if<MirStoreIndexInst>(&inst)) {
                         if (isDerived(index->object) ||
-                            isDerived(index->index) ||
-                            isDerived(index->value)) {
+                            isDerived(index->index)) {
                             return true;
                         }
                     } else if (
@@ -302,82 +797,48 @@ struct EscapeAnalysis {
         return false;
     }
 
-    // Fixpoint: a parameter escapes when the value derived from
-    // it escapes inside its function. Starting from
-    // non-escaping and only marking escapes keeps forwarding
-    // and (mutual) recursion admitted while a storing/returning
-    // callee poisons every parameter that forwards to it. Every
-    // parameter is summarized: a generic type parameter can be
-    // instantiated with a closure type, and the summary is only
-    // consulted for a borrow-closure argument, which type
-    // checking only admits where a closure value fits.
+    // Fixpoint over instances: a parameter of an instance
+    // escapes when the value derived from it escapes inside
+    // that instance. Starting from non-escaping and only
+    // marking escapes keeps forwarding and (mutual) recursion
+    // admitted while a storing/returning callee instance
+    // poisons every parameter that forwards to it -- and only
+    // those: the same template at a call-only instantiation
+    // stays clean. Every parameter is summarized: a generic
+    // type parameter can be instantiated with a closure type,
+    // and the summary is only consulted for a borrow-closure
+    // argument, which type checking only admits where a closure
+    // value fits.
     void computeParamEscapes() {
-        for (size_t f = 0; f < functions.size(); ++f) {
-            for (size_t p = 0;
-                 p < functions[f].function->params.size(); ++p) {
-                paramEscapes[{f, p}] = false;
-            }
-        }
         bool changed = true;
         while (changed) {
             changed = false;
-            for (size_t f = 0; f < functions.size(); ++f) {
-                const MirFunction& function = *functions[f].function;
+            for (size_t i = 0; i < instances.size(); ++i) {
+                const MirFunction& function =
+                    *functions[instances[i].function].function;
                 for (size_t p = 0; p < function.params.size(); ++p) {
-                    bool& escapes = paramEscapes[{f, p}];
-                    if (escapes) {
+                    if (instances[i].paramEscapes[p]) {
                         continue;
                     }
                     const std::string seed = identity(
                         function.params[p].bindingKey,
                         function.params[p].name);
-                    if (derivedValueEscapes(function, seed)) {
-                        escapes = true;
+                    if (derivedValueEscapes(i, seed)) {
+                        instances[i].paramEscapes[p] = 1;
                         changed = true;
                     }
                 }
             }
         }
     }
-
-    // Functions whose borrow-closure creations are reported:
-    // ordinary functions are roots (admission validates every
-    // admitted function, called or not); a generic template or
-    // an outlined closure body is reachable only when reachable
-    // code references its symbol, mirroring monomorphization
-    // dropping uninstantiated templates and unreferenced
-    // outlined bodies before admission.
-    std::unordered_set<size_t> reachableFunctions() const {
-        std::unordered_set<size_t> reachable;
-        std::vector<size_t> work;
-        for (size_t f = 0; f < functions.size(); ++f) {
-            const MirFunction& function = *functions[f].function;
-            if (function.typeParams.empty() &&
-                !isOutlinedClosure(function)) {
-                reachable.insert(f);
-                work.push_back(f);
-            }
-        }
-        while (!work.empty()) {
-            const size_t f = work.back();
-            work.pop_back();
-            for (const MirBlock& block : functions[f].function->blocks) {
-                for (const MirInst& inst : block.insts) {
-                    const auto* call = std::get_if<MirCallInst>(&inst);
-                    if (call == nullptr || call->calleeSymbol.empty()) {
-                        continue;
-                    }
-                    const FunctionRef* callee = resolve(*call);
-                    if (callee != nullptr &&
-                        reachable.insert(indexOf(*callee)).second) {
-                        work.push_back(indexOf(*callee));
-                    }
-                }
-            }
-        }
-        return reachable;
-    }
 };
+
+bool isBorrowCreation(const MirInst& inst) {
+    const auto* call = std::get_if<MirCallInst>(&inst);
+    return call != nullptr && call->builtinTag.has_value() &&
+        *call->builtinTag == "Closure.create" && !call->args.empty() &&
+        call->result.has_value();
+}
 
 } // namespace
 
@@ -394,24 +855,14 @@ std::vector<MirFinding> checkMirClosureEscapes(
             }
         }
     }
-    const std::unordered_set<size_t> reachable =
-        analysis.reachableFunctions();
     // The summary is only consulted for a borrow-capture
-    // creation in reachable code; a program without one (the
-    // common case) pays no fixpoint.
+    // creation; a program without one anywhere (the common
+    // case) pays no instance discovery or fixpoint.
     bool anyBorrowCreation = false;
-    for (size_t f = 0; f < analysis.functions.size() && !anyBorrowCreation;
-         ++f) {
-        if (!reachable.contains(f)) {
-            continue;
-        }
-        for (const MirBlock& block :
-             analysis.functions[f].function->blocks) {
+    for (const FunctionRef& ref : analysis.functions) {
+        for (const MirBlock& block : ref.function->blocks) {
             for (const MirInst& inst : block.insts) {
-                const auto* call = std::get_if<MirCallInst>(&inst);
-                if (call != nullptr && call->builtinTag.has_value() &&
-                    *call->builtinTag == "Closure.create" &&
-                    !call->args.empty()) {
+                if (isBorrowCreation(inst)) {
                     anyBorrowCreation = true;
                     break;
                 }
@@ -420,35 +871,68 @@ std::vector<MirFinding> checkMirClosureEscapes(
                 break;
             }
         }
+        if (anyBorrowCreation) {
+            break;
+        }
     }
     if (!anyBorrowCreation) {
+        return {};
+    }
+    analysis.discoverInstances();
+    // A creation only inside an uninstantiated template or an
+    // unreferenced outlined body is dropped by monomorphization
+    // before admission, so it is not reported here either.
+    bool reachableCreation = false;
+    for (const Instance& instance : analysis.instances) {
+        const MirFunction& function =
+            *analysis.functions[instance.function].function;
+        for (const MirBlock& block : function.blocks) {
+            for (const MirInst& inst : block.insts) {
+                if (isBorrowCreation(inst)) {
+                    reachableCreation = true;
+                    break;
+                }
+            }
+            if (reachableCreation) {
+                break;
+            }
+        }
+        if (reachableCreation) {
+            break;
+        }
+    }
+    if (!reachableCreation) {
         return {};
     }
     analysis.computeParamEscapes();
 
     std::vector<MirFinding> findings;
-    for (size_t f = 0; f < analysis.functions.size(); ++f) {
-        if (!reachable.contains(f)) {
-            continue;
-        }
-        const FunctionRef& ref = analysis.functions[f];
+    // One finding per creation site, however many instances of
+    // its creator escape: the diagnostic names the creation,
+    // and a second instantiation escaping the same creation is
+    // the same user error at the same span.
+    std::set<std::pair<size_t, std::pair<size_t, size_t>>> reported;
+    for (size_t i = 0; i < analysis.instances.size(); ++i) {
+        const size_t functionIndex = analysis.instances[i].function;
+        const FunctionRef& ref = analysis.functions[functionIndex];
         const MirFunction& function = *ref.function;
-        for (const MirBlock& block : function.blocks) {
-            for (const MirInst& inst : block.insts) {
-                const auto* call = std::get_if<MirCallInst>(&inst);
-                if (call == nullptr || !call->builtinTag.has_value() ||
-                    *call->builtinTag != "Closure.create" ||
-                    call->args.empty() || !call->result.has_value()) {
+        for (size_t b = 0; b < function.blocks.size(); ++b) {
+            const MirBlock& block = function.blocks[b];
+            for (size_t n = 0; n < block.insts.size(); ++n) {
+                const MirInst& inst = block.insts[n];
+                if (!isBorrowCreation(inst) ||
+                    reported.contains({functionIndex, {b, n}})) {
                     // Non-capturing closures own no environment
                     // and may escape freely; `move` closures own
                     // their captures. Only a borrow capture can
                     // dangle.
                     continue;
                 }
-                if (!analysis.derivedValueEscapes(
-                        function, *call->result)) {
+                const auto* call = std::get_if<MirCallInst>(&inst);
+                if (!analysis.derivedValueEscapes(i, *call->result)) {
                     continue;
                 }
+                reported.insert({functionIndex, {b, n}});
                 MirFinding finding;
                 finding.severity = MirFindingSeverity::Definite;
                 finding.code = "borrow-closure-escape";

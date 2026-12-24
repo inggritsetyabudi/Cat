@@ -247,7 +247,7 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                     const std::string builtin_hint =
                         (contract == "Hash" || contract == "Equal")
                             ? hashEqualTutorHint(fieldType, contract)
-                            : builtinNoShowDefaultHint(fieldType, contract);
+                            : noShowDefaultHint(fieldType, contract);
                     reportError(
                         span,
                         "Cannot derive '" + contract + "' for '" + typeName +

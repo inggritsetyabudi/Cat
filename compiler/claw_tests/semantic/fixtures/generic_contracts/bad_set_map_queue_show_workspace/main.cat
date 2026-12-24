@@ -1,0 +1,11 @@
+import src.lib.{ Holder, make_holder, show_it, make_scores }
+
+fn main() {
+    val holder = make_holder()
+    println(holder.show())
+    var queue = Queue[Int32].default()
+    queue.push(1)
+    println(show_it(ref queue))
+    val scores = make_scores()
+    println(f"scores={scores}")
+}

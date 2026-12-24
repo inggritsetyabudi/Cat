@@ -1,0 +1,38 @@
+// The legal neighbours of the staged container Show stay
+// legal: `len()`/`scan` over Set/Map/Queue, empty
+// `Default` for all three, and `Show` for Vec/Maybe and a
+// derived shape holding a Vec.
+@derive(Show)
+shape Bag {
+    items: Vec[Int32]
+}
+
+fn main() {
+    var numbers = set(1, 2)
+    println(numbers.len())
+    scan item over numbers {
+        println(item)
+    }
+    var scores = map{1: 2}
+    println(scores.len())
+    scan entry over scores {
+        println(entry.0)
+        println(entry.1)
+    }
+    var queue = Queue[Int32].default()
+    queue.push(3)
+    println(queue.len())
+    scan item over queue {
+        println(item)
+    }
+    var empty_set = Set[Int32].default()
+    var empty_map = Map[Int32, Int32].default()
+    var empty_queue = Queue[Int32].default()
+    println(empty_set.len() + empty_map.len() + empty_queue.len())
+    var values = vec[1, 2]
+    println(values.show())
+    var maybe_value: Maybe[Int32] = Some(3)
+    println(f"{maybe_value} {values}")
+    val bag = Bag { items: vec[4] }
+    println(bag.show())
+}

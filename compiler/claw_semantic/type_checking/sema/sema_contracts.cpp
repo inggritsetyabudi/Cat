@@ -93,6 +93,55 @@ std::string hashEqualTutorHint(const ResolvedType& type,
 
 std::string builtinNoShowDefaultHint(const ResolvedType& type,
                                      const std::string& contract) {
+    if (contract == "Show" &&
+        (type.name == "Set" || type.name == "Map" ||
+         type.name == "Queue")) {
+        // No text form for these containers is decided yet, so
+        // `Show` is staged and rejected here in `check` (never
+        // left to a backend admission rejection). Neither
+        // `@derive` nor a hand-written `implements` can fix it:
+        // type and contract are both builtin, so the orphan
+        // rule rejects the block. The tutor names the surface
+        // that exists today: `len()` and `scan`.
+        if (type.name == "Map") {
+            return " Hint: '" + type.describe() +
+                   "' does not implement `Show` yet: no text "
+                   "form for a `Map` is decided, so the "
+                   "container itself is not shown. Show its "
+                   "size with `len()`, or walk it with "
+                   "`scan entry over value { ... }` and show "
+                   "`entry.0` and `entry.1` instead.";
+        }
+        return " Hint: '" + type.describe() +
+               "' does not implement `Show` yet: no text form "
+               "for a `" + type.name +
+               "` is decided, so the container itself is not "
+               "shown. Show its size with `len()`, or walk it "
+               "with `scan item over value { ... }` and show "
+               "each element instead.";
+    }
+    if (contract == "Show" &&
+        (type.name == "Vec" || type.name == "Array" ||
+         type.name == "Span" || type.name == "Range" ||
+         type.name == "Maybe" || type.name == "Result" ||
+         type.name == "Tuple" || type.name == "Anchor")) {
+        // A showing container over a non-showing element
+        // (`Vec[Set[Int32]]`, `Maybe[Map[K, V]]`): name the
+        // nested blocker and its tutor, never `@derive(Show)`
+        // on the builtin container, which the orphan rule
+        // would reject. `Array[T, N]` recurses on `T` only;
+        // the length parameter is not a shown value.
+        const size_t count =
+            type.name == "Array" ? std::min<size_t>(1, type.params.size())
+                                 : type.params.size();
+        for (size_t i = 0; i < count; ++i) {
+            const std::string nested =
+                builtinNoShowDefaultHint(type.params[i], contract);
+            if (!nested.empty()) {
+                return nested;
+            }
+        }
+    }
     if (type.name == "Anchor") {
         // Anchor shows as its construction only when the payload
         // shows, and has no Default at all; neither is fixed by
@@ -421,6 +470,87 @@ bool SemanticAnalyzer::typeImplementsContract(
                              bounds.empty() ? currentBounds : bounds);
 }
 
+std::string SemanticAnalyzer::noShowDefaultHint(
+    const ResolvedType& type, const std::string& contract) const {
+    std::vector<std::string> visiting;
+    return noShowDefaultHint(type, contract, visiting);
+}
+
+std::string SemanticAnalyzer::noShowDefaultHint(
+    const ResolvedType& type, const std::string& contract,
+    std::vector<std::string>& visiting) const {
+    if (const std::string builtin =
+            builtinNoShowDefaultHint(type, contract);
+        !builtin.empty()) {
+        return builtin;
+    }
+    if (contract != "Show") {
+        return "";
+    }
+    // A user shape/choice whose Show is blocked inside: a
+    // `@derive(Show)` field/payload, or a generic instantiation
+    // (`Box[Set[Int32]]`, imported or local) whose substituted
+    // member is a staged container. Name that blocker's tutor;
+    // the generic fallback would suggest deriving a type that
+    // already derives, or an `implements` block the orphan
+    // rule rejects when the type is imported. A recursive type
+    // cycles through a heap indirection, so a type already
+    // being searched contributes no new blocker.
+    // Growing generic recursion (`S[T] { x: Vec[S[Vec[T]]] }`)
+    // mints a new instantiation key per level, so the visiting
+    // stack alone never closes it; bound the search depth like
+    // satisfiesContract does.
+    if (visiting.size() >= 64) {
+        return "";
+    }
+    const std::string key = type.describeQualified();
+    if (std::find(visiting.begin(), visiting.end(), key) !=
+        visiting.end()) {
+        return "";
+    }
+    visiting.push_back(key);
+    std::string hint;
+    if (const ShapeInfo* shape = lookupShapeForType(type)) {
+        const auto bindings =
+            buildTypeBindings(shape->typeParams, type.params);
+        for (const std::string& fieldName : shape->fieldOrder) {
+            const auto fieldIt = shape->fields.find(fieldName);
+            if (fieldIt == shape->fields.end()) {
+                continue;
+            }
+            hint = noShowDefaultHint(
+                substituteType(fieldIt->second, bindings), contract,
+                visiting);
+            if (!hint.empty()) {
+                break;
+            }
+        }
+    } else if (const ChoiceInfo* choice = lookupChoiceForType(type)) {
+        const auto bindings =
+            buildTypeBindings(choice->typeParams, type.params);
+        for (const std::string& variantName : choice->variantOrder) {
+            const auto variantIt = choice->variants.find(variantName);
+            if (variantIt == choice->variants.end()) {
+                continue;
+            }
+            for (const ResolvedType& payload :
+                 variantIt->second.payloadTypes) {
+                hint = noShowDefaultHint(
+                    substituteType(payload, bindings), contract,
+                    visiting);
+                if (!hint.empty()) {
+                    break;
+                }
+            }
+            if (!hint.empty()) {
+                break;
+            }
+        }
+    }
+    visiting.pop_back();
+    return hint;
+}
+
 bool SemanticAnalyzer::satisfiesContract(
     const ResolvedType& type,
     const std::string& contract,
@@ -495,17 +625,29 @@ bool SemanticAnalyzer::satisfiesContract(
             }
             return true;
         };
-        if (type.name == "Vec" || type.name == "Set" || type.name == "Queue") {
+        if (type.name == "Vec") {
             // The default collection is empty, so `Default` needs
             // nothing of the element type; showing one shows its
-            // elements. (Set/Map key contracts are gated where a
-            // key is constructed or used, not by `default()`'s
-            // element type alone -- validateCollectionKeyType
-            // runs on the construction call itself.)
+            // elements.
             return show ? allParams(1) : type.params.size() == 1;
         }
+        if (type.name == "Set" || type.name == "Queue") {
+            // `Show` is staged: no text form for these containers
+            // is decided, so they do not satisfy `Show` at all
+            // and every Show position (`.show()`, f-string,
+            // `@derive(Show)` field, `T: Show` bound, nested in
+            // a showing container) rejects in `check` with the
+            // `scan`/`len()` tutor -- never at backend
+            // admission. `Default` is the empty container and
+            // needs nothing of the element type. (Set/Map key
+            // contracts are gated where a key is constructed or
+            // used, not by `default()`'s element type alone --
+            // validateCollectionKeyType runs on the
+            // construction call itself.)
+            return !show && type.params.size() == 1;
+        }
         if (type.name == "Map") {
-            return show ? allParams(2) : type.params.size() == 2;
+            return !show && type.params.size() == 2;
         }
         if (type.name == "Array") {
             return type.params.size() == 2 &&
@@ -805,7 +947,7 @@ void SemanticAnalyzer::checkBoundChecks(
         } else if (check.contract == "Hash" || check.contract == "Equal") {
             hint = hashEqualTutorHint(check.actual, check.contract);
         } else if (check.contract == "Show" || check.contract == "Default") {
-            hint = builtinNoShowDefaultHint(check.actual, check.contract);
+            hint = noShowDefaultHint(check.actual, check.contract);
             if (!hint.empty()) {
                 // fall through with the builtin tutor
             } else {
