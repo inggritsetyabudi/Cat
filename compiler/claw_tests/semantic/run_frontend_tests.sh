@@ -524,6 +524,42 @@ if [[ "$nested_tuple_destructuring_hir_output" != *"val ((left, middle), right) 
   exit 1
 fi
 
+echo "[hir/golden] completeness: foreign, cast, try, closure, escapes"
+hir_completeness_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_hir_completeness.cat" | tr -d '\r')"
+if ! diff -u "$FIXTURE_DIR/revise_hir_completeness.hir.golden" <(printf '%s\n' "$hir_completeness_output"); then
+  echo "HIR completeness output differs from the golden" >&2
+  exit 1
+fi
+count_case
+if [[ "$hir_completeness_output" == *"[...]"* ]] ||
+   [[ "$hir_completeness_output" == *"<unknown>"* ]] ||
+   [[ "$hir_completeness_output" != *"hir.foreign c fn abs(value: Int32) -> Int32"* ]] ||
+   [[ "$hir_completeness_output" != *"val payload: Anchor[String] = try"* ]] ||
+   [[ "$hir_completeness_output" != *"val second: Anchor[String] = try"* ]] ||
+   [[ "$hir_completeness_output" != *"|x: Int32| captures(factor: Int32)"* ]] ||
+   [[ "$hir_completeness_output" != *"move |y: Int32| captures(var total: Int32)"* ]] ||
+   [[ "$hir_completeness_output" != *"(total as Int64) : Int64"* ]] ||
+   [[ "$hir_completeness_output" != *'val text: ref Str = "quote \" tab\t newline\n end" : ref Str'* ]] ||
+   [[ "$hir_completeness_output" != *'f"total={total : Int32} braces={{{{}}}}" : String'* ]] ||
+   [[ "$hir_completeness_output" != *"Arena[Int32].new() : Arena[Int32]"* ]] ||
+   [[ "$hir_completeness_output" != *"Pool[Int32, 4].new() : Pool[Int32, 4]"* ]] ||
+   [[ "$hir_completeness_output" != *"assign deferred : Int32 <- total : Int32"* ]]; then
+  echo "HIR completeness fixture dropped or placeholder-rendered a form" >&2
+  echo "$hir_completeness_output" >&2
+  exit 1
+fi
+
+echo "[hir/pass] workspace HIR covers every module, not only the entry"
+hir_workspace_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_cross_module_methods")"
+count_case
+if [[ "$hir_workspace_output" != *"import src.point.{Point, Size}"* ]] ||
+   [[ "$hir_workspace_output" != *"hir.shape share Point"* ]] ||
+   [[ "$hir_workspace_output" != *"hir.fn share sum(self: ref Point) -> Int32"* ]]; then
+  echo "workspace HIR did not cover the imported module declarations" >&2
+  echo "$hir_workspace_output" >&2
+  exit 1
+fi
+
 echo "[hir/pass] test_frontend/revise_surface.cat"
 revise_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_surface.cat")"
 if [[ "$revise_hir_output" != *"hir.module revise_surface"* ]] ||
@@ -543,6 +579,13 @@ run_check_fail "cross-module method Span keeps its owner borrowed" "$FIXTURE_DIR
 run_check_fail "cross-module method ref keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_cross_module_method_ref_reassign" "Cannot assign to \`h\` while \`h\` is still borrowed"
 run_check_fail "cross-module method argument-sourced Span keeps the argument owner borrowed" "$FIXTURE_DIR/revise_bad_cross_module_method_arg_source" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
 run_check_pass "cross-module method borrow used before owner mutation stays legal" "$FIXTURE_DIR/revise_cross_module_method_borrow"
+run_check_pass "cross-module borrow sources are proven from the defining body" "$FIXTURE_DIR/revise_cross_module_borrow_precision"
+run_check_pass "Maybe/Result carrier returns and generic-bound forwarding" "$FIXTURE_DIR/revise_borrow_carrier_returns.cat"
+run_check_fail "Maybe[Span] carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_owner_push.cat" "Cannot create ref mut view of \`h.values\` while \`h\` is still borrowed"
+run_check_fail "branch-retargeted carrier keeps both owners borrowed" "$FIXTURE_DIR/revise_bad_borrow_branch_assign.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
+run_check_fail "Vec cannot store a borrow carrier element" "$FIXTURE_DIR/revise_bad_vec_borrow_carrier.cat" "borrowed element type 'Maybe[Span[Int32]]' cannot be stored"
+run_check_fail "generic substitution cannot nest a borrow carrier" "$FIXTURE_DIR/revise_bad_generic_nested_carrier.cat" "stores a borrowed view inside another type"
+run_check_fail "same-named local sibling does not prove an imported method" "$FIXTURE_DIR/revise_bad_cross_module_sibling_collision" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
 run_check_pass "shared contract and its implementations export across modules" "$FIXTURE_DIR/revise_cross_module_contracts"
 run_check_pass "shared contract bound keeps its identity through an alias" "$FIXTURE_DIR/revise_cross_module_contract_bounds"
 run_check_fail "non-shared contract stays in its defining module" "$FIXTURE_DIR/revise_bad_private_contract_import" "does not share item 'Greeter'"
@@ -700,7 +743,7 @@ run_check_fail "test_frontend/revise_bad_str_search_receiver.cat" "$FIXTURE_DIR/
 run_check_pass "test_frontend/revise_error_handling.cat" "$FIXTURE_DIR/revise_error_handling.cat"
 echo "[hir/pass] test_frontend/revise_error_handling.cat"
 revise_try_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_error_handling.cat")"
-if [[ "$revise_try_hir_output" != *"val value = try step("* ]] ||
+if [[ "$revise_try_hir_output" != *"val value: Int32 = try step("* ]] ||
    [[ "$revise_try_hir_output" != *"else err"* ]] ||
    [[ "$revise_try_hir_output" != *"return Ok("* ]]; then
   echo "revised error-handling HIR did not reflect the expected try/Result surface" >&2
@@ -710,7 +753,7 @@ fi
 run_check_pass "test_native/revise_try_contract.cat" "$SCRIPT_DIR/../codegen/native/fixtures/revise_try_contract.cat"
 echo "[hir/pass] test_native/revise_try_contract.cat"
 try_contract_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_try_contract.cat")"
-if [[ "$try_contract_hir_output" != *"val inner_result = try nested() : Result[Result[Int32, String], String]"* ]] ||
+if [[ "$try_contract_hir_output" != *"val inner_result: Result[Int32, String] = try nested() : Result[Result[Int32, String], String]"* ]] ||
    [[ "$try_contract_hir_output" != *"return inner_result : Result[Int32, String]"* ]]; then
   echo "try HIR did not preserve exactly one Result layer" >&2
   exit 1
@@ -719,7 +762,7 @@ fi
 run_check_pass "try error type through imported item alias" "$FIXTURE_DIR/revise_try_error_alias"
 echo "[hir/pass] try error type through imported item alias"
 try_alias_hir_output="$("$CLAW_EXE" hir "$FIXTURE_DIR/revise_try_error_alias")"
-if [[ "$try_alias_hir_output" != *"val value = try produce()"* ]]; then
+if [[ "$try_alias_hir_output" != *"val value: Int32 = try produce()"* ]]; then
   echo "try HIR rejected or lost the canonical identity of an imported generic error type" >&2
   exit 1
 fi
@@ -919,7 +962,7 @@ run_check_fail "arena_final/try_get_mut_scalar_write_through_reset" "$arena_fina
 run_check_fail "arena_final/discard_try_alloc" "$arena_final_dir/revise_bad_arena_final_discard_try_alloc.cat" "the \`Maybe\` from \`try_alloc\` must be used"
 run_check_fail "arena_final/discard_try_get" "$arena_final_dir/revise_bad_arena_final_discard_try_get.cat" "the \`Result\` from \`try_get\` must be used"
 run_check_fail "arena_final/immutable_alloc" "$arena_final_dir/revise_bad_arena_final_immutable_alloc.cat" "\`alloc\` needs a mutable arena"
-run_check_fail "arena_final/pool" "$arena_final_dir/revise_bad_arena_final_pool.cat" "is not a constructor"
+run_check_fail "arena_final/unknown_constructor" "$arena_final_dir/revise_bad_arena_final_unknown_constructor.cat" "has no constructor"
 run_check_fail "arena_final/unknown_method" "$arena_final_dir/revise_bad_arena_final_unknown_method.cat" "Type 'Arena' does not provide method 'frobnicate'"
 run_check_fail "arena_final/id_order" "$arena_final_dir/revise_bad_arena_final_id_order.cat" "handles support \`==\` and \`!=\` only"
 run_check_fail "arena_final/arity" "$arena_final_dir/revise_bad_arena_final_arity.cat" "expects 1 argument, got 0"
@@ -1061,8 +1104,8 @@ run_check_fail "fstring/unterminated" "$closure_fstring_dir/revise_bad_fstring_u
 count_case
 closure_hir="$("$CLAW_EXE" hir "$closure_fstring_dir/revise_closure_basic.cat")"
 if [[ "$closure_hir" != *"fn(Int32) -> Int32"* ||
-      "$closure_hir" != *"captures(factor)"* ||
-      "$closure_hir" != *"move |x| captures(base)"* ]]; then
+      "$closure_hir" != *"captures(factor: Int32)"* ||
+      "$closure_hir" != *"move |x: Int32| captures(base: Int32)"* ]]; then
   echo "closure HIR did not track fn type / captures" >&2
   echo "$closure_hir" >&2
   exit 1
@@ -1446,8 +1489,8 @@ done
 
 run_check_pass "Str Range[Int32] indexing, get Maybe provenance, and UTF-8 boundaries" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_str_range_views.cat"
-run_check_fail "legacy public Str.slice(start,length) is removed" \
-  "$FIXTURE_DIR/revise_bad_str_legacy_slice.cat" "Type 'Str' does not provide method 'slice'."
+run_check_fail "String sub-view near miss tutors byte-range view" \
+  "$FIXTURE_DIR/revise_bad_string_subview_method.cat" "take a byte-range view"
 run_check_fail "Maybe[ref Str] from Str.get cannot escape a local receiver" \
   "$FIXTURE_DIR/revise_bad_str_range_local_return.cat" \
   "Borrowed-returning functions must return a view derived from one of their borrowed parameters."
@@ -1803,37 +1846,23 @@ run_check_fail "pick branch after a binding branch is unreachable" \
 run_check_fail "pick binding pattern over a temporary asks for a local" \
   "$FIXTURE_DIR/revise_bad_pick_binding_temporary.cat" \
   "bind the picked value to a local first"
-run_check_fail "legacy Str.byte_at is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_str_byte_at.cat" \
-  "\`Str.byte_at(...)\` is not part of Cat"
-run_check_fail "legacy Str.first_byte is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_str_first_byte.cat" \
-  "\`Str.first_byte(...)\` is not part of Cat"
-run_check_fail "legacy Str.last_byte is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_str_last_byte.cat" \
-  "\`Str.last_byte(...)\` is not part of Cat"
-run_check_fail "legacy Str.find_byte is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_str_find_byte.cat" \
-  "\`Str.find_byte(...)\` is not part of Cat"
-run_check_fail "legacy Str.count_byte is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_str_count_byte.cat" \
-  "\`Str.count_byte(...)\` is not part of Cat"
-run_check_fail "legacy Str.contains_byte is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_str_contains_byte.cat" \
-  "\`Str.contains_byte(...)\` is not part of Cat"
+run_check_fail "unknown Str method gets the generic text tutor" \
+  "$FIXTURE_DIR/revise_bad_str_unknown_method.cat" \
+  "help: text is UTF-8 and a byte position is not a character position"
 run_check_fail "unratified String.has_capacity is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_string_has_capacity.cat" \
   "\`String.has_capacity(...)\` is not available in Cat yet"
 run_check_fail "unratified Vec.has_capacity is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_vec_has_capacity.cat" \
   "\`Vec.has_capacity(...)\` is not available in Cat yet"
-run_check_fail "unratified Span.slice is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_span_slice.cat" \
-  "\`Span.slice(...)\` is not available in Cat yet"
+run_check_fail "unknown Span method gets the generic span tutor" \
+  "$FIXTURE_DIR/revise_bad_span_unknown_method.cat" \
+  "take a sub-span from the owning collection"
 # Collections: vec[...] over plain scalar elements is implemented; staged
-# set/map literals, constructors and registered-but-unlowered
-# collection methods are rejected by name in check, never left to
-# fail in a backend.
+# set/map literals and registered-but-unlowered collection methods
+# are rejected by name in check, never left to fail in a backend.
+# Vec/Set/Map have no constructor names: an unknown associated name
+# gets the generic builtin-type diagnostic tutoring the literal.
 run_check_pass "vec literal plain slice checks" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_vec_literal.cat"
 run_check_fail "empty vec literal without context asks for annotation" \
@@ -1937,9 +1966,9 @@ run_check_fail "staged map literal is rejected by name" \
 run_check_fail "staged Queue.new is rejected by name" \
   "$FIXTURE_DIR/revise_bad_queue_new_staged.cat" \
   "\`Queue.new(...)\` cannot be used: Queue has no native lowering yet"
-run_check_fail "removed Vec.new is rejected by name" \
-  "$FIXTURE_DIR/revise_bad_vec_new_staged.cat" \
-  "\`Vec.new(...)\` cannot be used: Vec is constructed with the \`vec[...]\` literal"
+run_check_fail "unknown Vec associated name gets the generic literal tutor" \
+  "$FIXTURE_DIR/revise_bad_vec_unknown_constructor.cat" \
+  "construct one with the \`vec[...]\` literal"
 run_check_fail "staged Map method is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_map_len_staged.cat" \
   "\`Map.len(...)\` is not available in Cat yet"
@@ -2533,6 +2562,9 @@ run_check_fail "String.to_string points at clone()" \
 run_check_fail "Str.to_string arity is checked" \
   "$FIXTURE_DIR/revise_bad_str_to_string_arity.cat" \
   "expects 0 arguments, got 1"
+run_check_fail "Vec sub-view near miss points at span/try_span" \
+  "$FIXTURE_DIR/revise_bad_vec_subview_method.cat" \
+  "values.try_span(start, end)"
 run_check_fail "String.from(Str literal) points at to_string()" \
   "$FIXTURE_DIR/revise_bad_string_from_str_literal.cat" \
   '`String.from` does not take a `Str` source'
@@ -2554,9 +2586,6 @@ run_check_fail "String.from(String) points at clone()" \
 run_check_fail "String.from() arity names the staged status" \
   "$FIXTURE_DIR/revise_bad_string_from_arity.cat" \
   '`String.from` is staged for a future non-`Str` source'
-run_check_fail "Vec.slice points at span/try_span" \
-  "$FIXTURE_DIR/revise_bad_vec_slice.cat" \
-  "values.try_span(start, end)"
 run_check_pass "x.to[T]() safe integer conversion checks" \
   "$FIXTURE_DIR/revise_to_conversion.cat"
 run_check_fail "to[Char]() points at Char.from" \

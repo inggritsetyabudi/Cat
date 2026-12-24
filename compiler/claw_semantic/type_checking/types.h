@@ -182,6 +182,14 @@ struct FunctionSignature {
     std::string contractName;
     std::string contractIdentity;
     std::optional<size_t> viewReturnSourceParam;
+    // True when `viewReturnSourceParam` was proven from the
+    // defining body (local semantic analysis, or the export
+    // summary's body provenance walk), not merely derived
+    // conservatively from the signature. Only a proven source
+    // lets a caller bind exactly that owner; a conservative
+    // source keeps every candidate owner borrowed. SIZE_MAX
+    // means a proven static return borrowing no owner.
+    bool viewReturnSourceProven = false;
     std::vector<std::string> scopeParams;
     std::optional<size_t> scopeReturnSourceParam;
     bool isExternal = false;
@@ -464,6 +472,19 @@ ResolvedType substituteType(
     const std::unordered_map<std::string, ResolvedType>& bindings);
 void collectNamedScopeNames(const ResolvedType& type, std::vector<std::string>& names);
 void populateFunctionScopeMetadata(FunctionSignature& signature);
+// True for a type that carries a borrow of some owner: a view
+// (`ref T`, `Str`), a `Span`, or the Maybe/Result wrappers the
+// borrow checker treats as carriers.
+bool typeCarriesBorrow(const ResolvedType& type);
+// Conservative signature-only derivation of
+// `viewReturnSourceParam` for a callable whose body is not
+// available here (contract methods, export summaries before
+// body provenance): a borrowed receiver is source 0 (counting
+// `self`), otherwise the one borrowed/carrier parameter, and
+// SIZE_MAX when no input can be borrowed from. Ambiguous
+// multi-source signatures stay unset so call sites keep every
+// candidate owner borrowed. Never sets the proven flag.
+void deriveConservativeViewReturnSource(FunctionSignature& signature);
 bool sameType(const ResolvedType& left, const ResolvedType& right);
 bool isNumericTypeName(const std::string& name);
 bool isIntegerLikeTypeName(const std::string& name);

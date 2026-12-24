@@ -670,11 +670,13 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
                 &node->backendBindingKey);
             branch.bindingKeys.back() = node->backendBindingKey;
         }
+        ++conditionalDepth;
         if (valueRequired) {
             branchTypes.push_back(analyzeBlockValue(branch.body.get(), expectedType));
         } else {
             analyzeBlock(branch.body.get());
         }
+        --conditionalDepth;
         exitSemanticScope();
     }
 

@@ -1,0 +1,28 @@
+// A borrow returned from a user method whose receiver is an
+// anonymous temporary (`make().view()`) must not be stored in
+// a named binding: the temporary owner is destroyed at the
+// end of the statement, so the view would outlive it. The AST
+// pass rejects the builtin form (`"...".to_string().as_str()`)
+// but cannot name this root, so the MIR gate rejects it as a
+// CAT0202 user diagnostic, never an internal error.
+// run_mir_check_tests.sh pins the mir-check definite finding
+// and the lir gate framing.
+shape Box {
+    text: String
+}
+
+implements Box {
+    fn view(self: ref) -> Str {
+        return self.text.as_str()
+    }
+}
+
+fn make() -> Box {
+    return Box { text: "hello".to_string() }
+}
+
+fn main() -> Int32 {
+    val part = make().view()
+    println(part)
+    return 0
+}

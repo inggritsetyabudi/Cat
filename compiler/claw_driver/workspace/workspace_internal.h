@@ -6,7 +6,13 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
+
+namespace claw::frontend {
+struct FnDecl;
+}
 
 namespace claw::workspace {
 
@@ -38,6 +44,35 @@ void pushContractDiagnostic(
     const std::string& dependencyRoot,
     const std::string& itemName,
     const std::string& message);
+
+// Sibling callables of one defining module, for the export
+// summary's borrow-provenance body walk. Methods are keyed
+// `ImplType.method`: a same-named method on another type is a
+// different callable and must never prove a call site.
+struct BorrowSibling {
+    const FnDecl* fn = nullptr;
+    std::string implType;
+};
+using BorrowSiblingRegistry =
+    std::unordered_map<std::string, std::vector<BorrowSibling>>;
+// Local shape field types by shape name then field name, as
+// (type head, element head), so `self.values.span()` knows
+// the receiver is a Vec.
+using BorrowShapeFields = std::unordered_map<
+    std::string,
+    std::unordered_map<std::string,
+                       std::pair<std::string, std::string>>>;
+
+// Fills an exported signature's borrow-return source: proven
+// exactly from the defining body when the walk can, otherwise
+// the conservative signature derivation.
+void deriveExportedViewReturnSource(
+    FunctionSignature& signature, const FnDecl* fn,
+    const std::string& selfType,
+    const std::unordered_set<std::string>& statics,
+    const BorrowSiblingRegistry& methods,
+    const BorrowSiblingRegistry& functions,
+    const BorrowShapeFields& shapeFields);
 
 bool canSourceViewReturnFromParam(const ResolvedType& returnType, const ResolvedType& paramType);
 

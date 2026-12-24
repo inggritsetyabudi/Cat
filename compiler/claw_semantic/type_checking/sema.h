@@ -93,8 +93,19 @@ private:
     const ExprStmt* implicitTailExpr = nullptr;
     std::optional<size_t> currentViewReturnSourceParam;
     bool currentViewReturnSeen = false;
+    // Cleared when a carrier source in this body forwards an
+    // unproven (conservative) signature source, e.g. a contract
+    // method whose implementation may borrow a different
+    // candidate than the signature derivation names. The
+    // function's own source then stays unproven too, so call
+    // sites keep every candidate owner borrowed.
+    mutable bool currentViewReturnSourceProven = true;
     int loopDepth = 0;
     int rawDepth = 0;
+    // > 0 while analyzing a branch/loop/short-circuit operand
+    // whose assignments may not execute; a carrier assignment
+    // there merges sources instead of replacing them.
+    int conditionalDepth = 0;
     // True only while resolving a `foreign c` signature, where the
     // `raw CStr` spelling is legal; everywhere else it is rejected.
     bool inForeignSignature = false;
@@ -309,6 +320,13 @@ private:
     bool canBorrowExprAsRefMut(const Expr* expr) const;
     bool isRawAddressType(const ResolvedType& type) const;
     bool typeContainsBorrowedStorage(const ResolvedType& type) const;
+    // True when a borrowed carrier is nested inside another
+    // type constructor (Vec[Maybe[Span[T]]], Box[Str], ...):
+    // only the tracked whole carriers may hold a borrow, and
+    // generic substitution must not smuggle one into storage
+    // whose owner no borrow token tracks.
+    bool typeStoresBorrowedCarrier(const ResolvedType& type) const;
+    void updateViewSource(Symbol& sym, const Expr* value);
     bool typeUsesOnlyNamedScope(const ResolvedType& type, std::string_view scopeName) const;
     bool typeContainsScopeName(const ResolvedType& type) const;
     bool typeIsMustUse(const ResolvedType& type) const;

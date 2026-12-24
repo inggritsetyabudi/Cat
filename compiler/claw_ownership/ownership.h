@@ -439,7 +439,7 @@ private:
         const std::string& scrutineeCarrierKey = {});
     // True when a value of this type owns data anywhere inside it
     // (including a nested choice payload such as Maybe[String]).
-    bool pickTypeContainsOwned(const ResolvedType& type, std::unordered_set<std::string>& visiting);
+    bool pickTypeContainsOwned(const ResolvedType& type, std::unordered_set<std::string>& visiting, int depth = 0);
 
     void enterScope(const BlockStmt* block = nullptr, ScopeKind kind = ScopeKind::Normal);
     void exitScope();

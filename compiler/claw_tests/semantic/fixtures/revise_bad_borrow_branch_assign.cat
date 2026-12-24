@@ -1,0 +1,23 @@
+// A carrier retargeted inside a branch may borrow either
+// parameter afterwards; the signature source stays unproven
+// and the caller keeps both owners borrowed.
+fn choose(flag: Bool, a: ref Vec[Int32], b: ref Vec[Int32]) -> Span[Int32] {
+    var s = a.span()
+    val n = if flag {
+        s = b.span()
+        1
+    } else {
+        2
+    }
+    println(n)
+    return s
+}
+
+fn main() {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val sp = choose(true, ref a, ref b)
+    b.push(10)
+    println(sp[0])
+    println(a[0])
+}

@@ -47,6 +47,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     const ExprStmt* previousImplicitTailExpr = implicitTailExpr;
     const auto previousViewReturnSourceParam = currentViewReturnSourceParam;
     const bool previousViewReturnSeen = currentViewReturnSeen;
+    const bool previousViewReturnSourceProven = currentViewReturnSourceProven;
     const int previousRawDepth = rawDepth;
     const size_t previousNamedScopeCount = namedBorrowScopes.size();
     const size_t previousActiveNamedScopeCount = activeNamedScopes.size();
@@ -62,6 +63,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     implicitTailExpr = nullptr;
     currentViewReturnSourceParam.reset();
     currentViewReturnSeen = false;
+    currentViewReturnSourceProven = true;
     rawDepth = 0;
     // Generic definition checking (PRD section 22 point 1): the
     // body is checked once against the declared bounds, so method
@@ -237,6 +239,9 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         auto signatureIt = analysisResult.functionSignatures.find(fn);
         if (signatureIt != analysisResult.functionSignatures.end()) {
             signatureIt->second.viewReturnSourceParam = currentViewReturnSourceParam;
+            signatureIt->second.viewReturnSourceProven =
+                currentViewReturnSourceParam.has_value() &&
+                currentViewReturnSourceProven;
             // A method must not clobber a same-named free function.
             analysisResult.functionsByName[
                 receiverTypeName.empty() ? fn->name : receiverTypeName + "." + fn->name] =
@@ -263,6 +268,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     implicitTailExpr = previousImplicitTailExpr;
     currentViewReturnSourceParam = previousViewReturnSourceParam;
     currentViewReturnSeen = previousViewReturnSeen;
+    currentViewReturnSourceProven = previousViewReturnSourceProven;
     rawDepth = previousRawDepth;
     exitSemanticScope();
 }

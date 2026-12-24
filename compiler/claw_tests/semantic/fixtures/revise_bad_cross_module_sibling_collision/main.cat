@@ -1,0 +1,11 @@
+import src.lib.{ Holder, make_holder }
+import src.mid.{ wrap }
+
+fn main() {
+    var h = make_holder()
+    var v = vec[7, 8, 9]
+    val sp = wrap(ref h, ref v)
+    v.push(10)
+    println(sp[0])
+    println(h.values[0])
+}

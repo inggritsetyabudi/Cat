@@ -373,14 +373,18 @@ DirectFieldInfo require_field(
 void validate_field(FunctionContext& context, const LirFieldInst& field) {
     require_proven_safe(context, field.safety, "field access");
     if (field.address) {
-        // Place address of a ref mut projection borrow: the result is
-        // the view, and a shared-ref object cannot lend a mutable place.
-        if (!starts_with(normalize_direct_type(field.type), "ref mut ")) {
+        // Place address of a projection borrow: the result is
+        // the view itself, shared or mutable. A shared-ref
+        // object cannot lend a mutable place.
+        const std::string result_type = normalize_direct_type(field.type);
+        if (!starts_with(result_type, "ref mut ") &&
+            !starts_with(result_type, "ref ")) {
             reject_admission(context.where() + ": field address result type '" +
-                field.type + "' is not a ref mut view.");
+                field.type + "' is not a ref view.");
         }
         const std::string object_type = normalize_direct_type(field.object.type);
-        if (starts_with(object_type, "ref ") &&
+        if (starts_with(result_type, "ref mut ") &&
+            starts_with(object_type, "ref ") &&
             !starts_with(object_type, "ref mut ")) {
             reject_admission(context.where() + ": field address through a shared '" +
                 field.object.type + "' view is not supported by the native "

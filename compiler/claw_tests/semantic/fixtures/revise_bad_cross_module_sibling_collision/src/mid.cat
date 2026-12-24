@@ -1,0 +1,16 @@
+import src.lib.{ Holder }
+
+// A same-named local method with a different borrow source
+// must not prove the imported Holder.view call below.
+shape Local { values: Vec[Int32] }
+
+implements Local {
+    fn view(self: ref, other: ref Vec[Int32]) -> Span[Int32] {
+        println(other.len())
+        return self.values.span()
+    }
+}
+
+share fn wrap(h: ref Holder, v: ref Vec[Int32]) -> Span[Int32] {
+    return h.view(ref v)
+}

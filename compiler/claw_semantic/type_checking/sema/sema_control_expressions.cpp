@@ -23,6 +23,8 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
         reportError(ifExpr, "'if' as a value requires an 'else' branch.");
     }
 
+    std::vector<ResolvedType> branchTypes;
+    ++conditionalDepth;
     if (!valueRequired) {
         enterSemanticScope();
         analyzeBlock(ifExpr->thenBlock.get());
@@ -34,7 +36,6 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
         }
         type = makePlainType("Unit");
     } else {
-        std::vector<ResolvedType> branchTypes;
         enterSemanticScope();
         branchTypes.push_back(analyzeBlockValue(ifExpr->thenBlock.get(), expectedType));
         exitSemanticScope();
@@ -43,6 +44,9 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
             branchTypes.push_back(analyzeBlockValue(ifExpr->elseBlock.get(), expectedType));
             exitSemanticScope();
         }
+    }
+    --conditionalDepth;
+    if (valueRequired) {
         type = ifExpr->elseBlock
             ? unifyBranchTypes(ifExpr, branchTypes, expectedType, "if expression")
             : branchTypes.front();

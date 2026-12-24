@@ -1,4 +1,4 @@
 fn main() {
     val text: Str = "hello"
-    println(text.first_byte())
+    println(text.frobnicate())
 }

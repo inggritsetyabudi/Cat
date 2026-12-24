@@ -1,0 +1,19 @@
+// Generic substitution must not smuggle a borrow carrier
+// into storage: Vec[T] with T = Maybe[Span[Int32]] is the
+// same untracked owner as a written Vec[Maybe[Span[Int32]]].
+shape Holder { values: Vec[Int32] }
+
+implements Holder {
+    fn maybe_view(self: ref) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+}
+
+fn bag[T](x: T) -> Vec[T] { return vec[x] }
+
+fn main() {
+    var h = Holder { values: vec[7, 8, 9] }
+    var b = bag(h.maybe_view())
+    h.values.push(10)
+    println(b.len())
+}

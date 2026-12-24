@@ -1,0 +1,16 @@
+// A Vec cannot store a borrow carrier element: no borrow
+// token would track the owner behind the stored view.
+shape Holder { values: Vec[Int32] }
+
+implements Holder {
+    fn maybe_view(self: ref) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+}
+
+fn main() {
+    var h = Holder { values: vec[7, 8, 9] }
+    var bag = vec[h.maybe_view()]
+    h.values.push(10)
+    println(bag.len())
+}

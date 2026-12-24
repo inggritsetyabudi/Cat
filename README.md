@@ -55,7 +55,7 @@ fn main() -> Int32 {
 
 ## Build and run
 
-The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK, and `claw build` defaults to `llvm-direct-lld`: LIR goes directly through the LLVM Module API and LLD links in-process, with **no external `clang`** and no silent fallback. The legacy `--native-backend=clang` path and the C runtime were retired on 2026-12-20 (Fase 3): selecting that flag is rejected with `error[CAT0302]`, whose help names the default `llvm-direct-lld` backend. `-DCLAW_WITHOUT_LLVM=ON` is the explicit frontend-only variant (check/fmt/doc/mir-check and IR inspection work; native build/run are rejected honestly — rebuild with the exact LLVM SDK 23.1.3 for native builds). See [Building Claw](docs/getting_started/BUILDING.md) for dependencies and troubleshooting.
+The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK, and `claw build` defaults to `llvm-direct-lld`: LIR goes directly through the LLVM Module API and LLD links in-process, with **no external `clang`** and no silent fallback. `llvm-direct-lld` is the only backend. `-DCLAW_WITHOUT_LLVM=ON` is the explicit frontend-only variant (check/fmt/doc/mir-check and IR inspection work; native build/run are rejected honestly — rebuild with the exact LLVM SDK 23.1.3 for native builds). See [Building Claw](docs/getting_started/BUILDING.md) for dependencies and troubleshooting.
 
 ```bash
 cmake -S . -B build-product -G Ninja \

@@ -528,7 +528,7 @@ bool callsBorrowingMethodOnOwnedTemporary(const SemanticAnalyzer& sema, const Ex
         return false;
     }
     const bool returnsBorrowFromReceiver = method->viewReturnFromReceiver ||
-        (method->function.viewReturnSourceParam.has_value() && *method->function.viewReturnSourceParam == SIZE_MAX) ||
+        (method->function.viewReturnSourceParam.has_value() && *method->function.viewReturnSourceParam == 0) ||
         (method->function.scopeReturnSourceParam.has_value() && *method->function.scopeReturnSourceParam == SIZE_MAX);
     return returnsBorrowFromReceiver && isOwnedTemporaryExpression(sema, receiver);
 }
@@ -596,7 +596,7 @@ bool expressionReturnsBorrowFromOwnedTemporary(const SemanticAnalyzer& sema, con
         const bool returnsBorrowFromReceiver = method.has_value() &&
             (method->viewReturnFromReceiver ||
              (method->function.viewReturnSourceParam.has_value() &&
-              *method->function.viewReturnSourceParam == SIZE_MAX) ||
+              *method->function.viewReturnSourceParam == 0) ||
              (method->function.scopeReturnSourceParam.has_value() &&
               *method->function.scopeReturnSourceParam == SIZE_MAX));
         if (returnsBorrowFromReceiver && member &&

@@ -128,7 +128,7 @@ void defineShow(RuntimeIr& rt, const PrintKind& kind) {
         auto* two = llvm::BasicBlock::Create(rt.context, "two", fn);
         auto* three = llvm::BasicBlock::Create(rt.context, "three", fn);
         auto* four = llvm::BasicBlock::Create(rt.context, "four", fn);
-        const auto byteAt = [&](int index, llvm::Value* value) {
+        const auto storeByte = [&](int index, llvm::Value* value) {
             auto* at = rt.builder.CreateInBoundsGEP(
                 rt.i8Ty, buffer, {i64(index)});
             rt.builder.CreateStore(rt.builder.CreateTrunc(value, rt.i8Ty), at);
@@ -161,22 +161,22 @@ void defineShow(RuntimeIr& rt, const PrintKind& kind) {
             rt.builder.CreateICmpULT(arg, llvm::ConstantInt::get(rt.i32Ty, 0x10000)),
             three, four);
         rt.builder.SetInsertPoint(one);
-        byteAt(0, arg);
+        storeByte(0, arg);
         rt.builder.CreateRet(i64(1));
         rt.builder.SetInsertPoint(two);
-        byteAt(0, lead(0xC0, 6));
-        byteAt(1, cont(0));
+        storeByte(0, lead(0xC0, 6));
+        storeByte(1, cont(0));
         rt.builder.CreateRet(i64(2));
         rt.builder.SetInsertPoint(three);
-        byteAt(0, lead(0xE0, 12));
-        byteAt(1, cont(6));
-        byteAt(2, cont(0));
+        storeByte(0, lead(0xE0, 12));
+        storeByte(1, cont(6));
+        storeByte(2, cont(0));
         rt.builder.CreateRet(i64(3));
         rt.builder.SetInsertPoint(four);
-        byteAt(0, lead(0xF0, 18));
-        byteAt(1, cont(12));
-        byteAt(2, cont(6));
-        byteAt(3, cont(0));
+        storeByte(0, lead(0xF0, 18));
+        storeByte(1, cont(12));
+        storeByte(2, cont(6));
+        storeByte(3, cont(0));
         rt.builder.CreateRet(i64(4));
         return;
     }

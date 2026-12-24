@@ -1,0 +1,87 @@
+// Borrow-carrier returns from a method: the payload's borrow
+// source passes through Some/Ok, a None path borrows no owner,
+// and forwarding a view through a generic bound or a plain
+// helper keeps the same owner borrowed.
+contract Viewer { fn view(self: ref) -> Span[Int32] }
+
+shape Holder {
+    values: Vec[Int32]
+    name: String
+    value: Int32
+}
+
+implements Holder with Viewer {
+    fn view(self: ref) -> Span[Int32] { return self.values.span() }
+}
+
+implements Holder {
+    fn maybe_view(self: ref) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+
+    fn maybe_name(self: ref) -> Maybe[Str] {
+        return Some(self.name.as_str())
+    }
+
+    fn result_ref(self: ref) -> Result[ref Int32, ArenaError] {
+        return Ok(ref self.value)
+    }
+
+    fn result_span_at(self: ref) -> Result[ref Int32, ArenaError] {
+        return Ok(ref self.values.span()[1])
+    }
+
+    fn maybe_view_if(self: ref, flag: Bool) -> Maybe[Span[Int32]] {
+        if flag { return Some(self.values.span()) }
+        return None
+    }
+}
+
+fn grab[T](h: ref T) -> Span[Int32] with T: Viewer { return h.view() }
+
+fn grab2(h: ref Holder) -> Span[Int32] { return h.view() }
+
+fn pass_result(r: Result[ref Int32, ArenaError]) -> Result[ref Int32, ArenaError] {
+    return r
+}
+
+fn main() {
+    var h = Holder { values: vec[1, 2, 3], name: "cat".to_string(), value: 41 }
+    val sp = h.maybe_view()
+    pick sp {
+        Some(s) { println(s[0] + s[2]) }
+        None { println(0) }
+    }
+    val nm = h.maybe_name()
+    pick nm {
+        Some(s) { println(s) }
+        None { println("none") }
+    }
+    val r = h.result_ref()
+    pick r {
+        Ok(v) { println(v + 1) }
+        Fail(_) { println(0) }
+    }
+    val sp2 = h.maybe_view_if(false)
+    pick sp2 {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    val sp3 = grab(ref h)
+    println(sp3[1])
+    val sp4 = grab2(ref h)
+    println(sp4[2])
+    val rtmp = h.result_ref()
+    val r2 = pass_result(rtmp)
+    pick r2 {
+        Ok(v) { println(v + 1) }
+        Fail(_) { println(0) }
+    }
+    val r3 = h.result_span_at()
+    pick r3 {
+        Ok(v) { println(v + 7) }
+        Fail(_) { println(0) }
+    }
+    h.values.push(4)
+    println(h.values[3])
+}

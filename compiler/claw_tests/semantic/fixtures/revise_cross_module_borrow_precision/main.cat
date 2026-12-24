@@ -1,0 +1,17 @@
+import src.lib.{ Holder, make_holder, pick_second }
+
+fn main() {
+    var h = make_holder()
+    var v = vec[7, 8, 9]
+    val sp = h.view_of(ref v)
+    h.values.push(4)
+    println(sp[0])
+    val t = h.label()
+    h = make_holder()
+    println(t)
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val sp2 = pick_second(ref a, ref b)
+    a.push(4)
+    println(sp2[0])
+}
