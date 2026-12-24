@@ -777,11 +777,26 @@ ADMITTED = {
         "2\ntrue\nfalse\ntrue\n1\ntrue\n2\n2\ntrue\n"
         "false\n3\n7\ntrue\ntrue\ntrue\nfalse\n2\n1\n2\n"
         "false\ntrue\ntrue\n"
-        "1\n2\n10\nfalse\n0\ntrue\nnone\n1\n1\n"
+        "1\n2\n99\nfalse\n0\ntrue\nnone\n1\n1\n"
         "5\n5\n0\ntrue\nnone\n1\n2\n2\ntrue\n"
         "3\n1\n2\n3\n4\n0\ntrue\n50\ntrue\n"
         "false\n50\nfalse\ntrue\n3\n5\n11\n2\ntrue\n"
         "false\ntrue\ntrue\ntrue\nstored\n5\n"),
+    # Adversarial audit regressions: duplicate Map literal
+    # replaces the value in place, Map.get over a nested
+    # container/Pool value picks through Maybe[ref V], and
+    # Hash/Equal spell lowercase like Show/Default.
+    "smq-audit-native": (
+        FIXTURES / "revise_smq_audit_native.cat",
+        "2\n1\n99\n2\n20\n2\na\nnew\nb\nbee\n"
+        "none\n2\na\nbb\n1\nnone\ndeep\n1\n1\n"
+        "none\nin-pool\n1\ntrue\nfalse\n1\n1\n2\n1\n2\n"),
+    # Hand-written Hash/Equal travel with their shared shape
+    # across a module boundary (constant hash, Equal by id).
+    "smq-cross-module-manual-key": (
+        FRONTEND / "revise_smq_cross_module_manual_key" / "main.cat",
+        "0\ntrue\ntrue\nfalse\ntrue\n2\n1\na\n2\nb\n"
+        "none\none\n1\nfirst\nuno\n"),
     "span-owned-elements": (
         FIXTURES / "revise_span_owned_elements.cat",
         "4\n2\n4\n9\n5\n3\nfalse\n3\n5\n-1\n1\n3\n3\n4\n1\n-2\n"),
@@ -1001,15 +1016,27 @@ PANICS = {
     "pool-full-abort": (
         FIXTURES / "revise_pool_full_abort.cat", False, "1\n",
         "fatal: Pool is full"),
+    # Stale and out-of-bounds share one combined message, so the
+    # same stale-id program prints byte-identical stderr in debug
+    # (generation check) and release (bounds check only).
     "pool-stale-get-panic": (
         FIXTURES / "revise_pool_stale_get_panic.cat", False, "1\n",
-        "panic: pool id is stale"),
+        "panic: pool id is invalid for this pool: it is stale"),
+    "pool-stale-get-panic-release": (
+        FIXTURES / "revise_pool_stale_get_panic.cat", True, "1\n",
+        "panic: pool id is invalid for this pool: it is stale"),
+    "arena-stale-get-panic": (
+        FIXTURES / "revise_arena_stale_get_panic.cat", False, "1\n",
+        "panic: arena id is invalid for this arena: it is stale"),
+    "arena-stale-get-panic-release": (
+        FIXTURES / "revise_arena_stale_get_panic.cat", True, "1\n",
+        "panic: arena id is invalid for this arena: it is stale"),
     "pool-foreign-get-panic": (
         FIXTURES / "revise_pool_foreign_get_panic.cat", False, "1\n",
         "panic: pool id belongs to a different pool"),
     "pool-oob-get-panic": (
         FIXTURES / "revise_pool_oob_get_panic.cat", True, "1\n3\n",
-        "panic: pool id is out of bounds"),
+        "panic: pool id is invalid for this pool: it is stale"),
     # Second take() on one static panics in every mode.
     "pool-static-take-twice": (
         FIXTURES / "revise_pool_static_take_twice.cat", False, "0\n",
@@ -1102,9 +1129,10 @@ REJECTED = {
     # Closure escape rejections (PRD section 22 point 10): a
     # borrow-capture closure that escapes its owner rejects
     # with a coded CAT diagnostic -- CAT0202 from the frontend
-    # ownership pass or, for the parameter store only admission
-    # can see, from admission itself; a direct store into a
-    # collection rejects at `check` (sema CAT0114). Owned
+    # ownership pass or the MIR param-escape summary (the
+    # parameter store included, at `check` and build alike); a
+    # direct store into a collection rejects at `check` (sema
+    # CAT0114). Owned
     # signatures (including a field signature) stay staged by
     # name. Sentinels stay intact; borrow captures of owned
     # values that stay local and owned closure collection

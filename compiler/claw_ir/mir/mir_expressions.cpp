@@ -1011,8 +1011,18 @@ MirValue lowerExpr(
         // Identity only for a resolved local/imported declaration:
         // builtin, runtime print, and foreign calls keep their own
         // resolution metadata and must not claim a module symbol.
+        // A generic call/method is a resolved declaration too (the
+        // template or generic-impl method), so it carries the
+        // identity under its Generic.call/Generic.method tag:
+        // monomorphization resolves the template by symbol first,
+        // and the MIR closure-escape summary resolves the callee
+        // whose parameter summary decides the escape.
+        const bool genericCall = callBuiltinTag.has_value() &&
+            (*callBuiltinTag == "Generic.call" ||
+             *callBuiltinTag == "Generic.method");
         const std::string calleeSymbol =
-            callableSignature && !callBuiltinTag.has_value() &&
+            callableSignature &&
+                    (!callBuiltinTag.has_value() || genericCall) &&
                     !callExternalInfo.has_value() && callee != "print" &&
                     callee != "println"
                 ? callableSignature->identity

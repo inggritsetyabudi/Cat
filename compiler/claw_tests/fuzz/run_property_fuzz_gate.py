@@ -63,12 +63,13 @@ appended after them. Families:
            returned/stored/pushed/assigned outside its owner's
            scope, captured by a returned move closure, passed
            through a generic identity, owner reused after a `move`
-           capture, and mutating a borrow capture. Families whose
-           rejection lives at native admission rather than `check`
-           are kind `*-reject-build`: the product build must reject
-           them with the pinned coded CAT diagnostic (the
-           no-LLVM check-only run can only assert the check
-           property for those).
+           capture, and mutating a borrow capture. Every closure
+           reject family rejects at `check` with a coded CAT
+           diagnostic (the param-escape summary closed the last
+           admission-only family, stored through a parameter, on
+           24 Des 2026); the generic `-reject-build` kind remains
+           for a future family whose rejection lives at native
+           admission rather than `check`.
 - mutate   seeded mutations of valid sources (truncation, byte
            flips/insertions/deletions, token duplication, nesting,
            giant literals, invalid UTF-8). Property: `claw check`
@@ -523,8 +524,10 @@ fn main() -> Int32 {
                     expect_text="panic: static value was already taken")
     elif family == 9:
         # Release `get` keeps only the bounds check: an id past
-        # the live length after reset+realloc panics out of
-        # bounds (debug would report the stale generation).
+        # the live length after reset+realloc panics with the
+        # combined invalid-id message (the same text debug prints
+        # for the stale generation; neither mode claims the other
+        # mode's cause).
         defect = ("    var pool: Pool[Int32, 2] = Pool[Int32, 2].new()\n"
                   f"    val first = pool.alloc({k})\n"
                   f"    val second = pool.alloc({k + 1})\n"
@@ -533,17 +536,18 @@ fn main() -> Int32 {
                   f"    val fresh = pool.alloc({k + 2})\n"
                   "    println(pool.get(fresh))\n"
                   "    println(pool.get(second))")
-        expect_text = "panic: pool id is out of bounds"
+        expect_text = "panic: pool id is invalid for this pool: it is stale"
     else:
         # Stale arena id with no realloc: release bounds check
-        # fires (index past the reset length), still a named
-        # panic, never a silent read.
+        # fires (index past the reset length) with the combined
+        # invalid-id message debug prints for staleness, still a
+        # named panic, never a silent read.
         defect = ("    var arena: Arena[Int32] = Arena[Int32].new()\n"
                   f"    val id = arena.alloc({k})\n"
                   "    println(arena.get(id))\n"
                   "    arena.reset()\n"
                   "    println(arena.get(id))")
-        expect_text = "panic: arena id is out of bounds"
+        expect_text = "panic: arena id is invalid for this arena: it is stale"
     src = f"""fn main() -> Int32 {{
     println("before")
 {defect}
@@ -1193,14 +1197,10 @@ fn main() -> Int32 {{
                 f"{len(word)}\n{len(word)}\n{len(word2)}\n")
 
 
-# Closure reject families whose rejection is only visible at native
-# admission (build), not at `claw check`: the parameter store
-# (family 9), where only the admission param-escape proof sees that
-# the callee stores its closure argument; that rejection is a coded
-# CAT0202 diagnostic. Same-scope Vec/Arena stores (families 8/10)
-# are rejected by `check` (CAT0114) since 24 Des 2026, like every
-# other escape family.
-CLOSURE_REJECT_BUILD_FAMILIES = {9}
+# Every closure reject family rejects at `claw check`: same-scope
+# Vec/Arena stores (families 8/10) by sema CAT0114 and the
+# parameter store (family 9) by the frontend param-escape
+# summary CAT0202, both since 24 Des 2026.
 
 
 def gen_closure_reject(rng, i):
@@ -1319,9 +1319,9 @@ fn main() -> Int32 {{
     return 0
 }}
 """
-    elif family == 9:  # escape: stored through a parameter (admission)
-        # `check` cannot see the callee's store; native admission's
-        # param-escape proof rejects it as a coded CAT0202.
+    elif family == 9:  # escape: stored through a parameter
+        # The frontend param-escape summary sees the callee's
+        # store and rejects it at `check` as a coded CAT0202.
         base = rng.randint(1, 90)
         src = f"""fn store(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {{
     var fs: Vec[fn(Int32) -> Int32] = vec[]
@@ -1350,13 +1350,7 @@ fn main() -> Int32 {{
     return 0
 }}
 """
-    kind = "closure-reject-build" \
-        if family in CLOSURE_REJECT_BUILD_FAMILIES else "closure-reject"
-    expect = ("error[CAT0202]: This borrow-capture closure "
-              "escapes its owner") \
-        if family in CLOSURE_REJECT_BUILD_FAMILIES else None
-    return Case(f"closure-reject-{family}-{i}", kind, src,
-                expect_text=expect)
+    return Case(f"closure-reject-{family}-{i}", "closure-reject", src)
 
 
 # ------------------------------------------------------------------

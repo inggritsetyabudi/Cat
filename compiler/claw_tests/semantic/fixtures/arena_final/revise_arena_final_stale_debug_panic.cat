@@ -1,6 +1,10 @@
 // Arena final S1 runtime: a stale Id (issued before reset) passed to get is a
 // logic bug. Debug builds panic on the generation check:
-//   panic: arena id is stale: it was issued before the last `reset()`
+//   panic: arena id is invalid for this arena: it is stale (issued before
+//   the last `reset()`), belongs to a different arena, or is out of bounds;
+//   use `try_get` or `try_get_mut` to handle an invalid id
+// (the same combined message the release bounds check prints; debug proves
+// staleness, release proves only bounds, so neither claims the other's cause)
 // Release builds keep only the bounds check, so after the slot is refilled
 // this reads the new payload instead; that result must not be relied on.
 // This fixture compiles; it is a debug-runtime expectation, not a rejection.

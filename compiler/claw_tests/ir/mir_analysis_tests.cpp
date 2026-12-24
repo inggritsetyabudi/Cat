@@ -10,6 +10,7 @@
 #include "mir_analysis_test_helpers.h"
 
 #include "claw_frontend/diagnostics/diagnostics.h"
+#include "claw_ir/mir/analysis/closure_escape/mir_closure_escape.h"
 
 namespace {
 
@@ -246,6 +247,113 @@ void testParamLikeBinding() {
            "param double drop is definite");
 }
 
+// Whole-program param-escape summary: a borrow-capture creation
+// handed to a storing parameter (directly or through a
+// forwarding parameter) is a definite borrow-closure-escape;
+// call-only, `move`, and an uninstantiated generic template's
+// creation are not.
+void testClosureEscapeSummary() {
+    const auto closureParam = [] {
+        MirParam param;
+        param.name = "f";
+        param.type = "fn(Int32) -> Int32";
+        return param;
+    };
+    const auto namedFn = [](const std::string& name,
+                            std::vector<MirInst> insts) {
+        MirFunction f = fn({block("entry", std::move(insts))});
+        f.name = name;
+        f.linkage.symbol = "test::" + name;
+        return f;
+    };
+    const auto callTo = [](const std::string& callee,
+                           const std::string& arg) {
+        MirCallInst call;
+        call.callee = callee;
+        call.calleeSymbol = "test::" + callee;
+        call.args = {value(arg)};
+        call.type = "Unit";
+        return call;
+    };
+    const auto create = [](const std::string& result, bool move,
+                           size_t line) {
+        MirCallInst call;
+        call.result = result;
+        call.callee = "closure#0";
+        call.calleeSymbol = "test::closure#0";
+        call.args = {value("base")};
+        call.type = "fn(Int32) -> Int32";
+        call.builtinTag =
+            move ? "Closure.create_move" : "Closure.create";
+        call.span = IrSpan{line, 5};
+        return call;
+    };
+
+    MirCallInst push;
+    push.callee = "fs.push";
+    push.builtinTag = "Vec.push";
+    push.builtinReceiver = value("fs");
+    push.args = {value("f")};
+    push.type = "Unit";
+    MirFunction store = namedFn("store", {push, ret()});
+    store.params = {closureParam()};
+
+    MirCallInst closureCall;
+    closureCall.result = "%t0";
+    closureCall.callee = "f";
+    closureCall.builtinTag = "Closure.call";
+    closureCall.builtinReceiver = value("f");
+    closureCall.args = {value("1")};
+    closureCall.type = "Int32";
+    MirFunction apply = namedFn("apply", {closureCall, ret()});
+    apply.params = {closureParam()};
+
+    MirFunction forward = namedFn("forward", {callTo("store", "f"), ret()});
+    forward.params = {closureParam()};
+
+    // Uninstantiated template: monomorphization drops it before
+    // admission, so its creation is not reported.
+    MirFunction wrap = namedFn(
+        "wrap", {create("%t0", false, 40), callTo("store", "%t0"), ret()});
+    wrap.typeParams = {"T"};
+
+    MirFunction main = namedFn("main", {
+        create("%t0", false, 10), callTo("store", "%t0"),
+        create("%t1", false, 11), callTo("apply", "%t1"),
+        create("%t2", false, 12), callTo("forward", "%t2"),
+        create("%t3", true, 13), callTo("store", "%t3"),
+        ret(),
+    });
+
+    MirProgram program;
+    program.entryModule = "test";
+    MirModule module;
+    module.name = "test";
+    module.sourcePath = "src/test.cat";
+    module.decls.push_back(store);
+    module.decls.push_back(apply);
+    module.decls.push_back(forward);
+    module.decls.push_back(wrap);
+    module.decls.push_back(main);
+    program.modules.push_back(module);
+
+    const MirSignatures signatures = buildMirSignatures(program);
+    const std::vector<MirFinding> findings =
+        checkMirClosureEscapes(program, signatures);
+    expect(findings.size() == 2,
+           "storing and forwarding params escape, call-only/move/"
+           "dead-template do not");
+    expect(hasCode(findings, "borrow-closure-escape",
+                   MirFindingSeverity::Definite),
+           "closure escape is definite");
+    expect(findings.size() == 2 && findings[0].span.line == 10 &&
+               findings[1].span.line == 12,
+           "escape spans point at the creations");
+    expect(findings.size() == 2 &&
+               findings[0].sourcePath == "src/test.cat",
+           "escape finding carries the module source path");
+}
+
 void testEnforceGate() {
     MirProgram program;
     program.entryModule = "test";
@@ -323,6 +431,30 @@ void testEnforceGate() {
     expect(formatMirCheckReport(result).find("result=ok") !=
                std::string::npos,
            "report says ok");
+
+    // The mir-check report prints at=<path>:<line>:<col> for a
+    // finding carrying its module's source path (the check/build
+    // diagnostic shape, imported modules included); a pathless
+    // hand-built finding keeps bare line=/col=.
+    MirCheckResult located;
+    MirFinding imported;
+    imported.severity = MirFindingSeverity::Definite;
+    imported.code = "temporary-borrow-escape";
+    imported.moduleName = "src.lib";
+    imported.sourcePath = "src/lib.cat";
+    imported.functionName = "leak_len";
+    imported.span = IrSpan{17, 5};
+    imported.message = "borrows a temporary";
+    located.findings.push_back(imported);
+    MirFinding pathless = imported;
+    pathless.sourcePath.clear();
+    located.findings.push_back(pathless);
+    const std::string locatedReport = formatMirCheckReport(located);
+    expect(locatedReport.find("at=src/lib.cat:17:5") !=
+               std::string::npos,
+           "report finding carries path:line:col");
+    expect(locatedReport.find("line=17 col=5") != std::string::npos,
+           "pathless finding keeps bare line/col");
 }
 
 void testUseAfterMove() {
@@ -706,6 +838,7 @@ int main() {
     claw::frontend::mir_analysis_tests::testMustEnterScanRebind();
     claw::frontend::mir_analysis_tests::testClosureCallProvenance();
     claw::frontend::mir_analysis_tests::testTemporaryBorrowEscape();
+    testClosureEscapeSummary();
     testEnforceGate();
     testPlaceholderFindings();
     if (claw::frontend::mir_analysis_tests::failures != 0) {

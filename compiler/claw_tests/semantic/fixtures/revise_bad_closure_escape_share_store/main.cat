@@ -1,0 +1,14 @@
+// The same escape through a `share` function in another module:
+// the summary resolves the imported callee by its
+// module-qualified symbol, so the storing `store` rejects a
+// borrow-capture argument at `check` (CAT0202) while the
+// call-only `apply` above it stays legal.
+import src.stash.{ store, apply }
+
+fn main() -> Int32 {
+    val base = 10
+    println(apply(|x: Int32| x + base))
+    val fs = store(|x: Int32| x + base)
+    println(fs[0](1))
+    return 0
+}

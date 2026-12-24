@@ -1,8 +1,10 @@
-// Check-level: a borrow-capture closure returned through a
-// call adopts its capture guard on the receiving binding, so
-// the owner may change after that binding's last use (and not
-// before). Native lowering of a borrow closure returned from
-// a call stays staged by name in admission.
+// A borrow-capture closure returned through a parameter is an
+// escape, exactly like returning it directly: the param-escape
+// summary rejects it at `check` (CAT0202), where admission
+// already rejected it at build. This fixture previously pinned
+// the check-pass side of that gap (capture guard adoption on
+// the receiving binding); the guard shapes that stay legal are
+// the local last-use pair beside it.
 fn stash(f: fn(Int32) -> Int32) -> fn(Int32) -> Int32 {
     return f
 }

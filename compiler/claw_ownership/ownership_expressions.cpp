@@ -75,18 +75,48 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         const auto literal = literalBoolCondition(ifExpr->condition.get());
         const bool thenFlows = thenResult.second && literal != std::optional<bool>(false);
         const bool elseFlows = elseResult.second && literal != std::optional<bool>(true);
+        // A branch that provably borrows no owner (`None`,
+        // `Fail(...)`, `Some("static")`, a static `Str`) merges
+        // with a view-carrying branch: the merged carrier may
+        // borrow exactly the view branch's owner, so that
+        // owner's token is the merged provenance and mutating
+        // or moving it while the carrier is live still
+        // conflicts. The view branch's provenance must be
+        // exact; an unproven call may borrow a candidate the
+        // single token does not name, so it keeps the
+        // conservative merge rejection instead of collapsing
+        // to one root. Two different owners, or a view branch
+        // merged with an unknown-provenance branch, likewise
+        // stay rejected.
+        const bool payloadLessMerge =
+            (thenToken.has_value() && !elseToken.has_value() && elseStatic &&
+             borrowProvenanceIsExact(thenExpr)) ||
+            (elseToken.has_value() && !thenToken.has_value() && thenStatic &&
+             borrowProvenanceIsExact(elseExpr));
+        const bool mergeMismatch =
+            (thenToken.has_value() && elseToken.has_value() &&
+             thenToken != elseToken) ||
+            (thenToken.has_value() != elseToken.has_value() &&
+             !payloadLessMerge) ||
+            (!thenToken.has_value() && !elseToken.has_value() &&
+             thenStatic != elseStatic);
         if (isBorrowCarrierType(resultType) && thenFlows && elseFlows &&
-            ((thenToken.has_value() != elseToken.has_value()) ||
-             (thenToken.has_value() && thenToken != elseToken) ||
-             (thenStatic != elseStatic))) {
+            mergeMismatch) {
             reportError(ifExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
         }
         if (isBorrowCarrierType(resultType)) {
-            const auto& selectedToken = thenFlows ? thenToken : elseToken;
-            const bool selectedStatic = thenFlows ? thenStatic : elseStatic;
-            if ((thenFlows && elseFlows && thenToken == elseToken && thenStatic == elseStatic) ||
-                (!thenFlows && elseFlows) || (thenFlows && !elseFlows)) {
-                borrowProvenance[ifExpr] = BorrowProvenance{selectedToken, selectedStatic};
+            if (thenFlows && elseFlows && !mergeMismatch) {
+                const auto mergedToken =
+                    thenToken.has_value() ? thenToken : elseToken;
+                borrowProvenance[ifExpr] = BorrowProvenance{
+                    mergedToken,
+                    !mergedToken.has_value() && thenStatic && elseStatic};
+            } else if (!thenFlows && elseFlows) {
+                borrowProvenance[ifExpr] =
+                    BorrowProvenance{elseToken, elseStatic};
+            } else if (thenFlows && !elseFlows) {
+                borrowProvenance[ifExpr] =
+                    BorrowProvenance{thenToken, thenStatic};
             }
         }
         if (thenFlows && elseFlows) {
@@ -242,10 +272,10 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         if (mergedState.has_value() && pickExpr->branches.size() > 1) {
             const ResolvedType resultType = typeOfExpr(pickExpr);
             std::optional<BorrowToken> commonToken;
-            bool commonStatic = false;
             bool tokenMismatch = false;
-            bool sawBorrow = false;
-            bool sawNonBorrow = false;
+            bool sawPayloadLess = false;
+            bool sawUnknown = false;
+            bool tokenBranchesExact = true;
             for (const auto& branch : pickExpr->branches) {
                 Expr* tail = nullptr;
                 if (branch.body && !branch.body->statements.empty()) {
@@ -258,24 +288,33 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 const auto token = provenanceIt->second.token;
                 const bool isStatic = provenanceIt->second.isStaticBorrow;
                 if (token.has_value()) {
-                    sawBorrow = true;
-                    if (commonStatic) tokenMismatch = true;
+                    tokenBranchesExact = tokenBranchesExact &&
+                        borrowProvenanceIsExact(tail);
                     if (!commonToken.has_value()) commonToken = token;
                     else if (*commonToken != *token) tokenMismatch = true;
                 } else if (isStatic) {
-                    if (sawBorrow) tokenMismatch = true;
-                    commonStatic = true;
+                    // Payload-less branch (`None`, `Fail(...)`, a
+                    // static payload): it adds no owner, so it
+                    // merges with the view branches exactly as
+                    // in the `if` merge above.
+                    sawPayloadLess = true;
                 } else {
-                    sawNonBorrow = true;
+                    sawUnknown = true;
                 }
             }
-            if (isBorrowCarrierType(resultType) &&
-                ((sawBorrow && sawNonBorrow) || (sawBorrow && tokenMismatch))) {
+            const bool mergeMismatch = tokenMismatch ||
+                (commonToken.has_value() && sawUnknown) ||
+                (commonToken.has_value() && sawPayloadLess &&
+                 !tokenBranchesExact) ||
+                (!commonToken.has_value() && sawPayloadLess && sawUnknown);
+            if (isBorrowCarrierType(resultType) && mergeMismatch) {
                 reportError(pickExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
             }
-            if (isBorrowCarrierType(resultType) && !sawNonBorrow && !tokenMismatch &&
-                (commonToken.has_value() || commonStatic))
-                borrowProvenance[pickExpr] = BorrowProvenance{commonToken, commonStatic};
+            if (isBorrowCarrierType(resultType) && !mergeMismatch &&
+                (commonToken.has_value() || sawPayloadLess))
+                borrowProvenance[pickExpr] = BorrowProvenance{
+                    commonToken,
+                    !commonToken.has_value() && sawPayloadLess};
         }
         pathReachable = mergedState.has_value() || (pickExpr->branches.empty() && baselineReachable);
         varStates = mergedState.has_value() ? std::move(*mergedState) : baseline;

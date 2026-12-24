@@ -1,0 +1,13 @@
+// Get on a stale id (issued before reset) panics in both modes
+// with the same combined invalid-id message: debug proves the
+// generation stale, release proves only the index out of bounds
+// (reset left len 0), so the message states the disjunction.
+// The never-panic path is try_get returning Fail(StaleId).
+fn main() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(1)
+    println(arena.get(id))
+    arena.reset()
+    println(arena.get(id))
+    return 0
+}

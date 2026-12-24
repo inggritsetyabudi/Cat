@@ -1,0 +1,20 @@
+// The same escape through a method parameter: the method stores
+// its closure argument into a field collection, so a
+// borrow-capture argument is rejected at `check` (CAT0202).
+shape Vault {
+    fs: Vec[fn(Int32) -> Int32]
+}
+
+implements Vault {
+    fn stash(self: ref mut, f: fn(Int32) -> Int32) {
+        self.fs.push(f)
+    }
+}
+
+fn main() -> Int32 {
+    var vault = Vault { fs: vec[] }
+    val base = 10
+    vault.stash(|x: Int32| x + base)
+    println(vault.fs[0](1))
+    return 0
+}

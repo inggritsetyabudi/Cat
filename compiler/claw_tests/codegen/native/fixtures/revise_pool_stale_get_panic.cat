@@ -1,5 +1,8 @@
-// Debug get on a stale id (issued before reset) panics; the
-// never-panic path is try_get returning Fail(StaleId).
+// Get on a stale id (issued before reset) panics in both modes
+// with the same combined invalid-id message: debug proves the
+// generation stale, release proves only the index out of bounds
+// (reset left len 0), so the message states the disjunction.
+// The never-panic path is try_get returning Fail(StaleId).
 fn main() -> Int32 {
     var pool: Pool[Int32, 2] = Pool[Int32, 2].new()
     val id = pool.alloc(1)

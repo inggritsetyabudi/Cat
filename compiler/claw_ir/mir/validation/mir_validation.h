@@ -6,9 +6,10 @@
 // Severity contract:
 //   - Definite: the defect holds on every path / by construction.
 //     Structural/move/drop definites are compiler bugs; borrow
-//     conflicts are user errors the AST pass could not see and
-//     are framed as ownership diagnostics. The pipeline gate at
-//     the MIR -> LIR boundary refuses to lower past either.
+//     conflicts and borrow-closure parameter escapes are user
+//     errors the AST pass could not see and are framed as
+//     ownership diagnostics. The pipeline gate at the MIR ->
+//     LIR boundary refuses to lower past either.
 //   - Note: possible defect, dead code, or a shape lowering tolerates
 //     today. Reported by `claw mir-check`, never enforced, so the
 //     honest boundary of what is proven stays visible.
@@ -110,7 +111,11 @@ std::vector<MirFinding> validateMirModulePlaceholders(
 MirCheckResult checkMirProgram(const MirProgram& program);
 
 // One line per finding plus a summary line; the `claw mir-check`
-// report format, also used by tests.
+// report format, also used by tests. A finding with a source
+// path prints at=<path>:<line>:<col>, the same shape the
+// diagnostic formatter uses for check/build, imported modules
+// included; a pathless finding (hand-built MIR) keeps bare
+// line=/col=.
 std::string formatMirCheckReport(const MirCheckResult& result);
 
 // Pipeline gate: throws DiagnosticError when any definite

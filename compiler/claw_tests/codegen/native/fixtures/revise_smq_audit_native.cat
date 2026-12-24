@@ -1,0 +1,104 @@
+// Set/Map/Queue adversarial audit regressions (2026-12-24):
+// a duplicate Map literal pair replaces the value in place
+// (first key and position kept, old value and incoming key
+// dropped exactly once) exactly like sequential inserts;
+// Map.get returning Maybe[ref V] is pickable when V is a
+// nested container or Pool, and the owner stays usable after
+// the borrow; Hash/Equal are case-insensitive builtin
+// contracts like Show/Default (@derive, bounds, type names).
+@derive(hash, equal)
+shape Point {
+    x: int32
+}
+
+fn collect[T](first: T, second: T) -> set[T] with T: hash, T: equal {
+    var values = set[T].default()
+    println(values.insert(first))
+    println(values.insert(second))
+    return values
+}
+
+fn main() -> Int32 {
+    var table = map{1: 10, 2: 20, 1: 99}
+    println(table.len())
+    scan entry over table {
+        println(entry.0)
+        println(entry.1)
+    }
+    var owned = map{
+        "a".to_string(): "old-value".to_string(),
+        "b".to_string(): "bee".to_string(),
+        "a".to_string(): "new".to_string()
+    }
+    println(owned.len())
+    scan entry over owned {
+        println(entry.0.clone())
+        println(entry.1.clone())
+    }
+
+    val one = 1
+    var vec_values = Map[Int32, Vec[String]].default()
+    val vec_inserted = vec_values.insert(1, vec["a".to_string(), "bb".to_string()])
+    pick vec_inserted {
+        Some(old) { println(old.len()) }
+        None { println("none") }
+    }
+    val vec_got = vec_values.get(ref one)
+    pick vec_got {
+        Some(values) {
+            println(values.len())
+            scan item over values {
+                println(item.clone())
+            }
+        }
+        None { println(0) }
+    }
+    println(vec_values.len())
+
+    var queue_values = Map[Int32, Queue[String]].default()
+    var inner = Queue[String].default()
+    inner.push("deep".to_string())
+    val queue_inserted = queue_values.insert(1, inner)
+    pick queue_inserted {
+        Some(old) { println(old.len()) }
+        None { println("none") }
+    }
+    val queue_got = queue_values.get(ref one)
+    pick queue_got {
+        Some(queue) {
+            scan item over queue {
+                println(item.clone())
+            }
+            println(queue.len())
+        }
+        None { println(0) }
+    }
+    println(queue_values.len())
+
+    var pool_values = Map[Int32, Pool[String, 4]].default()
+    var pool = Pool[String, 4].new()
+    val pool_id = pool.alloc("in-pool".to_string())
+    val pool_inserted = pool_values.insert(1, pool)
+    pick pool_inserted {
+        Some(old) { println(old.get(pool_id).len()) }
+        None { println("none") }
+    }
+    val pool_got = pool_values.get(ref one)
+    pick pool_got {
+        Some(stored) { println(stored.get(pool_id).clone()) }
+        None { println("none") }
+    }
+    println(pool_values.len())
+
+    val points = collect(Point { x: 1 }, Point { x: 1 })
+    println(points.len())
+    scan point over points {
+        println(point.x)
+    }
+    var numbers: set[int32] = set(1, 2, 2)
+    println(numbers.len())
+    scan number over numbers {
+        println(number)
+    }
+    return 0
+}

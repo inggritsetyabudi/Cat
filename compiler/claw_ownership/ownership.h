@@ -478,7 +478,27 @@ private:
     const FunctionSignature* resolveCallSignature(const Expr* callee) const;
     std::optional<MethodSignature> resolveMethodSignature(const Expr* callee) const;
     std::optional<BorrowToken> resolveBorrowPath(Expr* expr) const;
+    // True when the expression provably borrows no owner: a
+    // string literal or static binding, a payload-less carrier
+    // (`None`, `Fail(...)`), a carrier wrapping a static payload
+    // (`Some("static")`), or an `if`/`pick` whose every branch
+    // tail is one of those. Such a branch merges with a
+    // view-carrying branch: the merged carrier may borrow the
+    // view's owner, and only that owner.
     bool isStaticBorrowExpr(Expr* expr) const;
+    // The variant name when `expr` constructs a tracked borrow
+    // carrier (`Maybe[Span]`/`Maybe[Str]`/`Result[ref T,
+    // ArenaError]`), else nullopt.
+    std::optional<std::string> borrowCarrierVariant(const Expr* expr) const;
+    // True when the single borrow token resolved for `expr` is
+    // the exact provenance: a binding/place, a carrier wrapping
+    // an exact payload, a builtin or body-proven call, or a
+    // branch merge of exact tails. An unproven call (contract,
+    // cross-module summary, closure) is not exact: its result
+    // may borrow any candidate owner, so merging it with a
+    // payload-less branch must not collapse provenance to the
+    // one resolved token and skip the multi-candidate guard.
+    bool borrowProvenanceIsExact(Expr* expr) const;
     std::optional<std::string> resolveBorrowRootName(Expr* expr) const;
     // preserveSpanBorrowKind is set only for a binding initializer,
     // which moves the source Span binding: copying a Span that is

@@ -1,0 +1,32 @@
+// A contract method's carrier result has no body-proven
+// single source here (the implementation borrows the
+// argument, not the receiver), so merging it with `None`
+// must not collapse provenance to the receiver token and
+// skip the multi-candidate guard: the merge stays rejected.
+contract Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+shape Holder { values: Vec[Int32] }
+
+implements Holder with Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+fn grab[T](h: ref T, other: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return if flag { h.maybe_view(other) } else { None }
+}
+
+fn main() -> Int32 {
+    var h = Holder { values: vec[1, 2, 3] }
+    var other = vec[7, 8, 9]
+    val m = grab(ref h, ref other, other.len() == 3)
+    other.push(10)
+    pick m {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

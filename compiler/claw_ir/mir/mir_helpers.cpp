@@ -674,18 +674,28 @@ namespace {
 bool pickTypeContainsOwnedImpl(
     const SemanticAnalyzer& sema, const ResolvedType& type,
     std::unordered_set<std::string>& visiting, int depth = 0) {
-    if (type.name == "Id" || type.name == "Span") {
-        // Plain handles, mirroring OwnershipChecker::pickTypeContainsOwned:
-        // Id stores no payload and Span is a borrowed view, so
-        // Maybe[Id[T]] / Result[Id[T], E] / Maybe[Span[T]] own nothing
-        // even when T is owned (e.g. a closure in a Pool). Picking one
-        // does not consume the scrutinee; stamping it consumed made the
-        // scheduled scope drop read as drop-after-move (and reuse as
+    const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(type);
+    const bool container = type.name == "Tuple" || choiceInfo != nullptr;
+    if (type.name == "Id" || type.name == "Span" ||
+        (type.isView() && !container)) {
+        // Plain handles and borrowed views, mirroring
+        // OwnershipChecker::pickTypeContainsOwned: Id stores no
+        // payload, and Span / ref T / Str own nothing even when
+        // the referent is owned, so Maybe[Id[T]] /
+        // Result[Id[T], E] / Maybe[Span[T]] and the Map.get
+        // result Maybe[ref Vec[T]] own nothing. Recursing into
+        // such a view's parameters would mistake the owner's
+        // data for the carrier's and stamp the pick as
+        // consuming the owner. A view of a choice/tuple is
+        // different: the pattern destructures inside the
+        // referent, so ref Result[String, E] still contains
+        // the owned payload it would move out. Picking a
+        // handle/view carrier does not consume the scrutinee;
+        // stamping it consumed made the scheduled scope drop
+        // read as drop-after-move (and reuse as
         // use-after-move) in the MIR gate.
         return false;
     }
-    const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(type);
-    const bool container = type.name == "Tuple" || choiceInfo != nullptr;
     if (!container && type.isOwned()) {
         return true;
     }

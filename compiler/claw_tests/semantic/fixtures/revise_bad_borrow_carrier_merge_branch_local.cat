@@ -1,0 +1,14 @@
+// The `None` branch does not rescue a branch-local owner:
+// the Some(view) branch's owner dies at the branch end.
+fn main() -> Int32 {
+    val flag = true
+    val m: Maybe[Str] = if flag {
+        val owner = "branch local".to_string()
+        Some(owner.as_str())
+    } else { None }
+    pick m {
+        Some(s) { println(s) }
+        None { println("none") }
+    }
+    return 0
+}

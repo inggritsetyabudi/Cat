@@ -2,8 +2,12 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (293 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (297 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-24-closure-param-escape-summary.md`](./2026-12-24-closure-param-escape-summary.md) — Ringkasan param-escape closure frontend: escape lewat parameter/method/generik/`share` ditolak `check` — 24 Des 2026
+- [`2026-12-24-borrow-carrier-merge-none.md`](./2026-12-24-borrow-carrier-merge-none.md) — Merge carrier satu sisi `Some(view)`/`None` — 24 Des 2026
+- [`2026-12-24-stale-id-panic-message-mir-check-path.md`](./2026-12-24-stale-id-panic-message-mir-check-path.md) — Pesan panic id basi disamakan debug/release + path di laporan `claw mir-check` — 24 Des 2026
+- [`2026-12-24-set-map-queue-adversarial-audit.md`](./2026-12-24-set-map-queue-adversarial-audit.md) — Audit adversarial Set/Map/Queue sesudah PR #125: empat bug diperbaiki — 24 Des 2026
 - [`2026-12-24-set-map-queue-hash-equal.md`](./2026-12-24-set-map-queue-hash-equal.md) — Set/Map/Queue diputuskan: `Hash` + `Equal`, urutan insertion, permukaan minimal — 24 Des 2026
 - [`2026-12-24-assign-if-expr-ownership-crash.md`](./2026-12-24-assign-if-expr-ownership-crash.md) — Crash checker: assignment agregat owned dari ekspresi `if`/`pick` — 24 Des 2026
 - [`2026-12-24-get-mut-assign-diagnostic.md`](./2026-12-24-get-mut-assign-diagnostic.md) — Diagnostik assignment lewat `get_mut(...)` — 24 Des 2026

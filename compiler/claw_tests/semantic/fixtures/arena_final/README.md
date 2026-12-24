@@ -53,7 +53,7 @@ release tidak diasertakan).
 
 | Fixture | Irisan | Panic debug yang dituju |
 | --- | --- | --- |
-| `revise_arena_final_stale_debug_panic.cat` | S1 | `panic: arena id is stale: it was issued before the last \`reset()\`` |
+| `revise_arena_final_stale_debug_panic.cat` | S1 | `panic: arena id is invalid for this arena: it is stale (issued before the last \`reset()\`), belongs to a different arena, or is out of bounds; use \`try_get\` or \`try_get_mut\` to handle an invalid id` (pesan gabungan yang sama dicetak bounds check release) |
 | `revise_arena_final_foreign_debug_panic.cat` | S1 | `panic: arena id belongs to a different arena` |
 
 ## Negatif (wajib ditolak, isi diagnostik setara, Inggris)

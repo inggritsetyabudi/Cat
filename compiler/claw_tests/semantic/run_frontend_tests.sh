@@ -563,6 +563,13 @@ run_check_fail "cross-module method argument-sourced Span keeps the argument own
 run_check_pass "cross-module method borrow used before owner mutation stays legal" "$FIXTURE_DIR/revise_cross_module_method_borrow"
 run_check_pass "cross-module borrow sources are proven from the defining body" "$FIXTURE_DIR/revise_cross_module_borrow_precision"
 run_check_pass "Maybe/Result carrier returns and generic-bound forwarding" "$FIXTURE_DIR/revise_borrow_carrier_returns.cat"
+run_check_pass "Some(view)/None carrier branch merge keeps the view owner" "$FIXTURE_DIR/revise_borrow_carrier_merge_none.cat"
+run_check_fail "merged Some(view)/None carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_none_push.cat" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
+run_check_fail "pick-merged Some(view)/None carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_pick_push.cat" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
+run_check_fail "merged Ok(ref)/Fail carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_result_assign.cat" "Cannot mutate \`h.value\` while \`h\` is still borrowed"
+run_check_fail "a None branch cannot merge two different carrier owners" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_two_owners.cat" "Cannot merge borrowed views from different branch owners"
+run_check_fail "an unproven carrier call cannot merge with None" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_unproven.cat" "Cannot merge borrowed views from different branch owners"
+run_check_fail "a None branch cannot rescue a branch-local carrier owner" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_branch_local.cat" "owner is destroyed when the branch ends"
 run_check_pass "owned aggregate reassigned from an if/pick expression" "$SCRIPT_DIR/../codegen/native/fixtures/revise_assign_if_expr_owned_native.cat"
 run_check_fail "Maybe[Span] carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_owner_push.cat" "Cannot create ref mut view of \`h.values\` while \`h\` is still borrowed"
 run_check_fail "branch-retargeted carrier keeps both owners borrowed" "$FIXTURE_DIR/revise_bad_borrow_branch_assign.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
@@ -1980,6 +1987,10 @@ run_check_pass "manual Hash/Equal implementations are honoured" \
   "$FIXTURE_DIR/revise_smq_manual_hash_equal.cat"
 run_check_pass "derived Hash/Equal crosses a module boundary with its shape" \
   "$FIXTURE_DIR/revise_smq_cross_module_key"
+run_check_pass "manual Hash/Equal crosses a module boundary with its shape" \
+  "$FIXTURE_DIR/revise_smq_cross_module_manual_key"
+run_check_pass "Map.get over nested container values and lowercase hash/equal check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_smq_audit_native.cat"
 run_check_pass "set literal checks" \
   "$FIXTURE_DIR/revise_bad_set_literal_staged.cat"
 run_check_pass "map literal checks" \
@@ -2973,8 +2984,9 @@ run_check_fail "scan maybe-empty range does not definite-assign" \
   "Use of possibly uninitialized value -> text"
 run_check_pass "closure capture borrow ends at closure last use" \
   "$FIXTURE_DIR/revise_closure_capture_last_use.cat"
-run_check_pass "returned closure capture guard adopts on receiver" \
-  "$FIXTURE_DIR/revise_closure_capture_returned_check.cat"
+run_check_fail "closure returned through parameter rejected at check" \
+  "$FIXTURE_DIR/revise_closure_capture_returned_check.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
 run_check_fail "closure capture owner mutate before last call stays rejected" \
   "$FIXTURE_DIR/revise_bad_closure_capture_live_use.cat" \
   "error[CAT0201]: Cannot assign to \`factor\` while \`factor\` is still borrowed."
@@ -3043,9 +3055,7 @@ run_check_fail "closure-call view owner replacement rejected at check" \
 # admission, unnamed by any CAT code. The store itself is the
 # escape (the `fn` type does not distinguish borrow from move
 # captures), so sema rejects it CAT0114 like a field store;
-# `move` stores and a call-only parameter stay accepted. The
-# parameter-store family still rejects at admission, now as a
-# coded CAT0202 diagnostic (direct suite pin).
+# `move` stores and a call-only parameter stay accepted.
 run_check_fail "closure escape through same-scope Vec push rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_vec_store_same_scope.cat" \
   "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
@@ -3066,6 +3076,38 @@ run_check_fail "closure escape through Array literal rejected at check" \
   "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
 run_check_pass "move closure stores and call-only borrow parameter stay accepted" \
   "$FIXTURE_DIR/revise_closure_store_move_local_pairs.cat"
+
+# Param-escape summary (24 Des 2026): a borrow-capture closure
+# passed to a parameter that stores/returns/forwards-to-storage
+# it used to pass `check` and reject only at native admission
+# (CAT0202). The whole-program MIR summary now rejects it at
+# `check` with the same CAT0202 span and tutor help, for a free
+# parameter, a method parameter, a generic parameter, a
+# generic-impl method parameter, a forwarding chain, and a
+# `share` function in another module. The legal pairs
+# (call-only, forwarded call-only, recursive call-only, `ref`
+# lend, bound-contract call-only, `move`/non-capturing into a
+# storing parameter) stay accepted.
+run_check_fail "closure escape through storing parameter rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_param_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through storing method parameter rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_method_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through generic parameter rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_generic_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through generic method parameter rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_generic_method_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through forwarding parameter rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_forward_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through share storing function rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_share_store" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_pass "closure param-escape legal pairs stay accepted" \
+  "$FIXTURE_DIR/revise_closure_param_escape_legal_pairs.cat"
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,
