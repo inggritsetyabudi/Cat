@@ -1,0 +1,15 @@
+fn calculate() -> Int32 {
+    9
+    val flag: Bool = true
+    if flag {
+        7
+        40 + 2
+    } else {
+        0
+    }
+}
+
+fn main() -> Int32 {
+    println(calculate())
+    0
+}

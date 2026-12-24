@@ -310,7 +310,7 @@ if [[ "$static_hir_output" != *"hir.static accent: Char = 233"* ]]; then
   echo "HIR dropped the static declaration:\n$static_hir_output" >&2
   exit 1
 fi
-run_check_warning_code "implicit block-tail return" "$SCRIPT_DIR/../codegen/native/fixtures/revise_implicit_return.cat" "CAT0106" "only the final expression in a block returns implicitly"
+run_check_warning_code "implicit block-tail return" "$FIXTURE_DIR/revise_implicit_return_warning.cat" "CAT0106" "only the final expression in a block returns implicitly"
 run_check_fail "middle expression is not an implicit return" "$FIXTURE_DIR/revise_bad_implicit_return.cat" "must end with a value of type Int32 or use explicit return."
 run_check_pass "Int32 ranges, membership, Float64 literals, and tuple projections" "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range.cat"
 run_check_pass "Range[Int32] scans with optional USize index" "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range_scan.cat"
