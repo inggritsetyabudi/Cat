@@ -91,7 +91,7 @@ run_mir_golden "tuple-destructuring" "$FIXTURE_DIR/codegen/native/fixtures/revis
 run_mir_golden "tuple-nested-destructuring" "$FIXTURE_DIR/codegen/native/fixtures/revise_tuple_nested_destructuring.cat"
 run_mir_golden "tuple-owned-destructuring" "$FIXTURE_DIR/codegen/native/fixtures/revise_tuple_owned_destructuring.cat"
 run_mir_golden "tuple-pick" "$FIXTURE_DIR/codegen/native/fixtures/revise_tuple_pick.cat"
-run_mir_golden "implicit-return" "$FIXTURE_DIR/codegen/native/fixtures/revise_implicit_return.cat"
+run_mir_golden "implicit-return" "$FIXTURE_DIR/semantic/fixtures/revise_implicit_return.cat"
 run_mir_golden "discarded-anchor-temporary" "$FIXTURE_DIR/codegen/native/fixtures/revise_discarded_anchor_temporary.cat"
 run_mir_golden "discarded-binary-anchor-temporary" "$FIXTURE_DIR/codegen/native/fixtures/revise_discarded_binary_anchor_temporary.cat"
 run_mir_fail "middle expression cannot satisfy return" "$FIXTURE_DIR/semantic/fixtures/revise_bad_implicit_return.cat" "must end with a value of type Int32 or use explicit return."
