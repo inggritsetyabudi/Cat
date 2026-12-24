@@ -38,7 +38,7 @@ CASES = [
     ("unknown_method",
      'fn main() {\n    val s: String = "hi".to_string()\n    println(s.frobnicate())\n}\n', True,
      "Type 'String' does not provide method 'frobnicate'.",
-     (3, 15, 10), "methods come from the receiver type 'String'", None),
+     (3, 15, 10), "walk the bytes explicitly with `scan byte over text", None),
     ("undef_typo",
      "fn main() {\n    val count: Int32 = 3\n    println(cont)\n}\n", True,
      "Undefined variable: cont.",

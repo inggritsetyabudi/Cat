@@ -321,12 +321,6 @@ int main(int argc, char** argv) {
     }
 
     const std::string rawCommand = argv[1];
-    if (rawCommand == "emit-llvm") {
-        // Fase 4: retired alias, named rejection with hint. This
-        // spelling error wins over variant limits below.
-        printRetiredEmitLlvmError();
-        return 1;
-    }
     const std::string command = canonicalizeCommand(rawCommand);
     if (command.empty()) {
         std::cerr << "error: unknown command '" << rawCommand << "'\n";
@@ -334,21 +328,16 @@ int main(int argc, char** argv) {
         return 1;
     }
     claw::driver::NativeBuildProfile buildProfile = claw::driver::NativeBuildProfile::Debug;
-        // Product default (Setya, 13 Dec 2026): llvm-direct-lld, no
-    // external clang, the only backend. --native-backend=clang
-    // (Fase 3), =llvm-direct and =llvm-object (Fase 4) are retired:
-    // recognized only to reject them (error[CAT0302]).
+    // Product default (Setya, 13 Dec 2026): llvm-direct-lld, no
+    // external clang, the only backend. Any other
+    // --native-backend value is an unknown build option below.
     std::vector<std::string> positional;
     bool backendFlagSeen = false;
-    std::string_view retiredBackendToken;
     bool releaseFlagSeen = false;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         const bool isBackendFlag = command == "build" &&
-            (arg == "--native-backend=llvm-object" ||
-             arg == "--native-backend=llvm-direct" ||
-             arg == "--native-backend=llvm-direct-lld" ||
-             arg == "--native-backend=clang");
+            arg == "--native-backend=llvm-direct-lld";
         if (command == "build" && arg == "--release" && releaseFlagSeen) {
             printBuildError("option --release was given more than once");
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
@@ -365,14 +354,6 @@ int main(int argc, char** argv) {
             buildProfile = claw::driver::NativeBuildProfile::Release;
         } else if (command == "build" && arg == "--native-backend=llvm-direct-lld") {
             backendFlagSeen = true;
-        } else if (command == "build" &&
-                   (arg == "--native-backend=llvm-object" ||
-                    arg == "--native-backend=llvm-direct" ||
-                    arg == "--native-backend=clang")) {
-            // Recognized only to reject it below; it still counts for
-            // the duplicate-backend-flag guard above.
-            backendFlagSeen = true;
-            retiredBackendToken = arg.substr(std::string_view("--native-backend=").size());
         } else if (command == "build" && arg.size() > 1 && arg.front() == '-') {
             printBuildError("unknown build option " + std::string(arg));
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
@@ -389,15 +370,6 @@ int main(int argc, char** argv) {
         } else {
             printUsage(true);
         }
-        return 1;
-    }
-    if (!retiredBackendToken.empty()) {
-        // Retired token only: a rejected command line (duplicate
-        // flag, bad usage above) never reaches this point. Printed
-        // before the progress line opens; no build is attempted and
-        // no artifact is produced.
-        printRetiredBackendError(retiredBackendToken);
-        printBuildFailure(positional.empty() ? "<input>" : positional[0]);
         return 1;
     }
 #ifndef CLAW_ENABLE_LLVM_OBJECT
@@ -567,8 +539,22 @@ int main(int argc, char** argv) {
         validateEntryPoint(project, *analyzers[project.entryIndex], command == "validate" || command == "build");
 
         if (command == "hir") {
-            claw::frontend::HirEmitter hir(*analyzers[project.entryIndex]);
-            std::cout << hir.emit(project.units[project.entryIndex].ast.get());
+            // A structured package's HIR covers every module, like
+            // `claw mir` on the whole project; emitting only the
+            // entry module would silently drop the declarations of
+            // every imported module.
+            const bool emitWholeProject = project.structuredPackage &&
+                project.units[project.entryIndex].path.filename() == "main.cat" &&
+                project.units[project.entryIndex].path.parent_path().lexically_normal() == project.packageRoot.lexically_normal();
+            if (emitWholeProject) {
+                for (size_t i = 0; i < project.units.size(); ++i) {
+                    claw::frontend::HirEmitter hir(*analyzers[i]);
+                    std::cout << hir.emit(project.units[i].ast.get());
+                }
+            } else {
+                claw::frontend::HirEmitter hir(*analyzers[project.entryIndex]);
+                std::cout << hir.emit(project.units[project.entryIndex].ast.get());
+            }
             return 0;
         }
 

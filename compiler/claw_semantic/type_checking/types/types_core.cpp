@@ -492,4 +492,45 @@ void populateFunctionScopeMetadata(FunctionSignature& signature) {
     }
 }
 
+bool typeCarriesBorrow(const ResolvedType& type) {
+    if (type.isView() || type.name == "Span") {
+        return true;
+    }
+    if (type.name == "Maybe" && type.params.size() == 1) {
+        const ResolvedType& payload = type.params.front();
+        return (payload.name == "Str" && payload.isView()) ||
+            (payload.name == "Span" && payload.params.size() == 1 &&
+             payload.viewKind.empty());
+    }
+    return type.name == "Result" && type.params.size() == 2 &&
+        type.params.front().isView() &&
+        type.params[1].name == "ArenaError";
+}
+
+void deriveConservativeViewReturnSource(FunctionSignature& signature) {
+    if (!typeCarriesBorrow(signature.returnType) ||
+        signature.viewReturnSourceParam.has_value()) {
+        return;
+    }
+    if (signature.receiverType.has_value() &&
+        signature.receiverType->isView()) {
+        signature.viewReturnSourceParam = 0;
+        return;
+    }
+    const size_t offset = signature.receiverType.has_value() ? 1 : 0;
+    std::optional<size_t> source;
+    for (size_t i = 0; i < signature.paramTypes.size(); ++i) {
+        if (!signature.paramTypes[i].isView() &&
+            !typeCarriesBorrow(signature.paramTypes[i])) {
+            continue;
+        }
+        if (source.has_value()) {
+            return; // ambiguous: call-site candidate tracking covers it
+        }
+        source = offset + i;
+    }
+    signature.viewReturnSourceParam =
+        source.value_or(std::numeric_limits<size_t>::max());
+}
+
 } // namespace claw::frontend

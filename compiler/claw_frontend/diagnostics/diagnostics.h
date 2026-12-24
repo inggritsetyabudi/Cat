@@ -73,6 +73,13 @@ private:
     std::vector<Diagnostic> diagnostics_;
 };
 
+// At most this many diagnostics are printed for one run; the rest
+// are summarized by suppressedDiagnosticsNote. A damaged file can
+// otherwise produce thousands of diagnostics, each echoing its
+// source line, and flood the terminal with megabytes of output.
+inline constexpr size_t kMaxPrintedDiagnostics = 100;
+std::string suppressedDiagnosticsNote(size_t suppressed, bool anyError);
+
 std::string formatDiagnostic(
     const Diagnostic& diagnostic,
     std::string_view path,

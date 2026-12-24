@@ -1,0 +1,22 @@
+// Precise exported borrow sources: view_of borrows its
+// argument (not the receiver), label borrows nothing, and
+// pick_second borrows its second argument. The export
+// summary proves each from the defining body.
+share shape Holder { share values: Vec[Int32] }
+
+implements Holder {
+    share fn view_of(self: ref, other: ref Vec[Int32]) -> Span[Int32] {
+        return other.span()
+    }
+
+    share fn label(self: ref) -> Str { return "static label" }
+
+    share fn view(self: ref) -> Span[Int32] { return self.values.span() }
+}
+
+share fn make_holder() -> Holder { return Holder { values: vec[1, 2, 3] } }
+
+share fn pick_second(a: ref Vec[Int32], b: ref Vec[Int32]) -> Span[Int32] {
+    println(a.len())
+    return b.span()
+}

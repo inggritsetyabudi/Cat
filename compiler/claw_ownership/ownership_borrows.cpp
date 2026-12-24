@@ -180,8 +180,12 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
         if (semantic != nullptr) {
             const auto constructorIt = semantic->result().choiceConstructors.find(call);
             if (constructorIt != semantic->result().choiceConstructors.end() &&
-                isBorrowedStrMaybeType(constructorIt->second.resultType) &&
-                constructorIt->second.variantName == "Some" && call->args.size() == 1) {
+                (isBorrowedStrMaybeType(constructorIt->second.resultType) ||
+                 isBorrowedSpanMaybeType(constructorIt->second.resultType) ||
+                 isBorrowedArenaResultType(constructorIt->second.resultType)) &&
+                (constructorIt->second.variantName == "Some" ||
+                 constructorIt->second.variantName == "Ok") &&
+                call->args.size() == 1) {
                 return resolveBorrowPath(call->args.front().get());
             }
         }
@@ -780,17 +784,24 @@ void OwnershipChecker::releaseClosureCaptureTokens(
 
 bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
     std::unordered_set<std::string> visiting;
-    const std::function<bool(const ResolvedType&)> contains =
-        [&](const ResolvedType& candidate) -> bool {
+    // Growing generic recursion (`choice C[T] { node(Vec[C[Vec[T]]]) }`)
+    // unfolds to a new instantiation at every level, so the visited
+    // set alone never closes it. Bound nominal expansion depth like
+    // the payload validators do; an `fn` fixed in the definition is
+    // seen in the first expansions, and one arriving through a type
+    // argument is seen by the parameter walk above the bound.
+    const std::function<bool(const ResolvedType&, int)> contains =
+        [&](const ResolvedType& candidate, int depth) -> bool {
         if (candidate.name == "Fn") {
             return true;
         }
         for (const ResolvedType& param : candidate.params) {
-            if (contains(param)) {
+            if (contains(param, depth)) {
                 return true;
             }
         }
-        if (!semantic || !visiting.insert(candidate.describeQualified()).second) {
+        if (depth >= 128 || !semantic ||
+            !visiting.insert(candidate.describeQualified()).second) {
             return false;
         }
         if (const ShapeInfo* shape = semantic->lookupShapeForType(candidate)) {
@@ -798,7 +809,7 @@ bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
                 buildTypeBindings(shape->typeParams, candidate.params);
             for (const auto& [fieldName, fieldType] : shape->fields) {
                 (void)fieldName;
-                if (contains(substituteType(fieldType, bindings))) {
+                if (contains(substituteType(fieldType, bindings), depth + 1)) {
                     return true;
                 }
             }
@@ -810,7 +821,7 @@ bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
             for (const auto& [tag, variant] : choice->variants) {
                 (void)tag;
                 for (const ResolvedType& payload : variant.payloadTypes) {
-                    if (contains(substituteType(payload, bindings))) {
+                    if (contains(substituteType(payload, bindings), depth + 1)) {
                         return true;
                     }
                 }
@@ -818,7 +829,7 @@ bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
         }
         return false;
     };
-    return contains(type);
+    return contains(type, 0);
 }
 
 void OwnershipChecker::checkClosureCarrierScope(
@@ -1028,11 +1039,15 @@ bool OwnershipChecker::callResultSourceUnproven(Expr* source) const {
          methodSignature->viewReturnSourceArg.has_value())) {
         return false; // builtin receiver/arg source is exact
     }
-    const bool provenLocal = sourceParam.has_value() &&
-        !(signature && signature->isExternal) &&
-        !(methodSignature.has_value() &&
-          methodSignature->function.isExternal);
-    return !provenLocal;
+    // A body-proven source is exact even across a module
+    // boundary (the export summary walks the defining body);
+    // only a conservative signature derivation keeps every
+    // candidate owner borrowed.
+    const bool proven = sourceParam.has_value() &&
+        ((signature && signature->viewReturnSourceProven) ||
+         (methodSignature.has_value() &&
+          methodSignature->function.viewReturnSourceProven));
+    return !proven;
 }
 
 std::optional<BorrowToken>
@@ -1107,11 +1122,10 @@ OwnershipChecker::acquireClosureCallResultTokens(
                     dynamic_cast<IdentExpr*>(call->callee.get())) {
                 addCarrierTokens(calleeIdent->backendBindingKey);
             }
-            // A locally analyzed callee proves its one borrow
-            // source, and the path above names it exactly. An
-            // external callee (another module, a contract
-            // method) carries only the conservative source the
-            // export summary derived, and a closure proves
+            // A body-proven callee source is exact, and the
+            // path above names it. A conservative signature
+            // source (a contract method, an export the body
+            // walk could not prove) and a closure prove
             // nothing: the result may borrow the receiver, any
             // borrow-typed argument, or both, so collect every
             // candidate owner. Collecting only the derived
@@ -1124,9 +1138,9 @@ OwnershipChecker::acquireClosureCallResultTokens(
                  (methodSignature->viewReturnFromReceiver ||
                   methodSignature->viewReturnSourceArg.has_value())) ||
                 (sourceParam.has_value() &&
-                 !(signature && signature->isExternal) &&
-                 !(methodSignature.has_value() &&
-                   methodSignature->function.isExternal));
+                 ((signature && signature->viewReturnSourceProven) ||
+                  (methodSignature.has_value() &&
+                   methodSignature->function.viewReturnSourceProven)));
             if (!sourceProven) {
                 if (methodSignature.has_value() &&
                     isBorrowCarrierType(typeOfExpr(call))) {

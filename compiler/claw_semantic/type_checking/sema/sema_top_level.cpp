@@ -425,6 +425,12 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 }
                 sig.returnType = method->returnType ? resolveTypeNode(method->returnType.get(), typeParams) : makePlainType("Unit");
                 populateFunctionScopeMetadata(sig);
+                // A contract method has no body here, so its
+                // borrow source is the conservative signature
+                // derivation: forwarding `h.view()` through a
+                // generic bound keeps the receiver borrowed,
+                // exactly what any implementation may do.
+                deriveConservativeViewReturnSource(sig);
                 if (info.methods.contains(method->name)) {
                     reportError(method.get(),
                                 "Duplicate method '" + method->name + "' in contract '" +

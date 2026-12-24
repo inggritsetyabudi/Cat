@@ -2,24 +2,27 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (275 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (280 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-24-borrow-residual-precision-carrier.md`](./2026-12-24-borrow-residual-precision-carrier.md) — Residual borrow: sumber ekspor presisi + return carrier — 24 Des 2026
 - [`2026-12-24-borrow-reaudit-cross-module-method.md`](./2026-12-24-borrow-reaudit-cross-module-method.md) — Audit borrow ulang: hasil borrow metode lintas modul terikat owner — 24 Des 2026
 - [`2026-12-23-legacy-soft-delete-gapfill.md`](./2026-12-23-legacy-soft-delete-gapfill.md) — Penghapusan soft-delete legacy: gap-fill A6/A10/A1-dokumen (23 Des 2026)
 - [`2026-12-23-oob-trap-message.md`](./2026-12-23-oob-trap-message.md) — Pesan trap OOB bernama — 23 Des 2026
 - [`2026-12-23-check-build-parity-closure-escape.md`](./2026-12-23-check-build-parity-closure-escape.md) — Paritas check-build: closure escape dan static take ditolak di check (23 Des 2026)
 - [`2026-12-23-diagnostic-span-help-quality.md`](./2026-12-23-diagnostic-span-help-quality.md) — Kualitas span/help diagnostik — 23 Des 2026
+- [`2026-12-23-anchor-show-native.md`](./2026-12-23-anchor-show-native.md) — Anchor `Show` native; Id/Arena/Pool Show stays rejected by name (23 Dec 2026)
+- [`2026-12-23-dead-name-surface-cleanup.md`](./2026-12-23-dead-name-surface-cleanup.md) — Pembersihan nama metode/konstruktor mati — 23 Des 2026
+- [`2026-12-23-mir-temporary-borrow-escape.md`](./2026-12-23-mir-temporary-borrow-escape.md) — Escape borrow temporary anonim ditolak gerbang MIR — 23 Desember 2026 (lokal)
+- [`2026-12-23-hir-completeness.md`](./2026-12-23-hir-completeness.md) — Kelengkapan HIR — 23 Des 2026
+- [`2026-12-23-byte-method-surface-cleanup.md`](./2026-12-23-byte-method-surface-cleanup.md) — Pembersihan permukaan method posisi byte — 23 Des 2026
 - [`2026-12-23-frontend-seal-derive-choice-cstr.md`](./2026-12-23-frontend-seal-derive-choice-cstr.md) — Frontend seal: `@derive(Default)` choice + unused `raw CStr` (23 Dec 2026)
 - [`2026-12-23-false-reject-audit-fix.md`](./2026-12-23-false-reject-audit-fix.md) — Perbaikan false-reject audit (23 Des 2026)
-Indeks ini digenerate dari nama berkas (274 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
-- [`2026-12-23-anchor-show-native.md`](./2026-12-23-anchor-show-native.md) — Anchor `Show` native; Id/Arena/Pool Show stays rejected by name (23 Dec 2026)- [`2026-12-23-frontend-seal-derive-choice-cstr.md`](./2026-12-23-frontend-seal-derive-choice-cstr.md) — Frontend seal: `@derive(Default)` choice + unused `raw CStr` (23 Dec 2026)- [`2026-12-23-false-reject-audit-fix.md`](./2026-12-23-false-reject-audit-fix.md) — Perbaikan false-reject audit (23 Des 2026)
 - [`2026-12-23-choice-span-payload.md`](./2026-12-23-choice-span-payload.md) — Payload choice borrowed ditolak — 23 Des 2026
 - [`2026-12-23-short-circuit-definite-assignment.md`](./2026-12-23-short-circuit-definite-assignment.md) — Definite assignment operand kanan short-circuit (23 Des 2026)
 - [`2026-12-23-memory-safety-invariants.md`](./2026-12-23-memory-safety-invariants.md) — Dokumen invariant keamanan memori — 23 Des 2026
 - [`2026-12-23-builtin-type-case.md`](./2026-12-23-builtin-type-case.md) — Nama tipe builtin bebas kapital + fmt huruf kecil — 23 Des 2026
 - [`2026-12-23-str-string-conversion.md`](./2026-12-23-str-string-conversion.md) — Pasangan konversi `Str.as_str` / `Str.to_string` (23 Des 2026)
 - [`2026-12-23-string-from-staged.md`](./2026-12-23-string-from-staged.md) — `String.from` staged untuk sumber non-`Str` (23 Des 2026)
-- [`2026-12-23-short-circuit-definite-assignment.md`](./2026-12-23-short-circuit-definite-assignment.md) — Definite assignment operand kanan short-circuit (23 Des 2026)
 - [`2026-12-23-self-hosting-staging.md`](./2026-12-23-self-hosting-staging.md) — Self-hosting staging: mulai 0.5, penuh menuju 1.0 (23 Des 2026)
 - [`2026-12-23-closure-call-borrow-provenance.md`](./2026-12-23-closure-call-borrow-provenance.md) — Borrow hasil call closure + framing view-method — 23 Desember 2026 (lokal)
 - [`2026-12-23-scan-rebind-downgrade-temporary.md`](./2026-12-23-scan-rebind-downgrade-temporary.md) — Rebind bersarang di scan must-enter + downgrade temporary (23 Des 2026)

@@ -153,6 +153,8 @@ choice_resolution_output="$ARTIFACT_DIR/revise_choice_resolution.exe"
 workspace_output="$ARTIFACT_DIR/revise_workspace.exe"
 same_name_cross_module_output="$ARTIFACT_DIR/revise_same_name_cross_module.exe"
 cross_module_methods_output="$ARTIFACT_DIR/revise_cross_module_methods.exe"
+cross_module_borrow_precision_output="$ARTIFACT_DIR/revise_cross_module_borrow_precision.exe"
+borrow_carrier_returns_output="$ARTIFACT_DIR/revise_borrow_carrier_returns.exe"
 cross_module_contracts_output="$ARTIFACT_DIR/revise_cross_module_contracts.exe"
 cross_module_fields_output="$ARTIFACT_DIR/revise_cross_module_fields.exe"
 maybe_output="$ARTIFACT_DIR/revise_maybe.exe"
@@ -813,6 +815,24 @@ expect_generated_ll "$cross_module_methods_output"
 cross_module_methods_stdout="$(normalize_stdout "$cross_module_methods_output")"
 if [[ "$cross_module_methods_stdout" != $'7\n14\n11' ]]; then
   echo "cross-module methods native build produced unexpected output: $cross_module_methods_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_cross_module_borrow_precision"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_cross_module_borrow_precision" "$cross_module_borrow_precision_output" >/dev/null
+expect_generated_ll "$cross_module_borrow_precision_output"
+cross_module_borrow_precision_stdout="$(normalize_stdout "$cross_module_borrow_precision_output")"
+if [[ "$cross_module_borrow_precision_stdout" != $'7\nstatic label\n3\n7' ]]; then
+  echo "cross-module borrow precision native build produced unexpected output: $cross_module_borrow_precision_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_carrier_returns.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_returns.cat" "$borrow_carrier_returns_output" >/dev/null
+expect_generated_ll "$borrow_carrier_returns_output"
+borrow_carrier_returns_stdout="$(normalize_stdout "$borrow_carrier_returns_output")"
+if [[ "$borrow_carrier_returns_stdout" != $'4\ncat\n42\n9\n2\n3\n42\n9\n4' ]]; then
+  echo "borrow carrier returns native build produced unexpected output: $borrow_carrier_returns_stdout" >&2
   exit 1
 fi
 

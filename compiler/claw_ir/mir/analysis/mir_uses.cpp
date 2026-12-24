@@ -139,7 +139,8 @@ struct EventBuilder {
     // check) or a projection root behind a temp.
     void provenance(
         const MirValue& source, bool mut,
-        const std::string& createsKey, const std::string& createsName) {
+        const std::string& createsKey, const std::string& createsName,
+        bool scopedCarrier = false) {
         MirOperandEvent event;
         event.kind = mut ? MirEventKind::BorrowMut : MirEventKind::Borrow;
         event.key = source.bindingKey;
@@ -150,6 +151,7 @@ struct EventBuilder {
         event.createsKey = createsKey;
         event.createsName = createsName;
         event.provenanceOnly = true;
+        event.scopedCarrier = scopedCarrier;
         if (event.key.empty() &&
             (!source.borrowRootKey.empty() ||
              !source.borrowRootName.empty())) {
@@ -165,6 +167,22 @@ struct EventBuilder {
 bool inheritsBorrow(MirPlaceKind kind) {
     return kind == MirPlaceKind::Ref || kind == MirPlaceKind::RefMut ||
         kind == MirPlaceKind::Carrier;
+}
+
+// A borrow/carrier value whose place kind lowering did not
+// stamp (a choice payload holding a method-call view temp,
+// `Some(make().view())`): the type spelling still says the
+// value borrows, so provenance must follow it or the carrier
+// binding counts untracked and a temporary escape slips past.
+bool borrowTypedValue(const MirValue& value) {
+    return inheritsBorrow(value.placeKind) ||
+        value.useKind == MirUseKind::Borrow ||
+        value.useKind == MirUseKind::BorrowMut ||
+        value.type.rfind("ref ", 0) == 0 ||
+        value.type.rfind("ref mut ", 0) == 0 ||
+        value.type.rfind("Span[", 0) == 0 ||
+        value.type.find("[ref ") != std::string::npos ||
+        value.type.find("[ref mut ") != std::string::npos;
 }
 
 } // namespace
@@ -222,10 +240,14 @@ std::vector<MirOperandEvent> mirInstEvents(
         // View-shape literal fields (`Parser { input: ref[s]
         // source }`): the aggregate value holds each field
         // borrow, so record provenance into the object temp /
-        // binding like a choice payload.
-        if (inheritsBorrow(store->value.placeKind) ||
-            store->value.useKind == MirUseKind::Borrow ||
-            store->value.useKind == MirUseKind::BorrowMut) {
+        // binding like a choice payload. Storing through a
+        // borrow (`tail_node.next = Some(head)` through a
+        // ref mut carrier) builds no aggregate here: the value
+        // type only spells ref mut because the field place is
+        // borrowed, so it records no provenance.
+        if (borrowTypedValue(store->value) &&
+            store->object.placeKind != MirPlaceKind::Ref &&
+            store->object.placeKind != MirPlaceKind::RefMut) {
             out.provenance(
                 store->value,
                 store->value.placeKind == MirPlaceKind::RefMut ||
@@ -307,6 +329,7 @@ std::vector<MirOperandEvent> mirInstEvents(
                 borrow.valueText = scan->iterableRootName;
             }
             out.events[borrowIndex].path = scan->iterablePath;
+            out.events[borrowIndex].scopedCarrier = true;
         } else {
             out.value(scan->iterable, Context::Read);
         }
@@ -340,7 +363,8 @@ std::vector<MirOperandEvent> mirInstEvents(
                         : std::string{};
                 out.provenance(
                     pick->value, kind == MirPlaceKind::RefMut, key,
-                    key.empty() ? pickCase.bindings[i] : std::string{});
+                    key.empty() ? pickCase.bindings[i] : std::string{},
+                    /*scopedCarrier=*/true);
             }
         }
     } else if (const auto* tryInst = std::get_if<MirTryInst>(&inst)) {
@@ -359,7 +383,8 @@ std::vector<MirOperandEvent> mirInstEvents(
                 tryInst->okPlaceKind == MirPlaceKind::RefMut,
                 tryInst->okBindingKey,
                 tryInst->okBindingKey.empty() ? tryInst->okName
-                                               : std::string{});
+                                               : std::string{},
+                /*scopedCarrier=*/true);
         }
         if (inheritsBorrow(tryInst->failPlaceKind)) {
             out.provenance(
@@ -367,7 +392,8 @@ std::vector<MirOperandEvent> mirInstEvents(
                 tryInst->failPlaceKind == MirPlaceKind::RefMut,
                 tryInst->failBindingKey,
                 tryInst->failBindingKey.empty() ? tryInst->failName
-                                                 : std::string{});
+                                                 : std::string{},
+                /*scopedCarrier=*/true);
         }
     } else if (const auto* choice = std::get_if<MirChoiceMakeInst>(&inst)) {
         for (const MirValue& payload : choice->payloads) {
@@ -378,9 +404,7 @@ std::vector<MirOperandEvent> mirInstEvents(
         // several roots; record each and let the borrow check
         // union them.
         for (const MirValue& payload : choice->payloads) {
-            if (inheritsBorrow(payload.placeKind) ||
-                payload.useKind == MirUseKind::Borrow ||
-                payload.useKind == MirUseKind::BorrowMut) {
+            if (borrowTypedValue(payload)) {
                 out.provenance(
                     payload,
                     payload.placeKind == MirPlaceKind::RefMut ||

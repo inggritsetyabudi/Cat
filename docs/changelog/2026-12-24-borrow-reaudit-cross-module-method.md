@@ -5,7 +5,7 @@ untuk build dan menjalankan clone `cat-borrowreaudit-wt`.
 
 ## Audit
 
-157 probe baru (122 berbahaya, 35 sah/konservatif): payload
+157 probe baru (123 berbahaya, 34 sah/konservatif): payload
 `choice` borrowed, carrier generik (`Box[T]`, `Wrap[T]`,
 identity, Array/Vec/tuple/Maybe/Result berisi `Span`/`Str`/
 `ref`), invalidasi owner (push/pop/reassign/move/swap, alias,

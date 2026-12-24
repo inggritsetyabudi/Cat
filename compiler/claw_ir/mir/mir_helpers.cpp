@@ -87,8 +87,8 @@ MirPlaceKind mirPlaceKind(const ResolvedType* type) {
                                         : MirPlaceKind::Ref;
     }
     // Borrow carriers mirror isBorrowCarrierType in the AST pass:
-    // Span, Maybe[ref Str], Maybe[Span[T]], and scoped view shapes copy without
-    // moving an owner.
+    // Span, Maybe[ref Str], Maybe[Span[T]], Result[ref T, ArenaError],
+    // and scoped view shapes copy without moving an owner.
     if (!type->scopeName.empty() || !type->viewScope.empty() ||
         type->name == "Span" ||
         (type->name == "Maybe" && type->params.size() == 1 &&
@@ -98,7 +98,13 @@ MirPlaceKind mirPlaceKind(const ResolvedType* type) {
            type->params.front().params.empty()) ||
           (type->params.front().name == "Span" &&
            !type->params.front().isView() &&
-           type->params.front().params.size() == 1)))) {
+           type->params.front().params.size() == 1))) ||
+        (type->name == "Result" && type->params.size() == 2 &&
+         type->params.front().isView() &&
+         type->params.front().viewScope.empty() &&
+         type->params[1].name == "ArenaError" &&
+         type->params[1].params.empty() &&
+         type->params[1].viewKind.empty())) {
         return MirPlaceKind::Carrier;
     }
     if (type->isOwned()) {
@@ -652,7 +658,7 @@ namespace {
 
 bool pickTypeContainsOwnedImpl(
     const SemanticAnalyzer& sema, const ResolvedType& type,
-    std::unordered_set<std::string>& visiting) {
+    std::unordered_set<std::string>& visiting, int depth = 0) {
     if (type.name == "Id" || type.name == "Span") {
         // Plain handles, mirroring OwnershipChecker::pickTypeContainsOwned:
         // Id stores no payload and Span is a borrowed view, so
@@ -673,14 +679,17 @@ bool pickTypeContainsOwnedImpl(
             return true;
         }
     }
-    if (!choiceInfo || !visiting.insert(type.describeQualified()).second) {
+    // Growing generic recursion yields a new instantiation key per
+    // level; bound expansion depth (mirrors the ownership checker).
+    if (!choiceInfo || depth >= 128 ||
+        !visiting.insert(type.describeQualified()).second) {
         return false;
     }
     const auto choiceBindings = buildTypeBindings(choiceInfo->typeParams, type.params);
     for (const auto& [tag, variant] : choiceInfo->variants) {
         for (const auto& payloadType : variant.payloadTypes) {
             if (pickTypeContainsOwnedImpl(
-                    sema, substituteType(payloadType, choiceBindings), visiting)) {
+                    sema, substituteType(payloadType, choiceBindings), visiting, depth + 1)) {
                 return true;
             }
         }

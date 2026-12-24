@@ -113,7 +113,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             spanOr(negatedSpan, intExpr->span),
                             "Integer literal '" +
                                 std::string(allowNegativeIntegerMagnitude ? "-" : "") +
-                                literal.magnitude + "' does not fit target type " + type.name + "." +
+                                displayIntegerMagnitude(literal) + "' does not fit target type " + type.name + "." +
                                 integerRangeHint(type.name));
                     }
                 }
@@ -127,7 +127,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         spanOr(negatedSpan, intExpr->span),
                         "Integer literal '" +
                             std::string(allowNegativeIntegerMagnitude ? "-" : "") +
-                            literal.magnitude + "' " + detail + type.name + "." +
+                            displayIntegerMagnitude(literal) + "' " + detail + type.name + "." +
                             integerRangeHint(type.name));
                 }
             } else {
@@ -247,7 +247,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         continue;
                     }
                     if (candidate.name != "FloatLiteral" &&
-                        (candidate.isView() || candidate.name == "Span")) {
+                        typeContainsBorrowedStorage(candidate)) {
                         reportError(
                             arrayExpr->elements[i].get(),
                             "Vec elements are owned values; borrowed element type '" +
@@ -313,7 +313,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             if (!expectedArray) {
                 for (size_t i = 0; i < elementTypes.size(); ++i) {
                     const ResolvedType& candidate = elementTypes[i];
-                    if (candidate.isView() || candidate.name == "Span") {
+                    if (typeContainsBorrowedStorage(candidate)) {
                         reportError(
                             arrayExpr->elements[i].get(),
                             "Array elements are owned values; borrowed element type '" +
@@ -329,7 +329,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 }
                 for (const auto& candidate : elementTypes) {
                     if (isIntegerLiteralType(candidate) || candidate.isUnknown() ||
-                        candidate.isView() || candidate.name == "Span" ||
+                        typeContainsBorrowedStorage(candidate) ||
                         candidate.name == "Float128") {
                         // Already reported above; do not let a
                         // rejected element type become the inferred
@@ -1068,7 +1068,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         if (!integerLiteralFitsNegatedTarget(literal.magnitude, "Int32", target)) {
                             reportError(
                                 spanOr(negatedSpan, negatedIntegerLiteral->span),
-                                "Integer literal '-" + literal.magnitude +
+                                "Integer literal '-" + displayIntegerMagnitude(literal) +
                                     "' does not fit target type Int32." +
                                     integerRangeHint("Int32"));
                         }
@@ -1267,7 +1267,11 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         // view type, so operator methods and comparisons on them
         // are unchanged.
         ResolvedType leftType = autoDerefScalarType(analyzeExpr(binary->left.get(), operandExpected));
+        // The right operand of `and`/`or` may not execute, so a
+        // carrier assignment inside it merges borrow sources.
+        if (isLogical) ++conditionalDepth;
         ResolvedType rightType = autoDerefScalarType(analyzeExpr(binary->right.get(), operandExpected));
+        if (isLogical) --conditionalDepth;
 
         const auto preferredType = numericLiteralContextType(operandExpected, leftType, rightType);
         if (preferredType.has_value()) {

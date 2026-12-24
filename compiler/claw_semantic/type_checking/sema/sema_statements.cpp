@@ -143,6 +143,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         }
 
+        if (bind->value && typeStoresBorrowedCarrier(finalType)) {
+            reportError(
+                bind->value.get(),
+                "Type `" + finalType.describe() +
+                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: keep the view as a local `Span`/`Str`/`Maybe`/`Result` value, or store owned data instead.");
+        }
         if (bind->value && typeContainsBorrowedStorage(valueType) &&
             expressionReturnsBorrowFromOwnedTemporary(*this, bind->value.get())) {
             reportError(
@@ -290,7 +296,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     std::nullopt,
                     nullptr,
                     &tryStmt->failBindingKey);
+                ++conditionalDepth;
                 analyzeBlock(tryStmt->failBlock.get());
+                --conditionalDepth;
                 exitSemanticScope();
             }
         }
@@ -361,6 +369,17 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         }
 
         const bool opaqueAssignedValue = assign->value && valueType.isOpaqueExternal();
+
+        if (assign->value &&
+            (typeStoresBorrowedCarrier(valueType) ||
+             typeStoresBorrowedCarrier(targetType))) {
+            const ResolvedType& stored =
+                typeStoresBorrowedCarrier(valueType) ? valueType : targetType;
+            reportError(
+                assign->value.get(),
+                "Type `" + stored.describe() +
+                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: keep the view as a local `Span`/`Str`/`Maybe`/`Result` value, or store owned data instead.");
+        }
 
         if (assign->value && typeContainsBorrowedStorage(valueType) &&
             expressionReturnsBorrowFromOwnedTemporary(*this, assign->value.get())) {
@@ -446,16 +465,26 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 validateInferredIntegerLiteral(assign->value.get(), inferredType.name);
                             }
                             sym->type = inferredType;
+                            // The assignment target was analyzed before
+                            // its type existed; record the inferred
+                            // type on it too, so HIR/MIR never render
+                            // the deferred binding as `<unknown>`.
+                            analysisResult.exprTypes[assign->target.get()] = inferredType;
                             if (sym->bindingDecl) {
                                 analysisResult.bindingTypes[sym->bindingDecl] = inferredType;
                             }
                             if (isNumericLiteralType(valueType)) {
                                 analysisResult.exprTypes[assign->value.get()] = inferredType;
                             }
-                            if (inferredType.isView() || typeContainsScopeName(inferredType)) {
-                                sym->viewSourceParamIndex = resolveViewSourceParam(assign->value.get());
+                            if (inferredType.isView() || inferredType.name == "Span" ||
+                                typeContainsScopeName(inferredType) ||
+                                isBorrowedStrMaybeType(inferredType) ||
+                                isBorrowedSpanMaybeType(inferredType) ||
+                                isBorrowedArenaResultType(inferredType)) {
+                                updateViewSource(*sym, assign->value.get());
                             } else {
                                 sym->viewSourceParamIndex.reset();
+                                sym->viewSourceAmbiguous = false;
                             }
                         }
                     }
@@ -515,9 +544,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 "`. Keep it inside `scope " + valueType.viewScope + "` or store an owned value instead.");
                     }
 
-                    if (!writeThroughRefMutScalar &&
-                        (sym->type.isView() || typeContainsScopeName(sym->type))) {
-                        sym->viewSourceParamIndex = resolveViewSourceParam(assign->value.get());
+                    if (!writeThroughRefMutScalar && assign->op == "=" &&
+                        (sym->type.isView() || sym->type.name == "Span" ||
+                         typeContainsScopeName(sym->type) ||
+                         isBorrowedStrMaybeType(sym->type) ||
+                         isBorrowedSpanMaybeType(sym->type) ||
+                         isBorrowedArenaResultType(sym->type))) {
+                        updateViewSource(*sym, assign->value.get());
                     }
                 }
             }
@@ -656,6 +689,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 "This closure captures by borrow, so it cannot be returned "
                 "where it may outlive the captured variables. Hint: write "
                 "`move |...| ...` to take ownership of the captures.");
+        }
+        if (returnStmt->value && typeStoresBorrowedCarrier(valueType)) {
+            reportError(
+                returnStmt->value.get(),
+                "Type `" + valueType.describe() +
+                    "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: return the view as a `Span`/`Str`/`Maybe`/`Result` value, or return owned data instead.");
         }
         if (returnStmt->value && typeContainsBorrowedStorage(valueType) &&
             expressionReturnsBorrowFromOwnedTemporary(*this, returnStmt->value.get())) {
@@ -853,6 +892,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             reportError(ifStmt->condition.get(), "'if' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.");
         }
 
+        ++conditionalDepth;
         enterSemanticScope();
         analyzeBlock(ifStmt->thenBlock.get());
         exitSemanticScope();
@@ -862,6 +902,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             analyzeBlock(ifStmt->elseBlock.get());
             exitSemanticScope();
         }
+        --conditionalDepth;
         return;
     }
 
@@ -877,7 +918,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
         enterSemanticScope();
         ++loopDepth;
+        ++conditionalDepth;
         analyzeBlock(loop->body.get());
+        --conditionalDepth;
         --loopDepth;
         exitSemanticScope();
         return;
@@ -959,7 +1002,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 }
             }
         }
+        ++conditionalDepth;
         analyzeBlock(scan->body.get());
+        --conditionalDepth;
         --loopDepth;
         exitSemanticScope();
         return;
@@ -995,7 +1040,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             !dynamic_cast<IdentExpr*>(pick->value.get())) {
             reportError(pick->value.get(), "Pick over a temporary owned tuple is unsupported; bind it to a local first.");
         }
+        ++conditionalDepth;
         analyzePickBranches(pick->branches, pick->value.get(), pick->span, valueType, nullptr, false);
+        --conditionalDepth;
         return;
     }
 

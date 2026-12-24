@@ -70,3 +70,23 @@ field lain hidup tetap sah; provenance proyeksi
 (`ref holder.values`, `ref mut local.db.port`) diikuti lewat
 temporary-nya, dan scan atas view inline mencatat root + path
 iterable-nya.
+Borrow temporary anonim yang disimpan melampaui statement
+pembuatnya adalah error pengguna definite
+`temporary-borrow-escape` (`CAT0202` bertutor di gerbang,
+sejak 23 Des 2026): binding/rebind yang mengadopsinya
+(`val part = make().view()` — method pengguna atas receiver
+temporary, termasuk literal/proyeksi/elemen temporary, merge
+cabang, rantai carrier `get`/`Some`), store ke agregat yang
+dideklarasikan lebih dulu, payload pick/try atas scrutinee
+temporary yang di-assign ke binding luar, dan return borrow
+temporary (literal closure `|| make().view()`). Sebelumnya
+bentuk ini hanya terhitung untracked dan lolos build dengan
+view atas temporary yang sudah hancur (owner temporary-nya
+tidak pernah di-drop). Pemakaian transient di dalam
+statement/pick/scan pembuatnya tetap sah; closure yang
+menangkap payload pick temporary lalu hasilnya di-assign ke
+binding luar juga tertangkap sebagai rebind carrier tak
+terlacak. Residual jujur: `claw check` belum menjalankan
+gerbang MIR (konflik hasil call closure dan escape ini baru
+ditolak saat build/lir), dan presisi provenance closure
+per-literal masih may-set konservatif.

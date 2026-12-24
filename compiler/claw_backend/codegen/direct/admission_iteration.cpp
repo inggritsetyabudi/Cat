@@ -170,21 +170,27 @@ void validate_index(FunctionContext& context, const LirIndexInst& index) {
             "' is not supported by the native backend yet (only Array, Vec, Span and Str).");
     }
     if (index.address) {
-        // Place address of a ref mut element borrow: Str is read-only,
+        // Place address of an element borrow: Str is read-only,
         // a shared ref cannot lend a mutable place, and a by-value
-        // Array parameter would lend a spill copy's element.
-        if (!starts_with(normalize_direct_type(index.type), "ref mut ")) {
+        // Array parameter would lend a spill copy's element. A
+        // shared element borrow may also name a Vec element,
+        // whose buffer address is the owner's.
+        const std::string result_type = normalize_direct_type(index.type);
+        const bool mutable_result = starts_with(result_type, "ref mut ");
+        if (!mutable_result && !starts_with(result_type, "ref ")) {
             reject_admission(context.where() + ": index address result type '" +
-                index.type + "' is not a ref mut view.");
+                index.type + "' is not a ref view.");
         }
         if (object.kind != DirectTypeKind::Array &&
-            object.kind != DirectTypeKind::Span) {
+            object.kind != DirectTypeKind::Span &&
+            (mutable_result || object.kind != DirectTypeKind::Vec)) {
             reject_admission(context.where() + ": index address object type '" +
                 index.object.type +
                 "' is not supported by the native backend yet (only Array and Span).");
         }
         const std::string object_type = normalize_direct_type(index.object.type);
-        if (starts_with(object_type, "ref ") &&
+        if (mutable_result &&
+            starts_with(object_type, "ref ") &&
             !starts_with(object_type, "ref mut ")) {
             reject_admission(context.where() + ": index address through shared ref '" +
                 index.object.text + "' is not supported by the native backend yet.");

@@ -11,19 +11,23 @@ namespace mir_detail {
 
 namespace {
 
-// Lowers a `ref mut` projection place (`local.db.port`, `values[0]`)
-// to explicit place-address instructions. The ordinary field/index
-// lowering loads a copy, so a borrow of that copy would write through
-// to a spill instead of the owner. The object may also be a ref mut
-// view value itself (`arena.get_mut(id).items`), whose address
-// identity already names the owner slot. Returns nullopt for
-// non-places, which keep the existing lowering.
-std::optional<MirValue> lowerRefMutPlace(
+// Lowers a borrowed projection place (`local.db.port`,
+// `values[0]`) to explicit place-address instructions. The
+// ordinary field/index lowering loads a copy, so a borrow of
+// that copy would write through to a spill instead of the
+// owner, and a borrow stored into a carrier payload
+// (`Ok(ref self.value)`) would point at the dead spill. The
+// object may also be a view value itself
+// (`arena.get_mut(id).items`), whose address identity already
+// names the owner slot. Returns nullopt for non-places, which
+// keep the existing lowering.
+std::optional<MirValue> lowerBorrowPlace(
     const SemanticAnalyzer& sema,
     const Expr* expr,
     const std::string& viewType,
     FunctionLoweringContext& context,
-    size_t& blockIndex) {
+    size_t& blockIndex,
+    bool mutableBorrow) {
     const auto lowerObject = [&](const Expr* objectExpr) -> std::optional<MirValue> {
         if (dynamic_cast<const IdentExpr*>(objectExpr)) {
             return lowerExpr(sema, objectExpr, context, blockIndex);
@@ -31,15 +35,27 @@ std::optional<MirValue> lowerRefMutPlace(
         if (dynamic_cast<const MemberExpr*>(objectExpr) ||
             dynamic_cast<const IndexExpr*>(objectExpr)) {
             const std::string objectType = exprType(sema, objectExpr);
+            const std::string prefix = mutableBorrow ? "ref mut " : "ref ";
             const std::string objectViewType =
-                objectType.rfind("ref mut ", 0) == 0
+                objectType.rfind("ref mut ", 0) == 0 ||
+                        objectType.rfind("ref ", 0) == 0
                     ? objectType
-                    : "ref mut " + objectType;
-            return lowerRefMutPlace(
-                sema, objectExpr, objectViewType, context, blockIndex);
+                    : prefix + objectType;
+            return lowerBorrowPlace(
+                sema, objectExpr, objectViewType, context, blockIndex,
+                mutableBorrow);
         }
         const ResolvedType* objectType = sema.lookupExprType(objectExpr);
-        if (objectType && objectType->isView() && objectType->viewKind == "ref mut") {
+        if (objectType && objectType->isView() &&
+            (!mutableBorrow || objectType->viewKind == "ref mut")) {
+            return lowerExpr(sema, objectExpr, context, blockIndex);
+        }
+        // A Span value names the owner's buffer directly, so a
+        // shared element borrow through a temporary span
+        // (`ref self.values.span()[1]`) is the owner's element
+        // address, not a copy's.
+        if (objectType && !mutableBorrow && objectType->name == "Span" &&
+            !objectType->isView()) {
             return lowerExpr(sema, objectExpr, context, blockIndex);
         }
         return std::nullopt;
@@ -53,8 +69,10 @@ std::optional<MirValue> lowerRefMutPlace(
         appendInst(context, blockIndex, MirFieldInst{
             result, *object, member->member, viewType, true});
         MirValue placeValue{result, viewType, false};
-        placeValue.placeKind = MirPlaceKind::RefMut;
-        placeValue.useKind = MirUseKind::BorrowMut;
+        placeValue.placeKind =
+            mutableBorrow ? MirPlaceKind::RefMut : MirPlaceKind::Ref;
+        placeValue.useKind =
+            mutableBorrow ? MirUseKind::BorrowMut : MirUseKind::Borrow;
         placeValue.borrowRootKey = object->bindingKey.empty()
             ? object->borrowRootKey
             : object->bindingKey;
@@ -82,8 +100,10 @@ std::optional<MirValue> lowerRefMutPlace(
         appendInst(context, blockIndex, MirIndexInst{
             result, *object, indexValue, viewType, true});
         MirValue placeValue{result, viewType, false};
-        placeValue.placeKind = MirPlaceKind::RefMut;
-        placeValue.useKind = MirUseKind::BorrowMut;
+        placeValue.placeKind =
+            mutableBorrow ? MirPlaceKind::RefMut : MirPlaceKind::Ref;
+        placeValue.useKind =
+            mutableBorrow ? MirUseKind::BorrowMut : MirUseKind::Borrow;
         placeValue.borrowRootKey = object->bindingKey.empty()
             ? object->borrowRootKey
             : object->bindingKey;
@@ -472,12 +492,11 @@ MirValue lowerExpr(
         return resultValue;
     }
     if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
-        if (borrow->isMutable) {
-            if (auto place = lowerRefMutPlace(
-                    sema, borrow->target.get(), exprType(sema, expr), context, blockIndex);
-                place.has_value()) {
-                return *place;
-            }
+        if (auto place = lowerBorrowPlace(
+                sema, borrow->target.get(), exprType(sema, expr), context,
+                blockIndex, borrow->isMutable);
+            place.has_value()) {
+            return *place;
         }
         MirValue lowered = lowerExpr(sema, borrow->target.get(), context, blockIndex);
         lowered.type = exprType(sema, expr);
@@ -830,8 +849,9 @@ MirValue lowerExpr(
                         receiverType.rfind("ref mut ", 0) == 0
                             ? receiverType
                             : "ref mut " + receiverType;
-                    placeReceiver = lowerRefMutPlace(
-                        sema, methodReceiverExpr, viewType, context, blockIndex);
+                    placeReceiver = lowerBorrowPlace(
+                        sema, methodReceiverExpr, viewType, context,
+                        blockIndex, true);
                 }
                 receiverIsBorrowedPlace = placeReceiver.has_value();
                 const MirValue receiver = placeReceiver.has_value()

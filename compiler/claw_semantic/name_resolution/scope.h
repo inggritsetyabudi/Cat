@@ -21,6 +21,11 @@ struct Symbol {
     ResolvedType type;
     const BindingStmt* bindingDecl = nullptr;
     std::optional<size_t> viewSourceParamIndex;
+    // A conditional assignment may have retargeted this carrier
+    // to a different parameter than viewSourceParamIndex names;
+    // the recorded index is then only one candidate and any
+    // signature source derived from it stays unproven.
+    bool viewSourceAmbiguous = false;
     std::vector<std::string> declaredNamedScopes;
     int lexicalDepth = 0;
     std::shared_ptr<ModuleInfo> moduleInfo;

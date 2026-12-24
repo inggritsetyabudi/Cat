@@ -1,0 +1,4 @@
+fn main() {
+    val text = String.from("abc")
+    println(text.slice(0, 1))
+}

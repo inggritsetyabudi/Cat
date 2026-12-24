@@ -80,14 +80,16 @@ std::optional<unsigned> integerLikeBitWidth(const std::string& typeName) {
 }
 
 std::optional<size_t> exactNumericSuffixPosition(const std::string& text) {
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (text[i] != '_') {
-            continue;
-        }
-        const std::string suffix = text.substr(i + 1);
-        if (!suffix.empty() && isNumericTypeName(suffix)) {
-            return i;
-        }
+    // A numeric type name contains no '_', so only the last '_'
+    // can introduce an exact suffix. Checking every '_' with a
+    // substring copy is quadratic on a giant separated literal
+    // (`1_1_1_...`).
+    const size_t i = text.rfind('_');
+    if (i == std::string::npos || i + 1 >= text.size()) {
+        return std::nullopt;
+    }
+    if (isNumericTypeName(text.substr(i + 1))) {
+        return i;
     }
     return std::nullopt;
 }
@@ -266,8 +268,32 @@ ParsedIntegerLiteral parseIntegerLiteralText(const std::string& text) {
     }
 
     parsed.valid = true;
+    // Significant digits beyond the widest integer type (UInt128)
+    // can never fit any target; converting them exactly is
+    // quadratic in the digit count, so keep a sentinel magnitude
+    // above the UInt128 range and let the fit checks reject it.
+    const size_t firstSignificant = normalizedDigits.find_first_not_of('0');
+    const size_t significant = firstSignificant == std::string::npos
+        ? 0
+        : normalizedDigits.size() - firstSignificant;
+    parsed.digitCount = significant;
+    const size_t maxSignificantDigits =
+        parsed.radix == 2 ? 128 : parsed.radix == 8 ? 43 :
+        parsed.radix == 16 ? 32 : 39;
+    if (significant > maxSignificantDigits) {
+        parsed.magnitudeTruncated = true;
+        parsed.magnitude = std::string(40, '9');
+        return parsed;
+    }
     parsed.magnitude = toDecimalMagnitude(normalizedDigits, parsed.radix);
     return parsed;
+}
+
+std::string displayIntegerMagnitude(const ParsedIntegerLiteral& literal) {
+    if (!literal.magnitudeTruncated) {
+        return literal.magnitude;
+    }
+    return "... (" + std::to_string(literal.digitCount) + " digits)";
 }
 
 bool isValidFloatLiteralText(const std::string& text) {

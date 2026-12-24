@@ -72,6 +72,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_driver/workspace/workspace_paths.cpp
     compiler/claw_driver/workspace/workspace_module.cpp
     compiler/claw_driver/workspace/workspace_exports.cpp
+    compiler/claw_driver/workspace/workspace_borrow_provenance.cpp
     compiler/claw_driver/workspace/workspace_imports.cpp
     compiler/claw_driver/workspace/workspace_load.cpp
     compiler/claw_driver/workspace/config.cpp

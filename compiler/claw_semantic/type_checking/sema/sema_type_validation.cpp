@@ -38,6 +38,39 @@ bool SemanticAnalyzer::typeContainsBorrowedStorage(const ResolvedType& type) con
     return false;
 }
 
+bool SemanticAnalyzer::typeStoresBorrowedCarrier(const ResolvedType& type) const {
+    if (type.isView() || type.name == "Span" ||
+        isBorrowedStrMaybeType(type) || isBorrowedSpanMaybeType(type) ||
+        isBorrowedArenaResultType(type) || type.name == "Fn") {
+        return false;
+    }
+    // A named-scope view (`Name[s]`, `ref[s] Str`) carries its
+    // own statically checked scope, so nesting it in a generic
+    // shape stays tracked; only an unscoped borrow nested in
+    // another constructor loses its owner.
+    const auto containsUnscopedBorrow =
+        [](const auto& self, const ResolvedType& candidate) -> bool {
+        if (candidate.isView()) {
+            return candidate.viewScope.empty();
+        }
+        if (candidate.name == "Span") {
+            return candidate.scopeName.empty();
+        }
+        if (candidate.name == "Fn") {
+            return false;
+        }
+        return std::any_of(
+            candidate.params.begin(), candidate.params.end(),
+            [&](const ResolvedType& param) { return self(self, param); });
+    };
+    for (const auto& param : type.params) {
+        if (containsUnscopedBorrow(containsUnscopedBorrow, param)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool SemanticAnalyzer::typeUsesOnlyNamedScope(const ResolvedType& type, std::string_view scopeName) const {
     if (type.isView()) {
         if (type.viewScope.empty() || type.viewScope != scopeName) {
@@ -231,7 +264,13 @@ bool SemanticAnalyzer::validateScopedViewType(const ResolvedType& type, const As
 
 bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const AstNode* node, std::string_view context) {
     std::unordered_set<std::string> visitedTypes;
-    auto validateNested = [&](const auto& self, const ResolvedType& current, bool insideAnchorPayload) -> bool {
+    // Growing generic recursion (`shape S[T] { x: Vec[S[Vec[T]]] }`)
+    // unfolds to a new instantiation at every level, so the visited
+    // set alone never closes it. Bound nominal expansion depth like
+    // the layout computer does; past the bound the type is a legal
+    // recursive-through-indirection type (a direct cycle is already
+    // named by layout validation), so stop instead of hanging.
+    auto validateNested = [&](const auto& self, const ResolvedType& current, bool insideAnchorPayload, int depth) -> bool {
         if (current.isUnknown()) {
             return true;
         }
@@ -244,7 +283,7 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
                 reportError(node, "Anchor[T] requires exactly one payload type.");
                 return false;
             }
-            return self(self, current.params.front(), true);
+            return self(self, current.params.front(), true, depth);
         }
         if (insideAnchorPayload) {
             if (current.isOpaqueExternal()) {
@@ -283,11 +322,14 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
         }
 
         for (const auto& param : current.params) {
-            if (!self(self, param, insideAnchorPayload)) {
+            if (!self(self, param, insideAnchorPayload, depth)) {
                 return false;
             }
         }
 
+        if (depth >= 128) {
+            return true;
+        }
         if (const ShapeInfo* shape = lookupShapeForType(current)) {
             const auto bindings = buildTypeBindings(shape->typeParams, current.params);
             for (const auto& fieldName : shape->fieldOrder) {
@@ -296,7 +338,7 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
                     continue;
                 }
                 const ResolvedType fieldType = substituteType(fieldIt->second, bindings);
-                if (!self(self, fieldType, insideAnchorPayload)) {
+                if (!self(self, fieldType, insideAnchorPayload, depth + 1)) {
                     return false;
                 }
             }
@@ -311,7 +353,7 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
                 }
                 for (const auto& payloadType : variantIt->second.payloadTypes) {
                     const ResolvedType specializedPayload = substituteType(payloadType, bindings);
-                    if (!self(self, specializedPayload, insideAnchorPayload)) {
+                    if (!self(self, specializedPayload, insideAnchorPayload, depth + 1)) {
                         return false;
                     }
                 }
@@ -321,7 +363,7 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
         return true;
     };
 
-    return validateNested(validateNested, type, false);
+    return validateNested(validateNested, type, false, 0);
 }
 
 // Arena final payload rule: T must be owned with no borrowed
@@ -360,7 +402,10 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         reportError(node, message);
         return false;
     };
-    auto validate = [&](const auto& self, const ResolvedType& current) -> bool {
+    // Depth-bounded nominal expansion, as in
+    // validateAnchorPayloadType: growing generic recursion through
+    // an indirection is legal and must not unfold forever.
+    auto validate = [&](const auto& self, const ResolvedType& current, int depth) -> bool {
         if (current.isUnknown() || current.isGeneric) {
             return true; // an earlier diagnostic, or a generic parameter
         }
@@ -389,7 +434,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         }
         if ((base == "Array" || base == "Pool") && current.params.size() == 2) {
             // The second argument is a compile-time count, not a type.
-            return self(self, current.params.front());
+            return self(self, current.params.front(), depth);
         }
         if (base == "Tuple" || base == "Maybe" || base == "Result" ||
             base == "Vec" || base == "Map" || base == "Set" || base == "Queue" ||
@@ -397,11 +442,14 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
             // Pool[T, N] is handled above; Arena[T] is a heap
             // indirection, so its payload recursion is safe here.
             return std::all_of(current.params.begin(), current.params.end(),
-                               [&](const ResolvedType& param) { return self(self, param); });
+                               [&](const ResolvedType& param) { return self(self, param, depth); });
         }
         const std::string visitKey = current.nominalIdentity + "|" + current.describe();
         if (!visitedTypes.insert(visitKey).second) {
             return true; // self-referential payload through Id[T]
+        }
+        if (depth >= 128) {
+            return true;
         }
         if (const ShapeInfo* shape = lookupShapeForType(current)) {
             if (shape->isViewShape) {
@@ -413,7 +461,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
                 if (fieldIt == shape->fields.end()) {
                     continue;
                 }
-                if (!self(self, substituteType(fieldIt->second, bindings))) {
+                if (!self(self, substituteType(fieldIt->second, bindings), depth + 1)) {
                     return false;
                 }
             }
@@ -427,7 +475,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
                     continue;
                 }
                 for (const auto& payloadType : variantIt->second.payloadTypes) {
-                    if (!self(self, substituteType(payloadType, bindings))) {
+                    if (!self(self, substituteType(payloadType, bindings), depth + 1)) {
                         return false;
                     }
                 }
@@ -440,7 +488,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         // reject the payload for being unexpandable here.
         return true;
     };
-    return validate(validate, type);
+    return validate(validate, type, 0);
 }
 
 // Every Arena[T]/Pool[T, N]/Id[T] spelled in a type position
