@@ -51,6 +51,8 @@ override the current approved design or compiler evidence.
 
 - [Compiler directory map](../compiler/README.md).
 - [Builtin method implementation audit](compiler/builtin-methods.md).
+- [Diagnostic codes](compiler/diagnostic-codes.md) — the stable
+  `CATxxxx` families, including the `CAT01xx` semantic taxonomy.
 - [Frontend syntax inventory](compiler/frontend-syntax-inventory.md) and
   [syntax-form inventory](compiler/syntax-form-inventory.md); the
   per-form status summary is the [syntax appendix](language/syntax-appendix.md).

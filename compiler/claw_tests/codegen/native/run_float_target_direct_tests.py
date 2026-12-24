@@ -141,6 +141,11 @@ def main() -> None:
     })
     with tempfile.TemporaryDirectory(prefix="claw-float-negative-") as temp:
         for name, (body, diagnostic) in cases.items():
+            # Literal range/form failures are CAT0107; the cases whose
+            # literal is fine but whose type disagrees are CAT0101.
+            expected_code = ("CAT0101" if name in
+                             ("suffix_mismatch", "mixed_width", "mixed_branch")
+                             else "CAT0107")
             source = Path(temp) / (name + ".cat")
             target = source.with_suffix(".exe")
             source.write_text((body + "\nfn main() -> Int32 { return 0 }\n") if body.startswith("static ") else
@@ -152,12 +157,12 @@ def main() -> None:
                                      result.stdout, re.MULTILINE)
                 if command == "build":
                     source_headers = [header for header in headers
-                                      if header.startswith("error[CAT0006]: ")]
+                                      if header.startswith(f"error[{expected_code}]: ")]
                     assert (len(source_headers) == 1 and diagnostic in source_headers[0]
                             and headers.count(f"error: build failed for `{name}`") == 1
                             and len(headers) == 2), f"{name}/{command}:\n{result.stdout}"
                 else:
-                    assert (len(headers) == 1 and headers[0].startswith("error[CAT0006]: ")
+                    assert (len(headers) == 1 and headers[0].startswith(f"error[{expected_code}]: ")
                             and diagnostic in headers[0]), f"{name}/{command}:\n{result.stdout}"
                 assert not target.exists() and not target.with_suffix(".ll").exists(), name
     print(f"[float/pass] {len(cases)} independent rejection cases through check and build")

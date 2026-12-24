@@ -37,7 +37,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                         "' has no body. Hint: add a `{ ... }` body, "
                         "or declare the signature in a `contract` or "
                         "a `foreign c { ... }` block if it is not "
-                        "implemented in Cat.");
+                        "implemented in Cat.", "CAT0111");
         return;
     }
     enterSemanticScope();
@@ -81,7 +81,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         if (currentSignature->returnType.viewKind == "ref mut" ||
             (isBorrowedArenaResultType(currentSignature->returnType) &&
              currentSignature->returnType.params.front().viewKind == "ref mut")) {
-            reportError(fn, "Safe functions cannot return ref mut views. Return an owned value or a ref view derived from a parameter.");
+            reportError(fn, "Safe functions cannot return ref mut views. Return an owned value or a ref view derived from a parameter.", "CAT0114");
         }
         std::vector<std::string> returnScopes;
         collectNamedScopeNames(currentSignature->returnType, returnScopes);
@@ -94,16 +94,16 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                 reportError(
                     fn,
                     "Function '" + fn->name + "' return type uses scope name '" + scopeName +
-                        "', but no parameter uses that scope name. Hint: add the same scope name to a ref parameter, or return an owned value.");
+                        "', but no parameter uses that scope name. Hint: add the same scope name to a ref parameter, or return an owned value.", "CAT0114");
             }
         }
         for (size_t i = 0; i < fn->params.size() && i < currentSignature->paramTypes.size(); ++i) {
             if (isRawAddressType(currentSignature->paramTypes[i])) {
-                reportError(fn->params[i].span, "Raw address types are not allowed in safe function parameters.");
+                reportError(fn->params[i].span, "Raw address types are not allowed in safe function parameters.", "CAT0115");
             }
         }
         if (isRawAddressType(currentSignature->returnType)) {
-            reportError(fn, "Raw address types are not allowed in safe function return types.");
+            reportError(fn, "Raw address types are not allowed in safe function return types.", "CAT0115");
         }
         for (const auto& scopeName : currentSignature->scopeParams) {
             if (enterNamedBorrowScope(scopeName, fn->span, true)) {
@@ -162,9 +162,9 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                     tailExprStmt->expr && expressionReturnsBorrowFromOwnedTemporary(*this, tailExprStmt->expr.get())) {
                     reportError(
                         tailExprStmt->expr.get(),
-                        "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
+                        "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.", "CAT0114");
                 } else if (valueType.name != "Never" && valueType.isOpaqueExternal()) {
-                    reportError(tailExprStmt->expr.get(), opaqueExternalValueUseMessage(valueType, "implicit return value"));
+                    reportError(tailExprStmt->expr.get(), opaqueExternalValueUseMessage(valueType, "implicit return value"), "CAT0115");
                 } else if (valueType.name != "Never" && typeContainsScopeName(valueType) &&
                            !typeContainsScopeName(currentSignature ? currentSignature->returnType : makeUnknownType())) {
                     std::vector<std::string> valueScopes;
@@ -174,17 +174,17 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                         reportError(
                             tailExprStmt,
                             "Scoped ref `" + valueType.describe() + "` cannot leave `scope " + valueType.viewScope +
-                                "`. Return an owned value instead or keep the view inside that scope.");
+                                "`. Return an owned value instead or keep the view inside that scope.", "CAT0114");
                     } else if (!valueType.scopeName.empty()) {
                         reportError(
                             tailExprStmt,
                             "Implicit return cannot let value `" + valueType.describe() +
-                                "` leave `scope " + valueType.scopeName + "`. Return an owned value, use Anchor[T], or keep the view inside that scope.");
+                                "` leave `scope " + valueType.scopeName + "`. Return an owned value, use Anchor[T], or keep the view inside that scope.", "CAT0114");
                     } else {
                         reportError(
                             tailExprStmt,
                             "Implicit return cannot let value `" + valueType.describe() +
-                                "` leave that scope because it contains a view tied to `scope " + scopeName + "`.");
+                                "` leave that scope because it contains a view tied to `scope " + scopeName + "`.", "CAT0114");
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
                            (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
@@ -196,19 +196,19 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                         reportError(
                             tailExprStmt,
                             "Implicit return type mismatch in function '" + currentFunction->name + "': expected " +
-                                currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                                currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin(), "CAT0101");
                     }
                     const auto sourceParamIndex = tailExprStmt->expr ? resolveViewSourceParam(tailExprStmt->expr.get()) : std::nullopt;
                     if (!sourceParamIndex.has_value()) {
                         reportError(
                             tailExprStmt,
-                            "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.");
+                            "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.", "CAT0114");
                     } else if (sourceParamIndex.value() != SIZE_MAX) {
                         if (!currentViewReturnSourceParam.has_value() || currentViewReturnSourceParam.value() == SIZE_MAX) {
                             currentViewReturnSourceParam = sourceParamIndex;
                             currentViewReturnSeen = true;
                         } else if (currentViewReturnSourceParam != sourceParamIndex) {
-                            reportError(tailExprStmt, "All returned ref values in a function must come from the same parameter.");
+                            reportError(tailExprStmt, "All returned ref values in a function must come from the same parameter.", "CAT0114");
                         }
                     } else if (!currentViewReturnSeen) {
                         currentViewReturnSourceParam = sourceParamIndex;
@@ -219,11 +219,11 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                     reportError(
                         tailExprStmt,
                         "Implicit return type mismatch in function '" + currentFunction->name + "': expected " +
-                            currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin());
+                            currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin(), "CAT0101");
                 }
 
                 if (valueType.name != "Never" && rawDepth == 0 && isRawAddressType(valueType)) {
-                    reportError(tailExprStmt, "Raw address values may only appear inside raw blocks.");
+                    reportError(tailExprStmt, "Raw address values may only appear inside raw blocks.", "CAT0115");
                 }
             }
         }
@@ -248,13 +248,13 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                 signatureIt->second;
         }
         if (!currentViewReturnSeen) {
-            reportError(fn, "Borrowed-returning functions must return a view derived from one of their borrowed parameters.");
+            reportError(fn, "Borrowed-returning functions must return a view derived from one of their borrowed parameters.", "CAT0114");
         }
     } else if (currentSignature && !unitReturn && !hasImplicitTailReturn && (!fn->body || !blockDefinitelyTerminates(fn->body.get()))) {
         reportError(
             fn,
             "Function '" + fn->name + "' must end with a value of type " +
-                currentSignature->returnType.describe() + " or use explicit return.");
+                currentSignature->returnType.describe() + " or use explicit return.", "CAT0101");
     }
 
     while (namedBorrowScopes.size() > previousNamedScopeCount) {
@@ -284,7 +284,7 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
 
     for (const auto& field : shape->fields) {
         if (!seenFields.insert(field.name).second) {
-            reportError(field.span, "Duplicate field in shape '" + shape->name + "': " + field.name);
+            reportError(field.span, "Duplicate field in shape '" + shape->name + "': " + field.name, "CAT0105");
             continue;
         }
 
@@ -302,25 +302,25 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
         }
         if (shape->isViewShape) {
             if (shape->scopeParamName.empty()) {
-                reportError(shape, "view shape '" + shape->name + "' requires a scope name like [s].");
+                reportError(shape, "view shape '" + shape->name + "' requires a scope name like [s].", "CAT0111");
             } else if (typeContainsBorrowedStorage(type) && !typeUsesOnlyNamedScope(type, shape->scopeParamName)) {
                 reportError(
                     field.span,
                     "view shape '" + shape->name + "' field '" + field.name +
                         "' must use the declared scope name '" + shape->scopeParamName +
-                        "' for every borrowed field.");
+                        "' for every borrowed field.", "CAT0114");
             }
         } else if (typeContainsBorrowedStorage(type)) {
             reportError(
                 field.span,
                 "shape '" + shape->name + "' cannot store borrowed field '" + field.name + "' of type " +
-                    type.describe() + ". A normal shape can be kept after the borrowed data is gone. Hint: use `String` for owned text, or keep `Str` local and pass it directly.");
+                    type.describe() + ". A normal shape can be kept after the borrowed data is gone. Hint: use `String` for owned text, or keep `Str` local and pass it directly.", "CAT0114");
         } else if (type.isView() && type.viewScope.empty()) {
             reportError(
                 field.span,
                 "Shape '" + shape->name + "' cannot store " + type.describe() +
                     " directly in field '" + field.name +
-                    "'. Store an owned value, use Anchor[T] for stable storage, or keep the view inside a scope block.");
+                    "'. Store an owned value, use Anchor[T] for stable storage, or keep the view inside a scope block.", "CAT0114");
         }
         info.fields[field.name] = type;
         info.fieldOrder.push_back(field.name);
@@ -358,11 +358,11 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
             reportError(
                 variant.span,
                 "Choice variant '" + variant.tag + "' must start with a lowercase letter; use '" +
-                    lowercaseSuggestion + "'.");
+                    lowercaseSuggestion + "'.", "CAT0111");
         }
 
         if (!seenVariants.insert(variant.tag).second) {
-            reportError(variant.span, "Duplicate variant in choice '" + choice->name + "': " + variant.tag);
+            reportError(variant.span, "Duplicate variant in choice '" + choice->name + "': " + variant.tag, "CAT0105");
             continue;
         }
 
@@ -372,7 +372,7 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
             if (containsOwnedTupleValue(payloadType)) {
                 reportError(
                     payload.span,
-                    "Choice payloads cannot contain tuples with owned fields yet; cleanup of owned tuple fields inside a choice is not implemented.");
+                    "Choice payloads cannot contain tuples with owned fields yet; cleanup of owned tuple fields inside a choice is not implemented.", "CAT0113");
             }
             if (!validateScopedViewType(payloadType, payload.type.get(), "choice payloads")) {
                 variantInfo.payloadTypes.push_back(std::move(payloadType));
@@ -392,7 +392,7 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
                     payload.span,
                     "Choice '" + choice->name + "' cannot store `" + payloadType.describe() +
                         "` in variant '" + variant.tag +
-                        "': a choice payload must be owned, because the choice can be kept after the borrowed data is gone. Store an owned value (the collection itself instead of a Span, String instead of Str), use Anchor[T] for stable storage, or keep the borrow local and pass it directly.");
+                        "': a choice payload must be owned, because the choice can be kept after the borrowed data is gone. Store an owned value (the collection itself instead of a Span, String instead of Str), use Anchor[T] for stable storage, or keep the borrow local and pass it directly.", "CAT0114");
             }
             variantInfo.payloadTypes.push_back(std::move(payloadType));
         }

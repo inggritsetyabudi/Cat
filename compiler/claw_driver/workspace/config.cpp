@@ -29,8 +29,8 @@ enum class ConfigSection {
 // the linking keys themselves are not pinned yet: only the default
 // libc resolves, so non-libc libraries (libm included) cannot be
 // linked. A guessed linking key/section is therefore rejected by
-// name with that boundary instead of an unknown-key or
-// legacy-contract error; no link syntax is invented here.
+// name with that boundary instead of a generic unknown-key error;
+// no link syntax is invented here.
 bool isLinkingKey(std::string_view key) {
     return key == "link" || key == "linking" || key == "libraries" ||
         key == "library" || key == "link_libraries" ||
@@ -153,33 +153,6 @@ void pushConfigDiagnostic(
         path.string()});
 }
 
-// Legacy dependency function signatures in claw.toml are deprecated
-// (PRD section 22.6, CAT0303): foreign signatures live only in code,
-// in `foreign c { ... }` blocks, and claw.toml keeps linking options
-// only. The legacy contract still works during the deprecation; the
-// warning is printed, never fatal.
-void pushLegacySignatureDeprecation(
-    std::vector<Diagnostic>* diagnostics,
-    const std::filesystem::path& path,
-    size_t line,
-    size_t column,
-    size_t length,
-    const std::string& dependencyName) {
-    diagnostics->push_back(Diagnostic{
-        "deprecated-config-signature",
-        "dependency '" + dependencyName +
-            "' declares function signatures in claw.toml, which is "
-            "deprecated: foreign signatures belong in code, in a "
-            "`foreign c { ... }` block, and claw.toml keeps linking "
-            "options only. Hint: move each signature into "
-            "`foreign c { fn name(...) -> Type }` and call it inside "
-            "`raw { }` behind a safe wrapper; the legacy contract "
-            "still works for now.",
-        {line, column, std::max<size_t>(1, length)},
-        path.string(),
-        DiagnosticSeverity::Warning});
-}
-
 std::vector<std::string> splitInlineTableEntries(std::string_view text) {
     std::vector<std::string> entries;
     bool inString = false;
@@ -214,6 +187,11 @@ std::vector<std::string> splitInlineTableEntries(std::string_view text) {
     return entries;
 }
 
+// A dependency inline table carries configuration only (today:
+// `version`). Foreign signatures are not config: they live only
+// in code, in `foreign c { ... }` blocks (PRD section 22.6), so
+// any other key is a generic unknown-key error tutoring that
+// form -- there is no special case for a signature-shaped entry.
 bool parseTomlDependencyInlineSpec(
     const std::filesystem::path& path,
     size_t lineNumber,
@@ -221,13 +199,13 @@ bool parseTomlDependencyInlineSpec(
     const std::string& dependencyName,
     std::string_view value,
     std::vector<Diagnostic>* diagnostics,
-    DependencySpec* spec) {
-    if (!spec || value.size() < 2 || value.front() != '{' || value.back() != '}') {
+    std::string* version) {
+    if (!version || value.size() < 2 || value.front() != '{' || value.back() != '}') {
         pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline tables must use '{ ... }'.");
         return false;
     }
 
-    DependencySpec parsed;
+    std::string parsedVersion;
     const auto entries = splitInlineTableEntries(trim(value.substr(1, value.size() - 2)));
     std::unordered_set<std::string> seenKeys;
     for (const auto& entry : entries) {
@@ -253,20 +231,7 @@ bool parseTomlDependencyInlineSpec(
                 pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline table key 'version' must use a quoted string.");
                 return false;
             }
-            parsed.version = unquoteString(entryValue);
-            continue;
-        }
-
-        if (key == "abi") {
-            if (!isQuotedString(entryValue)) {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline table key 'abi' must use a quoted string.");
-                return false;
-            }
-            parsed.abi = unquoteString(entryValue);
-            if (parsed.abi.empty()) {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency ABI may not be empty.");
-                return false;
-            }
+            parsedVersion = unquoteString(entryValue);
             continue;
         }
 
@@ -274,42 +239,19 @@ bool parseTomlDependencyInlineSpec(
             pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), linkingKeysStagedMessage(key));
             return false;
         }
-        if (!isIdentifier(key)) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline table key '" + key + "' is not a valid identifier.");
-            return false;
-        }
-        if (!isQuotedString(entryValue)) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency function contracts must use quoted strings.");
-            return false;
-        }
-
-        const std::string contractText = trim(unquoteString(entryValue));
-        DependencyFunctionContract contract;
-        if (contractText.rfind("raw ", 0) == 0) {
-            contract.rawOnly = true;
-            contract.declaration = trim(std::string_view(contractText).substr(4));
-        } else if (contractText.rfind("safe ", 0) == 0) {
-            contract.rawOnly = false;
-            contract.declaration = trim(std::string_view(contractText).substr(5));
-        } else {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency function contracts must start with 'raw ' or 'safe ' before the function declaration.");
-            return false;
-        }
-
-        if (contract.declaration.empty()) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency function contract for '" + key + "' is empty.");
-            return false;
-        }
-
-        parsed.functions[key] = std::move(contract);
-    }
-
-    if (!parsed.functions.empty()) {
-        pushLegacySignatureDeprecation(
+        pushConfigDiagnostic(
             diagnostics, path, lineNumber, valueColumn,
-            std::max<size_t>(1, value.size()), dependencyName);
+            std::max<size_t>(1, value.size()),
+            "Unknown dependency config key: '" + key +
+                "'. Hint: a dependency entry in claw.toml holds "
+                "configuration only (for example `version`); foreign "
+                "signatures belong in code, in a "
+                "`foreign c { fn name(...) -> Type }` block, called "
+                "inside `raw { }` behind a safe wrapper.");
+        return false;
     }
-    *spec = std::move(parsed);
+
+    *version = std::move(parsedVersion);
     return true;
 }
 
@@ -430,11 +372,11 @@ ProjectConfig parseTomlConfig(
             continue;
         }
 
-        DependencySpec dependencySpec;
+        std::string dependencyVersion;
         if (isQuotedString(value)) {
-            dependencySpec.version = unquoteString(value);
+            dependencyVersion = unquoteString(value);
         } else if (value.front() == '{' && value.back() == '}') {
-            if (!parseTomlDependencyInlineSpec(path, lineNumber, valueColumn, key, value, diagnostics, &dependencySpec)) {
+            if (!parseTomlDependencyInlineSpec(path, lineNumber, valueColumn, key, value, diagnostics, &dependencyVersion)) {
                 continue;
             }
         } else {
@@ -442,8 +384,7 @@ ProjectConfig parseTomlConfig(
             continue;
         }
 
-        config.dependencies[key] = dependencySpec.version;
-        config.dependencySpecs[key] = std::move(dependencySpec);
+        config.dependencies[key] = dependencyVersion;
     }
 
     if (!sawProjectSection) {
@@ -590,16 +531,13 @@ ProjectConfig parseYamlConfig(
             pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Duplicate dependency declaration: '" + key + "'.");
             continue;
         }
-        DependencySpec dependencySpec;
         if (value.empty()) {
             config.dependencies[key] = "";
-            config.dependencySpecs[key] = dependencySpec;
             continue;
         }
         if (isQuotedString(value) || value == "{}") {
-            dependencySpec.version = value == "{}" ? std::string{} : unquoteString(value);
-            config.dependencies[key] = dependencySpec.version;
-            config.dependencySpecs[key] = std::move(dependencySpec);
+            config.dependencies[key] =
+                value == "{}" ? std::string{} : unquoteString(value);
             continue;
         }
 

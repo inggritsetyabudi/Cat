@@ -85,7 +85,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | `view shape Name[s] { field: ref[s] T }` | shape pembawa borrow ter-scope lokal | N | SFI; FFI F-DECL-06 |
 | `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja | N | SFI; FFI F-DECL-07 |
 | payload choice bernama (deklarasi/pattern/konstruksi) | ditolak + hint bungkus shape | R | SFI; FFI F-DECL-07 |
-| payload choice borrowed (`ref`/`Str`/`Span[T]`, termasuk `Maybe[Span[T]]`/`Maybe[Str]`/`Result[ref T, ArenaError]` bersarang dan payload kedua) | payload choice wajib owned seperti field shape biasa; borrow tidak dilacak masuk choice, jadi ditolak `CAT0006` bertutor simpan owned/keep local | R | CL23 choice-span-payload (`revise_bad_choice_span_payload.cat` + 3 fixture sejenis) |
+| payload choice borrowed (`ref`/`Str`/`Span[T]`, termasuk `Maybe[Span[T]]`/`Maybe[Str]`/`Result[ref T, ArenaError]` bersarang dan payload kedua) | payload choice wajib owned seperti field shape biasa; borrow tidak dilacak masuk choice, jadi ditolak `CAT0114` bertutor simpan owned/keep local | R | CL23 choice-span-payload (`revise_bad_choice_span_payload.cat` + 3 fixture sejenis) |
 | `contract Name { fn ... }` signature saja | kontrak perilaku; body metode bukan default method | C | FFI F-DECL-08 (MIR tanpa representasi contract) |
 | body metode di dalam `contract` | implementasi tempatnya di `implements` | R | FFI F-DECL-08 |
 | `implements Name { fn ... }` (`self`/`self: ref`/`ref mut`) | metode inherent/contract, dispatch statis | N | SFI; FFI F-DECL-09 |
@@ -167,7 +167,7 @@ akses lewat `ref` tanpa operator `*`.
 | `print(x)` / `println(x)` satu argumen scalar/Str/String | output domain terbatas; agregat/Unit/Float128 ditolak di argumen | N | SFI Builtin; FFI F-BUILTIN-01 |
 | `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect | N | BM; FFI F-BUILTIN-04 |
 | `String.as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit; salinan owned `clone()`, view `as_str()` | N | SFI Builtin; FFI F-BUILTIN-02; CL23 str-string-conversion |
-| `String.from(...)` | hanya sumber selain `Str` (Setya 2026-12-23); argumen `Str`/literal ditolak `CAT0006` bertutor `value.to_string()`, sumber non-`Str` (`Char`/`UInt8`/`Span[UInt8]`/`String`) belum diratifikasi jadi staged bernama, tidak diterima diam-diam | R | CL23 string-from-staged (`revise_bad_string_from_*`); PRD §12 |
+| `String.from(...)` | hanya sumber selain `Str` (Setya 2026-12-23); argumen `Str`/literal ditolak `CAT0113` bertutor `value.to_string()`, sumber non-`Str` (`Char`/`UInt8`/`Span[UInt8]`/`String`) belum diratifikasi jadi staged bernama, tidak diterima diam-diam | R | CL23 string-from-staged (`revise_bad_string_from_*`); PRD §12 |
 | `Str.as_str()` pinjaman identitas, `Str.to_string()` salinan owned | as_str tanpa alokasi terikat sumber sama (mutasi/move owner ditolak); to_string alloc+copy bebas sumber, drop sekali | N | CL23 str-string-conversion (`revise_str_string_conversion.cat` + workspace exact debug+release) |
 | `String.to_string()` | bukan ejaan kedua clone; tutor `clone()` / `as_str().to_string()` | R | CL23 str-string-conversion |
 | `Char.from(UInt32) -> Maybe[Char]` | `None` untuk surrogate dan > U+10FFFF | N | SFI Builtin; FFI F-BUILTIN-03 |
@@ -218,8 +218,8 @@ compiler yang membuktikan keamanan dan menutor perbaikan.
 | shadowed carrier | tetap reject leksikal (residual jujur) | R | CL22 borrow-last-use residual |
 | tulis lewat carrier `ref mut` scalar | borrow tetap hidup selama carrier hidup | N | STATUS Ownership (carrier evidence) |
 | reborrow carrier lokal untuk satu call | bersarang di bawah borrow-nya sendiri | N | STATUS Ownership |
-| return `ref mut` view | ditolak sema `CAT0006` | R | STATUS Fixed arrays; FFI F-TYPE-06 |
-| return `ref Array[T, N]` | hasil membawa alamat owner caller (ABI ptr seperti parameter); owner tetap terpinjam selama view hidup, return view lokal ditolak sema, `ref mut` tetap `CAT0006`, temporary downgrade `ref mut`→`ref` bersarang di call lain sah | N | STATUS Fixed arrays; CL23 ref-array-return + scan-rebind-downgrade-temporary (`revise_ref_array_return.cat` + `revise_downgrade_temporary_nested.cat` exact debug+release) |
+| return `ref mut` view | ditolak sema `CAT0114` | R | STATUS Fixed arrays; FFI F-TYPE-06 |
+| return `ref Array[T, N]` | hasil membawa alamat owner caller (ABI ptr seperti parameter); owner tetap terpinjam selama view hidup, return view lokal ditolak sema, `ref mut` tetap `CAT0114`, temporary downgrade `ref mut`→`ref` bersarang di call lain sah | N | STATUS Fixed arrays; CL23 ref-array-return + scan-rebind-downgrade-temporary (`revise_ref_array_return.cat` + `revise_downgrade_temporary_nested.cat` exact debug+release) |
 | discard temporary owned / must-use tak dipakai | ikat atau `val _ = ...`, cegah bocor diam | R | SFI; FFI F-STMT-16 |
 | partial move field owned | proyeksi owned tak dipindah sebagian | R | FFI F-EXPR-16 |
 | `Span` hasil `ref Vec` menahan owner | ganti owner di bawah span hidup ditolak check | N | STATUS Vec/Span (`revise_vec_span_return.cat`) |
@@ -288,7 +288,6 @@ di kode, `claw.toml` hanya penautan.
 | `raw { ... }` berisi panggilan foreign scalar / isi lolos admission biasa | blok unsafe eksplisit ter-lower native dalam batas itu | N | FFI F-STMT-13; SFI raw row |
 | `raw CStr` (termasuk `as_c_str`, konversi teks implisit, callback `fn(...)`), variadic, Bool/Char/integer kecil/agregat ABI foreign | di luar irisan scalar terbukti; ditolak bernama bertutor, keputusan NUL/kepemilikan/callback/variadic menunggu Setya | R | SPEC backend boundary; SFI foreign row; changelog 2026-12-23-foreign-c-cstr-seal |
 | penautan pustaka non-libc (`claw.toml` linking keys) | kunci penautan belum dipin, hanya libc default teratasi | R | SPEC backend boundary; FFI F-DECL-19 |
-| signature legacy di `claw.toml` | deprecated `warning[CAT0303]`, masih bekerja menunggu slice penghapusan | C | SPEC decided-2026-12-19; FFI F-DECL-19 |
 | `foreign` bahasa selain c / body / `self` / `share` / annotation / blok kosong | ditolak parser bernama | R | FFI F-DECL-19 |
 | tipe raw `raw CStr`, `Addr`/`RawPtr`/`RawMut`/`OwnedCStr` katalog | belum diratifikasi permukaan; `raw CStr` di signature foreign ditolak bernama di frontend pada deklarasi (dipakai atau tidak), handle lain ditolak admission | R | FFI F-TYPE-19 |
 | raw/FFI luas di luar irisan scalar | staged bernama, bukan lubang diam | R | STATUS Not available; SFI raw row |
@@ -330,7 +329,7 @@ hand-written/ArenaError Show + irisan return
 + irisan `String.from` staged non-`Str`
 + irisan penolakan payload choice borrowed
 + irisan `Anchor` Show
-23 Des 2026. Ini bukan
+23 Des 2026 + penghapusan signature `claw.toml` 24 Des 2026. Ini bukan
 hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
 ledger G2 (509 ID: 96 `[diterima compiler]` / 289 `[diputuskan]`
 / 124 `[diusulkan]` sesudah irisan `String.from` staged +
@@ -349,9 +348,9 @@ dibaca sebagai persen kelengkapan bahasa.
 | 6 Ownership/borrow/move | 8 | 1 | 6 | 0 | 15 |
 | 7 Koleksi | 12 | 1 | 7 | 0 | 20 |
 | 8 Closure/f-string | 11 | 0 | 4 | 0 | 15 |
-| 9 Foreign/raw | 2 | 1 | 5 | 0 | 8 |
+| 9 Foreign/raw | 2 | 0 | 5 | 0 | 7 |
 | 10 Anotasi/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **117** | **8** | **64** | **2** | **191** |
+| **Total** | **117** | **7** | **64** | **2** | **190** |
 
 Catatan jujur hitungan: R besar karena lampiran sengaja memuat
 penolakan bernama sebagai entri kelas satu (frontend-first: bentuk
@@ -552,7 +551,7 @@ compiler tidak dijalankan lokal (bukti CI).
   (`revise_ref_array_return.cat`); owner tetap terpinjam selama
   view hasil return hidup (mutasi/ganti owner ditolak check),
   return view Array lokal ditolak sema, return `ref mut` tetap
-  ditolak sema `CAT0006`. Ledger tidak berubah label (irisan
+  ditolak sema `CAT0114`. Ledger tidak berubah label (irisan
   elemen koleksi yang sama). Sumber CL23 ref-array-return.
 
 ### Dispatch Default tulisan tangan (23 Des 2026)
@@ -686,7 +685,7 @@ compiler tidak dijalankan lokal (bukti CI).
   `String.from`/`to_string()` diselesaikan keputusan Setya
   23 Des 2026: `String.from` diperluas ke sumber selain
   `Str` saja — argumen `Str` termasuk literal ditolak
-  `CAT0006` bertutor `value.to_string()` — dan karena belum
+  `CAT0113` bertutor `value.to_string()` — dan karena belum
   ada sumber non-`Str` yang diratifikasi (`Char`, byte/
   `UInt8`, `Span[UInt8]` butuh semantik validasi UTF-8/
   bentuk kegagalan; clone `String` sudah `clone()`), hari
@@ -712,7 +711,7 @@ compiler tidak dijalankan lokal (bukti CI).
   choice memakai cek yang sama (`typeContainsBorrowedStorage`),
   jadi `Span[T]`, `Maybe[Span[T]]`, `Maybe[Str]`,
   `Result[ref T, ArenaError]`, dan payload kedua borrowed
-  ditolak `CAT0006` bertutor di deklarasi. `Span` lokal dan
+  ditolak `CAT0114` bertutor di deklarasi. `Span` lokal dan
   `Maybe[Span[T]]` lokal tetap terlacak borrow seperti
   sebelumnya (`CAT0202` saat owner dimutasi). Sumber CL23
   choice-span-payload.
@@ -738,9 +737,9 @@ compiler tidak dijalankan lokal (bukti CI).
   dokumen aktif (SPEC, FFI F-LEX-11, SFI Keywords, invariant P3):
   kata non-keyword adalah identifier biasa, penolakan kontekstual
   generik; entri R sintaks legacy di lampiran ini dihapus lane
-  integrasi13, bukan di sini, agar tidak duplikasi. Signature
-  legacy `claw.toml` + `CAT0303` belum dihapus: masih berfungsi
-  penuh dan breaking, menunggu keputusan/pengumuman Setya.
+  integrasi13, bukan di sini, agar tidak duplikasi. (Signature
+  `claw.toml` waktu itu belum dihapus; penghapusannya mendarat
+  24 Des 2026, lihat delta terakhir.)
   Ledger G2 tidak berubah oleh irisan ini (509 ID, 96 diterima /
   289 diputuskan / 124 diusulkan di tree gabungan sesudah
   penghapusan baris legacy lane integrasi13). Sumber CL23
@@ -823,3 +822,18 @@ compiler tidak dijalankan lokal (bukti CI).
   diputuskan / 124 diusulkan di tree gabungan di atas main
   `daebbab` 510/97/289/124). Sumber CL23
   dead-name-surface-cleanup.
+
+### Penghapusan signature `claw.toml` (24 Des 2026)
+
+- **Delta entri**: satu entri C kelompok 9 (signature di
+  `claw.toml`) dihapus total (total 117/7/64/2 dari 190, dari
+  117/8/64/2 dari 191): bentuk itu bukan lagi permukaan yang
+  diterima atau ditolak bernama khusus. `claw.toml` hanya
+  konfigurasi proyek/dependensi dan penautan (kunci penautan
+  belum dipin); entri berbentuk signature adalah error generik
+  kunci config tak dikenal yang menutor `foreign c { ... }` di
+  kode, dipanggil di `raw { }` di balik wrapper safe.
+  Breaking, keputusan Setya 24 Des 2026. Ledger G2 tidak
+  berubah (tanpa label baru; baris `G2-PRD-22-FOREIGN`
+  diperbarui redaksi dan buktinya). Sumber changelog
+  `2026-12-24-claw-toml-signature-removal`.

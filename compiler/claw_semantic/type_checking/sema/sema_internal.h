@@ -102,7 +102,7 @@ std::string anchorPayloadTypeError(const ResolvedType& type);
 ResolvedType makeOpaqueExternalCallType(const Expr* callee);
 std::string opaqueExternalValueUseMessage(const ResolvedType& type, const std::string& context);
 std::string opaqueExternalRawRequirementMessage(const Expr* callee);
-std::string typedExternalRawRequirementMessage(const Expr* callee, bool fromForeignBlock = false);
+std::string typedExternalRawRequirementMessage(const Expr* callee);
 ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind);
 // Builtin stdlib contracts of PRD section 22 point 3.
 bool isBuiltinContractName(const std::string& name);

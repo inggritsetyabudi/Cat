@@ -1,7 +1,11 @@
 import libc.{ abs }
 
+// `libc` is a version-only dependency: claw.toml declares no
+// signatures, so this call is untyped (opaque) even inside
+// `raw { }` and admission rejects it by name. The typed form is
+// a `foreign c` signature in code behind a safe wrapper.
 fn main() {
     raw {
-        println(abs(0 - 7))
+        abs(0 - 7)
     }
 }

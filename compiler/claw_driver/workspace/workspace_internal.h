@@ -30,21 +30,6 @@ TypeCatalog buildExportTypeCatalog(const LoadedUnit& unit);
 
 void attachDiagnosticPath(std::vector<Diagnostic>* diagnostics, const std::filesystem::path& path);
 
-bool containsRawAddressType(const ResolvedType& type);
-
-bool requiresFfiStableBoundary(const DependencySpec& dependency, const DependencyFunctionContract& contract);
-
-std::optional<TypeLayoutInfo> computeExternalBoundaryLayout(const ResolvedType& type);
-
-bool isFfiStableBoundaryType(const ResolvedType& type);
-
-void pushContractDiagnostic(
-    std::vector<Diagnostic>* diagnostics,
-    const std::filesystem::path& path,
-    const std::string& dependencyRoot,
-    const std::string& itemName,
-    const std::string& message);
-
 // Sibling callables of one defining module, for the export
 // summary's borrow-provenance body walk. Methods are keyed
 // `ImplType.method`: a same-named method on another type is a
@@ -73,16 +58,6 @@ void deriveExportedViewReturnSource(
     const BorrowSiblingRegistry& methods,
     const BorrowSiblingRegistry& functions,
     const BorrowShapeFields& shapeFields);
-
-bool canSourceViewReturnFromParam(const ResolvedType& returnType, const ResolvedType& paramType);
-
-std::optional<FunctionSignature> parseDependencyFunctionSignature(
-    const std::filesystem::path& configPath,
-    const std::string& dependencyRoot,
-    const std::string& itemName,
-    const DependencySpec& dependency,
-    const DependencyFunctionContract& contract,
-    std::vector<Diagnostic>* diagnostics);
 
 } // namespace workspace_detail
 

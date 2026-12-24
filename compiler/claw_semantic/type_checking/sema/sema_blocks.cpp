@@ -63,7 +63,7 @@ void SemanticAnalyzer::validateInferredIntegerLiteral(const Expr* expr, const st
         reportError(
             integerExpr,
             "Integer literal '" + displayIntegerMagnitude(literal) + "' does not fit target type " + targetName + "." +
-                integerRangeHint(targetName));
+                integerRangeHint(targetName), "CAT0107");
     }
 }
 
@@ -115,7 +115,7 @@ ResolvedType SemanticAnalyzer::unifyBranchTypes(
                         expectedType->describeWithOrigin() + ", got " + branchType.describeWithOrigin() + "." +
                         mismatchHint(*expectedType, branchType,
                                      "change the type this " + std::string(construct) +
-                                         " is checked against"));
+                                         " is checked against"), "CAT0101");
             }
             commonType = *expectedType;
             hasValueBranch = true;
@@ -148,7 +148,7 @@ ResolvedType SemanticAnalyzer::unifyBranchTypes(
                 ". Hint: every branch of a value " + std::string(construct) +
                 " must produce the same type; make this branch `" +
                 commonType.describe() + "`, or change the other branches to `" +
-                candidate.describe() + "`.");
+                candidate.describe() + "`.", "CAT0101");
 
         commonType = makeUnknownType();
     }
@@ -194,14 +194,14 @@ bool SemanticAnalyzer::preparePickBindingBranch(
                 ", whose variants are not visible here. Hint: if it is a choice from "
                 "another module, import that choice type by name first; otherwise bind "
                 "the whole value with a lowercase name, "
-                "for example `value { ... }`, or use the '_' catch-all.");
+                "for example `value { ... }`, or use the '_' catch-all.", "CAT0108");
         return true;
     }
     if (branch.tag == "true" || branch.tag == "false") {
         reportError(
             branch.span,
             "'" + branch.tag + "' is a Bool literal and cannot be used as a name. "
-            "Choose a different binding name, for example 'is_" + branch.tag + "'.");
+            "Choose a different binding name, for example 'is_" + branch.tag + "'.", "CAT0111");
         return true;
     }
     if (!startsWithLowercase(branch.tag)) {
@@ -212,7 +212,7 @@ bool SemanticAnalyzer::preparePickBindingBranch(
                 ", whose variants are not visible here. Hint: if it is a choice from "
                 "another module, import that choice type by name first; otherwise bind "
                 "the whole value with a lowercase name, "
-                "for example `value { ... }`, or use the '_' catch-all.");
+                "for example `value { ... }`, or use the '_' catch-all.", "CAT0108");
         return true;
     }
     const auto* scrutineeIdent = dynamic_cast<const IdentExpr*>(scrutinee);
@@ -223,7 +223,7 @@ bool SemanticAnalyzer::preparePickBindingBranch(
                 "' needs the picked value in a named variable so it can be moved or copied "
                 "exactly once. Hint: bind the picked value to a local first, for example "
                 "`val value = ...` then `pick value { " +
-                branch.tag + " { ... } }`.");
+                branch.tag + " { ... } }`.", "CAT0108");
         return true;
     }
     if (!branch.body) {

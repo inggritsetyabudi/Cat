@@ -24,8 +24,9 @@ yang harus diperbaiki.
 ### 1.1 Definisi
 
 - **Program aman**: program Cat yang tidak mengandung blok `raw`,
-  deklarasi/panggilan `foreign c`, kontrak eksternal legacy di
-  `claw.toml`, dan tidak menautkan pustaka asing apa pun. Seluruh
+  deklarasi/panggilan `foreign c`, dan tidak menautkan pustaka
+  asing apa pun (`claw.toml` tidak mendeklarasikan signature;
+  entri berbentuk signature di sana error config generik). Seluruh
   kode yang jalan adalah kode Cat yang dikompilasi Claw plus runtime
   IR yang diemit compiler sendiri.
 - **Lolos**: `claw check` *dan* `claw build` (debug atau
@@ -96,7 +97,7 @@ ditemukan audit sudah ditutup dan menjadi fixture regresi:
    buatan pengguna tidak didaftarkan sebagai borrow pemiliknya,
    sehingga program lolos `check`+`build` lalu membaca memori
    yang sudah dibebaskan. Ditutup PR #101 (payload borrowed
-   ditolak CAT0006).
+   ditolak CAT0114).
 2. Audit borrow ulang adversarial 24 Des 2026 di main
    `cec4b64` (PR #115), 157 probe baru (123 berbahaya, 34 sah/konservatif): hasil borrow
    (`Span`/`Str`/`ref`) dari metode yang didefinisikan di modul
@@ -208,7 +209,7 @@ digantungkan padanya.
   (`types_layout.cpp`). Tanpa ini, alokasi dan drop rekursif tidak
   punya batas.
 - **S3 — Borrow tidak disimpan di payload owned.** Tipe generik yang
-  payload-nya memuat view (`Str`, `Span`, `ref`) ditolak CAT0006
+  payload-nya memuat view (`Str`, `Span`, `ref`) ditolak CAT0114
   ("cannot store a borrowed view inside its payload",
   `types/types_catalog.cpp`), kecuali bentuk terlacak yang
   diratifikasi: `Maybe[Str]`, `Maybe[Span[T]]` (hasil `try_span`),
@@ -336,7 +337,7 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   `run_mir_check_tests.sh`, changelog
   `2026-12-23-mir-temporary-borrow-escape.md`. Bentuk binding
   fixture itu kini ditolak lebih awal di frontend `check`
-  (`CAT0006` bertutor, paritas check/build), jadi tidak lagi
+  (`CAT0114` bertutor, paritas check/build), jadi tidak lagi
   mencapai temuan definite MIR; lapisan MIR tetap gerbang
   kedua untuk bentuk yang mencapainya. Residual: `claw check`
   belum menjalankan gerbang MIR untuk kelas lain yang hanya
@@ -428,6 +429,29 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   modul program dan modul runtime; kegagalan menghentikan build.
   Ini menangkap IR cacat bentuk, bukan kesalahan semantik Cat —
   jangan dibaca lebih dari itu.
+- **B7 — Guard stack-overflow bernama, nol overhead per panggilan.**
+  Wrapper `main` memanggil `claw.runtime.stack_guard.install`
+  sekali sebelum kode pengguna: handler `SIGSEGV` di alternate
+  signal stack 64 KiB (`sigaltstack` + `sigaction` `SA_SIGINFO|
+  SA_ONSTACK`, runtime IR `runtime_stack_guard.cpp`, GNU/Linux
+  x86_64 saja). Fault yang tampak sebagai kehabisan stack thread
+  utama — kode hardware `SEGV_MAPERR`/`SEGV_ACCERR`, alamat dekat
+  stack pointer fault, dan (bila batas stack diperoleh saat
+  install dari `__libc_stack_end` − `RLIMIT_STACK`, tanpa
+  alokasi) tepat di bawah batas bawah stack dalam jangkauan
+  satu frame raksasa — berakhir
+  `fatal: stack overflow; …` ke stderr lewat `write(2)` lalu
+  `_exit(101)`, async-signal-safe, tanpa unwinding/cleanup (kelas
+  fail-stop yang sama dengan B1/B2). Tidak ada cek di call site,
+  jadi jalur sukses tidak membayar apa pun selain install sekali
+  di awal program. `SIGSEGV` lain mempertahankan perilaku asal
+  sejauh bisa dibedakan: handler yang terpasang sebelum program
+  mulai di-chain, `SIG_IGN` dipertahankan, selain itu aksi
+  default dipulihkan dan sinyal di-raise ulang sehingga proses
+  tetap mati oleh `SIGSEGV` tanpa pesan stack overflow. Trap
+  bernama yang sudah ada (OOB/overflow/div0/shift) tidak disentuh:
+  mereka `abort()` (SIGABRT), bukan SIGSEGV. Batas diskriminasi
+  dan cakupan dinyatakan di §5 butir rekursi.
 
 ### 3.7 Driver (`compiler/claw_driver/`)
 
@@ -506,13 +530,13 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 |---|---|---|
 | P1–P3 | Parser/lexer menolak bernama | Probe malformed audit false-accept 23 Des (96 probe, 0 crash/hang compiler, nesting 10.000 ditolak CAT0002); suite robustness input rusak `compiler/claw_tests/semantic/run_robustness_tests.py` (tanpa crash/hang/banjir diagnostik, jalan di `run_all_tests.sh`); fixture frontend |
 | S1–S2, S4, S7 | Sema menolak bernama | Fixture frontend; probe audit (layout cycle, pick non-exhaustive, siklus import, must-use) |
-| S3/O4 | Sema CAT0006 + ownership escape | Fixture + probe borrow audit 81/97 ditolak di `check` — **dan counterexample choice-`Span` yang menggugurkannya (§1.3)** |
+| S3/O4 | Sema CAT0114 + ownership escape | Fixture + probe borrow audit 81/97 ditolak di `check` — **dan counterexample choice-`Span` yang menggugurkannya (§1.3)** |
 | S5 | Sema definisi generik/derive | Fixture generic_contracts; celah `@derive(Default)` choice baru tertangkap admission (§6) |
 | S6/L3 | Sema + admission foreign | Audit FFI 23 Des: 72 probe, 70 benar, 2 false-accept deklarasi `raw CStr` mati (§6), ABI batas exact |
 | O1, O3, O5 | Ownership checker CAT0201/CAT0202 | Probe borrow/dataflow audit; fixture last-use/rebind; gerbang MIR M2–M3 sebagai pemeriksa kedua |
 | O2 | Ownership CAT0200 + admission L2 | Fixture uninit; celah short-circuit lolos `check`, tertolak build (§6) |
 | O6/B4 | Sema static + atomik builder | Fixture Pool static `take()`; probe `take()` dua kali tertolak build |
-| M1–M4 (MS-06 di M3) | Gerbang definite tiap build | Tes analisis MIR termasuk `testTemporaryBorrowEscape`; fixture `mir-temporary-borrow-escape.cat` ditolak frontend `CAT0006` di check/mir-check/lir + `mir-temporary-borrow-transient.cat` definite 0 di `run_mir_check_tests.sh`; `claw mir-check` melaporkan definite vs note |
+| M1–M4 (MS-06 di M3) | Gerbang definite tiap build | Tes analisis MIR termasuk `testTemporaryBorrowEscape`; fixture `mir-temporary-borrow-escape.cat` ditolak frontend `CAT0114` di check/mir-check/lir + `mir-temporary-borrow-transient.cat` definite 0 di `run_mir_check_tests.sh`; `claw mir-check` melaporkan definite vs note |
 | L1, L4 | Admission menolak bernama | Matriks penolakan staged terpaku; direct sweep fixture native |
 | L2 | Must-analysis admission | Menangkap 6 pola lolos-`check` + celah O2 pada audit; fixture native |
 | B1 | Bounds/trap runtime semua mode | Audit false-accept: 25 trap bernama + 11 trap SIGILL tanpa pesan — 11 itu kini bernama berisi indeks/panjang (irisan 23 Des 2026); matriks trap batas stderr eksak debug+release |
@@ -562,11 +586,31 @@ dikutip seolah berlaku:
   asing/`raw` atau sinyal yang mengubah memori proses berada di
   luar jaminan. Saat threading masuk (sesudah v1), teorema harus
   dirumuskan ulang, bukan diperluas diam-diam.
-- **Rekursi dan stack.** Tidak ada guard stack-overflow: rekursi
-  sangat dalam berakhir `SIGSEGV` tanpa pesan (audit: kedalaman
-  100.000 selesai, 1.000.000 segfault). Ini berhenti-terkendali
-  oleh proteksi OS, bukan trap bernama, dan `Array` besar di stack
-  belum diprobe. Jaminan memori tidak mencakup ketersediaan stack.
+- **Rekursi dan stack.** Sejak 24 Desember 2026 (keputusan Setya)
+  kehabisan stack thread utama berakhir trap bernama
+  `fatal: stack overflow; …` + `_exit(101)` lewat handler
+  `SIGSEGV`+`sigaltstack` (B7), di debug dan release, tanpa
+  overhead per panggilan; sebelumnya rekursi tak hingga mati
+  `SIGSEGV` diam. Ini diagnostik fail-stop, bukan jaminan
+  ketersediaan stack: tidak ada batas kedalaman yang dijanjikan,
+  tidak ada unwinding/pemulihan, dan kedalaman sah maksimum tetap
+  bergantung ukuran frame dan `RLIMIT_STACK` proses. Batas jujur
+  diskriminasi: fault liar yang kebetulan jatuh di jendela
+  deteksi (dekat stack pointer dan tepat di bawah batas bawah
+  stack utama) tidak bisa dibedakan dari kehabisan stack dan
+  dilaporkan sebagai stack overflow; sebaliknya frame tunggal
+  raksasa yang melompat jauh melewati jendela itu, overflow di
+  thread yang lahir dari kode asing/`raw` (alternate stack hanya
+  untuk thread utama; Cat belum punya threading), atau install
+  yang gagal (`sigaltstack`/`sigaction` ditolak — program jalan
+  tanpa guard, tidak digagalkan) tetap berakhir `SIGSEGV` asal
+  tanpa pesan. Handler bersifat process-wide: ia menggantikan
+  handler `SIGSEGV` yang terpasang sebelum `main` tetapi
+  meng-chain-nya untuk fault bukan-overflow (dan mempertahankan
+  `SIG_IGN`); kode asing yang memasang handler-nya sendiri
+  sesudah program mulai menimpa guard ini. Hanya GNU/Linux
+  x86_64 yang terbukti; platform lain tidak diklaim. Jaminan
+  memori tetap tidak mencakup ketersediaan stack.
 - **Arena/Pool `get`/`get_mut` di release hanya bounds-check.**
   Sesuai kontrak yang diratifikasi: pemanggil menjamin `Id` valid;
   `Id` basi/asing di release membaca/menulis penghuni slot saat ini
@@ -602,7 +646,7 @@ counterexample-nya menjadi fixture regresi bernama.
    akar masalah; varian `Maybe[choice-Span]` dan payload ganda ikut
    lolos. Perbaikan yang konsisten dengan perlakuan `ref`/`Str` di
    posisi yang sama adalah menolak `Span[T]` di payload `choice`
-   CAT0006, atau mendaftarkannya sebagai borrow terlacak penuh —
+   CAT0114, atau mendaftarkannya sebagai borrow terlacak penuh —
    pilihan semantiknya keputusan Setya/lane perbaikan, bukan
    dokumen ini.
 2. **`check` lebih lemah dari build.** Enam pola escape borrow
@@ -663,12 +707,12 @@ counterexample-nya menjadi fixture regresi bernama.
    shape/contract bound lebih dalam, `view shape[s]` escape selain
    assignment, Anchor aliasing dalam, DA/move lintas
    closure/generik/Arena-Id/Array-`replace`, multi-modul/share
-   penuh, legacy signature `claw.toml`, fuzzing acak, dan release
+   penuh, fuzzing acak, dan release
    untuk seluruh probe (hanya subset). Ketiadaan temuan di area ini
    adalah ketiadaan probe, bukan bukti.
 10. **Diagnostik.** Audit diagnostik 23 Des: 12/72 skenario cacat
-    material (termasuk butir 4–5), `CAT0006` menampung 42/93
-    diagnostik berkode, span sering menunjuk keyword/receiver,
+    material (termasuk butir 4–5), ember semantik lama menampung 42/93
+    diagnostik berkode (diganti taksonomi `CAT01xx` 24 Des 2026), span sering menunjuk keyword/receiver,
     cascade warning dead-code mendahului error utama. Tidak ada
     kata "lifetime", panic compiler, atau bahasa selain English
     pada probe. Ini utang kualitas tutor, dicatat agar tidak

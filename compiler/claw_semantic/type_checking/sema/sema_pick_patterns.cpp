@@ -205,7 +205,7 @@ bool SemanticAnalyzer::validatePickPattern(
             reportError(
                 pattern->span,
                 "Tuple pick pattern at " + path + " requires a tuple value, got " + type.describe() +
-                    ". Hint: bind the whole value with a lowercase name or '_' instead.");
+                    ". Hint: bind the whole value with a lowercase name or '_' instead.", "CAT0108");
             return false;
         }
         if (!isPlainTupleDestructuringField(type)) {
@@ -213,7 +213,7 @@ bool SemanticAnalyzer::validatePickPattern(
                 pattern->span,
                 "Tuple pick patterns currently support only plain, concrete, non-view fields; got " +
                     type.describe() +
-                    ". Hint: bind the tuple first and handle owned or view fields outside the pattern.");
+                    ". Hint: bind the tuple first and handle owned or view fields outside the pattern.", "CAT0108");
             return false;
         }
         if (pattern->elements.size() != type.params.size()) {
@@ -221,7 +221,7 @@ bool SemanticAnalyzer::validatePickPattern(
                 pattern->span,
                 "Tuple pick pattern at " + path + " expects " + std::to_string(pattern->elements.size()) +
                     (pattern->elements.size() == 1 ? " field, but the tuple has " : " fields, but the tuple has ") +
-                    std::to_string(type.params.size()) + ".");
+                    std::to_string(type.params.size()) + ".", "CAT0108");
             return false;
         }
         bool valid = true;
@@ -245,7 +245,7 @@ bool SemanticAnalyzer::validatePickPattern(
             reportError(
                 pattern->span,
                 "'" + pattern->name + "' is a Bool literal and cannot be used as a name. "
-                "Choose a different binding name, for example 'is_" + pattern->name + "'.");
+                "Choose a different binding name, for example 'is_" + pattern->name + "'.", "CAT0111");
             return false;
         }
         if (choiceInfo && topLevel) {
@@ -253,7 +253,7 @@ bool SemanticAnalyzer::validatePickPattern(
                 pattern->span,
                 "Unknown choice variant '" + pattern->name + "' for type '" + type.name +
                     "'. Hint: a name in a choice `pick` must be a variant of '" + type.name +
-                    "'; use the '_' catch-all branch to handle every remaining value.");
+                    "'; use the '_' catch-all branch to handle every remaining value.", "CAT0108");
             return false;
         }
         if (!startsWithLowercase(pattern->name)) {
@@ -262,14 +262,14 @@ bool SemanticAnalyzer::validatePickPattern(
                     pattern->span,
                     "Unknown choice variant '" + pattern->name + "' for type '" + type.name +
                         "'. Hint: a name in a choice `pick` must be a variant of '" + type.name +
-                        "'; binding names start with a lowercase letter, and '_' discards the value.");
+                        "'; binding names start with a lowercase letter, and '_' discards the value.", "CAT0108");
             } else {
                 reportError(
                     pattern->span,
                     "Variable name '" + pattern->name + "' must start with a lowercase letter. "
                     "Hint: binding names are lowercase, for example `value`; a capitalized name "
                     "reads as a choice variant tag, and this position has type " +
-                        type.describe() + ", which is not a choice.");
+                        type.describe() + ", which is not a choice.", "CAT0111");
             }
             return false;
         }
@@ -287,13 +287,13 @@ bool SemanticAnalyzer::validatePickPattern(
                 pattern->span,
                 "Variant pattern '" + pattern->name + "(...)' cannot match the generic type " +
                     type.describe() + " yet, because its variants are not known here. Hint: bind "
-                    "the whole value with a lowercase name or '_' instead.");
+                    "the whole value with a lowercase name or '_' instead.", "CAT0108");
         } else {
             reportError(
                 pattern->span,
                 "Pattern '" + pattern->name + "(...)' is a choice variant pattern, but this "
                 "position has type " + type.describe() + ", which is not a choice. Hint: bind "
-                "the whole value with a lowercase name or '_' instead.");
+                "the whole value with a lowercase name or '_' instead.", "CAT0108");
         }
         return false;
     }
@@ -303,7 +303,7 @@ bool SemanticAnalyzer::validatePickPattern(
             pattern->span,
             "Unknown choice variant '" + pattern->name + "' for type '" + type.name +
                 "'. Hint: a name in a choice `pick` must be a variant of '" + type.name +
-                "'; use the '_' catch-all branch to handle every remaining value.");
+                "'; use the '_' catch-all branch to handle every remaining value.", "CAT0108");
         return false;
     }
     const auto& payloadTypes = variantIt->second.payloadTypes;
@@ -313,14 +313,14 @@ bool SemanticAnalyzer::validatePickPattern(
                 pattern->span,
                 "Branch '" + pattern->name + "' expects " + std::to_string(payloadTypes.size()) +
                     (payloadTypes.size() == 1 ? " binding, got " : " bindings, got ") +
-                    std::to_string(pattern->elements.size()));
+                    std::to_string(pattern->elements.size()), "CAT0108");
         } else {
             reportError(
                 pattern->span,
                 "Pattern '" + pattern->name + "' expects " + std::to_string(payloadTypes.size()) +
                     (payloadTypes.size() == 1 ? " payload pattern, got " : " payload patterns, got ") +
                     std::to_string(pattern->elements.size()) + ". Hint: write one pattern per "
-                    "payload value, using '_' for a payload you do not need.");
+                    "payload value, using '_' for a payload you do not need.", "CAT0108");
         }
         return false;
     }
@@ -364,7 +364,7 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
                 ownerSpan,
                 "A pick expression over " + pickedType.describe() +
                     " needs an irrefutable branch to prove exhaustiveness. Hint: add a binding "
-                    "branch like `value { ... }` or the '_' catch-all.");
+                    "branch like `value { ... }` or the '_' catch-all.", "CAT0108");
         }
     }
 
@@ -602,27 +602,27 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
                 if (bindingSeen) {
                     reportError(
                         branch.span,
-                        "Unreachable pick branch after an irrefutable binding or '_' catch-all branch.");
+                        "Unreachable pick branch after an irrefutable binding or '_' catch-all branch.", "CAT0108");
                 } else {
-                    reportError(branch.span, "Duplicate pick branch: _");
+                    reportError(branch.span, "Duplicate pick branch: _", "CAT0108");
                 }
             } else if (bindingBranch) {
                 reportError(
                     branch.span,
-                    "Unreachable pick branch after an irrefutable binding or '_' catch-all branch.");
+                    "Unreachable pick branch after an irrefutable binding or '_' catch-all branch.", "CAT0108");
             } else {
-                reportError(branch.span, "Unreachable pick branch after the '_' catch-all branch.");
+                reportError(branch.span, "Unreachable pick branch after the '_' catch-all branch.", "CAT0108");
             }
         } else if (isWildcard && !bindingBranch) {
             if (tupleIrrefutableSeen) {
-                reportError(branch.span, "Unreachable pick branch after an irrefutable tuple pattern.");
+                reportError(branch.span, "Unreachable pick branch after an irrefutable tuple pattern.", "CAT0108");
             }
             if (branchIndex + 1 != branches.size()) {
-                reportError(branch.span, "The '_' catch-all branch must be the last branch in a pick.");
+                reportError(branch.span, "The '_' catch-all branch must be the last branch in a pick.", "CAT0108");
             }
         } else if (!bindingBranch && tupleIrrefutableSeen && branch.pattern &&
                    branch.pattern->kind == PickPatternKind::Tuple) {
-            reportError(branch.span, "Unreachable pick branch after an irrefutable tuple pattern.");
+            reportError(branch.span, "Unreachable pick branch after an irrefutable tuple pattern.", "CAT0108");
         } else if (!bindingBranch && patternValid && matrixKnown && !previousRows.empty() &&
                    !useful(previousRows, PatternRow{branch.pattern.get()},
                            std::vector<ResolvedType>{pickedType})) {
@@ -631,13 +631,13 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
                     return samePatternShape(row.front(), branch.pattern.get());
                 });
             if (duplicate) {
-                reportError(branch.span, "Duplicate pick branch: " + formatPattern(branch.pattern.get()));
+                reportError(branch.span, "Duplicate pick branch: " + formatPattern(branch.pattern.get()), "CAT0108");
             } else {
                 reportError(
                     branch.span,
                     "Unreachable pick branch: `" + formatPattern(branch.pattern.get()) +
                         "` is already covered by the earlier branches. Hint: remove this branch, "
-                        "or move it before the branch that covers it.");
+                        "or move it before the branch that covers it.", "CAT0108");
             }
         }
 
@@ -689,13 +689,13 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
                     ownerSpan,
                     "Non-exhaustive pick for choice type '" + pickedType.name +
                         "'. Missing case: `" + missingCase + "`. Hint: add a branch for `" +
-                        missingCase + "`, or a '_' catch-all branch for every remaining value.");
+                        missingCase + "`, or a '_' catch-all branch for every remaining value.", "CAT0108");
             } else {
                 reportError(
                     ownerSpan,
                     "Non-exhaustive pick for tuple type '" + pickedType.describe() +
                         "'. Missing case: `" + missingCase + "`. Hint: add a branch for `" +
-                        missingCase + "`, or a '_' catch-all branch for every remaining value.");
+                        missingCase + "`, or a '_' catch-all branch for every remaining value.", "CAT0108");
             }
         }
     }

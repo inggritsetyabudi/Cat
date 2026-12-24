@@ -67,7 +67,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 "Hint: import the type by name, for example "
                                 "`import ...{ " + inner->member +
                                 " }`, then write `" + inner->member + "." +
-                                member->member + "(...)`.");
+                                member->member + "(...)`.", "CAT0116");
                     } else {
                         reportError(
                             call,
@@ -79,7 +79,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 "`share shape` or `share choice` crosses a "
                                 "module boundary; mark it `share` in its "
                                 "module and import it by name, for example "
-                                "`import ...{ " + inner->member + " }`.");
+                                "`import ...{ " + inner->member + " }`.", "CAT0110");
                     }
                     type = makeUnknownType();
                     analysisResult.exprTypes[call] = type;
@@ -97,7 +97,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         // which returns Maybe[Char] (None for surrogates / > U+10FFFF).
         const ResolvedType expectedArg = makePlainType("UInt32");
         if (call->args.size() != 1) {
-            reportError(call, "Char.from(n) expects exactly one UInt32 argument. Hint: pass a Unicode scalar value such as 97_UInt32; the result is Maybe[Char], so handle it with `pick`.");
+            reportError(call, "Char.from(n) expects exactly one UInt32 argument. Hint: pass a Unicode scalar value such as 97_UInt32; the result is Maybe[Char], so handle it with `pick`.", "CAT0104");
         }
         for (size_t i = 0; i < call->args.size(); ++i) {
             const ResolvedType argumentType = analyzeExpr(call->args[i].get(), &expectedArg);
@@ -105,7 +105,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(
                     call->args[i].get(),
                     "Char.from(n) requires UInt32, got " + argumentType.describe() +
-                        ". Hint: convert explicitly first, for example `value as UInt32`, then handle the Maybe[Char] result with `pick`.");
+                        ". Hint: convert explicitly first, for example `value as UInt32`, then handle the Maybe[Char] result with `pick`.", "CAT0101");
             }
         }
         type = makeOwnedType("Maybe");
@@ -133,24 +133,24 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             for (auto& arg : call->args) {
                 analyzeExpr(arg.get());
             }
-            reportError(call, "`String.from` is staged for a future non-`Str` source and accepts no source yet, so this call has no usable form today. Hint: for a `Str` source write `value.to_string()`; that is the one way from `Str` to owned `String`.");
+            reportError(call, "`String.from` is staged for a future non-`Str` source and accepts no source yet, so this call has no usable form today. Hint: for a `Str` source write `value.to_string()`; that is the one way from `Str` to owned `String`.", "CAT0113");
         } else {
             const ResolvedType argumentType = analyzeExpr(call->args.front().get());
             if (canPassArgumentType(call->args.front().get(), argumentType, strView)) {
                 reportError(
                     call,
-                    "`String.from` does not take a `Str` source. Hint: write `value.to_string()`; `Str.to_string()` is the one way from `Str` to owned `String`, and `String.from` is staged for a future non-`Str` source (none is ratified yet).");
+                    "`String.from` does not take a `Str` source. Hint: write `value.to_string()`; `Str.to_string()` is the one way from `Str` to owned `String`, and `String.from` is staged for a future non-`Str` source (none is ratified yet).", "CAT0113");
             } else if (canonicalTypeName(argumentType.name) == "String" &&
                        !argumentType.isView()) {
                 reportError(
                     call,
-                    "`String.from` is staged for a future non-`Str` source and no such source is ratified yet, so it does not accept a `String` either. Hint: copy an owned `String` with `value.clone()`, or borrow and copy with `value.as_str().to_string()`.");
+                    "`String.from` is staged for a future non-`Str` source and no such source is ratified yet, so it does not accept a `String` either. Hint: copy an owned `String` with `value.clone()`, or borrow and copy with `value.as_str().to_string()`.", "CAT0113");
             } else {
                 reportError(
                     call,
                     "`String.from` is staged for a future non-`Str` source and no such source is ratified yet, so it does not accept `" +
                         argumentType.describe() +
-                        "` today. Hint: for a `Str` source write `value.to_string()`; a non-`Str` `String.from` source needs its own ratified decision first and is not silently accepted.");
+                        "` today. Hint: for a `Str` source write `value.to_string()`; a non-`Str` `String.from` source needs its own ratified decision first and is not silently accepted.", "CAT0113");
             }
         }
         type = makeOwnedType("String");
@@ -201,7 +201,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         "]()` takes no arguments; the receiver is the "
                         "value being converted. Hint: write `value.to[" +
                         targetName + "]()` and handle the `Maybe[" +
-                        targetName + "]` result with `pick`.");
+                        targetName + "]` result with `pick`.", "CAT0104");
                 ok = false;
             }
             if (targetName == "Char") {
@@ -211,7 +211,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     "Unicode scalar value and is reached only through "
                     "`Char.from(n)`, which takes a `UInt32` and returns "
                     "`Maybe[Char]`. Hint: convert to `UInt32` first if "
-                    "needed, then call `Char.from(value)`.");
+                    "needed, then call `Char.from(value)`.", "CAT0113");
                 ok = false;
             } else if (!isIntegerName(targetName)) {
                 reportError(
@@ -223,7 +223,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         "`to[Int8]()`; float conversion keeps the `as` "
                         "cast (saturating to integer, IEEE between "
                         "floats), and text/Bool/Unit have no numeric "
-                        "conversion.");
+                        "conversion.", "CAT0113");
                 ok = false;
             }
             if (!integerReceiver && !receiverType.isUnknown()) {
@@ -236,7 +236,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         "conversion returning `Maybe[T]` (`None` when "
                         "the value does not fit); Char converts with "
                         "`value as UInt32` first, and float conversion "
-                        "keeps the `as` cast.");
+                        "keeps the `as` cast.", "CAT0101");
                 ok = false;
             }
             if (!ok || receiverType.isUnknown()) {
@@ -269,14 +269,14 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     "' expects " + std::to_string(paramCount) +
                     (paramCount == 1 ? " argument, got " : " arguments, got ") +
                     std::to_string(call->args.size()) + ". Hint: the "
-                    "closure type is " + fnType.describe() + ".");
+                    "closure type is " + fnType.describe() + ".", "CAT0104");
         }
         for (size_t i = 0; i < call->args.size(); ++i) {
             const ResolvedType* paramType =
                 i < paramCount ? &fnType.params[i] : nullptr;
             const ResolvedType argType = analyzeExpr(call->args[i].get(), paramType);
             if (argType.isOpaqueExternal()) {
-                reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "call argument"));
+                reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "call argument"), "CAT0115");
             } else if (paramType && !canPassArgumentType(call->args[i].get(), argType, *paramType)) {
                 reportError(
                     call->args[i].get(),
@@ -284,7 +284,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         paramType->describeWithOrigin() + ", got " +
                         argType.describeWithOrigin() + "." +
                         mismatchHint(*paramType, argType,
-                                     "change the closure parameter type"));
+                                     "change the closure parameter type"), "CAT0101");
             }
         }
         type = fnType.params.back();
@@ -325,7 +325,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     call,
                     "Value of type `" + calleeType.describe() +
                         "` is not callable. Hint: only a `fn(A) -> R` "
-                        "closure value or a named `fn` can be called.");
+                        "closure value or a named `fn` can be called.", "CAT0104");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -368,7 +368,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                   std::to_string(marker->args.size()) + " type arguments."
                             : "`" + arenaHead + "` needs exactly one payload type, for example `" +
                                   arenaHead + "[Node]`; got " +
-                                  std::to_string(marker->args.size()) + " type arguments.");
+                                  std::to_string(marker->args.size()) + " type arguments.", "CAT0111");
                 } else if (arenaHead == "Pool") {
                     // Pool[T, N]: the two type arguments arrive as a
                     // tuple encoding; rebuild the Pool type node so
@@ -411,13 +411,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         call,
                         "`Id` needs a payload type, for example `Id[Node]`, and cannot be "
                         "constructed directly; handles only come from `arena.alloc(...)` "
-                        "or `arena.try_alloc(...)`.");
+                        "or `arena.try_alloc(...)`.", "CAT0111");
                 } else {
                     reportError(
                         call,
                         "`" + spelled +
                             "` cannot be constructed directly; handles only come from "
-                            "`arena.alloc(...)` or `arena.try_alloc(...)`.");
+                            "`arena.alloc(...)` or `arena.try_alloc(...)`.", "CAT0112");
                 }
                 type = makePlainType("Id");
                 if (payloadKnown) {
@@ -435,7 +435,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                              : std::string("Arena[T].new()")) +
                         "`, then call "
                         "`alloc`, `try_alloc`, `get`, `get_mut`, `try_get`, `try_get_mut`, "
-                        "`reset` or `len` on the binding.");
+                        "`reset` or `len` on the binding.", "CAT0103");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -446,7 +446,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     arenaHead == "Pool"
                         ? "`Pool[T, N].new()` expects exactly 0 arguments; the "
                           "capacity is part of the type."
-                        : "`Arena[T].new()` expects exactly 0 arguments.");
+                        : "`Arena[T].new()` expects exactly 0 arguments.", "CAT0104");
             }
             if (!payloadKnown) {
                 reportError(
@@ -456,7 +456,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                           "for example `Pool[Node, 4]`; write `Pool[Node, 4].new()` "
                           "so `alloc` and `get` know the payload type and capacity."
                         : "`Arena` needs a payload type, for example `Arena[Node]`; write "
-                          "`Arena[Node].new()` so `alloc` and `get` know the payload type.");
+                          "`Arena[Node].new()` so `alloc` and `get` know the payload type.", "CAT0111");
             } else if (arenaHead != "Pool") {
                 // Pool payload validation already ran through
                 // resolveTypeNode on the rebuilt Pool type node.
@@ -504,7 +504,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         "(...)` cannot be used: Queue has no native "
                         "lowering yet and its literal form is still "
                         "undecided. Hint: use vec[...] for an owned "
-                        "Vec sequence today.");
+                        "Vec sequence today.", "CAT0113");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -524,22 +524,22 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
 
         bool canValidatePayloadGraph = false;
         if (call->args.size() != 1) {
-            reportError(call, "Anchor.new(...) expects exactly 1 argument.");
+            reportError(call, "Anchor.new(...) expects exactly 1 argument.", "CAT0104");
         }
 
         ResolvedType payloadType = makeUnknownType();
         if (!call->args.empty()) {
             payloadType = analyzeExpr(call->args.front().get(), expectedPayloadType);
             if (payloadType.isOpaqueExternal()) {
-                reportError(call->args.front().get(), opaqueExternalValueUseMessage(payloadType, "Anchor payload"));
+                reportError(call->args.front().get(), opaqueExternalValueUseMessage(payloadType, "Anchor payload"), "CAT0115");
             }
             if (rawDepth == 0 && isRawAddressType(payloadType)) {
-                reportError(call->args.front().get(), "Raw address values may only appear inside raw blocks.");
+                reportError(call->args.front().get(), "Raw address values may only appear inside raw blocks.", "CAT0115");
             }
             if (!payloadType.isUnknown() && !payloadType.isOpaqueExternal()) {
                 canValidatePayloadGraph = isAnchorPayloadTypeAllowed(payloadType);
                 if (!canValidatePayloadGraph) {
-                    reportError(call->args.front().get(), anchorPayloadTypeError(payloadType));
+                    reportError(call->args.front().get(), anchorPayloadTypeError(payloadType), "CAT0111");
                 }
             }
             if (expectedPayloadType && !payloadType.isOpaqueExternal() &&
@@ -549,7 +549,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     "Anchor payload type mismatch: expected " + expectedPayloadType->describeWithOrigin() +
                         ", got " + payloadType.describeWithOrigin() + "." +
                         mismatchHint(*expectedPayloadType, payloadType,
-                                     "change the Anchor payload type"));
+                                     "change the Anchor payload type"), "CAT0111");
             }
         }
 
@@ -581,7 +581,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 std::to_string(variantInfo->payloadTypes.size()) +
                                 (variantInfo->payloadTypes.size() == 1 ? " argument, got " : " arguments, got ") +
                                 std::to_string(call->args.size()) +
-                                argumentCountHint(calleeIdent->name, variantInfo->payloadTypes));
+                                argumentCountHint(calleeIdent->name, variantInfo->payloadTypes), "CAT0104");
                     }
 
                     for (size_t i = 0; i < call->args.size(); ++i) {
@@ -590,7 +590,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             : nullptr;
                         const ResolvedType argType = analyzeExpr(call->args[i].get(), payloadType);
                         if (argType.isOpaqueExternal()) {
-                            reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "constructor argument"));
+                            reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "constructor argument"), "CAT0115");
                             continue;
                         }
                         if (payloadType && !canPassArgumentType(call->args[i].get(), argType, *payloadType)) {
@@ -599,7 +599,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 "Constructor argument type mismatch: expected " + payloadType->describeWithOrigin() +
                                     ", got " + argType.describeWithOrigin() + "." +
                                     mismatchHint(*payloadType, argType,
-                                                 "change the variant payload type"));
+                                                 "change the variant payload type"), "CAT0101");
                         }
                     }
 
@@ -658,7 +658,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                     "import it by name, for example "
                                     "`import ...{ " + member->member +
                                     " }`, then construct it with `" +
-                                    member->member + ".new(...)`.");
+                                    member->member + ".new(...)`.", "CAT0116");
                             skipCalleeAnalysis = true;
                         } else {
                             externalCall = true;
@@ -703,7 +703,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                        "it by name."
                                      : "names are case-sensitive; did you "
                                        "mean `" + objectIdent->name + "." +
-                                           caseMatch + "(...)`?"));
+                                           caseMatch + "(...)`?"), "CAT0110");
                         skipCalleeAnalysis = true;
                     }
                 } else {
@@ -732,7 +732,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     !lookupSymbol(objectIdent->name)) {
                     objectIdent->name = "Anchor";
                     if (call->args.size() != 1) {
-                        reportError(call, "Constructor 'Anchor.new' expects exactly 1 argument.");
+                        reportError(call, "Constructor 'Anchor.new' expects exactly 1 argument.", "CAT0104");
                     } else {
                         const ResolvedType* payloadExpectedType =
                             (expectedType && expectedType->name == "Anchor" && expectedType->params.size() == 1)
@@ -754,7 +754,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 reportError(
                                     call->args[0].get(),
                                     "Anchor.new payload type mismatch: expected " + payloadExpectedType->describeWithOrigin() +
-                                        ", got " + payloadType.describeWithOrigin());
+                                        ", got " + payloadType.describeWithOrigin(), "CAT0111");
                             }
                         } else {
                             anchorType.params.push_back(payloadType);
@@ -800,7 +800,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         ".take()` is not available: `take()` claims exclusive "
                         "access to a static whose type has mutating methods "
                         "(today `Pool[T, N]`), and this static has none. Hint: "
-                        "read the static directly; it is shared and immutable.");
+                        "read the static directly; it is shared and immutable.", "CAT0114");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -817,7 +817,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         "` needs the exclusive handle. Hint: claim it once "
                         "with `var pool = " + staticReceiverName +
                         ".take()`, then call `pool." + member->member +
-                        "(...)`; a second `take()` panics.");
+                        "(...)`; a second `take()` panics.", "CAT0114");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
@@ -838,13 +838,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     "`take()` is only for a static pool: a local pool is "
                     "already exclusively owned. Hint: call the pool methods "
                     "directly on the `var` binding, or pass `ref mut pool` "
-                    "so the mutation is visible at the call site.");
+                    "so the mutation is visible at the call site.", "CAT0114");
                 type = makeUnknownType();
                 analysisResult.exprTypes[call] = type;
                 return true;
             }
             if (receiverType.isOpaqueExternal()) {
-                reportError(member->object.get(), opaqueExternalValueUseMessage(receiverType, "method receiver"));
+                reportError(member->object.get(), opaqueExternalValueUseMessage(receiverType, "method receiver"), "CAT0115");
                 skipCalleeAnalysis = true;
             } else if (const std::optional<ResolvedType> fieldFnType =
                            closureFieldType(member, receiverType);
@@ -858,7 +858,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         reportError(
                             call,
                             builtin_methods::unratifiedBuiltinMethodMessage(
-                                receiverType.name, member->member));
+                                receiverType.name, member->member), "CAT0103");
                     }
                     signature = &methodSignature->function;
                     if ((receiverType.name == "Vec" &&
@@ -910,7 +910,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                     (isPool ? std::string("pool") : std::string("arena")) +
                                     " = " + spelledType + ".new()` first, then call `" +
                                     (isPool ? std::string("pool") : std::string("arena")) +
-                                    "." + member->member + "(...)`.");
+                                    "." + member->member + "(...)`.", "CAT0114");
                         }
                         if (member->member == "reset" && !statementCall) {
                             const std::string owner =
@@ -920,7 +920,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 "`" + owner +
                                     ".reset()` is a statement, not a value. "
                                     "Hint: call `" +
-                                    owner + ".reset()` as its own statement.");
+                                    owner + ".reset()` as its own statement.", "CAT0116");
                         }
                     }
 
@@ -964,7 +964,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                     " with `var`, or pass "
                                     "`ref mut " + owner +
                                     "` so the mutation is visible at the "
-                                    "call site.");
+                                    "call site.", "CAT0112");
                         } else if (!vecMethodName.empty()) {
                             const bool readOnlyRef = receiverType.isView() &&
                                 receiverType.viewKind == "ref";
@@ -985,12 +985,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                     "the call site" +
                                     (temporary
                                          ? "; mutating a temporary would lose the result."
-                                         : "."));
+                                         : "."), "CAT0112");
                         } else {
                             reportError(
                                 member->object.get(),
                                 "Method receiver type mismatch: expected " + methodSignature->receiverType.describeWithOrigin() +
-                                    ", got " + receiverType.describeWithOrigin());
+                                    ", got " + receiverType.describeWithOrigin(), "CAT0101");
                         }
                     }
                 } else if (!receiverType.isUnknown() && receiverType.isGeneric) {
@@ -1005,7 +1005,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             receiverType.name + ": Show` for `show()`, or "
                             "declare a contract with `fn " + member->member +
                             "(self: ref)` and bound `" + receiverType.name +
-                            "` by it.");
+                            "` by it.", "CAT0109");
                     skipCalleeAnalysis = true;
                 } else if (!receiverType.isUnknown() &&
                            member->member == "show" &&
@@ -1025,7 +1025,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                        receiverType.describe() +
                                        " with Show { fn show(self: ref) "
                                        "-> String { ... } }`."
-                                 : builtin_hint));
+                                 : builtin_hint), "CAT0109");
                     skipCalleeAnalysis = true;
                 } else if (!receiverType.isUnknown() &&
                            (!lookupShapeForType(receiverType) ||
@@ -1068,7 +1068,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                                     receiverType.name +
                                                     "', so this call needs a "
                                                     "receiver that provides '" +
-                                                    member->member + "'.")));
+                                                    member->member + "'.")), "CAT0110");
                     skipCalleeAnalysis = true;
                 } else if (receiverType.isUnknown()) {
                     // The receiver was already analyzed above and its
@@ -1124,17 +1124,17 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     }
 
     if (opaqueExternalCall && rawDepth == 0) {
-        reportError(call->callee.get(), opaqueExternalRawRequirementMessage(call->callee.get()));
+        reportError(call->callee.get(), opaqueExternalRawRequirementMessage(call->callee.get()), "CAT0115");
     }
     if (signature && signature->isDeprecated) {
         reportWarning(
             call,
             "'" + describeCalleeExpr(call->callee.get()) +
                 "' is deprecated. Hint: move this call to the replacement "
-                "the deprecation points at, or keep it only while migrating.");
+                "the deprecation points at, or keep it only while migrating.", "CAT0118");
     }
-    if (signature && signature->externalInfo.has_value() && signature->externalInfo->rawOnly && rawDepth == 0) {
-        reportError(call->callee.get(), typedExternalRawRequirementMessage(call->callee.get(), signature->externalInfo->fromForeignBlock));
+    if (signature && signature->externalInfo.has_value() && rawDepth == 0) {
+        reportError(call->callee.get(), typedExternalRawRequirementMessage(call->callee.get()), "CAT0115");
     }
 
     const auto* calleeIdent = dynamic_cast<const IdentExpr*>(call->callee.get());
@@ -1152,26 +1152,20 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             methodSignature->isBuiltin && methodSignature->name == "span" &&
             call->args.empty();
         if (!wholeSpanForm && call->args.size() != signature->paramTypes.size()) {
-            // Builtin methods carry exact signatures, so their arity
-            // is checked like Arena's; the external one-parameter arity
-            // exemption below is for legacy opaque contracts, while a
-            // `foreign c` signature is exact (PRD section 22.6).
-            const bool foreignExactArity = signature->externalInfo.has_value() &&
-                signature->externalInfo->fromForeignBlock;
-            if (isBuiltinPrint || !arenaMethodName.empty() || foreignExactArity ||
-                (methodSignature.has_value() && methodSignature->isBuiltin) ||
-                !signature->isExternal || signature->paramTypes.size() != 1) {
-                const std::string calleeName = dynamic_cast<IdentExpr*>(call->callee.get())
-                    ? dynamic_cast<IdentExpr*>(call->callee.get())->name
-                    : describeCalleeExpr(call->callee.get());
-                reportError(
-                    call->callee.get(),
-                    "Call to '" + calleeName + "' expects " +
-                        std::to_string(signature->paramTypes.size()) +
-                        (signature->paramTypes.size() == 1 ? " argument, got " : " arguments, got ") +
-                        std::to_string(call->args.size()) +
-                        argumentCountHint(calleeName, signature->paramTypes));
-            }
+            // Every resolved signature is exact, `foreign c` and
+            // imported module functions included (PRD section 22.6);
+            // an untyped dependency call has no signature at all and
+            // takes the opaque path above, never this check.
+            const std::string calleeName = dynamic_cast<IdentExpr*>(call->callee.get())
+                ? dynamic_cast<IdentExpr*>(call->callee.get())->name
+                : describeCalleeExpr(call->callee.get());
+            reportError(
+                call->callee.get(),
+                "Call to '" + calleeName + "' expects " +
+                    std::to_string(signature->paramTypes.size()) +
+                    (signature->paramTypes.size() == 1 ? " argument, got " : " arguments, got ") +
+                    std::to_string(call->args.size()) +
+                    argumentCountHint(calleeName, signature->paramTypes), "CAT0104");
         }
 
         std::unordered_map<std::string, std::string> scopeBindings;
@@ -1186,20 +1180,20 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 argType = analyzeExpr(call->args[i].get(), &inferredType);
             }
             if (argType.isOpaqueExternal()) {
-                reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "call argument"));
+                reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "call argument"), "CAT0115");
                 continue;
             }
             if (isBuiltinPrint && !isRuntimePrintableType(argType)) {
                 reportError(
                     call->args[i].get(),
-                    "Builtin '" + calleeIdent->name + "' cannot print value of type " + argType.describe() + ".");
+                    "Builtin '" + calleeIdent->name + "' cannot print value of type " + argType.describe() + ".", "CAT0101");
                 continue;
             }
             if (rawDepth == 0 &&
                 ((paramType && isRawAddressType(*paramType)) || isRawAddressType(argType))) {
                 reportError(
                     call->args[i].get(),
-                    "Raw address values may only cross call boundaries inside raw blocks.");
+                    "Raw address values may only cross call boundaries inside raw blocks.", "CAT0115");
             }
             const bool scopesBound = !paramType ||
                 bindSignatureScopes(*paramType, argType, *signature, scopeBindings, call->args[i].get());
@@ -1227,7 +1221,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 arenaReceiverType->name + "[" + got +
                                 (arenaReceiverType->name == "Pool"
                                      ? std::string(", N]`.")
-                                     : std::string("]`.")));
+                                     : std::string("]`.")), "CAT0101");
                     } else {
                         reportError(
                             call->args[i].get(),
@@ -1238,7 +1232,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 "'s `" + arenaMethodName + "` needs `Id[" +
                                 payload.describe() + "]`, but got `" + got +
                                 "`. Hint: pass a handle from this arena's `alloc` or "
-                                "`try_alloc`.");
+                                "`try_alloc`.", "CAT0101");
                     }
                 } else if ((vecMethodName == "push" || vecMethodName == "try_push" ||
                             (vecMethodName == "replace" && i == 1)) &&
@@ -1256,7 +1250,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             " stores `" + element.describe() +
                             "` elements; convert the value first or use a `" +
                             vecReceiverType->name + "[" + got +
-                            (vecReceiverType->name == "Array" ? ", N]`." : "]`."));
+                            (vecReceiverType->name == "Array" ? ", N]`." : "]`."), "CAT0101");
                 } else if (instantiatedParam.name == "CStr") {
                     // No Cat value converts to `raw CStr` yet: text
                     // production (`as_c_str`) is staged pending the
@@ -1271,14 +1265,14 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             "implicitly, and `as_c_str()` is staged until "
                             "NUL termination, interior-NUL handling and "
                             "result ownership are decided; pass scalars "
-                            "across the `foreign c` boundary today.");
+                            "across the `foreign c` boundary today.", "CAT0101");
                 } else {
                     reportError(
                         call->args[i].get(),
                         "Call argument type mismatch: expected " + instantiatedParam.describeWithOrigin() +
                             ", got " + argType.describeWithOrigin() + "." +
                             mismatchHint(instantiatedParam, argType,
-                                         "change the parameter type"));
+                                         "change the parameter type"), "CAT0101");
                 }
             }
         }
@@ -1288,7 +1282,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         for (const auto& scopeName : returnScopes) {
             if (std::find(signature->scopeParams.begin(), signature->scopeParams.end(), scopeName) != signature->scopeParams.end() &&
                 scopeBindings.find(scopeName) == scopeBindings.end()) {
-                reportError(call, "Could not work out which scope '" + scopeName + "' the return value belongs to.");
+                reportError(call, "Could not work out which scope '" + scopeName + "' the return value belongs to.", "CAT0114");
             }
         }
 
@@ -1351,7 +1345,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get())) {
                 const auto sym = lookupSymbol(calleeIdent->name);
                 if (sym && sym->kind == SymbolKind::Variable) {
-                    reportError(calleeIdent, "Expression is not callable: " + calleeIdent->name);
+                    reportError(calleeIdent, "Expression is not callable: " + calleeIdent->name, "CAT0104");
                 }
             }
         }
@@ -1359,7 +1353,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         for (auto& arg : call->args) {
             const ResolvedType argType = analyzeExpr(arg.get());
             if (argType.isOpaqueExternal()) {
-                reportError(arg.get(), opaqueExternalValueUseMessage(argType, "call argument"));
+                reportError(arg.get(), opaqueExternalValueUseMessage(argType, "call argument"), "CAT0115");
             }
         }
 

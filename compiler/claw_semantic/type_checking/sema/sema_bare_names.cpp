@@ -181,7 +181,7 @@ bool SemanticAnalyzer::rejectBareNameValue(
                            "`Type.default()` on the type."
                          : "Hint: use it only as a bound, for "
                            "example `with T: " +
-                               name + "`."));
+                               name + "`."), "CAT0116");
             type = makeUnknownType(name);
             return true;
         }
@@ -189,7 +189,7 @@ bool SemanticAnalyzer::rejectBareNameValue(
             reportError(ident, "`" + name +
                                    "` is a builtin type, not a "
                                    "value. " +
-                                   builtinTypeHint(name));
+                                   builtinTypeHint(name), "CAT0116");
             type = makeUnknownType(name);
             return true;
         }
@@ -204,7 +204,7 @@ bool SemanticAnalyzer::rejectBareNameValue(
         reportError(ident, "`" + name +
                                "` is a choice type, not a value. " +
                                choiceValueHint(
-                                   spelledChoiceType(name, info), info));
+                                   spelledChoiceType(name, info), info), "CAT0116");
         break;
     }
     case SymbolKind::Contract: {
@@ -221,7 +221,7 @@ bool SemanticAnalyzer::rejectBareNameValue(
                 "bound, for example `with T: " +
                 name + "`, or call `" + method +
                 "(...)` on a value whose type implements `" + name +
-                "`.");
+                "`.", "CAT0116");
         break;
     }
     case SymbolKind::Shape: {
@@ -233,7 +233,7 @@ bool SemanticAnalyzer::rejectBareNameValue(
                     "` is a view shape type, not a value. Hint: "
                     "construct it inside its scope, for example "
                     "`scope s { val view = " +
-                    name + "[s] { ... } }`.");
+                    name + "[s] { ... } }`.", "CAT0116");
         } else if (info && !info->typeParams.empty()) {
             std::string spelled = name + "[";
             for (size_t i = 0; i < info->typeParams.size(); ++i) {
@@ -249,12 +249,12 @@ bool SemanticAnalyzer::rejectBareNameValue(
                     "` is a shape type, not a value. Hint: "
                     "construct it with a literal where the expected "
                     "type is known, for example `val value: " +
-                    spelled + " = " + name + " { ... }`.");
+                    spelled + " = " + name + " { ... }`.", "CAT0116");
         } else {
             reportError(ident, "'" + name +
                                    "' is a shape type, not a value. "
                                    "Hint: construct it with `" +
-                                   name + " { ... }`.");
+                                   name + " { ... }`.", "CAT0116");
         }
         break;
     }
@@ -280,7 +280,7 @@ bool SemanticAnalyzer::rejectBareNameValue(
                 "function through it, for example `" +
                 example +
                 "`, or import a shared type by name, for example "
-                "`import ...{ TypeName }`.");
+                "`import ...{ TypeName }`.", "CAT0116");
         break;
     }
     case SymbolKind::Function:
@@ -292,7 +292,7 @@ bool SemanticAnalyzer::rejectBareNameValue(
                 name +
                 "(...)`. Hint: to pass behavior as a value, write "
                 "a closure `|x| " +
-                name + "(x)` with a `fn(A) -> R` type.");
+                name + "(x)` with a `fn(A) -> R` type.", "CAT0116");
         break;
     }
     type = makeUnknownType(name);
@@ -349,7 +349,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     (member->typeArgs.empty()
                          ? spelledChoiceType(name, info)
                          : spelled) +
-                    " = " + caseSpelled + "`.");
+                    " = " + caseSpelled + "`.", "CAT0116");
             type = makeUnknownType(name);
             analysisResult.exprTypes[member] = type;
             return true;
@@ -374,7 +374,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     "be read through the contract name. Hint: call "
                     "it on a value whose type implements `" +
                     name + "`, for example `value." + memberName +
-                    "(...)`.");
+                    "(...)`.", "CAT0116");
         } else if (method) {
             reportError(
                 spanOr(member->memberSpan, member->span),
@@ -384,7 +384,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     "` names no implementing type to call it on. "
                     "Hint: call it through the implementing type, "
                     "for example `Point." +
-                    memberName + "(...)`.");
+                    memberName + "(...)`.", "CAT0116");
         } else {
             reportError(
                 spanOr(member->memberSpan, member->span),
@@ -392,7 +392,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     memberName +
                     "`. Hint: call contract methods on a value "
                     "whose type implements `" +
-                    name + "`, for example `value.method(...)`.");
+                    name + "`, for example `value.method(...)`.", "CAT0103");
         }
         type = makeUnknownType(name);
         analysisResult.exprTypes[member] = type;
@@ -416,7 +416,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                 "`String.from` is staged for a future non-`Str` "
                 "source and accepts no source yet. Hint: for a "
                 "`Str` source write `value.to_string()`; that is "
-                "the one way from `Str` to owned `String`.");
+                "the one way from `Str` to owned `String`.", "CAT0113");
         } else if (knownAssociated) {
             reportError(
                 spanOr(member->memberSpan, member->span),
@@ -424,7 +424,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     "` is a function, not a value. Hint: call it, "
                     "for example `" +
                     path +
-                    (memberName == "default" ? "()`." : "(...)`."));
+                    (memberName == "default" ? "()`." : "(...)`."), "CAT0116");
         } else if (isBuiltinContractName(name)) {
             reportError(
                 spanOr(member->memberSpan, member->span),
@@ -433,12 +433,12 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                     memberName +
                     "`. Hint: use it as a bound, for example "
                     "`with T: " +
-                    name + "`.");
+                    name + "`.", "CAT0116");
         } else {
             reportError(
                 spanOr(member->memberSpan, member->span),
                 "`" + name + "` does not declare a member `" +
-                    memberName + "`. " + builtinTypeHint(name));
+                    memberName + "`. " + builtinTypeHint(name), "CAT0103");
         }
         type = makeUnknownType(name);
         analysisResult.exprTypes[member] = type;
@@ -457,7 +457,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                 "example `" +
                 path +
                 "(...)`; to pass behavior as a value, wrap it in "
-                "a closure.");
+                "a closure.", "CAT0116");
     } else if (signature || memberName == "show") {
         reportError(
             spanOr(member->memberSpan, member->span),
@@ -465,14 +465,14 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                 "` and needs a receiver value, so it cannot be "
                 "read through the type name. Hint: call it on a "
                 "value, for example `value." +
-                memberName + "(...)`.");
+                memberName + "(...)`.", "CAT0116");
     } else if (memberName == "default") {
         reportError(
             spanOr(member->memberSpan, member->span),
             "`" + path +
                 "` is a function, not a value. Hint: call it, for "
                 "example `" +
-                path + "()`.");
+                path + "()`.", "CAT0116");
     } else if (const ShapeInfo* info = lookupShape(name);
                info && info->fields.contains(memberName)) {
         reportError(
@@ -481,7 +481,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                 "` and needs a receiver value, so it cannot be "
                 "read through the type name. Hint: read it on a "
                 "value, for example `value." +
-                memberName + "`.");
+                memberName + "`.", "CAT0116");
     } else if (sym->kind == SymbolKind::Choice) {
         const ChoiceInfo* info = lookupChoice(name);
         std::string hint =
@@ -495,7 +495,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
         }
         reportError(member, "`" + name +
                                 "` does not declare a member `" +
-                                memberName + "`. " + hint + ".");
+                                memberName + "`. " + hint + ".", "CAT0103");
     } else {
         reportError(
             spanOr(member->memberSpan, member->span),
@@ -505,7 +505,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                 "(`value.field`), receiver methods are called on "
                 "a value (`value.method(...)`), and associated "
                 "functions are called through the type (`" +
-                name + ".new(...)`).");
+                name + ".new(...)`).", "CAT0103");
     }
     type = makeUnknownType(name);
     analysisResult.exprTypes[member] = type;
@@ -538,7 +538,7 @@ bool SemanticAnalyzer::rejectBareIndexValue(IndexExpr* index,
         reportError(index, "`" + spelled +
                                "` is a choice type, not a value. " +
                                choiceValueHint(spelled,
-                                               lookupChoice(name)));
+                                               lookupChoice(name)), "CAT0116");
     } else if (sym && sym->kind == SymbolKind::Shape) {
         reportError(
             index,
@@ -546,19 +546,19 @@ bool SemanticAnalyzer::rejectBareIndexValue(IndexExpr* index,
                 "` is a shape type, not a value. Hint: construct "
                 "it with a literal where the expected type is "
                 "known, for example `val value: " +
-                spelled + " = " + name + " { ... }`.");
+                spelled + " = " + name + " { ... }`.", "CAT0116");
     } else if (sym && sym->kind == SymbolKind::Contract) {
         reportError(index, "`" + spelled +
                                "` is a contract, not a value. "
                                "Hint: use it as a bound, for "
                                "example `with T: " +
-                               name + "`.");
+                               name + "`.", "CAT0116");
     } else if (sym && sym->kind == SymbolKind::Module) {
         reportError(index, "`" + spelled +
                                "` is a module, not a value. Hint: "
                                "call a shared function through it, "
                                "for example `" +
-                               name + ".function(...)`.");
+                               name + ".function(...)`.", "CAT0116");
     } else if (sym && sym->kind == SymbolKind::Function) {
         reportError(
             index,
@@ -568,17 +568,17 @@ bool SemanticAnalyzer::rejectBareIndexValue(IndexExpr* index,
                 name +
                 "(...)`, and it cannot be indexed. Hint: to pass "
                 "behavior as a value, write a closure `|x| " +
-                name + "(x)` with a `fn(A) -> R` type.");
+                name + "(x)` with a `fn(A) -> R` type.", "CAT0116");
     } else if (isBuiltinContractName(name)) {
         reportError(index, "`" + spelled +
                                "` is a builtin contract, not a "
                                "value. Hint: use it as a bound, "
                                "for example `with T: " +
-                               name + "`.");
+                               name + "`.", "CAT0116");
     } else {
         reportError(index, "`" + spelled +
                                "` is a builtin type, not a value. " +
-                               builtinTypeHint(name));
+                               builtinTypeHint(name), "CAT0116");
     }
     type = makeUnknownType(name);
     analysisResult.exprTypes[index] = type;
@@ -613,7 +613,7 @@ bool SemanticAnalyzer::rejectBareNameCall(CallExpr* call,
             "`" + name +
                 "` is a choice type, not a callable. " +
                 choiceValueHint(spelledChoiceType(name, info),
-                                info));
+                                info), "CAT0116");
     } else if (sym && sym->kind == SymbolKind::Contract) {
         reportError(
             call,
@@ -622,7 +622,7 @@ bool SemanticAnalyzer::rejectBareNameCall(CallExpr* call,
                 "as a bound, for example `with T: " +
                 name +
                 "`, or call its methods on a value whose type "
-                "implements it.");
+                "implements it.", "CAT0116");
     } else if (sym && sym->kind == SymbolKind::Shape) {
         reportError(
             call,
@@ -631,25 +631,25 @@ bool SemanticAnalyzer::rejectBareNameCall(CallExpr* call,
                 "construct it with `" +
                 name + " { ... }` or an associated function such "
                        "as `" +
-                name + ".new(...)`.");
+                name + ".new(...)`.", "CAT0116");
     } else if (sym && sym->kind == SymbolKind::Module) {
         reportError(
             call,
             "`" + name +
                 "` is a module, not a callable. Hint: call a "
                 "shared function through it, for example `" +
-                name + ".function(...)`.");
+                name + ".function(...)`.", "CAT0116");
     } else if (isBuiltinContractName(name)) {
         reportError(call, "`" + name +
                               "` is a builtin contract, not a "
                               "callable. Hint: use it as a bound, "
                               "for example `with T: " +
-                              name + "`.");
+                              name + "`.", "CAT0116");
     } else {
         reportError(call, "`" + name +
                               "` is a builtin type, not a "
                               "callable. " +
-                              builtinTypeHint(name));
+                              builtinTypeHint(name), "CAT0116");
     }
     type = makeUnknownType(name);
     analysisResult.exprTypes[call] = type;

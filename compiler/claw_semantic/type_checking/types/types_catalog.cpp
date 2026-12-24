@@ -126,7 +126,7 @@ ResolvedType TypeCatalog::resolveType(
                     diagnostics->push_back(Diagnostic{
                         "semantic",
                         "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T; views, Span, generic fields, and other owned types are not supported.",
-                        node->params[i] ? node->params[i]->span : node->span});
+                        node->params[i] ? node->params[i]->span : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
                 }
             }
             hasOwnedElement = elementType.isOwned() || hasOwnedElement;
@@ -184,7 +184,7 @@ ResolvedType TypeCatalog::resolveType(
                           "type spells its elements, for example "
                           "`(Int32, Str)`. Hint: replace `Tuple` with "
                           "the `(A, B)` form.",
-                    node->span});
+                    node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
             }
             return makeUnknownType(canonical);
         }
@@ -259,7 +259,7 @@ ResolvedType TypeCatalog::resolveType(
                        "`import src.api.{ " + node->name + " }`.";
             }
             diagnostics->push_back(Diagnostic{
-                "semantic", "Unknown type: " + node->name + hint, node->span});
+                "semantic", "Unknown type: " + node->name + hint, node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0102"});
         }
     }
 
@@ -268,7 +268,7 @@ ResolvedType TypeCatalog::resolveType(
             "semantic",
             "View shape '" + node->name + "' requires a scope name like '" + node->name + "[" +
                 viewShapeIt->second + "]'.",
-            node->span});
+            node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
     } else if (!isViewShape && expectedArity.has_value() && node->params.size() != *expectedArity && diagnostics) {
         const bool arenaTyped = type.name == "Arena" || type.name == "Id";
         diagnostics->push_back(Diagnostic{
@@ -284,7 +284,7 @@ ResolvedType TypeCatalog::resolveType(
                 : "Type '" + node->name + "' expects " + std::to_string(*expectedArity) +
                       (*expectedArity == 1 ? " type argument, got " : " type arguments, got ") +
                       std::to_string(node->params.size()) + ".",
-            node->span});
+            node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
     }
 
     if (!isViewShape && (type.name == "Array" || type.name == "Pool")) {
@@ -313,7 +313,7 @@ ResolvedType TypeCatalog::resolveType(
                               "zero-capacity pools are not supported. Hint: write "
                               "`Pool[Node, 4]` with the capacity as a literal."
                             : "Fixed Array length must be a positive integer literal; zero-length arrays are not supported.",
-                        lengthNode ? lengthNode->span : node->span});
+                        lengthNode ? lengthNode->span : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0107"});
                 }
                 type.category = TypeCategory::Unknown;
             } else {
@@ -357,7 +357,7 @@ ResolvedType TypeCatalog::resolveType(
                         diagnostics->push_back(Diagnostic{
                             "semantic",
                             fixedArrayOverflowDiagnostic(type, *length, *stride),
-                            lengthNode ? lengthNode->span : node->span});
+                            lengthNode ? lengthNode->span : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0107"});
                     }
                     type.category = TypeCategory::Unknown;
                 }
@@ -370,7 +370,7 @@ ResolvedType TypeCatalog::resolveType(
                 diagnostics->push_back(Diagnostic{
                     "semantic",
                     "Tuples with owned fields are supported only as direct tuple values; embedding them in another type is not supported.",
-                    node->params[i] ? node->params[i]->span : node->span});
+                    node->params[i] ? node->params[i]->span : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0113"});
             }
             type.params.push_back(std::move(paramType));
         }
@@ -383,7 +383,7 @@ ResolvedType TypeCatalog::resolveType(
                 diagnostics->push_back(Diagnostic{
                     "semantic",
                     "Only Range[Int8], Range[Int16], Range[Int32], Range[Int64], Range[Int128], Range[UInt8], Range[UInt16], Range[UInt32], Range[UInt64], Range[UInt128], Range[USize], and Range[Char] are supported.",
-                    node->span});
+                    node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
             }
             type.category = TypeCategory::Unknown;
         }
@@ -431,7 +431,7 @@ ResolvedType TypeCatalog::resolveType(
             diagnostics->push_back(Diagnostic{
                 "semantic",
                 "Type `" + type.describe() + "` cannot store a borrowed view inside its payload. Hint: use `String` for owned text, or keep `Str` as a local view and pass it directly.",
-                node->span});
+                node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0114"});
         }
         type.category = TypeCategory::Unknown;
     }
@@ -467,7 +467,7 @@ ResolvedType TypeCatalog::resolveType(
                 "planned for v0.4 and cannot be stored in a collection yet. "
                 "Hint: use Float64 elements today.",
                 node->params.empty() || !node->params.front() ? node->span
-                                                              : node->params.front()->span});
+                                                              : node->params.front()->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0113"});
         }
         type.category = TypeCategory::Unknown;
     }
@@ -496,7 +496,7 @@ ResolvedType TypeCatalog::resolveType(
                             "Maybe[Unit] today.",
                         node->params.size() > i && node->params[i]
                             ? node->params[i]->span
-                            : node->span});
+                            : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0113"});
                 }
                 type.category = TypeCategory::Unknown;
                 break;
@@ -517,7 +517,7 @@ ResolvedType TypeCatalog::resolveType(
                 "semantic",
                 "Type `" + type.describe() + "` is staged: Queue has no native "
                 "lowering yet. Hint: use vec[...] for an owned sequence today.",
-                node->span});
+                node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0113"});
         }
         type.category = TypeCategory::Unknown;
     }

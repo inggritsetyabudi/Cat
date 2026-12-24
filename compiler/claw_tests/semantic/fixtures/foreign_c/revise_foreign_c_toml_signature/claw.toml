@@ -1,0 +1,8 @@
+[project]
+name = "toml_signature"
+version = "0.1.0"
+edition = "2026"
+entry = "main.cat"
+
+[dependencies]
+libc = { version = "0.1.0", abs = "safe fn abs(value: Int32) -> Int32" }

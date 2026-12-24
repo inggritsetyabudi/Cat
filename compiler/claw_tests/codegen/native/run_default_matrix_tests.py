@@ -190,11 +190,10 @@ ROWS = [
                          "nested-scoped-generic",
                          "scoped-type-propagation",
                          "borrowed-nested-field"]),
-    # Safe dependency-contract slice (legacy claw.toml, abi = "c")
-    # plus the PRD `foreign c` scalar slice through the same external
-    # contract, called only inside `raw { }`.
+    # PRD `foreign c` scalar slice: signatures in code only,
+    # called only inside `raw { }` behind safe wrappers.
     ("S10 foreign scalar slice",
-     ["foreign-safe-contract", "foreign-c-scalar"]),
+     ["foreign-c-wrappers", "foreign-c-scalar"]),
     # Arena final (Setya 2026-12-19): typed Arena[T]/Id[T], not the
     # retired plain-payload heap profile. Debug-panic stale/foreign Id
     # fixtures are not default runs (release is bounds-only by design).

@@ -269,7 +269,7 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
                     "', which this declaration does not declare. Hint: "
                     "declare it in the brackets, for example `fn name[" +
                     bound.param + "](...) with " + bound.param + ": " +
-                    bound.contract + "`, or fix the bound spelling.");
+                    bound.contract + "`, or fix the bound spelling.", "CAT0109");
             continue;
         }
         const auto contractIt = analysisResult.contractsByName.find(bound.contract);
@@ -282,7 +282,7 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
                     " { ... }` in this module, import a `share contract " +
                     bound.contract + "` from its defining module, or use "
                     "a builtin contract such as `Show`, `Default`, "
-                    "`Send`, or `Sync`.");
+                    "`Send`, or `Sync`.", "CAT0109");
             continue;
         }
         BoundInfo info;
@@ -299,7 +299,7 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
                     std::to_string(contractIt->second.typeParams.size()) +
                     " type argument(s) in bound '" + bound.param + ": " +
                     bound.contract + "', got " +
-                    std::to_string(info.contractArgs.size()) + ".");
+                    std::to_string(info.contractArgs.size()) + ".", "CAT0104");
             continue;
         }
         bool duplicate = false;
@@ -319,7 +319,7 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
             reportError(
                 bound.span.line != 0 ? bound.span : span,
                 "Duplicate bound '" + bound.param + ": " + bound.contract +
-                    "' in " + context + ". Hint: state each bound once.");
+                    "' in " + context + ". Hint: state each bound once.", "CAT0105");
             continue;
         }
         resolved.push_back(std::move(info));
@@ -732,7 +732,7 @@ void SemanticAnalyzer::checkBoundChecks(
             "Type '" + check.actual.describe() +
                 "' does not implement contract '" + check.contract +
                 "' required by bound '" + check.param + ": " +
-                check.contract + "' of " + context + "." + hint);
+                check.contract + "' of " + context + "." + hint, "CAT0109");
     }
 }
 
@@ -786,7 +786,7 @@ void SemanticAnalyzer::registerContractImpl(ContractImplInfo impl,
                 "implementation per (type, contract) pair may exist. "
                 "Hint: keep one of them; to cover a concrete type "
                 "differently, wrap it in your own shape and implement '" +
-                impl.contractName + "' for the wrapper.");
+                impl.contractName + "' for the wrapper.", "CAT0109");
         return;
     }
     analysisResult.contractImpls.push_back(std::move(impl));

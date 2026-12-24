@@ -11,12 +11,12 @@ using namespace admission_detail;
 namespace admission_detail {
 namespace {
 
-// The one external boundary proven today, shared by both spellings
-// (PRD section 22.6: no two logic paths): a safe dependency contract
-// (legacy claw.toml) and a `foreign c` signature called inside
+// The one external boundary proven today (PRD section 22.6): a
+// `foreign c` signature declared in code and called inside
 // `raw { }`, whose parameters and return are FFI-stable scalars.
-// Legacy raw-only/opaque contracts and aggregates have no proven
-// C ABI here and stay rejected by name; `raw CStr` likewise.
+// Untyped dependency calls (opaque results; no signature exists
+// for them anywhere) and aggregates have no proven C ABI here and
+// stay rejected by name; `raw CStr` likewise.
 bool is_safe_external_scalar(std::string_view normalized_type) {
     // Only widths whose C ABI needs no extension attributes and whose
     // Cat representation matches C exactly. Bool (i1 vs _Bool i8),
@@ -52,39 +52,29 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
         reject_admission(context.where() + ": call '" + call.callee +
             "' carries external metadata but is not an external call.");
     }
-    if (info.fromForeignBlock) {
-        // `foreign c` (PRD section 22.6): sema confines the call to
-        // `raw { }` behind a safe wrapper; admission re-checks the
-        // fence, then the scalar boundary below is the same one the
-        // legacy safe contract crosses. The claw.toml linking keys
-        // are not pinned yet, so the symbol resolves against the
-        // default libc on the existing link line, exactly like the
-        // legacy contract; no link syntax is invented here.
-        const bool in_raw_region =
-            context.block_index < context.function.blocks.size() &&
-            context.function.blocks[context.block_index].rawRegion.has_value();
-        if (!info.rawOnly || !in_raw_region) {
-            reject_admission(context.where() + ": `foreign c` call '" +
-                call.callee + "' is outside a `raw { }` block, so the "
-                "native backend cannot compile it. Hint: call it inside "
-                "`raw { ... }` behind a safe wrapper function.");
-        }
-        if (info.opaqueResult) {
-            reject_admission(context.where() + ": `foreign c` call '" +
-                call.callee + "' has an opaque result, which is not "
-                "supported by the native backend yet.");
-        }
-    } else {
-        if (info.rawOnly || info.opaqueResult ||
-            call.safety == LirSafetyTag::UnsafeBoundary) {
-            reject_admission(context.where() + ": raw-only or opaque external call '" +
-                call.callee + "' is not supported by the native backend yet "
-                "(no backend supports it yet).");
-        }
-        if (call.safety != LirSafetyTag::ProvenSafe) {
-            reject_admission(context.where() + ": external call '" + call.callee +
-                "' is not proven safe, so the native backend cannot compile it yet.");
-        }
+    if (info.opaqueResult) {
+        // An untyped dependency call: no signature exists for it
+        // anywhere (claw.toml declares none; `foreign c` in code is
+        // the only typed form), so no boundary is proven.
+        reject_admission(context.where() + ": raw-only or opaque external call '" +
+            call.callee + "' is not supported by the native backend yet "
+            "(no backend supports it yet). Hint: declare the signature "
+            "in code, in a `foreign c { ... }` block, and call it inside "
+            "`raw { ... }` behind a safe wrapper.");
+    }
+    // `foreign c` (PRD section 22.6): sema confines the call to
+    // `raw { }` behind a safe wrapper; admission re-checks the
+    // fence. The claw.toml linking keys are not pinned yet, so
+    // the symbol resolves against the default libc on the
+    // existing link line; no link syntax is invented here.
+    const bool in_raw_region =
+        context.block_index < context.function.blocks.size() &&
+        context.function.blocks[context.block_index].rawRegion.has_value();
+    if (!in_raw_region) {
+        reject_admission(context.where() + ": `foreign c` call '" +
+            call.callee + "' is outside a `raw { }` block, so the "
+            "native backend cannot compile it. Hint: call it inside "
+            "`raw { ... }` behind a safe wrapper function.");
     }
     if (info.abi != "c" || !is_linkage_name(info.linkageName) ||
         info.linkageName == "main" ||

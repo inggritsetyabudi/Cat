@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2025"
 
 [dependencies]
-libc = { version = "0.1.0", abi = "c", abs = "raw fn abs(value: Int32) -> Int32" }
+libc = "0.1.0"

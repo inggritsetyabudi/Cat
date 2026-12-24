@@ -213,9 +213,9 @@ struct LirExternalCallInfo {
     std::string dependencyRoot;
     std::string abi = "unknown";
     std::string linkageName;
-    bool rawOnly = true;
+    // True for an untyped dependency call (no signature exists
+    // for it anywhere); false for a `foreign c` signature.
     bool opaqueResult = false;
-    bool fromForeignBlock = false;
 };
 
 struct LirCallInst {

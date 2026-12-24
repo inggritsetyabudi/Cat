@@ -158,18 +158,18 @@ bool SemanticAnalyzer::bindSignatureScopes(
             return true;
         }
         if (concrete.empty()) {
-            reportError(node, "The argument for scope name '" + formal + "' must be a value tied to that scope.");
+            reportError(node, "The argument for scope name '" + formal + "' must be a value tied to that scope.", "CAT0114");
             return false;
         }
         const auto existing = bindings.find(formal);
         if (existing != bindings.end() && existing->second != concrete) {
             reportError(
                 node,
-                "scope name '" + formal + "' refers to two different scopes here ('" + existing->second + "' and '" + concrete + "').");
+                "scope name '" + formal + "' refers to two different scopes here ('" + existing->second + "' and '" + concrete + "').", "CAT0114");
             return false;
         }
         if (!isNamedScopeActive(concrete)) {
-            reportError(node, "Scope '" + concrete + "' used for scope name '" + formal + "' is not active here.");
+            reportError(node, "Scope '" + concrete + "' used for scope name '" + formal + "' is not active here.", "CAT0114");
             return false;
         }
         bindings[formal] = concrete;
@@ -218,7 +218,7 @@ void SemanticAnalyzer::exitSemanticScope() {
 
 bool SemanticAnalyzer::enterNamedBorrowScope(const std::string& name, const SourceSpan& span, bool isFormalParameter) {
     if (lookupNamedBorrowScope(name)) {
-        reportError(span, "Borrow scope '" + name + "' is already active. Choose a different scope name.");
+        reportError(span, "Borrow scope '" + name + "' is already active. Choose a different scope name.", "CAT0114");
         return false;
     }
 
@@ -247,7 +247,7 @@ bool SemanticAnalyzer::validateScopedViewType(const ResolvedType& type, const As
     }
 
     if (type.viewKind != "ref") {
-        reportError(node, "Scoped views are written `ref[s]`, not `" + type.describe() + "`.");
+        reportError(node, "Scoped views are written `ref[s]`, not `" + type.describe() + "`.", "CAT0114");
         return false;
     }
 
@@ -255,7 +255,7 @@ bool SemanticAnalyzer::validateScopedViewType(const ResolvedType& type, const As
         reportError(
             node,
             "Scoped view `" + type.describe() + "` is only valid inside `scope " + type.viewScope +
-                " { ... }` for " + std::string(context) + ".");
+                " { ... }` for " + std::string(context) + ".", "CAT0114");
         return false;
     }
 
@@ -276,11 +276,11 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
         }
         if (canonicalTypeName(current.name) == "Anchor") {
             if (insideAnchorPayload) {
-                reportError(node, "`" + type.describe() + "` is unsupported because an Anchor payload cannot contain another Anchor (found nested type `" + current.describe() + "`); dropping the outer Anchor only frees its own storage. Recursive payload destruction is not supported.");
+                reportError(node, "`" + type.describe() + "` is unsupported because an Anchor payload cannot contain another Anchor (found nested type `" + current.describe() + "`); dropping the outer Anchor only frees its own storage. Recursive payload destruction is not supported.", "CAT0111");
                 return false;
             }
             if (current.params.size() != 1) {
-                reportError(node, "Anchor[T] requires exactly one payload type.");
+                reportError(node, "Anchor[T] requires exactly one payload type.", "CAT0111");
                 return false;
             }
             return self(self, current.params.front(), true, depth);
@@ -288,29 +288,29 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
         if (insideAnchorPayload) {
             if (current.isOpaqueExternal()) {
                 reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
-                    " because Anchor[T] requires a concrete owned payload, not an opaque external value.");
+                    " because Anchor[T] requires a concrete owned payload, not an opaque external value.", "CAT0111");
                 return false;
             }
             if (current.isView()) {
                 reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
-                    " because Anchor[T] requires an owned payload. Store an owned value instead of `" + current.describe() + "`.");
+                    " because Anchor[T] requires an owned payload. Store an owned value instead of `" + current.describe() + "`.", "CAT0111");
                 return false;
             }
             if (!current.scopeName.empty() || !current.viewScope.empty()) {
                 const std::string scopeName = !current.scopeName.empty() ? current.scopeName : current.viewScope;
                 reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
                     " because Anchor[T] cannot hold scoped type `" + current.describe() +
-                    "` tied to `scope " + scopeName + "`.");
+                    "` tied to `scope " + scopeName + "`.", "CAT0114");
                 return false;
             }
             if (canonicalTypeName(current.name) == "Span") {
                 reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
-                    " because Anchor[T] cannot hold Span[T]. Keep the Span borrow local or store the owned collection instead.");
+                    " because Anchor[T] cannot hold Span[T]. Keep the Span borrow local or store the owned collection instead.", "CAT0114");
                 return false;
             }
             if (isRawAddressType(current)) {
                 reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
-                    " because Anchor[T] cannot hold raw address types.");
+                    " because Anchor[T] cannot hold raw address types.", "CAT0115");
                 return false;
             }
         }
@@ -399,7 +399,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
                 return false;
             }
         }
-        reportError(node, message);
+        reportError(node, message, "CAT0114");
         return false;
     };
     // Depth-bounded nominal expansion, as in
@@ -554,7 +554,7 @@ bool SemanticAnalyzer::validateArrayLayoutSizesInType(
             reportError(
                 span,
                 fixedArrayOverflowDiagnostic(
-                    type, static_cast<size_t>(length), *stride));
+                    type, static_cast<size_t>(length), *stride), "CAT0107");
         }
         return reported;
     }
@@ -643,7 +643,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
         reportError(
             node,
             "Scoped view `" + targetType.describe() + "` is only valid inside `scope " + targetType.viewScope +
-                " { ... }` for " + std::string(context) + ".");
+                " { ... }` for " + std::string(context) + ".", "CAT0114");
         return false;
     }
 
@@ -652,7 +652,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
         reportError(
             node,
             "Scoped view `" + targetType.describe() +
-                "` must come from a named value that exists for the whole scope. Hint: borrow a binding declared outside the scope instead.");
+                "` must come from a named value that exists for the whole scope. Hint: borrow a binding declared outside the scope instead.", "CAT0114");
         return false;
     }
 
@@ -660,7 +660,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
         reportError(
             node,
             "Source value for `" + targetType.describe() + "` is declared inside `scope " +
-                targetType.viewScope + "`, so it is destroyed before that scope ends. Hint: move the source binding outside the inner block, or keep the ref in a shorter scope.");
+                targetType.viewScope + "`, so it is destroyed before that scope ends. Hint: move the source binding outside the inner block, or keep the ref in a shorter scope.", "CAT0114");
         return false;
     }
 
@@ -671,7 +671,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
             reportError(
                 node,
                 "Source value for `" + targetType.describe() + "` does not belong to scope '" +
-                    targetType.viewScope + "'. Borrow from a parameter that uses the same scope name.");
+                    targetType.viewScope + "'. Borrow from a parameter that uses the same scope name.", "CAT0114");
             return false;
         }
     }
@@ -681,7 +681,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
         reportError(
             node,
             "Cannot rebind `" + sourceSymbol->type.describe() + "` into `" + targetType.describe() +
-                "`. Scoped refs must stay in the same named scope.");
+                "`. Scoped refs must stay in the same named scope.", "CAT0114");
         return false;
     }
 

@@ -1,0 +1,45 @@
+// Foreign signatures live only in code (PRD section 22.6): the
+// workspace claw.toml beside this file holds project
+// configuration only, and each libc signature is declared in the
+// `foreign c` block and reached through a safe wrapper that
+// confines the call to `raw { }`.
+foreign c {
+    fn abs(value: Int32) -> Int32
+    fn labs(value: Int64) -> Int64
+    fn isalpha(value: Int32) -> Int32
+    fn toupper(value: Int32) -> Int32
+}
+
+fn magnitude(value: Int32) -> Int32 {
+    raw {
+        return abs(value)
+    }
+}
+
+fn magnitude64(value: Int64) -> Int64 {
+    raw {
+        return labs(value)
+    }
+}
+
+fn alpha(value: Int32) -> Bool {
+    raw {
+        return isalpha(value) != 0
+    }
+}
+
+fn upper(value: Int32) -> Int32 {
+    raw {
+        return toupper(value)
+    }
+}
+
+fn main() {
+    println(magnitude(0 - 42))
+    println(magnitude64(0 - 123456789))
+    println(alpha(65))
+    println(alpha(48))
+    println(upper(97))
+    val ignored = magnitude(0 - 1)
+    println(ignored + 6)
+}

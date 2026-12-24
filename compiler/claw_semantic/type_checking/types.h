@@ -136,15 +136,14 @@ struct SymbolLinkInfo {
     bool ffiStable = false;
 };
 
+// A `foreign c` signature declared in code (PRD section 22.6):
+// the only typed external contract. Calls are confined to
+// `raw { }` behind a safe wrapper; claw.toml never declares
+// signatures.
 struct ExternalCallableInfo {
     std::string dependencyRoot;
     std::string abi = "unknown";
     std::string linkageName;
-    bool rawOnly = true;
-    // True when the signature came from a `foreign c` block in code
-    // (PRD section 22.6), false for the legacy claw.toml dependency
-    // contract. Admission names the two boundaries differently.
-    bool fromForeignBlock = false;
 };
 
 // One resolved contract bound of a generic declaration:

@@ -60,7 +60,7 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                     "`@derive` is not supported on a view shape yet: '" +
                         typeName +
                         "' borrows its fields. Hint: derive on the owned "
-                        "shape that owns the data instead.");
+                        "shape that owns the data instead.", "CAT0109");
                 continue;
             }
             for (const auto& contract : annotation.args) {
@@ -73,7 +73,7 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                             "of '" + typeName +
                             "' and is never written by hand. Hint: remove "
                             "it from `@derive(...)`; a bound `T: " +
-                            contract + "` already sees the derived fact.");
+                            contract + "` already sees the derived fact.", "CAT0109");
                     continue;
                 }
                 if (choice && contract == "Default") {
@@ -95,7 +95,7 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                             " with Default { fn default() -> " +
                             typeName +
                             " { ... } }` by hand and return that "
-                            "variant from `default()`.");
+                            "variant from `default()`.", "CAT0109");
                     continue;
                 }
                 if (contract != "Show" && contract != "Default") {
@@ -106,7 +106,7 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                             "contracts `Show` and `Default` have a "
                             "field-by-field derivation. Hint: write "
                             "`implements " + typeName + " with " + contract +
-                            " { ... }` by hand, or derive `Show`/`Default`.");
+                            " { ... }` by hand, or derive `Show`/`Default`.", "CAT0109");
                     continue;
                 }
                 ContractImplInfo impl;
@@ -239,7 +239,7 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                                              "', change the field type, or "
                                              "write `implements " +
                                              typeName + " with " + contract +
-                                             " { ... }` by hand."));
+                                             " { ... }` by hand."), "CAT0109");
                 };
                 if (shape) {
                     const ShapeInfo* info = lookupShape(typeName);

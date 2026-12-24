@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
 
 # Representative admitted fixtures: scalar, ownership, iteration, builtin,
-# foreign-safe contract, and wide-integer print through the IR runtime.
+# foreign c wrappers, and wide-integer print through the IR runtime.
 CASES = {
     "single-file": (FIXTURES / "revise_single_file.cat", "3\n"),
     "tuples": (FIXTURES / "revise_tuples.cat",
@@ -38,12 +38,12 @@ CASES = {
     "builtin-string-span": (
         FIXTURES / "revise_builtin_string_span.cat",
         "5\nfalse\n5\n0\ntrue\n1\n17\ntrue\ntrue\ntrue\ntrue\nfalse\n"),
-    "foreign-safe-contract": (
-        FIXTURES / "revise_foreign_safe_contract" / "main.cat",
+    "foreign-c-wrappers": (
+        FIXTURES / "revise_foreign_c_wrappers" / "main.cat",
         "42\n123456789\ntrue\nfalse\n65\n7\n"),
-    # PRD `foreign c` scalar signatures through the same external
-    # contract, called only inside `raw { }`; libc resolves through
-    # the in-process LLD link line, spy PATH stays empty.
+    # PRD `foreign c` scalar signatures in code, called only
+    # inside `raw { }`; libc resolves through the in-process LLD
+    # link line, spy PATH stays empty.
     "foreign-c-scalar": (
         FIXTURES / "revise_foreign_c_scalar.cat",
         "42\n123456789\ntrue\nfalse\n65\n16777216\ntrue\n71876166\n1\n3\n4\n"),
@@ -115,7 +115,7 @@ CASES = {
         "170141183460469231731687303715884105727\n"
         "1000\n199990000\narena-heap-ok\n"),
 }
-RELEASE_CASES = ("single-file", "string-owner", "foreign-safe-contract",
+RELEASE_CASES = ("single-file", "string-owner", "foreign-c-wrappers",
                  "foreign-c-scalar", "arena-heap")
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
@@ -205,7 +205,7 @@ def main() -> int:
 
         # Product default: no --native-backend flag is llvm-direct-lld.
         # PATH holds only spies, so any external clang/linker use fails.
-        for name in ("single-file", "string-owner", "foreign-safe-contract",
+        for name in ("single-file", "string-owner", "foreign-c-wrappers",
                      "view-refs-edge", "arena", "arena-heap"):
             source, expected = CASES[name]
             output = runner.artifacts / f"default-{name}.exe"
@@ -229,18 +229,22 @@ def main() -> int:
         if "deprecated legacy" in usage.stdout + usage.stderr:
             raise Failure("usage still offers the retired legacy backend")
 
-        # Link failure sentinel: a safe foreign contract naming a symbol no
-        # library provides must fail in LLD, name the symbol, and leave the
-        # prior executable byte-identical.
+        # Link failure sentinel: a `foreign c` signature naming a
+        # symbol no library provides must fail in LLD, name the
+        # symbol, and leave the prior executable byte-identical.
+        # The claw.toml beside it holds configuration only.
         missing = runner.artifacts / "missing-symbol"
         missing.mkdir(exist_ok=True)
         (missing / "claw.toml").write_text(
             '[project]\nname = "missing_symbol"\nversion = "0.1.0"\nedition = "2025"\n\n'
-            '[dependencies]\nlibc = { version = "0.1.0", abi = "c", '
-            'claw_missing_symbol_xyz = "safe fn claw_missing_symbol_xyz(value: Int32) -> Int32" }\n')
+            '[dependencies]\n')
         (missing / "main.cat").write_text(
-            "import libc.{ claw_missing_symbol_xyz }\n\n"
-            "fn main() {\n    println(claw_missing_symbol_xyz(1))\n}\n")
+            "foreign c {\n"
+            "    fn missing_symbol_xyz_qq(value: Int32) -> Int32\n"
+            "}\n\n"
+            "fn probe(value: Int32) -> Int32 {\n"
+            "    raw {\n        return missing_symbol_xyz_qq(value)\n    }\n}\n\n"
+            "fn main() {\n    println(probe(1))\n}\n")
         sentinel = runner.artifacts / "lld-link-failure.exe"
         sentinel.write_bytes(b"sentinel-executable-bytes")
         result = runner.build(claw, missing / "main.cat", sentinel)
@@ -249,13 +253,14 @@ def main() -> int:
             raise Failure("missing-symbol build unexpectedly succeeded")
         if sentinel.read_bytes() != b"sentinel-executable-bytes":
             raise Failure("link failure overwrote the prior executable")
-        if "claw_missing_symbol_xyz" not in result.stdout + result.stderr:
+        if "missing_symbol_xyz_qq" not in result.stdout + result.stderr:
             raise Failure(f"link diagnostic does not name the symbol:\n{result.stdout}{result.stderr}")
         runner.results["sentinels"]["link-failure"] = "prior executable byte-identical"
 
-        # Admission rejection sentinel: a legacy raw-only claw.toml
-        # contract stays rejected by name before any artifact is
-        # written, with no external tool involved.
+        # Admission rejection sentinel: an untyped dependency call
+        # (no signature anywhere; claw.toml declares none) stays
+        # rejected by name before any artifact is written, with no
+        # external tool involved.
         rejected = runner.artifacts / "lld-rejected.exe"
         rejected_sentinels = {rejected: b"sentinel-executable-bytes",
                               rejected.with_suffix(".ll"): b"sentinel-ll-bytes",

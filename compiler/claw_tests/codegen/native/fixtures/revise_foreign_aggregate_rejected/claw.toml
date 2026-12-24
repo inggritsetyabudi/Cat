@@ -4,4 +4,3 @@ version = "0.1.0"
 edition = "2025"
 
 [dependencies]
-host = { version = "0.1.0", abi = "claw", measure = "safe fn measure(value: String) -> Int32" }

@@ -42,6 +42,10 @@ struct Diagnostic {
     std::string path;
     std::string primaryLabel;
     std::vector<DiagnosticLabel> secondaryLabels;
+    // Explicit stable CATxxxx code, set by the reporting site when
+    // the stage alone does not determine it (the CAT01xx semantic
+    // taxonomy). Empty means: derive the code from the stage.
+    std::string code;
 
     Diagnostic() = default;
     Diagnostic(
@@ -51,14 +55,16 @@ struct Diagnostic {
         std::string path = {},
         DiagnosticSeverity severity = DiagnosticSeverity::Error,
         std::string primaryLabel = {},
-        std::vector<DiagnosticLabel> secondaryLabels = {})
+        std::vector<DiagnosticLabel> secondaryLabels = {},
+        std::string code = {})
         : severity(severity),
           stage(std::move(stage)),
           message(std::move(message)),
           span(span),
           path(std::move(path)),
           primaryLabel(std::move(primaryLabel)),
-          secondaryLabels(std::move(secondaryLabels)) {}
+          secondaryLabels(std::move(secondaryLabels)),
+          code(std::move(code)) {}
 };
 
 class DiagnosticError final : public std::exception {

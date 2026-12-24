@@ -1194,6 +1194,16 @@ std::unique_ptr<llvm::Module> build_direct_module(
     auto* entry_block = llvm::BasicBlock::Create(context, "entry", main_function);
     llvm::IRBuilder<llvm::NoFolder> main_builder(context);
     main_builder.SetInsertPoint(entry_block);
+    // Stack-overflow guard first, before any user code: installs
+    // the SIGSEGV handler on an alternate signal stack so stack
+    // exhaustion ends in a named fatal, not a silent SIGSEGV.
+    // Once per program; no per-call overhead anywhere else.
+    auto* guard_install_type =
+        llvm::FunctionType::get(llvm::Type::getVoidTy(context), {}, false);
+    auto* guard_install = llvm::Function::Create(
+        guard_install_type, llvm::GlobalValue::ExternalLinkage,
+        "claw.runtime.stack_guard.install", module_builder.module.get());
+    main_builder.CreateCall(guard_install, {});
     llvm::Function* entry_function =
         module_builder.functions_by_symbol.at(program.entry_function->linkage.symbol);
     if (normalize_direct_type(program.entry_function->returnType) == "Unit") {

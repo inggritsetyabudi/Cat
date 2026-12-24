@@ -20,7 +20,7 @@ from pathlib import Path
 CASES = [
     ("bind_mismatch",
      'fn main() {\n    val x: Int32 = "hello"\n    println(x)\n}\n', True,
-     "error[CAT0006]: Initializer type mismatch for 'x': expected Int32, got ref Str.",
+     "error[CAT0101]: Initializer type mismatch for 'x': expected Int32, got ref Str.",
      (2, 20, 7), "make this value `Int32`, or change the declared type of 'x'", None),
     ("return_mismatch",
      'fn f() -> Int32 {\n    return "hello"\n}\nfn main() { println(f()) }\n', True,

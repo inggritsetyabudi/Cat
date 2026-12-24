@@ -63,7 +63,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
     // owner. Sema/ownership prove the view derives from a
     // borrowed parameter and keep the owner borrowed while the
     // returned view is live; a `ref mut` return stays rejected
-    // in sema (CAT0006).
+    // in sema (CAT0114).
     require_admitted_type(context, function.returnType, "return");
     const std::string return_type = normalize_direct_type(function.returnType);
     const bool return_pass_ok = return_type == "Unit"

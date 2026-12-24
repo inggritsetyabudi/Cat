@@ -315,7 +315,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
             closure,
             "Closure takes " + std::to_string(closure->params.size()) +
                 " parameter(s), but the expected type " + expectedType->describe() +
-                " takes " + std::to_string(expectedType->params.size() - 1) + ".");
+                " takes " + std::to_string(expectedType->params.size() - 1) + ".", "CAT0104");
     }
 
     std::vector<ResolvedType> paramTypes;
@@ -323,7 +323,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
     for (size_t i = 0; i < closure->params.size(); ++i) {
         ClosureParam& param = closure->params[i];
         if (!seenParams.insert(param.name).second) {
-            reportError(param.span, "Duplicate closure parameter: " + param.name);
+            reportError(param.span, "Duplicate closure parameter: " + param.name, "CAT0105");
         }
         if (param.type) {
             paramTypes.push_back(resolveTypeNode(param.type.get(), {}));
@@ -335,7 +335,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 "Cannot infer the type of closure parameter '" + param.name +
                     "'. Hint: annotate it, `|" + param.name +
                     ": Int32| ...`, or pass the closure where a "
-                    "`fn(...) -> ...` type is expected.");
+                    "`fn(...) -> ...` type is expected.", "CAT0117");
             paramTypes.push_back(makeUnknownType());
         }
     }
@@ -370,7 +370,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 "`move` closure cannot take ownership of '" + name +
                     "' because it is a borrowed `" + symbol->type.describe() +
                     "` view. Hint: capture the owning value, or store an "
-                    "owned copy (for example `view.to_string()`) first.");
+                    "owned copy (for example `view.to_string()`) first.", "CAT0114");
         }
         if (!closure->isMove &&
             std::find(collector.mutations.begin(), collector.mutations.end(), name) !=
@@ -380,7 +380,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 "Closure captures '" + name +
                     "' by borrow, so it cannot assign to it. Hint: write "
                     "`move |...| -> { ... }` to take ownership of '" + name +
-                    "', or return the new value and assign it outside.");
+                    "', or return the new value and assign it outside.", "CAT0114");
         }
         if (closure->isMove && !symbol->isMutable &&
             std::find(collector.mutations.begin(), collector.mutations.end(), name) !=
@@ -389,7 +389,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 closure,
                 "Closure assigns to captured '" + name +
                     "', but '" + name + "' is declared with `val`. Hint: "
-                    "declare it with `var` before capturing it by `move`.");
+                    "declare it with `var` before capturing it by `move`.", "CAT0112");
         }
     }
 
@@ -446,7 +446,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 closure,
                 "Closure body returns " + returnType.describeWithOrigin() +
                     ", but the expected type " + expectedType->describe() +
-                    " returns " + expectedReturn.describeWithOrigin() + ".");
+                    " returns " + expectedReturn.describeWithOrigin() + ".", "CAT0101");
         }
     } else {
         returnType = analyzeExpr(
@@ -457,7 +457,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 closure->bodyExpr.get(),
                 "Closure body returns " + returnType.describeWithOrigin() +
                     ", but the expected type " + expectedType->describe() +
-                    " returns " + expectedReturn.describeWithOrigin() + ".");
+                    " returns " + expectedReturn.describeWithOrigin() + ".", "CAT0101");
         }
     }
 
@@ -484,14 +484,14 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                         "' by borrow, so it cannot mutate it. Hint: write "
                         "`move |...| -> { ... }` to take ownership of '" +
                         root + "', or return the new value and assign it "
-                        "outside.");
+                        "outside.", "CAT0114");
             } else if (!capture.isMutable) {
                 reportError(
                     closure,
                     "Closure mutates captured '" + root +
                         "', but '" + root +
                         "' is declared with `val`. Hint: declare it with "
-                        "`var` before capturing it by `move`.");
+                        "`var` before capturing it by `move`.", "CAT0112");
             }
         }
     }
@@ -527,7 +527,7 @@ ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
         if (partType.isOpaqueExternal()) {
             reportError(
                 part.expr.get(),
-                opaqueExternalValueUseMessage(partType, "f-string interpolation"));
+                opaqueExternalValueUseMessage(partType, "f-string interpolation"), "CAT0115");
             continue;
         }
         if (!typeHasShow(partType)) {
@@ -547,7 +547,7 @@ ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
                                "Int32 or Str field."
                          : builtin_hint) +
                     " There is no format mini-language; format with an "
-                    "ordinary method first.");
+                    "ordinary method first.", "CAT0109");
         }
     }
     // Expansion is compile-time string addition producing owned text.
@@ -594,7 +594,7 @@ std::optional<ResolvedType> SemanticAnalyzer::closureFieldType(
                         "`share` fields are visible here. Hint: use a "
                         "`share fn` method from its module, or declare "
                         "the field `share " +
-                        member->member + ": ...` there.");
+                        member->member + ": ...` there.", "CAT0110");
             }
             return adapted;
         }

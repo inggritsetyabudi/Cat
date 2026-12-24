@@ -79,5 +79,9 @@ void addShowDefinitions(RuntimeIr& rt);
 void addMemoryDefinitions(RuntimeIr& rt);
 void addVecDefinitions(RuntimeIr& rt);
 void addStringDefinitions(RuntimeIr& rt);
+// claw.runtime.stack_guard.install(): SIGSEGV handler on an
+// alternate signal stack turning main-thread stack exhaustion
+// into a named fatal; called once by the native entry wrapper.
+void addStackGuardDefinitions(RuntimeIr& rt);
 
 } // namespace claw::native::runtime::detail

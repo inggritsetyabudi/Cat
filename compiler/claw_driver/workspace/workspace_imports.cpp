@@ -32,39 +32,17 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         return binding;
     };
 
+    // A dependency root carries no signatures: claw.toml holds
+    // configuration only and foreign signatures live in code, in
+    // `foreign c { ... }` blocks (PRD section 22.6). An imported
+    // dependency item therefore binds untyped (an opaque external
+    // call, confined to `raw { }` by sema and rejected by name at
+    // admission) until a package surface exists for it.
     auto resolveDependencyFunctionBinding = [&](const std::string& dependencyRoot, const std::string& itemName) {
+        (void)dependencyRoot;
         ImportedBinding binding;
         binding.name = itemName;
         binding.kind = SymbolKind::Function;
-
-        if (!project.config.has_value()) {
-            return binding;
-        }
-
-        const auto specIt = project.config->dependencySpecs.find(dependencyRoot);
-        if (specIt == project.config->dependencySpecs.end()) {
-            return binding;
-        }
-
-        const auto contractIt = specIt->second.functions.find(itemName);
-        if (contractIt == specIt->second.functions.end()) {
-            return binding;
-        }
-
-        std::vector<Diagnostic> diagnostics;
-        const auto signature = parseDependencyFunctionSignature(
-            project.config->path,
-            dependencyRoot,
-            itemName,
-            specIt->second,
-            contractIt->second,
-            &diagnostics);
-        if (!diagnostics.empty()) {
-            throwDiagnostics(std::move(diagnostics));
-        }
-        if (signature.has_value()) {
-            binding.functionSignature = *signature;
-        }
         return binding;
     };
 
@@ -72,39 +50,8 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         ImportedBinding binding;
         binding.name = dependencyRoot;
         binding.kind = SymbolKind::Module;
-
-        if (!project.config.has_value()) {
-            return binding;
-        }
-
-        const auto specIt = project.config->dependencySpecs.find(dependencyRoot);
-        if (specIt == project.config->dependencySpecs.end() || specIt->second.functions.empty()) {
-            return binding;
-        }
-
         auto moduleInfo = std::make_shared<ModuleInfo>();
         moduleInfo->moduleName = dependencyRoot;
-        std::vector<Diagnostic> diagnostics;
-        for (const auto& [functionName, contract] : specIt->second.functions) {
-            ImportedBinding exported;
-            exported.name = functionName;
-            exported.kind = SymbolKind::Function;
-            const auto signature = parseDependencyFunctionSignature(
-                project.config->path,
-                dependencyRoot,
-                functionName,
-                specIt->second,
-                contract,
-                &diagnostics);
-            if (signature.has_value()) {
-                exported.functionSignature = *signature;
-            }
-            moduleInfo->exportedItems[functionName] = std::move(exported);
-        }
-        if (!diagnostics.empty()) {
-            throwDiagnostics(std::move(diagnostics));
-        }
-
         binding.moduleInfo = std::move(moduleInfo);
         return binding;
     };
