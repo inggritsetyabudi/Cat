@@ -1,0 +1,9 @@
+// A borrow-capture closure as a Vec literal element is a
+// store escape even with an annotated element type and the
+// owner in scope; `move` closures may be Vec elements.
+fn main() -> Int32 {
+    val text = "alpha".to_string()
+    val fs: Vec[fn() -> USize] = vec[|| text.len()]
+    println(fs[0]())
+    return 0
+}

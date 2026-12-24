@@ -1,5 +1,7 @@
 #include "claw_backend/codegen/direct/admission_internal.h"
 
+#include "claw_frontend/diagnostics/diagnostics.h"
+
 #include <map>
 #include <string>
 #include <string_view>
@@ -270,11 +272,11 @@ void validate_capture_use(
 // frame and views the owners' bits, so the closure value must
 // not outlive the creator frame or any owner. The frontend
 // already rejects returning or storing a borrow closure literal
-// or binding, but the value can still escape through a `fn(A) ->
-// R` parameter (the callee stores or returns it; probed: the
-// stored closure then calls through a dangling stack
-// environment) or by assignment to a variable declared outside
-// the owner's scope (called after the owner drops). Admission
+// or binding (sema CAT0114 for a direct store in any scope,
+// ownership CAT0202 for an outer-scope carrier), but the value
+// can still escape through a `fn(A) -> R` parameter (the callee
+// stores or returns it; probed: the stored closure then calls
+// through a dangling stack environment). Admission
 // therefore tracks every identity derived from the creation
 // (result temp, local slots it is stored into, phi results) and
 // admits only uses that cannot escape: a direct call, a drop or
@@ -283,7 +285,10 @@ void validate_capture_use(
 // whole program, so forwarding and recursion are admitted).
 // Every other use -- return, field/index/payload store, capture
 // by another closure, a builtin or foreign call, any other
-// operand position -- is an escape and rejects by name. A call
+// operand position -- is an escape and rejects as a coded
+// CAT0202 user diagnostic (reject_borrow_escape below), not as
+// an unnamed backend-subset rejection: escaping a borrow
+// closure is a semantic rule, not a staged lowering. A call
 // or forwarding pass reachable from an owner's drop without
 // passing the creation again (loop re-creation refreshes the
 // environment) is likewise an escape: the owner may already be
@@ -621,15 +626,41 @@ bool use_reachable_after_owner_drop(
 
 [[noreturn]] void reject_borrow_escape(
     const FunctionContext& context, const std::string& tag) {
-    reject_admission(context.where() + ": builtin '" + tag +
-        "' borrow-capture closure escapes its owner, which is not "
-        "supported by the native backend yet: a borrow closure's "
-        "environment lives in its creator's frame and views the "
-        "captured owners, so it may only be called locally or "
-        "passed to a parameter that itself only calls it, never "
-        "stored, returned, captured, or called after an owner "
-        "drops. Hint: write `move |...| ...` to take ownership of "
-        "the captures, or keep the closure local today.");
+    (void)tag;
+    // A user error, not a backend-subset boundary: throw the
+    // same coded diagnostic framing the frontend ownership pass
+    // gives this escape (CAT0202, span, tutor help), so `build`
+    // and `claw llvm` print it like any other diagnostic and
+    // the driver does not append its subset wording. The span
+    // is the closure creation instruction; the path is the
+    // defining module's source file when the driver supplied
+    // one, else empty (the driver falls back to the entry).
+    const std::size_t line = context.inst_span.line
+        ? context.inst_span.line
+        : context.function.spanLine;
+    const std::size_t column = context.inst_span.line
+        ? context.inst_span.column
+        : context.function.spanColumn;
+    std::string path;
+    if (const auto found = context.program.module_paths.find(
+            context.function.moduleName);
+        found != context.program.module_paths.end()) {
+        path = found->second;
+    }
+    throw DiagnosticError(
+        "borrow-capture closure escape",
+        {Diagnostic(
+            "ownership",
+            "This borrow-capture closure escapes its owner: it is "
+            "stored, returned, captured, or called after a "
+            "captured owner is gone, so it may be called through "
+            "a dangling environment. Hint: write `move |...| ...` "
+            "to take ownership of the captures, or keep the "
+            "closure local and only call it (or pass it to a "
+            "parameter that only calls it).",
+            SourceSpan{line, column, 1}, path,
+            DiagnosticSeverity::Error, std::string{},
+            std::vector<DiagnosticLabel>{}, "CAT0202")});
 }
 
 void validate_borrow_escape(

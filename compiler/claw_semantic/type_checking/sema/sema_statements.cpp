@@ -370,6 +370,77 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
         const bool opaqueAssignedValue = assign->value && valueType.isOpaqueExternal();
 
+        // Arena/Pool access calls (`arena.get_mut(id) = value`) are
+        // not assignment targets today: whether assignment through a
+        // `get_mut` result should be a place at all is an open
+        // design conflict (spec/semantics/README.md, "Konflik
+        // terbuka" 3), so this only names the rejection and tutors
+        // the forms that already work -- a bound `ref mut` carrier
+        // for a scalar payload, a field/index store through
+        // `get_mut(...)`, and `pick` for the `try_` forms. It must
+        // not suggest binding and replacing a whole non-scalar
+        // payload: that assignment is rejected too.
+        struct ArenaAccessCall {
+            std::string method;
+            std::string receiver;
+            ResolvedType payload;
+        };
+        const auto arenaAccessCall = [&](const Expr* expr) -> std::optional<ArenaAccessCall> {
+            const auto* call = dynamic_cast<const CallExpr*>(expr);
+            const auto* callee = call ? dynamic_cast<const MemberExpr*>(call->callee.get()) : nullptr;
+            if (!callee || (callee->member != "get" && callee->member != "get_mut" &&
+                            callee->member != "try_get" && callee->member != "try_get_mut")) {
+                return std::nullopt;
+            }
+            const ResolvedType* receiverType = lookupExprType(callee->object.get());
+            if (!receiverType || (receiverType->name != "Arena" && receiverType->name != "Pool") ||
+                receiverType->params.empty()) {
+                return std::nullopt;
+            }
+            std::string receiver = receiverType->name == "Arena" ? "arena" : "pool";
+            if (const auto* ident = dynamic_cast<const IdentExpr*>(callee->object.get())) {
+                receiver = ident->name;
+            }
+            return ArenaAccessCall{callee->member, receiver, receiverType->params.front()};
+        };
+        const auto scalarPayload = [&](const ResolvedType& payload) {
+            return isNumericTypeName(payload.name) || payload.name == "Bool" ||
+                payload.name == "Char";
+        };
+        // The legal write for a payload, reached through `get_mut`
+        // (bind first) or through the `Ok` carrier of `try_get_mut`.
+        const auto arenaWriteHint = [&](const ArenaAccessCall& access, bool viaPick) {
+            const std::string bind = "`val cell = " + access.receiver + ".get_mut(id)`";
+            const std::string pick = "`pick " + access.receiver +
+                ".try_get_mut(id) { Ok(cell) { ";
+            const std::string pickTail = " } Fail(_) { ... } }`";
+            if (scalarPayload(access.payload)) {
+                const std::string write = "`cell " + assign->op + " value`";
+                return viaPick ? "Hint: " + pick + "cell " + assign->op + " value" + pickTail + "."
+                               : "Hint: bind the view first, for example " + bind +
+                                     ", then write through it with " + write + ".";
+            }
+            if (lookupShapeForType(access.payload)) {
+                return viaPick ? "Hint: " + pick + "cell.field = value" + pickTail + "."
+                               : "Hint: assign a field instead, for example `" + access.receiver +
+                                     ".get_mut(id).field = value`, or bind the view first (" + bind +
+                                     ") and assign through `cell.field = value`; replacing the "
+                                     "whole payload is not supported.";
+            }
+            if (access.payload.name == "Array") {
+                return viaPick ? "Hint: " + pick + "cell[0] = value" + pickTail + "."
+                               : "Hint: assign an element instead, for example `" + access.receiver +
+                                     ".get_mut(id)[0] = value`; replacing the whole payload is "
+                                     "not supported.";
+            }
+            return viaPick ? "Hint: " + pick + "..." + pickTail +
+                                 " and mutate the payload through `cell`; replacing the whole "
+                                 "payload is not supported."
+                           : "Hint: bind the view first, for example " + bind +
+                                 ", and mutate the payload through it; replacing the whole "
+                                 "payload is not supported.";
+        };
+
         if (assign->value &&
             (typeStoresBorrowedCarrier(valueType) ||
              typeStoresBorrowedCarrier(targetType))) {
@@ -591,11 +662,38 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     "Nested field assignment is not supported yet. "
                     "Hint: borrow the inner value first, for example `val inner = ref mut outer.inner` then `inner.field = ...`, or replace the whole inner field.", "CAT0112");
             } else if (!canMutate) {
-                reportError(
-                    assign,
-                    "Member assignment requires mutable storage or a ref mut view. "
-                    "Hint: declare the owner with `var` instead of `val`, or take a "
-                    "`ref mut` view of it first.", "CAT0112");
+                if (const auto access = arenaAccessCall(member->object.get());
+                    access && access->method != "get_mut") {
+                    // `arena.get(id).field = ...` / the `try_` forms:
+                    // the owner may already be a `var`, so the generic
+                    // hint below would send the user the wrong way.
+                    const bool tryForm = access->method.rfind("try_", 0) == 0;
+                    const std::string reason = tryForm
+                        ? "`" + access->method + "(...)` returns `Result[" +
+                              std::string(access->method == "try_get_mut" ? "ref mut " : "ref ") +
+                              access->payload.describe() + ", ArenaError]`, not the payload"
+                        : "`get(...)` returns a read-only `ref` view";
+                    const std::string hint = access->method == "try_get_mut"
+                        ? "Hint: `pick " + access->receiver + ".try_get_mut(id) { Ok(cell) { cell." +
+                              member->member + " = value } Fail(_) { ... } }`."
+                        : access->method == "try_get"
+                        ? "Hint: use `try_get_mut(...)` and pick it: `pick " + access->receiver +
+                              ".try_get_mut(id) { Ok(cell) { cell." + member->member +
+                              " = value } Fail(_) { ... } }`."
+                        : "Hint: use `get_mut(...)` instead, for example `" + access->receiver +
+                              ".get_mut(id)." + member->member + " = value`.";
+                    reportError(
+                        assign,
+                        "Cannot assign a field through `" + access->method + "(...)`: " + reason +
+                            ". " + hint,
+                        "CAT0112");
+                } else {
+                    reportError(
+                        assign,
+                        "Member assignment requires mutable storage or a ref mut view. "
+                        "Hint: declare the owner with `var` instead of `val`, or take a "
+                        "`ref mut` view of it first.", "CAT0112");
+                }
             }
 
             if (const auto* objectType = lookupExprType(member->object.get());
@@ -673,8 +771,35 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         mismatchHint(targetType, valueType,
                                      "use a collection of the other element type"), "CAT0101");
             }
+        } else if (const auto access = arenaAccessCall(assign->target.get())) {
+            const bool tryForm = access->method.rfind("try_", 0) == 0;
+            const bool mutableForm = access->method == "get_mut" || access->method == "try_get_mut";
+            std::string message;
+            if (tryForm) {
+                message = "Cannot assign directly to the result of `" + access->method +
+                    "(...)`: it returns `Result[" + (mutableForm ? "ref mut " : "ref ") +
+                    access->payload.describe() + ", ArenaError]`, not the payload. ";
+            } else if (!mutableForm) {
+                message = "Cannot assign through `get(...)`: it returns a read-only `ref` view. ";
+            } else {
+                message = "Cannot assign directly to the result of `get_mut(...)`. ";
+            }
+            // `get`/`try_get` tutor the mutable counterpart; the
+            // mutable forms tutor their own legal write.
+            message += arenaWriteHint(*access, tryForm);
+            reportError(assign, message, "CAT0112");
+        } else if (dynamic_cast<CallExpr*>(assign->target.get())) {
+            reportError(
+                assign,
+                "Cannot assign to a call result. Hint: assign to a `var` variable, a field "
+                "of a mutable owner, or an index instead.",
+                "CAT0112");
         } else {
-            reportError(assign, "Unsupported assignment target.", "CAT0112");
+            reportError(
+                assign,
+                "Unsupported assignment target. Hint: assign to a `var` variable, a field "
+                "of a mutable owner, or an index instead.",
+                "CAT0112");
         }
         return;
     }

@@ -145,7 +145,6 @@ struct ModuleBuilder {
     llvm::Function* bounds_defect_function(const char* symbol, std::size_t i64_params);
     llvm::Function* index_out_of_bounds_function();
     llvm::Function* span_out_of_bounds_function();
-    llvm::Function* slice_out_of_bounds_function();
     llvm::Function* str_range_out_of_bounds_function();
     llvm::Function* generic_bounds_defect_function();
     llvm::Function* unreachable_choice_function();

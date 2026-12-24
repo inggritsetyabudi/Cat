@@ -50,17 +50,18 @@ streams (628 total at scale 1):
   `try_alloc`, owned-payload reset, static `Pool` `take()`; reject
   twins keep a `get` borrow live across reset/alloc or return a
   borrow out of its arena.
-- `closure-valid` (18) / `closure-reject` (16) /
-  `closure-reject-build` (6): borrow/move captures, mutated move
+- `closure-valid` (18) / `closure-reject` (20) /
+  `closure-reject-build` (2): borrow/move captures, mutated move
   captures, returned/stored move closures, per-iteration owners;
   reject twins are borrow-capture escapes (returned, stored, pushed,
   assigned outside the owner's scope, captured by a returned move
   closure, passed through a generic identity or a shared storing
   function), owner reuse after `move`, and mutating a borrow
-  capture. The `-reject-build` families are only rejected at native
-  admission, with the pinned named diagnostic (admission rejections
-  carry no CAT code today); the no-LLVM `--check-only` run asserts
-  only the check property for those.
+  capture. The `-reject-build` family (a borrow closure stored
+  through a parameter) is only rejected at native admission, with
+  the pinned coded CAT0202 diagnostic; same-scope Vec/Arena stores
+  reject at `check` (CAT0114). The no-LLVM `--check-only` run
+  asserts only the check property for the admission family.
 - `mutate-structured` (48): seeded mutations of the
   module/arena-pool/closure valid sources (one `.cat` file of the
   workspace mutated), same check property as `mutate`, accepted

@@ -1,6 +1,8 @@
-// A closure stored where no binding adopts its capture tokens
-// keeps the capture borrow lexical: mutating the owner before
-// the stored closure is called stays rejected.
+// Storing a borrow-capture closure in a choice payload is
+// the escape itself: sema rejects the store at `check`
+// (CAT0114), before the owner mutation below is even reached.
+// (Before the store rule, this shape kept the capture borrow
+// lexical and the mutation was the rejected step.)
 fn main() -> Int32 {
     var factor: Int32 = 3
     val mul = |x: Int32| x * factor

@@ -1,0 +1,14 @@
+// A field store through the read-only `get(...)` view is rejected;
+// the owner is already a `var`, so the diagnostic must name the
+// read-only view and tutor `get_mut(...)`, not `var` vs `val`.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var arena: Arena[Node] = Arena[Node].new()
+    val id = arena.alloc(Node { value: 1 })
+    arena.get(id).value = 5
+    println(arena.get(id).value)
+    return 0
+}

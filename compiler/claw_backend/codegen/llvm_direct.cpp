@@ -5,6 +5,8 @@
 #include "claw_backend/codegen/direct/monomorphize.h"
 #include "claw_backend/codegen/native_object_internal.h"
 
+#include <unordered_map>
+
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 
@@ -17,18 +19,31 @@ namespace claw::codegen {
 // hand-written concrete program. The monomorphized program
 // must outlive admission and building, whose views point into
 // it.
-void admitDirectNativeProgram(const claw::frontend::LirProgram& program) {
+namespace {
+
+std::unordered_map<std::string, std::string> toModulePaths(
+    const std::map<std::string, std::string>& modulePaths) {
+    return {modulePaths.begin(), modulePaths.end()};
+}
+
+} // namespace
+
+void admitDirectNativeProgram(
+    const claw::frontend::LirProgram& program,
+    const std::map<std::string, std::string>& modulePaths) {
     const auto monomorphized = direct::monomorphize_direct_program(program);
-    (void)direct::admit_direct_program(monomorphized);
+    (void)direct::admit_direct_program(
+        monomorphized, true, toModulePaths(modulePaths));
 }
 
 std::string emitDirectNativeObject(
     const claw::frontend::LirProgram& program,
     const std::filesystem::path& output,
-    bool optimize) {
+    bool optimize,
+    const std::map<std::string, std::string>& modulePaths) {
     const auto monomorphized = direct::monomorphize_direct_program(program);
-    const direct::DirectProgram admitted =
-        direct::admit_direct_program(monomorphized);
+    const direct::DirectProgram admitted = direct::admit_direct_program(
+        monomorphized, true, toModulePaths(modulePaths));
     llvm::LLVMContext context;
     // optimize is the release profile from the driver; Arena
     // get/get_mut debug checks follow it.
@@ -38,13 +53,14 @@ std::string emitDirectNativeObject(
 
 std::string emitDirectNativeIr(
     const claw::frontend::LirProgram& program,
-    bool optimize) {
+    bool optimize,
+    const std::map<std::string, std::string>& modulePaths) {
     // Inspection admits a library module without `fn main` (no
     // entry wrapper); staged forms still reject in admission with
     // the same diagnostic a build produces.
     const auto monomorphized = direct::monomorphize_direct_program(program);
-    const direct::DirectProgram admitted =
-        direct::admit_direct_program(monomorphized, false);
+    const direct::DirectProgram admitted = direct::admit_direct_program(
+        monomorphized, false, toModulePaths(modulePaths));
     llvm::LLVMContext context;
     auto module = direct::build_direct_module(admitted, context, optimize);
     return printVerifiedNativeModule(std::move(module));

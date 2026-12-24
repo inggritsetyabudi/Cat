@@ -1,0 +1,26 @@
+// A user method that merely shares a builtin or removed name is
+// an ordinary direct call: LIR bounds checks belong only to
+// frontend-tagged builtin span(a, b)/replace(i, v) calls, so
+// these build and run natively (2026-12-24 legacy audit).
+shape Window {
+    start: Int32
+    count: Int32
+}
+implements Window {
+    fn slice(self: ref, start: Int32, count: Int32) -> Int32 {
+        return self.start + start + count
+    }
+    fn span(self: ref, start: Int32, end: Int32) -> Int32 {
+        return self.count + start + end
+    }
+    fn replace(self: ref, index: Int32, value: Int32) -> Int32 {
+        return self.start + index + value
+    }
+}
+fn main() -> Int32 {
+    val window = Window { start: 10, count: 3 }
+    println(window.slice(1, 2))
+    println(window.span(1, 2))
+    println(window.replace(1, 2))
+    return 0
+}

@@ -1,0 +1,13 @@
+// Storing a borrow-capture closure in a Vec is an escape even
+// when the Vec and the captured owner share a scope: the `fn`
+// type does not distinguish borrow from move captures, so the
+// stored value could be called after the owner is gone.
+// `move` is the spelling for a closure that may be stored.
+fn main() -> Int32 {
+    var fs: Vec[fn() -> USize] = vec[]
+    val text = "alpha".to_string()
+    fs.push(|| text.len())
+    println(fs[0]())
+    println(text.as_str())
+    return 0
+}

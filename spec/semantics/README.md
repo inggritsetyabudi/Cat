@@ -545,7 +545,12 @@ Inventaris permukaan yang melacaknya:
    divergensi `a.get_mut(x).value = ...` default-menolak vs legacy-jalan.
    Keadaan kini: bentuk Arena/Pool `pool.get_mut(id).value = ...` jalan di
    backend default dan terpin fixture native, sedangkan store lewat ref
-   bersama tetap ditolak. Aturan umum assignment lewat hasil `get_mut` di
+   bersama tetap ditolak. Assignment langsung ke hasil
+   `arena.get_mut(id) = nilai` (termasuk payload skalar dan bentuk
+   compound) juga ditolak `CAT0112` di `check` dan `build`, dengan tutor
+   bentuk sah hari ini: bind carrier dulu (`val cell = arena.get_mut(id)`
+   lalu `cell = nilai` untuk payload skalar), store field/index lewat
+   `get_mut(...)`, dan `pick` untuk `try_get_mut(...)`. Aturan umum assignment lewat hasil `get_mut` di
    luar bentuk itu belum dinyatakan normatif di PRD bagian 22, jadi
    dokumen ini tidak menggeneralisasikannya.
 4. **[conflict] `@inline` vs daftar annotation tertutup.** PRD bagian 22

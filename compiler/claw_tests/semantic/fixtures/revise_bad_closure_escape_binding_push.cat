@@ -1,0 +1,12 @@
+// A borrow-capture closure bound to a local name is still a
+// borrow closure: pushing the binding into a Vec stores it,
+// which is an escape. `move` is the spelling for a closure
+// that may be stored.
+fn main() -> Int32 {
+    var fs: Vec[fn() -> USize] = vec[]
+    val text = "alpha".to_string()
+    val measure = || text.len()
+    fs.push(measure)
+    println(fs[0]())
+    return 0
+}

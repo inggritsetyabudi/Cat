@@ -132,7 +132,8 @@ EXTRA_REJECTED = {
                               "Set/Map/Queue storage lowering is staged"),
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
-        "borrow-capture closure escapes its owner"),
+        "error[CAT0202]: This borrow-capture closure escapes "
+        "its owner"),
     "arena-unknown-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_unknown_constructor.cat",
         "has no constructor"),

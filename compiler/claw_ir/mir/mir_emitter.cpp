@@ -401,11 +401,14 @@ MirProgram buildMirProgram(std::string_view entryModule, const std::vector<MirUn
 
     for (const auto& unit : units) {
         if (!unit.module || !unit.sema) {
-            program.modules.push_back(MirModule{"<unknown>", {}});
+            program.modules.push_back(
+                MirModule{"<unknown>", unit.sourcePath, {}});
             continue;
         }
         MirEmitter emitter(*unit.sema, unit.ownership);
-        program.modules.push_back(emitter.lowerModule(unit.module));
+        MirModule lowered = emitter.lowerModule(unit.module);
+        lowered.sourcePath = unit.sourcePath;
+        program.modules.push_back(std::move(lowered));
     }
 
     program.modules = canonicalizeModuleOrder(std::move(program.modules), program.entryModule);

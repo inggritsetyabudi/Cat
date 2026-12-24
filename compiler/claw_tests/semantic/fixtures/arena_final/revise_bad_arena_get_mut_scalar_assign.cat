@@ -1,0 +1,10 @@
+// Assignment directly to a `get_mut(...)` result is not a place
+// today (open design conflict, spec/semantics/README.md); the
+// diagnostic must tutor binding the view first.
+fn main() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(1)
+    arena.get_mut(id) = 5
+    println(arena.get(id))
+    return 0
+}

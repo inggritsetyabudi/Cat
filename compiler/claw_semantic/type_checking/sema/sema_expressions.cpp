@@ -231,6 +231,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
             ResolvedType elementType = expectedVec ? expectedType->params.front()
                                                    : makeUnknownType();
+            if (expectedVec) {
+                for (size_t i = 0; i < elementTypes.size(); ++i) {
+                    reportBorrowClosureStore(
+                        arrayExpr->elements[i].get(), elementTypes[i],
+                        "in a Vec literal");
+                }
+            }
             std::vector<bool> elementReported(elementTypes.size(), false);
             if (!expectedVec) {
                 for (size_t i = 0; i < elementTypes.size(); ++i) {
@@ -310,6 +317,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
 
             ResolvedType elementType = expectedArray ? expectedType->params.front() : makeUnknownType();
+            if (expectedArray) {
+                for (size_t i = 0; i < elementTypes.size(); ++i) {
+                    reportBorrowClosureStore(
+                        arrayExpr->elements[i].get(), elementTypes[i],
+                        "in an Array literal");
+                }
+            }
             if (!expectedArray) {
                 for (size_t i = 0; i < elementTypes.size(); ++i) {
                     const ResolvedType& candidate = elementTypes[i];

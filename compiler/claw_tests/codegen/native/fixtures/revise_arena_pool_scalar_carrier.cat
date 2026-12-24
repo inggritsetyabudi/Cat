@@ -1,0 +1,42 @@
+// The legal scalar write the `get_mut(...) = value` diagnostic
+// tutors: bind the `ref mut` carrier first, then write through it
+// (plain and compound), for Arena and Pool, via `get_mut` and via
+// the `Ok` carrier of `try_get_mut`. Exact stdout, debug+release.
+fn main() -> Int32 {
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(1)
+    if true {
+        val cell = arena.get_mut(id)
+        cell = 5
+        cell += 2
+        println(cell)
+    }
+    println(arena.get(id))
+    var pool: Pool[Int32, 2] = Pool[Int32, 2].new()
+    val pid = pool.alloc(10)
+    if true {
+        val pcell = pool.get_mut(pid)
+        pcell = 20
+        pcell += 1
+        println(pcell)
+    }
+    println(pool.get(pid))
+    pick arena.try_get_mut(id) {
+        Ok(cell) {
+            cell = 100
+            cell += 1
+            println(cell)
+        }
+        Fail(_) { println("stale") }
+    }
+    println(arena.get(id))
+    pick pool.try_get_mut(pid) {
+        Ok(cell) {
+            cell += 1000
+            println(cell)
+        }
+        Fail(_) { println("stale") }
+    }
+    println(pool.get(pid))
+    return 0
+}

@@ -5,6 +5,8 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -28,6 +30,14 @@ constexpr std::string_view nativeExecutableSuffix() {
 }
 
 enum class NativeBuildStage { Resolving, Checking, Ownership, Lowering, Emitting, Linking };
+
+// Module name -> source path for coded diagnostics that are
+// raised past the frontend (the MIR gate at `check`, admission
+// at build). Only unambiguous module names map to a file; a
+// duplicate module name keeps the entry-file fallback rather
+// than pointing at a wrong file.
+std::map<std::string, std::string> moduleSourcePaths(
+    const claw::workspace::LoadedProject& project);
 
 std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project, NativeBuildProfile profile = NativeBuildProfile::Debug);
 

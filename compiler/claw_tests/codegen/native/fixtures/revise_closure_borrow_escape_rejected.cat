@@ -1,8 +1,9 @@
 // A borrow-capture closure passed to a parameter that stores
 // it into a field and returns it would outlive its owner: the
 // stack environment dangles once the creator returns.
-// Admission rejects the escape by name; `move` is the spelling
-// for a closure that may be stored or returned.
+// The frontend ownership pass rejects the escape at `check`
+// (CAT0202); `move` is the spelling for a closure that may be
+// stored or returned.
 shape Holder {
     f: fn() -> USize
 }

@@ -357,7 +357,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             const size_t closureFrameDepth =
                 pendingClosureCaptureFrames.size();
             const ResolvedType assignedValueType = assign->value ? typeOfExpr(assign->value.get()) : makeUnknownType();
-            const auto it = varStates.find(ident->name);
+            auto it = varStates.find(ident->name);
             if (it != varStates.end() && assign->value) {
                 if (it->second.type.isUnknown() && !assignedValueType.isUnknown() && !assignedValueType.isOpaqueExternal()) {
                     it->second.type = assignedValueType;
@@ -372,6 +372,14 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 return;
             }
 
+            // Checking the value can replace varStates wholesale
+            // (an `if`/`pick` expression merges its branch states
+            // by assignment), which invalidates the iterator
+            // found above; re-find the target in the merged map
+            // instead of reading through a dangling iterator
+            // (`part = if flag { Some(5) } else { None }` crashed
+            // the checker with bad_alloc).
+            it = varStates.find(ident->name);
             if (it != varStates.end()) {
                 auto& state = it->second;
                 if (hasActiveBorrow(state)) {

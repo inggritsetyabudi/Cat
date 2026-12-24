@@ -106,12 +106,6 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         "fatal: span range out of bounds: span(%llu, %llu) is not within "
         "length %llu; keep start <= end <= length, or use try_span(...) "
         "for a checked span.\n");
-    // defect.slice_out_of_bounds(start, count, length): the LIR
-    // slice bounds check (no public slice surface today).
-    defineBoundsDefect(
-        "claw.runtime.defect.slice_out_of_bounds", 3,
-        "fatal: slice range out of bounds: slice(%llu, %llu) is not within "
-        "length %llu; keep start and start + count within the length.\n");
     // defect.str_range_out_of_bounds(start, end, length): text
     // byte-range view text[a..b]; end is the exclusive end, so an
     // inclusive a..=b reports b + 1. Also fires for a reversed or

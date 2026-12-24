@@ -165,8 +165,11 @@ const LirStatic* find_direct_static(
     return found != program.statics_by_name.end() ? found->second : nullptr;
 }
 
-DirectProgram admit_direct_program(const LirProgram& program, bool require_entry) {
+DirectProgram admit_direct_program(
+    const LirProgram& program, bool require_entry,
+    std::unordered_map<std::string, std::string> module_paths) {
     DirectProgram admitted;
+    admitted.module_paths = std::move(module_paths);
     std::unordered_set<std::string> global_symbols;
     std::unordered_set<std::string> named_struct_symbols;
     for (const LirModule& module : program.modules) {
