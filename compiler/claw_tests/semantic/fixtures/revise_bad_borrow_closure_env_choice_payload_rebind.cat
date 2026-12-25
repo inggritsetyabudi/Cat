@@ -1,0 +1,16 @@
+choice Wrap { active(fn() -> Str), idle }
+
+fn main() -> Int32 {
+    var text = "owned-env".to_string()
+    val wrap: Wrap = active(move || text.as_str())
+    pick wrap {
+        active(g0) {
+            var g = g0
+            val part = g()
+            g = || "static"
+            println(part)
+        }
+        idle { println(0) }
+    }
+    return 0
+}

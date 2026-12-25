@@ -2,96 +2,101 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (328 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (335 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
-- [`2026-12-25-docs-cli-building-consistency.md`](./2026-12-25-docs-cli-building-consistency.md) — Konsistensi README/CLI/BUILDING: contoh, output workspace, tabel command, clean, sibling — 25 Des 2026
-- [`2026-12-25-llvm-advance-gc-sections.md`](./2026-12-25-llvm-advance-gc-sections.md) — LLVM advance tahap pertama: release function/data sections + LLD `--gc-sections` — 25 Des 2026
-- [`2026-12-25-borrow-return-merge-mayset.md`](./2026-12-25-borrow-return-merge-mayset.md) — Return carrier multi-sumber lewat may-set ringkasan — 25 Des 2026
-- [`2026-12-25-bare-case-scrutinee-pattern.md`](./2026-12-25-bare-case-scrutinee-pattern.md) — Inferensi bare case scrutinee `pick` dari pattern dan operand `try` — 25 Des 2026
-- [`2026-12-25-mir-stamp-provenance-operator-field.md`](./2026-12-25-mir-stamp-provenance-operator-field.md) — Stamp provenance MIR: operator, proyeksi scoped, carrier rekursif, closure move — 25 Des 2026
-Indeks ini digenerate dari nama berkas (321 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
-## 2026-12
-- [`2026-12-25-closure-literal-precision.md`](./2026-12-25-closure-literal-precision.md) — Presisi closure per-literal: dua literal dalam fungsi/generik/bound yang sama tidak saling meracuni atau meloloskan — 25 Des 2026
-- [`2026-12-25-property-fuzz-const-hash-key.md`](./2026-12-25-property-fuzz-const-hash-key.md) — Property/fuzz gate: kunci shape hash-konstan (collision total) Set/Map — 25 Des 2026
-- [`2026-12-25-borrow-carrier-mayset-adversarial-audit.md`](./2026-12-25-borrow-carrier-mayset-adversarial-audit.md) — Audit adversarial borrow/carrier sesudah may-set — 25 Des 2026
-- [`2026-12-25-syntax-appendix-basis-reconciliation.md`](./2026-12-25-syntax-appendix-basis-reconciliation.md) — Rekonsiliasi header lampiran sintaks ke basis integrasi23+bare-case — 25 Des 2026
-- [`2026-12-25-readme-output-evidence-claims.md`](./2026-12-25-readme-output-evidence-claims.md) — README: aturan output, level bukti, dan batas klaim Fast/Safe — 25 Des 2026
-- [`2026-12-25-borrow-carrier-merge-mayset.md`](./2026-12-25-borrow-carrier-merge-mayset.md) — Merge carrier kandidat ambigu lewat may-set frontend — 25 Des 2026
-- [`2026-12-25-property-fuzz-gate-extension-2.md`](./2026-12-25-property-fuzz-gate-extension-2.md) — Perluasan property/fuzz gate 2: Set/Map/Queue model, zero-size, bare-case sibling, carrier merge, closure bound — 25 Des 2026
-- [`2026-12-25-closure-escape-abstract-ambiguous.md`](./2026-12-25-closure-escape-abstract-ambiguous.md) — Ringkasan escape closure: dispatch bound abstrak/ambigu/tanpa kandidat ditutup bila semua impl menyimpan — 25 Des 2026
-- [`2026-12-25-semantic-warning-release-promotion.md`](./2026-12-25-semantic-warning-release-promotion.md) — Warning semantik per-unit ikut terpromosi di release — 25 Des 2026
-- [`2026-12-25-mir-carrier-default-zero-candidate-stamp.md`](./2026-12-25-mir-carrier-default-zero-candidate-stamp.md) — Stamp carrier builtin/foreign + kandidat nol-input di gerbang MIR — 25 Des 2026
-- [`2026-12-25-borrow-carrier-merge-call-candidate.md`](./2026-12-25-borrow-carrier-merge-call-candidate.md) — Merge carrier call tak terbukti dengan sisi payload-less: kandidat tunggal — 25 Des 2026
-- [`2026-12-25-bare-case-sibling-generic-inference.md`](./2026-12-25-bare-case-sibling-generic-inference.md) — Inferensi bare case dari sibling branch dan argumen generik — 25 Des 2026
 - [`2026-12-25-zero-size-containers.md`](./2026-12-25-zero-size-containers.md) — Zero-size di semua kontainer: semantik dummy diratifikasi, optimasi count-only menyusul — 25 Des 2026
-- [`2026-12-25-bare-case-collection-sibling.md`](./2026-12-25-bare-case-collection-sibling.md) — Inferensi bare case dari elemen sibling literal koleksi — 25 Des 2026
+- [`2026-12-25-syntax-appendix-basis-reconciliation.md`](./2026-12-25-syntax-appendix-basis-reconciliation.md) — Rekonsiliasi header lampiran sintaks ke basis integrasi23+bare-case — 25 Des 2026
+- [`2026-12-25-semantic-warning-release-promotion.md`](./2026-12-25-semantic-warning-release-promotion.md) — Warning semantik per-unit ikut terpromosi di release — 25 Des 2026
+- [`2026-12-25-readme-output-evidence-claims.md`](./2026-12-25-readme-output-evidence-claims.md) — README: aturan output, level bukti, dan batas klaim Fast/Safe — 25 Des 2026
+- [`2026-12-25-property-fuzz-gate-extension-2.md`](./2026-12-25-property-fuzz-gate-extension-2.md) — Perluasan property/fuzz gate 2: Set/Map/Queue model, zero-size, bare-case sibling, carrier merge, closure bound — 25 Des 2026
+- [`2026-12-25-property-fuzz-const-hash-key.md`](./2026-12-25-property-fuzz-const-hash-key.md) — Property/fuzz gate: kunci shape hash-konstan (collision total) Set/Map — 25 Des 2026
+- [`2026-12-25-mir-stamp-provenance-operator-field.md`](./2026-12-25-mir-stamp-provenance-operator-field.md) — Stamp provenance MIR: operator, proyeksi scoped, carrier rekursif, closure move — 25 Des 2026
+- [`2026-12-25-mir-fn-transfer-provenance.md`](./2026-12-25-mir-fn-transfer-provenance.md) — Provenance transfer Fn/kontainer Fn — 25 Des 2026
+- [`2026-12-25-mir-closure-env-foreign-provenance.md`](./2026-12-25-mir-closure-env-foreign-provenance.md) — Provenance environment closure + batas foreign — 25 Des 2026
+- [`2026-12-25-mir-carrier-default-zero-candidate-stamp.md`](./2026-12-25-mir-carrier-default-zero-candidate-stamp.md) — Stamp carrier builtin/foreign + kandidat nol-input di gerbang MIR — 25 Des 2026
 - [`2026-12-25-mir-anonymous-temporary-provenance.md`](./2026-12-25-mir-anonymous-temporary-provenance.md) — Provenance temporary anonim MIR: root slot temporary — 25 Des 2026
-- [`2026-12-24-closure-bound-contract-alias.md`](./2026-12-24-closure-bound-contract-alias.md) — Identitas kontrak di MIR/LIR: dispatch bound lewat alias impor paritas `check`/build — 24 Des 2026
-- [`2026-12-24-mir-carrier-rebind-call-candidates.md`](./2026-12-24-mir-carrier-rebind-call-candidates.md) — Presisi dataflow MIR: rebind carrier dari call tak terbukti — 24 Des 2026
-- [`2026-12-24-choice-payloadless-variants.md`](./2026-12-24-choice-payloadless-variants.md) — Varian payload-less choice pengguna: audit + expected type perbandingan — 24 Des 2026
-- [`2026-12-24-dead-code-release-error-order.md`](./2026-12-24-dead-code-release-error-order.md) — Dead code release tidak lagi menutupi error sema — 24 Des 2026
-- [`2026-12-24-queue-zero-size-element-staged.md`](./2026-12-24-queue-zero-size-element-staged.md) — Elemen zero-size non-`Unit` di koleksi: penolakan bernama dirapikan, layout belum diratifikasi — 24 Des 2026
+- [`2026-12-25-llvm-o3-polly-measured.md`](./2026-12-25-llvm-o3-polly-measured.md) — LLVM O3 vs O2 dan Polly terukur, keduanya tidak diaktifkan — 25 Des 2026
+- [`2026-12-25-llvm-advance-whole-program.md`](./2026-12-25-llvm-advance-whole-program.md) — LLVM advance tahap kedua: release whole-program merge program+runtime + internalize + globaldce — 25 Des 2026
+- [`2026-12-25-llvm-advance-gc-sections.md`](./2026-12-25-llvm-advance-gc-sections.md) — LLVM advance tahap pertama: release function/data sections + LLD `--gc-sections` — 25 Des 2026
+- [`2026-12-25-docs-cli-building-consistency.md`](./2026-12-25-docs-cli-building-consistency.md) — Konsistensi README/CLI/BUILDING: contoh, output workspace, tabel command, clean, sibling — 25 Des 2026
+- [`2026-12-25-coverage-fuzz-gate-choice-generic-hash-key.md`](./2026-12-25-coverage-fuzz-gate-choice-generic-hash-key.md) — Fuzz coverage-guided deterministik (libFuzzer) + kunci choice/generik hash-konstan — 25 Des 2026
+- [`2026-12-25-closure-literal-precision.md`](./2026-12-25-closure-literal-precision.md) — Presisi closure per-literal: dua literal dalam fungsi/generik/bound yang sama tidak saling meracuni atau meloloskan — 25 Des 2026
+- [`2026-12-25-closure-escape-abstract-ambiguous.md`](./2026-12-25-closure-escape-abstract-ambiguous.md) — Ringkasan escape closure: dispatch bound abstrak/ambigu/tanpa kandidat ditutup bila semua impl menyimpan — 25 Des 2026
+- [`2026-12-25-borrow-return-merge-mayset.md`](./2026-12-25-borrow-return-merge-mayset.md) — Return carrier multi-sumber lewat may-set ringkasan — 25 Des 2026
+- [`2026-12-25-borrow-return-contract-subset.md`](./2026-12-25-borrow-return-contract-subset.md) — Subset sumber carrier dispatch kontrak bound per instansiasi — 25 Des 2026
+- [`2026-12-25-borrow-carrier-merge-mayset.md`](./2026-12-25-borrow-carrier-merge-mayset.md) — Merge carrier kandidat ambigu lewat may-set frontend — 25 Des 2026
+- [`2026-12-25-borrow-carrier-merge-call-candidate.md`](./2026-12-25-borrow-carrier-merge-call-candidate.md) — Merge carrier call tak terbukti dengan sisi payload-less: kandidat tunggal — 25 Des 2026
+- [`2026-12-25-borrow-carrier-mayset-adversarial-audit.md`](./2026-12-25-borrow-carrier-mayset-adversarial-audit.md) — Audit adversarial borrow/carrier sesudah may-set — 25 Des 2026
+- [`2026-12-25-bare-case-sibling-generic-inference.md`](./2026-12-25-bare-case-sibling-generic-inference.md) — Inferensi bare case dari sibling branch dan argumen generik — 25 Des 2026
+- [`2026-12-25-bare-case-scrutinee-pattern.md`](./2026-12-25-bare-case-scrutinee-pattern.md) — Inferensi bare case scrutinee `pick` dari pattern dan operand `try` — 25 Des 2026
+- [`2026-12-25-bare-case-receiver-closure-is.md`](./2026-12-25-bare-case-receiver-closure-is.md) — Inferensi bare case receiver method, isi/return closure, operand `is`, dan posisi konteks lain — 25 Des 2026
+- [`2026-12-25-bare-case-collection-sibling.md`](./2026-12-25-bare-case-collection-sibling.md) — Inferensi bare case dari elemen sibling literal koleksi — 25 Des 2026
 - [`2026-12-24-unit-hash-equal.md`](./2026-12-24-unit-hash-equal.md) — `Unit` `Hash`+`Equal` builtin: konflik Set/Map/Queue ditutup — 24 Des 2026
-- [`2026-12-24-set-map-stored-hash-slots.md`](./2026-12-24-set-map-stored-hash-slots.md) — Set/Map menyimpan hash per slot: lookup tanpa hitung ulang, benchmark sebelum/sesudah — 24 Des 2026
-- [`2026-12-24-closure-bound-dispatch-escape.md`](./2026-12-24-closure-bound-dispatch-escape.md) — Ringkasan closure sensitif-instansiasi: escape lewat dispatch bound-contract ditolak `check` — 24 Des 2026
-- [`2026-12-24-mir-carrier-rebind-payloadless.md`](./2026-12-24-mir-carrier-rebind-payloadless.md) — Presisi dataflow MIR: rebind carrier payload-less — 24 Des 2026
-- [`2026-12-24-set-map-queue-show-check.md`](./2026-12-24-set-map-queue-show-check.md) — Show Set/Map/Queue ditolak di `claw check`, bukan admission — 24 Des 2026
-- [`2026-12-24-smq-unit-elements-conflict.md`](./2026-12-24-smq-unit-elements-conflict.md) — Rekonsiliasi `Unit` di Set/Map/Queue: perilaku dipin, konflik dicatat — 24 Des 2026
-- [`2026-12-24-closure-param-escape-summary.md`](./2026-12-24-closure-param-escape-summary.md) — Ringkasan param-escape closure frontend: escape lewat parameter/method/generik/`share` ditolak `check` — 24 Des 2026
-- [`2026-12-24-borrow-carrier-merge-none.md`](./2026-12-24-borrow-carrier-merge-none.md) — Merge carrier satu sisi `Some(view)`/`None` — 24 Des 2026
 - [`2026-12-24-stale-id-panic-message-mir-check-path.md`](./2026-12-24-stale-id-panic-message-mir-check-path.md) — Pesan panic id basi disamakan debug/release + path di laporan `claw mir-check` — 24 Des 2026
-- [`2026-12-24-set-map-queue-adversarial-audit.md`](./2026-12-24-set-map-queue-adversarial-audit.md) — Audit adversarial Set/Map/Queue sesudah PR #125: empat bug diperbaiki — 24 Des 2026
-- [`2026-12-24-set-map-queue-hash-equal.md`](./2026-12-24-set-map-queue-hash-equal.md) — Set/Map/Queue diputuskan: `Hash` + `Equal`, urutan insertion, permukaan minimal — 24 Des 2026
-- [`2026-12-24-assign-if-expr-ownership-crash.md`](./2026-12-24-assign-if-expr-ownership-crash.md) — Crash checker: assignment agregat owned dari ekspresi `if`/`pick` — 24 Des 2026
-- [`2026-12-24-get-mut-assign-diagnostic.md`](./2026-12-24-get-mut-assign-diagnostic.md) — Diagnostik assignment lewat `get_mut(...)` — 24 Des 2026
-- [`2026-12-24-closure-escape-coded-diagnostic.md`](./2026-12-24-closure-escape-coded-diagnostic.md) — Escape closure pinjam berkode CAT: store langsung ditolak `check`, lewat parameter `CAT0202` di admission — 24 Des 2026
-- [`2026-12-24-mir-imported-module-diagnostic-path.md`](./2026-12-24-mir-imported-module-diagnostic-path.md) — Path diagnostik temuan MIR modul impor benar di build — 24 Des 2026
-- [`2026-12-24-legacy-audit-slice-hint.md`](./2026-12-24-legacy-audit-slice-hint.md) — Audit legacy lanjutan: sisa soft-delete slice + tutor nama (24 Des 2026)
-- [`2026-12-24-diagnostic-unknown-method-code.md`](./2026-12-24-diagnostic-unknown-method-code.md) — Kode method/member tak dikenal diselaraskan ke peta CAT01xx — 24 Des 2026
-- [`2026-12-24-executable-suffix-target-os.md`](./2026-12-24-executable-suffix-target-os.md) — Suffix executable mengikuti target OS — 24 Des 2026
-- [`2026-12-24-property-fuzz-gate-extension.md`](./2026-12-24-property-fuzz-gate-extension.md) — Perluasan property/fuzz gate: release, multi-modul, Arena/Pool, closure — 24 Des 2026
-- [`2026-12-24-check-mir-gate.md`](./2026-12-24-check-mir-gate.md) — `claw check` menjalankan gerbang MIR yang sama dengan build — 24 Des 2026
-- [`2026-12-24-claw-toml-signature-removal.md`](./2026-12-24-claw-toml-signature-removal.md) — Penghapusan signature `claw.toml` — breaking (24 Des 2026)
-- [`2026-12-24-diagnostic-cat01xx-taxonomy.md`](./2026-12-24-diagnostic-cat01xx-taxonomy.md) — Taksonomi diagnostik CAT01xx — 24 Des 2026
 - [`2026-12-24-stack-overflow-guard.md`](./2026-12-24-stack-overflow-guard.md) — Guard stack overflow bernama (SIGSEGV + sigaltstack) — 24 Des 2026
+- [`2026-12-24-smq-unit-elements-conflict.md`](./2026-12-24-smq-unit-elements-conflict.md) — Rekonsiliasi `Unit` di Set/Map/Queue: perilaku dipin, konflik dicatat — 24 Des 2026
+- [`2026-12-24-set-map-stored-hash-slots.md`](./2026-12-24-set-map-stored-hash-slots.md) — 2026-12-24 — Set/Map stored-hash slots
+- [`2026-12-24-set-map-queue-show-check.md`](./2026-12-24-set-map-queue-show-check.md) — Show Set/Map/Queue ditolak di `claw check`, bukan admission — 24 Des 2026
+- [`2026-12-24-set-map-queue-hash-equal.md`](./2026-12-24-set-map-queue-hash-equal.md) — Set/Map/Queue diputuskan: `Hash` + `Equal`, urutan insertion, permukaan minimal — 24 Des 2026
+- [`2026-12-24-set-map-queue-adversarial-audit.md`](./2026-12-24-set-map-queue-adversarial-audit.md) — Audit adversarial Set/Map/Queue sesudah PR #125: empat bug diperbaiki — 24 Des 2026
+- [`2026-12-24-queue-zero-size-element-staged.md`](./2026-12-24-queue-zero-size-element-staged.md) — Elemen zero-size non-`Unit` di koleksi: penolakan bernama dirapikan, layout belum diratifikasi — 24 Des 2026
+- [`2026-12-24-property-fuzz-gate-extension.md`](./2026-12-24-property-fuzz-gate-extension.md) — Perluasan property/fuzz gate: release, multi-modul, Arena/Pool, closure — 24 Des 2026
+- [`2026-12-24-mir-imported-module-diagnostic-path.md`](./2026-12-24-mir-imported-module-diagnostic-path.md) — Path diagnostik temuan MIR modul impor benar di build — 24 Des 2026
+- [`2026-12-24-mir-carrier-rebind-payloadless.md`](./2026-12-24-mir-carrier-rebind-payloadless.md) — Presisi dataflow MIR: rebind carrier payload-less — 24 Des 2026
+- [`2026-12-24-mir-carrier-rebind-call-candidates.md`](./2026-12-24-mir-carrier-rebind-call-candidates.md) — Presisi dataflow MIR: rebind carrier dari call tak terbukti — 24 Des 2026
+- [`2026-12-24-legacy-audit-slice-hint.md`](./2026-12-24-legacy-audit-slice-hint.md) — Audit legacy lanjutan: sisa soft-delete slice + tutor nama (24 Des 2026)
+- [`2026-12-24-get-mut-assign-diagnostic.md`](./2026-12-24-get-mut-assign-diagnostic.md) — Diagnostik assignment lewat `get_mut(...)` — 24 Des 2026
+- [`2026-12-24-executable-suffix-target-os.md`](./2026-12-24-executable-suffix-target-os.md) — Suffix executable mengikuti target OS — 24 Des 2026
+- [`2026-12-24-diagnostic-unknown-method-code.md`](./2026-12-24-diagnostic-unknown-method-code.md) — Kode method/member tak dikenal diselaraskan ke peta CAT01xx — 24 Des 2026
+- [`2026-12-24-diagnostic-cat01xx-taxonomy.md`](./2026-12-24-diagnostic-cat01xx-taxonomy.md) — Taksonomi diagnostik CAT01xx — 24 Des 2026
+- [`2026-12-24-dead-code-release-error-order.md`](./2026-12-24-dead-code-release-error-order.md) — Dead code release tidak lagi menutupi error sema — 24 Des 2026
+- [`2026-12-24-closure-param-escape-summary.md`](./2026-12-24-closure-param-escape-summary.md) — Ringkasan param-escape closure frontend: escape lewat parameter/method/generik/`share` ditolak `check` — 24 Des 2026
+- [`2026-12-24-closure-escape-coded-diagnostic.md`](./2026-12-24-closure-escape-coded-diagnostic.md) — Escape closure pinjam berkode CAT: store langsung ditolak `check`, lewat parameter `CAT0202` di admission — 24 Des 2026
+- [`2026-12-24-closure-bound-dispatch-escape.md`](./2026-12-24-closure-bound-dispatch-escape.md) — Ringkasan closure sensitif-instansiasi: escape lewat dispatch bound-contract ditolak `check` — 24 Des 2026
+- [`2026-12-24-closure-bound-contract-alias.md`](./2026-12-24-closure-bound-contract-alias.md) — Identitas kontrak di MIR/LIR: dispatch bound lewat alias impor paritas `check`/build — 24 Des 2026
+- [`2026-12-24-claw-toml-signature-removal.md`](./2026-12-24-claw-toml-signature-removal.md) — Penghapusan signature `claw.toml` — breaking (24 Des 2026)
+- [`2026-12-24-choice-payloadless-variants.md`](./2026-12-24-choice-payloadless-variants.md) — Varian payload-less choice pengguna: audit + expected type perbandingan — 24 Des 2026
+- [`2026-12-24-check-mir-gate.md`](./2026-12-24-check-mir-gate.md) — `claw check` menjalankan gerbang MIR yang sama dengan build — 24 Des 2026
 - [`2026-12-24-borrow-residual-precision-carrier.md`](./2026-12-24-borrow-residual-precision-carrier.md) — Residual borrow: sumber ekspor presisi + return carrier — 24 Des 2026
 - [`2026-12-24-borrow-reaudit-cross-module-method.md`](./2026-12-24-borrow-reaudit-cross-module-method.md) — Audit borrow ulang: hasil borrow metode lintas modul terikat owner — 24 Des 2026
-- [`2026-12-23-legacy-soft-delete-gapfill.md`](./2026-12-23-legacy-soft-delete-gapfill.md) — Penghapusan soft-delete legacy: gap-fill A6/A10/A1-dokumen (23 Des 2026)
-- [`2026-12-23-oob-trap-message.md`](./2026-12-23-oob-trap-message.md) — Pesan trap OOB bernama — 23 Des 2026
-- [`2026-12-23-check-build-parity-closure-escape.md`](./2026-12-23-check-build-parity-closure-escape.md) — Paritas check-build: closure escape dan static take ditolak di check (23 Des 2026)
-- [`2026-12-23-diagnostic-span-help-quality.md`](./2026-12-23-diagnostic-span-help-quality.md) — Kualitas span/help diagnostik — 23 Des 2026
-- [`2026-12-23-anchor-show-native.md`](./2026-12-23-anchor-show-native.md) — Anchor `Show` native; Id/Arena/Pool Show stays rejected by name (23 Dec 2026)
-- [`2026-12-23-dead-name-surface-cleanup.md`](./2026-12-23-dead-name-surface-cleanup.md) — Pembersihan nama metode/konstruktor mati — 23 Des 2026
-- [`2026-12-23-mir-temporary-borrow-escape.md`](./2026-12-23-mir-temporary-borrow-escape.md) — Escape borrow temporary anonim ditolak gerbang MIR — 23 Desember 2026 (lokal)
-- [`2026-12-23-hir-completeness.md`](./2026-12-23-hir-completeness.md) — Kelengkapan HIR — 23 Des 2026
-- [`2026-12-23-byte-method-surface-cleanup.md`](./2026-12-23-byte-method-surface-cleanup.md) — Pembersihan permukaan method posisi byte — 23 Des 2026
-- [`2026-12-23-frontend-seal-derive-choice-cstr.md`](./2026-12-23-frontend-seal-derive-choice-cstr.md) — Frontend seal: `@derive(Default)` choice + unused `raw CStr` (23 Dec 2026)
-- [`2026-12-23-false-reject-audit-fix.md`](./2026-12-23-false-reject-audit-fix.md) — Perbaikan false-reject audit (23 Des 2026)
-- [`2026-12-23-choice-span-payload.md`](./2026-12-23-choice-span-payload.md) — Payload choice borrowed ditolak — 23 Des 2026
-- [`2026-12-23-short-circuit-definite-assignment.md`](./2026-12-23-short-circuit-definite-assignment.md) — Definite assignment operand kanan short-circuit (23 Des 2026)
-- [`2026-12-23-memory-safety-invariants.md`](./2026-12-23-memory-safety-invariants.md) — Dokumen invariant keamanan memori — 23 Des 2026
-- [`2026-12-23-builtin-type-case.md`](./2026-12-23-builtin-type-case.md) — Nama tipe builtin bebas kapital + fmt huruf kecil — 23 Des 2026
-- [`2026-12-23-str-string-conversion.md`](./2026-12-23-str-string-conversion.md) — Pasangan konversi `Str.as_str` / `Str.to_string` (23 Des 2026)
-- [`2026-12-23-string-from-staged.md`](./2026-12-23-string-from-staged.md) — `String.from` staged untuk sumber non-`Str` (23 Des 2026)
-- [`2026-12-23-self-hosting-staging.md`](./2026-12-23-self-hosting-staging.md) — Self-hosting staging: mulai 0.5, penuh menuju 1.0 (23 Des 2026)
-- [`2026-12-23-closure-call-borrow-provenance.md`](./2026-12-23-closure-call-borrow-provenance.md) — Borrow hasil call closure + framing view-method — 23 Desember 2026 (lokal)
-- [`2026-12-23-scan-rebind-downgrade-temporary.md`](./2026-12-23-scan-rebind-downgrade-temporary.md) — Rebind bersarang di scan must-enter + downgrade temporary (23 Des 2026)
-- [`2026-12-23-generic-shape-literal-native.md`](./2026-12-23-generic-shape-literal-native.md) — Generic shape literal in a generic context native (23 Dec 2026)
-- [`2026-12-23-default-dispatch-native.md`](./2026-12-23-default-dispatch-native.md) — Dispatch `Default` tulisan tangan native (23 Dec 2026)
+- [`2026-12-24-borrow-carrier-merge-none.md`](./2026-12-24-borrow-carrier-merge-none.md) — Merge carrier satu sisi `Some(view)`/`None` — 24 Des 2026
+- [`2026-12-24-assign-if-expr-ownership-crash.md`](./2026-12-24-assign-if-expr-ownership-crash.md) — Crash checker: assignment agregat owned dari ekspresi `if`/`pick` — 24 Des 2026
 - [`2026-12-23-test-signature.md`](./2026-12-23-test-signature.md) — Validasi signature `@test` — 23 Des 2026
+- [`2026-12-23-string-from-staged.md`](./2026-12-23-string-from-staged.md) — `String.from` staged untuk sumber non-`Str` (23 Des 2026)
+- [`2026-12-23-str-string-conversion.md`](./2026-12-23-str-string-conversion.md) — Pasangan konversi `Str.as_str` / `Str.to_string` (23 Des 2026)
+- [`2026-12-23-short-circuit-definite-assignment.md`](./2026-12-23-short-circuit-definite-assignment.md) — Definite assignment operand kanan short-circuit (23 Des 2026)
+- [`2026-12-23-self-hosting-staging.md`](./2026-12-23-self-hosting-staging.md) — Self-hosting staging: mulai 0.5, penuh menuju 1.0 (23 Des 2026)
+- [`2026-12-23-scan-rebind-downgrade-temporary.md`](./2026-12-23-scan-rebind-downgrade-temporary.md) — Rebind bersarang di scan must-enter + downgrade temporary (23 Des 2026)
 - [`2026-12-23-ref-array-return.md`](./2026-12-23-ref-array-return.md) — Return `ref Array[T, N]` native (23 Dec 2026)
+- [`2026-12-23-oob-trap-message.md`](./2026-12-23-oob-trap-message.md) — Pesan trap OOB bernama — 23 Des 2026
 - [`2026-12-23-monomorph-method-owned-native.md`](./2026-12-23-monomorph-method-owned-native.md) — Monomorphization slice 2: generic methods and owned type arguments native (23 Dec 2026)
 - [`2026-12-23-monomorph-closure-native.md`](./2026-12-23-monomorph-closure-native.md) — Monomorphization slice 3: closures mentioning a type parameter native (23 Dec 2026)
+- [`2026-12-23-mir-temporary-borrow-escape.md`](./2026-12-23-mir-temporary-borrow-escape.md) — Escape borrow temporary anonim ditolak gerbang MIR — 23 Desember 2026 (lokal)
 - [`2026-12-23-mir-pick-id-handle.md`](./2026-12-23-mir-pick-id-handle.md) — MIR pick: scrutinee Id/Span handle tidak dikonsumsi — 23 Desember 2026 (lokal)
-- [`2026-12-23-mir-borrow-provenance.md`](./2026-12-23-mir-borrow-provenance.md) — MIR borrow provenance: carrier, token warisan, capture — 23 Desember 2026 (lokal)
 - [`2026-12-23-mir-param-root-borrows.md`](./2026-12-23-mir-param-root-borrows.md) — MIR dataflow: root parameter terlacak — 23 Desember 2026 (lokal)
 - [`2026-12-23-mir-dataflow-tracked-calls-scrutinee.md`](./2026-12-23-mir-dataflow-tracked-calls-scrutinee.md) — MIR dataflow: argumen builtin/foreign + scrutinee terlacak — 23 Desember 2026 (lokal)
+- [`2026-12-23-mir-borrow-provenance.md`](./2026-12-23-mir-borrow-provenance.md) — MIR borrow provenance: carrier, token warisan, capture — 23 Desember 2026 (lokal)
+- [`2026-12-23-memory-safety-invariants.md`](./2026-12-23-memory-safety-invariants.md) — Dokumen invariant keamanan memori — 23 Des 2026
+- [`2026-12-23-legacy-soft-delete-gapfill.md`](./2026-12-23-legacy-soft-delete-gapfill.md) — Penghapusan soft-delete legacy: gap-fill A6/A10/A1-dokumen (23 Des 2026)
+- [`2026-12-23-hir-completeness.md`](./2026-12-23-hir-completeness.md) — Kelengkapan HIR — 23 Des 2026
+- [`2026-12-23-generic-shape-literal-native.md`](./2026-12-23-generic-shape-literal-native.md) — Generic shape literal in a generic context native (23 Dec 2026)
+- [`2026-12-23-frontend-seal-derive-choice-cstr.md`](./2026-12-23-frontend-seal-derive-choice-cstr.md) — Frontend seal: `@derive(Default)` choice + unused `raw CStr` (23 Dec 2026)
 - [`2026-12-23-foreign-c-cstr-seal.md`](./2026-12-23-foreign-c-cstr-seal.md) — `foreign c` CStr boundary sealed by name (2026-12-23)
+- [`2026-12-23-false-reject-audit-fix.md`](./2026-12-23-false-reject-audit-fix.md) — Perbaikan false-reject audit (23 Des 2026)
+- [`2026-12-23-diagnostic-span-help-quality.md`](./2026-12-23-diagnostic-span-help-quality.md) — Kualitas span/help diagnostik — 23 Des 2026
 - [`2026-12-23-derive-show-native.md`](./2026-12-23-derive-show-native.md) — `@derive(Show)` construction-form native (23 Dec 2026)
+- [`2026-12-23-default-dispatch-native.md`](./2026-12-23-default-dispatch-native.md) — Hand-written `Default` dispatch native (23 Dec 2026)
+- [`2026-12-23-dead-name-surface-cleanup.md`](./2026-12-23-dead-name-surface-cleanup.md) — Pembersihan nama metode/konstruktor mati — 23 Des 2026
 - [`2026-12-23-container-show-native.md`](./2026-12-23-container-show-native.md) — Container, hand-written, and ArenaError `Show` native (23 Dec 2026)
 - [`2026-12-23-closure-collection.md`](./2026-12-23-closure-collection.md) — Closure collection/payload storage native (23 Dec 2026)
+- [`2026-12-23-closure-call-borrow-provenance.md`](./2026-12-23-closure-call-borrow-provenance.md) — Borrow hasil call closure + framing view-method — 23 Desember 2026 (lokal)
 - [`2026-12-23-closure-borrow-owned.md`](./2026-12-23-closure-borrow-owned.md) — Closure borrow captures of owned values native (23 Dec 2026)
+- [`2026-12-23-choice-span-payload.md`](./2026-12-23-choice-span-payload.md) — Payload choice borrowed ditolak — 23 Des 2026
+- [`2026-12-23-check-build-parity-closure-escape.md`](./2026-12-23-check-build-parity-closure-escape.md) — Paritas `claw check` vs `build`: closure escape + static `take()` — 23 Des 2026
+- [`2026-12-23-byte-method-surface-cleanup.md`](./2026-12-23-byte-method-surface-cleanup.md) — Pembersihan permukaan method posisi byte — 23 Des 2026
+- [`2026-12-23-builtin-type-case.md`](./2026-12-23-builtin-type-case.md) — Nama tipe builtin bebas kapital + fmt huruf kecil — 23 Des 2026
 - [`2026-12-23-borrow-rebind-flow.md`](./2026-12-23-borrow-rebind-flow.md) — Rebind carrier di semua jalur membunuh borrow lama (23 Des 2026)
+- [`2026-12-23-anchor-show-native.md`](./2026-12-23-anchor-show-native.md) — Anchor `Show` native; Id/Arena/Pool Show stays rejected by name (23 Dec 2026)
 - [`2026-12-22-unused-import.md`](./2026-12-22-unused-import.md) — Dead-code unused imports (22 Dec 2026)
 - [`2026-12-22-uninit-definite-assignment.md`](./2026-12-22-uninit-definite-assignment.md) — Uninitialized `var`/`val` definite assignment (2026-12-22)
 - [`2026-12-22-typepath-receiver-method.md`](./2026-12-22-typepath-receiver-method.md) — Receiver methods through the type path rejected (22 Dec 2026)
@@ -189,9 +194,7 @@ Indeks ini digenerate dari nama berkas (321 entri, terbaru dulu; judul diambil d
 - [`2026-12-15-maturity-pass.md`](./2026-12-15-maturity-pass.md) — Pematangan Cat — 15 Desember 2026 (lokal, belum push)
 - [`2026-12-14-arena-heap-plain.md`](./2026-12-14-arena-heap-plain.md) — Arena heap profile, plain payloads (14 Dec 2026)
 - [`2026-12-13-review-fixes-llvm-default.md`](./2026-12-13-review-fixes-llvm-default.md) — Review fixes for the LLVM-default milestone (13 Dec 2026)
-
 ## 2026-10
-
 - [`2026-10-20-native-llvm-object-migration-bridge.md`](./2026-10-20-native-llvm-object-migration-bridge.md) — Jembatan migrasi native LLVM object — 2026-10-20
 - [`2026-10-19-windows-pty-terminal-contract.md`](./2026-10-19-windows-pty-terminal-contract.md) — Windows PTY terminal contract
 - [`2026-10-19-windows-native-path-validation-gates.md`](./2026-10-19-windows-native-path-validation-gates.md) — Validasi driver Windows: pisahkan bukti path dari blocker PTY

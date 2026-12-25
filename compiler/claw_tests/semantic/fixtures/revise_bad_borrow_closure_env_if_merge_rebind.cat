@@ -1,0 +1,9 @@
+fn main() -> Int32 {
+    var a = "left".to_string()
+    var b = "right".to_string()
+    var f = if true { move || a.as_str() } else { move || b.as_str() }
+    val part = f()
+    f = || "static"
+    println(part)
+    return 0
+}

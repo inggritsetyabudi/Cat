@@ -1,0 +1,15 @@
+// A parameter closure's environment is unknown at the call
+// site, so the copy slot roots the result conservatively.
+fn apply(f: fn() -> Str) -> Int32 {
+    var g = f
+    val part = g()
+    g = || "static"
+    println(part)
+    return 0
+}
+
+fn main() -> Int32 {
+    var text = "owned-env".to_string()
+    println(apply(move || text.as_str()))
+    return 0
+}

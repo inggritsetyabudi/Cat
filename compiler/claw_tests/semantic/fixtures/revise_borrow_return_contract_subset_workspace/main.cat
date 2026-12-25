@@ -1,0 +1,53 @@
+import src.lib.{ Box, Holder, Selfish, Viewer, forward_holder, grab, make_box, make_holder, make_selfish }
+
+// Impl lokal untuk kontrak impor: dispatch generik impor
+// menyelesaikan ke implementasi modul ini.
+shape LocalHolder {
+    values: Vec[Int32]
+}
+
+implements LocalHolder with Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+
+fn main() -> Int32 {
+    var h = make_holder()
+    var s = make_selfish()
+    var local = LocalHolder { values: vec[3] }
+    var b = vec[20]
+    var c = vec[30]
+    val yes = b.len() == 1
+
+    // Generic share + sibling privat: Holder sumber {b, c}.
+    val m1 = grab(ref h, ref b, ref c, yes)
+    h.values.push(10)
+    println(read_maybe(m1) + h.values[1])
+
+    // Selfish sumber {s, c}; b bukan sumber.
+    val m2 = grab(ref s, ref b, ref c, yes)
+    b.push(21)
+    println(read_maybe(m2) + b[1])
+
+    // Impl lokal untuk kontrak impor.
+    val m3 = grab(ref local, ref b, ref c, yes)
+    local.values.push(11)
+    println(read_maybe(m3) + local.values[1])
+
+    // Generic impl share Box[Holder].
+    var box = make_box()
+    val m4 = box.maybe_view(ref b)
+    box.inner.values.push(12)
+    println(read_maybe(m4) + box.inner.values[1])
+
+    // Forwarding konkret share.
+    val m5 = forward_holder(ref h, ref b, ref c, yes)
+    h.values.push(13)
+    println(read_maybe(m5) + h.values[2])
+    return 0
+}

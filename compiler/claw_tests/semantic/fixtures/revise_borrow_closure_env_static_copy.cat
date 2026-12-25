@@ -1,0 +1,12 @@
+// A copy of a proven no-environment (static) closure keeps
+// that proof: rebinding the copy slot under a live result is
+// legal, exactly like rebinding the original.
+fn main() -> Int32 {
+    var f: fn() -> Str = || "static-text"
+    var g = f
+    val part = g()
+    g = || "other"
+    println(part)
+    println(f())
+    return 0
+}

@@ -1,0 +1,101 @@
+contract Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+contract Adder {
+    fn add(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+shape Holder {
+    values: Vec[Int32]
+    value: Int32
+}
+
+shape Selfish {
+    values: Vec[Int32]
+    value: Int32
+}
+
+shape Box[T] {
+    inner: T
+}
+
+implements Holder with Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+implements Selfish with Viewer {
+    fn maybe_view(self: ref, _: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+}
+
+implements Box[T] with Viewer with T: Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return self.inner.maybe_view(other)
+    }
+}
+
+implements Holder with Adder {
+    fn add(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn grab[T](h: ref T, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return if flag { h.maybe_view(other) } else { Some(third.span()) }
+}
+
+fn grab2[T](h: ref T, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return grab(ref h, other, third, flag)
+}
+
+fn walk[T](h: ref T, a: ref Vec[Int32], b: ref Vec[Int32], n: Int32) -> Maybe[Span[Int32]] with T: Viewer {
+    if n == 0 { return h.maybe_view(a) }
+    return walk(ref h, ref b, ref a, n - 1)
+}
+
+fn plus[T](x: ref T, other: ref Vec[Int32]) -> Maybe[Span[Int32]] with T: Adder {
+    return x + other
+}
+
+fn forward_selfish(h: ref Selfish, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return grab(ref h, other, third, flag)
+}
+
+fn make_selfish() -> Selfish {
+    return Selfish { values: vec[7], value: 7 }
+}
+
+fn make_box_selfish() -> Box[Selfish] {
+    return Box { inner: make_selfish() }
+}
+
+fn take(m: Maybe[Span[Int32]], x: ref mut Vec[Int32]) -> Int32 {
+    x.push(30)
+    return read_maybe(m) + x[1]
+}
+
+fn sink(v: Vec[Int32]) -> Int32 {
+    return v[0]
+}
+
+fn main() -> Int32 {
+    var h = Holder { values: vec[1], value: 41 }
+    var s = Selfish { values: vec[2], value: 42 }
+    var b = vec[20]
+    var c = vec[30]
+    val yes = b.len() == 1
+    val m = grab(ref h, ref b, ref c, yes)
+    println(sink(b) + read_maybe(m))
+    return 0
+}

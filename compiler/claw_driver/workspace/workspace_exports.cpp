@@ -2,6 +2,7 @@
 
 #include "claw_frontend/ast/ast.h"
 
+#include <functional>
 #include <unordered_set>
 #include <utility>
 
@@ -44,33 +45,6 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
     for (const auto& decl : unit.ast->declarations) {
         if (const auto* stat = dynamic_cast<const StaticDecl*>(decl.get())) {
             staticNames.insert(stat->name);
-        }
-    }
-    BorrowSiblingRegistry siblingMethods;
-    BorrowSiblingRegistry siblingFunctions;
-    BorrowShapeFields shapeFields;
-    for (const auto& decl : unit.ast->declarations) {
-        if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
-            siblingFunctions[fn->name].push_back(BorrowSibling{fn, {}});
-        } else if (const auto* impl =
-                       dynamic_cast<const ImplementsDecl*>(decl.get())) {
-            for (const auto& method : impl->methods) {
-                siblingMethods[impl->typeName + "." + method->name]
-                    .push_back(BorrowSibling{method.get(), impl->typeName});
-            }
-        } else if (const auto* shape =
-                       dynamic_cast<const ShapeDecl*>(decl.get())) {
-            for (const auto& field : shape->fields) {
-                std::pair<std::string, std::string> heads;
-                if (field.type) {
-                    heads.first = field.type->name;
-                    if (!field.type->params.empty() &&
-                        field.type->params.front()) {
-                        heads.second = field.type->params.front()->name;
-                    }
-                }
-                shapeFields[shape->name][field.name] = heads;
-            }
         }
     }
     std::unordered_map<std::string, std::string> importedContracts;
@@ -133,6 +107,287 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             return resolved;
         };
 
+    // Borrow-provenance walk context: declaration patterns
+    // for every sibling (shared or private), shape fields,
+    // contracts, and imported callables, so an exported
+    // signature can carry a symbolic return equation the
+    // importer re-evaluates per instantiation. Patterns are
+    // resolved syntactically (the export catalog only knows
+    // shared shapes; a private shape in a body must still
+    // pattern-match, and an unresolvable pattern simply
+    // keeps the walk conservative).
+    BorrowWalkContext walkContext;
+    walkContext.moduleName = moduleName;
+    walkContext.statics = staticNames;
+    for (const auto& binding : unit.importedBindings) {
+        if (!binding.nominalIdentity.empty()) {
+            walkContext.typeIdentities[binding.name] =
+                binding.nominalIdentity;
+        }
+    }
+    for (const auto& decl : unit.ast->declarations) {
+        if (const auto* shape =
+                dynamic_cast<const ShapeDecl*>(decl.get())) {
+            walkContext.typeIdentities[shape->name] =
+                nominalTypeIdentity(moduleName, shape->name);
+        } else if (const auto* choice =
+                       dynamic_cast<const ChoiceDecl*>(decl.get())) {
+            if (!isBuiltinChoiceTemplateDecl(*choice)) {
+                walkContext.typeIdentities[choice->name] =
+                    nominalTypeIdentity(moduleName, choice->name);
+            }
+        }
+    }
+    const std::function<ResolvedType(
+        const TypeNode*, const std::unordered_set<std::string>&,
+        const std::optional<ResolvedType>&)>
+        patternOf = [&](const TypeNode* node,
+                        const std::unordered_set<std::string>& params,
+                        const std::optional<ResolvedType>& selfPattern)
+        -> ResolvedType {
+        ResolvedType pattern;
+        if (!node) {
+            pattern.name = "Unit";
+            pattern.category = TypeCategory::Plain;
+            return pattern;
+        }
+        if (node->name == "Self" && selfPattern.has_value()) {
+            pattern = *selfPattern;
+            if (!node->viewKind.empty()) {
+                pattern.viewKind = node->viewKind;
+                pattern.category = TypeCategory::View;
+            }
+            return pattern;
+        }
+        pattern.name = node->isTuple
+            ? "Tuple"
+            : canonicalTypeName(node->name);
+        pattern.isGeneric = params.contains(node->name);
+        const auto identity =
+            walkContext.typeIdentities.find(node->name);
+        if (identity != walkContext.typeIdentities.end() &&
+            !pattern.isGeneric) {
+            pattern.nominalIdentity = identity->second;
+        }
+        pattern.viewKind = node->viewKind;
+        pattern.scopeName = node->scopeName;
+        pattern.viewScope = node->viewScope;
+        pattern.category = !node->viewKind.empty()
+            ? TypeCategory::View
+            : TypeCategory::Owned;
+        for (const auto& param : node->params) {
+            pattern.params.push_back(
+                patternOf(param.get(), params, selfPattern));
+        }
+        if (node->isFnType && node->fnReturnType) {
+            pattern.params.push_back(patternOf(
+                node->fnReturnType.get(), params, selfPattern));
+        }
+        return pattern;
+    };
+    const auto patternBounds =
+        [&](const std::vector<TypeBound>& bounds,
+            const std::unordered_set<std::string>& params,
+            const std::optional<ResolvedType>& selfPattern) {
+            std::vector<BoundInfo> resolved;
+            for (const auto& bound : bounds) {
+                BoundInfo info;
+                info.param = bound.param;
+                info.contract = bound.contract;
+                info.contractIdentity =
+                    contractIdentityFor(bound.contract);
+                for (const auto& arg : bound.contractArgs) {
+                    info.contractArgs.push_back(
+                        patternOf(arg.get(), params, selfPattern));
+                }
+                resolved.push_back(std::move(info));
+            }
+            return resolved;
+        };
+    for (const auto& decl : unit.ast->declarations) {
+        if (const auto* shape =
+                dynamic_cast<const ShapeDecl*>(decl.get())) {
+            BorrowShapeInfo info;
+            info.typeParams = shape->typeParams;
+            info.nominalIdentity =
+                nominalTypeIdentity(moduleName, shape->name);
+            const std::unordered_set<std::string> params(
+                shape->typeParams.begin(), shape->typeParams.end());
+            for (const auto& field : shape->fields) {
+                info.fields[field.name] =
+                    patternOf(field.type.get(), params, std::nullopt);
+            }
+            walkContext.shapes[shape->name] = info;
+            walkContext.shapes[info.nominalIdentity] = info;
+        } else if (const auto* contract =
+                       dynamic_cast<const ContractDecl*>(decl.get())) {
+            BorrowContract info;
+            info.name = contract->name;
+            info.identity = moduleName + "::" + contract->name;
+            info.typeParams = contract->typeParams;
+            std::unordered_set<std::string> params(
+                contract->typeParams.begin(),
+                contract->typeParams.end());
+            ResolvedType selfPattern;
+            selfPattern.name = "Self";
+            selfPattern.category = TypeCategory::Owned;
+            selfPattern.isGeneric = true;
+            for (const auto& method : contract->methods) {
+                BorrowContractMethod methodInfo;
+                std::unordered_set<std::string> methodParams = params;
+                for (const auto& param : method->typeParams) {
+                    methodParams.insert(param);
+                }
+                for (const auto& param : method->params) {
+                    if (param.isSelf) {
+                        methodInfo.hasSelf = true;
+                    } else {
+                        methodInfo.paramPatterns.push_back(patternOf(
+                            param.type.get(), methodParams,
+                            selfPattern));
+                    }
+                }
+                methodInfo.returnPattern = patternOf(
+                    method->returnType.get(), methodParams,
+                    selfPattern);
+                info.methods[method->name] = std::move(methodInfo);
+            }
+            walkContext.contracts[contract->name] = std::move(info);
+        }
+    }
+    for (const auto& binding : unit.importedBindings) {
+        if (binding.functionSignature.has_value()) {
+            walkContext.importedFunctions[binding.name] =
+                *binding.functionSignature;
+        }
+        if (binding.shapeInfo.has_value()) {
+            BorrowShapeInfo info;
+            info.typeParams = binding.shapeInfo->typeParams;
+            info.fields = binding.shapeInfo->fields;
+            info.nominalIdentity = binding.nominalIdentity;
+            walkContext.shapes[binding.name] = info;
+            if (!binding.nominalIdentity.empty()) {
+                walkContext.shapes[binding.nominalIdentity] = info;
+            }
+        }
+        if (binding.contractInfo.has_value()) {
+            BorrowContract info;
+            info.name = binding.name;
+            info.identity = binding.contractInfo->identity;
+            info.typeParams = binding.contractInfo->typeParams;
+            for (const auto& [methodName, signature] :
+                 binding.contractInfo->methods) {
+                BorrowContractMethod methodInfo;
+                methodInfo.hasSelf =
+                    signature.receiverType.has_value();
+                methodInfo.paramPatterns = signature.paramTypes;
+                methodInfo.returnPattern = signature.returnType;
+                info.methods[methodName] = std::move(methodInfo);
+            }
+            walkContext.contracts[binding.name] = std::move(info);
+        }
+        for (const auto& [methodName, signature] :
+             binding.exportedMethods) {
+            (void)methodName;
+            walkContext.importedMethods.push_back(signature);
+        }
+        for (const auto& exported : binding.exportedContractImpls) {
+            for (const auto& [methodName, signature] :
+                 exported.methods) {
+                (void)methodName;
+                walkContext.importedMethods.push_back(signature);
+            }
+        }
+        if (binding.moduleInfo) {
+            for (const auto& [itemName, item] :
+                 binding.moduleInfo->exportedItems) {
+                if (item.functionSignature.has_value()) {
+                    walkContext.moduleFunctions[binding.name]
+                                               [itemName] =
+                        *item.functionSignature;
+                }
+            }
+        }
+    }
+    for (const auto& decl : unit.ast->declarations) {
+        if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
+            BorrowSibling sibling;
+            sibling.fn = fn;
+            sibling.identity = moduleName + "::" + fn->name;
+            sibling.typeParams = fn->typeParams;
+            const std::unordered_set<std::string> params(
+                fn->typeParams.begin(), fn->typeParams.end());
+            sibling.bounds =
+                patternBounds(fn->bounds, params, std::nullopt);
+            for (const auto& param : fn->params) {
+                if (!param.isSelf) {
+                    sibling.paramPatterns.push_back(patternOf(
+                        param.type.get(), params, std::nullopt));
+                }
+            }
+            sibling.returnPattern = patternOf(
+                fn->returnType.get(), params, std::nullopt);
+            walkContext.functions[fn->name].push_back(
+                std::move(sibling));
+        } else if (const auto* impl =
+                       dynamic_cast<const ImplementsDecl*>(decl.get())) {
+            std::vector<std::string> implTypeParams;
+            for (const auto& arg : impl->targetArgs) {
+                if (arg->params.empty() && arg->viewKind.empty() &&
+                    !arg->isTuple && !arg->isIntegerConst &&
+                    !catalog.isBuiltinTypeName(arg->name)) {
+                    implTypeParams.push_back(arg->name);
+                }
+            }
+            const std::unordered_set<std::string> params(
+                implTypeParams.begin(), implTypeParams.end());
+            ResolvedType receiverPattern;
+            receiverPattern.name = canonicalTypeName(impl->typeName);
+            receiverPattern.category = TypeCategory::Owned;
+            const auto identity =
+                walkContext.typeIdentities.find(impl->typeName);
+            if (identity != walkContext.typeIdentities.end()) {
+                receiverPattern.nominalIdentity = identity->second;
+            }
+            for (const auto& arg : impl->targetArgs) {
+                receiverPattern.params.push_back(
+                    patternOf(arg.get(), params, std::nullopt));
+            }
+            for (const auto& method : impl->methods) {
+                BorrowSibling sibling;
+                sibling.fn = method.get();
+                sibling.implType = impl->typeName;
+                sibling.identity = moduleName + "::" +
+                    impl->typeName + "." + method->name;
+                sibling.typeParams = implTypeParams;
+                sibling.bounds = patternBounds(
+                    impl->bounds, params, receiverPattern);
+                sibling.receiverPattern = receiverPattern;
+                if (impl->contractName.has_value()) {
+                    sibling.contractName = *impl->contractName;
+                    sibling.contractIdentity =
+                        contractIdentityFor(*impl->contractName);
+                    for (const auto& arg : impl->contractArgs) {
+                        sibling.contractArgs.push_back(patternOf(
+                            arg.get(), params, receiverPattern));
+                    }
+                }
+                for (const auto& param : method->params) {
+                    if (!param.isSelf) {
+                        sibling.paramPatterns.push_back(patternOf(
+                            param.type.get(), params,
+                            receiverPattern));
+                    }
+                }
+                sibling.returnPattern = patternOf(
+                    method->returnType.get(), params, receiverPattern);
+                walkContext.methods[impl->typeName + "." +
+                                    method->name]
+                    .push_back(std::move(sibling));
+            }
+        }
+    }
+
     for (const auto& decl : unit.ast->declarations) {
         if (!decl->isShared) {
             continue;
@@ -156,7 +411,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 ? catalog.resolveType(fn->returnType.get(), fnTypeParams, &diagnostics)
                 : makePlainResolvedType("Unit");
             populateFunctionScopeMetadata(signature);
-            deriveExportedViewReturnSource(signature, fn, "", staticNames, siblingMethods, siblingFunctions, shapeFields);
+            deriveExportedViewReturnSource(signature, fn, "", walkContext);
             // Same as exported methods below: an imported
             // `@deprecated` share fn warns at the call site
             // (CAT0118) in the importing module.
@@ -277,7 +532,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                                           methodTypeParams, &diagnostics)
                     : makePlainResolvedType("Unit");
                 populateFunctionScopeMetadata(signature);
-                deriveExportedViewReturnSource(signature, nullptr, "", staticNames, siblingMethods, siblingFunctions, shapeFields);
+                deriveExportedViewReturnSource(signature, nullptr, "", walkContext);
                 signature.isDeprecated = method->hasAnnotation("deprecated");
                 info.methods[method->name] = signature;
                 info.methodOrder.push_back(method->name);
@@ -440,7 +695,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 }
             }
             populateFunctionScopeMetadata(signature);
-            deriveExportedViewReturnSource(signature, method.get(), impl->typeName, staticNames, siblingMethods, siblingFunctions, shapeFields);
+            deriveExportedViewReturnSource(signature, method.get(), impl->typeName, walkContext);
             signature.isDeprecated = method->hasAnnotation("deprecated");
             signature.identity =
                 moduleName + "::" + impl->typeName + "." + method->name;

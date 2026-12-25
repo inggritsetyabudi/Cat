@@ -1,8 +1,10 @@
 # Lampiran kanonik sintaks Cat (25 Des 2026)
 
-Basis: commit `ed6dca4` (main sesudah integrasi25 PR #131 dan
-konsistensi docs; isi entri mengikuti delta integrasi26 di bawah,
-termasuk scrutinee bare-case dari pattern). Hitungan dihitung ulang
+Basis: commit `d291d89` (main sesudah integrasi26 PR #132;
+rekonsiliasi integrasi27: isi entri mengikuti delta di bawah,
+termasuk subset sumber carrier dispatch kontrak bound per
+instansiasi dan bare-case receiver/closure/`is`). Hitungan
+dihitung ulang
 mekanis dari entri dan ledger G2 dari kolom Label-nya; tidak ada
 status yang diubah tanpa bukti probe/gate. Lampiran ini dokumen repo
 kanonik untuk status per bentuk sintaks; ia tidak menggantikan
@@ -89,7 +91,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | `val (a, b) = tuple` destructuring (bersarang) | bongkar tuple plain konkret; batas owned/view ditolak bernama | N | SFI; FFI F-STMT-04 |
 | `shape Name { field: Type }` | tipe produk nominal; field borrowed dilarang di shape biasa | N | SFI; FFI F-DECL-05 |
 | `view shape Name[s] { field: ref[s] T }` | shape pembawa borrow ter-scope lokal | N | SFI; FFI F-DECL-06 |
-| `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja; varian payload-less (semua/campuran) native di binding beranotasi/parameter/return/field shape/elemen Vec-Array-Map/pick/`is`/derive Show, operand perbandingan `color == green` mengambil expected type dari operand choice lain, elemen literal koleksi (`vec`/`Array`/`set`, kunci/nilai `map` pool terpisah) dari elemen sibling yang menentukan tipe elemen, scrutinee `pick` dari pattern cabangnya bila tepat satu choice terlihat konsisten dengan pattern dan case scrutinee (`pick green { green { ... } red { ... } blue { ... } }`; nama ambigu dipilih pattern lain, argumen tipe choice generik diikat pattern bersarang/payload bare/payload konkret, scrutinee `if`/`pick` bersarang/call generik dan choice `share` lintas modul ikut), operand `try` dari `Result` yang ditentukan tipe binding terdeklarasi, tipe failure propagasi, dan payload `Ok`/`Fail`; nama case telanjang tanpa expected type (termasuk scrutinee tanpa pattern penentu/ambigu dan argumen tipe generik yang tidak diikat apa pun) ditolak `CAT0116` bernama choice-nya + tutor anotasi (bukan `Undefined variable`), ambigu dua choice dinamai keduanya, salah kapital dinamai ejaan persisnya | N | SFI; FFI F-DECL-07; CL24 choice-payloadless (`revise_choice_payloadless_native.cat` exact debug+release + 4 fixture bad bare-variant/carrier) |
+| `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja; varian payload-less (semua/campuran) native di binding beranotasi/parameter/return/field shape/elemen Vec-Array-Map/pick/`is`/derive Show, operand perbandingan `color == green` mengambil expected type dari operand choice lain, elemen literal koleksi (`vec`/`Array`/`set`, kunci/nilai `map` pool terpisah) dari elemen sibling yang menentukan tipe elemen, scrutinee `pick` dari pattern cabangnya bila tepat satu choice terlihat konsisten dengan pattern dan case scrutinee (`pick green { green { ... } red { ... } blue { ... } }`; nama ambigu dipilih pattern lain, argumen tipe choice generik diikat pattern bersarang/payload bare/payload konkret, scrutinee `if`/`pick` bersarang/call generik dan choice `share` lintas modul ikut), operand `try` dari `Result` yang ditentukan tipe binding terdeklarasi, tipe failure propagasi, dan payload `Ok`/`Fail`, receiver method bila metode/arity/argumen/expected result memilih tepat satu kandidat (`green.show()`, `none.code()` vs `none.code(5)`, `none.label()`; elemen literal koleksi hanya bila metode mengikat elemennya, `vec[green].len()` tetap ditolak), operand kiri `is` bersama tag-nya (`none is other` vs `none is level`), isi/return closure dari expected `fn`/sibling closure/sibling return/ikatan generik (`apply` dengan closure bare dan fallback konkret, return bare di samping return konkret), kedua operand perbandingan/operator (`green == red`, `green + red`, operand bertipe meneruskan tipe parameter metode), posisi `Show` (`println(green)`, f-string), dan expected type yang diteruskan lewat index/call closure (`vec[green][0]`, call closure literal langsung); nama case telanjang tanpa penentu unik (termasuk scrutinee tanpa pattern penentu/ambigu, receiver/`is`/perbandingan/`Show` ambigu, closure tanpa binder, dan argumen tipe generik yang tidak diikat apa pun) ditolak satu akar `CAT0116` bernama kandidatnya + tutor anotasi (bukan `Undefined variable`, bukan cascade per case bersarang), mismatch antar-choice `CAT0101` menamai kedua sisi, metode/tag tak dikenal pada kandidat tunggal `CAT0103`, salah kapital dinamai ejaan persisnya, variabel lokal se-nama case selalu menang | N | SFI; FFI F-DECL-07; CL24 choice-payloadless (`revise_choice_payloadless_native.cat` exact debug+release + 4 fixture bad bare-variant/carrier) |
 | payload choice bernama (deklarasi/pattern/konstruksi) | ditolak + hint bungkus shape | R | SFI; FFI F-DECL-07 |
 | payload choice borrowed (`ref`/`Str`/`Span[T]`, termasuk `Maybe[Span[T]]`/`Maybe[Str]`/`Result[ref T, ArenaError]` bersarang dan payload kedua) | payload choice wajib owned seperti field shape biasa; borrow tidak dilacak masuk choice, jadi ditolak `CAT0114` bertutor simpan owned/keep local | R | CL23 choice-span-payload (`revise_bad_choice_span_payload.cat` + 3 fixture sejenis) |
 | `contract Name { fn ... }` signature saja | kontrak perilaku; body metode bukan default method; deklarasi contract sendiri bukan bentuk native (dispatch metode implementasinya N di baris `implements ... with Contract`) | C | FFI F-DECL-08 (MIR tanpa representasi deklarasi contract, hanya tag `contract=` pada fn/call; probe `claw mir` 25 Des 2026) |
@@ -128,7 +130,7 @@ diinstansiasi per argumen tipe konkret (kelompok 8).
 | `Range[T]` integer/`Char` | rentang endpoint sejenis; float/campuran ditolak | N | SFI; FFI F-TYPE-11 |
 | `Anchor[T]` | sel heap owned stabil, payload terbatas | N | SFI; FFI F-TYPE-15 |
 | `shape Name[T]`, `choice Name[T]`, `Name[T]` pengguna | instansiasi generik konkret; literal bersarang butuh expected type | N | SFI; FFI F-TYPE-09 (batas expected type) |
-| `fn name[T](...) with T: Contract` | bound dicek di definisi; dipanggil pada argumen tipe konkret skalar/owned/agregat/teks + bound builtin maupun kontrak pengguna dimonomorfisasi native, closure yang menyebut parameter tipe diinstansiasi per argumen konkret | N | CL22 monomorph-scalar-native, monomorph-method-owned-native; CL23 monomorph-closure-native; FFI F-DECL-03 |
+| `fn name[T](...) with T: Contract` | bound dicek di definisi; dipanggil pada argumen tipe konkret skalar/owned/agregat/teks + bound builtin maupun kontrak pengguna dimonomorfisasi native, closure yang menyebut parameter tipe diinstansiasi per argumen konkret; return carrier dari dispatch bound: ringkasan definisi generik konservatif semua input bertipe borrow, subset sumber eksak dibuktikan per instansiasi dari persamaan badan implementasi tunggal (mutasi non-sumber sah, mutasi/move sumber `CAT0202`/`CAT0201`, termasuk impl generik/rekursi/operator bound/share lintas modul) | N | CL22 monomorph-scalar-native, monomorph-method-owned-native; CL23 monomorph-closure-native; CL25 borrow-return-contract-subset; FFI F-DECL-03 |
 | `implements Box[T] with Contract with T: Bound` | orphan rule + overlap ditolak, tanpa specialization; metode dipanggil pada penerima konkret dimonomorfisasi native (termasuk argumen impl tetap `Pair[T, Int32]`) | N | CL22 monomorph-method-owned-native; SFI; FFI F-DECL-10 |
 | `T.default()` pada parameter generik | di dalam fn/metode generik yang dimonomorfisasi jadi builtin Default konkret (termasuk `String`/`Vec[T]` hasil substitusi) | N | CL22 monomorph-scalar-native, monomorph-method-owned-native |
 | literal shape generik di konteks generik (`Box { value: value }` dengan expected `Box[T]`) | expected type menyebut argumen tipe (return `fn`/`implements` generik, field bersarang, target assignment, argumen panggilan generik eksplisit); dicek terhadap bound di definisi, dimonomorfisasi native per instansiasi konkret termasuk field `T` owned, `Pair[T, U]`, koleksi `T`, share lintas modul; tanpa expected type atau argumen tipe dieja di literal tetap ditolak bernama | N | CL23 generic-shape-literal-native |
@@ -327,7 +329,7 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 
 Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
-dari kolom Status di atas pada basis `ed6dca4` 25 Des 2026 —
+dari kolom Status di atas pada basis `d291d89` 25 Des 2026 —
 191 entri, sama dengan hitungan sejak Set/Map/Queue naik native
 24 Des 2026 karena slice sesudahnya (Unit `Hash`+`Equal`,
 zero-size semua kontainer, bare-case sibling/generik/koleksi)
@@ -337,7 +339,7 @@ di bagian Delta status. Ini bukan hitungan 110 baris FFI maupun
 112 bentuk SFI seed, dan bukan ledger G2 (509 ID:
 101 `[diterima compiler]` / 284 `[diputuskan]` /
 124 `[diusulkan]`, dihitung ulang mekanis dari kolom Label baris
-tabel ledger pada basis `ed6dca4` 25 Des 2026, sama dengan
+tabel ledger pada basis `d291d89` 25 Des 2026, sama dengan
 ringkasan ledger dan tidak berubah sejak Set/Map/Queue) —
 granularitas entri di sini dipilih per batas status, jadi
 persennya tidak boleh dibaca sebagai persen kelengkapan bahasa.
@@ -1079,6 +1081,60 @@ compiler tidak dijalankan lokal (bukti CI).
   `CAT0201` aturan ownership lama, bind ke lokal dulu.
   Ledger G2 tanpa baris/label baru.
 
+### Bare case receiver method, isi/return closure, operand `is`, dan posisi konteks lain (25 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  121/6/62/2 dari 191). Yang berubah cakupan di dalam entri
+  `choice` yang sudah N: aturan expected type yang sama kini
+  berlaku di setiap posisi yang konteksnya membuktikan tepat
+  satu tipe. Receiver method dipilih metode, arity, tipe
+  argumen, bound, mutability, dan expected result
+  (`green.show()`, `none.code()` Shape vs `none.code(5)`
+  Signal, `none.label()`, `none.equal(other)` vs
+  `none.equal(level(1))`, payload `level(3).label()`,
+  generik `on(7).show()`/`off.at(green)`, `Some(green).show()`,
+  rantai `green.flip().show()`); elemen literal koleksi hanya
+  ditentukan bila metode benar-benar mengikat elemen
+  (`vec[green].show()` ya, `vec[green].len()` tidak).
+  Operand kiri `is` dipilih bersama tag-nya (`none is other`
+  vs `none is level`, `on(7) is on`, `Some(green) is Some`).
+  Isi/return closure ditentukan expected `fn`, parameter
+  `fn`, ikatan generik dua urutan dan expected result
+  (`apply(|| green, make())`, `val c: Color =
+  apply_only(|| green)`), sibling closure branch/koleksi, dan
+  sibling return/tail konkret; return closure yang tidak
+  sepakat (termasuk konkret vs konkret, yang sebelumnya lolos
+  check) kini satu `CAT0101`. Kedua operand
+  perbandingan/operator saling menentukan lewat metode
+  `equal`/`compare`/`add` (`green == red`, `none == other`,
+  `green + red`, `color + green`); posisi `Show`
+  (`println(green)`, f-string) dipilih kontraknya; expected
+  type diteruskan lewat index dan call closure
+  (`vec[green][0]`, call closure literal langsung). Posisi yang menolak
+  semua kandidat (kondisi, `not`, unary, index value, member
+  tear-off, borrow, scan, batas range, operand `in`) kini
+  menamai tipe kandidat tunggal pada mismatch biasa dan
+  ambigu tetap satu akar `CAT0116`; binding tanpa anotasi
+  untuk konstruk bare-case tanpa penentu internal
+  (`Some(green)`, `Anchor.new(green)`, `vec[green]`,
+  `|| green`) satu akar `CAT0116` menamai anotasi penentunya,
+  bukan cascade. Keunikan nama case saja tidak pernah
+  menentukan tipe; ambigu (`none.equal(none)`, `none is
+  none`, `none == none`, `off.show()` tanpa pengikat `T`)
+  tetap `CAT0116`, mismatch antar-choice `CAT0101` menamai
+  kedua sisi, metode/tag tak dikenal pada kandidat tunggal
+  `CAT0103`, variabel lokal/parameter se-nama case selalu
+  menang. Bukti: `revise_bare_case_receiver_closure_is.cat`
+  frontend + 19 fixture bad +
+  `revise_bare_case_receiver_closure_is_workspace` exact
+  debug+release (choice `share` lintas modul alias impor,
+  generik). Residual jujur: tuple owned choice tetap
+  `CAT0111` (anotasi tuple bukan jalan keluar), capture
+  shadow owned di closure tetap aturan ownership `CAT0201`,
+  dan konstruk yang konteksnya tidak membuktikan satu tipe
+  tetap ditolak seperti di atas. Ledger G2 tanpa
+  baris/label baru.
+
 ### Rekonsiliasi header/hitungan di basis `1d6a88a` (25 Des 2026)
 
 - **Delta entri**: tidak ada entri/status/hitungan baru (total
@@ -1142,3 +1198,27 @@ compiler tidak dijalankan lokal (bukti CI).
   24 Des 2026, yang tetap benar sebagai catatan kapan hitungan
   terakhir berubah, jadi tidak diubah di lane ini. Sumber
   changelog `2026-12-25-syntax-appendix-basis-reconciliation`.
+
+### Subset sumber carrier dispatch kontrak bound (25 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  121/6/62/2 dari 191; ledger G2 tetap 101/509, tidak ada label
+  naik). Yang berubah cakupan di dalam entri bound generik
+  kelompok 3 dan ownership kelompok 6: return carrier
+  (`Maybe[Span]`/`Str`/sejenisnya) dari dispatch kontrak bound
+  tidak lagi mengikat semua input bertipe borrow di call site
+  konkret — subset sumber eksaknya dibuktikan per instansiasi
+  dari persamaan badan implementasi tunggal yang dipilih
+  overlap rule, termasuk impl generik (`Box[T]`/`Pair[T]`
+  forward), forwarding generik bersarang, rekursi swap sumber,
+  kontrak berargumen, operator bound, temporary non-sumber,
+  dan persamaan ekspor `share` lintas modul (sibling privat,
+  impl lokal untuk kontrak impor). Di definisi generik
+  ringkasannya tetap konservatif semua input; dispatch tak
+  teresolusi ke tepat satu impl, impl tak terbukti, closure,
+  dan foreign tetap konservatif lengkap. Mutasi/move sumber
+  terpilih tetap `CAT0202`/`CAT0201` di `check`, sumber lokal/
+  temporary yang terpilih tetap `CAT0114`. Fixture
+  `revise_borrow_return_contract_subset.cat` +
+  workspace-nya exact debug+release, 13 fixture berbahaya
+  berkode persis. Sumber CL25 borrow-return-contract-subset.

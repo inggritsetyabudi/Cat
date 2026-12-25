@@ -114,9 +114,53 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         }
 
         const ResolvedType declaredType = bind->type ? resolveTypeNode(bind->type.get(), {}) : makeUnknownType();
-        const ResolvedType valueType = bind->value
-            ? analyzeExpr(bind->value.get(), bind->type ? &declaredType : nullptr)
-            : makeUnknownType();
+        ResolvedType valueType = makeUnknownType();
+        bool bareWithoutContext = false;
+        if (bind->value && !bind->type &&
+            !bareCaseNamesInExpectedPosition(bind->value.get())
+                 .empty() &&
+            !bareCaseExprShadowed(bind->value.get())) {
+            // An unannotated binding is no determining context:
+            // a construct whose own context proves its type
+            // (`green.show()`, `green == red`, a closure with a
+            // concrete sibling return) analyzes plainly, every
+            // other bare-case construct keeps one CAT0116 root
+            // naming the annotation that would determine it,
+            // instead of a cascade per nested case.
+            const auto* valueCall =
+                dynamic_cast<const CallExpr*>(bind->value.get());
+            const bool anchorConstruct =
+                valueCall &&
+                isAnchorStaticConstructorCall(valueCall->callee.get());
+            // A borrow, index, or closure construct carries its own
+            // precise diagnostic (temporary borrow, element
+            // ownership, undetermined element); an annotation
+            // root on top of it would cascade and mislead.
+            const bool ownDiagnostic =
+                dynamic_cast<const BorrowExpr*>(bind->value.get()) ||
+                dynamic_cast<const IndexExpr*>(bind->value.get()) ||
+                dynamic_cast<const ClosureExpr*>(bind->value.get()) ||
+                dynamic_cast<const IfExpr*>(bind->value.get()) ||
+                dynamic_cast<const PickExpr*>(bind->value.get()) ||
+                dynamic_cast<const TupleExpr*>(bind->value.get()) ||
+                dynamic_cast<const ShapeInitExpr*>(bind->value.get()) ||
+                dynamic_cast<const BinaryExpr*>(bind->value.get()) ||
+                dynamic_cast<const UnaryExpr*>(bind->value.get()) ||
+                dynamic_cast<const MemberExpr*>(bind->value.get()) ||
+                dynamic_cast<const FStringExpr*>(bind->value.get());
+            if (!ownDiagnostic &&
+                (anchorConstruct ||
+                 !deferredBareCaseSelfDetermining(bind->value.get()))) {
+                bareWithoutContext =
+                    analyzeBareConstructWithoutContext(
+                        bind->value.get(), valueType);
+            }
+        }
+        if (bind->value && !bareWithoutContext) {
+            valueType = analyzeExpr(
+                bind->value.get(),
+                bind->type ? &declaredType : nullptr);
+        }
         const bool opaqueInitializer = bind->value && valueType.isOpaqueExternal();
         ResolvedType finalType = bind->type ? declaredType : normalizeInferredLiteralType(valueType);
         if (bind->value) {
@@ -153,11 +197,10 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 "Type `" + finalType.describe() +
                     "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: keep the view as a local `Span`/`Str`/`Maybe`/`Result` value, or store owned data instead.", "CAT0114");
         }
-        if (bind->value && typeContainsBorrowedStorage(valueType) &&
-            expressionReturnsBorrowFromOwnedTemporary(*this, bind->value.get())) {
-            reportError(
-                bind->value.get(),
-                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.", "CAT0114");
+        if (bind->value && typeContainsBorrowedStorage(valueType)) {
+            checkBorrowFromTemporary(
+                bind->value.get(), bind->value.get(),
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
         }
         const bool bindingTypeMatches = finalType.isView()
             ? canPassArgumentType(bind->value.get(), valueType, finalType)
@@ -474,11 +517,10 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: keep the view as a local `Span`/`Str`/`Maybe`/`Result` value, or store owned data instead.", "CAT0114");
         }
 
-        if (assign->value && typeContainsBorrowedStorage(valueType) &&
-            expressionReturnsBorrowFromOwnedTemporary(*this, assign->value.get())) {
-            reportError(
-                assign->value.get(),
-                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.", "CAT0114");
+        if (assign->value && typeContainsBorrowedStorage(valueType)) {
+            checkBorrowFromTemporary(
+                assign->value.get(), assign->value.get(),
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.");
         }
 
         if (auto* ident = dynamic_cast<IdentExpr*>(assign->target.get())) {
@@ -854,11 +896,24 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 "Type `" + valueType.describe() +
                     "` stores a borrowed view inside another type, where its owner cannot be tracked. Hint: return the view as a `Span`/`Str`/`Maybe`/`Result` value, or return owned data instead.", "CAT0114");
         }
-        if (returnStmt->value && typeContainsBorrowedStorage(valueType) &&
-            expressionReturnsBorrowFromOwnedTemporary(*this, returnStmt->value.get())) {
-            reportError(
-                returnStmt->value.get(),
-                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.", "CAT0114");
+        const bool temporaryBorrow =
+            returnStmt->value &&
+            typeContainsBorrowedStorage(valueType) &&
+            checkBorrowFromTemporary(
+                returnStmt->value.get(), returnStmt->value.get(),
+                "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.",
+                returnStmt);
+        if (temporaryBorrow) {
+            // The verdict is deferred until specialization
+            // proves whether the temporary is a source; the
+            // return equation is recorded either way so a
+            // proven non-source temporary stays legal and a
+            // proven source reports exactly once.
+            if (currentSignature &&
+                typeCarriesBorrow(currentSignature->returnType)) {
+                recordViewReturnSources(returnStmt->value.get(),
+                                        returnStmt);
+            }
         } else if (valueType.isOpaqueExternal()) {
             reportError(returnStmt->value.get(), opaqueExternalValueUseMessage(valueType, "return value"), "CAT0115");
         } else if (typeContainsScopeName(valueType) &&
@@ -1078,7 +1133,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
     }
 
     if (auto* ifStmt = dynamic_cast<IfStmt*>(stmt)) {
-        const ResolvedType conditionType = analyzeExpr(ifStmt->condition.get());
+        const ResolvedType conditionType = analyzeConditionExpr(ifStmt->condition.get());
         if (conditionType.isOpaqueExternal()) {
             reportError(ifStmt->condition.get(), opaqueExternalValueUseMessage(conditionType, "'if' condition"), "CAT0115");
         } else if (!isConditionLike(conditionType)) {
@@ -1115,7 +1170,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
 
     if (auto* loop = dynamic_cast<LoopStmt*>(stmt)) {
         if (loop->condition) {
-            const ResolvedType conditionType = analyzeExpr(loop->condition.get());
+            const ResolvedType conditionType = analyzeConditionExpr(loop->condition.get());
             if (conditionType.isOpaqueExternal()) {
                 reportError(loop->condition.get(), opaqueExternalValueUseMessage(conditionType, "'loop' condition"), "CAT0115");
             } else if (!isConditionLike(conditionType)) {
@@ -1141,7 +1196,19 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
     }
 
     if (auto* scan = dynamic_cast<ScanStmt*>(stmt)) {
-        const ResolvedType iterableType = analyzeExpr(scan->iterable.get());
+        ResolvedType iterableType;
+        // A collection literal's bare element is not determined
+        // by scanning it (`scan vec[green]` keeps its CAT0116
+        // from the literal); any other bare-case iterable is
+        // analyzed as its sole candidate so the scan mismatch
+        // names that type, and an ambiguous one keeps one root.
+        if (dynamic_cast<ArrayExpr*>(scan->iterable.get()) ||
+            !analyzeBareCaseOperand(
+                scan->iterable.get(), iterableType,
+                "scan requires an iterable type, which selects "
+                "none of the candidates")) {
+            iterableType = analyzeExpr(scan->iterable.get());
+        }
         if (iterableType.isOpaqueExternal()) {
             reportError(scan->iterable.get(), opaqueExternalValueUseMessage(iterableType, "scan iterable"), "CAT0115");
         }

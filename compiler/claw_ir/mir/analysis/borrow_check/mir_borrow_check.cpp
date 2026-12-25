@@ -20,7 +20,37 @@ struct Root {
     std::string key;
     std::string name;
     std::string path;
+    // The place itself owns the storage a view may point
+    // into (a closure environment slot): dropping, moving,
+    // mutating, or redefining that place destroys the view
+    // even when the place is itself a borrow carrier, whose
+    // drop ordinarily destroys no root storage.
+    bool placeRoot = false;
 };
+
+// Whether a value may hold an owned closure environment a
+// returned view could point into. ProvenNoEnv is a closure
+// literal with borrow/static/plain/carrier captures only;
+// EnvOwned is a move capture of owned storage (or a builtin
+// element move-out); anything else (parameter, field,
+// container element, call result) is Unknown and a closure
+// call through it roots at the receiver place.
+enum class EnvKind {
+    Unknown,
+    ProvenNoEnv,
+    EnvOwned,
+};
+
+EnvKind combineEnvKind(EnvKind left, EnvKind right) {
+    if (left == EnvKind::EnvOwned || right == EnvKind::EnvOwned) {
+        return EnvKind::EnvOwned;
+    }
+    if (left == EnvKind::ProvenNoEnv &&
+        right == EnvKind::ProvenNoEnv) {
+        return EnvKind::ProvenNoEnv;
+    }
+    return EnvKind::Unknown;
+}
 
 struct ParentLink {
     std::string key;
@@ -50,12 +80,17 @@ struct Source {
     std::string name;
     MirPlaceKind kind = MirPlaceKind::Unknown;
     std::string path;
+    bool placeRoot = false;
+    // Anonymous owned-environment source not yet transferred
+    // to an adopting Fn carrier place.
+    bool envOwned = false;
 };
 
 struct Creation {
     std::vector<Source> sources;
     bool mut = false;
     std::string name;
+    EnvKind envKind = EnvKind::Unknown;
 };
 
 // Flow-sensitive provenance of one borrow binding (or temp
@@ -76,6 +111,7 @@ struct ProvState {
     bool unresolved = false;
     bool present = false;
     std::string name;
+    EnvKind envKind = EnvKind::Unknown;
 };
 
 using ProvStateMap = std::unordered_map<std::string, ProvState>;
@@ -101,6 +137,7 @@ bool unionProvState(ProvState& target, const ProvState& source) {
         return false;
     }
     bool changed = !target.present;
+    const bool wasPresent = target.present;
     target.present = true;
     for (const Root& root : source.roots) {
         const size_t before = target.roots.size();
@@ -119,10 +156,16 @@ bool unionProvState(ProvState& target, const ProvState& source) {
         addParent(target, parent);
         changed = changed || target.parents.size() != before;
     }
+    const EnvKind combinedEnv =
+        wasPresent
+            ? combineEnvKind(target.envKind, source.envKind)
+            : source.envKind;
     changed = changed || (source.mut && !target.mut) ||
-        (source.unresolved && !target.unresolved);
+        (source.unresolved && !target.unresolved) ||
+        combinedEnv != target.envKind;
     target.mut = target.mut || source.mut;
     target.unresolved = target.unresolved || source.unresolved;
+    target.envKind = combinedEnv;
     if (target.name.empty()) {
         target.name = source.name;
     }
@@ -131,7 +174,7 @@ bool unionProvState(ProvState& target, const ProvState& source) {
 
 bool provStateEqual(const ProvState& a, const ProvState& b) {
     if (a.present != b.present || a.mut != b.mut ||
-        a.unresolved != b.unresolved ||
+        a.unresolved != b.unresolved || a.envKind != b.envKind ||
         a.roots.size() != b.roots.size() ||
         a.parents.size() != b.parents.size()) {
         return false;
@@ -308,7 +351,9 @@ bool isAnonRootKey(const std::string& key) {
 
 void addSource(Creation& creation, Source source) {
     for (const Source& existing : creation.sources) {
-        if (existing.key == source.key && existing.path == source.path) {
+        if (existing.key == source.key && existing.path == source.path &&
+            existing.placeRoot == source.placeRoot &&
+            existing.envOwned == source.envOwned) {
             return;
         }
     }
@@ -317,7 +362,8 @@ void addSource(Creation& creation, Source source) {
 
 void addRoot(Provenance& prov, Root root) {
     for (const Root& existing : prov.roots) {
-        if (existing.key == root.key && existing.path == root.path) {
+        if (existing.key == root.key && existing.path == root.path &&
+            existing.placeRoot == root.placeRoot) {
             return;
         }
     }
@@ -412,10 +458,15 @@ MirBorrowCheckResult checkMirBorrows(
     const auto mergeTemp = [&](const std::string& temp,
                                const Creation& creation) {
         Creation& slot = byTemp[temp];
+        const bool wasPresent = !slot.sources.empty() ||
+            slot.envKind != EnvKind::Unknown;
         for (const Source& source : creation.sources) {
             addSource(slot, source);
         }
         slot.mut = slot.mut || creation.mut;
+        slot.envKind = wasPresent
+            ? combineEnvKind(slot.envKind, creation.envKind)
+            : creation.envKind;
     };
 
     const auto noteCreation = [&](const MirOperandEvent& event,
@@ -424,6 +475,50 @@ MirBorrowCheckResult checkMirBorrows(
         Creation creation;
         creation.mut = event.kind == MirEventKind::BorrowMut;
         creation.name = event.createsName;
+        if (event.envOwned) {
+            // Owned environment created in the result temp:
+            // the source is that temp slot until an Fn carrier
+            // adoption transfers it to a named place.
+            creation.envKind = EnvKind::EnvOwned;
+            addSource(creation,
+                      Source{{}, event.valueText, event.placeKind,
+                             {}, true, true});
+        } else if (event.rootPlace) {
+            // Receiver-place root of a closure call, suppressed
+            // when the receiver creation proves no owned
+            // environment (borrow/static/plain/carrier-only
+            // literal): rebinding that slot cannot destroy a
+            // view of its captures or of static text.
+            const Creation* receiverCreation = nullptr;
+            if (!event.key.empty()) {
+                const auto found = byKey.find(event.key);
+                if (found != byKey.end() && event.path.empty()) {
+                    receiverCreation = &found->second;
+                }
+            } else {
+                const auto found = byTemp.find(event.valueText);
+                if (found != byTemp.end()) {
+                    receiverCreation = &found->second;
+                }
+            }
+            if (receiverCreation &&
+                receiverCreation->envKind ==
+                    EnvKind::ProvenNoEnv) {
+                creation.envKind = EnvKind::ProvenNoEnv;
+                addSource(creation,
+                          Source{staticRootKey, "static text",
+                                 MirPlaceKind::Ref, {}});
+            } else {
+                creation.envKind = receiverCreation
+                    ? receiverCreation->envKind
+                    : EnvKind::Unknown;
+                addSource(creation,
+                          Source{event.key, event.name,
+                                 event.placeKind, event.path,
+                                 true, false});
+            }
+        }
+        if (creation.sources.empty()) {
         // Binding init from a borrow temp (`val m = ref mut
         // holder.other`, `val f = |...| ...`): the init event
         // names only the temp, so chain through the temp slot's
@@ -433,13 +528,16 @@ MirBorrowCheckResult checkMirBorrows(
             if (temp != byTemp.end() && event.valueText != event.createsName) {
                 creation.sources = temp->second.sources;
                 creation.mut = creation.mut || temp->second.mut;
+                creation.envKind = temp->second.envKind;
                 for (Source& source : creation.sources) {
                     source.path = joinPath(source.path, event.path);
                 }
             }
         }
+        }
         if (creation.sources.empty()) {
             if (isStaticLiteral(event.valueText)) {
+                creation.envKind = EnvKind::ProvenNoEnv;
                 addSource(creation,
                           Source{staticRootKey, "static text",
                                  MirPlaceKind::Ref, {}});
@@ -447,6 +545,27 @@ MirBorrowCheckResult checkMirBorrows(
                 addSource(creation,
                           Source{event.key, event.name, event.placeKind,
                                  event.path});
+            }
+        }
+        if (event.provenNoEnv &&
+            creation.envKind == EnvKind::Unknown) {
+            creation.envKind = EnvKind::ProvenNoEnv;
+        }
+        if (event.fnCarrier && event.provenanceOnly) {
+            // Storing a closure into an Fn field/payload
+            // transfers its environment root to that place.
+            for (Source& source : creation.sources) {
+                if (source.envOwned && source.key.empty()) {
+                    source.key = event.createsKey;
+                    source.name = event.createsName.empty()
+                        ? event.name
+                        : event.createsName;
+                    if (!event.createsKey.empty()) {
+                        source.path = event.path;
+                        source.envOwned = false;
+                    }
+                    source.placeRoot = true;
+                }
             }
         }
         if (!event.createsKey.empty()) {
@@ -460,6 +579,8 @@ MirBorrowCheckResult checkMirBorrows(
                 }
                 existing->second.mut =
                     existing->second.mut || creation.mut;
+                existing->second.envKind = combineEnvKind(
+                    existing->second.envKind, creation.envKind);
             } else {
                 byKey[event.createsKey] = creation;
             }
@@ -486,7 +607,25 @@ MirBorrowCheckResult checkMirBorrows(
 
     const auto noteAdoption = [&](const MirOperandEvent& event,
                                   size_t blockIndex,
-                                  const Creation& creation) {
+                                  Creation& creation) {
+        // Adopting an owned closure environment into an Fn
+        // carrier (or any owned aggregate holding one, whose
+        // type spelling may not name the fn) transfers the
+        // environment root to the adopting place; adopting it
+        // into a borrow carrier leaves the anonymous source,
+        // which the escape check below rejects.
+        if (event.fnCarrier ||
+            event.placeKind == MirPlaceKind::Owned) {
+            for (Source& source : creation.sources) {
+                if (source.envOwned && source.key.empty()) {
+                    source.key = event.key;
+                    source.name = event.name;
+                    source.path = {};
+                    source.envOwned = false;
+                    source.placeRoot = true;
+                }
+            }
+        }
         EscapeCheck check;
         check.key = event.key;
         check.name = event.name;
@@ -496,6 +635,69 @@ MirBorrowCheckResult checkMirBorrows(
         check.kind = event.redefine ? EscapeKind::RedefineOrStore
                                      : EscapeKind::Binding;
         escapeChecks.push_back(std::move(check));
+    };
+
+    // Creation for an Fn ownership transfer (`var owned = fs`,
+    // `var g = f`, a branch result slot holding either): the
+    // target inherits the source's provenance roots instead
+    // of borrowing the source slot. A root at the source slot
+    // itself (the environment place) and an anonymous
+    // owned-environment root move to the target place (a
+    // named binding, or the anonymous temp slot until a
+    // binding adopts it), so rebinding/dropping/mutating the
+    // target while a derived view is live still conflicts
+    // while the source slot is dead. An anonymous
+    // temporary-borrow root stays behind a parent link to
+    // the source, so storing a scoped carrier past its
+    // construct still escapes. A source with no creation in
+    // this function (a parameter) has an unknown
+    // environment: the target place itself is the
+    // conservative root.
+    const auto transferCreation = [&](const MirOperandEvent& init,
+                                      const std::string& targetKey,
+                                      const std::string& targetName,
+                                      bool targetEnvOwned) {
+        Creation creation;
+        const auto sourceCreation = byKey.find(init.key);
+        if (sourceCreation == byKey.end()) {
+            addSource(creation,
+                      Source{targetKey, targetName,
+                             MirPlaceKind::Owned, {}, true,
+                             targetEnvOwned});
+            return creation;
+        }
+        creation.envKind = sourceCreation->second.envKind;
+        creation.mut = sourceCreation->second.mut;
+        bool needsParent = false;
+        for (Source source : sourceCreation->second.sources) {
+            if (source.key == init.key ||
+                (!targetKey.empty() && source.key == targetKey) ||
+                (source.envOwned && source.key.empty())) {
+                source.key = targetKey;
+                source.name = targetName;
+                source.placeRoot = true;
+                source.envOwned = targetEnvOwned;
+                addSource(creation, source);
+            } else if (source.key.empty() &&
+                       !isIdentifier(source.name)) {
+                needsParent = true;
+            } else {
+                addSource(creation, source);
+            }
+        }
+        if (needsParent) {
+            addSource(creation,
+                      Source{init.key, init.name, init.placeKind,
+                             init.path});
+        }
+        if (creation.sources.empty() &&
+            creation.envKind != EnvKind::ProvenNoEnv) {
+            addSource(creation,
+                      Source{targetKey, targetName,
+                             MirPlaceKind::Owned, {}, true,
+                             targetEnvOwned});
+        }
+        return creation;
     };
 
     for (size_t blockIndex = 0; blockIndex < blockEvents.size();
@@ -548,6 +750,19 @@ MirBorrowCheckResult checkMirBorrows(
                                 Source{init->key, init->name,
                                        init->placeKind, init->path});
                             mergeTemp(event.name, creation);
+                        } else if (init && !init->key.empty() &&
+                                   event.fnCarrier &&
+                                   init->kind ==
+                                       MirEventKind::Move) {
+                            // Fn ownership transfer into a
+                            // branch result slot: the slot
+                            // holds the environment root
+                            // until a binding adopts it (see
+                            // transferCreation above).
+                            mergeTemp(event.name,
+                                      transferCreation(
+                                          *init, std::string{},
+                                          event.name, true));
                         } else if (isStaticLiteral(event.valueText)) {
                             Creation creation;
                             addSource(
@@ -579,7 +794,8 @@ MirBorrowCheckResult checkMirBorrows(
                     // (mergeTemp), so adoption needs no ambiguity
                     // guard: the may-set roots all conflict-check.
                     if ((borrowTyped || temp != byTemp.end() ||
-                         borrowBindingKeys.count(event.key)) &&
+                         borrowBindingKeys.count(event.key) ||
+                         event.fnCarrier) &&
                         (!byKey.count(event.key) || event.redefine)) {
                         if (temp != byTemp.end() &&
                             event.valueText != event.name) {
@@ -611,17 +827,40 @@ MirBorrowCheckResult checkMirBorrows(
                             init->key != event.key &&
                             (init->placeKind == MirPlaceKind::Ref ||
                              init->placeKind == MirPlaceKind::RefMut ||
-                             init->placeKind == MirPlaceKind::Carrier) &&
+                             init->placeKind == MirPlaceKind::Carrier ||
+                             event.fnCarrier) &&
                             (borrowTyped ||
-                             borrowBindingKeys.count(event.key))) {
+                             borrowBindingKeys.count(event.key) ||
+                             event.fnCarrier)) {
                             Creation creation;
+                            if (event.fnCarrier &&
+                                init->kind == MirEventKind::Move) {
+                                // Fn ownership transfer: see
+                                // transferCreation above.
+                                creation = transferCreation(
+                                    *init, event.key, event.name,
+                                    false);
+                            } else {
+                                // Borrow-carrier copy (`val s2 =
+                                // s`, `val r = ref f`): the
+                                // target borrows through the
+                                // source binding, which stays
+                                // alive beside it.
+                                addSource(
+                                    creation,
+                                    Source{init->key, init->name,
+                                           init->placeKind,
+                                           init->path});
+                                const auto sourceCreation =
+                                    byKey.find(init->key);
+                                if (sourceCreation != byKey.end()) {
+                                    creation.envKind =
+                                        sourceCreation->second.envKind;
+                                }
+                            }
                             creation.name = event.name;
-                            creation.mut =
+                            creation.mut = creation.mut ||
                                 event.placeKind == MirPlaceKind::RefMut;
-                            addSource(
-                                creation,
-                                Source{init->key, init->name,
-                                       init->placeKind, init->path});
                             noteAdoption(event, blockIndex, creation);
                             byKey[event.key] = std::move(creation);
                             borrowBindingKeys.insert(event.key);
@@ -737,7 +976,15 @@ MirBorrowCheckResult checkMirBorrows(
         for (const EscapeCheck& check : escapeChecks) {
             bool escapes = false;
             for (const Source& source : check.sources) {
-                escapes = escapes || isAnonymousSource(source) ||
+                // An owned environment returned to the caller
+                // transfers with the closure value; a borrow
+                // carrier adopting that environment (anonymous
+                // source, not rewritten to an Fn place) escapes.
+                const bool anonymousEscape =
+                    isAnonymousSource(source) &&
+                    !(source.envOwned &&
+                      check.kind == EscapeKind::Return);
+                escapes = escapes || anonymousEscape ||
                     (check.kind != EscapeKind::Binding &&
                      source.key != check.key &&
                      unresolvedKeys.count(source.key));
@@ -797,24 +1044,27 @@ MirBorrowCheckResult checkMirBorrows(
                     if (isTempSlot(source.name)) {
                         addRoot(prov,
                                 Root{anonRootKey(source.name),
-                                     source.name, source.path});
+                                     source.name, source.path,
+                                     source.placeRoot});
                     } else {
                         prov.unresolved = true;
                     }
                     continue;
                 }
                 const bool sourceIsBorrow =
-                    source.kind == MirPlaceKind::Ref ||
-                    source.kind == MirPlaceKind::RefMut ||
-                    source.kind == MirPlaceKind::Carrier ||
-                    borrowBindingKeys.count(source.key);
+                    !source.placeRoot &&
+                    (source.kind == MirPlaceKind::Ref ||
+                     source.kind == MirPlaceKind::RefMut ||
+                     source.kind == MirPlaceKind::Carrier ||
+                     borrowBindingKeys.count(source.key));
                 if (sourceIsBorrow && source.key != key &&
                     source.key != staticRootKey) {
                     prov.parents.push_back(
                         ParentLink{source.key, source.path});
                 } else {
                     addRoot(prov,
-                            Root{source.key, source.name, source.path});
+                            Root{source.key, source.name, source.path,
+                                 source.placeRoot});
                 }
             }
         } else if (!definedInFunction.count(key)) {
@@ -864,7 +1114,8 @@ MirBorrowCheckResult checkMirBorrows(
                 for (const Root& root : found->second.roots) {
                     const size_t before = prov.roots.size();
                     addRoot(prov, Root{root.key, root.name,
-                                       joinPath(root.path, parent.path)});
+                                       joinPath(root.path, parent.path),
+                                       root.placeRoot});
                     changed = changed || prov.roots.size() != before;
                 }
             }
@@ -895,7 +1146,8 @@ MirBorrowCheckResult checkMirBorrows(
         if (flow != state.end() && flow->second.present) {
             for (const Root& root : flow->second.roots) {
                 roots.push_back(Root{root.key, root.name,
-                                     joinPath(root.path, event.path)});
+                                     joinPath(root.path, event.path),
+                                     root.placeRoot});
             }
             return roots;
         }
@@ -906,7 +1158,8 @@ MirBorrowCheckResult checkMirBorrows(
         }
         for (const Root& root : found->second.roots) {
             roots.push_back(
-                Root{root.key, root.name, joinPath(root.path, event.path)});
+                Root{root.key, root.name, joinPath(root.path, event.path),
+                     root.placeRoot});
         }
         return roots;
     };
@@ -1128,6 +1381,47 @@ MirBorrowCheckResult checkMirBorrows(
         snap.present = true;
         snap.name = event.createsName;
         snap.mut = event.kind == MirEventKind::BorrowMut;
+        if (event.envOwned) {
+            snap.envKind = EnvKind::EnvOwned;
+            snap.roots.push_back(Root{anonRootKey(event.valueText),
+                                      event.valueText, {}, true});
+            return snap;
+        }
+        if (event.rootPlace) {
+            // Closure-call receiver place root, suppressed for
+            // a proven no-owned-environment receiver.
+            const ProvState* receiver = nullptr;
+            if (!event.key.empty() && event.path.empty()) {
+                const auto found = pre.find(event.key);
+                if (found != pre.end() && found->second.present) {
+                    receiver = &found->second;
+                }
+            } else if (event.key.empty()) {
+                const auto found =
+                    pre.find(tempStateKey(event.valueText));
+                if (found != pre.end() && found->second.present) {
+                    receiver = &found->second;
+                }
+            }
+            if (receiver &&
+                receiver->envKind == EnvKind::ProvenNoEnv) {
+                snap.envKind = EnvKind::ProvenNoEnv;
+                snap.roots.push_back(
+                    Root{staticRootKey, "static text", {}});
+                return snap;
+            }
+            snap.envKind = receiver ? receiver->envKind
+                                    : EnvKind::Unknown;
+            if (!event.key.empty()) {
+                snap.roots.push_back(
+                    Root{event.key, event.name, event.path, true});
+            } else {
+                snap.roots.push_back(
+                    Root{anonRootKey(event.valueText),
+                         event.valueText, event.path, true});
+            }
+            return snap;
+        }
         const auto temp = pre.find(tempStateKey(event.valueText));
         if ((event.key.empty() ||
              event.key.rfind("$name:", 0) == 0) &&
@@ -1149,6 +1443,22 @@ MirBorrowCheckResult checkMirBorrows(
             }
             snap.mut = snap.mut ||
                 event.kind == MirEventKind::BorrowMut;
+            if (event.provenNoEnv &&
+                snap.envKind == EnvKind::Unknown) {
+                snap.envKind = EnvKind::ProvenNoEnv;
+            }
+            if (event.fnCarrier && event.provenanceOnly &&
+                !event.createsKey.empty()) {
+                for (Root& root : snap.roots) {
+                    if (root.placeRoot && isAnonRootKey(root.key)) {
+                        root.key = event.createsKey;
+                        root.name = event.createsName.empty()
+                            ? event.name
+                            : event.createsName;
+                        root.path = event.path;
+                    }
+                }
+            }
             if (!event.createsName.empty()) {
                 snap.name = event.createsName;
             }
@@ -1159,15 +1469,20 @@ MirBorrowCheckResult checkMirBorrows(
             snap.roots.push_back(
                 Root{staticRootKey, "static text", {}});
             snap.mut = false;
+            if (event.provenNoEnv) {
+                snap.envKind = EnvKind::ProvenNoEnv;
+            }
             return snap;
         }
         if (!event.key.empty()) {
             const auto source = pre.find(event.key);
             if (source != pre.end() && source->second.present) {
+                snap.envKind = source->second.envKind;
                 for (const Root& root : source->second.roots) {
                     snap.roots.push_back(Root{
                         root.key, root.name,
-                        joinPath(root.path, event.path)});
+                        joinPath(root.path, event.path),
+                        root.placeRoot});
                 }
                 addParent(snap, event.key);
                 for (const std::string& parent :
@@ -1178,7 +1493,11 @@ MirBorrowCheckResult checkMirBorrows(
                 return snap;
             }
             snap.roots.push_back(
-                Root{event.key, event.name, event.path});
+                Root{event.key, event.name, event.path,
+                     event.fnCarrier});
+            if (event.provenNoEnv) {
+                snap.envKind = EnvKind::ProvenNoEnv;
+            }
             if (borrowBindingKeys.count(event.key)) {
                 addParent(snap, event.key);
                 snap.unresolved = !provenance.count(event.key);
@@ -1254,6 +1573,7 @@ MirBorrowCheckResult checkMirBorrows(
         snap.present = true;
         snap.roots.push_back(Root{staticRootKey, "static text", {}});
         snap.name = name;
+        snap.envKind = EnvKind::ProvenNoEnv;
         return snap;
     };
     const auto unknownSnapshot = [](const std::string& name, bool mut) {
@@ -1299,7 +1619,48 @@ MirBorrowCheckResult checkMirBorrows(
             const bool initIsBorrow = init && !init->key.empty() &&
                 (init->placeKind == MirPlaceKind::Ref ||
                  init->placeKind == MirPlaceKind::RefMut ||
-                 init->placeKind == MirPlaceKind::Carrier);
+                 init->placeKind == MirPlaceKind::Carrier ||
+                 // An Fn-carrier copy (`var g = f`) inherits
+                 // the source closure's environment knowledge,
+                 // so a static copy stays proven no-env.
+                 event.fnCarrier);
+            // Moving an Fn value/container into the target is
+            // an ownership transfer, not a borrow of the
+            // source slot (mirrors the creation collection):
+            // a root at the source slot moves to the target
+            // slot, the source parent link drops, and an
+            // unknown-origin value (parameter) roots at the
+            // target slot itself. A borrow-carrier copy
+            // (init kind Borrow/Read) keeps the source root.
+            const bool fnTransfer = initIsBorrow && event.fnCarrier &&
+                init->kind == MirEventKind::Move &&
+                init->key != event.key;
+            const auto transferSnapshot =
+                [&](ProvState snap, const std::string& targetKey,
+                    const std::string& targetName) {
+                    for (Root& root : snap.roots) {
+                        if (root.key == init->key) {
+                            root.key = targetKey;
+                            root.name = targetName;
+                            root.placeRoot = true;
+                        }
+                    }
+                    std::vector<std::string> parents;
+                    for (const std::string& parent : snap.parents) {
+                        if (parent != init->key &&
+                            parent != targetKey) {
+                            parents.push_back(parent);
+                        }
+                    }
+                    snap.parents = std::move(parents);
+                    if (snap.roots.empty() && !snap.unresolved &&
+                        snap.envKind != EnvKind::ProvenNoEnv) {
+                        snap.roots.push_back(Root{targetKey,
+                                                  targetName, {},
+                                                  true});
+                    }
+                    return snap;
+                };
             if (event.key.empty()) {
                 // Temp slot binding/store (branch result slot).
                 const std::string target = tempStateKey(event.name);
@@ -1318,9 +1679,13 @@ MirBorrowCheckResult checkMirBorrows(
                     } else if (isStaticLiteral(event.valueText)) {
                         state[target] = staticSnapshot(event.name);
                     } else if (initIsBorrow) {
-                        applySnapshot(state, target,
-                                      resolveSource(*init, pre),
-                                      false);
+                        ProvState snap = resolveSource(*init, pre);
+                        if (fnTransfer) {
+                            snap = transferSnapshot(
+                                std::move(snap),
+                                anonRootKey(event.name), event.name);
+                        }
+                        applySnapshot(state, target, snap, false);
                     } else {
                         applySnapshot(
                             state, target,
@@ -1347,7 +1712,7 @@ MirBorrowCheckResult checkMirBorrows(
                 temp->second.present &&
                 event.valueText != event.name;
             if (!borrowTyped && !borrowBindingKeys.count(target) &&
-                !tempPresent) {
+                !tempPresent && !event.fnCarrier) {
                 // Plain owned/plain (re)define: no borrow state.
                 state.erase(target);
                 continue;
@@ -1357,6 +1722,17 @@ MirBorrowCheckResult checkMirBorrows(
                 snap.mut = snap.mut ||
                     event.placeKind == MirPlaceKind::RefMut;
                 snap.name = event.name;
+                if (event.fnCarrier ||
+                    event.placeKind == MirPlaceKind::Owned) {
+                    for (Root& root : snap.roots) {
+                        if (root.placeRoot &&
+                            isAnonRootKey(root.key)) {
+                            root.key = target;
+                            root.name = event.name;
+                            root.path = {};
+                        }
+                    }
+                }
                 applySnapshot(state, target, snap, false);
             } else if (isStaticLiteral(event.valueText)) {
                 state[target] = staticSnapshot(event.name);
@@ -1367,9 +1743,24 @@ MirBorrowCheckResult checkMirBorrows(
                 }
             } else if (initIsBorrow) {
                 ProvState snap = resolveSource(*init, pre);
+                if (fnTransfer) {
+                    snap = transferSnapshot(std::move(snap), target,
+                                            event.name);
+                }
                 snap.mut = snap.mut ||
                     event.placeKind == MirPlaceKind::RefMut;
                 snap.name = event.name;
+                if (event.fnCarrier ||
+                    event.placeKind == MirPlaceKind::Owned) {
+                    for (Root& root : snap.roots) {
+                        if (root.placeRoot &&
+                            isAnonRootKey(root.key)) {
+                            root.key = target;
+                            root.name = event.name;
+                            root.path = {};
+                        }
+                    }
+                }
                 applySnapshot(state, target, snap, false);
             } else {
                 applySnapshot(
@@ -1613,6 +2004,16 @@ MirBorrowCheckResult checkMirBorrows(
                      !borrowBindingKeys.count(event.key)) ||
                     (event.kind == MirEventKind::Define && event.redefine &&
                      !borrowBindingKeys.count(event.key));
+                // Destroying a place that itself roots a live
+                // view (a closure environment slot) conflicts
+                // even when that place is a borrow carrier
+                // whose ordinary drop destroys no root storage.
+                const bool destroysPlace =
+                    event.kind == MirEventKind::Mutate ||
+                    event.kind == MirEventKind::Move ||
+                    event.kind == MirEventKind::Drop ||
+                    (event.kind == MirEventKind::Define &&
+                     event.redefine);
                 // A borrow landing in a temp slot (projection
                 // step `ref mut local.db` on the way to
                 // `local.db.port`) is not yet a borrow anyone
@@ -1623,7 +2024,7 @@ MirBorrowCheckResult checkMirBorrows(
                      event.kind == MirEventKind::BorrowMut) &&
                     !(event.createsKey.empty() &&
                       !event.createsName.empty());
-                if (!destroys && !createsBorrow) {
+                if (!destroys && !createsBorrow && !destroysPlace) {
                     continue;
                 }
                 // Keyless events only act on a root when they
@@ -1677,15 +2078,43 @@ MirBorrowCheckResult checkMirBorrows(
                             continue;
                         }
                         bool overlaps = false;
-                        for (const Root& eventRoot : eventRoots) {
-                            overlaps = overlaps ||
-                                (root.key == eventRoot.key &&
-                                 pathsOverlap(root.path, eventRoot.path));
+                        if (event.kind == MirEventKind::Move) {
+                            // Moving a place transfers that
+                            // place; it does not destroy the
+                            // owners the place merely captures
+                            // or borrows through (a closure
+                            // capturing a Span, a container of
+                            // closures, the Fn transfer target
+                            // inheriting those roots). Only a
+                            // live borrow rooted at the moved
+                            // place itself (or its anonymous
+                            // temporary slot) conflicts; a
+                            // view rooted at the place's
+                            // environment slot is the
+                            // placeOverlaps case below.
+                            const std::string movedKey =
+                                event.key.empty()
+                                    ? anonRootKey(event.name)
+                                    : event.key;
+                            overlaps = root.key == movedKey &&
+                                pathsOverlap(root.path, event.path);
+                        } else {
+                            for (const Root& eventRoot : eventRoots) {
+                                overlaps = overlaps ||
+                                    (root.key == eventRoot.key &&
+                                     pathsOverlap(root.path,
+                                                  eventRoot.path));
+                            }
                         }
-                        if (!overlaps) {
+                        const bool placeOverlaps = destroysPlace &&
+                            root.placeRoot && root.key == event.key &&
+                            pathsOverlap(root.path, event.path);
+                        if (destroys ? !overlaps && !placeOverlaps
+                                     : createsBorrow ? !overlaps
+                                                     : !placeOverlaps) {
                             continue;
                         }
-                        if (destroys) {
+                        if (destroys || placeOverlaps) {
                             const std::string destroyKey =
                                 borrowKey + "|" + root.key + "|" +
                                 std::to_string(event.span.line) + ":" +

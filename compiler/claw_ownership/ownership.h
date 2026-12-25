@@ -320,6 +320,27 @@ private:
     // those tokens with its own binding key, which is what
     // makes the closure binding the borrow carrier.
     std::vector<std::vector<size_t>> pendingClosureCaptureFrames;
+    // What is proven about the owned environment a closure
+    // carrier binding may hold, by backend binding key. A
+    // borrow/static/plain/carrier-only literal proves no
+    // owned environment, so a call result does not root at
+    // the closure slot and rebinding it stays legal; a move
+    // capture of owned storage may return a view into the
+    // environment, so the result also borrows the slot
+    // itself. Parameters, payloads, and fields are Unknown:
+    // the slot root is added conservatively in acquire, but
+    // the candidate set stays unproven for merges. Updates
+    // are monotonic (a rebind never proves a slot that may
+    // have held an owned environment on another path).
+    enum class ClosureEnvKnowledge {
+        Unknown,
+        ProvenNoEnv,
+        ProvenEnvMay,
+    };
+    std::unordered_map<std::string, ClosureEnvKnowledge>
+        closureEnvKnowledgeByKey;
+    ClosureEnvKnowledge closureEnvKnowledgeOf(
+        const Expr* expr) const;
     // Capture tokens whose owner binding left its scope before
     // any carrier adopted the closure (a branch-local owner
     // whose container value flows out of an `if`/`pick`

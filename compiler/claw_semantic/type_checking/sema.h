@@ -36,6 +36,7 @@ struct IfExpr;
 struct PickExpr;
 struct PickBranch;
 struct ClosureExpr;
+struct BinaryExpr;
 struct FStringExpr;
 struct MemberExpr;
 
@@ -100,6 +101,12 @@ public:
     std::optional<MethodSignature> lookupMethodSignature(const Expr* callee,
         std::optional<size_t> argCount = std::nullopt) const;
     const ResolvedType* lookupExprType(const Expr* expr) const;
+    // Operator method signature recorded for a binary/unary
+    // expression, specialized at its instantiation when the
+    // resolved implementation's equation proves a subset.
+    // Nullptr for a plain scalar operator with no method.
+    const FunctionSignature* lookupOperatorSignature(
+        const Expr* expr) const;
     bool isPlaceExpression(const Expr* expr) const;
     const ShapeInfo* lookupShape(const std::string& name) const;
     const ChoiceInfo* lookupChoice(const std::string& name) const;
@@ -158,6 +165,25 @@ private:
     // Local carrier-returning declarations by identity.
     std::unordered_map<std::string, ViewReturnEquation>
         viewReturnEquations;
+    // Borrow-from-temporary checks deferred until call
+    // return summaries are specialized per instantiation:
+    // a temporary passed to a generic/contract dispatch
+    // whose resolved implementation never returns it is
+    // legal, and that subset is only known once every body
+    // (and the implementation it resolves to) is analyzed.
+    // The check is re-run after specialization with the
+    // per-call signatures; a still-borrowed temporary
+    // reports the same CAT0114 at the same node.
+    struct PendingTemporaryBorrow {
+        const Expr* expr = nullptr;
+        const AstNode* node = nullptr;
+        std::string message;
+        // Return node whose equation-escape diagnostic this
+        // pending check replaces, so refine does not report
+        // the same escape twice.
+        const AstNode* suppressNode = nullptr;
+    };
+    std::vector<PendingTemporaryBorrow> pendingTemporaryBorrows;
     int loopDepth = 0;
     int rawDepth = 0;
     // > 0 while analyzing a branch/loop/short-circuit operand
@@ -413,6 +439,89 @@ private:
     ResolvedType analyzeTryOperand(
         Expr* operand, const ResolvedType* declaredOkType,
         bool autoPropagate);
+    // Bare-case context determination (in sema_bare_names.cpp):
+    // the same expected-type rule at the remaining positions
+    // whose context can prove one type -- a method receiver
+    // (the method, its arity, its arguments, and the expected
+    // result select among the choices declaring the case), a
+    // closure body/return (the expected `fn` type, a sibling
+    // closure/return, or a generic binding), the left operand
+    // of `is` (the variant tag), both operands of a comparison
+    // or operator method, and a `Show` position (`println`,
+    // f-string interpolation). A candidate is only ever
+    // constructed when the context selects exactly one fully
+    // determined type; the case name's uniqueness alone never
+    // determines it, an ambiguous context keeps one CAT0116
+    // root naming the candidates, a sole candidate whose
+    // method/tag/argument disagrees keeps the ordinary precise
+    // diagnostic for that disagreement, and a local variable
+    // of the same name always wins. Candidate generation and
+    // type peeking are pure: the expression is still analyzed
+    // exactly once, against the determined type.
+    std::vector<ResolvedType> bareCaseConstructCandidates(
+        Expr* expr) const;
+    std::optional<ResolvedType> peekBareCaseExprType(
+        Expr* expr) const;
+    bool bareCaseExprShadowed(Expr* expr) const;
+    // Analyze a method-call receiver, determining a bare-case
+    // receiver from the method context when it proves one
+    // type. `handledError` is set when an ambiguous or
+    // undetermined receiver already reported its one root
+    // error (receiver and arguments analyzed in suppressed
+    // form), so the caller must not resolve the method again.
+    ResolvedType analyzeMethodReceiver(
+        CallExpr* call, MemberExpr* member,
+        const ResolvedType* expectedType, bool& handledError);
+    // `value is variant` with a bare-case left operand: the
+    // tag and the case jointly determine the choice.
+    ResolvedType analyzeIsExpr(BinaryExpr* binary);
+    // A bare case in a `Show` position: the contract selects
+    // among the declaring choices. Returns true when it
+    // handled the expression (determined, ambiguous, or a
+    // sole candidate without `Show` analyzed for the ordinary
+    // diagnostic); false leaves plain analysis in place.
+    bool analyzeBareCaseShowContext(Expr* expr,
+                                    ResolvedType& type,
+                                    bool printContext);
+    // A condition operand: a sole bare-case candidate is
+    // analyzed as its choice so the Bool mismatch names it, an
+    // ambiguous one reports one CAT0116 root, and a call
+    // condition receives the Bool expected result so a method
+    // receiver can be selected by it.
+    ResolvedType analyzeConditionExpr(Expr* expr);
+    // Preset expected type for a bare-case operand of a
+    // binary/unary/index/scan context whose own type is
+    // already fixed (Bool, USize, an operator method's
+    // parameter): the sole construct candidate, or nullopt
+    // with `ambiguous` set when several candidates remain
+    // (the caller reports one CAT0116 root through
+    // reportBareCaseAmbiguous and analyzes with the first).
+    std::optional<ResolvedType> bareCaseSoleCandidate(
+        Expr* expr, bool& ambiguous) const;
+    void reportBareCaseAmbiguous(
+        Expr* expr, const std::vector<ResolvedType>& candidates,
+        const std::string& contextPhrase);
+    // A bare-case operand of a context that itself rejects
+    // every candidate type (unary operator, borrow target,
+    // index value, scan iterable, range bound): a sole
+    // candidate is analyzed as its type so the ordinary
+    // mismatch names it, several candidates keep one
+    // CAT0116 root. Returns true when handled. Never used
+    // where the sole candidate would be accepted merely
+    // because its case has one owner.
+    bool analyzeBareCaseOperand(Expr* expr, ResolvedType& type,
+                                const std::string& contextPhrase);
+    // Result-position expressions of a closure body (explicit
+    // returns plus the block tail, or the body expression),
+    // for bare-case collection and return-sibling inference.
+    static void collectClosureResultExprs(
+        ClosureExpr* closure, std::vector<Expr*>& out);
+    // A bare-case construct with no determining context at
+    // all (an unannotated binding): one CAT0116 root naming
+    // the determined-by-nothing type to annotate, instead of
+    // a cascade per nested case. Returns true when handled.
+    bool analyzeBareConstructWithoutContext(Expr* expr,
+                                            ResolvedType& type);
     bool rejectBareMemberValue(MemberExpr* member, ResolvedType& type);
     bool rejectBareIndexValue(IndexExpr* index, ResolvedType& type);
     bool rejectBareNameCall(CallExpr* call, ResolvedType& type);
@@ -551,6 +660,48 @@ private:
     // fixpoint and rewrite the signatures (and recorded
     // method-call signatures) with the exact may-sets.
     void refineViewReturnSummaries();
+    // Re-evaluate every recorded generic/method/operator
+    // call's return equation at its instantiation and
+    // record the exact proven subset per call site.
+    void specializeCallReturnSources();
+    // Report CAT0114 for a carrier borrowing a temporary,
+    // or defer the verdict when a dispatch inside the
+    // expression may yet prove the temporary is not a
+    // source. Returns true when an error was reported or
+    // deferred (the caller treats the value as rejected
+    // for control flow either way).
+    bool checkBorrowFromTemporary(
+        const Expr* expr, const AstNode* node,
+        const std::string& message,
+        const AstNode* suppressNode = nullptr);
+    void recheckPendingTemporaryBorrows();
+    // Declaration signature by module-qualified identity,
+    // searching local/imported registrations and imported
+    // module items. Nullptr when no such declaration is
+    // visible in this module.
+    const FunctionSignature* findSignatureByIdentity(
+        const std::string& identity) const;
+    // Evaluate a symbolic return equation under type
+    // bindings (a declaration's own parameters for its
+    // collapsed summary, concrete arguments for one call
+    // instantiation), assumed bounds for generic receivers
+    // that stay unresolved, and a sibling-equation registry.
+    // Contract dispatch resolves to the one admitted
+    // implementation and evaluates its equation; anything
+    // unresolvable keeps the term's complete conservative
+    // set. Nullopt when a selected input is unproven (the
+    // result may borrow a local owner: an escape at a
+    // return, a conservative keep at a call site).
+    // `stable` is false only when the fixpoint cap was hit,
+    // in which case no exact claim may be made either way.
+    std::optional<std::set<size_t>> evaluateViewSourceEquation(
+        const ViewSourceExpr& expr,
+        const std::unordered_map<std::string, ResolvedType>&
+            bindings,
+        const std::vector<BoundInfo>& assumedBounds,
+        const std::unordered_map<std::string,
+                                 ViewReturnEquationInfo>& registry,
+        bool* stable = nullptr) const;
     bool canBorrowAsView(const ResolvedType& from, const ResolvedType& to) const;
     bool canPassArgumentType(Expr* expr, const ResolvedType& from, const ResolvedType& to) const;
     bool canBorrowExprAsRefMut(const Expr* expr) const;

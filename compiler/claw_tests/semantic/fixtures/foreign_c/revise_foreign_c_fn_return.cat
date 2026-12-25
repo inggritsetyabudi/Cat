@@ -1,0 +1,7 @@
+foreign c {
+    fn make_view(value: Int32) -> fn() -> Str
+}
+
+fn main() {
+    println(1)
+}

@@ -1,8 +1,14 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
+
+namespace llvm {
+class LLVMContext;
+class Module;
+} // namespace llvm
 
 namespace claw::native::runtime {
 
@@ -22,6 +28,13 @@ const RuntimeManifest& runtimeManifest();
 
 // Throws std::runtime_error on target/ABI mismatch; no fallback.
 void validateRuntimeTarget(std::string_view expectedTargetTriple);
+
+// Builds the runtime module in the caller's LLVMContext (validating
+// the target first; throws on mismatch, no fallback). The release
+// whole-program path links this module into the program module in
+// the same context instead of emitting a separate runtime object.
+std::unique_ptr<llvm::Module> buildRuntimeModule(
+    llvm::LLVMContext& context, std::string_view expectedTargetTriple);
 
 // Builds the runtime module, verifies it, and emits the relocatable
 // object to `path` (staging file owned by the caller).

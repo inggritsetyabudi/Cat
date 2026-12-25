@@ -3,7 +3,9 @@
 #include "claw_backend/codegen/direct/admission.h"
 #include "claw_backend/codegen/direct/builder.h"
 #include "claw_backend/codegen/direct/monomorphize.h"
+#include "claw_backend/codegen/llvm.h"
 #include "claw_backend/codegen/native_object_internal.h"
+#include "claw_native/src/runtime_object.h"
 
 #include <unordered_map>
 
@@ -48,7 +50,18 @@ std::string emitDirectNativeObject(
     // optimize is the release profile from the driver; Arena
     // get/get_mut debug checks follow it.
     auto module = direct::build_direct_module(admitted, context, optimize);
-    return finishNativeModule(std::move(module), output, optimize);
+    if (optimize) {
+        // Release whole-program: build the runtime in the same
+        // context and finish program+runtime as one merged module
+        // (internalize + globaldce + O2). The emitted .cat.o then
+        // already contains the reachable runtime; the driver links
+        // it alone. Debug keeps the separate runtime object.
+        auto runtime = claw::native::runtime::buildRuntimeModule(
+            context, nativeTargetTriple());
+        return finishWholeProgramModule(
+            std::move(module), std::move(runtime), output);
+    }
+    return finishNativeModule(std::move(module), output, false);
 }
 
 std::string emitDirectNativeIr(

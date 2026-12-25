@@ -650,6 +650,44 @@ bool expressionReturnsBorrowFromOwnedTemporary(const SemanticAnalyzer& sema, con
     if (!resultType || !hasBorrowedStorageType(*resultType)) {
         return false;
     }
+    if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
+        // An operator carrier borrows exactly the operands
+        // its (possibly specialized) may-set names: a
+        // temporary operand outside the set is destroyed
+        // without dangling the result.
+        const FunctionSignature* signature =
+            sema.lookupOperatorSignature(expr);
+        if (!signature) {
+            return false;
+        }
+        const Expr* operands[2] = {binary->left.get(),
+                                   binary->right.get()};
+        for (size_t i = 0; i < 2; ++i) {
+            if (!signature->viewReturnSourceIncludes(i)) {
+                continue;
+            }
+            if (isOwnedTemporaryExpression(sema, operands[i]) ||
+                expressionReturnsBorrowFromOwnedTemporary(
+                    sema, operands[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+        return blockTailReturnsBorrowFromOwnedTemporary(
+                   sema, ifExpr->thenBlock.get()) ||
+            blockTailReturnsBorrowFromOwnedTemporary(
+                sema, ifExpr->elseBlock.get());
+    }
+    if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
+        return std::any_of(
+            pick->branches.begin(), pick->branches.end(),
+            [&](const PickBranch& branch) {
+                return blockTailReturnsBorrowFromOwnedTemporary(
+                    sema, branch.body.get());
+            });
+    }
     if (const auto* member = dynamic_cast<const MemberExpr*>(expr)) {
         return expressionReturnsBorrowFromOwnedTemporary(sema, member->object.get());
     }

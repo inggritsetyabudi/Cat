@@ -327,8 +327,44 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 fnType = symbol->type;
                 analyzeExpr(call->callee.get());
             }
-        } else if (dynamic_cast<ClosureExpr*>(call->callee.get())) {
-            fnType = analyzeExpr(call->callee.get());
+        } else if (auto* closureCallee =
+                       dynamic_cast<ClosureExpr*>(call->callee.get())) {
+            // The expected result determines the closure's
+            // return type (`val c: Color = (|| green)()`), and
+            // the argument types determine its unannotated
+            // parameters; annotated parameters keep their own
+            // spelling. Without both, plain analysis keeps the
+            // ordinary CAT0116/CAT0117 roots.
+            std::optional<ResolvedType> expectedFn;
+            if (expectedType && !expectedType->isUnknown() &&
+                !expectedType->isOpaqueExternal() &&
+                call->args.size() == closureCallee->params.size()) {
+                ResolvedType fn;
+                fn.name = "Fn";
+                fn.category = TypeCategory::Plain;
+                bool determined = true;
+                for (size_t i = 0; i < closureCallee->params.size();
+                     ++i) {
+                    if (closureCallee->params[i].type) {
+                        fn.params.push_back(makeUnknownType(
+                            closureCallee->params[i].name));
+                    } else if (const auto peek =
+                                   peekBareCaseExprType(
+                                       call->args[i].get())) {
+                        fn.params.push_back(*peek);
+                    } else {
+                        determined = false;
+                        break;
+                    }
+                }
+                if (determined) {
+                    fn.params.push_back(*expectedType);
+                    expectedFn = fn;
+                }
+            }
+            fnType = expectedFn.has_value()
+                ? analyzeExpr(call->callee.get(), &*expectedFn)
+                : analyzeExpr(call->callee.get());
         } else if (dynamic_cast<CallExpr*>(call->callee.get()) ||
                    dynamic_cast<IfExpr*>(call->callee.get()) ||
                    dynamic_cast<PickExpr*>(call->callee.get()) ||
@@ -933,8 +969,15 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (staticPoolReceiver && member->member == "take") {
                 staticTakeReceiver = member->object.get();
             }
-            const ResolvedType receiverType = analyzeExpr(member->object.get());
+            bool receiverHandledError = false;
+            const ResolvedType receiverType = analyzeMethodReceiver(
+                call, member, expectedType, receiverHandledError);
             staticTakeReceiver = previousStaticTakeReceiver;
+            if (receiverHandledError) {
+                type = makeUnknownType();
+                analysisResult.exprTypes[call] = type;
+                return true;
+            }
             if (member->member == "take" && !staticReceiver &&
                 receiverType.name == "Pool") {
                 for (auto& arg : call->args) {
@@ -1246,12 +1289,30 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         }
     }
 
+    if (signature && !methodSignature.has_value() &&
+        signature->viewReturnSourceExpr.has_value() &&
+        typeCarriesBorrow(signature->returnType)) {
+        // An imported declaration's equation travels in its
+        // signature; record the call site so specialization
+        // can re-evaluate it here (a concrete exported
+        // forward to a generic dispatch narrows only at
+        // this call, in this module's implementation
+        // registry). A local declaration's equation is
+        // attached at refine and its collapsed summary is
+        // already exact, so it needs no per-call copy.
+        FunctionSignature recorded = *signature;
+        recorded.enclosingBounds = currentBounds;
+        analysisResult.callFunctionSignatures[call->callee.get()] =
+            std::move(recorded);
+    }
     if (methodSignature.has_value()) {
         // Record the resolution made with the current generic
         // context active, and prove the bounds a generic implements
         // block carries (PRD section 22 point 2).
+        MethodSignature recordedMethod = *methodSignature;
+        recordedMethod.function.enclosingBounds = currentBounds;
         analysisResult.callMethodSignatures[call->callee.get()] =
-            *methodSignature;
+            std::move(recordedMethod);
         checkBoundChecks(
             methodSignature->boundChecks, call,
             "method '" + methodSignature->name + "' of '" +
@@ -1335,7 +1396,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         std::unordered_map<std::string, std::string> scopeBindings;
         for (size_t i = 0; i < call->args.size(); ++i) {
             const ResolvedType* paramType = i < signature->paramTypes.size() ? &signature->paramTypes[i] : nullptr;
-            ResolvedType argType = analyzeExpr(call->args[i].get(), paramType);
+            ResolvedType argType;
+            if (!isBuiltinPrint ||
+                !analyzeBareCaseShowContext(call->args[i].get(), argType,
+                                            true)) {
+                argType = analyzeExpr(call->args[i].get(), paramType);
+            }
             // A storing builtin (`push`/`try_push`/`replace` into
             // a Vec/Array, `alloc`/`try_alloc` into an Arena/Pool)
             // keeps its argument in the receiver: storing a

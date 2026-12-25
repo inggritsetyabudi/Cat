@@ -1,0 +1,324 @@
+// Return carrier dari kontrak bound, subset eksak per
+// instansiasi (25 Des 2026): definisi generik tetap
+// konservatif (semua input bertipe borrow), tetapi call
+// site konkret membuktikan subset dari persamaan badan
+// implementasi tunggal yang diizinkan overlap rule.
+// Holder mengembalikan argumen, Selfish receiver, Staticish
+// tidak keduanya; mutasi non-sumber selagi carrier hidup
+// sah untuk masing-masing, dan pasangan berbahaya ada di
+// fixture revise_bad_borrow_return_contract_*.
+contract Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+contract ViewerOf[T] {
+    fn view_of(self: ref, other: ref Vec[T]) -> Maybe[Span[T]]
+}
+
+contract Texter {
+    fn text(self: ref, other: ref String) -> Str
+}
+
+contract Adder {
+    fn add(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+shape Holder {
+    values: Vec[Int32]
+    value: Int32
+    name: String
+}
+
+shape Selfish {
+    values: Vec[Int32]
+    value: Int32
+    name: String
+}
+
+shape Staticish {
+    values: Vec[Int32]
+    value: Int32
+    name: String
+}
+
+shape Box[T] {
+    inner: T
+}
+
+shape Pair[T] {
+    inner: T
+    values: Vec[Int32]
+}
+
+implements Holder with Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+implements Selfish with Viewer {
+    fn maybe_view(self: ref, _: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+}
+
+implements Staticish with Viewer {
+    fn maybe_view(self: ref, _: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return None
+    }
+}
+
+implements Box[T] with Viewer with T: Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return self.inner.maybe_view(other)
+    }
+}
+
+// Impl generik yang subsetnya mengecualikan receiver:
+// bound T: Viewer harus dibuktikan dari bound enclosing
+// saat instansiasi parsial Pair[T] di badan generik.
+implements Pair[T] with Viewer with T: Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+implements Holder with ViewerOf[Int32] {
+    fn view_of(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+implements Holder with Texter {
+    fn text(self: ref, other: ref String) -> Str {
+        return other.as_str()
+    }
+}
+
+implements Selfish with Texter {
+    fn text(self: ref, _: ref String) -> Str {
+        return self.name.as_str()
+    }
+}
+
+implements Holder with Adder {
+    fn add(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+implements Selfish with Adder {
+    fn add(self: ref, _: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+}
+
+implements Holder {
+    fn make_view(other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+        return if flag { Some(other.span()) } else { Some(third.span()) }
+    }
+}
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn grab[T](h: ref T, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return if flag { h.maybe_view(other) } else { Some(third.span()) }
+}
+
+fn grab2[T](h: ref T, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return grab(ref h, other, third, flag)
+}
+
+fn walk[T](h: ref T, a: ref Vec[Int32], b: ref Vec[Int32], n: Int32) -> Maybe[Span[Int32]] with T: Viewer {
+    if n == 0 { return h.maybe_view(a) }
+    return walk(ref h, ref b, ref a, n - 1)
+}
+
+// Instansiasi parsial di badan definisi generik: subset
+// {other, third} terbukti dari bound T: Viewer, jadi
+// pair.values boleh mutasi selagi carrier hidup.
+fn outer_pair[T](pair: ref mut Pair[T], other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Int32 with T: Viewer {
+    val m = grab(ref pair, other, third, flag)
+    pair.values.push(20)
+    return read_maybe(m) + pair.values[1]
+}
+
+fn outer_pair_method[T](pair: ref mut Pair[T], other: ref Vec[Int32]) -> Int32 with T: Viewer {
+    val m = pair.maybe_view(other)
+    pair.values.push(21)
+    return read_maybe(m) + pair.values[2]
+}
+
+fn grab_of[T](h: ref T, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: ViewerOf[Int32] {
+    return if flag { h.view_of(other) } else { Some(third.span()) }
+}
+
+fn grab_text[T](h: ref T, other: ref String, third: ref String, flag: Bool) -> Str with T: Texter {
+    return if flag { h.text(other) } else { third.as_str() }
+}
+
+fn plus[T](x: ref T, other: ref Vec[Int32]) -> Maybe[Span[Int32]] with T: Adder {
+    return x + other
+}
+
+fn plus_local[T](x: ref T, other: ref Vec[Int32], fourth: ref mut Vec[Int32]) -> Int32 with T: Adder {
+    val m = x + other
+    fourth.push(40)
+    return read_maybe(m) + fourth[1]
+}
+
+fn forward_holder(h: ref Holder, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return grab(ref h, other, third, flag)
+}
+
+fn local_nonsource(other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var local = Holder { values: vec[7], value: 7, name: "local".to_string() }
+    return grab(ref local, other, third, flag)
+}
+
+fn make_holder() -> Holder {
+    return Holder { values: vec[7], value: 7, name: "temp".to_string() }
+}
+
+fn make_box() -> Box[Holder] {
+    return Box { inner: make_holder() }
+}
+
+fn take(m: Maybe[Span[Int32]], x: ref mut Vec[Int32]) -> Int32 {
+    x.push(30)
+    return read_maybe(m) + x[1]
+}
+
+fn main() -> Int32 {
+    var h = Holder { values: vec[1], value: 41, name: "holder".to_string() }
+    var s = Selfish { values: vec[2], value: 42, name: "selfish".to_string() }
+    var st = Staticish { values: vec[3], value: 43, name: "static".to_string() }
+    var b = vec[20]
+    var c = vec[30]
+    val yes = b.len() == 1
+    val no = b.len() == 9
+
+    // Holder: sumber {b, c}; h bukan sumber.
+    val m1 = grab(ref h, ref b, ref c, yes)
+    h.values.push(10)
+    println(read_maybe(m1) + h.values[1])
+
+    // Selfish: sumber {s, c}; b bukan sumber.
+    val m2 = grab(ref s, ref b, ref c, yes)
+    b.push(21)
+    println(read_maybe(m2) + b[1])
+
+    // Staticish: sumber {c} saja.
+    val m3 = grab(ref st, ref b, ref c, yes)
+    st.values.push(11)
+    b.push(22)
+    println(read_maybe(m3) + st.values[1] + b[2])
+
+    // Generic impl Box[Holder]: sumber {b, c}; box bukan.
+    var box: Box[Holder] = Box { inner: Holder { values: vec[4], value: 44, name: "box".to_string() } }
+    val m4 = box.maybe_view(ref b)
+    box.inner.values.push(12)
+    println(read_maybe(m4) + box.inner.values[1])
+
+    // Box[Selfish]: sumber {box2}; b bukan sumber.
+    var box2: Box[Selfish] = Box { inner: Selfish { values: vec[5], value: 45, name: "box2".to_string() } }
+    val m5 = box2.maybe_view(ref b)
+    b.push(23)
+    println(read_maybe(m5) + b[3])
+
+    // Nested generic forwarding.
+    val m6 = grab2(ref h, ref b, ref c, no)
+    h.values.push(13)
+    println(read_maybe(m6) + h.values[2])
+
+    // Rekursi generik swap a/b: sumber {b, c}; h bukan.
+    val m7 = walk(ref h, ref b, ref c, 2)
+    h.values.push(14)
+    println(read_maybe(m7) + h.values[3])
+
+    // Grab atas Box[Holder] sebagai T.
+    val m8 = grab(ref box, ref b, ref c, yes)
+    box.inner.values.push(15)
+    println(read_maybe(m8) + box.inner.values[2])
+
+    // Kontrak berargumen tipe.
+    val m9 = grab_of(ref h, ref b, ref c, yes)
+    h.value = 51
+    println(read_maybe(m9) + h.value)
+
+    // Carrier Str: Holder sumber {sb, sc}; h bukan.
+    var sb: String = "bee".to_string()
+    var sc: String = "cee".to_string()
+    val t1 = grab_text(ref h, ref sb, ref sc, yes)
+    h.name = "renamed".to_string()
+    println(t1.len() + h.name.len())
+
+    // Str Selfish: sumber {s, sc}; sb bukan.
+    val t2 = grab_text(ref s, ref sb, ref sc, yes)
+    sb = "beee".to_string()
+    println(t2.len() + sb.len())
+
+    // Operator bound return: Holder sumber {b}; h bukan.
+    val m10 = plus(ref h, ref b)
+    h.values.push(16)
+    println(read_maybe(m10) + h.values[4])
+
+    // Operator bound lokal: owner keempat bukan kandidat.
+    var d = vec[40]
+    println(plus_local(ref h, ref b, ref mut d))
+
+    // Forwarding konkret + local non-sumber escape.
+    val m11 = forward_holder(ref h, ref b, ref c, yes)
+    h.values.push(17)
+    println(read_maybe(m11) + h.values[5])
+    val m12 = local_nonsource(ref b, ref c, no)
+    println(read_maybe(m12))
+
+    // Temporary non-sumber: receiver Box temporary yang
+    // implementasinya tidak mengembalikan receiver.
+    val m13 = make_box().maybe_view(ref b)
+    println(read_maybe(m13))
+
+    // By-value carrier + ref mut non-sumber.
+    println(take(grab(ref h, ref b, ref c, yes), ref mut h.values))
+
+    // Pick scrutinee: mutasi non-sumber di cabang.
+    pick grab(ref h, ref b, ref c, yes) {
+        Some(v) {
+            h.values.push(18)
+            println(v[0] + h.values[7])
+        }
+        None { println(9) }
+    }
+
+    // Merge None + copy/rebind melepas sumber.
+    var m14: Maybe[Span[Int32]] = if yes { grab(ref h, ref b, ref c, yes) } else { None }
+    h.values.push(19)
+    println(read_maybe(m14) + h.values[8])
+    val copy = m14
+    println(read_maybe(copy))
+    m14 = None
+    b.push(24)
+    c.push(31)
+    println(b[4] + c[1])
+
+    var pair: Pair[Holder] = Pair { inner: Holder { values: vec[6], value: 46, name: "pair".to_string() }, values: vec[60] }
+    println(outer_pair(ref mut pair, ref b, ref c, yes))
+    println(outer_pair_method(ref mut pair, ref b))
+
+    // Static associated carrier: sumber {b, c}; h bukan.
+    val m16 = Holder.make_view(ref b, ref c, yes)
+    h.values.push(22)
+    println(read_maybe(m16) + h.values[9])
+
+    // Alias field: other = h.values, mutasi h.value sah.
+    val m15 = grab(ref h, ref h.values, ref c, yes)
+    h.value = 52
+    println(read_maybe(m15) + h.value)
+    return 0
+}

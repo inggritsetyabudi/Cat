@@ -160,6 +160,8 @@ borrow_carrier_merge_call_candidate_output="$ARTIFACT_DIR/revise_borrow_carrier_
 borrow_carrier_merge_mayset_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_mayset.exe"
 borrow_return_merge_mayset_output="$ARTIFACT_DIR/revise_borrow_return_merge_mayset.exe"
 borrow_return_merge_workspace_output="$ARTIFACT_DIR/revise_borrow_return_merge_workspace.exe"
+borrow_return_contract_subset_output="$ARTIFACT_DIR/revise_borrow_return_contract_subset.exe"
+borrow_return_contract_subset_workspace_output="$ARTIFACT_DIR/revise_borrow_return_contract_subset_workspace.exe"
 borrow_carrier_merge_audit_legal_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_audit_legal.exe"
 borrow_carrier_rebind_payloadless_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_payloadless.exe"
 borrow_carrier_rebind_call_candidates_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_call_candidates.exe"
@@ -888,6 +890,24 @@ expect_generated_ll "$borrow_return_merge_workspace_output"
 borrow_return_merge_workspace_stdout="$(normalize_stdout "$borrow_return_merge_workspace_output")"
 if [[ "$borrow_return_merge_workspace_stdout" != $'32\n33\n33\n35\n40' ]]; then
   echo "borrow return merge workspace native build produced unexpected output: $borrow_return_merge_workspace_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_return_contract_subset.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_return_contract_subset.cat" "$borrow_return_contract_subset_output" >/dev/null
+expect_generated_ll "$borrow_return_contract_subset_output"
+borrow_return_contract_subset_stdout="$(normalize_stdout "$borrow_return_contract_subset_output")"
+if [[ "$borrow_return_contract_subset_stdout" != $'30\n23\n42\n32\n28\n43\n34\n35\n71\n10\n11\n36\n60\n37\n30\n20\n30\n38\n39\n20\n55\n40\n41\n42\n53' ]]; then
+  echo "borrow return contract subset native build produced unexpected output: $borrow_return_contract_subset_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_return_contract_subset_workspace"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_return_contract_subset_workspace" "$borrow_return_contract_subset_workspace_output" >/dev/null
+expect_generated_ll "$borrow_return_contract_subset_workspace_output"
+borrow_return_contract_subset_workspace_stdout="$(normalize_stdout "$borrow_return_contract_subset_workspace_output")"
+if [[ "$borrow_return_contract_subset_workspace_stdout" != $'30\n23\n31\n32\n33' ]]; then
+  echo "borrow return contract subset workspace native build produced unexpected output: $borrow_return_contract_subset_workspace_stdout" >&2
   exit 1
 fi
 

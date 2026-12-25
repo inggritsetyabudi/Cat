@@ -210,8 +210,10 @@ CASES = [
      "fn identity[T](value: T) -> T { return value }\n"
      "fn main() {\n    val color = identity(green)\n"
      "    println(1)\n}\n", True,
-     "error[CAT0116]: `green` is a case of choice `Color`, not a variable",
-     None, "annotate the binding, for example `val value: Color = green`",
+     "error[CAT0116]: `identity(...)` is constructed where the "
+     "expected type is known",
+     None, "annotate the binding, for example "
+     "`val value: Color = identity(...)`",
      "CAT0117"),
     ("valid_control",
      "fn main() {\n    val count: Int32 = 3\n    println(count)\n}\n", False,

@@ -1,0 +1,47 @@
+// `is` mismatch: the case and the tag belong to different choices, CAT0101 naming both sides.
+@derive(Show)
+choice Color { red green blue }
+@derive(Show)
+choice Shape { none other }
+choice Signal { none level(Int32) }
+@derive(Show)
+choice Flag[T] { on(T) off }
+implements Color {
+    fn code(self: ref) -> Int32 {
+        return pick self { red { 1 } green { 2 } blue { 3 } }
+    }
+}
+implements Shape {
+    fn code(self: ref) -> Int32 {
+        return pick self { none { 10 } other { 20 } }
+    }
+}
+implements Signal {
+    fn code(self: ref, bonus: Int32) -> Int32 { return bonus }
+    fn label(self: ref) -> String { return "signal".to_string() }
+}
+implements Color with Equal {
+    fn equal(self: ref, other: ref Color) -> Bool {
+        return pick self {
+            red { other is red }
+            green { other is green }
+            blue { other is blue }
+        }
+    }
+}
+implements Shape with Equal {
+    fn equal(self: ref, other: ref Shape) -> Bool {
+        return pick self { none { other is none } other { other is other } }
+    }
+}
+implements Signal with Equal {
+    fn equal(self: ref, other: ref Signal) -> Bool {
+        return pick self { none { other is none } level(v) { other is level } }
+    }
+}
+fn make() -> Color { return red }
+fn make_shape() -> Shape { return other }
+fn main() -> Int32 {
+    println(green is level)
+    return 0
+}

@@ -36,6 +36,17 @@ echo ""
 echo "=== Running C@ Property/Fuzz Gate (deterministic seed) ==="
 python3 "$SCRIPT_DIR/fuzz/run_property_fuzz_gate.py"
 echo ""
+echo "=== Running C@ Coverage-Guided Fuzz Gate (libFuzzer, fixed seed) ==="
+# Needs the dedicated instrumented harness build (build-fuzz,
+# -DCLAW_BUILD_FUZZ_HARNESS=ON); the product build cannot carry
+# SanitizerCoverage. Skipped loudly, never silently, when the
+# harness path is not provided.
+if [ -n "${CLAW_FUZZ_EXE:-}" ]; then
+python3 "$SCRIPT_DIR/fuzz/run_coverage_fuzz_gate.py" --harness "$CLAW_FUZZ_EXE"
+else
+echo "skipped: CLAW_FUZZ_EXE unset (build the harness in build-fuzz; see compiler/claw_tests/fuzz/README.md)"
+fi
+echo ""
 echo "=== Running C@ Malformed-Input Robustness Suite ==="
 python3 "$SCRIPT_DIR/semantic/run_robustness_tests.py"
 

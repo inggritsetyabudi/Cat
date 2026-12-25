@@ -381,6 +381,15 @@ struct MirCallInst {
     // call is scalar-only, so no borrow carrier can come from
     // one and its result stays unknown/conservative.
     bool borrowFromCandidateInputs = false;
+    // A builtin element-returning call (`Vec.pop`,
+    // `Map.remove`, `Vec.replace`, try_push hand-back) whose
+    // result holds a closure (or a borrow carrier): the
+    // element environment moves out with the result, so its
+    // provenance is the result temp's own environment, not
+    // the container place (mutating the container after a pop
+    // cannot invalidate the popped closure, and rebinding a
+    // carrier from the pop releases its previous owner).
+    bool borrowEnvResult = false;
     IrSpan span;
     // Monomorphization type arguments of a generic call, and the
     // contract a method call resolved through (PRD section 22

@@ -1,0 +1,15 @@
+// Borrow-capture closure result roots at the captured owner,
+// not the closure environment: rebinding the closure slot
+// under the live result is legal, and the owner may change
+// once the result is done. Check-only: a borrow-capture
+// closure returning Str is staged in the native backend.
+fn main() -> Int32 {
+    var owner = "borrowed".to_string()
+    var h = || owner.as_str()
+    val bp = h()
+    h = || "x"
+    println(bp)
+    owner = "changed".to_string()
+    println(owner.as_str())
+    return 0
+}

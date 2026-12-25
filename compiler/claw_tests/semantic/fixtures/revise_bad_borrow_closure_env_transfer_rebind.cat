@@ -1,0 +1,18 @@
+// Transferring an Fn holder from a parameter into a new
+// binding moves the environment root to the new slot:
+// rebinding that slot while a call result may point into
+// the environment is still rejected.
+shape Holder { f: fn() -> Str }
+
+fn take(h: Holder) -> Int32 {
+    var owned = h
+    val part = owned.f()
+    owned = Holder { f: || "static" }
+    println(part)
+    return 0
+}
+
+fn main() -> Int32 {
+    var text = "owned-env".to_string()
+    return take(Holder { f: move || text.as_str() })
+}

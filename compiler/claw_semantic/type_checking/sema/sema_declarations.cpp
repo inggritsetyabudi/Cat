@@ -144,6 +144,12 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
     // return summary from the conservative every-input set
     // to the exact proven may-set of its return equation.
     refineViewReturnSummaries();
+    // Narrow each recorded call's return may-set at its
+    // instantiation (the resolved implementation's subset),
+    // then settle the deferred temporary-borrow verdicts
+    // against those exact sets.
+    specializeCallReturnSources();
+    recheckPendingTemporaryBorrows();
 
     exitSemanticScope();
 

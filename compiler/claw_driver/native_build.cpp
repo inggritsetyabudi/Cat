@@ -346,23 +346,36 @@ std::filesystem::path buildNativeExecutable(
     }
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
     {
-        // Runtime IR object + LLD in-process. Link to a unique staging
-        // file in the output directory and publish by rename only on
-        // success, so a failed link leaves a prior executable
-        // byte-identical and concurrent builds cannot clobber each
-        // other. No external tool is spawned.
+        // LLD in-process. Release links the single whole-program
+        // .cat.o (program+runtime already merged, internalized and
+        // globaldce'd in codegen); debug links the program object
+        // plus a separate runtime IR object, keeping the faithful
+        // layout. Link to a unique staging file in the output
+        // directory and publish by rename only on success, so a
+        // failed link leaves a prior executable byte-identical and
+        // concurrent builds cannot clobber each other. No external
+        // tool is spawned.
+        const bool release = profile == NativeBuildProfile::Release;
         UniqueStagingFile stagingOutput = UniqueStagingFile::create(
             outputDir, absoluteOutput.filename().string() + ".claw-link-staging", "");
-        UniqueStagingFile runtimeStaging = UniqueStagingFile::create(
-            outputDir, absoluteOutput.filename().string() + ".claw-runtime-staging", ".o");
+        std::optional<UniqueStagingFile> runtimeStaging;
+        if (!release) {
+            runtimeStaging.emplace(UniqueStagingFile::create(
+                outputDir, absoluteOutput.filename().string() + ".claw-runtime-staging", ".o"));
+        }
         try {
-            claw::native::runtime::emitRuntimeObject(
-                runtimeStaging.path(), claw::codegen::nativeTargetTriple(),
-                profile == NativeBuildProfile::Release);
+            if (runtimeStaging.has_value()) {
+                claw::native::runtime::emitRuntimeObject(
+                    runtimeStaging->path(), claw::codegen::nativeTargetTriple(),
+                    false);
+            }
             beforeLinkOutput();
             claw::native::link::linkElfExecutable(
-                nativeInputPath, runtimeStaging.path(), stagingOutput.path(),
-                profile == NativeBuildProfile::Release);
+                nativeInputPath,
+                runtimeStaging.has_value()
+                    ? std::optional<std::filesystem::path>(runtimeStaging->path())
+                    : std::nullopt,
+                stagingOutput.path(), release);
             publishStagingFile(stagingOutput.path(), absoluteOutput, true);
             stagingOutput.release();
         } catch (const std::exception& error) {

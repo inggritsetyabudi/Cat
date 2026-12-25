@@ -1,0 +1,12 @@
+// Mixed captures: a Span carrier plus owned text. The carrier
+// root alone does not cover the environment storage.
+fn main() -> Int32 {
+    var a = vec[1, 2]
+    val s = a.span()
+    var text = "owned-env".to_string()
+    var f = move || if s[0] == 1 { text.as_str() } else { text.as_str() }
+    val part = f()
+    f = || "static"
+    println(part)
+    return 0
+}
