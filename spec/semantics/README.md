@@ -49,6 +49,7 @@ mengubah keduanya.
 | 13 | Overflow panic semua mode | `G2-PRD-22-OVERFLOW` [diterima compiler] | Backend default; `x.to[T]()` integer→integer `Maybe[T]` terimplementasi (21 Des 2026) |
 | 14 | `Pool[T, N]` + `static` `take()` | `G2-PRD-22-POOL` [diputuskan] | Irisan `G2-ARENA-FINAL`, `G2-POOL-FRONTEND`, `G2-POOL-NATIVE`, `G2-STATIC-TAKE` [diterima compiler] |
 | 15 | `Set`/`Map`/`Queue`: `Hash`+`Equal`, urutan insertion (24 Des 2026) | `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`, `G2-PRD-2-HASH-EQUALITY`, `G2-PRD-2-EQUALITY` [diterima compiler] | Semantik beku di butir 15; literal/method/scan/storage native exact debug+release sejak gate integrasi 24 Des 2026; posisi `Unit` ditutup keputusan Setya 24 Des 2026 (`Hash`+`Equal` builtin, butir 11 selesai) |
+| 16 | Zero-size di semua kontainer + generik (25 Des 2026) | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] (tanpa label baru) | Shape kosong/semua field zero-size ukuran 0 alignment 1 sah di `Vec`/`Array`/`Span`/`Set`/`Map`/`Queue`/`Arena`/`Pool` + generik; `@derive(Hash, Equal)` konstanta/`true`; slot dummy internal 1 byte (bukan layout/ABI, alamat unik bukan janji); optimasi count-only tanpa alokasi menyusul; `foreign c` tetap tertutup |
 
 ## 1. Fungsi generik dan klausa `with`
 
@@ -187,6 +188,10 @@ dan
   `Map[Unit, V]` semuanya berjalan native — keputusan Setya
   24 Des 2026 memberi `Unit` `Hash`+`Equal` builtin (hash konstanta
   tetap, equality selalu `true`; butir 15, konflik 11 selesai).
+  Elemen zero-size non-`Unit` (shape kosong, shape semua field
+  zero-size, instansiasi generiknya) sah di semua kontainer di
+  atas plus `Arena`/`Pool` dan generik sejak keputusan Setya
+  25 Des 2026 (butir 16).
 - Indeks berarti pinjam, bukan pindah: `names[0]` meminjam elemen, dan
   mengambil elemen keluar memakai `replace`, misalnya
   `val old = names.replace(0, "z")` dengan receiver `ref mut`. `scan` atas
@@ -423,8 +428,11 @@ Elemen `Unit` di `Queue[Unit]`, value `Map[K, Unit]`, elemen
 `Set[Unit]`, dan kunci `Map[Unit, V]` semuanya sah dan native:
 keputusan Setya 24 Des 2026 memberi `Unit` `Hash`+`Equal` builtin
 (hash konstanta tetap, equality selalu `true`), menutup konflik
-terbuka 11 (butir 15). Elemen zero-size non-`Unit`
-ditolak bernama di admission. Aritmetika `Char` tidak diputuskan butir ini dan tetap
+terbuka 11 (butir 15). Elemen zero-size non-`Unit` sah di
+semua kontainer dan generik sejak keputusan Setya 25 Des 2026
+(butir 16: ukuran 0, alignment 1, slot dummy internal satu
+byte, `@derive(Hash, Equal)` konstanta/`true` sejajar `Unit`).
+Aritmetika `Char` tidak diputuskan butir ini dan tetap
 terbuka. Bukti: fixture
 [`compiler/claw_tests/semantic/fixtures/scalar_final/revise_unit_value.cat`](../../compiler/claw_tests/semantic/fixtures/scalar_final/revise_unit_value.cat),
 `compiler/claw_tests/codegen/native/fixtures/revise_unit_collections.cat`, dan
@@ -640,6 +648,92 @@ buffer urutan-insertion ketiganya native exact debug+release
 gate integrasi 24 Des 2026; literal Queue, `get_mut`, indeks,
 dan `Show` kontainer ini tetap ditolak bernama.
 
+## 16. Zero-size di semua kontainer dan generik (25 Des 2026)
+
+Keputusan Setya 25 Desember 2026 — "Tetap dummy dulu, buktikan
+semantik, optimasi tanpa alokasi menyusul" — dicatat normatif di
+bagian akhir [`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md).
+Butir ini menyalin semantiknya; bila ada beda redaksi, PRD yang
+menang.
+
+- **Tipe zero-size.** Shape kosong (`shape Empty {}`) dan shape
+  yang semua field-nya zero-size (mis. `shape OnlyUnit { u: Unit }`,
+  bersarang, termasuk shape generik terinstansiasi zero-size
+  seperti `Wrap[Empty]`) berukuran tipe 0 dengan alignment 1.
+  Sah sebagai elemen/payload `Vec`/`Array`/`Span`/`Set`/`Map`
+  (kunci dan value)/`Queue`/`Arena`/`Pool`, field shape, dan
+  argumen tipe generik fn/metode/shape — satu aturan, tanpa
+  pengecualian per kontainer. Asimetri lama (`Arena[Empty]`
+  jalan, kontainer lain ditolak bernama di admission) ditutup
+  keputusan ini. Drop nilai zero-size adalah no-op.
+- **Hash/Equal.** `@derive(Hash, Equal)` pada tipe zero-size:
+  hash satu konstanta tetap, equality selalu `true`, tanpa
+  membaca memori elemen — sejajar `Unit` (butir 15). Maka
+  `Set[Empty]` paling banyak satu elemen (insert kedua
+  duplikat biasa, argumen di-drop tepat sekali) dan
+  `Map[Empty, V]` tepat satu kunci (insert mengganti value,
+  value lama kembali `Maybe[V]` must-use, remove lalu insert
+  lagi seperti kunci lain); field zero-size ikut derive shape
+  lain menyumbang konstanta/`true` itu. Implementasi manual
+  `Hash`/`Equal` tetap menang atas derive seperti biasa.
+- **Alamat unik bukan janji.** Program tidak boleh bergantung
+  pada alamat elemen zero-size yang berbeda; tidak ada operasi
+  alamat atau kapasitas byte di permukaan. Pinjaman elemen
+  zero-size (`scan`/`get`/indeks) tunduk aturan borrow biasa:
+  mutasi owner selama pinjaman hidup tetap `CAT0202`.
+- **Representasi awal.** Slot dummy berstride 1 byte internal,
+  satu sumber kebenaran untuk semua kontainer
+  (`direct_slot_stride` backend, cermin frontend
+  `storedSlotStrideBytes` untuk layout inline Array/Pool).
+  Biaya jujur: 1 byte/elemen + alokasi buffer kontainer;
+  growth/OOM persis elemen 1 byte (`push`/`insert` abort
+  bernama, `try_push` mengembalikan elemen tepat sekali).
+  Byte dummy tidak pernah dibaca/ditulis sebagai nilai
+  (load/store nilai mengakses 0 byte, hash/equality tidak
+  menyentuh slot, drop no-op; growth boleh menyalin slot
+  bitwise tetapi isinya tidak ditafsirkan). Stride dummy
+  bukan layout bahasa dan bukan ABI.
+- **Pekerjaan masa depan bernama: representasi zero-size
+  advance count-only/tanpa alokasi.** Setya menegaskan
+  25 Des 2026: "jangan lupa dicatat ya karna di titik
+  tertentu nanti kita akan implementasikan versi yang lebih
+  advance tanpa alokasi". Representasi count-only tanpa
+  alokasi ala Rust ZST menggantikan slot dummy di titik
+  tertentu nanti — bukan sekarang, dan tidak boleh mengubah
+  semantik program Cat di atas (dummy bukan ukuran
+  tipe/layout/ABI permanen, alamat unik tetap bukan janji).
+  Syarat pembuktiannya sebelum dummy boleh diganti: borrow
+  provenance elemen zero-size tetap terikat owner (mutasi
+  owner di bawah `scan`/`get` hidup tetap ditolak), drop
+  tepat sekali (no-op tanpa double-drop/leak pada semua
+  jalur keluar), perilaku OOM/`try_push` diputuskan
+  eksplisit karena tanpa alokasi kegagalan growth bisa
+  hilang terlihat program, `scan`/`remove`/urutan insertion
+  dan duplikat Set/Map exact seperti representasi dummy,
+  dan sanitizer (ASan/UBSan/LSan) bersih pada fixture
+  zero-size yang sama debug+release.
+- **Batas tetap.** `foreign c` tidak dibuka untuk zero-size:
+  signature-nya ditolak bernama di deklarasi (`CAT0115`)
+  seperti agregat lain, karena dummy internal bukan layout C
+  (struct kosong C adalah ekstensi GNU tak portabel).
+  Tangkapan closure zero-size tetap staged bernama (batas
+  closure lama, butir 10). Piagamnya: pinjam mekanisme
+  Rust (count-only sebagai target) dan keberanian Zig
+  `void`/zero-bit menjadikan zero-size warga kelas satu,
+  tolak biaya permukaannya — tanpa konsep alamat/stride yang
+  harus dipelajari pemakai (Simple), semantik terbukti dulu
+  di semua kontainer (Safe), dummy 1 byte tanpa cabang khusus
+  per operasi untuk sekarang (Fast).
+
+Status: irisan ini diterima compiler di bawah label yang sudah
+ada `G2-PRD-22-COLLECTION-ELEMENTS` **[diterima compiler]**
+(tanpa label baru). Bukti: fixture native
+`revise_zero_size_containers.cat` exact debug+release,
+fault-injection OOM `Vec`/`Queue[Empty]` `try_push` +
+`push`/`Set`/`Map` insert abort, penolakan `foreign c` dan
+mutasi owner saat scan terpin, changelog
+`2026-12-25-zero-size-containers.md`.
+
 ## Konflik terbuka
 
 Butir di bawah tercatat sebagai konflik atau keputusan terbuka apa adanya.
@@ -745,3 +839,22 @@ Inventaris permukaan yang melacaknya:
     `revise_smq_unit_hash_equal.cat` exact debug+release di samping
     `revise_smq_unit_elements.cat`, changelog
     `2026-12-24-unit-hash-equal.md`.
+12. **[selesai 25 Des 2026] Elemen zero-size non-`Unit` di
+    koleksi.** Dulu batas staged: `Arena[Empty]` (dan
+    `Anchor`/`Maybe[Empty]`) jalan native, sedangkan
+    `Vec`/`Array`/`Span`/`Set`/`Map`/`Queue`/`Pool[Empty]`
+    ditolak bernama di admission karena layout elemen
+    zero-size belum diratifikasi (changelog
+    `2026-12-24-queue-zero-size-element-staged.md`, opsi
+    (a)/(b)/(c) untuk Setya). Setya menutupnya 25 Des 2026
+    memilih opsi (a) yang disempurnakan — "Tetap dummy dulu,
+    buktikan semantik, optimasi tanpa alokasi menyusul":
+    tipe zero-size ukuran 0/alignment 1 sah di semua
+    kontainer dan generik, `@derive(Hash, Equal)` konstanta
+    tetap/`true` sejajar `Unit`, slot dummy internal 1 byte
+    satu sumber stride (bukan layout/ABI, alamat unik bukan
+    janji), optimasi count-only tanpa alokasi menyusul tanpa
+    ubah semantik, `foreign c` tetap tertutup (butir 16).
+    Bukti: fixture `revise_zero_size_containers.cat` exact
+    debug+release + fault-injection OOM, changelog
+    `2026-12-25-zero-size-containers.md`.

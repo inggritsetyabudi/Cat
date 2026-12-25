@@ -14,6 +14,10 @@ code-reviewed claims:
   and the payload-block malloc, drops the owned payload exactly once,
   leaves the arena unchanged, and a retry stores it.
 - Queue.try_push mirrors Vec.try_push over owned elements.
+- Vec[Empty]/Queue[Empty] try_push at the one-byte dummy stride
+  (zero-size elements, Setya 2026-12-25): the failed growth
+  returns the element exactly once, and the 8-byte buffer
+  allocation/free report balances in both runs.
 - Infallible Vec.push, Set.insert, Map.insert, Queue.push and
   Arena.alloc abort with their fatal diagnostics.
 
@@ -58,6 +62,20 @@ QUEUE_OWNED_TRY = (
     "5\n4\n10\nstored\n5\n15\n",
 )
 QUEUE_OWNED_REPORT = "alloc-report size=5 allocations=2 frees=2 overflow=0\n"
+# Zero-size elements (Setya, 2026-12-25): cap 4 -> 8 at the
+# one-byte dummy stride is an 8-byte realloc; the report pins
+# that buffer allocated and freed exactly once.
+VEC_ZERO_TRY = (
+    FIXTURES / "revise_zero_size_vec_try_push_oom.cat",
+    "stored\n5\nstored\n6\n6\n",
+    "true\n4\nstored\n5\n5\n",
+)
+QUEUE_ZERO_TRY = (
+    FIXTURES / "revise_zero_size_queue_try_push_oom.cat",
+    "stored\n5\nstored\n6\n5\n1\n",
+    "true\n4\nstored\n5\n5\n0\n",
+)
+ZERO_REPORT = "alloc-report size=8 allocations=1 frees=1 overflow=0\n"
 ABORT_CASES = (
     (
         "vec-push",
@@ -87,6 +105,30 @@ ABORT_CASES = (
         "queue-push",
         FIXTURES / "revise_queue_push_oom_abort.cat",
         "realloc:32",
+        "fatal: collection allocation failed.\n",
+    ),
+    (
+        "vec-push-zero-size",
+        FIXTURES / "revise_zero_size_vec_push_oom_abort.cat",
+        "realloc:8",
+        "fatal: collection allocation failed.\n",
+    ),
+    (
+        "queue-push-zero-size",
+        FIXTURES / "revise_zero_size_queue_push_oom_abort.cat",
+        "realloc:8",
+        "fatal: collection allocation failed.\n",
+    ),
+    (
+        "set-insert-zero-size",
+        FIXTURES / "revise_zero_size_set_insert_oom_abort.cat",
+        "realloc:64",
+        "fatal: collection allocation failed.\n",
+    ),
+    (
+        "map-insert-zero-size",
+        FIXTURES / "revise_zero_size_map_insert_oom_abort.cat",
+        "realloc:64",
         "fatal: collection allocation failed.\n",
     ),
     (
@@ -267,6 +309,27 @@ def main() -> int:
         QUEUE_OWNED_REPORT,
     )
     executions += 1
+
+    for label, (source, control, failed) in (
+            ("vec zero-size", VEC_ZERO_TRY),
+            ("queue zero-size", QUEUE_ZERO_TRY)):
+        output = artifacts / f"default-{label.split()[0]}-zero-size-try-push-oom.exe"
+        build(claw, source, output, artifacts)
+        expect_exact(
+            f"default {label} try_push control",
+            execute(output, artifacts, interposer, report_size=8),
+            control,
+            ZERO_REPORT,
+        )
+        executions += 1
+        expect_exact(
+            f"default {label} try_push OOM",
+            execute(output, artifacts, interposer, "realloc:8",
+                    report_size=8),
+            failed,
+            ZERO_REPORT,
+        )
+        executions += 1
 
     arena_source, arena_control, arena_failed = ARENA_TRY
     arena_output = artifacts / f"default-arena-try-alloc-oom.exe"

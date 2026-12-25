@@ -1,0 +1,11 @@
+import src.lib.{ Runner }
+share shape Stash { share fs: Vec[fn(Int32) -> Int32] }
+implements Stash {
+    share fn new() -> Stash { return Stash { fs: vec[] } }
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}

@@ -112,9 +112,15 @@ void FunctionBuilder::emit_default_into(
         construct_choice(address, target, "None", {});
         return;
     case DirectTypeKind::Array: {
-        llvm::StoreInst* zero = builder.CreateStore(
-            llvm::Constant::getNullValue(abi_type(target)), address);
-        zero->setAlignment(llvm::Align(info.align_bytes));
+        // Zero the inline storage before the per-element
+        // defaults, except for a zero-size element: its slots
+        // are dummy bytes that are never written as a value,
+        // and each element default is itself a 0-byte store.
+        if (!direct_is_zero_size(type_info(info.element_type))) {
+            llvm::StoreInst* zero = builder.CreateStore(
+                llvm::Constant::getNullValue(abi_type(target)), address);
+            zero->setAlignment(llvm::Align(info.align_bytes));
+        }
         for (std::size_t i = 0; i < info.array_length; ++i) {
             llvm::Value* element = builder.CreateInBoundsGEP(
                 abi_type(target), address,
@@ -689,11 +695,13 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         }
         const DirectTypeInfo anchor = type_info(call.type);
         const DirectTypeInfo payload = type_info(anchor.element_type);
-        const std::size_t payload_bytes = std::max<std::size_t>(payload.size_bytes, 1);
+        // One dummy byte for a zero-size payload
+        // (direct_slot_stride), never stored into below.
         llvm::Value* cell = builder.CreateCall(
             module_builder.runtime_function("claw.runtime.anchor.alloc", pointer_type, {i64_type}),
-            {builder.getInt64(payload_bytes)}, temp_name("anchor.alloc"));
-        if (payload.size_bytes > 0 && payload.kind != DirectTypeKind::Unit) {
+            {builder.getInt64(direct_slot_stride(payload))},
+            temp_name("anchor.alloc"));
+        if (!direct_is_zero_size(payload)) {
             llvm::Value* operand = materialize_for(call.args.front(), anchor.element_type);
             store_to_align(cell, anchor.element_type, payload.align_bytes, operand);
         }
@@ -796,11 +804,14 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         }
         const DirectTypeInfo arena = type_info(call.type);
         const DirectTypeInfo payload = type_info(arena.element_type);
+        // The runtime stride is direct_slot_stride, the same
+        // one-byte dummy a zero-size payload takes in every
+        // other container; alignment is at least 1 by layout.
         llvm::Value* handle = builder.CreateCall(
             module_builder.runtime_function(
                 "claw.runtime.arena.new", pointer_type, {i64_type, i64_type}),
-            {builder.getInt64(std::max<std::size_t>(payload.size_bytes, 1)),
-             builder.getInt64(std::max<std::size_t>(payload.align_bytes, 1))},
+            {builder.getInt64(direct_slot_stride(payload)),
+             builder.getInt64(payload.align_bytes)},
             temp_name("arena.new"));
         values_by_identity[*call.result] = handle;
         addresses_by_identity.erase(*call.result);
@@ -958,7 +969,9 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
             };
             const auto store_and_commit = [&]() {
                 const DirectTypeInfo payload = type_info(payload_type);
-                if (payload.size_bytes > 0 && payload.kind != DirectTypeKind::Unit) {
+                // A zero-size payload stores 0 bytes; its dummy
+                // slot byte is never written as a value.
+                if (!direct_is_zero_size(payload)) {
                     llvm::Value* operand =
                         materialize_for(call.args.front(), payload_type);
                     store_to_align(slot, payload_type, payload.align_bytes, operand);

@@ -115,6 +115,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             expectedType = nullptr;
         }
     }
+    // A registered branch tail / generic argument holding a
+    // bare case defers until its sibling branches or generic
+    // binding determine the expected type (see
+    // registerDeferredBareCase); the frame resolves it once.
+    if (tryDeferBareCaseExpr(expr, expectedType, valueRequired)) {
+        return makeUnknownType();
+    }
     ResolvedType type = makeUnknownType();
 
     if (dynamic_cast<BoolExpr*>(expr)) {
@@ -849,7 +856,15 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
     } else if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
         const ChoiceInfo* expectedChoiceInfo = nullptr;
-        if (expectedType && expectedType->isUnknown() &&
+        // A local variable of the same name keeps its meaning
+        // in expected-type position too (the comparison-operand
+        // rule): `val green: Color = red` then `val c: Color =
+        // green` reads the variable, never constructs the case.
+        const auto identSymbol = lookupSymbol(ident->name);
+        const bool shadowedByVariable =
+            identSymbol && identSymbol->kind == SymbolKind::Variable;
+        if (!shadowedByVariable && expectedType &&
+            expectedType->isUnknown() &&
             !expectedType->isOpaqueExternal()) {
             // The expected choice type itself was already rejected
             // (for example `W[Span[Int32]]` storing a borrowed
@@ -863,7 +878,9 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 return type;
             }
         }
-        if (expectedType && !expectedType->isUnknown() && !expectedType->isOpaqueExternal()) {
+        if (!shadowedByVariable && expectedType &&
+            !expectedType->isUnknown() &&
+            !expectedType->isOpaqueExternal()) {
             if (const auto* choiceInfo = lookupChoiceForType(*expectedType)) {
                 expectedChoiceInfo = choiceInfo;
                 if (const auto variantInfo = choice_utils::resolveChoiceVariantInfo(*choiceInfo, *expectedType, ident->name)) {
@@ -901,7 +918,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             analysisResult.exprTypes[expr] = type;
             return type;
         }
-        const auto sym = lookupSymbol(ident->name);
+        const auto sym = identSymbol;
         if (canonicalTypeName(ident->name) == "ArenaError" &&
             (!sym || sym->kind == SymbolKind::Choice)) {
             // The injected builtin choice declaration makes the name

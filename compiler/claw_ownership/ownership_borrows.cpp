@@ -102,7 +102,342 @@ bool OwnershipChecker::isStaticBorrowExpr(Expr* expr) const {
     return false;
 }
 
+namespace {
+
+// Candidate identity is the owner binding plus access path:
+// the same owner reached through two borrow-typed inputs
+// (`inner2(ref v, ref v)`) is one candidate, while two
+// fields of one owner stay two, exactly as branch tokens
+// compare. View kind and borrow id are not identity.
+void addBorrowCandidate(std::vector<BorrowToken>& candidates,
+                        const BorrowToken& token) {
+    for (const BorrowToken& existing : candidates) {
+        if (existing.rootBindingIdentity ==
+                token.rootBindingIdentity &&
+            existing.accessPath == token.accessPath) {
+            return;
+        }
+    }
+    candidates.push_back(token);
+}
+
+bool borrowCandidatesUsable(
+    const std::vector<BorrowToken>& candidates) {
+    return std::all_of(
+        candidates.begin(), candidates.end(),
+        [](const BorrowToken& token) {
+            return !token.rootBindingIdentity.empty();
+        });
+}
+
+} // namespace
+
+std::optional<std::vector<BorrowToken>>
+OwnershipChecker::borrowCandidateSet(Expr* expr) const {
+    if (!expr) return std::nullopt;
+    if (const auto cached = borrowProvenance.find(expr);
+        cached != borrowProvenance.end() &&
+        cached->second.candidatesKnown) {
+        return cached->second.candidates;
+    }
+    // A payload-less/static carrier borrows no owner: the
+    // empty may-set is proven, so it adds nothing to a merge.
+    if (isStaticBorrowExpr(expr)) {
+        return std::vector<BorrowToken>{};
+    }
+    if (const auto variant = borrowCarrierVariant(expr)) {
+        auto* call = dynamic_cast<CallExpr*>(expr);
+        if ((*variant == "Some" || *variant == "Ok") && call &&
+            call->args.size() == 1) {
+            return borrowCandidateSet(call->args.front().get());
+        }
+        return std::nullopt;
+    }
+    if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        const auto it = varStates.find(ident->name);
+        if (it == varStates.end()) return std::nullopt;
+        if (it->second.isStaticBorrow) {
+            return std::vector<BorrowToken>{};
+        }
+        // Every token this binding acquired as a carrier: a
+        // multi-candidate call result tags one token per
+        // candidate owner with the binding key, and a
+        // borrow-capture closure tags its capture tokens the
+        // same way. The lexical token alone names only the
+        // first candidate.
+        std::vector<BorrowToken> candidates;
+        if (!ident->backendBindingKey.empty()) {
+            for (const auto& [ownerName, ownerState] : varStates) {
+                (void)ownerName;
+                for (const BorrowToken& active :
+                     ownerState.activeBorrows) {
+                    if (active.carrierBindingKey ==
+                        ident->backendBindingKey) {
+                        addBorrowCandidate(candidates, active);
+                    }
+                }
+            }
+        }
+        if (typeContainsFnDeep(it->second.type)) {
+            // A closure value's candidates are its captures;
+            // with no tagged capture token (a fn parameter, a
+            // non-capturing closure) the set is not proven
+            // here and merges stay conservative.
+            if (candidates.empty() ||
+                !borrowCandidatesUsable(candidates)) {
+                return std::nullopt;
+            }
+            return candidates;
+        }
+        if (it->second.lexicalBorrow.has_value()) {
+            addBorrowCandidate(
+                candidates, *it->second.lexicalBorrow);
+        }
+        if (!candidates.empty()) {
+            if (!borrowCandidatesUsable(candidates)) {
+                return std::nullopt;
+            }
+            return candidates;
+        }
+        if (isBorrowRootType(it->second.type)) {
+            BorrowToken token;
+            token.rootName = ident->name;
+            token.rootBindingIdentity =
+                it->second.bindingIdentity;
+            if (!borrowCandidatesUsable({token})) {
+                return std::nullopt;
+            }
+            return std::vector<BorrowToken>{token};
+        }
+        return std::nullopt;
+    }
+    if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+        auto candidates = borrowCandidateSet(member->object.get());
+        if (!candidates.has_value()) return std::nullopt;
+        for (BorrowToken& token : *candidates) {
+            token.accessPath.push_back(member->member);
+        }
+        return candidates;
+    }
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        auto candidates = borrowCandidateSet(index->object.get());
+        if (!candidates.has_value()) return std::nullopt;
+        for (BorrowToken& token : *candidates) {
+            token.accessPath.push_back("[]");
+        }
+        return candidates;
+    }
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        return borrowCandidateSet(borrow->target.get());
+    }
+    const auto branchTail = [](const BlockStmt* block) -> Expr* {
+        if (!block || block->statements.empty()) return nullptr;
+        auto* stmt =
+            dynamic_cast<ExprStmt*>(block->statements.back().get());
+        return stmt ? stmt->expr.get() : nullptr;
+    };
+    if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        std::vector<BorrowToken> candidates;
+        for (Expr* tail : {branchTail(ifExpr->thenBlock.get()),
+                           branchTail(ifExpr->elseBlock.get())}) {
+            const auto branchSet = borrowCandidateSet(tail);
+            if (!branchSet.has_value()) return std::nullopt;
+            for (const BorrowToken& token : *branchSet) {
+                addBorrowCandidate(candidates, token);
+            }
+        }
+        return candidates;
+    }
+    if (auto* pick = dynamic_cast<PickExpr*>(expr)) {
+        if (pick->branches.empty()) return std::nullopt;
+        std::vector<BorrowToken> candidates;
+        for (const auto& branch : pick->branches) {
+            const auto branchSet =
+                borrowCandidateSet(branchTail(branch.body.get()));
+            if (!branchSet.has_value()) return std::nullopt;
+            for (const BorrowToken& token : *branchSet) {
+                addBorrowCandidate(candidates, token);
+            }
+        }
+        return candidates;
+    }
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (!isBorrowCarrierType(typeOfExpr(call))) {
+            return std::nullopt;
+        }
+        const FunctionSignature* signature =
+            resolveCallSignature(call->callee.get());
+        const auto methodSignature =
+            resolveMethodSignature(call->callee.get());
+        const bool foreign =
+            (signature && signature->externalInfo.has_value()) ||
+            (methodSignature.has_value() &&
+             methodSignature->function.externalInfo.has_value());
+        if (foreign) {
+            // A foreign body is not safe-checked: its result
+            // provenance stays unknown, as in the MIR gate.
+            return std::nullopt;
+        }
+        if (!callResultSourceUnproven(call)) {
+            // Builtin or body-proven source: the resolved
+            // token is the whole may-set, and a proven static
+            // return borrows no owner.
+            if (const auto token = resolveBorrowPath(call)) {
+                if (!borrowCandidatesUsable({*token})) {
+                    return std::nullopt;
+                }
+                return std::vector<BorrowToken>{*token};
+            }
+            const std::optional<size_t> sourceParam =
+                signature &&
+                        signature->viewReturnSourceParam.has_value()
+                    ? signature->viewReturnSourceParam
+                    : methodSignature.has_value()
+                        ? methodSignature->function
+                              .viewReturnSourceParam
+                        : std::nullopt;
+            if (sourceParam.has_value() &&
+                *sourceParam ==
+                    std::numeric_limits<size_t>::max()) {
+                return std::vector<BorrowToken>{};
+            }
+            return std::nullopt;
+        }
+        if (methodSignature.has_value() &&
+            methodSignature->isBuiltin) {
+            // A builtin without an exact receiver/argument
+            // source keeps unknown provenance.
+            return std::nullopt;
+        }
+        // Unproven call: the result may borrow any
+        // borrow-typed input and no owner outside that set,
+        // because a safe body may only return a borrow of a
+        // borrow-typed parameter/receiver or a static --
+        // returning a view of an owned receiver/argument is
+        // rejected in the defining body (CAT0114). This is
+        // the candidate may-set the MIR gate stamps for the
+        // same call, so a merge binds exactly those owners:
+        // one distinct candidate merges with a payload-less
+        // branch, a wider set stays rejected at the merge.
+        std::vector<BorrowToken> candidates;
+        bool known = true;
+        const auto addInput = [&](Expr* input) {
+            const auto inputSet = borrowCandidateSet(input);
+            if (!inputSet.has_value()) {
+                known = false;
+                return;
+            }
+            for (const BorrowToken& token : *inputSet) {
+                addBorrowCandidate(candidates, token);
+            }
+        };
+        if (methodSignature.has_value()) {
+            if (isBorrowCarrierType(
+                    methodSignature->receiverType)) {
+                auto* member =
+                    dynamic_cast<MemberExpr*>(call->callee.get());
+                if (member) {
+                    addInput(member->object.get());
+                } else {
+                    known = false;
+                }
+            } else if (methodSignature->receiverType
+                           .isUnknown()) {
+                known = false;
+            }
+            // An owned receiver is not a candidate: the
+            // defining body cannot return a borrow of it.
+        } else if (!signature) {
+            // A closure call may also hand back a capture.
+            // Only a closure binding with tagged capture
+            // tokens proves that part of the set; a fn
+            // parameter's captures are unknown here.
+            auto* calleeIdent =
+                dynamic_cast<IdentExpr*>(call->callee.get());
+            const auto calleeSet = calleeIdent
+                ? borrowCandidateSet(calleeIdent)
+                : std::nullopt;
+            if (!calleeSet.has_value()) {
+                known = false;
+            } else {
+                for (const BorrowToken& token : *calleeSet) {
+                    addBorrowCandidate(candidates, token);
+                }
+            }
+        }
+        const std::vector<ResolvedType>* paramTypes =
+            signature ? &signature->paramTypes
+            : methodSignature.has_value()
+                ? &methodSignature->function.paramTypes
+                : nullptr;
+        for (size_t i = 0; i < call->args.size(); ++i) {
+            Expr* arg = call->args[i].get();
+            const ResolvedType argType = typeOfExpr(arg);
+            const ResolvedType paramType =
+                paramTypes && i < paramTypes->size()
+                    ? (*paramTypes)[i]
+                    : makeUnknownType();
+            const bool borrowInput =
+                isBorrowCarrierType(paramType) ||
+                typeContainsFnDeep(paramType) ||
+                isBorrowCarrierType(argType) ||
+                typeContainsFnDeep(argType);
+            if (borrowInput) {
+                addInput(arg);
+            }
+        }
+        if (!known || candidates.empty() ||
+            !borrowCandidatesUsable(candidates)) {
+            // No borrow-typed input at all also stays
+            // unknown: the MIR gate records no provenance
+            // for such a result, so claiming the empty set
+            // here would diverge from build.
+            return std::nullopt;
+        }
+        return candidates;
+    }
+    return std::nullopt;
+}
+
+BorrowProvenance OwnershipChecker::borrowProvenanceOf(
+    Expr* expr) const {
+    if (const auto cached = borrowProvenance.find(expr);
+        cached != borrowProvenance.end()) {
+        return cached->second;
+    }
+    BorrowProvenance provenance;
+    provenance.isStaticBorrow = isStaticBorrowExpr(expr);
+    if (const auto candidates = borrowCandidateSet(expr)) {
+        provenance.candidatesKnown = true;
+        provenance.candidates = *candidates;
+        if (candidates->size() == 1) {
+            provenance.token = candidates->front();
+        } else if (candidates->empty()) {
+            provenance.isStaticBorrow = true;
+        }
+    }
+    if (!provenance.token.has_value() &&
+        !provenance.isStaticBorrow) {
+        // Wider or unknown may-set: keep the legacy resolved
+        // token so merges that were already legal (two
+        // branches resolving to the same token, a
+        // multi-candidate carrier ident merged with `None`)
+        // bind exactly what they bound before; the MIR gate
+        // tracks the full may-set for those.
+        provenance.token = resolveBorrowPath(expr);
+    }
+    return provenance;
+}
+
 bool OwnershipChecker::borrowProvenanceIsExact(Expr* expr) const {
+    // Legacy exactness, kept for merges that were already
+    // legal before candidate may-sets: a binding/place (even
+    // a multi-candidate carrier ident, whose full set the
+    // MIR gate tracks), a carrier wrapping an exact payload,
+    // a builtin or body-proven call, or a branch merge of
+    // exact tails. An unproven call is not exact here; it
+    // merges with a payload-less branch only through the
+    // single-candidate union in the merge checks.
     if (!expr) return false;
     if (isStaticBorrowExpr(expr)) return true;
     if (const auto variant = borrowCarrierVariant(expr)) {
@@ -154,14 +489,27 @@ bool OwnershipChecker::branchLocalViewEscapes(
         return false;
     }
 
+    // A view whose owner was introduced in this branch (or a
+    // nested block) is invalid once the branch result is used
+    // by the enclosing expression. The candidate may-set
+    // names every owner an unproven call may borrow, so a
+    // branch-local candidate escapes even when the legacy
+    // resolved token names an outer owner.
+    if (const auto candidates = borrowCandidateSet(expr)) {
+        return std::any_of(
+            candidates->begin(), candidates->end(),
+            [&](const BorrowToken& token) {
+                const auto ownerPosition =
+                    findBindingPosition(token.rootBindingIdentity);
+                return ownerPosition.has_value() &&
+                    ownerPosition->first >= branchScopeDepth;
+            });
+    }
     const auto token = resolveBorrowToken(expr, viewType);
     if (!token.has_value() || token->rootBindingIdentity.empty()) {
         return false;
     }
-
     const auto ownerPosition = findBindingPosition(token->rootBindingIdentity);
-    // A view whose owner was introduced in this branch (or a nested block) is
-    // invalid once the branch result is used by the enclosing expression.
     return ownerPosition.has_value() && ownerPosition->first >= branchScopeDepth;
 }
 
@@ -221,6 +569,22 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
     }
 
     if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        // A merge whose proven candidate may-set is a single
+        // owner -- an exact view merged with `None`, or an
+        // unproven call whose borrow-typed inputs all name
+        // that owner merged with a payload-less branch --
+        // binds exactly that candidate. A wider or unknown
+        // set falls through to the legacy token logic below,
+        // which keeps already-legal merges binding what they
+        // bound before.
+        if (const auto candidates = borrowCandidateSet(expr)) {
+            if (candidates->size() == 1) {
+                return candidates->front();
+            }
+            if (candidates->empty()) {
+                return std::nullopt;
+            }
+        }
         auto tail = [](const BlockStmt* block) -> Expr* {
             if (!block || block->statements.empty()) return nullptr;
             auto* stmt = dynamic_cast<ExprStmt*>(block->statements.back().get());
@@ -234,9 +598,10 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
         // One branch carries the view and the other provably
         // borrows no owner (`None`, `Fail(...)`, a static
         // payload): the merged carrier may borrow exactly the
-        // view branch's owner, provided that branch's
-        // provenance is exact (an unproven call may borrow a
-        // different candidate the single token does not name).
+        // view branch's owner, provided that branch's proven
+        // candidate set collapses to that one owner (handled
+        // above; this legacy path covers a resolved token
+        // whose candidate set is wider or unknown).
         if (thenToken.has_value() && !elseToken.has_value() &&
             isStaticBorrowExpr(elseTail) &&
             borrowProvenanceIsExact(thenTail)) {
@@ -250,6 +615,14 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
         return std::nullopt;
     }
     if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
+        if (const auto candidates = borrowCandidateSet(expr)) {
+            if (candidates->size() == 1) {
+                return candidates->front();
+            }
+            if (candidates->empty()) {
+                return std::nullopt;
+            }
+        }
         std::optional<BorrowToken> common;
         bool sawPayloadLess = false;
         bool tokenBranchesExact = true;

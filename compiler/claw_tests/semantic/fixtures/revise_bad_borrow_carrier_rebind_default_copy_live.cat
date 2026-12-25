@@ -1,0 +1,15 @@
+// A copy snapshots the carrier provenance: rebinding the
+// original to the carrier default does not release the
+// owner while the copy is still used.
+fn main() -> Int32 {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(local.span())
+    var copy: Maybe[Span[Int32]] = c
+    c = Maybe[Span[Int32]].default()
+    local.push(4)
+    pick copy {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

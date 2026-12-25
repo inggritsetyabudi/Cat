@@ -1,0 +1,11 @@
+// Infallible Vec[Empty].push growth failure aborts: cap 4 -> 8
+// at the one-byte dummy stride is an 8-byte realloc, which
+// the runner fails.
+shape Empty {}
+
+fn main() -> Int32 {
+    var values: Vec[Empty] = vec[Empty {}, Empty {}, Empty {}, Empty {}]
+    values.push(Empty {})
+    println("unreachable")
+    return 0
+}

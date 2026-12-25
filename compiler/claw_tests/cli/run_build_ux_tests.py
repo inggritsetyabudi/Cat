@@ -263,6 +263,205 @@ def run_dead_code_error_order_tests(root: Path) -> None:
     assert_diagnostic_order(checked, (dead_warning,))
 
 
+def run_semantic_warning_release_tests(root: Path) -> None:
+    """Per-unit semantic warnings promote in release like CAT0301.
+
+    The only per-unit semantic warnings are CAT0106 (non-final
+    expression value ignored) and CAT0118 (deprecated call). Release
+    treats source warnings as errors, so both must follow the
+    project-warning contract: warning in check/debug (rc 0 when
+    alone), error in release with the CAT0008 summary last, stage
+    errors first, exactly once, and no artifact on rejection.
+    """
+    nonfinal_warning = ("warning[CAT0106]: Non-final expression value is "
+                        "ignored; only the final expression in a block "
+                        "returns implicitly.")
+    nonfinal_error = nonfinal_warning.replace("warning[", "error[", 1)
+    deprecated_warning = "warning[CAT0118]: 'old_answer' is deprecated."
+    deprecated_error = deprecated_warning.replace("warning[", "error[", 1)
+    generic_summary = ("error[CAT0008]: warnings are treated as errors in "
+                       "a release build. Hint: fix the warnings above")
+    dead_summary = ("error[CAT0008]: warnings are treated as errors in a "
+                    "release build, and dead code (CAT0301) must be fixed "
+                    "before release")
+
+    nonfinal = root / "warn-nonfinal.cat"
+    nonfinal.write_text(
+        "fn main() -> Int32 {\n"
+        "    9\n"
+        "    println(\"alive\")\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    deprecated = root / "warn-deprecated.cat"
+    deprecated.write_text(
+        "@deprecated\n"
+        "fn old_answer() -> Int32 {\n"
+        "    return 41\n"
+        "}\n"
+        "fn main() -> Int32 {\n"
+        "    println(old_answer() + 1)\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    for source, warning, error in (
+            (nonfinal, nonfinal_warning, nonfinal_error),
+            (deprecated, deprecated_warning, deprecated_error)):
+        checked = run("check", source)
+        if checked.returncode != 0 or "Check passed" not in checked.stdout:
+            fail("semantic warning alone must pass check", checked)
+        assert_diagnostic_order(checked, (warning,))
+        debug_output = root / f"{source.stem}-debug.exe"
+        debug = run("build", source, debug_output)
+        assert_build(debug, debug_output, "debug + unoptimized")
+        assert_diagnostic_order(debug, (warning,))
+        release_output = root / f"{source.stem}-release.exe"
+        release = run("build", "--release", source, release_output)
+        if release.returncode != 1 or release.stdout:
+            fail("release semantic warning must fail on stderr only", release)
+        assert_diagnostic_order(release, (error, generic_summary))
+        if "warning[" in release.stderr or "Completed" in release.stderr:
+            fail("release must not warn-and-continue past a semantic "
+                 "warning", release)
+        if release_output.exists():
+            fail("release semantic-warning rejection created an "
+                 "executable", release)
+
+    # Both semantic warnings plus dead code: one deterministic
+    # order (semantic warnings in analysis order, then CAT0301,
+    # then the dead-code CAT0008 summary), each exactly once.
+    both_dead = root / "warn-both-dead.cat"
+    both_dead.write_text(
+        "@deprecated\n"
+        "fn old_answer() -> Int32 {\n"
+        "    return 41\n"
+        "}\n"
+        "fn unused_helper() -> Int32 { return 7 }\n"
+        "fn main() -> Int32 {\n"
+        "    9\n"
+        "    println(old_answer() + 1)\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    both_debug_output = root / "warn-both-dead-debug.exe"
+    both_debug = run("build", both_dead, both_debug_output)
+    assert_build(both_debug, both_debug_output, "debug + unoptimized")
+    assert_diagnostic_order(both_debug, (
+        nonfinal_warning, deprecated_warning,
+        "warning[CAT0301]: unused private function 'unused_helper'"))
+    both_release_output = root / "warn-both-dead-release.exe"
+    both_release = run("build", "--release", both_dead, both_release_output)
+    if both_release.returncode != 1 or both_release.stdout:
+        fail("release semantic warnings + dead code must fail", both_release)
+    assert_diagnostic_order(both_release, (
+        nonfinal_error, deprecated_error,
+        "error[CAT0301]: unused private function 'unused_helper'",
+        dead_summary))
+    if "warning[" in both_release.stderr or both_release_output.exists():
+        fail("release semantic warnings + dead code must not warn or "
+             "produce an artifact", both_release)
+
+    # Semantic warnings never cover a stage error: the type error
+    # comes first in every mode, then the warnings (promoted, with
+    # CAT0008 last, in release).
+    type_error = ("error[CAT0101]: Initializer type mismatch for 'n': "
+                  "expected Int32, got ref Str.")
+    warn_type = root / "warn-type-error.cat"
+    warn_type.write_text(
+        "@deprecated\n"
+        "fn old_answer() -> Int32 {\n"
+        "    return 41\n"
+        "}\n"
+        "fn main() -> Int32 {\n"
+        "    9\n"
+        "    val n: Int32 = \"not a number\"\n"
+        "    println(old_answer() + n)\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    for argv in (("check", warn_type),
+                 ("build", warn_type, root / "warn-type-debug.exe")):
+        result = run(*argv)
+        if result.returncode != 1 or result.stdout:
+            fail("semantic warnings + type error must fail on stderr "
+                 "only", result)
+        assert_diagnostic_order(result, (
+            type_error, nonfinal_warning, deprecated_warning))
+    warn_type_release_output = root / "warn-type-release.exe"
+    warn_type_release = run("build", "--release", warn_type,
+                            warn_type_release_output)
+    if warn_type_release.returncode != 1 or warn_type_release.stdout:
+        fail("release semantic warnings + type error must fail",
+             warn_type_release)
+    assert_diagnostic_order(warn_type_release, (
+        type_error, nonfinal_error, deprecated_error, generic_summary))
+    if warn_type_release_output.exists():
+        fail("release semantic warnings + type error created an "
+             "executable", warn_type_release)
+
+    # An ownership error likewise outranks a semantic warning.
+    warn_borrow = root / "warn-borrow.cat"
+    warn_borrow.write_text(
+        "fn main() {\n"
+        "    9\n"
+        "    var x = 1\n"
+        "    val a: ref mut Int32 = ref mut x\n"
+        "    a = 5\n"
+        "    val b: ref mut Int32 = ref mut x\n"
+        "    println(a + b)\n"
+        "}\n", encoding="utf-8")
+    borrow_release_output = root / "warn-borrow-release.exe"
+    borrow_release = run("build", "--release", warn_borrow,
+                         borrow_release_output)
+    if borrow_release.returncode != 1 or borrow_release.stdout:
+        fail("release semantic warning + borrow error must fail",
+             borrow_release)
+    assert_diagnostic_order(borrow_release, (
+        "error[CAT0202]: Cannot create ref mut view of `x` while `x` is "
+        "still borrowed.", nonfinal_error, generic_summary))
+    if borrow_release_output.exists():
+        fail("release semantic warning + borrow error created an "
+             "executable", borrow_release)
+
+    # Per-unit means every unit: a non-final expression inside an
+    # imported module and a deprecated call in main both promote,
+    # each pointing at its own file.
+    project = root / "warn-import"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "lib.cat").write_text(
+        "@deprecated\n"
+        "share fn old_add(left: Int32, right: Int32) -> Int32 {\n"
+        "    3\n"
+        "    return left + right\n"
+        "}\n", encoding="utf-8")
+    (project / "main.cat").write_text(
+        "import src.lib.{ old_add }\n"
+        "fn main() -> Int32 {\n"
+        "    println(old_add(1, 2))\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    imported_checked = run("check", project / "main.cat")
+    if imported_checked.returncode != 0:
+        fail("imported semantic warnings must pass check",
+             imported_checked)
+    # Unit analysis order: the entry unit first, then the import.
+    assert_diagnostic_order(imported_checked, (
+        "warning[CAT0118]: 'old_add' is deprecated.",
+        nonfinal_warning))
+    imported_release_output = root / "warn-import-release.exe"
+    imported_release = run("build", "--release", project / "main.cat",
+                           imported_release_output)
+    if imported_release.returncode != 1 or imported_release.stdout:
+        fail("release imported semantic warnings must fail",
+             imported_release)
+    assert_diagnostic_order(imported_release, (
+        "error[CAT0118]: 'old_add' is deprecated.",
+        nonfinal_error,
+        generic_summary))
+    if "lib.cat:3:5" not in imported_release.stderr:
+        fail("imported non-final warning must point at the defining "
+             "module", imported_release)
+    if imported_release_output.exists():
+        fail("release imported semantic warnings created an executable",
+             imported_release)
+
+
 def run_dead_code_and_run_tests(root: Path) -> None:
     """CAT0301: amber warning in debug, error in release; claw run
     prints Completed, then the green Running line, then program output."""
@@ -578,6 +777,7 @@ def main() -> int:
             fail("check must reject an extra positional argument", check)
         run_dead_code_and_run_tests(root)
         run_dead_code_error_order_tests(root)
+        run_semantic_warning_release_tests(root)
 
     print("[build-ux/pass] native build UX contract")
     return 0

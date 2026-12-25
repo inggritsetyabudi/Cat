@@ -305,8 +305,9 @@ struct FunctionBuilder {
         return module_builder.abi_type(normalized_type);
     }
     // LLVM type of one storage slot for an element/payload type:
-    // Unit slots are a one-byte dummy (direct_slot_stride), every
-    // other type uses its value ABI type.
+    // a zero-size type's slot is the one-byte dummy
+    // (direct_slot_stride, addressing only), every other type
+    // uses its value ABI type.
     llvm::Type* slot_abi_type(std::string_view normalized_type) {
         return module_builder.slot_abi_type(normalized_type);
     }

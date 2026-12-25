@@ -1,0 +1,22 @@
+// The Ok(call)/Fail(...) merge binds the call's sole
+// candidate owner (`h`, named by both borrow inputs), so
+// writing it while the merged Result is live is rejected.
+shape Holder { value: Int32 }
+
+fn inner_ref(a: ref Holder, b: ref Holder, flag: Bool) -> ref Int32 {
+    var r: ref Int32 = ref a.value
+    if flag { r = ref a.value } else { r = ref b.value }
+    return r
+}
+
+fn main() -> Int32 {
+    var h = Holder { value: 41 }
+    val flag = h.value == 41
+    val r: Result[ref Int32, ArenaError] = if flag { Ok(inner_ref(ref h, ref h, flag)) } else { Fail(StaleId) }
+    h.value = 7
+    pick r {
+        Ok(v) { println(v + 1) }
+        Fail(_) { println(0) }
+    }
+    return 0
+}

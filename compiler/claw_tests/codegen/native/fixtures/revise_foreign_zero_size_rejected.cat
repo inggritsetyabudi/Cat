@@ -1,0 +1,14 @@
+// Zero-size types do not cross `foreign c` (Setya,
+// 2026-12-25): the dummy-slot representation is internal and
+// not a C layout, so an Empty parameter stays rejected by
+// name at the declaration, exactly like other aggregates.
+shape Empty {}
+
+foreign c {
+    fn probe(value: Empty) -> Int32
+    fn make() -> Empty
+}
+
+fn main() -> Int32 {
+    return 0
+}

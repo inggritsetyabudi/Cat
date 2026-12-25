@@ -1,0 +1,168 @@
+// Bare-case sibling/generic inference (integrasi23): a bare
+// case in a branch tail takes its expected type from the
+// sibling branch that already determines it, and a bare case
+// generic argument from the binding the other arguments or
+// the expected result determine -- the same expected-type
+// rule as an annotation, a return, a concrete argument, and
+// a comparison operand, independent of branch/argument
+// order. Nested if/pick tails, payload cases with branch
+// locals, ambiguous case names picked by the sibling, a
+// generic choice, collection tails, and a local
+// variable shadowing a case name (the variable wins).
+// Exact stdout in debug and release.
+@derive(Show)
+choice Color {
+    red
+    green
+    blue
+}
+
+@derive(Show)
+choice Shape {
+    none
+    other
+}
+
+choice Signal {
+    none
+    level(Int32)
+}
+
+@derive(Show)
+choice Flag[T] {
+    off
+    on
+}
+
+fn make() -> Color {
+    return red
+}
+
+fn make_shape() -> Shape {
+    return other
+}
+
+fn make_signal() -> Signal {
+    return none
+}
+
+fn make_flag() -> Flag[Int32] {
+    return on
+}
+
+fn make_maybe() -> Maybe[Int32] {
+    return Some(1)
+}
+
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn pair[T](first: T, _: T) -> T {
+    return first
+}
+
+fn wrap[T](value: T) -> Vec[T] {
+    return vec[value]
+}
+
+fn mixed[T](color: Color, _: T) -> Color {
+    return color
+}
+
+fn shadowed_annotated() -> Color {
+    val green: Color = red
+    val value: Color = green
+    return value
+}
+
+fn signal_code(signal: Signal) -> Int32 {
+    return pick signal {
+        none { 0 }
+        level(value) { value }
+    }
+}
+
+fn main() -> Int32 {
+    val yes = true
+    val no = false
+
+    val sibling_else = if no { make() } else { green }
+    println(sibling_else.show())
+    val sibling_then = if yes { green } else { make() }
+    println(sibling_then.show())
+    val sibling_concrete = if yes { make() } else { green }
+    println(sibling_concrete.show())
+
+    val pick_bare_first = pick make() {
+        red { green }
+        green { make() }
+        blue { blue }
+    }
+    println(pick_bare_first.show())
+    val pick_bare_middle = pick make() {
+        red { make() }
+        green { green }
+        blue { blue }
+    }
+    println(pick_bare_middle.show())
+    val pick_ambiguous = pick sibling_else {
+        red { make_shape() }
+        green { none }
+        blue { other }
+    }
+    println(pick_ambiguous.show())
+    println(pick_ambiguous is none)
+
+    val else_if = if no { make() } else if yes { green } else { red }
+    println(else_if.show())
+    val nested_bare = if yes {
+        if yes { green } else { red }
+    } else {
+        make()
+    }
+    println(nested_bare.show())
+
+    val payload_local = if no {
+        make_signal()
+    } else {
+        val base = 41
+        level(base + 1)
+    }
+    println(signal_code(payload_local))
+    val payload_some = if no { make_maybe() } else { Some(7) }
+    pick payload_some {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    val flag_sibling = if no { make_flag() } else { off }
+    println(flag_sibling.show())
+
+    val vec_tail = if no { vec[make()] } else { vec[green] }
+    println(vec_tail[0].show())
+    val generic_first = pair(green, make())
+    println(generic_first.show())
+    val generic_second = pair(make(), blue)
+    println(generic_second.show())
+    val generic_return: Color = identity(green)
+    println(generic_return.show())
+    val generic_wrap: Vec[Color] = wrap(green)
+    println(generic_wrap[0].show())
+    println(mixed(green, 1).show())
+    val generic_ambiguous = pair(none, make_shape())
+    println(generic_ambiguous.show())
+    val generic_branch_arg = pair(if yes { green } else { red }, make())
+    println(generic_branch_arg.show())
+    val generic_vec_arg = pair(vec[green], vec[make()])
+    println(generic_vec_arg[0].show())
+    val generic_flag = pair(off, make_flag())
+    println(generic_flag.show())
+    val generic_in_branch = if no { make() } else { identity(green) }
+    println(generic_in_branch.show())
+
+    val green: Color = red
+    val shadowed = if no { make() } else { green }
+    println(shadowed.show())
+    println(shadowed_annotated().show())
+    return 0
+}

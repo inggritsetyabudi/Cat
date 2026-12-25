@@ -29,6 +29,22 @@ std::optional<size_t> roundUpChecked(size_t value, size_t align) {
     return value + padding;
 }
 
+// Stored slot stride of one element/payload in inline storage
+// (Array[T, N] elements, Pool[T, N] slots): max(size, 1) rounded
+// to alignment, so a zero-size type (Unit, an empty shape, a
+// shape of only zero-size fields; Setya, 2026-12-25) occupies
+// the internal one-byte dummy slot and every other type strides
+// by its size. This is the frontend mirror of the backend's
+// direct_slot_stride (admission.h) -- the single stride rule
+// every container shares; the dummy byte is representation
+// only, never a value the program can observe, and unique
+// element addresses are not promised.
+std::optional<size_t> storedSlotStrideBytes(const TypeLayoutInfo& layout) {
+    return roundUpChecked(
+        std::max<size_t>(layout.sizeBytes, 1),
+        std::max<size_t>(layout.alignBytes, 1));
+}
+
 struct AggregateLayoutBuilder {
     TypeLayoutInfo layout;
 
@@ -222,9 +238,7 @@ private:
         if (!elementLayout.has_value() || elementLayout->isTemplate) {
             return std::nullopt;
         }
-        const auto stride = roundUpChecked(
-            std::max<size_t>(elementLayout->sizeBytes, 1),
-            std::max<size_t>(elementLayout->alignBytes, 1));
+        const auto stride = storedSlotStrideBytes(*elementLayout);
         if (!stride.has_value()) {
             return std::nullopt;
         }
@@ -265,9 +279,7 @@ private:
             return std::nullopt;
         }
         const size_t word = pointerSizeBytes(target);
-        const auto stride = roundUpChecked(
-            std::max<size_t>(payloadLayout->sizeBytes, 1),
-            std::max<size_t>(payloadLayout->alignBytes, 1));
+        const auto stride = storedSlotStrideBytes(*payloadLayout);
         if (!stride.has_value()) {
             return std::nullopt;
         }
@@ -667,9 +679,7 @@ std::optional<size_t> fixedArrayElementStrideBytes(
     if (!layout.has_value() || layout->isTemplate) {
         return std::nullopt;
     }
-    return roundUpChecked(
-        std::max<size_t>(layout->sizeBytes, 1),
-        std::max<size_t>(layout->alignBytes, 1));
+    return types_detail::storedSlotStrideBytes(*layout);
 }
 
 std::string fixedArrayOverflowDiagnostic(

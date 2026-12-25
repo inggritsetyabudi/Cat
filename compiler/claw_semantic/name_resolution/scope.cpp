@@ -44,6 +44,10 @@ void ScopeTree::exitScope() {
     }
 }
 
+void ScopeTree::restoreScope(Scope* scope) {
+    current = scope;
+}
+
 bool ScopeTree::define(const std::string& name, std::shared_ptr<Symbol> sym) {
     if (!current) {
         return false;

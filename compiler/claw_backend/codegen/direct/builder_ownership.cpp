@@ -150,8 +150,9 @@ void FunctionBuilder::construct_choice(
         builder.getInt32(static_cast<unsigned>(case_index(choice, item))), tag_ptr);
     tag_store->setAlignment(llvm::Align(choice.tag_size_bytes));
     if (payloads.empty() || choice.payload_size_bytes == 0) {
-        // No payload storage: every payload is zero-size (Unit),
-        // so the tag is the whole value.
+        // No payload storage: every payload is zero-size (Unit
+        // or a zero-size shape), so the tag is the whole value
+        // and no payload byte is stored.
         return;
     }
     const std::size_t padding = choice.payload_offset_bytes > choice.tag_size_bytes

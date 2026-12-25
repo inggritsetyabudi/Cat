@@ -1,0 +1,97 @@
+// A carrier rebound from a result that borrows no owner
+// releases its previous owner in the MIR gate, exactly like
+// a payload-less `None` rebind: the builtin carrier default
+// (`Maybe[Span[T]].default()` / `Maybe[Str].default()` /
+// `Maybe[ref T].default()` is the builtin `None`; the orphan
+// rule keeps a user `Default` impl off the carrier) and an
+// unproven call with no borrow-typed candidate input at all
+// (`make[Maybe[Span[T]]]()` over a `T: Default` bound: a
+// safe body may only return a borrow of a borrow-typed
+// input or a static/None, so the empty may-set is static).
+// The last two shapes pin the exact builtin stamps that
+// already released the previous owner: `try_span` over
+// another owner and `Some(other.as_str())`. The dangerous
+// pairs (conditional rebind, a live copy, rebinding back to
+// `Some(local.span())`) are the
+// revise_bad_borrow_carrier_rebind_default_* fixtures.
+shape Holder { value: Int32 }
+
+fn make[T]() -> T with T: Default {
+    return T.default()
+}
+
+fn main() -> Int32 {
+    var local = vec[1, 2, 3]
+    var c: Maybe[Span[Int32]] = Some(local.span())
+    c = Maybe[Span[Int32]].default()
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(local[3]) }
+    }
+    var name = "cat".to_string()
+    var text: Maybe[Str] = Some(name.as_str())
+    text = Maybe[Str].default()
+    name = "dog".to_string()
+    pick text {
+        Some(s) { println(s) }
+        None { println(name) }
+    }
+    var holder = Holder { value: 41 }
+    var r: Maybe[ref Int32] = Some(ref holder.value)
+    r = Maybe[ref Int32].default()
+    holder.value = 7
+    pick r {
+        Some(x) { println(x) }
+        None { println(holder.value) }
+    }
+    var v = vec[10, 20]
+    var d: Maybe[Span[Int32]] = Some(v.span())
+    d = make[Maybe[Span[Int32]]]()
+    v.push(30)
+    pick d {
+        Some(s) { println(s[0]) }
+        None { println(v[2]) }
+    }
+    var pet = "bird".to_string()
+    var label: Maybe[Str] = Some(pet.as_str())
+    label = make[Maybe[Str]]()
+    pet = "fish".to_string()
+    pick label {
+        Some(s) { println(s) }
+        None { println(pet) }
+    }
+    r = Some(ref holder.value)
+    r = make[Maybe[ref Int32]]()
+    holder.value = 8
+    pick r {
+        Some(x) { println(x) }
+        None { println(holder.value) }
+    }
+    var w = vec[1, 2]
+    val flag = w.len() == 2
+    var e: Maybe[Span[Int32]] = Some(w.span())
+    if flag { e = Maybe[Span[Int32]].default() } else { e = make[Maybe[Span[Int32]]]() }
+    w.push(33)
+    pick e {
+        Some(s) { println(s[0]) }
+        None { println(w[2]) }
+    }
+    var other = vec[7, 8, 9]
+    var f: Maybe[Span[Int32]] = Some(local.span())
+    f = other.try_span(0, 2)
+    local.push(9)
+    pick f {
+        Some(s) { println(s[0] + local[4]) }
+        None { println(0) }
+    }
+    var second = "dog".to_string()
+    var g: Maybe[Str] = Some(name.as_str())
+    g = Some(second.as_str())
+    name = "bird".to_string()
+    pick g {
+        Some(s) { println(s) }
+        None { println(name) }
+    }
+    return 0
+}

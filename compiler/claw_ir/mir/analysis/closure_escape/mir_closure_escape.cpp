@@ -1,5 +1,6 @@
 #include "claw_ir/mir/analysis/closure_escape/mir_closure_escape.h"
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <set>
@@ -250,16 +251,28 @@ bool unifySelfPattern(
 // `abstractNames` are the type-parameter names in the
 // substitution values that no concrete instantiation has bound
 // yet. They only arise when lowering stamped no type arguments
-// for a generic call (the identity-substitution fallback);
-// a bound dispatch whose receiver still mentions one names no
-// implementation, so it stays optimistic and admission decides
-// after monomorphization, exactly as before this summary became
-// instantiation-sensitive.
+// for a generic call (the identity-substitution fallback). A
+// bound dispatch whose receiver still mentions one names no
+// single implementation; the summary then judges forwarding
+// against every implementation of the contract (see
+// boundDispatchResolution), so the escape is still proven when
+// all of them store, and stays optimistic when any one only
+// calls.
+//
+// `creationReachable` marks instances monomorphization would
+// actually instantiate: roots and callees of reachable calls.
+// An instance added only as one of several possible bound
+// implementations (ambiguous, abstract, or unresolved dispatch)
+// is summary-only -- its parameter summary decides the AND over
+// candidates, but a borrow creation inside it is not reported,
+// because that implementation may not be the one selected. It
+// upgrades if a reachable call later selects it for real.
 struct Instance {
     size_t function = 0;
     Substitution subst;
     std::set<std::string> abstractNames;
     std::vector<char> paramEscapes;
+    bool creationReachable = false;
 };
 
 // Monomorphization caps distinct instantiations at 128 and
@@ -361,8 +374,8 @@ struct EscapeAnalysis {
 
     // Identity substitution for a generic callee whose call site
     // stamped no usable type arguments: the body is still
-    // summarized (a direct store escapes), but every bound
-    // dispatch inside stays abstract and optimistic.
+    // summarized (a direct store escapes), and a bound dispatch
+    // inside resolves against every contract implementation.
     std::optional<size_t> identityInstance(size_t function) {
         Substitution subst;
         std::set<std::string> abstractNames;
@@ -375,93 +388,291 @@ struct EscapeAnalysis {
             function, std::move(subst), std::move(abstractNames));
     }
 
-    // Resolve a bound-contract dispatch (`v.run(f)` inside a
-    // generic template, an unresolved Generic.method) to the
-    // implementation instance this instantiation selects, using
-    // monomorphization's own receiver resolution: candidate
-    // methods by receiver base tail + member + contract identity
-    // (an import alias is the same contract) + arity,
-    // exact module-qualified symbol first, a unique candidate
-    // otherwise, generic-impl substitution unified from the
-    // `self` pattern. Nullopt when the receiver is still
-    // abstract, no candidate resolves, the match is ambiguous,
-    // or the receiver is not an instantiation of the impl's
-    // `self` pattern -- every one of those is a named rejection
-    // at monomorphization/admission, so the summary stays
-    // optimistic rather than claiming a CAT0202 it cannot prove.
-    std::optional<size_t> boundDispatchInstance(
-        const MirCallInst& call, const Substitution& subst,
-        const std::set<std::string>& callerAbstractNames) {
-        if (!call.builtinReceiver.has_value()) {
-            return std::nullopt;
+    struct CalleeResolution {
+        // The callee instance(s) a call may forward to: exactly
+        // one for an ordinary resolved call, several for a bound
+        // dispatch whose implementation this instantiation does
+        // not name (ambiguous, abstract receiver, no candidate,
+        // or a receiver that is not an instantiation of the
+        // unique candidate's `self` pattern). Forwarding is a
+        // proven escape only when EVERY listed instance escapes
+        // the parameter: the selected implementation is one of
+        // them, so one call-only candidate keeps the summary
+        // optimistic. Empty with `optimistic` set means no
+        // instance and no proof either (no receiver, no contract
+        // to bound the implementation set, a builtin contract
+        // whose implementations are not all functions here, no
+        // implementation at all, or an instance past the
+        // discovery cap): admission/monomorphization decides
+        // those, by name, at build.
+        std::vector<size_t> instances;
+        bool optimistic = false;
+        // The listed instances are possible implementations, not
+        // selected ones: discovering them must not make their
+        // own creations reachable (see Instance).
+        bool summaryOnly = false;
+    };
+
+    static CalleeResolution singleInstance(
+        std::optional<size_t> instance) {
+        CalleeResolution resolution;
+        if (instance.has_value()) {
+            resolution.instances.push_back(*instance);
+        } else {
+            // Past the discovery cap: forwarding is not proven
+            // an escape, exactly as before.
+            resolution.optimistic = true;
         }
-        const std::string receiverType =
-            substituteType(call.builtinReceiver->type, subst);
-        for (const std::string& abstract : callerAbstractNames) {
-            if (mentionsToken(receiverType, abstract)) {
-                return std::nullopt;
-            }
+        return resolution;
+    }
+
+    static CalleeResolution optimisticResolution() {
+        CalleeResolution resolution;
+        resolution.optimistic = true;
+        return resolution;
+    }
+
+    // Every implementation of the dispatch's contract + member
+    // + arity in the program. Coverage: a user contract's
+    // implementations are all manual `implements` blocks (no
+    // blanket impl, no contract default method, and builtin
+    // contract names cannot be redeclared, so no derived or
+    // builtin implementation hides outside this set), each
+    // lowered to a function named `<type head>.<member>` with
+    // the contract identity sema stamped. The one exception is
+    // a builtin contract itself (`builtin::Show` and friends),
+    // whose implementations are partly derived/builtin and not
+    // all functions here; those stay optimistic.
+    std::vector<size_t> contractImplementations(
+        const MirCallInst& call, const std::string& member) const {
+        std::vector<size_t> impls;
+        if (call.contractName.empty() &&
+            call.contractIdentity.empty()) {
+            return impls;
         }
-        const std::string member = tailSegment(call.callee);
-        const std::string stripped = stripRefPrefix(receiverType);
-        const auto head = parseTypeHead(stripped);
-        const std::string base = head.has_value() ? head->base : stripped;
-        const std::string wantedName = baseTail(base) + "." + member;
-        const std::string wantedSymbol = base + "." + member;
-        std::vector<size_t> candidates;
+        if (call.contractIdentity.rfind("builtin::", 0) == 0) {
+            return impls;
+        }
         for (size_t f = 0; f < functions.size(); ++f) {
             const MirFunction& fn = *functions[f].function;
-            if (fn.name == wantedName &&
+            if (!isOutlinedClosure(fn) &&
+                tailSegment(fn.name) == member &&
                 sameContract(fn.contractName, fn.contractIdentity,
                              call.contractName,
                              call.contractIdentity) &&
                 fn.params.size() == call.args.size() + 1) {
-                candidates.push_back(f);
+                impls.push_back(f);
             }
         }
-        std::optional<size_t> chosen;
-        for (const size_t f : candidates) {
-            if (functions[f].function->linkage.symbol == wantedSymbol) {
-                if (chosen.has_value()) {
-                    chosen = std::nullopt;
-                    break;
-                }
-                chosen = f;
-            }
-        }
-        if (!chosen.has_value() && candidates.size() == 1) {
-            chosen = candidates.front();
-        }
-        if (!chosen.has_value()) {
-            return std::nullopt;
-        }
-        const MirFunction& impl = *functions[*chosen].function;
-        if (impl.typeParams.empty()) {
-            return addInstance(*chosen, {}, {});
-        }
-        Substitution implSubst;
-        const std::set<std::string> params(
-            impl.typeParams.begin(), impl.typeParams.end());
-        if (impl.params.empty() ||
-            !unifySelfPattern(
-                impl.params.front().type, receiverType, params,
-                implSubst)) {
-            return std::nullopt;
-        }
-        return addInstance(
-            *chosen, implSubst,
-            carriedAbstract(implSubst, callerAbstractNames));
+        return impls;
     }
 
-    struct CalleeResolution {
-        std::optional<size_t> instance;
-        // No instance, but forwarding a derived value is not
-        // proven an escape either: bound dispatch that names no
-        // implementation in this instantiation, or an instance
-        // past the discovery cap. Admission/monomorphization
-        // decides those, by name, at build.
-        bool optimistic = false;
-    };
+    // Multi-candidate resolution over `impls`: a concrete
+    // implementation at its root instance, a generic one at the
+    // substitution `unified` supplies for it or at its identity
+    // instance when the receiver names none. Optimistic when
+    // the set is empty (no implementation could store, so no
+    // escape is proven; sema rejects the unsatisfied bound) or
+    // a candidate instance is past the discovery cap (an AND
+    // over a subset would be unsound).
+    CalleeResolution candidateResolution(
+        const std::vector<size_t>& impls,
+        const std::map<size_t, Substitution>& unified,
+        const std::set<std::string>& callerAbstractNames) {
+        if (impls.empty()) {
+            return optimisticResolution();
+        }
+        CalleeResolution resolution;
+        resolution.summaryOnly = true;
+        for (const size_t f : impls) {
+            const MirFunction& impl = *functions[f].function;
+            std::optional<size_t> instance;
+            if (impl.typeParams.empty()) {
+                instance = addInstance(f, {}, {});
+            } else if (const auto found = unified.find(f);
+                       found != unified.end()) {
+                instance = addInstance(
+                    f, found->second,
+                    carriedAbstract(
+                        found->second, callerAbstractNames));
+            } else {
+                instance = identityInstance(f);
+            }
+            if (!instance.has_value()) {
+                return optimisticResolution();
+            }
+            resolution.instances.push_back(*instance);
+        }
+        return resolution;
+    }
+
+    // Resolve a bound-contract dispatch (`v.run(f)` inside a
+    // generic template, an unresolved Generic.method) under
+    // this instantiation, using monomorphization's own receiver
+    // resolution first: candidate methods by receiver base tail
+    // + member + contract identity (an import alias is the same
+    // contract) + arity, exact module-qualified symbol first, a
+    // unique candidate otherwise, generic-impl substitution
+    // unified from the `self` pattern. When that names one
+    // implementation, forwarding is judged against it alone.
+    //
+    // When it does not -- the receiver is still abstract, the
+    // match is ambiguous across modules, no candidate resolves,
+    // or the receiver is not an instantiation of the unique
+    // candidate's `self` pattern -- forwarding is judged
+    // against every implementation that could be selected:
+    // the ambiguous tail candidates whose `self` pattern the
+    // receiver does instantiate (plus any bare-type-parameter
+    // pattern, which no source form produces today), or, for
+    // the abstract/no-candidate/unify-fail shapes, every
+    // implementation of the contract. The escape is proven
+    // exactly when all of them store; one call-only
+    // implementation keeps the summary optimistic, because the
+    // instantiation may select that one (a nested template
+    // instantiated at the call-only type, the left of two
+    // same-tailed shapes). Source forms of the unresolved
+    // shapes are mostly rejected by sema already (unsatisfied
+    // bound, duplicate impl) or resolve by qualified receiver;
+    // this is the MIR-level proof for the ones that reach here,
+    // and it never rejects a dispatch some implementation
+    // would only call through.
+    CalleeResolution boundDispatchResolution(
+        const MirCallInst& call, const Substitution& subst,
+        const std::set<std::string>& callerAbstractNames) {
+        if (!call.builtinReceiver.has_value()) {
+            return optimisticResolution();
+        }
+        const std::string receiverType =
+            substituteType(call.builtinReceiver->type, subst);
+        const std::string member = tailSegment(call.callee);
+        bool abstractReceiver = false;
+        for (const std::string& abstract : callerAbstractNames) {
+            if (mentionsToken(receiverType, abstract)) {
+                abstractReceiver = true;
+                break;
+            }
+        }
+        if (!abstractReceiver) {
+            const std::string stripped = stripRefPrefix(receiverType);
+            const auto head = parseTypeHead(stripped);
+            const std::string base =
+                head.has_value() ? head->base : stripped;
+            const std::string wantedName =
+                baseTail(base) + "." + member;
+            const std::string wantedSymbol = base + "." + member;
+            std::vector<size_t> candidates;
+            for (size_t f = 0; f < functions.size(); ++f) {
+                const MirFunction& fn = *functions[f].function;
+                if (fn.name == wantedName &&
+                    sameContract(fn.contractName, fn.contractIdentity,
+                                 call.contractName,
+                                 call.contractIdentity) &&
+                    fn.params.size() == call.args.size() + 1) {
+                    candidates.push_back(f);
+                }
+            }
+            std::optional<size_t> chosen;
+            bool exactAmbiguous = false;
+            for (const size_t f : candidates) {
+                if (functions[f].function->linkage.symbol ==
+                    wantedSymbol) {
+                    if (chosen.has_value()) {
+                        exactAmbiguous = true;
+                        break;
+                    }
+                    chosen = f;
+                }
+            }
+            if (exactAmbiguous) {
+                chosen = std::nullopt;
+            }
+            if (!chosen.has_value() && candidates.size() == 1) {
+                chosen = candidates.front();
+            }
+            if (chosen.has_value()) {
+                const MirFunction& impl =
+                    *functions[*chosen].function;
+                if (impl.typeParams.empty()) {
+                    return singleInstance(
+                        addInstance(*chosen, {}, {}));
+                }
+                Substitution implSubst;
+                const std::set<std::string> params(
+                    impl.typeParams.begin(), impl.typeParams.end());
+                if (!impl.params.empty() &&
+                    unifySelfPattern(
+                        impl.params.front().type, receiverType,
+                        params, implSubst)) {
+                    return singleInstance(addInstance(
+                        *chosen, implSubst,
+                        carriedAbstract(
+                            implSubst, callerAbstractNames)));
+                }
+                // Not an instantiation of the unique candidate's
+                // `self` pattern: fall through to every contract
+                // implementation below.
+            } else if (candidates.size() > 1) {
+                // Ambiguous: only candidates whose `self`
+                // pattern this receiver instantiates could be
+                // selected; a generic pattern that does not
+                // unify names a different type.
+                std::vector<size_t> applicable;
+                std::map<size_t, Substitution> unified;
+                for (const size_t f : candidates) {
+                    const MirFunction& impl =
+                        *functions[f].function;
+                    Substitution implSubst;
+                    const std::set<std::string> params(
+                        impl.typeParams.begin(),
+                        impl.typeParams.end());
+                    if (!impl.params.empty() &&
+                        unifySelfPattern(
+                            impl.params.front().type, receiverType,
+                            params, implSubst)) {
+                        applicable.push_back(f);
+                        if (!impl.typeParams.empty()) {
+                            unified.emplace(
+                                f, std::move(implSubst));
+                        }
+                    }
+                }
+                // A bare-type-parameter `self` pattern could
+                // apply to any receiver whatever its head tail;
+                // include such contract implementations in the
+                // AND set even though no source form lowers to
+                // one today.
+                for (const size_t f :
+                     contractImplementations(call, member)) {
+                    if (std::find(
+                            candidates.begin(), candidates.end(),
+                            f) != candidates.end()) {
+                        continue;
+                    }
+                    const MirFunction& impl =
+                        *functions[f].function;
+                    if (impl.params.empty()) {
+                        continue;
+                    }
+                    const std::string pattern =
+                        stripRefPrefix(impl.params.front().type);
+                    if (std::find(
+                            impl.typeParams.begin(),
+                            impl.typeParams.end(), pattern) !=
+                        impl.typeParams.end()) {
+                        applicable.push_back(f);
+                    }
+                }
+                if (!applicable.empty()) {
+                    return candidateResolution(
+                        applicable, unified, callerAbstractNames);
+                }
+                // No candidate pattern applies: fall through.
+            }
+        }
+        return candidateResolution(
+            contractImplementations(call, member), {},
+            callerAbstractNames);
+    }
 
     // Callee resolution is fixed per (instance, call): the
     // substitution never changes and instances are never
@@ -505,28 +716,25 @@ struct EscapeAnalysis {
         if (tag == "Closure.create" || tag == "Closure.create_move") {
             const auto outlined = resolve(call);
             if (!outlined.has_value()) {
-                return {std::nullopt, true};
+                return optimisticResolution();
             }
-            return {
-                addInstance(*outlined, subst, abstract),
-                false};
+            return singleInstance(
+                addInstance(*outlined, subst, abstract));
         }
         const auto callee = resolve(call);
         if (tag == "Generic.method" && !callee.has_value()) {
-            const auto bound =
-                boundDispatchInstance(call, subst, abstract);
-            return {bound, !bound.has_value()};
+            return boundDispatchResolution(call, subst, abstract);
         }
         if (!callee.has_value()) {
             // Builtin, foreign, print: no summary, and handing a
             // derived value there is an escape, as admission
             // treats it. (Only reached for a plain call; other
             // builtin tags never consult this.)
-            return {std::nullopt, false};
+            return CalleeResolution{};
         }
         const MirFunction& fn = *functions[*callee].function;
         if (fn.typeParams.empty()) {
-            return {addInstance(*callee, {}, {}), false};
+            return singleInstance(addInstance(*callee, {}, {}));
         }
         if (tag == "Generic.method" && call.builtinReceiver.has_value()) {
             const std::string receiverType =
@@ -539,11 +747,9 @@ struct EscapeAnalysis {
                     fn.params.front().type, receiverType, params,
                     implSubst) &&
                 implSubst.size() == fn.typeParams.size()) {
-                return {
-                    addInstance(
-                        *callee, implSubst,
-                        carriedAbstract(implSubst, abstract)),
-                    false};
+                return singleInstance(addInstance(
+                    *callee, implSubst,
+                    carriedAbstract(implSubst, abstract)));
             }
         }
         if (call.typeArgs.size() == fn.typeParams.size()) {
@@ -552,13 +758,11 @@ struct EscapeAnalysis {
                 calleeSubst[fn.typeParams[i]] =
                     substituteType(call.typeArgs[i], subst);
             }
-            const auto instance = addInstance(
+            return singleInstance(addInstance(
                 *callee, calleeSubst,
-                carriedAbstract(calleeSubst, abstract));
-            return {instance, !instance.has_value()};
+                carriedAbstract(calleeSubst, abstract)));
         }
-        const auto instance = identityInstance(*callee);
-        return {instance, !instance.has_value()};
+        return singleInstance(identityInstance(*callee));
     }
 
     // Reachable instances, mirroring monomorphization:
@@ -571,23 +775,39 @@ struct EscapeAnalysis {
     // a storing implementation no instantiation selects does
     // not poison a call-only instantiation.
     void discoverInstances() {
-        std::vector<size_t> work;
-        std::unordered_set<size_t> queued;
-        const auto enqueue = [&](std::optional<size_t> instance) {
-            if (instance.has_value() &&
-                queued.insert(*instance).second) {
-                work.push_back(*instance);
+        // Work items carry whether this discovery path selects
+        // the instance for real (creation-reachable) or only
+        // summarizes it as a possible bound implementation. An
+        // instance first summarized and later selected is
+        // reprocessed so its own callees upgrade with it.
+        std::vector<std::pair<size_t, bool>> work;
+        std::unordered_map<size_t, bool> processed;
+        const auto enqueue = [&](
+                                 std::optional<size_t> instance,
+                                 bool reachable) {
+            if (!instance.has_value()) {
+                return;
             }
+            if (reachable) {
+                instances[*instance].creationReachable = true;
+            }
+            const auto found = processed.find(*instance);
+            if (found != processed.end() &&
+                (found->second || !reachable)) {
+                return;
+            }
+            processed[*instance] = reachable;
+            work.emplace_back(*instance, reachable);
         };
         for (size_t f = 0; f < functions.size(); ++f) {
             const MirFunction& function = *functions[f].function;
             if (function.typeParams.empty() &&
                 !isOutlinedClosure(function)) {
-                enqueue(addInstance(f, {}, {}));
+                enqueue(addInstance(f, {}, {}), true);
             }
         }
         while (!work.empty()) {
-            const size_t index = work.back();
+            const auto [index, reachable] = work.back();
             work.pop_back();
             const size_t function = instances[index].function;
             for (const MirBlock& block :
@@ -605,25 +825,42 @@ struct EscapeAnalysis {
                         tag != "Closure.create_move") {
                         continue;
                     }
-                    enqueue(calleeResolution(index, *call).instance);
+                    const CalleeResolution callee =
+                        calleeResolution(index, *call);
+                    for (const size_t instance : callee.instances) {
+                        enqueue(
+                            instance,
+                            reachable && !callee.summaryOnly);
+                    }
                 }
             }
         }
     }
 
     // True when handing a derived value to parameter `param` of
-    // the resolved callee instance is proven non-escaping.
+    // the resolved callee is not proven escaping: an optimistic
+    // resolution, or at least one possible implementation whose
+    // parameter does not (yet) escape. The fixpoint only marks
+    // escapes, so a multi-candidate forwarding flips to proven
+    // exactly when the last candidate is marked storing, and a
+    // recursive forwarding cycle with no storing base never
+    // flips.
     bool forwardsSafely(
         const CalleeResolution& callee, size_t param) const {
         if (callee.optimistic) {
             return true;
         }
-        if (!callee.instance.has_value()) {
+        if (callee.instances.empty()) {
             return false;
         }
-        const Instance& instance = instances[*callee.instance];
-        return param < instance.paramEscapes.size() &&
-            !instance.paramEscapes[param];
+        for (const size_t index : callee.instances) {
+            const Instance& instance = instances[index];
+            if (param >= instance.paramEscapes.size() ||
+                !instance.paramEscapes[param]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Tracks identities derived from `seed` inside one instance
@@ -903,6 +1140,9 @@ std::vector<MirFinding> checkMirClosureEscapes(
     // before admission, so it is not reported here either.
     bool reachableCreation = false;
     for (const Instance& instance : analysis.instances) {
+        if (!instance.creationReachable) {
+            continue;
+        }
         const MirFunction& function =
             *analysis.functions[instance.function].function;
         for (const MirBlock& block : function.blocks) {
@@ -932,6 +1172,14 @@ std::vector<MirFinding> checkMirClosureEscapes(
     // the same user error at the same span.
     std::set<std::pair<size_t, std::pair<size_t, size_t>>> reported;
     for (size_t i = 0; i < analysis.instances.size(); ++i) {
+        if (!analysis.instances[i].creationReachable) {
+            // Summary-only possible implementation: its
+            // parameter summary fed the candidate AND, but a
+            // creation inside it escapes only if this
+            // implementation is the selected one, which an
+            // ambiguous/abstract dispatch does not prove.
+            continue;
+        }
         const size_t functionIndex = analysis.instances[i].function;
         const FunctionRef& ref = analysis.functions[functionIndex];
         const MirFunction& function = *ref.function;

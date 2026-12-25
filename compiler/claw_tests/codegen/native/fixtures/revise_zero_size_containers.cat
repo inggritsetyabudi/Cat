@@ -1,0 +1,395 @@
+// Zero-size stored types (Setya, 2026-12-25): an empty shape and
+// a shape whose fields are all zero-size have size 0 and
+// alignment 1 and are legal elements/payloads of Vec, Array,
+// Span, Set, Map, Queue, Arena and Pool, and in generic
+// instantiations. @derive(Hash, Equal) on them is a fixed
+// constant hash and always-true equality (like Unit), so
+// Set[Empty] holds at most one element and Map[Empty, V] one
+// key. The initial representation is an internal one-byte dummy
+// slot stride; the dummy byte is never read or written as a
+// value, unique element addresses are not a language promise,
+// and a count-only no-allocation representation may replace it
+// later without changing semantics. Exact debug+release.
+@derive(Hash, Equal, Show, Default)
+shape Empty {}
+
+@derive(Hash, Equal, Show, Default)
+shape OnlyUnit {
+    u: Unit
+}
+
+@derive(Hash, Equal, Show, Default)
+shape Nested {
+    e: Empty
+    o: OnlyUnit
+}
+
+@derive(Hash, Equal, Show, Default)
+shape Wrap[T] {
+    v: T
+}
+
+shape Holder {
+    q: Queue[Empty]
+    v: Vec[OnlyUnit]
+    a: Array[Empty, 2]
+    s: Set[Empty]
+    m: Map[Empty, Int32]
+    p: Pool[Empty, 2]
+}
+
+fn span_len(view: Span[Empty]) -> Int32 {
+    val probe = Empty {}
+    var total: Int32 = 0
+    scan item over view {
+        if item.equal(ref probe) { total += 1 }
+    }
+    return total
+}
+
+fn collect[T](first: T, second: T, third: T) -> Vec[T] {
+    var values = vec[first, second]
+    values.push(third)
+    return values
+}
+
+fn collect_set[T](first: T, second: T) -> Set[T] with T: Hash, T: Equal {
+    var values = Set[T].default()
+    println(values.insert(first))
+    println(values.insert(second))
+    return values
+}
+
+fn hash_of[T](value: ref T) -> UInt64 with T: Hash {
+    return value.hash()
+}
+
+fn same[T](a: ref T, b: ref T) -> Bool with T: Equal {
+    return a.equal(ref b)
+}
+
+fn identity[T](value: T) -> T {
+    return value
+}
+
+implements Wrap[T] with T: Hash {
+    fn hash_twice(self: ref) -> Bool {
+        return self.v.hash() == self.v.hash()
+    }
+}
+
+// Pool alloc through a `ref mut` parameter: the inline storage
+// in a shape field reaches the owner through the borrow (a
+// direct field receiver is not a Pool place for any payload).
+fn alloc_in_pool(pool: ref mut Pool[Empty, 2]) -> Id[Empty] {
+    pool.alloc(Empty {})
+}
+
+fn main() -> Int32 {
+    val e = Empty {}
+    val e2 = Empty.default()
+    println(e.hash() == e2.hash())
+    println(e.equal(ref e2))
+    println(hash_of(ref e) == e.hash())
+    println(same(ref e, ref e2))
+    println(e.show())
+    println(OnlyUnit { u: () }.show())
+    println(Nested { e: Empty {}, o: OnlyUnit { u: () } }.show())
+    println(identity(Empty {}).equal(ref e))
+    val wrapped: Wrap[Empty] = Wrap { v: Empty {} }
+    println(wrapped.show())
+    println(wrapped.hash_twice())
+    println(Wrap[Empty].default().equal(ref wrapped))
+
+    // Vec[Empty]: literal, push, try_push, index, store,
+    // replace, span/try_span, scan, pop, churn.
+    var values: Vec[Empty] = vec[Empty {}, Empty {}]
+    values.push(Empty {})
+    val tried = values.try_push(Empty {})
+    pick tried {
+        Some(_) { println(100) }
+        None { println(1) }
+    }
+    println(values.len())
+    println(values[0].equal(ref e))
+    values[1] = Empty {}
+    val old_vec = values.replace(2, Empty {})
+    println(old_vec.equal(ref e))
+    println(span_len(values.span()))
+    println(span_len(values.span(1, 3)))
+    pick values.try_span(2, 9) {
+        Some(view) { println(span_len(view) + 100) }
+        None { println(5) }
+    }
+    var scanned: Int32 = 0
+    scan item over values {
+        if item.equal(ref e) { scanned += 1 }
+    }
+    println(scanned)
+    var popped: Int32 = 0
+    val popped_value = values.pop()
+    pick popped_value {
+        Some(item) { if item.equal(ref e) { popped += 1 } }
+        None { popped += 100 }
+    }
+    println(values.len())
+    println(popped)
+    var churn: Vec[Empty] = Vec[Empty].default()
+    scan i over 0..200 {
+        churn.push(Empty {})
+        if i < 0 { println(100) }
+    }
+    println(churn.len())
+    var drained: Int32 = 0
+    scan i over 0..200 {
+        val churn_popped = churn.pop()
+        pick churn_popped {
+            Some(_) { drained += 1 }
+            None { drained += 100 }
+        }
+        if i < 0 { println(100) }
+    }
+    println(drained)
+    println(churn.len())
+    val churn_empty = churn.pop()
+    pick churn_empty {
+        Some(_) { println(100) }
+        None { println(7) }
+    }
+
+    // Array[Empty, N] + Span, and zero-size shapes nested.
+    var fixed: Array[Empty, 3] = [Empty {}, Empty {}, Empty {}]
+    println(fixed.len())
+    println(fixed[2].equal(ref e))
+    fixed[1] = Empty {}
+    val old_fixed = fixed.replace(0, Empty {})
+    println(old_fixed.equal(ref e))
+    var fixed_scan: Int32 = 0
+    scan item over fixed {
+        if item.equal(ref e) { fixed_scan += 1 }
+    }
+    println(fixed_scan)
+    println(span_len(fixed.span(1, 3)))
+    val defaulted = Array[Empty, 3].default()
+    println(defaulted.len())
+    var units: Array[OnlyUnit, 2] = [OnlyUnit { u: () }, OnlyUnit.default()]
+    println(units.len())
+    println(units[0].equal(ref units[1]))
+    var nesteds: Vec[Nested] = vec[Nested { e: Empty {}, o: OnlyUnit { u: () } }]
+    nesteds.push(Nested.default())
+    println(nesteds.len())
+    val nested_probe = Nested.default()
+    scan item over nesteds {
+        println(item.equal(ref nested_probe))
+        println(item.hash() == nested_probe.hash())
+    }
+
+    // Generic fn/method/shape instantiated at zero-size.
+    val collected = collect(Empty {}, Empty {}, Empty {})
+    println(collected.len())
+    val collected_set = collect_set(Empty {}, Empty {})
+    println(collected_set.len())
+    var wraps: Vec[Wrap[Empty]] = vec[Wrap { v: Empty {} }, Wrap[Empty].default()]
+    println(wraps.len())
+    scan item over wraps {
+        println(item.equal(ref wrapped))
+    }
+    var wrap_set: Set[Wrap[Empty]] = set(Wrap { v: Empty {} }, Wrap[Empty].default())
+    println(wrap_set.len())
+
+    // Set[Empty] / Set[OnlyUnit]: at most one element.
+    var set_empty = set(Empty {}, Empty {}, Empty {})
+    println(set_empty.len())
+    println(set_empty.insert(Empty {}))
+    println(set_empty.contains(ref e))
+    var set_scan: Int32 = 0
+    scan item over set_empty {
+        if item.equal(ref e) { set_scan += 1 }
+    }
+    println(set_scan)
+    println(set_empty.remove(ref e))
+    println(set_empty.len())
+    println(set_empty.insert(Empty {}))
+    println(set_empty.len())
+    var set_unit = set(OnlyUnit { u: () }, OnlyUnit.default())
+    println(set_unit.len())
+
+    // Map[Empty, V]: one key, insert replaces; Map[K, Empty]
+    // and Map[Empty, Empty] values; scan order is insertion.
+    var map_key: Map[Empty, Int32] = map{Empty {}: 1, Empty {}: 2}
+    println(map_key.len())
+    pick map_key.get(ref e) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    pick map_key.insert(Empty {}, 3) {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    println(map_key.len())
+    scan entry over map_key {
+        println(entry.1)
+    }
+    pick map_key.remove(ref e) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    println(map_key.len())
+    pick map_key.insert(Empty {}, 4) {
+        Some(old) { println(old + 100) }
+        None { println(4) }
+    }
+    var map_value: Map[Int32, Empty] = map{1: Empty {}, 2: Empty {}, 1: Empty {}}
+    println(map_value.len())
+    scan entry over map_value {
+        println(entry.0)
+    }
+    val one: Int32 = 1
+    pick map_value.get(ref one) {
+        Some(value) { println(value.equal(ref e)) }
+        None { println(false) }
+    }
+    val map_removed = map_value.remove(ref one)
+    pick map_removed {
+        Some(value) { println(value.equal(ref e)) }
+        None { println(false) }
+    }
+    println(map_value.len())
+    scan entry over map_value {
+        println(entry.0)
+    }
+    var map_both: Map[Empty, Empty] = map{Empty {}: Empty {}}
+    println(map_both.len())
+    var map_owned: Map[Empty, String] = map{Empty {}: "first".to_string()}
+    val map_old = map_owned.insert(Empty {}, "second".to_string())
+    pick map_old {
+        Some(old) { println(old) }
+        None { println("none") }
+    }
+    pick map_owned.get(ref e) {
+        Some(value) { println(value) }
+        None { println("none") }
+    }
+
+    // Queue[Empty]: FIFO push/try_push/pop/scan, order kept
+    // across pop (elements are indistinguishable, counts and
+    // the OnlyUnit queue beside it pin the sequence length).
+    var queue = Queue[Empty].default()
+    queue.push(Empty {})
+    queue.push(Empty {})
+    val queue_tried = queue.try_push(Empty {})
+    pick queue_tried {
+        Some(_) { println(100) }
+        None { println(1) }
+    }
+    println(queue.len())
+    var queue_scan: Int32 = 0
+    scan item over queue {
+        if item.equal(ref e) { queue_scan += 1 }
+    }
+    println(queue_scan)
+    val queue_first = queue.pop()
+    pick queue_first {
+        Some(item) { println(item.equal(ref e)) }
+        None { println(false) }
+    }
+    println(queue.len())
+    val queue_second = queue.pop()
+    pick queue_second {
+        Some(_) { println(1) }
+        None { println(0) }
+    }
+    val queue_third = queue.pop()
+    pick queue_third {
+        Some(_) { println(1) }
+        None { println(0) }
+    }
+    val queue_empty = queue.pop()
+    pick queue_empty {
+        Some(_) { println(100) }
+        None { println(0) }
+    }
+    println(queue.is_empty())
+
+    // Arena[Empty] (already native before this decision; same
+    // stride source now) and Pool[Empty, N] inline.
+    var arena = Arena[Empty].new()
+    val first = arena.alloc(Empty {})
+    val second = arena.alloc(Empty {})
+    println(arena.len())
+    println(arena.get(first).equal(ref e))
+    println(arena.get_mut(second).equal(ref e))
+    pick arena.try_get(second) {
+        Ok(item) { println(item.equal(ref e)) }
+        Fail(_) { println(false) }
+    }
+    pick arena.try_alloc(Empty {}) {
+        Some(id) { println(arena.get(id).equal(ref e)) }
+        None { println(false) }
+    }
+    println(arena.len())
+    arena.reset()
+    println(arena.len())
+    pick arena.try_get(first) {
+        Ok(_) { println(100) }
+        Fail(_) { println(3) }
+    }
+    var pool = Pool[Empty, 2].new()
+    val pool_first = pool.alloc(Empty {})
+    val pool_second = pool.alloc(Empty {})
+    println(pool.len())
+    println(pool.get(pool_first).equal(ref e))
+    println(pool.get_mut(pool_second).equal(ref e))
+    pick pool.try_alloc(Empty {}) {
+        Some(_) { println(100) }
+        None { println(4) }
+    }
+    pick pool.try_get_mut(pool_first) {
+        Ok(item) { println(item.equal(ref e)) }
+        Fail(_) { println(false) }
+    }
+    pool.reset()
+    println(pool.len())
+    pick pool.try_get(pool_first) {
+        Ok(_) { println(100) }
+        Fail(_) { println(6) }
+    }
+    val pool_again = pool.alloc(Empty {})
+    println(pool.get(pool_again).equal(ref e))
+    println(pool.len())
+
+    // Zero-size containers as shape fields, moved and dropped
+    // with the holder.
+    var holder = Holder {
+        q: Queue[Empty].default(),
+        v: vec[OnlyUnit { u: () }],
+        a: [Empty {}, Empty {}],
+        s: set(Empty {}),
+        m: map{Empty {}: 9},
+        p: Pool[Empty, 2].new()
+    }
+    holder.q.push(Empty {})
+    val holder_id = alloc_in_pool(ref mut holder.p)
+    println(holder.q.len() + holder.v.len() + holder.a.len() +
+        holder.s.len() + holder.m.len() + holder.p.len())
+    println(holder.p.get(holder_id).equal(ref e))
+    pick holder.m.get(ref e) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+
+    // Nested containers and Maybe/Anchor payloads.
+    var nested_vec: Vec[Vec[Empty]] = vec[vec[Empty {}, Empty {}], vec[Empty {}]]
+    println(nested_vec.len())
+    println(nested_vec[0].len() + nested_vec[1].len())
+    var nested_set: Vec[Set[Empty]] = vec[set(Empty {}, Empty {})]
+    println(nested_set[0].len())
+    val maybe: Maybe[Empty] = Some(Empty {})
+    pick maybe {
+        Some(item) { println(item.equal(ref e)) }
+        None { println(false) }
+    }
+    val anchor = Anchor.new(Empty {})
+    println(anchor.get().equal(ref e))
+    return 0
+}

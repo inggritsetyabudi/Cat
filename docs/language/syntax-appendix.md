@@ -1,4 +1,4 @@
-# Lampiran kanonik sintaks Cat (24 Des 2026)
+# Lampiran kanonik sintaks Cat (25 Des 2026)
 
 Basis: commit `941f1e1` (main remote, PR #121 integrasi17:
 taksonomi diagnostik CAT01xx + stack guard + penghapusan
@@ -241,23 +241,23 @@ itu juga (fixture exact debug+release + fault-injection OOM).
 
 | Bentuk | Konsep | Status | Sumber |
 |---|---|---|---|
-| `Array[T, N]` literal `[a, b, c]`, index, scan, store, `len/is_empty` | panjang tetap bagian tipe, elemen plain semua lebar + owned drop | N | STATUS Fixed arrays; BM Array |
+| `Array[T, N]` literal `[a, b, c]`, index, scan, store, `len/is_empty` | panjang tetap bagian tipe, elemen plain semua lebar + owned drop + zero-size (`Array[Empty, N]`, keputusan Setya 25 Des 2026) | N | STATUS Fixed arrays; BM Array; `revise_zero_size_containers.cat` exact debug+release |
 | `Array[T, N]` elemen tak ter-resolve native | frontend terlacak, admission menolak bernama | R | SFI Array rows (batas elemen) |
 | `ref Array`/`ref mut Array` parameter (index/len/scan/span/store/replace) | parameter membawa alamat owner | N | STATUS Fixed arrays |
 | `vec[a, b, c]`, `vec[]` berkonteks tipe | literal Vec elemen ter-resolve native, satu alokasi heap | N | STATUS Vec; BM `vec[...]` |
-| `Vec[T]` `len/is_empty/capacity/span/push/try_push/pop` | tumbuh geometris; `try_push`/`pop` must-use `Maybe` | N | BM Vec push; STATUS Vec growth + OOM fault-injection |
+| `Vec[T]` `len/is_empty/capacity/span/push/try_push/pop` | tumbuh geometris; `try_push`/`pop` must-use `Maybe`; elemen zero-size sah slot dummy internal 1 byte (25 Des 2026) | N | BM Vec push; STATUS Vec growth + OOM fault-injection; `revise_zero_size_containers.cat` + alloc-fault `Vec[Empty]` |
 | `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | staged, hint push/try_push/pop; Vec/Set/Map/Queue tanpa nama konstruktor `new`/`from`; Set/Map dibangun literal atau kosong lewat kontrak `Default` (`Set[T].default()`/`Map[K, V].default()`, sama seperti `Vec[T].default()`), nama associated tak dikenal = error generik bertutor literal/default; `Queue` dibangun `Queue[T].default()` + `push` (diputuskan 24 Des 2026), literal `Queue` staged bernama dan `Queue.new()` bukan bentuk Cat | R | BM; SFI Builtin |
-| `Span[T]` view, `len/is_empty`, index, scan | view borrow tanpa drop elemen | N | BM Span; STATUS Vec/Span owned |
+| `Span[T]` view, `len/is_empty`, index, scan | view borrow tanpa drop elemen; `Span[Empty]` sah (25 Des 2026) | N | BM Span; STATUS Vec/Span owned; `revise_zero_size_containers.cat` |
 | `x.span()` utuh dan `x.span(a, b)`/`x.try_span(a, b)` terbatas | view setengah terbuka; `span(a,b)` trap OOB, `try_span` tak pernah trap | N | BM span(a,b); STATUS Span range (trap = pilihan koordinator belum diratifikasi terpisah) |
 | sub-span `Span.span(...)` | sub-span dari owner, bukan dari Span; method tak dikenal lain di Span = error umum bertutor `span(a,b)`/`try_span(a,b)` dari owner | R | BM unknown Span method; STATUS Span range |
 | `replace(i, v)` Array/Vec `ref mut` | ambil elemen keluar, bounds-check semua mode | N | BM replace; STATUS Span range |
 | index sebagai borrow, move-out elemen owned | elemen owned dibaca lewat borrow, keluar lewat `replace`/`pop` | N | STATUS Span range collection elements |
 | elemen borrowed/`Float128` di Vec/Span | ditolak check bernama | R | SFI Vec/Span rows; BM |
-| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks/`Unit`, `@derive(Hash, Equal)` shape termasuk berfield `Unit`, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan Setya 24 Des 2026); `Unit` kunci sah lewat `Hash` konstanta tetap + `Equal` selalu `true` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11): `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` satu kunci insert ganti value, value `Map[K, Unit]` native | N | `revise_set_map_queue_native.cat` + `revise_smq_unit_hash_equal.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue + `Unit` `Hash`/`Equal` 24 Des 2026 |
+| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks/`Unit`, `@derive(Hash, Equal)` shape termasuk berfield `Unit`, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan Setya 24 Des 2026); `Unit` kunci sah lewat `Hash` konstanta tetap + `Equal` selalu `true` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11): `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` satu kunci insert ganti value, value `Map[K, Unit]` native | N | `revise_set_map_queue_native.cat` + `revise_smq_unit_hash_equal.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue + `Unit` `Hash`/`Equal` 24 Des 2026; kunci/elemen/value zero-size (`Set[Empty]` maks satu, `Map[Empty, V]` satu kunci, `Map[K, Empty]`) native 25 Des 2026 `revise_zero_size_containers.cat` |
 | `set(...)`, `map{...}`, `Set[T].default()`/`Map[K, V].default()` kosong, metode Set/Map (`insert/get/contains/remove/len/is_empty`, `scan` Set `ref T` / Map `entry: ref (K, V)`) | semantik Setya 24 Des 2026: urutan insertion deterministik bebas hash/collision, duplikat pertahankan kunci+posisi pertama (Map ganti value, kembalikan lama `Maybe[V]` must-use; Set `insert -> Bool`, argumen duplikat di-drop tepat sekali), `get(ref K) -> Maybe[ref V]` meminjam owner, literal = insert berurutan, remove menggeser dan insert ulang masuk akhir, OOM insert abort `fatal: collection allocation failed.` | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_smq_set_map_queue.cat` check; alloc-fault Set/Map insert abort; changelog `2026-12-24-set-map-queue-hash-equal` |
-| `Queue[T]` tipe, `Queue[T].default()`, `push/try_push/pop/len/is_empty`, `scan` depan-ke-belakang `ref T` | semantik Setya 24 Des 2026 cermin `Vec`: FIFO, `pop -> Maybe[T]` must-use tidak panic, `push` OOM abort, `try_push -> Maybe[T]` kembalikan elemen saat OOM tanpa mengubah antrean; literal `Queue` staged bertutor `Queue[T].default()` + `push`, `Queue.new()` bukan bentuk Cat; `Queue[Unit]` native exact slot dummy seperti `Vec[Unit]` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11; `revise_smq_unit_elements.cat`) | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_queue_try_push_oom.cat` fault-injection exact + alloc/free report; PRD keputusan 24 Des 2026 |
-| `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | heap homogen, `alloc` → `Id[T]`, OOM abort/`None`, reset drop terbalik tepat sekali | N | STATUS Arena final; BM Arena |
-| `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot | N | STATUS Arena final Pool; BM Pool |
+| `Queue[T]` tipe, `Queue[T].default()`, `push/try_push/pop/len/is_empty`, `scan` depan-ke-belakang `ref T` | semantik Setya 24 Des 2026 cermin `Vec`: FIFO, `pop -> Maybe[T]` must-use tidak panic, `push` OOM abort, `try_push -> Maybe[T]` kembalikan elemen saat OOM tanpa mengubah antrean; literal `Queue` staged bertutor `Queue[T].default()` + `push`, `Queue.new()` bukan bentuk Cat; `Queue[Unit]` native exact slot dummy seperti `Vec[Unit]` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11; `revise_smq_unit_elements.cat`); `Queue[Empty]` zero-size native 25 Des 2026 slot dummy internal yang sama | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_queue_try_push_oom.cat` fault-injection exact + alloc/free report; PRD keputusan 24 Des 2026 |
+| `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | heap homogen, `alloc` → `Id[T]`, OOM abort/`None`, reset drop terbalik tepat sekali; payload zero-size sah stride dummy yang sama (25 Des 2026) | N | STATUS Arena final; BM Arena; `revise_zero_size_containers.cat` |
+| `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot; payload zero-size `Pool[Empty, N]` sah (25 Des 2026) | N | STATUS Arena final Pool; BM Pool; `revise_zero_size_containers.cat` |
 | `Id[T]` simpan di Array/Vec/Span, `==`/`!=` | self-reference lewat id indeks+generasi+tag | N | STATUS Arena final; FFI F-BUILTIN-06 |
 | `ArenaError` pick exhaustive (`StaleId`/`ForeignId`/`OutOfBounds`) | sebab kegagalan `try_get`/`try_get_mut` tanpa panic | N | STATUS Arena final |
 | payload Arena/Pool borrowed/`Unit`/nested `Anchor` | payload owned bebas borrow saja | R | STATUS Arena final; BM Pool |
@@ -989,3 +989,31 @@ compiler tidak dijalankan lokal (bukti CI).
   baris/label baru (509 ID, 101/284/124 tetap); teks
   `G2-PRD-2-HASH-EQUALITY`/`G2-PRD-2-EQUALITY` dan celah
   `G2-PRD-22-CHAR-STRING-UNIT` disamakan ke keputusan ini.
+
+### Zero-size di semua kontainer (keputusan Setya 25 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  121/6/62/2 dari 191). Yang berubah cakupan di dalam entri
+  kontainer yang sudah N (`Array`/`Vec`/`Span`/`Set`/`Map`/
+  `Queue`/`Arena`/`Pool`): tipe zero-size non-`Unit` (shape
+  kosong, shape semua field zero-size, instansiasi generiknya;
+  ukuran 0, alignment 1) yang sebelumnya ditolak bernama di
+  admission untuk semua kontainer kecuali `Arena` kini sah di
+  semuanya dan di generik fn/metode/shape, atas keputusan
+  Setya 25 Des 2026 "Tetap dummy dulu, buktikan semantik,
+  optimasi tanpa alokasi menyusul". `@derive(Hash, Equal)`
+  zero-size adalah hash konstanta tetap + equality selalu
+  `true` sejajar `Unit` (`Set[Empty]` maks satu elemen,
+  `Map[Empty, V]` satu kunci). Representasi awal slot dummy
+  internal 1 byte satu sumber stride (`direct_slot_stride`),
+  bukan layout/ABI dan alamat unik bukan janji; optimasi
+  count-only tanpa alokasi menyusul tanpa ubah semantik.
+  `foreign c` zero-size tetap R (`CAT0115`) dan mutasi owner
+  di bawah scan borrow zero-size tetap `CAT0202`, keduanya
+  terpin fixture penolakan; tangkapan closure zero-size tetap
+  R/staged bernama seperti baris closure di atas. Bukti:
+  `revise_zero_size_containers.cat` exact debug+release +
+  fault-injection OOM `Vec`/`Queue[Empty]`; ledger G2 tanpa
+  baris/label baru (509 ID, 101/284/124 tetap), teks
+  `G2-PRD-22-COLLECTION-ELEMENTS` dan celah
+  `G2-PRD-22-CHAR-STRING-UNIT` disamakan.

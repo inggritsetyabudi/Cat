@@ -1,0 +1,21 @@
+// The merged carrier may borrow the call's sole candidate
+// owner (`other`, named by both borrow inputs), so pushing
+// it while the merged carrier is live is rejected even
+// though one branch was `None`.
+fn inner2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+    return c
+}
+
+fn main() -> Int32 {
+    var other = vec[7, 8, 9]
+    val flag = other.len() == 3
+    val m: Maybe[Span[Int32]] = if flag { inner2(ref other, ref other, flag) } else { None }
+    other.push(10)
+    pick m {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

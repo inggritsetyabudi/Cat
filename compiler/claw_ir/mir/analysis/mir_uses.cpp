@@ -586,12 +586,25 @@ std::vector<MirOperandEvent> mirInstEvents(
             // with exactly these roots; recording nothing left
             // the result unknown and kept the previous owner
             // bound forever. With no candidate input at all the
-            // result stays unknown and conservative.
+            // may-set is empty: a safe body may only return a
+            // borrow of a borrow-typed input or a static/None
+            // (returning a view of an owned receiver/parameter
+            // or of a stored borrow is rejected CAT0114, and
+            // aggregates/collections cannot store a borrow), so
+            // the result borrows no local owner and records
+            // static provenance instead of staying unknown --
+            // `make[Maybe[Span[T]]]()` over a `T: Default`
+            // bound is the reachable shape. An exact derived
+            // source beside the stamp already recorded its root
+            // above, so the static record is only for the
+            // genuinely input-less result.
             const bool mut =
                 call->type.find("ref mut") != std::string::npos;
+            bool recordedCandidate = false;
             if (call->builtinReceiver.has_value() &&
                 candidateBorrowInput(*call->builtinReceiver,
                                      call->receiverParamKind)) {
+                recordedCandidate = true;
                 out.provenance(
                     *call->builtinReceiver, mut, std::string{},
                     *call->result);
@@ -602,10 +615,21 @@ std::vector<MirOperandEvent> mirInstEvents(
                         ? call->argParamKinds[i]
                         : MirPlaceKind::Unknown;
                 if (candidateBorrowInput(call->args[i], paramKind)) {
+                    recordedCandidate = true;
                     out.provenance(
                         call->args[i], mut, std::string{},
                         *call->result);
                 }
+            }
+            if (!recordedCandidate &&
+                !call->borrowSourceArg.has_value() &&
+                !call->borrowFromReceiver &&
+                !call->borrowStaticResult) {
+                MirValue staticSource;
+                staticSource.text = "\"\"";
+                out.provenance(
+                    staticSource, false, std::string{},
+                    *call->result);
             }
         }
         if (call->result.has_value() && call->borrowStaticResult) {
@@ -628,8 +652,17 @@ std::vector<MirOperandEvent> mirInstEvents(
         }
         if (call->result.has_value() && call->builtinTag.has_value() &&
             *call->builtinTag == "Default.default" &&
-            (call->type == "ref Str" || call->type == "Str")) {
-            // Str.default() is the static empty view: no owner.
+            (call->type == "ref Str" || call->type == "Str" ||
+             carrierChoiceType(call->type))) {
+            // Str.default() is the static empty view and a
+            // carrier Maybe's default is None: no owner. The
+            // orphan rule keeps a user Default impl off
+            // Maybe[Span[T]]/Maybe[Str]/Maybe[ref T], so this
+            // tag on a carrier type is always the builtin None,
+            // never a hand-written default that could hand back
+            // a borrow. Without the record the result looked
+            // unknown and a rebound carrier kept its previous
+            // owner forever.
             MirValue staticSource;
             staticSource.text = "\"\"";
             out.provenance(

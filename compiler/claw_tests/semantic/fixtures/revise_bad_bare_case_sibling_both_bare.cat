@@ -1,0 +1,9 @@
+// Both branches bare: no sibling determines the choice, so
+// the case stays a CAT0116 tutor error, not a guess.
+choice Color { red green blue }
+fn main() -> Int32 {
+    val flag = true
+    val color = if flag { green } else { red }
+    println(1)
+    return 0
+}

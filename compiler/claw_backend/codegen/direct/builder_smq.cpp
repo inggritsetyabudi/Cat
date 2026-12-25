@@ -106,7 +106,7 @@ void store_buffer_len(
 
 // Slot address for element/pair `index` in a buffer whose data
 // pointer is `data`; stride is the slot stride of the stored
-// type (Unit's one-byte dummy included).
+// type (a zero-size element's one-byte dummy included).
 llvm::Value* slot_at(
     FunctionBuilder& fb, llvm::Value* data, llvm::Value* index,
     std::size_t stride, const char* name) {
@@ -364,6 +364,18 @@ llvm::Value* FunctionBuilder::emit_hash_value(
         return builder.getInt64(static_cast<std::int64_t>(
             0x9e3779b97f4a7c15ULL));
     }
+    if (const DirectTypeInfo zero = type_info(target);
+        zero.kind == DirectTypeKind::Shape && direct_is_zero_size(zero)) {
+        // Derived Hash on a zero-size shape (Setya,
+        // 2026-12-25): an empty shape, a shape of only
+        // zero-size fields, or a generic instantiation of
+        // those has exactly one value, so its hash is the
+        // same fixed constant as Unit and the address is
+        // never loaded -- the dummy slot byte is not a value.
+        // A hand-written Hash was dispatched above and wins.
+        return builder.getInt64(static_cast<std::int64_t>(
+            0x9e3779b97f4a7c15ULL));
+    }
     if (target == "Bool" || target == "Char" ||
         is_direct_integer_type(target)) {
         llvm::Value* value = load_from(address, target, temp_name("hash.value"));
@@ -511,6 +523,14 @@ llvm::Value* FunctionBuilder::emit_equal_values(
     if (target == "Unit") {
         // Builtin Unit Equal (Setya, 2026-12-24): always true;
         // neither zero-size operand address is loaded.
+        return builder.getTrue();
+    }
+    if (const DirectTypeInfo zero = type_info(target);
+        zero.kind == DirectTypeKind::Shape && direct_is_zero_size(zero)) {
+        // Derived Equal on a zero-size shape (Setya,
+        // 2026-12-25): always true, like Unit; neither dummy
+        // slot byte is loaded. A hand-written Equal was
+        // dispatched above and wins.
         return builder.getTrue();
     }
     if (target == "Bool" || target == "Char" ||

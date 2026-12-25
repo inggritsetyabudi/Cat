@@ -1,0 +1,16 @@
+// Infallible Map[Empty, Int32].insert allocation failure
+// aborts: the first insert grows cap 0 -> 4 hashed pair slots
+// (pair of 4 bytes + trailing stored hash at stride 16), a
+// 64-byte realloc, which the runner fails.
+@derive(Hash, Equal)
+shape Empty {}
+
+fn main() -> Int32 {
+    var values = Map[Empty, Int32].default()
+    pick values.insert(Empty {}, 1) {
+        Some(old) { println(old) }
+        None { println("stored") }
+    }
+    println(values.len())
+    return 0
+}

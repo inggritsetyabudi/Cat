@@ -1,0 +1,225 @@
+// A carrier result from a call whose borrow source is not
+// body-proven (a contract method through a generic bound, a
+// local fn whose returns merge two parameter sources) merges
+// with a payload-less branch (`None`, `Fail(...)`,
+// `Some("static")`, a static `Str`) when its candidate
+// may-set -- the borrow-typed inputs, the same set the MIR
+// gate stamps -- names one distinct owner: the payload-less
+// side adds no borrow, so the merged carrier binds exactly
+// that candidate. Mutating an owner outside the candidate
+// set while the merged carrier is live stays legal; the
+// dangerous pairs (mutating the candidate, two distinct
+// candidates, a branch-local candidate) are the
+// revise_bad_borrow_carrier_merge_call_* fixtures.
+contract Solo {
+    fn maybe_view(self: ref) -> Maybe[Span[Int32]]
+    fn span_view(self: ref) -> Span[Int32]
+    fn maybe_str(self: ref) -> Maybe[Str]
+    fn result_ref(self: ref) -> Result[ref Int32, ArenaError]
+}
+
+contract Picker {
+    fn pick_view(self, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]]
+}
+
+shape Holder {
+    values: Vec[Int32]
+    name: String
+    value: Int32
+}
+
+implements Holder with Solo {
+    fn maybe_view(self: ref) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+
+    fn span_view(self: ref) -> Span[Int32] {
+        return self.values.span()
+    }
+
+    fn maybe_str(self: ref) -> Maybe[Str] {
+        return Some(self.name.as_str())
+    }
+
+    fn result_ref(self: ref) -> Result[ref Int32, ArenaError] {
+        return Ok(ref self.value)
+    }
+}
+
+implements Holder with Picker {
+    fn pick_view(self, a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+        var c: Maybe[Span[Int32]] = None
+        if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+        return c
+    }
+}
+
+fn grab_if[T](h: ref T, flag: Bool) -> Maybe[Span[Int32]] with T: Solo {
+    return if flag { h.maybe_view() } else { None }
+}
+
+fn grab_pick[T](h: ref T, input: Maybe[Int32]) -> Maybe[Span[Int32]] with T: Solo {
+    return pick input {
+        Some(_) { h.maybe_view() }
+        None { None }
+    }
+}
+
+fn grab_some[T](h: ref T, flag: Bool) -> Maybe[Span[Int32]] with T: Solo {
+    return if flag { Some(h.span_view()) } else { None }
+}
+
+fn grab_str[T](h: ref T, flag: Bool) -> Maybe[Str] with T: Solo {
+    return if flag { h.maybe_str() } else { None }
+}
+
+fn grab_result[T](h: ref T, flag: Bool) -> Result[ref Int32, ArenaError] with T: Solo {
+    return if flag { h.result_ref() } else { Fail(StaleId) }
+}
+
+// An owned receiver is not a candidate (a safe body cannot
+// return a borrow of it), so both borrow inputs naming `a`
+// leave one candidate owner.
+fn grab_owned_receiver[T](h: T, a: ref Vec[Int32], flag: Bool) -> Int32 with T: Picker {
+    var local = vec[5, 6]
+    val m: Maybe[Span[Int32]] = if flag { h.pick_view(a, a, flag) } else { None }
+    local.push(7)
+    pick m {
+        Some(s) { println(s[0] + local[2]) }
+        None { println(9) }
+    }
+    return 0
+}
+
+fn inner2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+    return c
+}
+
+fn inner_span(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Span[Int32] {
+    var s: Span[Int32] = a.span()
+    if flag { s = a.span() } else { s = b.span() }
+    return s
+}
+
+fn inner_ref(a: ref Holder, b: ref Holder, flag: Bool) -> ref Int32 {
+    var r: ref Int32 = ref a.value
+    if flag { r = ref a.value } else { r = ref b.value }
+    return r
+}
+
+fn inner_str(a: ref String, b: ref String, flag: Bool) -> Str {
+    var s: Str = a.as_str()
+    if flag { s = a.as_str() } else { s = b.as_str() }
+    return s
+}
+
+fn wrap(a: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { inner2(a, a, flag) } else { None }
+}
+
+choice Route { first second third }
+
+fn route_of(flag: Bool) -> Route {
+    if flag { return first() }
+    if not flag { return second() }
+    return third()
+}
+
+fn main() -> Int32 {
+    var h = Holder { values: vec[1, 2, 3], name: "cat".to_string(), value: 41 }
+    var other = vec[7, 8, 9]
+    val flag = other.len() == 3
+    val a = grab_if(ref h, flag)
+    other.push(10)
+    pick a {
+        Some(s) { println(s[0] + s[2]) }
+        None { println(9) }
+    }
+    val b = grab_if(ref h, not flag)
+    pick b {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    val input: Maybe[Int32] = Some(1)
+    val c = grab_pick(ref h, input)
+    pick c {
+        Some(s) { println(s[1]) }
+        None { println(8) }
+    }
+    val d = grab_some(ref h, flag)
+    pick d {
+        Some(s) { println(s[0] + s[1]) }
+        None { println(9) }
+    }
+    val e = grab_str(ref h, flag)
+    pick e {
+        Some(s) { println(s) }
+        None { println("none") }
+    }
+    val r = grab_result(ref h, flag)
+    pick r {
+        Ok(v) { println(v + 1) }
+        Fail(_) { println(0) }
+    }
+    // Both borrow inputs name `other`: one candidate, so
+    // growing `h.values` while the merged carrier is live
+    // is not a conflict.
+    val f: Maybe[Span[Int32]] = if flag { inner2(ref other, ref other, flag) } else { None }
+    h.values.push(4)
+    pick f {
+        Some(s) { println(s[0] + s[2]) }
+        None { println(9) }
+    }
+    println(h.values[3])
+    val route: Route = route_of(flag)
+    val g: Maybe[Span[Int32]] = pick route {
+        first { inner2(ref other, ref other, flag) }
+        second { Some(other.span()) }
+        third { None }
+    }
+    pick g {
+        Some(s) { println(s[1] + s[3]) }
+        None { println(9) }
+    }
+    val i: Maybe[Span[Int32]] = if flag { Some(inner_span(ref other, ref other, flag)) } else { None }
+    pick i {
+        Some(s) { println(s[2]) }
+        None { println(9) }
+    }
+    val j: Result[ref Int32, ArenaError] = if flag { Ok(inner_ref(ref h, ref h, flag)) } else { Fail(StaleId) }
+    pick j {
+        Ok(v) { println(v + 2) }
+        Fail(_) { println(0) }
+    }
+    val k: Maybe[Str] = if flag { Some(inner_str(ref h.name, ref h.name, flag)) } else { Some("static") }
+    pick k {
+        Some(s) { println(s) }
+        None { println("none") }
+    }
+    val view: Str = if not flag { inner_str(ref h.name, ref h.name, flag) } else { "static" }
+    println(view)
+    val nested: Maybe[Span[Int32]] = if flag {
+        if flag { inner2(ref other, ref other, flag) } else { None }
+    } else { None }
+    pick nested {
+        Some(s) { println(s[3]) }
+        None { println(6) }
+    }
+    var m: Maybe[Span[Int32]] = Some(h.values.span())
+    m = if flag { inner2(other, other, flag) } else { None }
+    h.values.push(5)
+    pick m {
+        Some(s) { println(s[0] + s[3]) }
+        None { println(9) }
+    }
+    println(h.values[4])
+    val w = wrap(ref other, flag)
+    pick w {
+        Some(s) { println(s[1]) }
+        None { println(9) }
+    }
+    val holder = Holder { values: vec[1, 2, 3], name: "x".to_string(), value: 1 }
+    return grab_owned_receiver(holder, ref other, flag)
+}

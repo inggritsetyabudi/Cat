@@ -310,7 +310,7 @@ if [[ "$static_hir_output" != *"hir.static accent: Char = 233"* ]]; then
   echo "HIR dropped the static declaration:\n$static_hir_output" >&2
   exit 1
 fi
-run_check_warning_code "implicit block-tail return" "$SCRIPT_DIR/../codegen/native/fixtures/revise_implicit_return.cat" "CAT0106" "only the final expression in a block returns implicitly"
+run_check_warning_code "implicit block-tail return" "$FIXTURE_DIR/revise_implicit_return.cat" "CAT0106" "only the final expression in a block returns implicitly"
 run_check_fail "middle expression is not an implicit return" "$FIXTURE_DIR/revise_bad_implicit_return.cat" "must end with a value of type Int32 or use explicit return."
 run_check_pass "Int32 ranges, membership, Float64 literals, and tuple projections" "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range.cat"
 run_check_pass "Range[Int32] scans with optional USize index" "$SCRIPT_DIR/../codegen/native/fixtures/revise_int32_range_scan.cat"
@@ -568,8 +568,13 @@ run_check_fail "merged Some(view)/None carrier keeps its owner borrowed" "$FIXTU
 run_check_fail "pick-merged Some(view)/None carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_pick_push.cat" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
 run_check_fail "merged Ok(ref)/Fail carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_result_assign.cat" "Cannot mutate \`h.value\` while \`h\` is still borrowed"
 run_check_fail "a None branch cannot merge two different carrier owners" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_two_owners.cat" "Cannot merge borrowed views from different branch owners"
-run_check_fail "an unproven carrier call cannot merge with None" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_unproven.cat" "Cannot merge borrowed views from different branch owners"
+run_check_fail "an unproven carrier call with two candidate owners cannot merge with None" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_unproven.cat" "Cannot merge borrowed views from different branch owners"
 run_check_fail "a None branch cannot rescue a branch-local carrier owner" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_branch_local.cat" "owner is destroyed when the branch ends"
+run_check_pass "unproven carrier call with one candidate owner merges with a payload-less branch" "$FIXTURE_DIR/revise_borrow_carrier_merge_call_candidate.cat"
+run_check_fail "merged single-candidate carrier call keeps its candidate owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_call_candidate_push.cat" "Cannot create ref mut view of \`other\` while \`other\` is still borrowed"
+run_check_fail "unproven carrier call with two distinct candidates cannot merge with None" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_call_two_candidates.cat" "Cannot merge borrowed views from different branch owners"
+run_check_fail "merged Ok(call)/Fail carrier keeps its candidate owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_call_result_mutate.cat" "Cannot mutate \`h.value\` while \`h\` is still borrowed"
+run_check_fail "a None branch cannot rescue a branch-local candidate owner" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_call_branch_local.cat" "owner is destroyed when the branch ends"
 run_check_pass "payload-less carrier rebind releases the old owner at the mutation point" "$FIXTURE_DIR/revise_borrow_carrier_rebind_payloadless.cat"
 run_check_fail "Some(view) assigned on one branch keeps the owner borrowed after the join" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_join_push.cat" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
 run_check_fail "None rebind in one branch does not release the owner in the other" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_else_push.cat" "Cannot create ref mut view of \`v\` while \`v\` is still borrowed"
@@ -582,6 +587,11 @@ run_check_fail "unproven call that may borrow the mutated owner keeps it borrowe
 run_check_fail "conditional rebind from an unproven call keeps the old owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_call_conditional.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
 run_check_fail "carrier copy keeps the owner after the original rebinds from an unproven call" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_call_copy_live.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
 run_check_fail "carrier-typed candidate argument keeps its owner borrowed after rebind" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_call_carrier_arg_owner.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
+run_check_pass "carrier rebind from builtin Default or zero-candidate call releases the previous owner" "$FIXTURE_DIR/revise_borrow_carrier_rebind_default_stamp.cat"
+run_check_fail "conditional carrier-default rebind keeps the old owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_default_conditional.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
+run_check_fail "carrier copy keeps the owner after the original rebinds to the carrier default" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_default_copy_live.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
+run_check_fail "conditional zero-candidate rebind keeps the old owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_default_generic_conditional.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
+run_check_fail "rebind back to Some(view) after the carrier default binds the owner again" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_default_then_some.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
 run_check_pass "owned aggregate reassigned from an if/pick expression" "$SCRIPT_DIR/../codegen/native/fixtures/revise_assign_if_expr_owned_native.cat"
 run_check_fail "Maybe[Span] carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_owner_push.cat" "Cannot create ref mut view of \`h.values\` while \`h\` is still borrowed"
 run_check_fail "branch-retargeted carrier keeps both owners borrowed" "$FIXTURE_DIR/revise_bad_borrow_branch_assign.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
@@ -883,6 +893,13 @@ run_check_fail "choice Maybe[Str] payload is rejected" "$FIXTURE_DIR/revise_bad_
 run_check_fail "bare payload-less case without expected type names its choice" "$FIXTURE_DIR/revise_bad_bare_variant_no_expected.cat" "\`green\` is a case of choice \`Color\`, not a variable"
 run_check_fail "bare case declared by two choices is ambiguous without expected type" "$FIXTURE_DIR/revise_bad_bare_variant_ambiguous.cat" "\`none\` is a case of choices \`A\` and \`B\`"
 run_check_fail "bare case spelling is case-sensitive" "$FIXTURE_DIR/revise_bad_bare_variant_case_miss.cat" "did you mean \`None\`, a case of choice \`Maybe\`"
+run_check_pass "bare case sibling/generic inference" "$FIXTURE_DIR/revise_bare_case_sibling_generic.cat"
+run_check_fail "bare case both branches bare stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_sibling_both_bare.cat" "\`green\` is a case of choice \`Color\`, not a variable"
+run_check_fail "bare case two sibling choices declare it stays ambiguous" "$FIXTURE_DIR/revise_bad_bare_case_sibling_ambiguous.cat" "\`none\` is a case of choices \`Shape\` and \`Signal\`"
+run_check_fail "bare case sibling mismatch names both sides" "$FIXTURE_DIR/revise_bad_bare_case_sibling_mismatch.cat" "but the other branches produce \`Shape\`"
+run_check_fail "bare case generic argument without binder stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_generic_no_binder.cat" "\`green\` is a case of choice \`Color\`, not a variable"
+run_check_fail "bare case generic mismatch names both sides" "$FIXTURE_DIR/revise_bad_bare_case_generic_mismatch.cat" "this argument's type is inferred as \`Int32\`"
+run_check_fail "bare case generic both arguments bare stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_generic_both_bare.cat" "\`green\` is a case of choice \`Color\`, not a variable"
 run_check_fail "generic choice Span carrier is rejected at the annotation" "$FIXTURE_DIR/revise_bad_choice_carrier_generic_span.cat" "Type \`W[Span[Int32]]\` cannot store a borrowed view inside its payload"
 run_check_fail "test_frontend/revise_bad_return_local_ref.cat" "$FIXTURE_DIR/revise_bad_return_local_ref.cat" "Returned ref value must come from one of the function's ref parameters."
 
@@ -3209,6 +3226,24 @@ run_check_fail "closure escape through aliased bound to generic impl rejected at
   "error[CAT0202]: This borrow-capture closure escapes its owner"
 run_check_pass "aliased bound dispatch call-only and move pairs check" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_closure_bound_alias_workspace"
+# Ambiguous/abstract bound dispatch (25 Des 2026): a dispatch
+# that names no single implementation is judged against every
+# implementation that could be selected -- proven escape only
+# when all of them store, optimistic when one only calls (the
+# MIR unit tests pin the ambiguous/abstract/no-candidate shapes
+# directly). At source level, same-tailed `Stash` shapes in two
+# modules under one contract: both storing rejects at `check`,
+# left call-only with a `move` into the storing right stays
+# accepted, as does a dead `share` template whose creation
+# dispatches through the bound with a storing implementation
+# present but never instantiated.
+run_check_fail "closure escape through same-tail bound impls rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_bound_same_tail_store" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_pass "same-tail bound dispatch call-only and move pairs check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_closure_bound_same_tail_workspace"
+run_check_pass "abstract bound dispatch legal pairs and dead template check" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_closure_bound_abstract_workspace"
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,

@@ -429,32 +429,45 @@ int main(int argc, char** argv) {
     std::string source;
     std::string diagnosticPath;
     std::string buildName = std::filesystem::path(filepath).stem().string();
-    // Project warnings (dead code CAT0301 and friends) are collected
-    // once the project loads but emitted late, exactly once: after
+    // Warnings are collected but emitted late, exactly once: after
     // the primary diagnostics when a later stage rejects the
     // program, or just before the success output when nothing does.
-    // Emitting (and, in a release build, promoting) them up front
-    // used to return before semantic/ownership/MIR analysis ran, so
-    // a release build with dead code plus a type or borrow error
-    // reported only CAT0301 and hid the real error. The order is
-    // now deterministic in every mode: stage errors first (coded,
-    // with span and tutor help), then the project warnings --
-    // promoted to errors with the CAT0008 summary last in a release
-    // build, plain warnings otherwise.
+    // That covers both families: project warnings (dead code
+    // CAT0301, doc CAT0007, shared-in-root-main) collected once the
+    // project loads, and per-unit semantic warnings (CAT0106
+    // non-final expression, CAT0118 deprecated call) collected as
+    // each unit is analyzed. Emitting (and, in a release build,
+    // promoting) project warnings up front used to return before
+    // semantic/ownership/MIR analysis ran, so a release build with
+    // dead code plus a type or borrow error reported only CAT0301
+    // and hid the real error; per-unit semantic warnings used to
+    // print during analysis and never promoted at all, so a release
+    // build succeeded past them. The order is now deterministic in
+    // every mode: stage errors first (coded, with span and tutor
+    // help), then the semantic warnings in unit analysis order,
+    // then the project warnings -- all promoted to errors with the
+    // CAT0008 summary last in a release build, plain warnings
+    // otherwise.
     std::vector<claw::frontend::Diagnostic> projectWarnings;
+    std::vector<claw::frontend::Diagnostic> semanticWarnings;
     bool projectWarningsEmitted = false;
     const bool releaseBuild = command == "build" &&
         buildProfile == claw::driver::NativeBuildProfile::Release;
     const auto emitProjectWarnings = [&]() {
-        if (projectWarningsEmitted || projectWarnings.empty()) {
+        if (projectWarningsEmitted ||
+            (projectWarnings.empty() && semanticWarnings.empty())) {
             projectWarningsEmitted = true;
             return;
         }
         projectWarningsEmitted = true;
         buildProgress.beforeMessage();
+        std::vector<claw::frontend::Diagnostic> allWarnings =
+            semanticWarnings;
+        allWarnings.insert(allWarnings.end(), projectWarnings.begin(),
+                           projectWarnings.end());
         if (!releaseBuild) {
             std::cerr << formatDiagnosticsWithSources(
-                             projectWarnings, diagnosticPath, source,
+                             allWarnings, diagnosticPath, source,
                              command == "build")
                       << "\n";
             return;
@@ -462,7 +475,7 @@ int main(int argc, char** argv) {
         // Release treats warnings as errors: show them as errors,
         // and name dead code (CAT0301) explicitly so it is clear
         // it must be fixed, not merely noted, before release.
-        auto releaseDiagnostics = projectWarnings;
+        auto releaseDiagnostics = std::move(allWarnings);
         bool hasDeadCode = false;
         for (auto& diagnostic : releaseDiagnostics) {
             if (diagnostic.stage == "dead-code") hasDeadCode = true;
@@ -547,20 +560,26 @@ int main(int argc, char** argv) {
                 buildProgress.stage(claw::driver::NativeBuildStage::Checking);
             }
             auto sema = std::make_unique<claw::frontend::SemanticAnalyzer>(unit.importedBindings, project.target);
-            const auto emitSemanticWarnings = [&]() {
-                const auto semanticWarnings = attachPath(sema->warnings(), unit.path);
-                if (!semanticWarnings.empty()) {
-                    buildProgress.beforeMessage();
-                    std::cerr << formatDiagnosticsWithSources(semanticWarnings, diagnosticPath, source, command == "build") << "\n";
-                }
+            // Collect, do not print yet: emitProjectWarnings emits
+            // these after any stage error (and promotes them in a
+            // release build), exactly once. A unit whose analysis
+            // fails still contributes the warnings it produced
+            // before the error; units never reached contribute
+            // none, as before.
+            const auto collectSemanticWarnings = [&]() {
+                auto unitWarnings = attachPath(sema->warnings(), unit.path);
+                semanticWarnings.insert(
+                    semanticWarnings.end(),
+                    std::make_move_iterator(unitWarnings.begin()),
+                    std::make_move_iterator(unitWarnings.end()));
             };
             try {
                 sema->analyze(unit.ast.get());
             } catch (const claw::frontend::DiagnosticError& error) {
-                emitSemanticWarnings();
+                collectSemanticWarnings();
                 throw claw::frontend::DiagnosticError(error.what(), attachPath(error.diagnostics(), unit.path));
             }
-            emitSemanticWarnings();
+            collectSemanticWarnings();
             analyzers.push_back(std::move(sema));
             if (command == "build") buildProgress.advance();
         }
@@ -713,9 +732,11 @@ int main(int argc, char** argv) {
                 std::cout << irText;
 #endif
             } else {
-                if (releaseBuild && !projectWarnings.empty()) {
+                if (releaseBuild &&
+                    (!projectWarnings.empty() || !semanticWarnings.empty())) {
                     // The release gate (warnings, dead code CAT0301
-                    // included, are errors) runs only after every
+                    // and per-unit semantic warnings included, are
+                    // errors) runs only after every
                     // stage that can reject the program on its own
                     // merits has had its say: entry/semantic/
                     // ownership above, and here the MIR gate inside

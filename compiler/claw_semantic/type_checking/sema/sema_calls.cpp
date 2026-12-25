@@ -637,7 +637,16 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     }
 
     if (auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get())) {
-        if (expectedType && expectedType->isUnknown() &&
+        // A local variable of the same name keeps its meaning
+        // in expected-type position too: a closure binding
+        // named like a payload case is called, never read as
+        // the constructor (the closure path above already
+        // handled the Fn-typed binding).
+        const auto calleeSymbol = lookupSymbol(calleeIdent->name);
+        const bool shadowedByVariable =
+            calleeSymbol && calleeSymbol->kind == SymbolKind::Variable;
+        if (!shadowedByVariable && expectedType &&
+            expectedType->isUnknown() &&
             !expectedType->isOpaqueExternal()) {
             // The expected choice type itself was already rejected
             // (for example `W[Span[Int32]]` storing a borrowed
@@ -664,7 +673,9 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 return true;
             }
         }
-        if (expectedType && !expectedType->isUnknown() && !expectedType->isOpaqueExternal()) {
+        if (!shadowedByVariable && expectedType &&
+            !expectedType->isUnknown() &&
+            !expectedType->isOpaqueExternal()) {
             if (const auto* choiceInfo = lookupChoiceForType(*expectedType)) {
                 if (const auto variantInfo = choice_utils::resolveChoiceVariantInfo(*choiceInfo, *expectedType, calleeIdent->name)) {
                     if (call->args.size() != variantInfo->payloadTypes.size()) {

@@ -1,0 +1,19 @@
+// A conditional rebind from a zero-candidate call joins
+// with the old `Some(local.span())` on the other path, so
+// the owner stays borrowed at the push.
+fn make[T]() -> T with T: Default {
+    return T.default()
+}
+
+fn main() -> Int32 {
+    var local = vec[1, 2, 3]
+    val flag = local.len() == 3
+    var c: Maybe[Span[Int32]] = Some(local.span())
+    if flag { c = make[Maybe[Span[Int32]]]() }
+    local.push(4)
+    pick c {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

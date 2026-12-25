@@ -35,9 +35,13 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                                     "Cannot return a borrowed view from this branch because its owner is destroyed when the branch ends. Hint: keep the owner outside the `if`/`pick` block, or return an owned `String` copy.");
                             }
                             if (isBorrowCarrierType(resultType)) {
-                                borrowProvenance[tail->expr.get()] = BorrowProvenance{
-                                    resolveBorrowPath(tail->expr.get()),
-                                    isStaticBorrowExpr(tail->expr.get())};
+                                // Recorded while the branch
+                                // state is live, so candidate
+                                // owners that are branch-local
+                                // bindings or tagged carrier
+                                // tokens resolve exactly.
+                                borrowProvenance[tail->expr.get()] =
+                                    borrowProvenanceOf(tail->expr.get());
                             }
                             continue;
                         }
@@ -81,42 +85,91 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         // borrow exactly the view branch's owner, so that
         // owner's token is the merged provenance and mutating
         // or moving it while the carrier is live still
-        // conflicts. The view branch's provenance must be
-        // exact; an unproven call may borrow a candidate the
-        // single token does not name, so it keeps the
-        // conservative merge rejection instead of collapsing
-        // to one root. Two different owners, or a view branch
-        // merged with an unknown-provenance branch, likewise
-        // stay rejected.
+        // conflicts. The same holds when the view branch is
+        // an unproven call whose candidate may-set -- its
+        // borrow-typed inputs, the set the MIR gate stamps --
+        // names one distinct owner: the payload-less side
+        // adds no borrow, so the merged provenance is that
+        // sole candidate. An unproven call with several
+        // distinct candidates, two different owners, or a
+        // view branch merged with an unknown-provenance
+        // branch stays rejected instead of collapsing to one
+        // root. Merges that were already legal with a wider
+        // may-set (both branches resolving to the same token,
+        // a multi-candidate carrier ident merged with `None`)
+        // keep their legacy token; the MIR gate tracks the
+        // full set for those.
+        const BorrowProvenance thenProvenance = thenExpr
+            ? borrowProvenanceOf(thenExpr)
+            : BorrowProvenance{};
+        const BorrowProvenance elseProvenance = elseExpr
+            ? borrowProvenanceOf(elseExpr)
+            : BorrowProvenance{};
+        const bool candidatesKnown =
+            thenProvenance.candidatesKnown &&
+            elseProvenance.candidatesKnown;
+        std::vector<BorrowToken> mergedCandidates;
+        if (candidatesKnown) {
+            mergedCandidates = thenProvenance.candidates;
+            for (const BorrowToken& token :
+                 elseProvenance.candidates) {
+                const bool present = std::any_of(
+                    mergedCandidates.begin(),
+                    mergedCandidates.end(),
+                    [&](const BorrowToken& existing) {
+                        return existing.rootBindingIdentity ==
+                                token.rootBindingIdentity &&
+                            existing.accessPath ==
+                                token.accessPath;
+                    });
+                if (!present) mergedCandidates.push_back(token);
+            }
+        }
+        const bool singleCandidateMerge =
+            candidatesKnown && mergedCandidates.size() <= 1;
         const bool payloadLessMerge =
             (thenToken.has_value() && !elseToken.has_value() && elseStatic &&
              borrowProvenanceIsExact(thenExpr)) ||
             (elseToken.has_value() && !thenToken.has_value() && thenStatic &&
              borrowProvenanceIsExact(elseExpr));
-        const bool mergeMismatch =
+        const bool legacyMismatch =
             (thenToken.has_value() && elseToken.has_value() &&
              thenToken != elseToken) ||
             (thenToken.has_value() != elseToken.has_value() &&
              !payloadLessMerge) ||
             (!thenToken.has_value() && !elseToken.has_value() &&
              thenStatic != elseStatic);
+        const bool mergeMismatch =
+            legacyMismatch && !singleCandidateMerge;
         if (isBorrowCarrierType(resultType) && thenFlows && elseFlows &&
             mergeMismatch) {
             reportError(ifExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
         }
         if (isBorrowCarrierType(resultType)) {
-            if (thenFlows && elseFlows && !mergeMismatch) {
-                const auto mergedToken =
-                    thenToken.has_value() ? thenToken : elseToken;
-                borrowProvenance[ifExpr] = BorrowProvenance{
-                    mergedToken,
-                    !mergedToken.has_value() && thenStatic && elseStatic};
+            if (thenFlows && elseFlows) {
+                BorrowProvenance merged;
+                merged.candidatesKnown = candidatesKnown;
+                merged.candidates = mergedCandidates;
+                merged.isStaticBorrow =
+                    (candidatesKnown &&
+                     mergedCandidates.empty()) ||
+                    (thenStatic && elseStatic);
+                if (!mergeMismatch) {
+                    merged.token =
+                        mergedCandidates.size() == 1
+                            ? std::optional<BorrowToken>(
+                                  mergedCandidates.front())
+                            : (thenToken.has_value() ? thenToken
+                                                     : elseToken);
+                    if (merged.token.has_value()) {
+                        merged.isStaticBorrow = false;
+                    }
+                }
+                borrowProvenance[ifExpr] = merged;
             } else if (!thenFlows && elseFlows) {
-                borrowProvenance[ifExpr] =
-                    BorrowProvenance{elseToken, elseStatic};
+                borrowProvenance[ifExpr] = elseProvenance;
             } else if (thenFlows && !elseFlows) {
-                borrowProvenance[ifExpr] =
-                    BorrowProvenance{thenToken, thenStatic};
+                borrowProvenance[ifExpr] = thenProvenance;
             }
         }
         if (thenFlows && elseFlows) {
@@ -211,6 +264,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                      pickTypeContainsOwned(pickedType, ownedVisiting));
             });
         std::optional<std::unordered_map<std::string, TrackedVar>> mergedState;
+        std::vector<Expr*> reachableTails;
         for (const auto& branch : pickExpr->branches) {
             varStates = baseline;
             pathReachable = baselineReachable;
@@ -245,9 +299,8 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                                     "Cannot return a borrowed view from this branch because its owner is destroyed when the branch ends. Hint: keep the owner outside the `if`/`pick` block, or return an owned `String` copy.");
                             }
                             if (isBorrowCarrierType(resultType)) {
-                                borrowProvenance[tail->expr.get()] = BorrowProvenance{
-                                    resolveBorrowPath(tail->expr.get()),
-                                    isStaticBorrowExpr(tail->expr.get())};
+                                borrowProvenance[tail->expr.get()] =
+                                    borrowProvenanceOf(tail->expr.get());
                             }
                             continue;
                         }
@@ -260,6 +313,13 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             const bool branchReachable = pathReachable;
             if (!branchReachable) {
                 continue;
+            }
+            if (branch.body && !branch.body->statements.empty()) {
+                if (auto* tailStmt = dynamic_cast<ExprStmt*>(
+                        branch.body->statements.back().get());
+                    tailStmt && tailStmt->expr) {
+                    reachableTails.push_back(tailStmt->expr.get());
+                }
             }
             if (!mergedState.has_value()) {
                 mergedState = branchState;
@@ -276,17 +336,38 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             bool sawPayloadLess = false;
             bool sawUnknown = false;
             bool tokenBranchesExact = true;
-            for (const auto& branch : pickExpr->branches) {
-                Expr* tail = nullptr;
-                if (branch.body && !branch.body->statements.empty()) {
-                    auto* tailStmt = dynamic_cast<ExprStmt*>(branch.body->statements.back().get());
-                    tail = tailStmt ? tailStmt->expr.get() : nullptr;
-                }
-                if (!tail) continue;
+            bool candidatesKnown = !reachableTails.empty();
+            std::vector<BorrowToken> mergedCandidates;
+            for (Expr* tail : reachableTails) {
                 const auto provenanceIt = borrowProvenance.find(tail);
-                if (provenanceIt == borrowProvenance.end()) continue;
-                const auto token = provenanceIt->second.token;
-                const bool isStatic = provenanceIt->second.isStaticBorrow;
+                if (provenanceIt == borrowProvenance.end()) {
+                    candidatesKnown = false;
+                    continue;
+                }
+                const BorrowProvenance& provenance =
+                    provenanceIt->second;
+                if (!provenance.candidatesKnown) {
+                    candidatesKnown = false;
+                } else {
+                    for (const BorrowToken& token :
+                         provenance.candidates) {
+                        const bool present = std::any_of(
+                            mergedCandidates.begin(),
+                            mergedCandidates.end(),
+                            [&](const BorrowToken& existing) {
+                                return existing
+                                           .rootBindingIdentity ==
+                                        token.rootBindingIdentity &&
+                                    existing.accessPath ==
+                                        token.accessPath;
+                            });
+                        if (!present) {
+                            mergedCandidates.push_back(token);
+                        }
+                    }
+                }
+                const auto token = provenance.token;
+                const bool isStatic = provenance.isStaticBorrow;
                 if (token.has_value()) {
                     tokenBranchesExact = tokenBranchesExact &&
                         borrowProvenanceIsExact(tail);
@@ -302,19 +383,47 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                     sawUnknown = true;
                 }
             }
-            const bool mergeMismatch = tokenMismatch ||
+            // As in the `if` merge: a proven candidate union
+            // of at most one owner (an unproven call whose
+            // borrow-typed inputs name one owner, merged with
+            // payload-less branches) is legal and binds that
+            // candidate; a wider or unknown union keeps the
+            // legacy rejection, and already-legal wider merges
+            // keep their legacy token.
+            const bool singleCandidateMerge =
+                candidatesKnown && mergedCandidates.size() <= 1;
+            const bool legacyMismatch = tokenMismatch ||
                 (commonToken.has_value() && sawUnknown) ||
                 (commonToken.has_value() && sawPayloadLess &&
                  !tokenBranchesExact) ||
                 (!commonToken.has_value() && sawPayloadLess && sawUnknown);
+            const bool mergeMismatch =
+                legacyMismatch && !singleCandidateMerge;
             if (isBorrowCarrierType(resultType) && mergeMismatch) {
                 reportError(pickExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
             }
-            if (isBorrowCarrierType(resultType) && !mergeMismatch &&
-                (commonToken.has_value() || sawPayloadLess))
-                borrowProvenance[pickExpr] = BorrowProvenance{
-                    commonToken,
-                    !commonToken.has_value() && sawPayloadLess};
+            if (isBorrowCarrierType(resultType) &&
+                (commonToken.has_value() || sawPayloadLess ||
+                 singleCandidateMerge)) {
+                BorrowProvenance merged;
+                merged.candidatesKnown = candidatesKnown;
+                merged.candidates = mergedCandidates;
+                merged.isStaticBorrow =
+                    (candidatesKnown &&
+                     mergedCandidates.empty()) ||
+                    (!commonToken.has_value() && sawPayloadLess);
+                if (!mergeMismatch) {
+                    merged.token =
+                        mergedCandidates.size() == 1
+                            ? std::optional<BorrowToken>(
+                                  mergedCandidates.front())
+                            : commonToken;
+                    if (merged.token.has_value()) {
+                        merged.isStaticBorrow = false;
+                    }
+                }
+                borrowProvenance[pickExpr] = merged;
+            }
         }
         pathReachable = mergedState.has_value() || (pickExpr->branches.empty() && baselineReachable);
         varStates = mergedState.has_value() ? std::move(*mergedState) : baseline;

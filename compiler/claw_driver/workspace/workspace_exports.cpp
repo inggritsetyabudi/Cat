@@ -157,6 +157,10 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 : makePlainResolvedType("Unit");
             populateFunctionScopeMetadata(signature);
             deriveExportedViewReturnSource(signature, fn, "", staticNames, siblingMethods, siblingFunctions, shapeFields);
+            // Same as exported methods below: an imported
+            // `@deprecated` share fn warns at the call site
+            // (CAT0118) in the importing module.
+            signature.isDeprecated = fn->hasAnnotation("deprecated");
             // Defining module qualifies the identity, matching the MIR
             // linkage symbol; import aliases must not rewrite it.
             signature.identity = moduleName + "::" + fn->name;

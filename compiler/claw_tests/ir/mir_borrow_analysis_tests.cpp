@@ -1153,6 +1153,95 @@ void testCarrierRebindCandidateCallFlow() {
                        MirFindingSeverity::Definite),
                "Fn candidate argument keeps captured owner borrowed");
     }
+
+    // A stamped candidate call with no candidate input at all
+    // (`make[Maybe[Span[T]]]()` over a `T: Default` bound):
+    // the may-set is empty, so the result is static/None and
+    // the rebind releases the previous owner. The same call
+    // without the stamp (the foreign/builtin unknown shape)
+    // stays conservative and keeps it.
+    for (const bool stamped : {true, false}) {
+        MirCallInst call;
+        call.result = "%t2";
+        call.callee = "make";
+        call.builtinTag = std::string("Generic.call");
+        call.borrowFromCandidateInputs = stamped;
+        call.type = maybeSpan;
+        call.span = IrSpan{22, 1};
+        std::vector<MirInst> insts = entryWithCarrier();
+        insts.push_back(call);
+        insts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        insts.push_back(redefine("local", localKey));
+        insts.push_back(useCarrier("c", cKey));
+        insts.push_back(ret());
+        const MirFunction flow = fn({block("entry", insts)});
+        if (stamped) {
+            expect(definite(allFindings(flow)) == 0,
+                   "zero-candidate call rebind releases previous owner");
+            expect(untrackedOf(flow) == 0,
+                   "zero-candidate call carrier rebind is tracked");
+        } else {
+            expect(hasCode(allFindings(flow), "mutate-while-borrowed",
+                           MirFindingSeverity::Definite),
+                   "unstamped zero-input call keeps previous owner");
+        }
+    }
+
+    // An exact derived source beside the stamp with no other
+    // candidate input keeps exactly that source borrowed: the
+    // empty may-set must not wash the exact root away.
+    {
+        MirCallInst call;
+        call.result = "%t2";
+        call.callee = "pick_one";
+        call.args = {owned("a", aKey)};
+        call.argParamKinds = {MirPlaceKind::Owned};
+        call.borrowSourceArg = 0;
+        call.borrowFromCandidateInputs = true;
+        call.type = maybeSpan;
+        call.span = IrSpan{23, 1};
+        const auto build = [&](const std::string& mutateName,
+                               const std::string& mutateKey) {
+            std::vector<MirInst> insts = entryWithCarrier();
+            insts.push_back(call);
+            insts.push_back(
+                carrierStore("c", cKey, "%t2", maybeSpan));
+            insts.push_back(redefine(mutateName, mutateKey));
+            insts.push_back(useCarrier("c", cKey));
+            insts.push_back(ret());
+            return fn({block("entry", insts)});
+        };
+        expect(definite(allFindings(build("local", localKey))) == 0,
+               "exact-source call rebind releases previous owner");
+        expect(hasCode(allFindings(build("a", aKey)),
+                       "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+               "exact source stays borrowed beside empty may-set");
+    }
+
+    // `Maybe[Span[T]].default()` is the builtin None (the
+    // orphan rule keeps a user Default impl off the carrier),
+    // so its result borrows no owner and the rebind releases
+    // the previous owner like a payload-less `None`.
+    {
+        MirCallInst call;
+        call.result = "%t2";
+        call.callee = "Maybe[Span[Int32]].default";
+        call.builtinTag = std::string("Default.default");
+        call.type = maybeSpan;
+        call.span = IrSpan{24, 1};
+        std::vector<MirInst> insts = entryWithCarrier();
+        insts.push_back(call);
+        insts.push_back(carrierStore("c", cKey, "%t2", maybeSpan));
+        insts.push_back(redefine("local", localKey));
+        insts.push_back(useCarrier("c", cKey));
+        insts.push_back(ret());
+        const MirFunction clean = fn({block("entry", insts)});
+        expect(definite(allFindings(clean)) == 0,
+               "carrier Default rebind releases previous owner");
+        expect(untrackedOf(clean) == 0,
+               "carrier Default rebind is tracked");
+    }
 }
 
 void testPickTryTokenInheritance() {

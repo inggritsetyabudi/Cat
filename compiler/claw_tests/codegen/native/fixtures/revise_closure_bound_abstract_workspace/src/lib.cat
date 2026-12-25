@@ -1,0 +1,10 @@
+share contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+share fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+share fn make_and_run[T](v: ref mut T) -> Int32 with T: Runner {
+    val base = 10
+    return v.run(|x: Int32| x + base)
+}

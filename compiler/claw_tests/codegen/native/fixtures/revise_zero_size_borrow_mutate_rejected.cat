@@ -1,0 +1,14 @@
+// Mutating the owner while a scan borrow over zero-size
+// elements is live stays CAT0202: zero-size elements get no
+// borrow exception.
+@derive(Hash, Equal)
+shape Empty {}
+
+fn main() -> Int32 {
+    var values: Vec[Empty] = vec[Empty {}, Empty {}]
+    scan item over values {
+        values.push(Empty {})
+        println(item.hash())
+    }
+    return 0
+}

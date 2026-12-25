@@ -33,9 +33,12 @@ llvm::Type* ModuleBuilder::abi_type(std::string_view normalized_type) {
 llvm::Type* ModuleBuilder::slot_abi_type(std::string_view normalized_type) {
     const std::string stripped =
         strip_direct_ref(normalize_direct_type(normalized_type));
-    if (stripped == "Unit") {
-        // One-byte dummy slot: distinct address per element, the
-        // frontend layout stride for a zero-size element.
+    if (direct_is_zero_size(type_info(stripped))) {
+        // One-byte dummy slot (direct_slot_stride, admission.h):
+        // addressing only. The value load/store still uses the
+        // zero-size abi_type and accesses 0 bytes, so the dummy
+        // byte is never read or written as a value, and no
+        // distinct-address promise is made to the program.
         return llvm::Type::getInt8Ty(context);
     }
     return abi_type(stripped);
@@ -74,10 +77,12 @@ llvm::Type* ModuleBuilder::llvm_type(std::string_view normalized_type) {
     case DirectTypeKind::Shape: {
         std::vector<llvm::Type*> elements;
         for (const DirectFieldInfo& field : info.fields) {
-            const DirectTypeInfo field_info = type_info(field.type);
-            elements.push_back(field_info.kind == DirectTypeKind::Unit
-                                   ? llvm::ArrayType::get(llvm::Type::getInt8Ty(context), 0)
-                                   : abi_type(field.type));
+            // A zero-size field's abi_type is already 0 bytes
+            // (Unit [0 x i8], an empty shape {}, a shape of only
+            // zero-size fields), so it sits at its layout offset
+            // with no dummy byte inside the aggregate; the dummy
+            // stride exists only for container slots.
+            elements.push_back(abi_type(field.type));
         }
         if (!info.named_struct.empty()) {
             llvm::StructType* named = llvm::StructType::create(context, info.named_struct);

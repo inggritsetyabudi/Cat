@@ -2,8 +2,14 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (308 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (314 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-25-closure-escape-abstract-ambiguous.md`](./2026-12-25-closure-escape-abstract-ambiguous.md) — Ringkasan escape closure: dispatch bound abstrak/ambigu/tanpa kandidat ditutup bila semua impl menyimpan — 25 Des 2026
+- [`2026-12-25-semantic-warning-release-promotion.md`](./2026-12-25-semantic-warning-release-promotion.md) — Warning semantik per-unit ikut terpromosi di release — 25 Des 2026
+- [`2026-12-25-mir-carrier-default-zero-candidate-stamp.md`](./2026-12-25-mir-carrier-default-zero-candidate-stamp.md) — Stamp carrier builtin/foreign + kandidat nol-input di gerbang MIR — 25 Des 2026
+- [`2026-12-25-borrow-carrier-merge-call-candidate.md`](./2026-12-25-borrow-carrier-merge-call-candidate.md) — Merge carrier call tak terbukti dengan sisi payload-less: kandidat tunggal — 25 Des 2026
+- [`2026-12-25-bare-case-sibling-generic-inference.md`](./2026-12-25-bare-case-sibling-generic-inference.md) — Inferensi bare case dari sibling branch dan argumen generik — 25 Des 2026
+- [`2026-12-25-zero-size-containers.md`](./2026-12-25-zero-size-containers.md) — Zero-size di semua kontainer: semantik dummy diratifikasi, optimasi count-only menyusul — 25 Des 2026
 - [`2026-12-24-closure-bound-contract-alias.md`](./2026-12-24-closure-bound-contract-alias.md) — Identitas kontrak di MIR/LIR: dispatch bound lewat alias impor paritas `check`/build — 24 Des 2026
 - [`2026-12-24-mir-carrier-rebind-call-candidates.md`](./2026-12-24-mir-carrier-rebind-call-candidates.md) — Presisi dataflow MIR: rebind carrier dari call tak terbukti — 24 Des 2026
 - [`2026-12-24-choice-payloadless-variants.md`](./2026-12-24-choice-payloadless-variants.md) — Varian payload-less choice pengguna: audit + expected type perbandingan — 24 Des 2026

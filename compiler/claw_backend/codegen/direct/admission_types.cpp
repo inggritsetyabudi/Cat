@@ -350,9 +350,10 @@ std::optional<DirectTypeInfo> resolve_shape(
         if (is_direct_ref_type(field_type) && !shape.isViewShape) {
             return std::nullopt;
         }
-        // A Unit field is a zero-size [0 x i8] slot at the current
-        // offset, matching the frontend layout; storing/loading it
-        // is a no-op value transfer.
+        // A zero-size field (Unit, an empty shape, a shape of
+        // only zero-size fields) sits at the current offset with
+        // size 0 and alignment 1, matching the frontend layout;
+        // storing/loading it accesses 0 bytes.
         field_types.emplace_back(field.name, std::move(field_type));
     }
     DirectTypeInfo info;
@@ -594,18 +595,20 @@ std::optional<DirectTypeInfo> resolve_type(
     std::unordered_set<std::string>& active);
 
 // Collection element boundary (PRD section 22 point 5), shared by
-// Array[T, N], Vec[T] and Span[T]: the element type is unrestricted,
-// including drop types and Unit (one-byte dummy slot stride, the
-// frontend layout model), and admits exactly when it resolves
-// natively. Borrowed elements (ref T, Str, Span, a view shape, a
-// ref payload) stay rejected: a collection owns (Vec, Array) or
-// views (Span) stored elements, never a borrow. A non-Unit
-// zero-size element (a shape of only Unit fields) stays rejected:
-// only Unit itself has the proven dummy-slot lowering. A
-// recursive element currently being resolved (Node { kids:
-// Vec[Node] }) is validated by the outer frame; the heap
-// indirection's layout is known without resolving it again, and
-// its drop glue is outlined in the builder.
+// Array[T, N], Vec[T], Span[T], Set[T], Queue[T] and Map[K, V]
+// keys/values: the element type is unrestricted, including drop
+// types and zero-size types (Unit, an empty shape, a shape of
+// only zero-size fields; Setya, 2026-12-25), and admits exactly
+// when it resolves natively. A zero-size element takes the
+// internal one-byte dummy slot stride from direct_slot_stride
+// (admission.h), the same stride every container shares.
+// Borrowed elements (ref T, Str, Span, a view shape, a ref
+// payload) stay rejected: a collection owns (Vec, Array) or
+// views (Span) stored elements, never a borrow. A recursive
+// element currently being resolved (Node { kids: Vec[Node] }) is
+// validated by the outer frame; the heap indirection's layout is
+// known without resolving it again, and its drop glue is
+// outlined in the builder.
 std::optional<DirectTypeInfo> resolve_collection_element(
     const DirectProgram& program, const std::string& element_type,
     std::unordered_set<std::string>& active, bool allow_recursive) {
@@ -630,8 +633,6 @@ std::optional<DirectTypeInfo> resolve_collection_element(
     // storing the literal and admission's escape proof rejects
     // binding/parameter routes by name.
     if (!element.has_value() ||
-        (element->size_bytes == 0 &&
-         element->kind != DirectTypeKind::Unit) ||
         element->kind == DirectTypeKind::Str ||
         element->kind == DirectTypeKind::Span ||
         element->kind == DirectTypeKind::Ref ||
@@ -847,7 +848,10 @@ std::optional<DirectTypeInfo> resolve_type(
         // Typed heap arena: opaque header pointer, owned drop drops
         // payloads in reverse order then frees storage. The payload
         // is validated unless it is the recursive type currently
-        // being resolved (Node { inner: Arena[Node] } shapes).
+        // being resolved (Node { inner: Arena[Node] } shapes). A
+        // zero-size payload admits like every other container
+        // (Setya, 2026-12-25) at the direct_slot_stride dummy
+        // stride the builder passes to the arena runtime.
         const std::string& payload_type = parsed->args.front();
         if (is_direct_ref_type(payload_type)) {
             return finish(std::nullopt);
@@ -880,8 +884,9 @@ std::optional<DirectTypeInfo> resolve_type(
         // finite layout and rejects here (sema names it first);
         // there is no re-entry case like Arena/Vec. The payload
         // boundary matches Arena[T]: owned and borrow-free, so
-        // ref/Str/Span payloads stay rejected by name. A Unit
-        // payload takes the one-byte dummy slot stride.
+        // ref/Str/Span payloads stay rejected by name. A
+        // zero-size payload takes the one-byte dummy slot stride
+        // from direct_slot_stride, like every container.
         const std::string& payload_type = parsed->args.front();
         if (is_direct_ref_type(payload_type) || active.contains(payload_type)) {
             return finish(std::nullopt);
@@ -891,8 +896,6 @@ std::optional<DirectTypeInfo> resolve_type(
             payload->kind == DirectTypeKind::Ref ||
             payload->kind == DirectTypeKind::Str ||
             payload->kind == DirectTypeKind::Span ||
-            (payload->size_bytes == 0 &&
-             payload->kind != DirectTypeKind::Unit) ||
             !is_power_of_two(payload->align_bytes) ||
             payload->align_bytes > 64 ||
             payload->size_bytes % payload->align_bytes != 0) {
@@ -992,8 +995,9 @@ std::optional<DirectTypeInfo> resolve_type(
         // Anchor, Arena, Vec, nested Array). The array admits
         // exactly when its element resolves natively; owned_drop
         // follows the element and the builder drops elements in
-        // reverse order. The stride is the resolved element size,
-        // so every element width lays out from one definition.
+        // reverse order. The stride is direct_slot_stride (the
+        // one-byte dummy for a zero-size element), so every
+        // element width lays out from one definition.
         const std::string& element_type = parsed->args.front();
         const auto element =
             resolve_collection_element(program, element_type, active, false);

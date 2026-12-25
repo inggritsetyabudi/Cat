@@ -1,0 +1,30 @@
+// Allocation-failure evidence for Vec[Empty].try_push: four
+// elements fill cap 4 at the one-byte dummy stride, so the
+// fifth grows to cap 8 (8-byte realloc, which the runner
+// fails). The failed try_push returns the element exactly
+// once and leaves len unchanged; the retry stores it.
+@derive(Hash, Equal)
+shape Empty {}
+
+fn main() -> Int32 {
+    val probe = Empty {}
+    var values: Vec[Empty] = vec[Empty {}, Empty {}, Empty {}, Empty {}]
+    val tried = values.try_push(Empty {})
+    pick tried {
+        Some(item) { println(item.equal(ref probe)) }
+        None { println("stored") }
+    }
+    println(values.len())
+    val retried = values.try_push(Empty {})
+    pick retried {
+        Some(item) { println(item.equal(ref probe)) }
+        None { println("stored") }
+    }
+    println(values.len())
+    var scanned: Int32 = 0
+    scan item over values {
+        if item.equal(ref probe) { scanned += 1 }
+    }
+    println(scanned)
+    return 0
+}

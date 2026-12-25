@@ -48,6 +48,11 @@ public:
     Scope* currentScope();
     void enterScope();
     void exitScope();
+    // Re-enter a scope captured earlier (deferred bare-case
+    // branch tails resolve after their sibling branches, in the
+    // scope their own branch statements defined). The scope
+    // stays owned by allScopes; this only moves the cursor.
+    void restoreScope(Scope* scope);
 
     bool define(const std::string& name, std::shared_ptr<Symbol> sym);
     std::shared_ptr<Symbol> lookup(const std::string& name);
