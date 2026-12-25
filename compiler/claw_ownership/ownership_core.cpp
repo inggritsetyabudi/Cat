@@ -269,11 +269,24 @@ void OwnershipChecker::registerPickPatternBindings(
         // A payload holding a borrow-capture closure adopts the
         // scrutinee carrier's capture tokens, so assigning the
         // payload to an outer binding or returning it is the
-        // same escape as assigning the container itself.
+        // same escape as assigning the container itself. A
+        // borrow-carrier payload likewise clones every token
+        // the scrutinee carrier acquired (a merge of two
+        // owners, an unproven call with two borrow inputs):
+        // the payload binding's candidate set is then the
+        // whole may-set, not only the representative lexical
+        // token, so re-wrapping the payload into an outer
+        // carrier keeps every candidate guarded. A single
+        // scrutinee token needs no clone: the lexical
+        // inheritance above already names the whole set, and
+        // cloning it would duplicate a unique mutable view
+        // (`try_span` on a `ref mut` receiver) into two
+        // conflicting `ref mut` tokens.
         if (!scrutineeCarrierKey.empty() &&
             !pattern->backendBindingKey.empty() &&
             pattern->backendBindingKey != scrutineeCarrierKey &&
-            typeContainsFnDeep(type)) {
+            (typeContainsFnDeep(type) ||
+             isBorrowCarrierType(type))) {
             std::vector<std::pair<std::string, BorrowToken>> clones;
             for (const auto& [ownerName, ownerState] : varStates) {
                 for (const BorrowToken& active : ownerState.activeBorrows) {
@@ -285,9 +298,11 @@ void OwnershipChecker::registerPickPatternBindings(
                     }
                 }
             }
-            for (auto& [ownerName, clone] : clones) {
-                varStates[ownerName].activeBorrows.push_back(
-                    std::move(clone));
+            if (typeContainsFnDeep(type) || clones.size() > 1) {
+                for (auto& [ownerName, clone] : clones) {
+                    varStates[ownerName].activeBorrows.push_back(
+                        std::move(clone));
+                }
             }
         }
         return;

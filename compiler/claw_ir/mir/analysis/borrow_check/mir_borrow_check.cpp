@@ -34,9 +34,14 @@ struct Provenance {
     bool mut = false;
     std::string name;
     // Some source could not be followed (a call returning a
-    // borrow without a source stamp, a projection of an
-    // anonymous temporary): counted untracked, while the roots
-    // that are known still conflict-check.
+    // borrow without a source stamp): counted untracked, while
+    // the roots that are known still conflict-check. A borrow
+    // of an anonymous temporary is not unresolved: it roots at
+    // the temporary slot itself (see anonRootKey), so scan
+    // items over a literal/temporary iterable and pick/try
+    // payloads over a temporary scrutinee are tracked, while
+    // storing such a borrow past its construct stays a
+    // definite temporary-borrow-escape.
     bool unresolved = false;
 };
 
@@ -276,6 +281,30 @@ bool isStaticLiteral(const std::string& text) {
 }
 
 const char* staticRootKey = "$static";
+
+// Anonymous temporary owner identity: a borrow whose source is
+// a temp slot (`%tN`) with no named root -- a scan item over
+// `make()`/a vec literal, a pick payload over
+// `make().view().get(..)`, a projection `make().values` --
+// roots at that slot. The slot is unique within the function,
+// so conflicts against other borrows of the same temporary
+// (and a drop/move/mutation of the slot while the borrow is
+// live) check exactly like a named root, and the binding is
+// tracked instead of counted untracked. It is not a named
+// owner a program can keep alive: the escape check still
+// rejects storing the borrow past the statement/construct
+// that owns the temporary.
+bool isTempSlot(const std::string& name) {
+    return name.size() > 1 && name.front() == '%';
+}
+
+std::string anonRootKey(const std::string& temp) {
+    return "$anon:" + temp;
+}
+
+bool isAnonRootKey(const std::string& key) {
+    return key.rfind("$anon:", 0) == 0;
+}
 
 void addSource(Creation& creation, Source source) {
     for (const Source& existing : creation.sources) {
@@ -765,7 +794,13 @@ MirBorrowCheckResult checkMirBorrows(
                                                       : creation->second.name;
             for (const Source& source : creation->second.sources) {
                 if (source.key.empty()) {
-                    prov.unresolved = true;
+                    if (isTempSlot(source.name)) {
+                        addRoot(prov,
+                                Root{anonRootKey(source.name),
+                                     source.name, source.path});
+                    } else {
+                        prov.unresolved = true;
+                    }
                     continue;
                 }
                 const bool sourceIsBorrow =
@@ -851,6 +886,11 @@ MirBorrowCheckResult checkMirBorrows(
     const auto rootsOf = [&](const MirOperandEvent& event,
                              const ProvStateMap& state) {
         std::vector<Root> roots;
+        if (event.key.empty() && isTempSlot(event.name)) {
+            roots.push_back(Root{anonRootKey(event.name), event.name,
+                                 event.path});
+            return roots;
+        }
         const auto flow = state.find(event.key);
         if (flow != state.end() && flow->second.present) {
             for (const Root& root : flow->second.roots) {
@@ -1097,6 +1137,16 @@ MirBorrowCheckResult checkMirBorrows(
             for (Root& root : snap.roots) {
                 root.path = joinPath(root.path, event.path);
             }
+            if (snap.roots.empty() && isTempSlot(event.valueText)) {
+                // The temp slot holds a value whose underlying
+                // owner this layer cannot name (an unknown
+                // carrier result): root at the slot itself and
+                // keep the unresolved flag, so applySnapshot
+                // stays conservative on a rebind.
+                snap.roots.push_back(Root{anonRootKey(event.valueText),
+                                          event.valueText,
+                                          event.path});
+            }
             snap.mut = snap.mut ||
                 event.kind == MirEventKind::BorrowMut;
             if (!event.createsName.empty()) {
@@ -1136,8 +1186,19 @@ MirBorrowCheckResult checkMirBorrows(
             return snap;
         }
         // Anonymous temporary with no tracked temp state: the
-        // escape check above owns that diagnostic; here the
-        // value is simply unresolved with no known root.
+        // borrow roots at the temporary slot named by the
+        // projection/scan/pick source stamp. The escape check
+        // above still owns storing it past its construct.
+        if (isTempSlot(event.name)) {
+            snap.roots.push_back(
+                Root{anonRootKey(event.name), event.name, event.path});
+            return snap;
+        }
+        if (isTempSlot(event.valueText)) {
+            snap.roots.push_back(Root{anonRootKey(event.valueText),
+                                      event.valueText, event.path});
+            return snap;
+        }
         snap.unresolved = true;
         return snap;
     };
@@ -1146,16 +1207,29 @@ MirBorrowCheckResult checkMirBorrows(
                                    const std::string& target,
                                    const ProvState& snap,
                                    bool unionInto) {
-        // An unknown value (unresolved, no known root) never
-        // clears the previous roots: it may borrow the same
-        // owner, and the frontend multi-candidate guard owns
-        // the owners this layer cannot name.
-        if (snap.unresolved && snap.roots.empty()) {
+        // An unknown value (unresolved, and no named root --
+        // at most the anonymous temporary slot it was read
+        // from) never clears the previous roots: it may borrow
+        // the same owner, and the frontend multi-candidate
+        // guard owns the owners this layer cannot name. The
+        // temporary root unions in beside the previous roots.
+        const bool onlyAnonRoots =
+            !snap.roots.empty() &&
+            [&] {
+                for (const Root& root : snap.roots) {
+                    if (!isAnonRootKey(root.key)) {
+                        return false;
+                    }
+                }
+                return true;
+            }();
+        if (snap.unresolved &&
+            (snap.roots.empty() || onlyAnonRoots)) {
             ProvState& slot = state[target];
             if (!slot.present) {
                 slot = snap;
             } else {
-                slot.unresolved = true;
+                unionProvState(slot, snap);
             }
             if (slot.name.empty()) {
                 slot.name = snap.name;
@@ -1471,7 +1545,11 @@ MirBorrowCheckResult checkMirBorrows(
                             if (aRoot.key == cRoot.key &&
                                 aRoot.key != staticRootKey &&
                                 pathsOverlap(aRoot.path, cRoot.path)) {
-                                overlapName = cRoot.name;
+                                overlapName =
+                                    isAnonRootKey(cRoot.key)
+                                        ? std::string(
+                                              "a temporary value")
+                                        : display(cRoot.name);
                             }
                         }
                     }
@@ -1497,7 +1575,7 @@ MirBorrowCheckResult checkMirBorrows(
                         // A reborrow of a borrow in the same call is
                         // still two live views of one owner.
                         report("conflicting-borrows", b, c,
-                               display(overlapName) +
+                               overlapName +
                                    " is borrowed and changed or borrowed "
                                    "again in the same call; split the call "
                                    "so one borrow finishes first");
@@ -1505,8 +1583,22 @@ MirBorrowCheckResult checkMirBorrows(
                 }
             }
 
+            // Borrow bindings created by this very instruction:
+            // a borrowed-owner drop scheduled beside the
+            // creation (scan header over a temporary view, a
+            // binding adopting a temporary projection) is the
+            // lowering contract that the owner lives for the
+            // construct/statement, not a destroy of the new
+            // borrow. A drop in any later instruction while
+            // the borrow is still live is a real conflict.
+            std::unordered_set<std::string> createdHere;
             for (const MirOperandEvent& event : events) {
-                if (event.provenanceOnly || event.key.empty()) {
+                if (!event.createsKey.empty()) {
+                    createdHere.insert(event.createsKey);
+                }
+            }
+            for (const MirOperandEvent& event : events) {
+                if (event.provenanceOnly) {
                     continue;
                 }
                 // Redefining the owner destroys it for live
@@ -1534,10 +1626,18 @@ MirBorrowCheckResult checkMirBorrows(
                 if (!destroys && !createsBorrow) {
                     continue;
                 }
+                // Keyless events only act on a root when they
+                // name a temporary slot: creating a borrow of
+                // the temporary, or dropping/moving/mutating
+                // the slot while a borrow of it is live.
+                if (event.key.empty() && !isTempSlot(event.name)) {
+                    continue;
+                }
                 const std::vector<Root> eventRoots = rootsOf(event, provState);
                 for (const std::string& borrowKey : liveBorrows) {
                     if (borrowKey == event.key ||
-                        borrowKey == event.createsKey) {
+                        borrowKey == event.createsKey ||
+                        (destroys && createdHere.count(borrowKey))) {
                         continue;
                     }
                     const Provenance& prov = provenance[borrowKey];
@@ -1606,7 +1706,11 @@ MirBorrowCheckResult checkMirBorrows(
                                     ? "drop-while-borrowed"
                                     : "mutate-while-borrowed";
                             report(code, b, event,
-                                   display(root.name) + " is " + verb +
+                                   (isAnonRootKey(root.key)
+                                        ? std::string(
+                                              "a temporary value")
+                                        : display(root.name)) +
+                                       " is " + verb +
                                        " while " + display(borrowName) +
                                        " still borrows it; finish using " +
                                        display(borrowName) +
@@ -1616,13 +1720,20 @@ MirBorrowCheckResult checkMirBorrows(
                                        MirEventKind::BorrowMut ||
                                    borrowMut) {
                             report("conflicting-borrows", b, event,
-                                   display(root.name) +
+                                   (isAnonRootKey(root.key)
+                                        ? std::string(
+                                              "a temporary value")
+                                        : display(root.name)) +
                                        " is borrowed again while " +
                                        display(borrowName) +
                                        " still borrows it; finish using " +
                                        display(borrowName) +
                                        " before borrowing " +
-                                       display(root.name) + " again");
+                                       (isAnonRootKey(root.key)
+                                            ? std::string(
+                                                  "a temporary value")
+                                            : display(root.name)) +
+                                       " again");
                         }
                     }
                 }

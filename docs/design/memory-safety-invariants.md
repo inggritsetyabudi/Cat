@@ -120,17 +120,22 @@ ditemukan audit sudah ditutup dan menjadi fixture regresi:
    Return carrier `Maybe[Span]`/`Maybe[Str]`/
    `Result[ref T, ArenaError]` dari metode dan forwarding
    lewat generic bound sah dan terikat owner yang sama;
-   merge cabang `if`/`pick` satu sisi view dan sisi lain
-   payload-less (`None`/`Fail(...)`/`Some("static")`)
-   berprovenance persis owner sisi view bila provenance
-   sisi itu eksak atau call tak-terbukti yang may-set
-   kandidatnya (input bertipe borrow, himpunan yang sama
-   dengan stamp MIR) menamai satu owner — carrier merge
-   terikat kandidat itu; kandidat ambigu/tak terbukti
-   tetap ditolak konservatif agar guard multi-kandidat
-   tidak terlewati, fixture
+   merge cabang `if`/`pick` sah bila union may-set
+   kandidat terbukti lengkap, berapa pun owner yang
+   dinamainya — dua owner berbeda, call tak-terbukti yang
+   input bertipe borrow-nya (himpunan yang sama dengan
+   stamp MIR) menamai beberapa owner, dan sisi payload-less
+   (`None`/`Fail(...)`/`Some("static")`, tanpa owner) —
+   dan penerima merge (binding/assignment/argumen
+   by-value/scrutinee `pick`/`try`) mengikat satu token per
+   kandidat, jadi mutasi/move kandidat mana pun selagi
+   carrier hidup ditolak `CAT0202`/`CAT0201` di `check`;
+   hanya provenance tak terbukti (hasil foreign/closure,
+   input tak dikenal) yang tetap ditolak konservatif agar
+   guard multi-kandidat tidak terlewati, fixture
    `revise_borrow_carrier_merge_none` +
    `revise_borrow_carrier_merge_call_candidate` +
+   `revise_borrow_carrier_merge_mayset` +
    `revise_bad_borrow_carrier_merge_*`; payload
    `Ok(ref place)` menyimpan alamat place owner,
    bukan salinan. Walk provenance hanya membuktikan metode
@@ -581,7 +586,20 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
     sensitif-instansiasi frontend sejak slice 24 Des 2026;
     keluarga
    `closure-reject-build` fuzz kosong karenanya), serta mutasi
-   berseed atas sumber terstruktur baru itu. Mutan yang diterima
+   berseed atas sumber terstruktur baru itu. Perluasan
+   25 Des 2026 (628 → 778 kasus, 628 pertama byte-identik):
+   operasi acak Set/Map/Queue melawan model Python (urutan
+   insertion/FIFO terpaku scan akhir), kontainer zero-size di
+   semua kontainer + kembaran berbahaya mutasi owner di bawah
+   borrow hidup, bare case elemen literal koleksi dari sibling
+   (dua urutan, pool kunci/nilai Map terpisah) + kembaran
+   ditolaknya, merge carrier call kandidat-tunggal dengan
+   cabang payload-less + mutasi kandidat/dua kandidat/kandidat
+   lokal cabang, dan escape closure lewat dispatch bound di
+   luar bentuk forwarding tunggal (dua hop, forwarding impl
+   generik bersarang, dua bound satu fungsi) dengan instansiasi
+   menyimpan sebagai kembaran ditolak, serta mutasi atas sumber
+   sah baru itu. Mutan yang diterima
    tetap hanya di-build, tidak dieksekusi.
    Ini bukan kampanye fuzzing coverage-guided/berkelanjutan: seed
    dan jumlah kasus tetap agar selesai di CI dan kegagalan dapat
@@ -812,10 +830,11 @@ counterexample-nya menjadi fixture regresi bernama.
    seperti Array/range literal (scan atas variabel Vec atau
    Span tetap maybe-empty karena tipenya tidak membawa bukti
    panjang, dan rebind kondisional di scan literal tetap
-   ditolak), dan merge carrier satu sisi `Some(view)`/`None`
-   di ekspresi `if`/`pick` (provenance eksak sisi view,
-   atau call tak-terbukti berkandidat tunggal yang terikat
-   kandidatnya; kandidat ambigu tetap konservatif), dan
+   ditolak), dan merge carrier di ekspresi `if`/`pick`
+   yang union may-set kandidatnya terbukti lengkap
+   (termasuk dua owner berbeda dan call tak-terbukti
+   berkandidat banyak; penerima mengikat semua kandidat,
+   provenance tak terbukti tetap konservatif), dan
    provenance MIR flow-sensitive per titik program untuk
    rebind carrier payload-less (rebind `None`/`Fail` di
    semua jalur lalu mutasi owner sebelum carrier dipakai

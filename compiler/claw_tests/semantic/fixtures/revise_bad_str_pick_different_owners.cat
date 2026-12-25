@@ -1,3 +1,7 @@
+// Guard: three pick branches merging Str views of two
+// owners bind both candidates, so moving one owner while
+// the merged view is live conflicts. (The merge itself is
+// legal; see revise_borrow_carrier_merge_mayset.)
 choice Route {
     first
     second

@@ -378,6 +378,40 @@ for escape_fixture in \
   fi
 done
 
+# Anonymous-temporary provenance: scan items over a temporary
+# or literal iterable and a pick payload over a temporary
+# scrutinee root at the temporary slot, so all five scans
+# count as scan borrows and no borrow binding is untracked.
+# Before, the pick payload counted untracked=1 and none of
+# the five scans counted. The dangerous pair (mutating the
+# scanned projection's owner mid-scan) stays CAT0202 at
+# check, like the Maybe temporary escape above.
+anon_fixture="$SCRIPT_DIR/fixtures/mir-anonymous-temporary-provenance.cat"
+check_ok "mir-anonymous-temporary-provenance" "$anon_fixture"
+report="$("$CLAW_EXE" mir-check "$anon_fixture" 2>&1)"
+for expect in \
+  "scan-borrows=5" \
+  "untracked-borrow-bindings=0"; do
+  if [[ "$report" != *"$expect"* ]]; then
+    echo "mir-check anonymous-temporary fixture missing $expect" >&2
+    echo "$report" >&2
+    exit 1
+  fi
+done
+mutate_fixture="$SCRIPT_DIR/fixtures/mir-scan-projection-mutate.cat"
+if gate_output="$("$CLAW_EXE" check "$mutate_fixture" 2>&1)"; then
+  echo "check scan-projection mutate unexpectedly passed" >&2
+  echo "$gate_output" >&2
+  exit 1
+fi
+if [[ "$gate_output" != *"error[CAT0202]"* ||
+      "$gate_output" == *"internal error"* ||
+      "$gate_output" == *"lifetime"* ]]; then
+  echo "check scan-projection mutate framing is not CAT0202 user error" >&2
+  echo "$gate_output" >&2
+  exit 1
+fi
+
 # The escape in an imported module is caught too, and every
 # command that runs the MIR gate points the diagnostic at the
 # defining file (src/lib.cat:17:5, with its source snippet),

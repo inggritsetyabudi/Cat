@@ -173,11 +173,10 @@ struct BorrowProvenance {
     // carrier. `candidatesKnown` false means the may-set is
     // not proven (a foreign/closure result, a call with no
     // borrow-typed input, an unknown input provenance), so
-    // merges stay conservative. `token` remains the single
-    // token a receiving binding acquires: the sole candidate
-    // when there is one, otherwise the legacy resolved token
-    // for merges that were already legal (the MIR gate
-    // tracks the full may-set there).
+    // merges stay conservative. `token` is a representative
+    // token: the sole candidate when there is one, otherwise
+    // the legacy resolved token; a receiving binding acquires
+    // one token per candidate in the proven may-set.
     std::vector<BorrowToken> candidates;
     bool candidatesKnown = false;
 };
@@ -254,6 +253,13 @@ private:
     std::vector<Diagnostic> diagnostics;
     // Capture branch provenance before branch-local bindings are destroyed.
     std::unordered_map<const Expr*, BorrowProvenance> borrowProvenance;
+    // Transient multi-candidate guards acquired by
+    // acquireView/acquireReceiverView for one call argument or
+    // receiver, released by the matching release call. Keyed
+    // by the argument expression; an entry exists only while
+    // the guard is held across the remaining arguments.
+    std::unordered_map<const Expr*, std::vector<BorrowToken>>
+        transientCarrierTokens;
     size_t nextBindingIdentity = 0;
     size_t nextBorrowId = 1;
     std::vector<LoopEdgeCollector> loopEdgeStack;
@@ -411,20 +417,37 @@ private:
     // returns freely.
     void checkReturnClosureEscape(const AstNode* node, const Expr* value,
                                   size_t frameDepth);
-    // A view returned from a closure call may borrow any
-    // borrow-typed argument or any capture of the closure
-    // itself (the MIR may-set). When no single-root token
-    // resolves for a carrier binding/assignment initialized
-    // from such a call, acquire one token per candidate root,
-    // tagged with the carrier key so last-use release and
-    // scope exit drop them together; the first acquired token
-    // is returned as the carrier's lexical borrow. Mutating
-    // any candidate owner while the result is live then
-    // conflicts at `check`, as the MIR gate rejects at build.
-    std::optional<BorrowToken> acquireClosureCallResultTokens(
+    // A carrier value whose proven may-set names several
+    // owners (a branch merge of views from different owners,
+    // an unproven call whose borrow-typed inputs name
+    // several owners, a copy of such a carrier) borrows every
+    // candidate: acquire one token per candidate root, tagged
+    // with the carrier key so last-use release and scope exit
+    // drop them together; the first acquired token is the
+    // carrier's lexical borrow. Mutating or moving any
+    // candidate owner while the carrier is live then conflicts
+    // at `check`, as the MIR gate rejects at build. When the
+    // may-set is not proven (a closure call through a fn
+    // parameter), the legacy collection of every borrow-typed
+    // input and capture root is the conservative fallback.
+    // `checkScope` reports a candidate owner that dies before
+    // `targetDepth` (a binding/assignment/try target); a
+    // transient guard (call argument, pick scrutinee) passes
+    // false because the value is consumed in this scope.
+    std::vector<BorrowToken> acquireCarrierCandidateTokens(
         Expr* source, const ResolvedType& carrierType,
         const std::string& carrierKey, const AstNode* node,
-        size_t targetDepth);
+        size_t targetDepth, bool checkScope);
+    // True when receiving `source` as a carrier must acquire
+    // the whole candidate may-set instead of the single
+    // resolved token: an unproven call (its resolved token
+    // may name the wrong input) or a proven may-set wider
+    // than one owner.
+    bool carrierNeedsCandidateTokens(Expr* source) const;
+    // Release exactly the token with this borrow id on its
+    // root (transient/scrutinee guards), never an equal token
+    // another carrier holds.
+    void releaseBorrowTokenById(const BorrowToken& token);
     // True when a call handing back a borrowed view has no
     // body-proven single source in this module: an external
     // (cross-module or contract) callee, whose signature source
@@ -523,9 +546,10 @@ private:
     std::optional<std::vector<BorrowToken>> borrowCandidateSet(
         Expr* expr) const;
     // Provenance record for `expr`: the candidate may-set
-    // above plus the single token a receiving binding
-    // acquires (the sole candidate, or the legacy resolved
-    // token when the may-set is wider/unknown).
+    // above plus a representative token (the sole candidate,
+    // or the legacy resolved token when the may-set is
+    // wider/unknown; a receiving binding acquires every
+    // candidate, not only this token).
     BorrowProvenance borrowProvenanceOf(Expr* expr) const;
     // Legacy exactness for merges that were already legal: a
     // binding/place, a carrier wrapping an exact payload, a
@@ -533,9 +557,10 @@ private:
     // exact tails. An unproven call is not exact here even
     // when its candidate set names one owner; that merge is
     // admitted by the single-candidate union in the merge
-    // checks, and a wider or unknown may-set must not
-    // collapse to the one resolved token and skip the
-    // multi-candidate guard.
+    // checks; a wider proven may-set merges through the
+    // candidate union and binds every candidate, while an
+    // unknown may-set must not collapse to the one resolved
+    // token and skip the multi-candidate guard.
     bool borrowProvenanceIsExact(Expr* expr) const;
     std::optional<std::string> resolveBorrowRootName(Expr* expr) const;
     // preserveSpanBorrowKind is set only for a binding initializer,

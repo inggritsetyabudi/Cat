@@ -11,18 +11,61 @@ namespace claw::frontend {
 using namespace ownership_detail;
 
 void OwnershipChecker::acquireView(Expr* expr, const ResolvedType& viewType, bool spanReceiver) {
+    // A carrier temporary whose may-set names several owners
+    // (a branch merge passed by value, an unproven contract
+    // call) is held across the remaining arguments and the
+    // call: guard every candidate owner, not only the one
+    // resolved token, so a later `ref mut` argument aliasing
+    // any candidate conflicts at `check`.
+    if (!spanReceiver && isBorrowCarrierType(viewType) &&
+        carrierNeedsCandidateTokens(expr)) {
+        auto acquired = acquireCarrierCandidateTokens(
+            expr, viewType, {}, expr,
+            scopeStack.empty() ? 0 : scopeStack.size() - 1,
+            false);
+        if (!acquired.empty()) {
+            auto& held = transientCarrierTokens[expr];
+            held.insert(held.end(), acquired.begin(),
+                        acquired.end());
+        }
+        return;
+    }
     if (const auto token = resolveBorrowToken(expr, viewType, spanReceiver)) {
         acquireBorrowToken(*token, expr);
     }
 }
 
 void OwnershipChecker::releaseView(Expr* expr, const ResolvedType& viewType, bool spanReceiver) {
+    if (const auto held = transientCarrierTokens.find(expr);
+        held != transientCarrierTokens.end()) {
+        for (const BorrowToken& token : held->second) {
+            releaseBorrowTokenById(token);
+        }
+        transientCarrierTokens.erase(held);
+        return;
+    }
     if (const auto token = resolveBorrowToken(expr, viewType, spanReceiver)) {
         releaseBorrowToken(*token);
     }
 }
 
 void OwnershipChecker::acquireReceiverView(Expr* expr, const ResolvedType& viewType) {
+    // A merged/unproven carrier receiver guards every
+    // candidate owner across the call's arguments, exactly
+    // like a carrier argument above.
+    if (isBorrowCarrierType(viewType) &&
+        carrierNeedsCandidateTokens(expr)) {
+        auto acquired = acquireCarrierCandidateTokens(
+            expr, viewType, {}, expr,
+            scopeStack.empty() ? 0 : scopeStack.size() - 1,
+            false);
+        if (!acquired.empty()) {
+            auto& held = transientCarrierTokens[expr];
+            held.insert(held.end(), acquired.begin(),
+                        acquired.end());
+        }
+        return;
+    }
     auto token = resolveBorrowToken(expr, viewType);
     if (!token.has_value()) {
         return;
@@ -39,9 +82,51 @@ void OwnershipChecker::acquireReceiverView(Expr* expr, const ResolvedType& viewT
 }
 
 void OwnershipChecker::releaseReceiverView(Expr* expr, const ResolvedType& viewType) {
+    if (const auto held = transientCarrierTokens.find(expr);
+        held != transientCarrierTokens.end()) {
+        for (const BorrowToken& token : held->second) {
+            releaseBorrowTokenById(token);
+        }
+        transientCarrierTokens.erase(held);
+        return;
+    }
     if (const auto token = resolveBorrowToken(expr, viewType)) {
         releaseBorrowToken(*token);
     }
+}
+
+bool OwnershipChecker::carrierNeedsCandidateTokens(
+    Expr* source) const {
+    if (!source || !isBorrowCarrierType(typeOfExpr(source))) {
+        return false;
+    }
+    if (callResultSourceUnproven(source)) {
+        return true;
+    }
+    const auto candidates = borrowCandidateSet(source);
+    return candidates.has_value() && candidates->size() > 1;
+}
+
+void OwnershipChecker::releaseBorrowTokenById(
+    const BorrowToken& token) {
+    if (token.borrowId == 0 ||
+        token.rootBindingIdentity.empty()) {
+        return;
+    }
+    const auto it = varStates.find(token.rootName);
+    if (it == varStates.end() ||
+        it->second.bindingIdentity !=
+            token.rootBindingIdentity) {
+        return;
+    }
+    auto& borrows = it->second.activeBorrows;
+    borrows.erase(
+        std::remove_if(
+            borrows.begin(), borrows.end(),
+            [&](const BorrowToken& active) {
+                return active.borrowId == token.borrowId;
+            }),
+        borrows.end());
 }
 
 std::optional<std::string> OwnershipChecker::borrowCarrierVariant(
@@ -316,9 +401,8 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
         // returning a view of an owned receiver/argument is
         // rejected in the defining body (CAT0114). This is
         // the candidate may-set the MIR gate stamps for the
-        // same call, so a merge binds exactly those owners:
-        // one distinct candidate merges with a payload-less
-        // branch, a wider set stays rejected at the merge.
+        // same call, so a merge binds exactly those owners,
+        // however many distinct candidates the set names.
         std::vector<BorrowToken> candidates;
         bool known = true;
         const auto addInput = [&](Expr* input) {
@@ -419,11 +503,9 @@ BorrowProvenance OwnershipChecker::borrowProvenanceOf(
     if (!provenance.token.has_value() &&
         !provenance.isStaticBorrow) {
         // Wider or unknown may-set: keep the legacy resolved
-        // token so merges that were already legal (two
-        // branches resolving to the same token, a
-        // multi-candidate carrier ident merged with `None`)
-        // bind exactly what they bound before; the MIR gate
-        // tracks the full may-set for those.
+        // token as the representative token; a receiving
+        // binding acquires every proven candidate, and an
+        // unknown set still cannot merge past the guard.
         provenance.token = resolveBorrowPath(expr);
     }
     return provenance;
@@ -436,8 +518,8 @@ bool OwnershipChecker::borrowProvenanceIsExact(Expr* expr) const {
     // MIR gate tracks), a carrier wrapping an exact payload,
     // a builtin or body-proven call, or a branch merge of
     // exact tails. An unproven call is not exact here; it
-    // merges with a payload-less branch only through the
-    // single-candidate union in the merge checks.
+    // merges only through the proven candidate union in the
+    // merge checks.
     if (!expr) return false;
     if (isStaticBorrowExpr(expr)) return true;
     if (const auto variant = borrowCarrierVariant(expr)) {
@@ -1523,14 +1605,13 @@ bool OwnershipChecker::callResultSourceUnproven(Expr* source) const {
     return !proven;
 }
 
-std::optional<BorrowToken>
-OwnershipChecker::acquireClosureCallResultTokens(
+std::vector<BorrowToken>
+OwnershipChecker::acquireCarrierCandidateTokens(
     Expr* source, const ResolvedType& carrierType,
     const std::string& carrierKey, const AstNode* node,
-    size_t targetDepth) {
-    if (!source || carrierKey.empty() ||
-        !dynamic_cast<CallExpr*>(source)) {
-        return std::nullopt;
+    size_t targetDepth, bool checkScope) {
+    if (!source) {
+        return {};
     }
     std::vector<BorrowToken> candidates;
     const auto addCandidate = [&](const BorrowToken& token) {
@@ -1665,13 +1746,27 @@ OwnershipChecker::acquireClosureCallResultTokens(
             }
         }
     };
-    collect(source);
+    // The proven may-set is complete: a safe body may only
+    // return a borrow of a borrow-typed input or a static
+    // (CAT0114 in the defining body), and a branch merge
+    // borrows exactly its branch candidates. Acquire exactly
+    // that set. Only an unproven set (a closure call through
+    // a fn parameter, a foreign result) falls back to the
+    // conservative collection above.
+    if (const auto proven = borrowCandidateSet(source)) {
+        candidates.clear();
+        for (const BorrowToken& token : *proven) {
+            addCandidate(token);
+        }
+    } else {
+        collect(source);
+    }
 
-    std::optional<BorrowToken> first;
+    std::vector<BorrowToken> acquired;
     for (BorrowToken candidate : candidates) {
         const auto ownerPosition =
             findBindingPosition(candidate.rootBindingIdentity);
-        if (ownerPosition.has_value() &&
+        if (checkScope && ownerPosition.has_value() &&
             ownerPosition->first > targetDepth) {
             reportError(
                 node,
@@ -1682,22 +1777,40 @@ OwnershipChecker::acquireClosureCallResultTokens(
                     "view only from a ref parameter.");
             continue;
         }
+        const std::string sourceKind = candidate.viewKind;
+        const size_t sourceBorrowId = candidate.borrowId;
         candidate.viewKind = carrierType.isView()
             ? carrierType.viewKind
             : isBorrowedArenaResultType(carrierType)
                 ? carrierType.params.front().viewKind
                 : "ref";
         candidate.borrowId = nextBorrowId++;
-        candidate.reborrowAncestorIds.clear();
+        // A token derived from a live carrier token (a copy, a
+        // merge branch naming that carrier, a pick payload) is
+        // nested under it, as a reborrow is: the source token
+        // and its ancestors are suspended, every other active
+        // borrow still conflicts. Upgrading a shared source to
+        // `ref mut` earns no exemption and conflicts with the
+        // source token itself.
+        if (sourceBorrowId != 0 &&
+            !(candidate.viewKind == "ref mut" &&
+              sourceKind != "ref mut") &&
+            std::find(candidate.reborrowAncestorIds.begin(),
+                      candidate.reborrowAncestorIds.end(),
+                      sourceBorrowId) ==
+                candidate.reborrowAncestorIds.end()) {
+            candidate.reborrowAncestorIds.push_back(
+                sourceBorrowId);
+        }
         candidate.carrierBindingKey = carrierKey;
         if (!candidate.originSpan.isValid()) {
             candidate.originSpan = source->span;
         }
-        if (acquireBorrowToken(candidate, source) && !first.has_value()) {
-            first = candidate;
+        if (acquireBorrowToken(candidate, source)) {
+            acquired.push_back(candidate);
         }
     }
-    return first;
+    return acquired;
 }
 
 } // namespace claw::frontend

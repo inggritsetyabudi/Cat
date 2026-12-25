@@ -1,0 +1,180 @@
+// A branch merge whose proven candidate may-set names
+// several owners is legal: the receiving binding guards
+// every candidate, so mutating a non-candidate while the
+// carrier is live and mutating every candidate after its
+// last use both stay legal. The dangerous pairs are the
+// revise_bad_borrow_carrier_merge_mayset_* fixtures
+// (mutating the second candidate, a `ref mut` argument
+// aliasing a candidate of a by-value merge temporary,
+// mutating a candidate inside a pick scrutinee branch or
+// after re-wrapping its payload, and mutating the second
+// owner of a merged `Result` after `try`).
+contract Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+shape Holder {
+    values: Vec[Int32]
+    other: Vec[Int32]
+    value: Int32
+}
+
+implements Holder with Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+choice Route { first second third }
+
+fn route(n: Int32) -> Route {
+    if n == 1 { return first() }
+    if n == 2 { return second() }
+    return third()
+}
+
+fn inner2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+    return c
+}
+
+fn grab[T](h: ref T, other: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return if flag { h.maybe_view(other) } else { None }
+}
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn identity[T](value: T) -> T { return value }
+
+fn consume_param(m: Maybe[Span[Int32]], a: ref Vec[Int32], flag: Bool) -> Int32 {
+    val n: Maybe[Span[Int32]] = if flag { m } else { Some(a.span()) }
+    return read_maybe(n)
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    var c = vec[0]
+    val flag = a.len() == 3
+
+    // if merge of two owners; a non-candidate may mutate
+    // while the carrier is live, both candidates after it.
+    val m: Maybe[Span[Int32]] = if flag { Some(a.span()) } else { Some(b.span()) }
+    c.push(5)
+    println(read_maybe(m) + c[1])
+    a.push(4)
+    b.push(10)
+    println(a[3] + b[3])
+
+    // pick merge of two owners plus a payload-less branch.
+    val picked: Maybe[Span[Int32]] = pick route(2) {
+        first { Some(a.span()) }
+        second { Some(b.span()) }
+        third { None }
+    }
+    println(read_maybe(picked))
+
+    // Span, Str, and Maybe[Str] merges bind both owners.
+    val span: Span[Int32] = if flag { a.span() } else { b.span() }
+    println(span[0] + span[2])
+    var text_a: String = "cat".to_string()
+    var text_b: String = "doggy".to_string()
+    val text: Str = if flag { text_a.as_str() } else { text_b.as_str() }
+    println(text.len())
+    val maybe_text: Maybe[Str] = if flag { Some(text_a.as_str()) } else { Some(text_b.as_str()) }
+    pick maybe_text {
+        Some(s) { println(s.len()) }
+        None { println(9) }
+    }
+    text_b = "elephant".to_string()
+    println(text_b.len())
+
+    // Result merge, then `try` keeps both owners guarded
+    // until the payload's last use.
+    var h1 = Holder { values: vec[1], other: vec[0], value: 41 }
+    var h2 = Holder { values: vec[2], other: vec[0], value: 42 }
+    val result: Result[ref Int32, ArenaError] = if flag { Ok(ref h1.value) } else { Ok(ref h2.value) }
+    val payload: ref Int32 = try result else _ {
+        return 0
+    }
+    println(payload)
+    h2.value = 2
+    println(h2.value)
+
+    // Assignment merge, copy, and a payload-less rebind
+    // releasing both candidates.
+    var assigned: Maybe[Span[Int32]] = None
+    assigned = if flag { Some(a.span()) } else { Some(b.span()) }
+    val copied = assigned
+    println(read_maybe(copied))
+    assigned = None
+    a.push(5)
+    println(a[4])
+
+    // A by-value merge temporary and a generic identity
+    // forwarding it guard both candidates for the call.
+    println(read_maybe(if flag { Some(a.span()) } else { Some(b.span()) }))
+    val forwarded = identity[Maybe[Span[Int32]]](if flag { Some(a.span()) } else { Some(b.span()) })
+    println(read_maybe(forwarded))
+
+    // An unproven call with two candidates merging with
+    // None, a contract-bound call merging with None, and a
+    // pick scrutinee temporary with two candidates.
+    val called: Maybe[Span[Int32]] = if flag { inner2(ref a, ref b, flag) } else { None }
+    println(read_maybe(called))
+    val contracted = grab(ref h1, ref b, flag)
+    println(read_maybe(contracted) + h1.values[0])
+    pick inner2(ref a, ref b, not flag) {
+        Some(s) {
+            c.push(6)
+            println(s[0] + c[2])
+        }
+        None { println(9) }
+    }
+    val rewrapped: Maybe[Span[Int32]] = pick inner2(ref a, ref b, flag) {
+        Some(s) { Some(s) }
+        None { None }
+    }
+    println(read_maybe(rewrapped))
+
+    // Nested merge, a multi-candidate carrier merged with a
+    // third owner, a parameter carrier merged with a local
+    // owner, and disjoint-field mutation under a field-path
+    // merge.
+    val nested: Maybe[Span[Int32]] = if flag {
+        if b.len() == 4 { Some(a.span()) } else { Some(c.span()) }
+    } else { Some(b.span()) }
+    println(read_maybe(nested))
+    val multi: Maybe[Span[Int32]] = if flag { Some(a.span()) } else { Some(b.span()) }
+    val triple: Maybe[Span[Int32]] = if flag { multi } else { Some(c.span()) }
+    println(read_maybe(triple))
+    println(consume_param(Some(b.span()), ref a, not flag))
+    val field_merge: Maybe[Span[Int32]] = if flag { Some(h1.values.span()) } else { Some(h2.values.span()) }
+    h1.other.push(5)
+    h2.other.push(6)
+    println(read_maybe(field_merge) + h1.other[1] + h2.other[1])
+
+    // A ref mut merge writes through whichever owner the
+    // branch selected, and a loop recreates the merge each
+    // iteration before mutating both candidates.
+    val cell: ref mut Int32 = if flag { ref mut h1.value } else { ref mut h2.value }
+    cell = 99
+    println(h1.value + h2.value)
+    var i = 0
+    var total = 0
+    loop i < 2 {
+        val each: Maybe[Span[Int32]] = if i == 0 { Some(a.span()) } else { Some(b.span()) }
+        total = total + read_maybe(each)
+        a.push(6)
+        b.push(11)
+        i = i + 1
+    }
+    println(total + a.len() as Int32 + b.len() as Int32)
+    return 0
+}

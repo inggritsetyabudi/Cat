@@ -65,6 +65,48 @@ streams (628 total at scale 1):
   workspace mutated), same check property as `mutate`, accepted
   mutants built only, never executed.
 
+The 2026-12-25 extension appends 150 more cases from its own
+seeded streams (778 total at scale 1; the first 628 stay
+byte-identical), covering the families that landed after the
+previous extension and had no generator coverage:
+
+- `coll-model-valid` (24): Set/Map/Queue random operation
+  sequences over small key domains (Int32 and owned String
+  elements) checked op-by-op against a Python model; the final
+  scan pins insertion order (Set/Map) or FIFO order (Queue).
+  A sampled slice (8, rotating families) builds `--release`.
+- `zero-size-valid` (12) / `zero-size-reject` (6): zero-size
+  elements (`Empty`, `OnlyUnit`, nested, generic `Wrap[Empty]`)
+  across Vec/Array/Span/Set/Map (key and value)/Queue/Arena/
+  Pool with modelled counts; reject twins mutate the owner
+  under a live scan/span/get borrow.
+- `bare-case-valid` (12) / `bare-case-reject` (12): bare case
+  elements of vec/array/set literals and map key/value pools
+  resolved from a determining sibling in either order (payload
+  case, ambiguous name, shadowed variable); reject twins are
+  all-bare literals, a sibling determining another choice, map
+  pools cross-determining, a single bare element, and a numeric
+  sibling.
+- `carrier-merge-valid` (12) / `carrier-merge-reject` (12): a
+  carrier result from a call whose provenance is the candidate
+  may-set (contract method through a generic bound, both borrow
+  inputs naming one owner) merged with a payload-less branch
+  (`None`, `Fail(...)`, static `Str`), mutating a non-candidate
+  owner while live; reject twins mutate the sole candidate,
+  mutate one of two distinct may-set candidates (including
+  nested), or name a branch-local candidate.
+- `closure-bound-valid` (12) / `closure-bound-reject` (12):
+  borrow-capture closure through bound dispatch beyond the
+  single forwarding shape (two forwarding hops, generic-impl
+  `Wrap[T]` forwarding nested, owned String capture, bound
+  method with an extra argument, two bounds in one generic
+  function), always with a storing implementation in the
+  program receiving a `move` closure; the storing
+  instantiation of each shape is the reject twin.
+- `mutate-extended` (36): seeded mutations of the valid
+  sources above, same check property, accepted mutants built
+  only, never executed.
+
 Options: `--seed N` (default 20261223), `--scale N` to multiply
 generated counts for a longer local campaign, `--check-only`,
 `--jobs N`, `--artifacts DIR` for failing sources, `--time-budget`.

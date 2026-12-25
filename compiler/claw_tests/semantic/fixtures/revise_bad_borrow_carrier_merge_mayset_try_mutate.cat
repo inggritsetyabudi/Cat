@@ -1,0 +1,17 @@
+// Guard: `try` on a merged Result guards both owners
+// until the payload's last use; mutating the second
+// owner's field before it conflicts.
+shape Holder { value: Int32 }
+
+fn main() -> Int32 {
+    var h1 = Holder { value: 41 }
+    var h2 = Holder { value: 42 }
+    val flag = h1.value == 41
+    val r: Result[ref Int32, ArenaError] = if flag { Ok(ref h1.value) } else { Ok(ref h2.value) }
+    val v: ref Int32 = try r else _ {
+        return 0
+    }
+    h2.value = 2
+    println(v)
+    return 0
+}

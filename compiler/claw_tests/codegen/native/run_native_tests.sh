@@ -157,6 +157,7 @@ cross_module_borrow_precision_output="$ARTIFACT_DIR/revise_cross_module_borrow_p
 borrow_carrier_returns_output="$ARTIFACT_DIR/revise_borrow_carrier_returns.exe"
 borrow_carrier_merge_none_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_none.exe"
 borrow_carrier_merge_call_candidate_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_call_candidate.exe"
+borrow_carrier_merge_mayset_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_mayset.exe"
 borrow_carrier_rebind_payloadless_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_payloadless.exe"
 borrow_carrier_rebind_call_candidates_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_call_candidates.exe"
 borrow_carrier_rebind_default_stamp_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_default_stamp.exe"
@@ -856,6 +857,15 @@ expect_generated_ll "$borrow_carrier_merge_call_candidate_output"
 borrow_carrier_merge_call_candidate_stdout="$(normalize_stdout "$borrow_carrier_merge_call_candidate_output")"
 if [[ "$borrow_carrier_merge_call_candidate_stdout" != $'4\n9\n2\n3\ncat\n42\n16\n4\n18\n9\n43\ncat\nstatic\n10\n17\n5\n8\n14' ]]; then
   echo "borrow carrier merge call candidate native build produced unexpected output: $borrow_carrier_merge_call_candidate_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_carrier_merge_mayset.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_merge_mayset.cat" "$borrow_carrier_merge_mayset_output" >/dev/null
+expect_generated_ll "$borrow_carrier_merge_mayset_output"
+borrow_carrier_merge_mayset_stdout="$(normalize_stdout "$borrow_carrier_merge_mayset_output")"
+if [[ "$borrow_carrier_merge_mayset_stdout" != $'6\n14\n7\n4\n3\n3\n8\n41\n2\n1\n5\n1\n1\n1\n8\n13\n1\n1\n1\n1\n12\n101\n21' ]]; then
+  echo "borrow carrier merge mayset native build produced unexpected output: $borrow_carrier_merge_mayset_stdout" >&2
   exit 1
 fi
 
