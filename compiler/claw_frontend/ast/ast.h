@@ -467,6 +467,10 @@ struct StaticDecl : public Decl {
 
 struct ImportDecl {
     SourceSpan span;
+    // Span of the dotted module path (`src.math`), so a module
+    // resolution error points at the path, not at `import`.
+    SourceSpan pathSpan;
+    SourceSpan aliasSpan;
     std::string modulePath;
     std::string alias;
     std::vector<ImportItem> items;

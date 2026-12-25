@@ -42,9 +42,15 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         }
     }
     std::unordered_set<std::string> staticNames;
+    std::unordered_set<std::string> staticPoolNames;
     for (const auto& decl : unit.ast->declarations) {
         if (const auto* stat = dynamic_cast<const StaticDecl*>(decl.get())) {
             staticNames.insert(stat->name);
+            if (stat->type &&
+                canonicalTypeName(stat->type->name) == "Pool" &&
+                stat->type->viewKind.empty()) {
+                staticPoolNames.insert(stat->name);
+            }
         }
     }
     std::unordered_map<std::string, std::string> importedContracts;
@@ -119,6 +125,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
     BorrowWalkContext walkContext;
     walkContext.moduleName = moduleName;
     walkContext.statics = staticNames;
+    walkContext.staticPools = staticPoolNames;
     for (const auto& binding : unit.importedBindings) {
         if (!binding.nominalIdentity.empty()) {
             walkContext.typeIdentities[binding.name] =

@@ -27,8 +27,18 @@ bool standardErrorIsTerminal() {
 #endif
 }
 
-bool diagnosticColorEnabled() {
-    if (!standardErrorIsTerminal() || std::getenv("NO_COLOR") != nullptr) {
+bool standardOutputIsTerminal() {
+#if defined(_WIN32)
+    return _isatty(_fileno(stdout)) != 0;
+#else
+    return isatty(fileno(stdout)) != 0;
+#endif
+}
+
+bool streamColorEnabled(bool toStderr) {
+    const bool terminal =
+        toStderr ? standardErrorIsTerminal() : standardOutputIsTerminal();
+    if (!terminal || std::getenv("NO_COLOR") != nullptr) {
         return false;
     }
 #if defined(_WIN32)
@@ -37,6 +47,18 @@ bool diagnosticColorEnabled() {
     const char* term = std::getenv("TERM");
     return term == nullptr || std::string_view(term) != "dumb";
 #endif
+}
+
+bool diagnosticColorEnabled() {
+    return streamColorEnabled(true);
+}
+
+std::string cliErrorPrefix() {
+    return diagnosticColorEnabled() ? "\033[1;31merror:\033[0m " : "error: ";
+}
+
+std::string cliHelpPrefix() {
+    return diagnosticColorEnabled() ? "\033[36m = help:\033[0m " : " = help: ";
 }
 
 std::string colorizeDiagnosticToken(std::string text, std::string_view token, std::string_view color) {
@@ -79,8 +101,8 @@ void printFrontendOnlyBuildRejection() {
                  "executables\n"
               << (color ? "\033[36m = help:\033[0m " : " = help: ")
               << "rebuild Claw with LLVM SDK 23.1.3 (the CMake default, "
-                 "via CLAW_LLVM_CONFIG) to use the product default "
-                 "'llvm-direct-lld' backend (no external clang); "
+                 "via CLAW_LLVM_CONFIG) to use the only backend, "
+                 "'llvm-direct-lld' (no external clang); "
                  "check/fmt/doc and hir/mir/lir inspection still work "
                  "in this frontend-only build\n";
 }

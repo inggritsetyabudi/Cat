@@ -617,7 +617,8 @@ void FunctionBuilder::build() {
                 for (const LirSwitchCase& item : switch_inst->cases) {
                     if (item.tag != "_" && !item.bindings.empty()) {
                         pending_bindings[item.targetLabel].push_back(PendingBinding{
-                            switch_inst->value, item.tag, item.bindings, item.bindingKeys});
+                            switch_inst->value, item.tag, item.bindings, item.bindingKeys,
+                            item.bindingBorrowed});
                     }
                 }
             } else if (const auto* iter = std::get_if<LirIterNextInst>(&inst)) {

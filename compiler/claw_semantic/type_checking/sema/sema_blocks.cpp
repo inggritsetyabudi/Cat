@@ -106,13 +106,14 @@ ResolvedType SemanticAnalyzer::unifyBranchTypes(
         if (expectedType) {
             const bool compatible = expectedType->isView()
                 ? canBorrowAsView(branchType, *expectedType)
-                : canAssignType(branchType, *expectedType);
+                : canAssignType(branchType, *expectedType) ||
+                      canCopyOutPlain(branchType, *expectedType);
             if (!compatible) {
                 const Expr* branchTail = branchValue(branchIndex);
                 reportError(
                     branchTail ? static_cast<const AstNode*>(branchTail) : owner,
                     "Branch type mismatch in " + std::string(construct) + ": expected " +
-                        expectedType->describeWithOrigin() + ", got " + branchType.describeWithOrigin() + "." +
+                        expectedType->describeDiagnosticWithOrigin() + ", got " + branchType.describeDiagnosticWithOrigin() + "." +
                         mismatchHint(*expectedType, branchType,
                                      "change the type this " + std::string(construct) +
                                          " is checked against"), "CAT0101");
@@ -144,11 +145,11 @@ ResolvedType SemanticAnalyzer::unifyBranchTypes(
         reportError(
             branchTail ? static_cast<const AstNode*>(branchTail) : owner,
             "Incompatible branch types in " + std::string(construct) + ": " +
-                commonType.describe() + " and " + candidate.describe() +
+                commonType.describeDiagnostic() + " and " + candidate.describeDiagnostic() +
                 ". Hint: every branch of a value " + std::string(construct) +
                 " must produce the same type; make this branch `" +
-                commonType.describe() + "`, or change the other branches to `" +
-                candidate.describe() + "`.", "CAT0101");
+                commonType.describeDiagnostic() + "`, or change the other branches to `" +
+                candidate.describeDiagnostic() + "`.", "CAT0101");
 
         commonType = makeUnknownType();
     }
@@ -210,7 +211,7 @@ bool SemanticAnalyzer::preparePickBindingBranch(
         reportError(
             branch.span,
             "Pick branch '" + branch.tag + "(...)' is a choice variant pattern, but the "
-            "picked value has type " + pickedType.describeWithOrigin() +
+            "picked value has type " + pickedType.describeDiagnosticWithOrigin() +
                 ", whose variants are not visible here. Hint: if it is a choice from "
                 "another module, import that choice type by name first; otherwise bind "
                 "the whole value with a lowercase name, "
@@ -228,7 +229,7 @@ bool SemanticAnalyzer::preparePickBindingBranch(
         reportError(
             branch.span,
             "Pick branch '" + branch.tag + "' is a choice variant pattern, but the picked "
-            "value has type " + pickedType.describeWithOrigin() +
+            "value has type " + pickedType.describeDiagnosticWithOrigin() +
                 ", whose variants are not visible here. Hint: if it is a choice from "
                 "another module, import that choice type by name first; otherwise bind "
                 "the whole value with a lowercase name, "

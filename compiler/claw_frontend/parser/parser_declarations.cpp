@@ -39,6 +39,7 @@ ImportDecl Parser::parseImportDeclaration() {
 
     consumeNameToken("Expected module name");
     imp.modulePath = previous().text;
+    imp.pathSpan = spanFromToken(previous());
     while (match(TokenKind::Dot)) {
         if (check(TokenKind::LBrace)) {
             consume(TokenKind::LBrace, "Expected '{' for import items");
@@ -53,11 +54,18 @@ ImportDecl Parser::parseImportDeclaration() {
 
         consumeNameToken("Expected module path segment");
         imp.modulePath += "." + previous().text;
+        const SourceSpan segmentSpan = spanFromToken(previous());
+        if (segmentSpan.line == imp.pathSpan.line) {
+            imp.pathSpan.length =
+                segmentSpan.column + segmentSpan.length -
+                imp.pathSpan.column;
+        }
     }
 
     if (match(TokenKind::KwAs)) {
         consumeNameToken("Expected module alias after 'as'");
         imp.alias = previous().text;
+        imp.aliasSpan = spanFromToken(previous());
     }
 
     return imp;

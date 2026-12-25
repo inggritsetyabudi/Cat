@@ -1,0 +1,10 @@
+// Mutating a Vec element directly is rejected because Vec
+// elements are borrowed through `.span()` first, not because
+// the owner is `val`: the owner here is `var`, and the tutor
+// must name the mutable-span form.
+fn main() -> Int32 {
+    var outer: Vec[Vec[Int32]] = vec[vec[1]]
+    outer[0].push(2)
+    println(outer[0].len())
+    return 0
+}

@@ -1,0 +1,14 @@
+// A borrow from a Pool Span element blocks reset through the
+// same element while it is live.
+fn bad(v: ref mut Vec[Pool[String, 2]]) -> Int32 {
+    var s = v.span(0, 1)
+    val id = s[0].alloc("span".to_string())
+    val r = s[0].get(id)
+    s[0].reset()
+    println(r.as_str())
+    return 0
+}
+fn main() -> Int32 {
+    var v: Vec[Pool[String, 2]] = vec[Pool[String, 2].new()]
+    return bad(ref mut v)
+}

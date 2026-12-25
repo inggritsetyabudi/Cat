@@ -1,0 +1,17 @@
+// The claim root is the static itself: a direct `take()`
+// while a forwarded claim is live conflicts at `check`
+// (CAT0202), the same root the claim equation names.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    return ref handle
+}
+
+fn main() -> Int32 {
+    val claimed = claim()
+    var direct = pool.take()
+    direct.reset()
+    println(claimed.len())
+    return 0
+}

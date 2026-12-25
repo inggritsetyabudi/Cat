@@ -1,0 +1,20 @@
+// One forwarded static Pool claim, used through the
+// shared view and through a forwarding wrapper, stays
+// legal and exact: the claim guards the root while the
+// view lives and releases at its last use.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn wrap() -> ref Pool[Int32, 4] { return claim() }
+
+fn main() -> Int32 {
+    val claimed = wrap()
+    println(claimed.len())
+    return 0
+}

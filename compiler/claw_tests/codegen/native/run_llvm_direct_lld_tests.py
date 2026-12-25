@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Integration checks for the default llvm-direct-lld native backend.
+"""Integration checks for the only native backend (llvm-direct-lld).
 
 The backend must build admitted fixtures with a runtime object emitted
 from IR by Claw itself and in-process LLD: PATH contains only spy wrappers for external compiler
@@ -157,7 +157,8 @@ class Runner:
 
     def build(self, claw: Path, source: Path, output: Path,
               release: bool = False) -> subprocess.CompletedProcess[str]:
-        args: list[object] = [claw, "build", "--native-backend=llvm-direct-lld"]
+        # One backend, no selection flag.
+        args: list[object] = [claw, "build"]
         if release:
             args.append("--release")
         args += [source, output]
@@ -265,7 +266,7 @@ def main() -> int:
                 "unreachable runtime dropped, stack guard kept, "
                 "object globals within preserve list, foreign undefined")
 
-        # Product default: no --native-backend flag is llvm-direct-lld.
+        # The only backend: plain `claw build`, no selection flag.
         # PATH holds only spies, so any external clang/linker use fails.
         for name in ("single-file", "string-owner", "foreign-c-wrappers",
                      "view-refs-edge", "arena", "arena-heap"):
@@ -283,13 +284,17 @@ def main() -> int:
                               f"stdout={run.stdout!r} expected={expected!r}")
             runner.results["cases"][f"default/{name}"] = "exact"
 
-        # Usage names the product default and no longer offers the
-        # retired legacy clang backend.
-        usage = runner.run([claw])
-        if "llvm-direct-lld (default" not in usage.stdout + usage.stderr:
-            raise Failure(f"usage does not name the default backend:\n{usage.stdout}{usage.stderr}")
-        if "deprecated legacy" in usage.stdout + usage.stderr:
-            raise Failure("usage still offers the retired legacy backend")
+        # Usage offers no backend-selection flag at all: one backend,
+        # one spelling (`claw build [--release] <input> [output]`).
+        usage = runner.run([claw, "--help"])
+        if usage.returncode != 0 or usage.stderr:
+            raise Failure(f"--help must succeed on stdout only:\n{usage.stdout}{usage.stderr}")
+        if "--native-backend" in usage.stdout:
+            raise Failure(f"usage still offers a backend flag:\n{usage.stdout}")
+        if "claw build [--release] <input> [output]" not in usage.stdout:
+            raise Failure(f"usage does not name the one build form:\n{usage.stdout}")
+        if "\x1b" in usage.stdout:
+            raise Failure("piped --help must be plain text, no escapes")
 
         # Link failure sentinel: a `foreign c` signature naming a
         # symbol no library provides must fail in LLD, name the
@@ -309,6 +314,7 @@ def main() -> int:
             "fn main() {\n    println(probe(1))\n}\n")
         sentinel = runner.artifacts / "lld-link-failure.exe"
         sentinel.write_bytes(b"sentinel-executable-bytes")
+        sentinel.with_suffix(".ll").unlink(missing_ok=True)
         result = runner.build(claw, missing / "main.cat", sentinel)
         runner.check_spy("link-failure build")
         if result.returncode == 0:
@@ -317,7 +323,12 @@ def main() -> int:
             raise Failure("link failure overwrote the prior executable")
         if "missing_symbol_xyz_qq" not in result.stdout + result.stderr:
             raise Failure(f"link diagnostic does not name the symbol:\n{result.stdout}{result.stderr}")
-        runner.results["sentinels"]["link-failure"] = "prior executable byte-identical"
+        if sentinel.with_suffix(".ll").exists():
+            raise Failure("link failure left a sibling .ll behind")
+        if "claw llvm" not in result.stderr or "> output.ll" not in result.stderr:
+            raise Failure(f"link failure must tutor on-demand IR:\n{result.stderr}")
+        runner.results["sentinels"]["link-failure"] = \
+            "prior executable byte-identical, no .ll, claw llvm tutored"
 
         # Admission rejection sentinel: an untyped dependency call
         # (no signature anywhere; claw.toml declares none) stays
@@ -345,8 +356,9 @@ def main() -> int:
         runner.results["sentinels"]["admission-rejection"] = "prior artifacts byte-identical"
 
         # Staging is unique: a pre-existing user file with the old
-        # predictable staging name survives, a symlinked .ll is replaced
-        # rather than followed, and a prior 0600 executable keeps its mode.
+        # predictable staging name survives, a symlinked sibling .ll
+        # is left completely untouched (builds write no .ll), and a
+        # prior 0600 explicitly-named executable keeps its mode.
         guarded = runner.artifacts / "guarded.exe"
         user_staging = Path(str(guarded) + ".claw-link-staging")
         user_staging.write_bytes(b"user file, do not delete\n")
@@ -365,8 +377,8 @@ def main() -> int:
             raise Failure("build deleted a pre-existing staging-named user file")
         if victim.read_bytes() != b"victim\n":
             raise Failure("build wrote through the symlinked .ll")
-        if guarded.with_suffix(".ll").is_symlink():
-            raise Failure("symlinked .ll was not replaced by a regular file")
+        if not guarded.with_suffix(".ll").is_symlink():
+            raise Failure("build touched the symlinked sibling .ll")
         if guarded.stat().st_mode & 0o777 != 0o700:
             raise Failure("prior 0600 mode not preserved as owner-only 0700: "
                           f"{oct(guarded.stat().st_mode & 0o777)}")
@@ -374,7 +386,41 @@ def main() -> int:
         if run.returncode != 0 or run.stdout != expected:
             raise Failure(f"guarded run mismatch: rc={run.returncode} stdout={run.stdout!r}")
         runner.results["sentinels"]["staging-unique"] = \
-            "user staging file, symlink target and owner-only mode preserved"
+            "user staging file, .ll symlink + target and owner-only mode preserved"
+
+        # Artifact guard: an implicit .cat.o path holding a user
+        # file (not a prior ELF object) is refused, sentinel and
+        # prior executable byte-identical; a source file named like
+        # the old sibling .ll is no longer clobbered either.
+        collide = runner.artifacts / "collide"
+        collide.mkdir(exist_ok=True)
+        (collide / "bar.cat").write_text(
+            "fn main() -> Int32 { println(42) return 0 }\n")
+        (collide / "bar").write_bytes(b"prior-executable\n")
+        (collide / "bar.cat.o").write_bytes(b"user data, not an object\n")
+        result = runner.run([claw, "build", collide / "bar.cat", collide / "bar"])
+        runner.check_spy("guarded .cat.o build")
+        if result.returncode == 0:
+            raise Failure("build overwrote a user file at the .cat.o path")
+        if "refusing to overwrite" not in result.stderr \
+                or "not a prior Claw build artifact" not in result.stderr:
+            raise Failure(f".cat.o guard must tutor:\n{result.stderr}")
+        if (collide / "bar.cat.o").read_bytes() != b"user data, not an object\n" \
+                or (collide / "bar").read_bytes() != b"prior-executable\n":
+            raise Failure(".cat.o guard refusal modified a sentinel")
+        (collide / "foo.ll").write_text(
+            "fn main() -> Int32 { println(7) return 0 }\n")
+        result = runner.run([claw, "build", collide / "foo.ll", collide / "foo"])
+        runner.check_spy("source named .ll build")
+        if result.returncode != 0:
+            raise Failure(f"source named foo.ll must build:\n{result.stdout}{result.stderr}")
+        if "println(7)" not in (collide / "foo.ll").read_text():
+            raise Failure("build replaced the foo.ll source with IR")
+        run = runner.run([collide / "foo"])
+        if run.returncode != 0 or run.stdout != "7\n":
+            raise Failure(f"foo.ll program run mismatch: {run.stdout!r}")
+        runner.results["sentinels"]["artifact-guard"] = \
+            "user .cat.o refused intact; foo.ll source preserved"
 
         # No staging file may leak from any build above, success or failure.
         leaked = sorted(

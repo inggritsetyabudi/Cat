@@ -1,0 +1,10 @@
+// Pushing a fn variable under a live Span[fn] over plain
+// elements reallocates the buffer the span points into.
+fn main() -> Int32 {
+    var v: Vec[fn() -> Int32] = vec[move || 41]
+    val sp = v.span()
+    val f: fn() -> Int32 = move || 1
+    v.push(f)
+    println(sp[0]())
+    return 0
+}

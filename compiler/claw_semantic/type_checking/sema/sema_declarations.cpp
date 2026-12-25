@@ -246,16 +246,42 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
         }
         const bool valid = requireUppercase ? startsWithUppercase(name) : startsWithLowercase(name);
         if (!valid && !name.empty()) {
-            std::string renamed = name;
+            // An underscore-prefixed name (`_other`, the Rust
+            // unused-marker habit) is not legal Cat: the only
+            // discard spelling is exactly `_`, where a discard
+            // is allowed at all. Tutor that, plus the plain
+            // name for a value that is actually used -- never
+            // suggest the rejected spelling back.
+            std::string stripped = name;
+            while (!stripped.empty() && stripped.front() == '_') {
+                stripped.erase(stripped.begin());
+            }
+            std::string renamed = stripped.empty() ? name : stripped;
             renamed.front() = requireUppercase
                 ? static_cast<char>(std::toupper(static_cast<unsigned char>(renamed.front())))
                 : static_cast<char>(std::tolower(static_cast<unsigned char>(renamed.front())));
+            std::string hint;
+            if (stripped.empty() && allowDiscard) {
+                hint = "Hint: the discard spelling is exactly '_'; ";
+            } else if (stripped.size() != name.size() && !stripped.empty() &&
+                       !requireUppercase) {
+                hint = "Hint: rename it to '" + renamed +
+                    "' if the value is used";
+                if (allowDiscard) {
+                    hint += ", or to exactly '_' if it is intentionally "
+                            "unused (underscore-prefixed names are not "
+                            "legal Cat)";
+                }
+                hint += "; ";
+            } else {
+                hint = "Hint: rename it to '" + renamed +
+                    "' (and update its uses); ";
+            }
             reportError(
                 span,
                 std::string(category) + " '" + name + "' must start with " +
                     (requireUppercase ? "an uppercase" : "a lowercase") +
-                    " letter. Hint: rename it to '" + renamed +
-                    "' (and update its uses); " +
+                    " letter. " + hint +
                     (requireUppercase
                          ? "type names are PascalCase, so a type is never "
                            "confused with a value."

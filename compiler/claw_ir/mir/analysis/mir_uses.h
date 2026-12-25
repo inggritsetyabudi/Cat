@@ -136,6 +136,20 @@ struct MirOperandEvent {
     // its type spelling, so an envOwned source transfers to
     // the target place instead of escaping.
     bool fnCarrier = false;
+    // Source operand is a storage-owner place (Vec/Array/Map/
+    // Set/Queue/Arena/Pool) or an explicit ref place: a view
+    // derived from it borrows that place itself, even when
+    // the place's fn payload proved no capture roots (a
+    // non-capturing `Vec[fn]` span guarded no owner in the
+    // forward provenance state). A plain Fn source is not an
+    // owner place: its proven no-env set stays rootless so
+    // rebinding the slot under a derived view stays legal.
+    bool ownerPlace = false;
+    // Define only: the destination slot holds plain data, so
+    // an initializer read through a borrow copied out and
+    // the defined binding is not a borrow carrier, whatever
+    // provenance the initializer temp carries.
+    bool plainCopyOut = false;
     // Drop only: disposal drop of a scrutinee a consuming pick
     // already took ownership of (MirDropInst::afterConsume); not
     // a drop-after-move.

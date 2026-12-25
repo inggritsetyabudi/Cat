@@ -66,9 +66,13 @@
 //     field is a write, not a read; compound assignment, a
 //     borrow of the field, and any other member access read it.
 //   * a variant of a reachable private choice that reachable
-//     code never constructs. Handling a variant in `pick` or
-//     testing it with `is` is not construction. A choice with
-//     `@derive(Default)` is exempt only to avoid cascading a
+//     code never uses: constructing it, handling it in a `pick`
+//     pattern, and testing it with `is` are all uses (an
+//     exhaustive `pick` over a variant only another module
+//     constructs today is correct code, not dead code). A
+//     variant no reachable code mentions at all stays dead. A
+//     choice with `@derive(Default)` is exempt only to avoid
+//     cascading a
 //     dead-code warning on top of the frontend rejection of that
 //     derive (Setya, 2026-12-23: rejected by design). Variants
 //     of a `share` choice are exempt with the choice (another
@@ -92,8 +96,9 @@ struct Refs {
     // `.name` accesses that read a field of that name (a plain
     // `=` assignment target does not).
     std::set<std::string> fieldReads;
-    // Choice variant tags constructed by bare name.
-    std::set<std::string> variantConstructions;
+    // Choice variant tags used by bare name: constructed as a
+    // value, handled in a `pick` pattern, or tested with `is`.
+    std::set<std::string> variantUses;
 };
 
 // Collects the references of one declaration or callable body.
@@ -157,11 +162,11 @@ public:
         } else if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
             walkExpr(binary->left.get());
             if (binary->op == "is") {
-                // The tag after `is` handles a variant; it does
-                // not construct one.
+                // The tag after `is` tests a variant: a use,
+                // exactly like handling it in `pick`.
                 if (const auto* tag =
                         dynamic_cast<const IdentExpr*>(binary->right.get())) {
-                    useVariantTag(tag->name, false);
+                    useVariantTag(tag->name);
                 } else {
                     walkExpr(binary->right.get());
                 }
@@ -255,15 +260,17 @@ private:
     }
 
     // A variant tag written as a value constructs the variant;
-    // in a pattern or after `is` it only handles/tests it. Either
-    // way the choice is referenced even when its name is never
-    // written. A tag shared by several choices marks them all:
+    // in a pattern or after `is` it handles/tests it. All three
+    // are uses: exhaustive handling of a variant nothing local
+    // constructs yet is live code (integrasi28). Either way the
+    // choice is referenced even when its name is never written.
+    // A tag shared by several choices marks them all:
     // over-approximating use is the safe direction.
-    void useVariantTag(const std::string& tag, bool constructs) {
+    void useVariantTag(const std::string& tag) {
         const auto it = choicesByVariant_.find(tag);
         if (it == choicesByVariant_.end()) return;
         for (const auto& choice : it->second) refs.names.insert(choice);
-        if (constructs) refs.variantConstructions.insert(tag);
+        refs.variantUses.insert(tag);
     }
 
     void useValueName(const std::string& name) {
@@ -271,7 +278,7 @@ private:
         // to a same-named module declaration.
         if (name.empty() || isLocal(name)) return;
         refs.names.insert(name);
-        useVariantTag(name, true);
+        useVariantTag(name);
     }
 
     void useMember(const std::string& name, bool readsField) {
@@ -314,7 +321,7 @@ private:
         if (!pattern) return;
         if (pattern->kind == PickPatternKind::Variant ||
             choicesByVariant_.count(pattern->name) != 0) {
-            useVariantTag(pattern->name, false);
+            useVariantTag(pattern->name);
         } else if (pattern->kind == PickPatternKind::Binding &&
                    !pattern->name.empty() &&
                    !(pattern->name.front() >= 'A' &&
@@ -638,14 +645,14 @@ std::vector<Diagnostic> collectDeadDeclWarnings(
     }
 
     std::set<std::string> reachableFieldReads;
-    std::set<std::string> reachableConstructions;
+    std::set<std::string> reachableVariantUses;
     for (size_t i = 0; i < nodes.size(); ++i) {
         if (!reachable[i]) continue;
         reachableFieldReads.insert(nodes[i].refs.fieldReads.begin(),
                                    nodes[i].refs.fieldReads.end());
-        reachableConstructions.insert(
-            nodes[i].refs.variantConstructions.begin(),
-            nodes[i].refs.variantConstructions.end());
+        reachableVariantUses.insert(
+            nodes[i].refs.variantUses.begin(),
+            nodes[i].refs.variantUses.end());
     }
 
     auto report = [&](SourceSpan span, std::string message) {
@@ -710,19 +717,18 @@ std::vector<Diagnostic> collectDeadDeclWarnings(
             if (derives(*choice, "Default")) continue;
             for (const auto& variant : choice->variants) {
                 if (!reportableName(variant.tag) ||
-                    reachableConstructions.count(variant.tag) != 0) {
+                    reachableVariantUses.count(variant.tag) != 0) {
                     continue;
                 }
                 report(variant.span,
                        "variant '" + variant.tag + "' of choice '" +
                            choice->name +
-                           "' is never constructed: no reachable code "
-                           "builds a '" +
-                           choice->name +
-                           "' with this variant. Hint: remove the "
-                           "variant, construct it from reachable code, "
-                           "or mark the choice 'share' if other modules "
-                           "should construct it.");
+                           "' is never used: no reachable code "
+                           "constructs it, handles it in a `pick` "
+                           "pattern, or tests it with `is`. Hint: "
+                           "remove the variant, use it from reachable "
+                           "code, or mark the choice 'share' if other "
+                           "modules should use it.");
             }
         }
     }

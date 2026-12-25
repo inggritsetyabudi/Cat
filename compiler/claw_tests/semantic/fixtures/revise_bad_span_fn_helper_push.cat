@@ -1,0 +1,14 @@
+// A Span[fn] returned from a ref Vec[fn] parameter still
+// borrows the caller's owner: pushing it while the returned
+// span is live is rejected.
+fn view_of(fs: ref Vec[fn(Int32) -> Int32]) -> Span[fn(Int32) -> Int32] {
+    return fs.span()
+}
+
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val view = view_of(ref fs)
+    fs.push(|x: Int32| x + 2)
+    println(view[0](41))
+    return 0
+}

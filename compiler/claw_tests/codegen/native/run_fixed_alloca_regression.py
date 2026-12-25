@@ -174,15 +174,15 @@ def main() -> int:
         require_success([clang, "-O0", "-c", native_arg(direct), "-o", native_arg(direct.with_suffix(".o"))], name + "/LLVM verify")
         built = ARTIFACTS / f"{name}_built.exe"
         require_success([compiler, "build", native_arg(fixture), native_arg(built)], name + "/build")
-        generated = built.with_suffix(".ll")
-        if not generated.is_file():
-            raise AssertionError(f"{name}: build did not preserve native LLVM")
-        alloca_checks += assert_allocas_in_entry(generated.read_text(), name + "/native LLVM")
+        # Builds write no sibling .ll; the claw llvm capture above
+        # is the IR surface.
+        if built.with_suffix(".ll").exists():
+            raise AssertionError(f"{name}: build wrote a sibling .ll artifact")
         compile_commands += 4
         # Explicit relinks avoid assumptions about the driver's default profile.
         for opt in ("-O0", "-O2"):
             exe = ARTIFACTS / f"{name}_{opt[1:]}.exe"
-            args = [clang, opt, native_arg(generated), native_arg(runtime)]
+            args = [clang, opt, native_arg(direct), native_arg(runtime)]
             require_success([*args, "-o", native_arg(exe)], name + "/link " + opt)
             compile_commands += 1
             assert_native(exe, expected, name + "/" + opt)

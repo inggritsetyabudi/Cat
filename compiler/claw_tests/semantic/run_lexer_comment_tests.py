@@ -110,7 +110,7 @@ def main() -> int:
             if result.returncode != 0 or (mode not in BUILDS and result.stderr):
                 raise AssertionError(f"valid/{mode}: {result.returncode}\n{result.stdout!r}\n{result.stderr!r}")
             if mode in BUILDS:
-                assert exe.is_file() and exe.with_suffix(".ll").is_file()
+                assert exe.is_file() and not exe.with_suffix(".ll").exists()
                 target = run([str(exe)], valid)
                 expected = b"4\n7\n2\n/* not a comment */\n"
                 if WINDOWS_NATIVE:

@@ -194,13 +194,12 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         if (choiceInfo) {
             std::unordered_set<std::string> visiting;
             const bool hasOwnedPayload = pickTypeContainsOwned(pickedType, visiting);
-            if (hasOwnedPayload) {
-                if (pickedType.isView()) {
-                    reportError(
-                        pickExpr->value.get(),
-                        "Cannot pick an owned payload out of a borrowed `" + pickedType.describe() +
-                            "` value because the branch binding would move data the owner still holds and both would be destroyed. Hint: pick the owning value directly instead of a `ref` view, or handle the value where its owner lives.");
-                } else if (!dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
+            if (hasOwnedPayload && !pickedType.isView()) {
+                // Borrowed scrutinee: owned payloads bind as
+                // read-only `ref payload` views; see the pick
+                // statement path. Only an owned scrutinee is
+                // consumed by the pick.
+                if (!dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
                     reportError(
                         pickExpr->value.get(),
                         "Cannot pick an owned choice payload from a temporary or projected value. Hint: move the choice into a local variable first.");
@@ -232,6 +231,15 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                     carrierBorrow = it->second.lexicalBorrow;
                 }
                 scrutineeCarrierKey = ident->backendBindingKey;
+                if (pickBindsBorrowedPayload(
+                        pickExpr->branches, pickedType)) {
+                    std::vector<BorrowToken> guards =
+                        acquirePickGuardBorrows(
+                            pickExpr->value.get(), scrutineeCarrierKey,
+                            carrierBorrow);
+                    pickBorrows.insert(
+                        pickBorrows.end(), guards.begin(), guards.end());
+                }
             } else {
                 scrutineeCarrierKey = "$pick-scrutinee-" +
                     std::to_string(nextBorrowId);
@@ -306,6 +314,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             pickExpr->branches.begin(), pickExpr->branches.end(), [&](const PickBranch& branch) {
                 return hasNestedPattern(branch.pattern.get(), true) ||
                     (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     !pickedType.isView() &&
                      pickTypeContainsOwned(pickedType, ownedVisiting));
             });
         std::optional<std::unordered_map<std::string, TrackedVar>> mergedState;
@@ -325,7 +334,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                     branch.pattern.get(), pickedType, 0,
                     !pickUsesDecisionTree,
                     carrierBorrow.has_value() ? &*carrierBorrow : nullptr,
-                    scrutineeCarrierKey);
+                    scrutineeCarrierKey, pickedType.isView());
             }
 
             if (branch.body) {

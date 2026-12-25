@@ -1,0 +1,8 @@
+// Same rule for a Pool element of a Vec: direct alloc is
+// rejected with the span tutor, not "not `val`".
+fn main() -> Int32 {
+    var v: Vec[Pool[String, 2]] = vec[Pool[String, 2].new()]
+    val id = v[0].alloc("inside".to_string())
+    println(v[0].get(id).as_str())
+    return 0
+}

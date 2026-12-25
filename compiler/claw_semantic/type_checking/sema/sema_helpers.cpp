@@ -112,7 +112,7 @@ std::string mismatchHint(const ResolvedType& expected, const ResolvedType& actua
         // mismatch message already ends with one.
         return ownership.substr(1);
     }
-    return " Hint: make this value `" + expected.describe() + "`, or " +
+    return " Hint: make this value `" + expected.describeDiagnostic() + "`, or " +
         alternative + ".";
 }
 
@@ -167,7 +167,7 @@ std::string argumentCountHint(const std::string& calleeName,
     std::string params;
     for (size_t i = 0; i < paramTypes.size(); ++i) {
         if (i > 0) params += ", ";
-        params += paramTypes[i].describe();
+        params += paramTypes[i].describeDiagnostic();
     }
     return ". Hint: '" + calleeName + "' takes (" + params + "); pass exactly " +
         std::to_string(paramTypes.size()) +
@@ -496,10 +496,38 @@ bool isStaticStringLiteral(const Expr* expr) {
     return dynamic_cast<const StringExpr*>(expr) != nullptr;
 }
 
+bool expressionReturnsBorrowFromOwnedTemporary(const SemanticAnalyzer& sema, const Expr* expr);
+
 bool isOwnedTemporaryExpression(const SemanticAnalyzer& sema, const Expr* expr) {
     const auto* type = sema.lookupExprType(expr);
-    return type && type->isOwned() &&
-        !sema.isPlaceExpression(expr) && !isStaticStringLiteral(expr);
+    if (!type || !type->isOwned() || sema.isPlaceExpression(expr) ||
+        isStaticStringLiteral(expr)) {
+        return false;
+    }
+    // A projection out of borrowed storage names the owner's
+    // element, not a temporary's: `arena.get(id)[0]` is the Map
+    // stored in the arena payload, `pool.get(id).items` and
+    // `values.span(0, 1)[0]` likewise, so a borrowing method on
+    // the projection (`arena.get(id)[0].get(ref key)`) borrows
+    // from the named owner the provenance tracking already
+    // guards, exactly as binding the span/ref first would. The
+    // projection is a temporary only when the borrow it projects
+    // from itself borrows an owned temporary
+    // (`make_arena().get(id)[0]`, `make_values().span()[0]`).
+    const Expr* object = nullptr;
+    if (const auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+        object = member->object.get();
+    } else if (const auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+        object = index->object.get();
+    }
+    if (object) {
+        const auto* objectType = sema.lookupExprType(object);
+        if (objectType && hasBorrowedStorageType(*objectType) &&
+            !expressionReturnsBorrowFromOwnedTemporary(sema, object)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool projectsFromOwnedTemporary(const SemanticAnalyzer& sema, const Expr* expr) {
@@ -742,15 +770,15 @@ bool isAnchorPayloadTypeAllowed(const ResolvedType& type) {
 
 std::string anchorPayloadTypeError(const ResolvedType& type) {
     if (containsAnchorPayload(type)) {
-        return "Anchor.new(...) cannot store payload type `" + type.describe() +
+        return "Anchor.new(...) cannot store payload type `" + type.describeDiagnostic() +
             "` because it contains a nested Anchor; dropping the outer Anchor does not recursively destroy its payload. Recursive Anchor payload destruction is not supported.";
     }
     if (canonicalTypeName(type.name) == "Str") {
-        return "Anchor.new(...) cannot store borrowed Str view `" + type.describe() +
+        return "Anchor.new(...) cannot store borrowed Str view `" + type.describeDiagnostic() +
             "`. Hint: create owned text with `view.to_string()` before anchoring it.";
     }
     return "Anchor.new(...) requires an owned payload with stable ownership. " +
-        type.describe() + " cannot be anchored directly. Hint: pass an owned value; for text, use `view.to_string()`.";
+        type.describeDiagnostic() + " cannot be anchored directly. Hint: pass an owned value; for text, use `view.to_string()`.";
 }
 
 ResolvedType makeOpaqueExternalCallType(const Expr* callee) {

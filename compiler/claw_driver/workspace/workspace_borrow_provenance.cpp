@@ -33,6 +33,11 @@ namespace {
 struct Provenance {
     bool unknown = false;
     std::set<size_t> sources;
+    // Static Pool roots this value may exclusively claim
+    // (ViewSourceExpr::staticClaims), carried beside the
+    // equation so the collapsed summary names them even
+    // when no equation could be recorded.
+    std::set<std::string> staticClaims;
     ViewSourceExpr expr;
     bool exprKnown = true;
 };
@@ -40,6 +45,8 @@ struct Provenance {
 Provenance joinProvenance(Provenance left, const Provenance& right) {
     left.unknown = left.unknown || right.unknown;
     left.sources.insert(right.sources.begin(), right.sources.end());
+    left.staticClaims.insert(right.staticClaims.begin(),
+                             right.staticClaims.end());
     if (left.exprKnown && right.exprKnown) {
         left.expr = unionViewSources(std::move(left.expr), right.expr);
     } else {
@@ -127,10 +134,12 @@ class BodyProvenance {
 public:
     explicit BodyProvenance(const BorrowWalkContext& context)
         : context(context), statics(context.statics),
+          staticPools(context.staticPools),
           methods(context.methods), functions(context.functions) {}
 
     struct ProveResult {
         std::optional<std::set<size_t>> sources;
+        std::set<std::string> staticClaims;
         std::optional<ViewSourceExpr> expr;
     };
 
@@ -170,6 +179,7 @@ private:
 
     const BorrowWalkContext& context;
     const std::unordered_set<std::string>& statics;
+    const std::unordered_set<std::string>& staticPools;
     const BorrowSiblingRegistry& methods;
     const BorrowSiblingRegistry& functions;
     std::unordered_set<const FnDecl*> visiting;
@@ -275,6 +285,7 @@ private:
         if (!joined.unknown) {
             result.sources = joined.sources;
         }
+        result.staticClaims = joined.staticClaims;
         if (joined.exprKnown && !joined.expr.unknown) {
             result.expr = joined.expr;
         }
@@ -447,8 +458,11 @@ private:
     // prove it unselected).
     static Provenance termProvenance(
         ViewSourceExpr::CallTerm term,
-        const std::vector<Provenance>& inputs) {
+        const std::vector<Provenance>& inputs,
+        const std::set<std::string>& calleeClaims = {}) {
         Provenance result;
+        result.staticClaims = calleeClaims;
+        result.expr.staticClaims = calleeClaims;
         for (const size_t index : term.fixedSources) {
             if (index >= inputs.size()) {
                 result.unknown = true;
@@ -502,7 +516,8 @@ private:
             inputs.push_back(receiver);
         }
         inputs.insert(inputs.end(), args.begin(), args.end());
-        return termProvenance(std::move(term), inputs);
+        return termProvenance(std::move(term), inputs,
+                              proven.staticClaims);
     }
 
     Provenance importedTerm(
@@ -532,7 +547,9 @@ private:
             inputs.push_back(receiver);
         }
         inputs.insert(inputs.end(), args.begin(), args.end());
-        return termProvenance(std::move(term), inputs);
+        return termProvenance(
+            std::move(term), inputs,
+            signature.viewReturnStaticClaims);
     }
 
     // Bound dispatch term: the contract identity and
@@ -612,8 +629,9 @@ private:
         const ProveResult proven = proveSibling(sibling);
         Provenance joined;
         joined.exprKnown = false;
+        joined.staticClaims = proven.staticClaims;
         if (!proven.sources.has_value()) {
-            joined = receiver;
+            joined = joinProvenance(joined, receiver);
             for (const auto& arg : args) {
                 joined = joinProvenance(joined, arg);
             }
@@ -1021,7 +1039,17 @@ private:
                 return found->second.prov;
             }
             if (statics.contains(ident->name) || ident->name == "None") {
-                return Provenance{};
+                // A static Pool named in a view exclusively
+                // claims its root; a scalar/text static is
+                // shared and borrows no owner.
+                Provenance result;
+                if (staticPools.contains(ident->name)) {
+                    const std::string claim = nominalTypeIdentity(
+                        context.moduleName, ident->name);
+                    result.staticClaims.insert(claim);
+                    result.expr.staticClaims.insert(claim);
+                }
+                return result;
             }
             return unknownProvenance();
         }
@@ -1324,6 +1352,19 @@ private:
                 dynamic_cast<const MemberExpr*>(call->callee.get())) {
             const auto* objectIdent =
                 dynamic_cast<const IdentExpr*>(member->object.get());
+            // `pool.take()` on a static Pool claims the
+            // exclusive root, so a downgraded return still
+            // guards it at the importer.
+            if (objectIdent && member->member == "take" &&
+                !env.contains(objectIdent->name) &&
+                staticPools.contains(objectIdent->name)) {
+                Provenance result;
+                const std::string claim = nominalTypeIdentity(
+                    context.moduleName, objectIdent->name);
+                result.staticClaims.insert(claim);
+                result.expr.staticClaims.insert(claim);
+                return result;
+            }
             // Module-qualified imported function:
             // `lib.grab(...)` forwards to the exported
             // declaration whose equation travels with it.
@@ -1511,6 +1552,7 @@ private:
                 if (bind->value && pattern.has_value() &&
                     !patternCarriesBorrow(*pattern) &&
                     value.prov.sources.empty() &&
+                    value.prov.staticClaims.empty() &&
                     !value.prov.unknown && value.prov.exprKnown) {
                     value.prov.expr = ViewSourceExpr{};
                     value.prov.expr.unknown = true;
@@ -1742,6 +1784,7 @@ void deriveExportedViewReturnSource(
         BodyProvenance walk(context);
         const auto proven =
             walk.proveExported(*fn, selfType, signature);
+        signature.viewReturnStaticClaims = proven.staticClaims;
         if (proven.sources.has_value()) {
             signature.setViewReturnSources(*proven.sources, true);
         } else {

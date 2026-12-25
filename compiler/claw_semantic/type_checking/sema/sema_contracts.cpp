@@ -80,7 +80,7 @@ std::string hashEqualTutorHint(const ResolvedType& type,
         "Result", "Range", "Arena", "Pool", "Id", "Anchor", "Span",
         "OwnedCStr", "ForeignFn"};
     if (builtinComposite.contains(type.name)) {
-        return " Hint: builtin `" + type.describe() +
+        return " Hint: builtin `" + type.describeDiagnostic() +
                "` has no `Hash`/`Equal` of its own. Use an integer, "
                "`Bool`, `Char` or text key, or wrap the value in "
                "your own shape with `@derive(Hash, Equal)` (every "
@@ -89,7 +89,7 @@ std::string hashEqualTutorHint(const ResolvedType& type,
     return " Hint: add `@derive(Hash, Equal)` to '" + type.name +
            "' (a shape derives both field by field when every "
            "field implements them; a choice derives neither), or "
-           "write `implements " + type.describe() + " with " +
+           "write `implements " + type.describeDiagnostic() + " with " +
            contract + " { ... }` by hand in the module that "
            "defines '" + type.name + "'.";
 }
@@ -107,7 +107,7 @@ std::string builtinNoShowDefaultHint(const ResolvedType& type,
         // rule rejects the block. The tutor names the surface
         // that exists today: `len()` and `scan`.
         if (type.name == "Map") {
-            return " Hint: '" + type.describe() +
+            return " Hint: '" + type.describeDiagnostic() +
                    "' does not implement `Show` yet: no text "
                    "form for a `Map` is decided, so the "
                    "container itself is not shown. Show its "
@@ -115,7 +115,7 @@ std::string builtinNoShowDefaultHint(const ResolvedType& type,
                    "`scan entry over value { ... }` and show "
                    "`entry.0` and `entry.1` instead.";
         }
-        return " Hint: '" + type.describe() +
+        return " Hint: '" + type.describeDiagnostic() +
                "' does not implement `Show` yet: no text form "
                "for a `" + type.name +
                "` is decided, so the container itself is not "
@@ -174,7 +174,7 @@ std::string builtinNoShowDefaultHint(const ResolvedType& type,
     // the element is shown, never the handle or container.
     if (contract == "Show") {
         if (type.name == "Id") {
-            return " Hint: '" + type.describe() +
+            return " Hint: '" + type.describeDiagnostic() +
                    "' is an opaque handle and does not implement "
                    "`Show` by design; do not show the handle "
                    "itself -- take the element through "
@@ -182,13 +182,13 @@ std::string builtinNoShowDefaultHint(const ResolvedType& type,
                    "`try_get(id)`) and show that element "
                    "instead.";
         }
-        return " Hint: '" + type.describe() +
+        return " Hint: '" + type.describeDiagnostic() +
                "' does not implement `Show` by design; do not "
                "show the container itself -- take an element "
                "through `get(id)` (or `try_get(id)`) and show "
                "that element instead.";
     }
-    return " Hint: '" + type.describe() +
+    return " Hint: '" + type.describeDiagnostic() +
            "' does not implement `" + contract +
            "`; construct it explicitly (`Arena[T].new()` / "
            "`Pool[T, N].new()`; an `Id` comes from `alloc`), "
@@ -305,7 +305,7 @@ std::string describeImplTarget(const ContractImplInfo& impl) {
             if (i != 0) {
                 text += ", ";
             }
-            text += impl.targetArgs[i].describe();
+            text += impl.targetArgs[i].describeDiagnostic();
         }
         text += "]";
     }
@@ -942,7 +942,7 @@ void SemanticAnalyzer::checkBoundChecks(
             // `@derive(Default)` on a choice is rejected by
             // design (Setya, 2026-12-23); tutor manual only.
             hint = " Hint: write `implements " +
-                   check.actual.describe() +
+                   check.actual.describeDiagnostic() +
                    " with Default { ... }` by hand in the module "
                    "that defines '" + check.actual.name +
                    "' or the contract (`@derive(Default)` on a "
@@ -956,26 +956,26 @@ void SemanticAnalyzer::checkBoundChecks(
             } else {
             hint = " Hint: add `@derive(" + check.contract + ")` to '" +
                    check.actual.name + "', or write `implements " +
-                   check.actual.describe() + " with " + check.contract +
+                   check.actual.describeDiagnostic() + " with " + check.contract +
                    " { ... }` in the module that defines '" +
                    check.actual.name + "' or the contract.";
             }
         } else if (check.contract == "Send" || check.contract == "Sync") {
             hint = " Hint: '" + check.contract +
                    "' is derived automatically from the contents of '" +
-                   check.actual.describe() +
+                   check.actual.describeDiagnostic() +
                    "' and cannot be implemented by hand; remove the "
                    "part that may not cross threads, or wrap it so it "
                    "stays on one thread.";
         } else {
-            hint = " Hint: write `implements " + check.actual.describe() +
+            hint = " Hint: write `implements " + check.actual.describeDiagnostic() +
                    " with " + check.contract +
                    " { ... }` in the module that defines '" +
                    check.actual.name + "' or '" + check.contract + "'.";
         }
         reportError(
             node,
-            "Type '" + check.actual.describe() +
+            "Type '" + check.actual.describeDiagnostic() +
                 "' does not implement contract '" + check.contract +
                 "' required by bound '" + check.param + ": " +
                 check.contract + "' of " + context + "." + hint, "CAT0109");
@@ -1068,7 +1068,7 @@ bool SemanticAnalyzer::validateCollectionKeyType(
     }
     reportError(
         node,
-        "Type '" + keyType.describe() + "' cannot be used as " +
+        "Type '" + keyType.describeDiagnostic() + "' cannot be used as " +
             context + ": it does not implement " + named +
             ", which every Set element and Map key must implement "
             "(equal keys must hash equally)." +

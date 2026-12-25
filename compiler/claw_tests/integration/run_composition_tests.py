@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Durable v0.1-v0.3 check/LLVM/build/run composition gate.
 
-The default build (llvm-direct-lld, no flag) emits an executable entry
-wrapper; its program .ll beside the executable is also independently
-relinked at -O0 and -O2 against runtime-ir.ll (the IR runtime text from
+The only backend (llvm-direct-lld, no selection flag) emits an
+executable entry wrapper; program IR from `claw llvm` (builds write
+no sibling .ll) is also independently relinked at -O0 and -O2
+against runtime-ir.ll (the IR runtime text from
 the claw-runtime-ir helper beside claw), with and without target
 ASan/UBSan/LSan. The cleanup oracle renames @free calls in a copy of
 runtime-ir.ll to @claw.observe.free (observe_cleanup.c) so the exact
@@ -120,9 +121,13 @@ def main() -> int:
         if p.returncode or not p.stdout or "::main" not in p.stdout:
             fail(f"LLVM emission failed for {name}", p)
         (ART / f"{name}.module.ll").write_text(p.stdout, encoding="utf-8")
+        # Program IR for the relinks comes from `claw llvm` above;
+        # the build itself must write no sibling .ll over it.
+        ll.write_text(p.stdout, encoding="utf-8")
         p = run([str(CLAW), "build", str(source), str(exe)])
-        if p.returncode or not exe.is_file() or not ll.is_file():
-            fail(f"native build or generated LLVM missing for {name}", p)
+        if p.returncode or not exe.is_file() \
+                or ll.read_text(encoding="utf-8") != (ART / f"{name}.module.ll").read_text(encoding="utf-8"):
+            fail(f"native build failed or touched the .ll for {name}", p)
         if "define i32 @main()" not in ll.read_text(encoding="utf-8"):
             fail(f"native LLVM entry wrapper missing for {name}")
         execute(exe, expected)

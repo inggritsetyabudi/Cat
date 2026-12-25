@@ -489,7 +489,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
         reportError(
             closure,
             "Closure takes " + std::to_string(closure->params.size()) +
-                " parameter(s), but the expected type " + expectedType->describe() +
+                " parameter(s), but the expected type " + expectedType->describeDiagnostic() +
                 " takes " + std::to_string(expectedType->params.size() - 1) + ".", "CAT0104");
     }
 
@@ -543,7 +543,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
             reportError(
                 closure,
                 "`move` closure cannot take ownership of '" + name +
-                    "' because it is a borrowed `" + symbol->type.describe() +
+                    "' because it is a borrowed `" + symbol->type.describeDiagnostic() +
                     "` view. Hint: capture the owning value, or store an "
                     "owned copy (for example `view.to_string()`) first.", "CAT0114");
         }
@@ -667,15 +667,15 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                 reportError(
                     at ? static_cast<const AstNode*>(at)
                        : static_cast<const AstNode*>(closure),
-                    "Closure returns " + candidate.describe() +
+                    "Closure returns " + candidate.describeDiagnostic() +
                         " here, but another return produces " +
-                        common->describe() +
+                        common->describeDiagnostic() +
                         ". Hint: every return and the tail of a "
                         "closure must produce one type; make this "
                         "return `" +
-                        common->describe() +
+                        common->describeDiagnostic() +
                         "`, or change the other returns to `" +
-                        candidate.describe() + "`.",
+                        candidate.describeDiagnostic() + "`.",
                     "CAT0101");
                 mismatchReported = true;
                 (void)commonExpr;
@@ -716,23 +716,25 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
             }
         }
         if (expectedFn && returnType.name != "Never" &&
-            !canAssignType(normalizeInferredLiteralType(returnType), expectedReturn)) {
+            !canAssignType(normalizeInferredLiteralType(returnType), expectedReturn) &&
+            !canCopyOutPlain(returnType, expectedReturn)) {
             reportError(
                 closure,
-                "Closure body returns " + returnType.describeWithOrigin() +
-                    ", but the expected type " + expectedType->describe() +
-                    " returns " + expectedReturn.describeWithOrigin() + ".", "CAT0101");
+                "Closure body returns " + returnType.describeDiagnosticWithOrigin() +
+                    ", but the expected type " + expectedType->describeDiagnostic() +
+                    " returns " + expectedReturn.describeDiagnosticWithOrigin() + ".", "CAT0101");
         }
     } else {
         returnType = analyzeExpr(
             closure->bodyExpr.get(),
             expectedFn ? &expectedReturn : nullptr);
-        if (expectedFn && !canAssignType(returnType, expectedReturn)) {
+        if (expectedFn && !canAssignType(returnType, expectedReturn) &&
+            !canCopyOutPlain(returnType, expectedReturn)) {
             reportError(
                 closure->bodyExpr.get(),
-                "Closure body returns " + returnType.describeWithOrigin() +
-                    ", but the expected type " + expectedType->describe() +
-                    " returns " + expectedReturn.describeWithOrigin() + ".", "CAT0101");
+                "Closure body returns " + returnType.describeDiagnosticWithOrigin() +
+                    ", but the expected type " + expectedType->describeDiagnostic() +
+                    " returns " + expectedReturn.describeDiagnosticWithOrigin() + ".", "CAT0101");
         }
     }
 
@@ -817,7 +819,7 @@ ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
             reportError(
                 part.expr.get(),
                 "F-string interpolation requires the `Show` contract, but `" +
-                    partType.describe() +
+                    partType.describeDiagnostic() +
                     "` does not implement `Show`." +
                     (builtin_hint.empty()
                          ? " Hint: implement `Show` for the type "
@@ -870,7 +872,7 @@ std::optional<ResolvedType> SemanticAnalyzer::closureFieldType(
                 reportError(
                     spanOr(member->memberSpan, member->span),
                     "Field '" + member->member + "' of " +
-                        receiverType.describeWithOrigin() +
+                        receiverType.describeDiagnosticWithOrigin() +
                         " is private to its defining module: only "
                         "`share` fields are visible here. Hint: use a "
                         "`share fn` method from its module, or declare "

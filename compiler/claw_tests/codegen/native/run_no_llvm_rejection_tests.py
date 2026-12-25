@@ -4,15 +4,17 @@
 Registered as ctest only in the explicit no-LLVM build
 (-DCLAW_WITHOUT_LLVM=ON), so the contract is executed, not skipped:
 
-- `claw build` (default and explicit llvm-direct-lld) and
-  `claw run` are rejected early and honestly: the diagnostic names
-  the unavailable backend, says this binary is a frontend-only
-  build without LLVM, and prior artifacts stay byte-identical.
-- Any --native-backend value other than llvm-direct-lld is the
-  generic unknown-build-option error, on this variant too.
-- `claw llvm` is rejected honestly (IR inspection uses the direct
-  builder); an unknown command is the generic unknown-command
-  error plus usage.
+- `claw build` and `claw run` are rejected early and honestly:
+  the diagnostic names the unavailable backend, says this binary
+  is a frontend-only build without LLVM, and prior artifacts stay
+  byte-identical.
+- There is no backend-selection flag: every value of the retired
+  flag is the generic unknown-build-option error tutoring
+  `claw build [--release] <input> [output]`, on this variant too.
+- `claw llvm` (and `--release`) is rejected honestly (IR
+  inspection uses the direct builder); help still works; an
+  unknown command is the generic unknown-command error plus usage
+  with a did-you-mean for a near typo.
 - Frontend commands keep working: check, fmt --check, doc, and
   mir-check all pass on a valid source.
 """
@@ -37,8 +39,8 @@ SOURCE = (
 
 FRONTEND_ONLY_HELP = (
     "rebuild Claw with LLVM SDK 23.1.3 (the CMake default, "
-    "via CLAW_LLVM_CONFIG) to use the product default "
-    "'llvm-direct-lld' backend (no external clang); "
+    "via CLAW_LLVM_CONFIG) to use the only backend, "
+    "'llvm-direct-lld' (no external clang); "
     "check/fmt/doc and hir/mir/lir inspection still work "
     "in this frontend-only build"
 )
@@ -81,16 +83,12 @@ def main() -> int:
         f"this suite must run against the frontend-only build: "
         f"{version.stdout}{version.stderr}")
 
-    # build: default + explicit llvm-direct-lld rejected honestly.
-    for backend in (None, "llvm-direct-lld"):
-        label = backend or "default"
+    # build: rejected honestly (one backend, no selection flag).
+    for label in ("default",):
         name = "llvm-direct-lld"
         output = artifacts / f"rejected-{label}.exe"
         sentinels = sentinels_for(output)
-        argv = [str(claw), "build"]
-        if backend is not None:
-            argv.append(f"--native-backend={backend}")
-        argv.extend([str(source), str(output)])
+        argv = [str(claw), "build", str(source), str(output)]
         result = run(argv, artifacts)
         assert result.returncode == 1 and result.stdout == "", (
             f"frontend-only {label} build must fail on stderr only: "
@@ -109,9 +107,11 @@ def main() -> int:
             f"{result.stderr}")
         assert_sentinels_intact(sentinels, label)
 
-    # Unknown backend values: the generic unknown-option error,
-    # even on this variant (no special recognition to reject).
-    for token in ("clang", "llvm-direct", "llvm-object", "bogus"):
+    # The retired backend-selection flag: every value, including
+    # the one backend's own name, is the generic unknown-option
+    # error with the one usage form as tutor, even on this variant.
+    for token in ("llvm-direct-lld", "clang", "llvm-direct",
+                  "llvm-object", "bogus", ""):
         output = artifacts / f"rejected-{token}.exe"
         sentinels = sentinels_for(output)
         result = run([str(claw), "build", f"--native-backend={token}",
@@ -122,10 +122,36 @@ def main() -> int:
         assert needle in result.stderr, (
             f"unknown-backend diagnostic does not pin {needle!r}: "
             f"{result.stderr}")
+        assert "use 'claw build [--release] <input> [output]'" in result.stderr, (
+            f"unknown-backend diagnostic must tutor the one form: "
+            f"{result.stderr}")
         assert_sentinels_intact(sentinels, token)
+    # Same on run: no verb accepts the flag.
+    result = run([str(claw), "run", "--native-backend=llvm-direct-lld",
+                  str(source)], artifacts)
+    assert result.returncode == 1 and result.stdout == "", (
+        f"run must reject the backend flag: {result!r}")
+    assert ("error: unknown build option --native-backend=llvm-direct-lld"
+            in result.stderr
+            and "use 'claw run [--release] [input] [output]'" in result.stderr), (
+        f"run backend-flag diagnostic wrong: {result.stderr}")
+
+    # Help works on this variant too, per command and global.
+    for argv in (["--help"], ["help", "build"], ["build", "--help"],
+                 ["llvm", "-h"]):
+        result = run([str(claw), *argv], artifacts)
+        assert result.returncode == 0 and result.stderr == "" \
+            and "Usage:" in result.stdout \
+            and "--native-backend" not in result.stdout, (
+            f"frontend-only help {argv} wrong: {result!r}")
 
     # claw llvm: frontend-only rejection; an unknown command is the
     # generic unknown-command error plus usage.
+    for argv in (["llvm", str(source)], ["llvm", "--release", str(source)]):
+        result = run([str(claw), *argv], artifacts)
+        assert result.returncode == 1 and result.stdout == "" \
+            and "'claw llvm' is unavailable" in result.stderr, (
+            f"frontend-only {argv} must be rejected honestly: {result!r}")
     result = run([str(claw), "llvm", str(source)], artifacts)
     assert result.returncode == 1 and result.stdout == "", (
         f"frontend-only claw llvm must fail on stderr only: {result!r}")
@@ -141,6 +167,11 @@ def main() -> int:
         f"unknown-command diagnostic wrong: {result.stderr}")
     assert "Usage:" in result.stderr, (
         f"unknown-command rejection must print usage: {result.stderr}")
+    result = run([str(claw), "chek", str(source)], artifacts)
+    assert result.returncode == 1 and result.stdout == "" \
+        and "error: unknown command 'chek'" in result.stderr \
+        and "did you mean 'claw check'?" in result.stderr, (
+        f"typo command must suggest the near command: {result!r}")
 
     # run: rejected the same honest way, no program output.
     result = run([str(claw), "run", str(source)], artifacts)

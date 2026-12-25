@@ -41,9 +41,12 @@ Fixture: [`compiler/claw_tests/semantic/fixtures/arena_final/`](../../compiler/c
 - `T` harus tipe owned tanpa kandungan borrow, rekursif: skalar, `Char`,
   `Bool`, float, `shape`/`choice`/tuple/`Array` atas payload sah,
   `String`, `Anchor[...]`, koleksi atas payload sah, `Id[...]` (termasuk
-  `Id[T]` itu sendiri, untuk struktur self-referential dan siklik), dan
-  `Arena[...]` bersarang.
-- `T` yang mengandung `ref`, `ref mut`, `Span`, `Str`, `Unit`, atau tipe
+  `Id[T]` itu sendiri, untuk struktur self-referential dan siklik),
+  `Arena[...]` bersarang, dan `Unit`/zero-size lain (slot dummy satu
+  byte; `Arena[Unit]`/`Pool[Unit, N]` native exact debug dan
+  `--release`, fixture `revise_unit_collections.cat` dan
+  `revise_pool_unit_payload.cat`).
+- `T` yang mengandung `ref`, `ref mut`, `Span`, `Str`, atau tipe
   fungsi ditolak saat semantik, dengan diagnostik yang menyebut payload
   dan menyarankan `Id[...]` untuk tautan antar payload atau tipe owned
   (`String` untuk teks). Aturan field borrow pada `shape` biasa tidak
@@ -295,8 +298,9 @@ panic: arena id is out of bounds for this arena
   dan bounds check release, `try_get`/`try_get_mut` tidak panic
   dengan cek generasi+tag semua mode, `reset`/drop meng-drop payload
   owned tepat sekali urutan terbalik, tag unik lintas Arena/Pool.
-  Pekerjaan tersisa: payload `Unit` yang ditolak bernama di
-  admission, batas yang sama dengan `Arena[Unit]`. Fixture:
+  Payload `Unit`/zero-size sah native exact dengan batas yang sama
+  seperti `Arena[Unit]` (slot dummy satu byte), bukan pekerjaan
+  tersisa. Fixture:
   `compiler/claw_tests/codegen/native/fixtures/revise_pool_native.cat` beserta
   fixture panic/penolakan pendamping.
 - Bukan tujuan: arena heterogen tanpa `choice`, penghapusan per elemen,

@@ -184,7 +184,8 @@ dan
   `Map[K, V]`, dan `Arena[T]` juga tidak dibatasi; drop berjalan per
   elemen dalam urutan terbalik. Elemen borrowed dan `Float128`
   ditolak bernama di check. Posisi `Unit`: elemen `Vec`/`Span`/`Array`/
-  `Queue`, value `Map[K, Unit]`, elemen `Set[Unit]`, dan kunci
+  `Queue`, payload `Arena[Unit]`/`Pool[Unit, N]`, value
+  `Map[K, Unit]`, elemen `Set[Unit]`, dan kunci
   `Map[Unit, V]` semuanya berjalan native — keputusan Setya
   24 Des 2026 memberi `Unit` `Hash`+`Equal` builtin (hash konstanta
   tetap, equality selalu `true`; butir 15, konflik 11 selesai).
@@ -510,8 +511,10 @@ menetapkan semantik yang mengikatnya.
   menyimpan `Id[T]` di dalam payload tidak membuat arena meminjam dirinya
   sendiri, dan tidak ada ref yang disimpan di dalam arena atau pool.
   Payload owned di-drop tepat sekali urutan terbalik alokasi saat `reset`
-  dan akhir scope, termasuk rekursif; payload borrowed/`Unit` ditolak
-  bernama, dan payload `Anchor` bersarang tetap ditolak bernama di sema.
+  dan akhir scope, termasuk rekursif; payload borrowed ditolak
+  bernama dan payload `Anchor` bersarang tetap ditolak bernama di sema,
+  sedangkan payload `Unit`/zero-size sah dan native exact
+  (`Arena[Unit]`/`Pool[Unit, N]`, butir 12 dan 16).
   Alamat stabil tidak dijanjikan untuk `Arena[T]`.
 - `static` Pool dan `take()` (Setya, 21 Des 2026):
   `static pool: Pool[Node, 64] = Pool[Node, 64].new()` diterima hanya bila

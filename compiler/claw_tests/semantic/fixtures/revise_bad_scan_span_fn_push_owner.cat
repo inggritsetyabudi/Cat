@@ -1,0 +1,13 @@
+// Scanning a Span[fn] binding borrows through the span
+// to the owner: pushing the owner inside the scan is
+// rejected while the scan item is used afterwards.
+fn main() -> Int32 {
+    var v: Vec[fn() -> Int32] = vec[move || 41]
+    val sp = v.span()
+    scan f over sp {
+        v.push(move || 1)
+        println(f())
+    }
+    println(sp[0]())
+    return 0
+}

@@ -1,0 +1,57 @@
+// Nested generic shape literals inherit the expected type from
+// the collection context: set literal, Set.insert, Map literal
+// key and value, Vec literal and push, Queue.push, Arena/Pool
+// alloc, and a return type. Exact stdout is pinned in
+// run_llvm_direct_tests.py (debug and release).
+@derive(Hash, Equal)
+shape Wrap[T] { value: T }
+
+fn make() -> Wrap[Wrap[Int32]] {
+    return Wrap { value: Wrap { value: 9 } }
+}
+
+fn main() -> Int32 {
+    var s: Set[Wrap[Wrap[Int32]]] = set(Wrap { value: Wrap { value: 1 } })
+    println(s.insert(Wrap { value: Wrap { value: 1 } }))
+    println(s.insert(Wrap { value: Wrap { value: 2 } }))
+    println(s.len())
+    scan w over s { println(w.value.value) }
+
+    var m: Map[Wrap[Int32], Wrap[String]] = map{Wrap { value: 7 }: Wrap { value: "seven".to_string() }}
+    val k: Wrap[Int32] = Wrap { value: 7 }
+    val got = m.get(ref k)
+    pick got {
+        Some(v) { println(v.value.as_str()) }
+        None { println("missing") }
+    }
+    val replaced = m.insert(Wrap { value: 8 }, Wrap { value: "eight".to_string() })
+    pick replaced {
+        Some(old) { println(old.value.as_str()) }
+        None { println("inserted") }
+    }
+    println(m.len())
+
+    var v: Vec[Wrap[Wrap[Int32]]] = vec[Wrap { value: Wrap { value: 1 } }]
+    v.push(Wrap { value: Wrap { value: 2 } })
+    println(v[0].value.value)
+    println(v[1].value.value)
+
+    var q: Queue[Wrap[Wrap[Int32]]] = Queue[Wrap[Wrap[Int32]]].default()
+    q.push(Wrap { value: Wrap { value: 3 } })
+    val popped = q.pop()
+    pick popped {
+        Some(w) { println(w.value.value) }
+        None { println("none") }
+    }
+
+    var a: Arena[Wrap[Wrap[Int32]]] = Arena[Wrap[Wrap[Int32]]].new()
+    val id = a.alloc(Wrap { value: Wrap { value: 4 } })
+    println(a.get(id).value.value)
+
+    var p: Pool[Wrap[Wrap[Int32]], 2] = Pool[Wrap[Wrap[Int32]], 2].new()
+    val pid = p.alloc(Wrap { value: Wrap { value: 5 } })
+    println(p.get(pid).value.value)
+
+    println(make().value.value)
+    return 0
+}

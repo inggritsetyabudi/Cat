@@ -178,12 +178,92 @@ std::string formatTupleWitness(const std::vector<std::string>& elements) {
 
 } // namespace
 
+namespace {
+
+bool pickTypeContainsOwnedImpl(
+    const SemanticAnalyzer& sema, const ResolvedType& type,
+    std::unordered_set<std::string>& visiting, int depth) {
+    const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(type);
+    const bool container = type.name == "Tuple" || choiceInfo != nullptr;
+    if (type.name == "Id" || type.name == "Span" ||
+        (type.isView() && !container)) {
+        // Plain handles and borrowed views: Id stores no
+        // payload, and Span / ref T / Str own nothing even when
+        // the referent is owned, so Maybe[Id[T]], Maybe[Span[T]]
+        // and the Map.get result Maybe[ref Vec[T]] own nothing
+        // and may be picked straight from a try_alloc/try_span
+        // call. Recursing into such a view's parameters would
+        // mistake the owner's data for the carrier's. A view
+        // of a choice/tuple is different: the pattern
+        // destructures inside the referent, so
+        // ref Result[String, E] still contains the owned
+        // payload it binds as a borrow.
+        return false;
+    }
+    if (!container && type.isOwned()) {
+        return true;
+    }
+    for (const auto& param : type.params) {
+        if (pickTypeContainsOwnedImpl(sema, param, visiting, depth)) {
+            return true;
+        }
+    }
+    // Growing generic recursion (`choice C[T] { node(Vec[C[Vec[T]]]) }`)
+    // yields a new instantiation key per level; bound expansion depth.
+    if (!choiceInfo || depth >= 128 ||
+        !visiting.insert(type.describeQualified()).second) {
+        return false;
+    }
+    const auto choiceBindings =
+        buildTypeBindings(choiceInfo->typeParams, type.params);
+    for (const auto& [tag, variant] : choiceInfo->variants) {
+        (void)tag;
+        for (const auto& payloadType : variant.payloadTypes) {
+            if (pickTypeContainsOwnedImpl(
+                    sema, substituteType(payloadType, choiceBindings),
+                    visiting, depth + 1)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool SemanticAnalyzer::pickTypeContainsOwned(const ResolvedType& type) const {
+    std::unordered_set<std::string> visiting;
+    return pickTypeContainsOwnedImpl(*this, type, visiting, 0);
+}
+
+ResolvedType SemanticAnalyzer::borrowedPickBindingType(
+    const ResolvedType& payloadType) const {
+    if (payloadType.isView() || payloadType.isUnknown() ||
+        payloadType.isOpaqueExternal() ||
+        !pickTypeContainsOwned(payloadType)) {
+        return payloadType;
+    }
+    // Read-only even under a `ref mut` scrutinee: the binding
+    // reads the owner's payload slot, and mutating or moving
+    // through it is rejected by the ordinary `ref` rules with
+    // their tutor hints. No new surface syntax: the pattern
+    // spelling is unchanged, only the binding's type follows
+    // the scrutinee's borrow, exactly as a scan item binds
+    // `ref T` and Map.get hands out `Maybe[ref V]`.
+    ResolvedType borrowed = payloadType;
+    borrowed.viewKind = "ref";
+    borrowed.viewScope.clear();
+    borrowed.category = TypeCategory::View;
+    return borrowed;
+}
+
 bool SemanticAnalyzer::validatePickPattern(
     PickPattern* pattern,
     const ResolvedType& type,
     const std::string& path,
     bool topLevel,
-    std::vector<std::pair<PickPattern*, ResolvedType>>& bindings) {
+    std::vector<std::pair<PickPattern*, ResolvedType>>& bindings,
+    bool borrowed) {
     if (!pattern) {
         return true;
     }
@@ -196,7 +276,7 @@ bool SemanticAnalyzer::validatePickPattern(
         }
         bool valid = true;
         for (auto& element : pattern->elements) {
-            valid = validatePickPattern(element.get(), makeUnknownType(), path, false, bindings) && valid;
+            valid = validatePickPattern(element.get(), makeUnknownType(), path, false, bindings, borrowed) && valid;
         }
         return valid;
     }
@@ -205,7 +285,7 @@ bool SemanticAnalyzer::validatePickPattern(
         if (type.name != "Tuple") {
             reportError(
                 pattern->span,
-                "Tuple pick pattern at " + path + " requires a tuple value, got " + type.describe() +
+                "Tuple pick pattern at " + path + " requires a tuple value, got " + type.describeDiagnostic() +
                     ". Hint: bind the whole value with a lowercase name or '_' instead.", "CAT0108");
             return false;
         }
@@ -213,7 +293,7 @@ bool SemanticAnalyzer::validatePickPattern(
             reportError(
                 pattern->span,
                 "Tuple pick patterns currently support only plain, concrete, non-view fields; got " +
-                    type.describe() +
+                    type.describeDiagnostic() +
                     ". Hint: bind the tuple first and handle owned or view fields outside the pattern.", "CAT0108");
             return false;
         }
@@ -228,7 +308,8 @@ bool SemanticAnalyzer::validatePickPattern(
         bool valid = true;
         for (size_t i = 0; i < pattern->elements.size(); ++i) {
             const bool childValid = validatePickPattern(
-                pattern->elements[i].get(), type.params[i], path + "." + std::to_string(i), false, bindings);
+                pattern->elements[i].get(), type.params[i], path + "." + std::to_string(i), false, bindings,
+                borrowed || type.isView());
             valid = childValid && valid;
         }
         return valid;
@@ -271,7 +352,7 @@ bool SemanticAnalyzer::validatePickPattern(
         if (choiceInfo && choiceInfo->variants.count(pattern->name) != 0) {
             // Bare payload-free variant tag, e.g. `Ok(None)`.
             pattern->kind = PickPatternKind::Variant;
-            return validatePickPattern(pattern, type, path, topLevel, bindings);
+            return validatePickPattern(pattern, type, path, topLevel, bindings, borrowed);
         }
         if (pattern->name == "true" || pattern->name == "false") {
             reportError(
@@ -303,14 +384,20 @@ bool SemanticAnalyzer::validatePickPattern(
                     "Variable name '" + pattern->name + "' must start with a lowercase letter. "
                     "Hint: binding names are lowercase, for example `value`; a capitalized name "
                     "reads as a choice variant tag, and this position has type " +
-                        type.describe() + ", which is not a choice.", "CAT0111");
+                        type.describeDiagnostic() + ", which is not a choice.", "CAT0111");
             }
             return false;
         }
         // Lowercase name in a non-choice position binds; in a nested
         // choice position it binds the whole payload (the established
         // `Ok(inner)` form), it never silently becomes a variant.
-        bindings.emplace_back(pattern, type);
+        // Under a borrowed scrutinee an owned-containing payload
+        // binds as `ref payload` (borrowedPickBindingType): reading
+        // it is exact, moving or mutating through it stays rejected
+        // by the ordinary `ref` rules.
+        bindings.emplace_back(
+            pattern,
+            (borrowed || type.isView()) ? borrowedPickBindingType(type) : type);
         return true;
     }
 
@@ -320,13 +407,13 @@ bool SemanticAnalyzer::validatePickPattern(
             reportError(
                 pattern->span,
                 "Variant pattern '" + pattern->name + "(...)' cannot match the generic type " +
-                    type.describe() + " yet, because its variants are not known here. Hint: bind "
+                    type.describeDiagnostic() + " yet, because its variants are not known here. Hint: bind "
                     "the whole value with a lowercase name or '_' instead.", "CAT0108");
         } else {
             reportError(
                 pattern->span,
                 "Pattern '" + pattern->name + "(...)' is a choice variant pattern, but this "
-                "position has type " + type.describe() + ", which is not a choice. Hint: bind "
+                "position has type " + type.describeDiagnostic() + ", which is not a choice. Hint: bind "
                 "the whole value with a lowercase name or '_' instead.", "CAT0108");
         }
         return false;
@@ -368,7 +455,8 @@ bool SemanticAnalyzer::validatePickPattern(
             ? path + " payload"
             : path + " payload " + std::to_string(i);
         const bool childValid = validatePickPattern(
-            pattern->elements[i].get(), payloadType, childPath, false, bindings);
+            pattern->elements[i].get(), payloadType, childPath, false, bindings,
+            borrowed || type.isView());
         valid = childValid && valid;
     }
     return valid;
@@ -397,7 +485,7 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
         if (!irrefutableBranch) {
             reportError(
                 ownerSpan,
-                "A pick expression over " + pickedType.describe() +
+                "A pick expression over " + pickedType.describeDiagnostic() +
                     " needs an irrefutable branch to prove exhaustiveness. Hint: add a binding "
                     "branch like `value { ... }` or the '_' catch-all.", "CAT0108");
         }
@@ -612,7 +700,8 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
                 branch.pattern.get(), makeUnknownType(), "value", true, bindings);
         } else if (branch.pattern) {
             patternValid = validatePickPattern(
-                branch.pattern.get(), pickedType, "value", true, bindings);
+                branch.pattern.get(), pickedType, "value", true, bindings,
+                pickedType.isView());
         }
         allPatternsValid = allPatternsValid && patternValid;
         if (!patternValid && branch.pattern) {
@@ -753,7 +842,7 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
             } else {
                 reportError(
                     ownerSpan,
-                    "Non-exhaustive pick for tuple type '" + pickedType.describe() +
+                    "Non-exhaustive pick for tuple type '" + pickedType.describeDiagnostic() +
                         "'. Missing case: `" + missingCase + "`. Hint: add a branch for `" +
                         missingCase + "`, or a '_' catch-all branch for every remaining value.", "CAT0108");
             }

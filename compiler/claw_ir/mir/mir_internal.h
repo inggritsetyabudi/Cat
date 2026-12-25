@@ -161,6 +161,17 @@ void stampBorrowRoot(
 // keep Unknown so move/drop classification is unchanged.
 void stampBorrowPlaceKind(MirValue& result, const ResolvedType* type);
 
+// True when returning `expr` copies plain data out of a
+// borrow: the value type peeled of its view is plain-copy
+// data and is exactly the declared return type, so the
+// return slot holds a copy, not the borrow. A declared
+// `ref T` return never matches (the peeled spelling drops
+// the view), so a genuine borrow return keeps its escape
+// check.
+bool plainCopyOutReturn(
+    const SemanticAnalyzer& sema,
+    const FunctionLoweringContext& context, const Expr* expr);
+
 void appendUniqueTemporaryDrop(std::vector<MirTemporaryDrop>& drops, const MirTemporaryDrop& drop);
 
 void appendUniqueTemporaryDrop(std::vector<MirTemporaryDrop>& drops, const MirValue& value);
@@ -209,7 +220,7 @@ bool pickTypeContainsOwned(const SemanticAnalyzer& sema, const ResolvedType& typ
 // True when this pick consumes its scrutinee, mirroring the AST
 // ownership consume rule: a choice whose payload owns data, or a
 // tuple pattern destructuring owned fields. A borrowed scrutinee
-// is rejected by the AST pass before lowering, never consumed.
+// is never consumed: its owned payloads bind as `ref payload`.
 bool pickConsumesScrutinee(
     const SemanticAnalyzer& sema,
     const ResolvedType& pickedType,
@@ -225,6 +236,14 @@ std::pair<std::vector<std::string>, std::vector<std::string>> flatPickCaseBindin
 // the picked type, substituted. Unknown when the variant or the
 // picked type cannot be resolved.
 std::vector<MirPlaceKind> flatPickCaseBindingKinds(
+    const SemanticAnalyzer& sema,
+    const ResolvedType* pickedType,
+    const PickBranch& branch);
+
+// Aligned with flatPickCaseBindings: true when the payload
+// binding is a `ref payload` view because the scrutinee is
+// borrowed and the payload contains owned data.
+std::vector<bool> flatPickCaseBindingBorrowed(
     const SemanticAnalyzer& sema,
     const ResolvedType* pickedType,
     const PickBranch& branch);

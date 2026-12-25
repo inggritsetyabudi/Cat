@@ -1,5 +1,9 @@
 #include "claw_semantic/type_checking/builtin_methods.h"
 
+#include <algorithm>
+#include <initializer_list>
+#include <set>
+
 namespace claw::frontend::builtin_methods {
 namespace {
 
@@ -266,13 +270,90 @@ std::string collectionUseHint(const std::string& receiverName) {
     return "";
 }
 
+namespace {
+
+// A spelling one step from a method this receiver really has
+// (`lenght` for `len`, `contain` for `contains`) is a typo, not
+// a request for a removed feature: name the method instead of
+// lecturing about the generic surface. Candidates are the
+// receiver's ratified builtin methods plus the element-shaped
+// collection/arena methods resolved outside the spec table.
+// A candidate matches within edit distance 2, or when one
+// spelling is a prefix of the other (`lenght`/`length` both
+// start with the real `len`, distance 3). Deterministic: best
+// distance, then longest candidate, then alphabetical.
+std::string typoMethodSuggestion(
+    const std::string& receiverName,
+    const std::string& methodName) {
+    std::set<std::string> candidates;
+    for (const auto& spec : builtinMethodSpecs()) {
+        if (spec.receiverName == receiverName && !spec.unratified) {
+            candidates.insert(spec.methodName);
+        }
+    }
+    const auto addAll = [&candidates](std::initializer_list<const char*> names) {
+        for (const char* name : names) candidates.insert(name);
+    };
+    if (receiverName == "Vec") {
+        addAll({"push", "try_push", "pop", "replace", "span", "try_span"});
+    } else if (receiverName == "Array") {
+        addAll({"replace", "span", "try_span"});
+    } else if (receiverName == "Set") {
+        addAll({"insert", "contains", "remove"});
+    } else if (receiverName == "Map") {
+        addAll({"insert", "get", "contains", "remove"});
+    } else if (receiverName == "Queue") {
+        addAll({"push", "pop"});
+    } else if (receiverName == "Arena" || receiverName == "Pool") {
+        addAll({"alloc", "try_alloc", "get", "get_mut", "try_get",
+                "try_get_mut", "reset"});
+    }
+    const auto distance = [](const std::string& a, const std::string& b) {
+        std::vector<size_t> row(b.size() + 1);
+        for (size_t j = 0; j <= b.size(); ++j) row[j] = j;
+        for (size_t i = 1; i <= a.size(); ++i) {
+            size_t diagonal = row[0];
+            row[0] = i;
+            for (size_t j = 1; j <= b.size(); ++j) {
+                const size_t above = row[j];
+                row[j] = std::min({row[j] + 1, row[j - 1] + 1,
+                                   diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)});
+                diagonal = above;
+            }
+        }
+        return row[b.size()];
+    };
+    std::string best;
+    size_t bestDistance = 0;
+    for (const std::string& candidate : candidates) {
+        if (candidate == methodName) continue;
+        const bool prefix =
+            (candidate.size() >= 3 &&
+             methodName.starts_with(candidate)) ||
+            (methodName.size() >= 3 &&
+             candidate.starts_with(methodName));
+        const size_t d = distance(methodName, candidate);
+        // Short names are one edit from unrelated methods
+        // (`values.get()` is not a typo of `len()`); only a
+        // prefix or a single edit suggests those.
+        const size_t maxDistance = candidate.size() <= 3 ? 1 : 2;
+        if (!prefix && d > maxDistance) continue;
+        if (best.empty() || d < bestDistance ||
+            (d == bestDistance && candidate.size() > best.size())) {
+            best = candidate;
+            bestDistance = d;
+        }
+    }
+    if (best.empty()) return "";
+    return " Hint: did you mean `" + best + "()`? `" + receiverName +
+           "` has no method `" + methodName + "`; check the spelling.";
+}
+
+} // namespace
+
 std::string nearMissMethodHint(
     const std::string& receiverName,
     const std::string& methodName) {
-    if (const std::string collection = collectionUseHint(receiverName);
-        !collection.empty()) {
-        return collection;
-    }
     // Text search lives on the borrowed view, not the owner:
     // `String` has no starts_with/ends_with/contains/get of its
     // own, the `Str` from as_str() does.
@@ -292,6 +373,18 @@ std::string nearMissMethodHint(
                "` is a `Str` method; borrow the text first with "
                "`text.as_str()." +
                methodName + "(...)`.";
+    }
+    // A typo of a real method is tutored as a typo before any
+    // generic surface lecture: `text.lenght()` means `len()`,
+    // not a byte-position method (integrasi28).
+    if (const std::string typo =
+            typoMethodSuggestion(receiverName, methodName);
+        !typo.empty()) {
+        return typo;
+    }
+    if (const std::string collection = collectionUseHint(receiverName);
+        !collection.empty()) {
+        return collection;
     }
     // Any unknown method on an owning collection gets the same
     // generic tutor (PRD section 22 point 4): sub-views are spans

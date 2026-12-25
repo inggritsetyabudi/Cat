@@ -176,7 +176,10 @@ MirFunction MirEmitter::lowerFn(const FnDecl* fn, std::string_view moduleName, s
                 context.currentSpan =
                     IrSpan{implicitTailExpr->span.line, implicitTailExpr->span.column};
                 appendDropInsts(context, *currentBlockIndex, dropsAtBlockEnd(ownership, fn->body.get()));
-                appendInst(context, *currentBlockIndex, MirReturnInst{value});
+                MirReturnInst returnInst{value};
+                returnInst.plainCopyOut = plainCopyOutReturn(
+                    sema, context, implicitTailExpr->expr.get());
+                appendInst(context, *currentBlockIndex, std::move(returnInst));
                 currentBlockIndex = std::nullopt;
                 break;
             }

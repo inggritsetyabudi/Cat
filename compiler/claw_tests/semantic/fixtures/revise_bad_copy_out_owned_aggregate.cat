@@ -1,0 +1,27 @@
+// An aggregate with owned parts never copies out through a
+// borrow, even when some fields are plain.
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+shape Holder {
+    s: String
+    point: Point
+}
+
+fn steal(holder: ref Holder) -> Holder {
+    val copy: Holder = holder
+    return copy
+}
+
+fn main() -> Int32 {
+    val holder = Holder {
+        s: "owned".to_string(),
+        point: Point { x: 1, y: 2 }
+    }
+    println(holder.s)
+    println(holder.point.y)
+    println(steal(ref holder).point.x)
+    return 0
+}

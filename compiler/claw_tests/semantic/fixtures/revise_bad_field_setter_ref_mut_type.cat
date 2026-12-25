@@ -1,0 +1,17 @@
+// A field store through a `ref mut` owner still checks the
+// stored value against the declared field type, with the
+// same tutor as a local field store.
+shape Holder {
+    s: String
+    n: Int32
+}
+
+fn set_wrong(h: ref mut Holder) {
+    h.s = 42
+}
+
+fn main() -> Int32 {
+    var holder = Holder { s: "old".to_string(), n: 0 }
+    set_wrong(ref mut holder)
+    return holder.n
+}

@@ -142,7 +142,7 @@ for expect in \
   "warning[CAT0301]: unused try binding 'tried': its value is never read" \
   "warning[CAT0301]: unused try failure binding 'err': its value is never read" \
   "warning[CAT0301]: unused closure parameter 'closure_param': its value is never read" \
-  "warning[CAT0301]: variant 'right' of choice 'Route' is never constructed" \
+  "warning[CAT0301]: variant 'right' of choice 'Route' is never used" \
   "= help: remove it, call it from reachable code, or mark it 'share'"; do
   if [[ "$dead_code_output" != *"$expect"* ]]; then
     echo "dead-code fixture missing expected diagnostic: $expect\n$dead_code_output" >&2
@@ -219,7 +219,7 @@ for expect in \
   "warning[CAT0301]: unused private method 'add' on 'Counter'" \
   "warning[CAT0301]: unused private function 'helper_only_from_dead_method'" \
   "warning[CAT0301]: unused private function 'dead_fn_calls_method'" \
-  "warning[CAT0301]: variant 'on' of choice 'Signal' is never constructed" \
+  "warning[CAT0301]: variant 'on' of choice 'Signal' is never used" \
   "warning[CAT0301]: field 'value' of shape 'Box' is never read" \
   "= help: remove it, call it from reachable code, or mark it 'share'"; do
   if [[ "$unused_method_output" != *"$expect"* ]]; then
@@ -258,8 +258,9 @@ done
 # CAT0301 unused private declarations: shape/choice/contract/
 # static (including a static Pool never claimed with take() and
 # a @derive shape nothing references), the cascade through a
-# dead function, a never-read field, variants handled in pick
-# but never constructed, and names shadowed by a type parameter
+# dead function, a never-read field, a variant mentioned
+# nowhere (pick-handled variants are used, integrasi28), and
+# names shadowed by a type parameter
 # or a local binding, which are not references. The clean
 # fixture reaches every declaration through a resolved
 # reference (share signature, implements/bound, variant tag,
@@ -281,15 +282,14 @@ for expect in \
   "warning[CAT0301]: unused private shape 'Shadowed'" \
   "warning[CAT0301]: unused private static 'shadowed_counter'" \
   "warning[CAT0301]: field 'y' of shape 'Point' is never read" \
-  "warning[CAT0301]: variant 'right' of choice 'Route' is never constructed" \
-  "warning[CAT0301]: variant 'up' of choice 'Route' is never constructed" \
+  "warning[CAT0301]: variant 'extra' of choice 'Route' is never used" \
   "= help: remove it, use it from reachable code, or mark it 'share'"; do
   if [[ "$dead_decls_output" != *"$expect"* ]]; then
     echo "dead-decls fixture missing expected diagnostic: $expect\n$dead_decls_output" >&2
     exit 1
   fi
 done
-for absent in "unused private shape 'Point'" "unused private choice 'Route'" "variant 'left'"; do
+for absent in "unused private shape 'Point'" "unused private choice 'Route'" "variant 'left'" "variant 'right'" "variant 'up'"; do
   if [[ "$dead_decls_output" == *"$absent"* ]]; then
     echo "dead-decls analysis reported a used declaration: $absent\n$dead_decls_output" >&2
     exit 1
@@ -655,6 +655,10 @@ run_check_fail "parameter closure copy result keeps the copy slot borrowed" "$FI
 run_check_fail "mixed carrier+owned capture result keeps the slot borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_mixed_capture_rebind.cat" "error[CAT0201]: Cannot assign to"
 run_check_fail "choice payload closure copy result keeps the slot borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_choice_payload_rebind.cat" "error[CAT0201]: Cannot assign to"
 run_check_fail "returned move carrier-capture closure escapes its owner" "$FIXTURE_DIR/revise_bad_borrow_closure_env_return_carrier_capture.cat" "error[CAT0202]: This borrow-capture closure escapes its owner: it cannot be returned"
+run_check_pass "if/pick-merge carrier-capture closure transfer releases both owners after rebind" "$FIXTURE_DIR/revise_borrow_closure_env_if_merge_carrier_transfer.cat"
+run_check_fail "if-merge carrier-capture transfer keeps the first owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_if_merge_carrier_mutate_first.cat" "error[CAT0202]: Cannot create ref mut view of \`a\` while \`a\` is still borrowed"
+run_check_fail "if-merge carrier-capture transfer keeps the second owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_if_merge_carrier_mutate_second.cat" "error[CAT0202]: Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
+run_check_fail "if-merge closure bindings keep the second captured owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_if_merge_bindings_mutate_second.cat" "error[CAT0202]: Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
 run_check_pass "owned aggregate reassigned from an if/pick expression" "$SCRIPT_DIR/../codegen/native/fixtures/revise_assign_if_expr_owned_native.cat"
 run_check_fail "Maybe[Span] carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_owner_push.cat" "Cannot create ref mut view of \`h.values\` while \`h\` is still borrowed"
 run_check_fail "branch-retargeted carrier keeps both owners borrowed" "$FIXTURE_DIR/revise_bad_borrow_branch_assign.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
@@ -744,6 +748,13 @@ run_check_fail "share static tutor names the shared-function path" "$FIXTURE_DIR
 run_validate_fail "test_frontend/revise_bad_main_return" "$FIXTURE_DIR/revise_bad_main_return" '`main` must take no parameters and return Unit or Int32.'
 run_check_fail "test_frontend/revise_bad_double_main.cat" "$FIXTURE_DIR/revise_bad_double_main.cat" 'main.cat must contain exactly one `fn main` declaration.'
 run_validate_fail "test_frontend/revise_bad_non_entry_main" "$FIXTURE_DIR/revise_bad_non_entry_main" '`fn main` is only allowed in root main.cat.'
+# Validate is check plus a required entry point, MIR gate included:
+# the Maybe[Str] temporary-borrow escape only the MIR gate sees is
+# CAT0202 in validate exactly as in check/build (it used to exit 0),
+# and its named-owner pair validates. Fixtures live with the MIR
+# suite that pins the same gate for check/lir/mir-check.
+run_validate_fail "validate MIR gate Maybe[Str] temporary escape" "$SCRIPT_DIR/../ir/fixtures/mir-temporary-borrow-maybe-escape.cat" 'error[CAT0202]'
+run_validate_pass "validate MIR gate named-owner Maybe pair" "$SCRIPT_DIR/../ir/fixtures/mir-temporary-borrow-maybe-named.cat"
 run_check_fail "test_frontend/revise_bad_call_main.cat" "$FIXTURE_DIR/revise_bad_call_main.cat" '`main` is the program entry point and cannot be called like a normal function.'
 
 run_check_pass "test_frontend/revise_builtin_methods.cat" "$FIXTURE_DIR/revise_builtin_methods.cat"
@@ -770,7 +781,7 @@ if ! value_hir_output="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures
 fi
 run_check_fail "if value without else" "$FIXTURE_DIR/revise_bad_if_value_missing_else.cat" "'if' as a value requires an 'else' branch."
 run_check_fail "incompatible if branch types" "$FIXTURE_DIR/revise_bad_if_value_incompatible.cat" "Incompatible branch types in if expression"
-run_check_fail "incompatible pick branch types" "$FIXTURE_DIR/revise_bad_pick_value_incompatible.cat" "Branch type mismatch in pick expression: expected Int32, got ref Str."
+run_check_fail "incompatible pick branch types" "$FIXTURE_DIR/revise_bad_pick_value_incompatible.cat" "Branch type mismatch in pick expression: expected Int32, got Str."
 run_check_fail "non-exhaustive pick value" "$FIXTURE_DIR/revise_bad_pick_value_non_exhaustive.cat" "Non-exhaustive pick for choice type 'Route'."
 run_check_fail "wildcard must be last in pick value" "$FIXTURE_DIR/revise_bad_pick_value_wildcard_nonfinal.cat" "The '_' catch-all branch must be the last branch in a pick."
 run_check_fail "branch after wildcard is unreachable" "$FIXTURE_DIR/revise_bad_pick_value_wildcard_nonfinal.cat" "Unreachable pick branch after the '_' catch-all branch."
@@ -813,7 +824,7 @@ if ! diff -u "$FIXTURE_DIR/revise_numeric_literals.hir.golden" <(printf '%s\n' "
   exit 1
 fi
 run_check_fail "test_frontend/revise_bad_numeric_literal.cat" "$FIXTURE_DIR/revise_bad_numeric_literal.cat" "Integer literal '340282366920938463463374607431768211456' does not fit target type UInt128."
-run_check_fail "test_frontend/revise_bad_str_search_argument.cat" "$FIXTURE_DIR/revise_bad_str_search_argument.cat" 'Call argument type mismatch: expected ref Str, got integer literal'
+run_check_fail "test_frontend/revise_bad_str_search_argument.cat" "$FIXTURE_DIR/revise_bad_str_search_argument.cat" 'Call argument type mismatch: expected Str, got integer literal'
 run_check_fail "test_frontend/revise_bad_str_search_receiver.cat" "$FIXTURE_DIR/revise_bad_str_search_receiver.cat" "error[CAT0103]: Type 'Int32' does not provide method 'starts_with'."
 
 run_check_pass "test_frontend/revise_error_handling.cat" "$FIXTURE_DIR/revise_error_handling.cat"
@@ -952,7 +963,7 @@ run_check_fail "test_frontend/revise_bad_choice_ref_payload.cat" "$FIXTURE_DIR/r
 run_check_fail "choice Span payload escape is rejected" "$FIXTURE_DIR/revise_bad_choice_span_payload.cat" "Choice 'SpanView' cannot store \`Span[Int32]\`"
 run_check_fail "choice Maybe[Span] payload is rejected" "$FIXTURE_DIR/revise_bad_choice_maybe_span_payload.cat" "Choice 'MaybeSpanView' cannot store \`Maybe[Span[Int32]]\`"
 run_check_fail "choice second Span payload is rejected" "$FIXTURE_DIR/revise_bad_choice_span_second_payload.cat" "Choice 'TaggedSpanView' cannot store \`Span[Int32]\`"
-run_check_fail "choice Maybe[Str] payload is rejected" "$FIXTURE_DIR/revise_bad_choice_maybe_str_payload.cat" "Choice 'MaybeStrView' cannot store \`Maybe[ref Str]\`"
+run_check_fail "choice Maybe[Str] payload is rejected" "$FIXTURE_DIR/revise_bad_choice_maybe_str_payload.cat" "Choice 'MaybeStrView' cannot store \`Maybe[Str]\`"
 run_check_fail "bare payload-less case without expected type names its choice" "$FIXTURE_DIR/revise_bad_bare_variant_no_expected.cat" "\`green\` is a case of choice \`Color\`, not a variable"
 run_check_fail "bare case declared by two choices is ambiguous without expected type" "$FIXTURE_DIR/revise_bad_bare_variant_ambiguous.cat" "\`none\` is a case of choices \`A\` and \`B\`"
 run_check_fail "bare case spelling is case-sensitive" "$FIXTURE_DIR/revise_bad_bare_variant_case_miss.cat" "did you mean \`None\`, a case of choice \`Maybe\`"
@@ -975,7 +986,7 @@ run_check_fail "bare case scrutinee mismatch with patterns is CAT0101" "$FIXTURE
 run_check_fail "bare case scrutinee conflicting pattern is CAT0108 naming its choice" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_pattern_conflict.cat" "error[CAT0108]: Unknown choice variant 'level' for type 'Color'"
 run_check_fail "bare case scrutinee undetermined Maybe argument stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_undetermined_maybe.cat" "nothing determines its type argument \`T\`"
 run_check_fail "bare case scrutinee undetermined generic argument stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_undetermined_generic.cat" "error[CAT0116]: \`off\` is a case of choice \`Flag\`"
-run_check_fail "bare case scrutinee borrowed payload is CAT0114" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_borrowed_payload.cat" "error[CAT0114]: Type \`Flag[ref Str]\` cannot store a borrowed view inside its payload"
+run_check_fail "bare case scrutinee borrowed payload is CAT0114" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_borrowed_payload.cat" "error[CAT0114]: Type \`Flag[Str]\` cannot store a borrowed view inside its payload"
 run_check_fail "bare case try operand undetermined failure type stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_try_undetermined.cat" "nothing determines its type argument \`E\`"
 run_check_fail "bare case try operand wrong choice is CAT0101" "$FIXTURE_DIR/revise_bad_bare_case_try_wrong_case.cat" "error[CAT0101]: \`green\` is a case of choice \`Color\`, but \`try\` requires a \`Result[T, E]\` value"
 run_check_pass "bare case receiver/closure/is context inference" "$FIXTURE_DIR/revise_bare_case_receiver_closure_is.cat"
@@ -1142,6 +1153,37 @@ run_check_fail "pool/missing_capacity" "$arena_final_dir/revise_bad_pool_missing
 run_check_fail "pool/borrowed_payload" "$arena_final_dir/revise_bad_pool_borrowed_payload.cat" "payloads must be owned and cannot borrow"
 run_check_fail "pool/alloc_borrowed" "$arena_final_dir/revise_bad_pool_alloc_borrowed.cat" "still borrowed"
 run_check_fail "pool/immutable_alloc" "$arena_final_dir/revise_bad_pool_immutable_alloc.cat" "\`alloc\` needs a mutable pool"
+# Pool projection places + Vec-element span tutor + chained
+# borrow provenance (integrasi28): mutating a Vec element
+# directly names the `.span()` rule and the mutable-span form
+# instead of "not `val`" (the owner is `var`); a live borrow
+# from a Pool field/Span element or through
+# `arena.get(id)[0].get(ref k)` blocks reset; a borrow from an
+# owned temporary Vec element stays rejected.
+run_check_fail "vec element push names the span rule" \
+  "$FIXTURE_DIR/revise_bad_vec_element_push_span_tutor.cat" \
+  "cannot borrow a Vec element directly for mutation; Vec elements are borrowed through \`.span()\` first"
+run_check_fail "vec element push tutor gives the mutable span form" \
+  "$FIXTURE_DIR/revise_bad_vec_element_push_span_tutor.cat" \
+  "var elements = owner.span(0, owner.len())"
+run_check_fail "vec element pool alloc names the span rule" \
+  "$FIXTURE_DIR/revise_bad_vec_element_pool_alloc_span_tutor.cat" \
+  "cannot borrow a Vec element directly for mutation"
+run_check_fail "vec element set insert names the span rule" \
+  "$FIXTURE_DIR/revise_bad_vec_element_set_insert_span_tutor.cat" \
+  "cannot borrow a Vec element directly for mutation"
+run_check_fail "pool field reset while borrowed is rejected" \
+  "$FIXTURE_DIR/revise_bad_pool_field_reset_while_borrowed.cat" \
+  "error[CAT0202]"
+run_check_fail "pool span element reset while borrowed is rejected" \
+  "$FIXTURE_DIR/revise_bad_pool_span_reset_while_borrowed.cat" \
+  "error[CAT0202]"
+run_check_fail "chained get reset while borrowed is rejected" \
+  "$FIXTURE_DIR/revise_bad_chained_get_reset_while_borrowed.cat" \
+  "error[CAT0202]"
+run_check_fail "temporary vec map get borrow is rejected" \
+  "$FIXTURE_DIR/revise_bad_temporary_vec_map_get.cat" \
+  "error[CAT0114]: This view refers to a temporary value"
 run_check_fail "pool/free" "$arena_final_dir/revise_bad_pool_free.cat" "error[CAT0103]: Type 'Pool' does not provide method 'free'"
 run_check_fail "pool/layout_cycle" "$arena_final_dir/revise_bad_pool_layout_cycle.cat" "Owned type layout cycle requires indirection"
 # Static Pool + take (Setya decision, 2026-12-21): plain payload
@@ -1212,12 +1254,12 @@ run_check_fail "closure/mutate_borrowed_refmut" "$closure_fstring_dir/revise_bad
 run_check_fail "closure/move_reuse" "$closure_fstring_dir/revise_bad_closure_move_reuse.cat" "Use of moved value"
 run_check_fail "closure/param_infer" "$closure_fstring_dir/revise_bad_closure_param_infer.cat" "Cannot infer the type of closure parameter 'x'"
 run_check_fail "closure/call_arity" "$closure_fstring_dir/revise_bad_closure_call_arity.cat" "expects 1 argument, got 2"
-run_check_fail "closure/call_type" "$closure_fstring_dir/revise_bad_closure_call_type.cat" "Argument type mismatch: expected Int32, got ref Str"
+run_check_fail "closure/call_type" "$closure_fstring_dir/revise_bad_closure_call_type.cat" "Argument type mismatch: expected Int32, got Str"
 run_check_fail "closure/store_borrowed" "$closure_fstring_dir/revise_bad_closure_store_borrowed.cat" "captures by borrow, so it cannot be stored in field 'f'"
 # A closure field called through a temporary receiver checks the
 # declared field signature: wrong argument type and arity reject
 # instead of typing the call "<unknown>".
-run_check_fail "closure/field_bad_arg" "$closure_fstring_dir/revise_closure_field_bad_arg.cat" "Argument type mismatch: expected Int32, got ref Str"
+run_check_fail "closure/field_bad_arg" "$closure_fstring_dir/revise_closure_field_bad_arg.cat" "Argument type mismatch: expected Int32, got Str"
 run_check_fail "closure/field_bad_arity" "$closure_fstring_dir/revise_closure_field_bad_arity.cat" "expects 1 argument, got 2"
 run_check_pass "closure/field_share" "$FIXTURE_DIR/revise_closure_field_share"
 run_check_fail "closure/field_private" "$FIXTURE_DIR/revise_closure_field_private" "Field 'f' of Holder (from src.holder) is private"
@@ -1629,7 +1671,7 @@ run_check_pass "Str Range[Int32] indexing, get Maybe provenance, and UTF-8 bound
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_str_range_views.cat"
 run_check_fail "String unknown sub-view method gets generic text tutor" \
   "$FIXTURE_DIR/revise_bad_string_subview_method.cat" "take a byte-range view"
-run_check_fail "Maybe[ref Str] from Str.get cannot escape a local receiver" \
+run_check_fail "Maybe[Str] from Str.get cannot escape a local receiver" \
   "$FIXTURE_DIR/revise_bad_str_range_local_return.cat" \
   "Returned ref value must come from one of the function's ref parameters."
 run_check_pass "fixed Array[Int32,N] inference, annotations, indexing, and scans" \
@@ -1665,7 +1707,7 @@ run_check_fail "fixed Array[Maybe[Int64], N] byte-size overflow resolves the cho
 run_check_pass "largest legal fixed Array lengths at the byte-size boundary still check" \
   "$FIXTURE_DIR/revise_fixed_array_size_boundary.cat"
 run_check_fail "heterogeneous fixed-array elements" "$FIXTURE_DIR/revise_bad_fixed_array_heterogeneous.cat" \
-  "borrowed element type 'ref Str' cannot be stored"
+  "borrowed element type 'Str' cannot be stored"
 run_check_fail "fixed-array annotation length mismatch" "$FIXTURE_DIR/revise_bad_fixed_array_length_mismatch.cat" \
   "Array literal has 3 elements, but the expected type is Array[Int32, 2]."
 run_check_pass "Unit Array elements check" "$FIXTURE_DIR/revise_fixed_array_unit_element.cat"
@@ -1795,7 +1837,7 @@ run_check_fail "copied Str alias keeps the original String borrowed" \
 run_check_fail "borrow remains live across branch merge" \
   "$FIXTURE_DIR/revise_bad_str_branch_owner_move.cat" \
   '= help:'
-run_check_fail "Maybe[ref Str] cannot return a view of a local owner" \
+run_check_fail "Maybe[Str] cannot return a view of a local owner" \
   "$FIXTURE_DIR/revise_bad_str_maybe_return.cat" \
   "= help:"
 run_check_fail "String.from rejects an unratified integer source by name" \
@@ -1862,12 +1904,47 @@ run_check_pass "test_native/revise_float_nan_cast_char_from.cat" \
 # silently lost the write on the legacy path; rebinding a ref mut view
 # stored through the old borrow. All are spanned semantic errors now,
 # while a field and method sharing a name resolve by context.
-run_check_fail "pick owned payload from borrowed Result is rejected" \
-  "$FIXTURE_DIR/revise_bad_pick_borrowed_owned_payload.cat" \
-  "Cannot pick an owned payload out of a borrowed"
-run_check_fail "pick value owned payload from borrowed Maybe is rejected" \
-  "$FIXTURE_DIR/revise_bad_pick_expr_borrowed_owned_payload.cat" \
-  "Cannot pick an owned payload out of a borrowed"
+# Pick-ref owned payload (25 Des 2026): a pick over a borrowed
+# scrutinee no longer moves the payload out -- an owned-containing
+# payload binds as a read-only `ref payload` view of the owner's
+# slot (plain payloads copy, wildcard drops nothing), so the two
+# pick forms below pass and only `try` over a borrowed owned
+# payload stays rejected. Moving, returning, storing, or mutating
+# through the binding, lending it as `ref mut`, mutating the owner
+# while the binding is live (including writing through the
+# scrutinee itself), escaping it from a local owner, and a
+# non-exhaustive borrowed pick all stay rejected with a tutor.
+run_check_pass "pick owned payload from borrowed Result binds ref payload" \
+  "$FIXTURE_DIR/revise_pick_ref_owned_payload.cat"
+run_check_pass "pick value owned payload from borrowed Maybe binds ref payload" \
+  "$FIXTURE_DIR/revise_pick_ref_owned_payload_expr.cat"
+run_check_fail "pick ref binding cannot move out as owned" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_move_out.cat" \
+  "expected String, got ref String"
+run_check_fail "pick ref binding cannot return as owned" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_return_owned.cat" \
+  "expected String, got ref String"
+run_check_fail "pick ref binding cannot store as owned" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_store_owned.cat" \
+  "\`push\` needs \`String\`, but got \`ref String\`"
+run_check_fail "pick ref binding cannot mutate through the binding" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_mutate_binding.cat" \
+  "not a read-only \`ref\`"
+run_check_fail "pick ref binding cannot lend as ref mut" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_lend_ref_mut.cat" \
+  "expected ref mut Vec[String], got ref Vec[String]"
+run_check_fail "pick ref binding guards the owner against replacement" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_mutate_owner.cat" \
+  "Cannot assign to \`key\` while \`key\` is still borrowed"
+run_check_fail "pick ref binding guards against write-through scrutinee" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_write_through.cat" \
+  "Cannot mutate \`self.key\` while \`self.key\` is still borrowed"
+run_check_fail "pick ref binding cannot escape a local owner" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_escape_local.cat" \
+  "Returned ref value must come from one of the function's ref parameters"
+run_check_fail "pick ref non-exhaustive names the missing case" \
+  "$FIXTURE_DIR/revise_bad_pick_ref_non_exhaustive.cat" \
+  "Non-exhaustive pick for choice type 'Key'. Missing case: \`empty\`"
 run_check_fail "try owned payload from borrowed Result is rejected" \
   "$FIXTURE_DIR/revise_bad_try_borrowed_owned_payload.cat" \
   "Cannot \`try\` an owned payload out of a borrowed"
@@ -2048,7 +2125,7 @@ for expect in \
 done
 run_check_fail "borrowed vec element type is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_element_staged.cat" \
-  "borrowed element type 'ref Str' cannot be stored"
+  "borrowed element type 'Str' cannot be stored"
 run_check_fail "staged Vec type element is rejected by name" \
   "$FIXTURE_DIR/revise_bad_vec_type_element_staged.cat" \
   "Vec element type 'Float128' is staged"
@@ -2283,6 +2360,88 @@ run_check_pass "vec push/pop/try_push growth checks" \
 run_check_fail "push while a span is live is rejected" \
   "$FIXTURE_DIR/revise_bad_vec_push_while_span.cat" \
   "still borrowed"
+# Span[fn] over a Vec[fn] of non-capturing closures borrows
+# the owner exactly like Span[Int32] (integrasi28): the fn
+# payload's empty capture set must not prove no owner. Every
+# derivation path (direct, try_span, merge, helper, field,
+# alias, rebind, call argument, closure capture) and the
+# sibling fn-payload carriers (ref Vec[fn], ref fn, Map.get
+# ref fn, Arena.get ref fn) reject owner mutation while the
+# view is live; the legal pair mutates only after last use.
+run_check_fail "push while a Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_push_while_live.cat" \
+  "error[CAT0202]"
+run_check_fail "push while a try_span Maybe[Span[fn]] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_try_span_fn_push_while_live.cat" \
+  "error[CAT0202]"
+run_check_fail "push either owner while a merged Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_merge_push.cat" \
+  "error[CAT0202]"
+run_check_fail "push while a returned Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_helper_push.cat" \
+  "error[CAT0202]"
+run_check_fail "push a Vec[fn] field while its Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_field_push.cat" \
+  "error[CAT0202]"
+run_check_fail "push while a Span[fn] alias is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_alias_push.cat" \
+  "error[CAT0202]"
+run_check_fail "push the new owner while a rebound Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_rebind_push.cat" \
+  "error[CAT0202]"
+run_check_fail "Span[fn] argument plus ref mut owner argument is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_arg_refmut.cat" \
+  "error[CAT0202]"
+run_check_fail "push while a closure capturing a Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_closure_capture_span_fn_push.cat" \
+  "error[CAT0202]"
+run_check_fail "element assign while an Array Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_array_assign.cat" \
+  "error[CAT0202]"
+run_check_fail "moving a Vec[fn] owner while its Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_move_owner.cat" \
+  "still borrowed"
+run_check_fail "push while a ref Vec[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_vec_fn_push.cat" \
+  "error[CAT0202]"
+run_check_fail "rebinding a closure slot while a ref fn is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_ref_fn_rebind_while_live.cat" \
+  "still borrowed"
+run_check_fail "insert while a Map.get ref fn is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_fn_get_insert.cat" \
+  "error[CAT0202]"
+run_check_fail "arena reset while an Arena.get ref fn is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_arena_fn_get_reset.cat" \
+  "error[CAT0202]"
+run_check_fail "push while a ranged Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_range_push.cat" \
+  "error[CAT0202]"
+run_check_fail "push while a Span[Maybe[fn]] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_maybe_fn_push.cat" \
+  "error[CAT0202]"
+run_check_fail "push a Vec[fn] owner while scanning it is rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_fn_push_owner.cat" \
+  "error[CAT0202]"
+run_check_fail "replace while a Span[fn] over plain closures is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_replace.cat" \
+  "error[CAT0202]"
+run_check_fail "helper ref mut push while a Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_helper_refmut_push.cat" \
+  "error[CAT0202]"
+run_check_fail "push owner while scanning a Span[fn] binding is rejected" \
+  "$FIXTURE_DIR/revise_bad_scan_span_fn_push_owner.cat" \
+  "error[CAT0202]"
+run_check_fail "push scalar-capture closure while a Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_push_scalar_capture.cat" \
+  "error[CAT0202]"
+run_check_fail "push fn variable while a Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_push_fn_variable.cat" \
+  "error[CAT0202]"
+run_check_fail "push env closure after plain first element while a Span[fn] is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_span_fn_push_env_closure.cat" \
+  "error[CAT0202]"
+run_check_pass "Span[fn] and fn-payload carriers mutate after last use" \
+  "$FIXTURE_DIR/revise_span_fn_borrow.cat"
 run_check_fail "pop while a span is live is rejected" \
   "$FIXTURE_DIR/revise_bad_vec_pop_while_span.cat" \
   "still borrowed"
@@ -2468,9 +2627,8 @@ run_check_fail "pick guard is rejected by name" \
 run_check_fail "pick or-pattern is rejected by name" \
   "$FIXTURE_DIR/revise_bad_pick_or_pattern.cat" \
   "Or-patterns are not part of Cat"
-run_check_fail "nested owned payload from a borrowed pick is rejected" \
-  "$FIXTURE_DIR/revise_bad_pick_nested_borrowed_owned.cat" \
-  "Cannot pick an owned payload out of a borrowed"
+run_check_pass "nested owned payload from a borrowed pick binds ref payload" \
+  "$FIXTURE_DIR/revise_pick_ref_nested_owned_payload.cat"
 run_check_fail "literal pick pattern is rejected by name" \
   "$FIXTURE_DIR/revise_bad_pick_literal_pattern.cat" \
   "Literal patterns are not supported yet"
@@ -3218,6 +3376,42 @@ run_check_fail "closure-call view owner replacement rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_call_borrow_conflict.cat" \
   "Cannot assign to \`text\` while \`text\` is still borrowed."
 
+# Check/build parity residuals (25 Des 2026): a store in a
+# constant-dead branch is no escape (check and admission
+# prune the same literal edge), while the live conditional
+# store and the ref-mut container helper store reject
+# CAT0202 at check. A downgraded static Pool claim guards
+# its root through the return equation, local, forwarded,
+# and imported, so a second live claim rejects CAT0202 at
+# check instead of panicking at runtime; one claim, a
+# temporary carrier argument, and local closure assign /
+# if-merge pairs stay accepted.
+run_check_pass "closure param store in constant-dead branch stays accepted" \
+  "$FIXTURE_DIR/revise_closure_param_escape_dead_branch.cat"
+run_check_fail "closure param conditional store rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_cond_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure escape through ref mut Vec parameter rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_refmut_vec_param.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_pass "one forwarded static Pool claim stays accepted" \
+  "$FIXTURE_DIR/revise_static_claim_legal.cat"
+run_check_fail "second live static Pool claim rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_twice.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "direct take while static Pool claim live rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_then_take.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_pass "one imported static Pool claim stays accepted" \
+  "$FIXTURE_DIR/revise_static_claim_imported/main.cat"
+run_check_fail "second live imported static Pool claim rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_pass "temporary carrier by-value argument stays accepted" \
+  "$FIXTURE_DIR/revise_borrow_carrier_temporary_argument.cat"
+run_check_pass "local closure assign and if-merge pairs stay accepted" \
+  "$FIXTURE_DIR/revise_closure_local_assign_merge_pairs.cat"
+
 # Same-scope store escape (24 Des 2026): pushing or allocating
 # a borrow-capture closure into a Vec/Arena in the owner's own
 # scope used to pass `check` and reject only at native
@@ -3477,5 +3671,38 @@ if [[ "$uninit_val_never_output" != *"warning[CAT0301]: variable 'value' is decl
 fi
 echo "[check/pass] never-assigned deferred val warns"
 count_case
+
+# Field setter through a borrowed owner (owned String/Vec/fn
+# field through ref mut parameter and ref mut self) and
+# plain copy-out (scalar widths, Bool, Char, Unit, plain
+# shape/Array/Tuple/Maybe/choice; swap; owner mutated after
+# the copy). Wrong-type stores keep the declared-type tutor,
+# a live field borrow still conflicts, and owned values or
+# owned aggregates never copy out through a borrow.
+run_check_pass "owned field setter through ref mut owner" \
+  "$FIXTURE_DIR/revise_field_setter_ref_mut.cat"
+run_check_pass "plain copy-out is not a borrow carrier" \
+  "$FIXTURE_DIR/revise_plain_copy_out.cat"
+run_check_fail "field setter through ref mut wrong type keeps tutor" \
+  "$FIXTURE_DIR/revise_bad_field_setter_ref_mut_type.cat" \
+  "error[CAT0101]: Assigned value type mismatch for member access: expected String, got integer literal"
+run_check_fail "field setter through ref mut conflicts with live field borrow" \
+  "$FIXTURE_DIR/revise_bad_field_setter_borrow_conflict.cat" \
+  "error[CAT0202]"
+run_check_fail "owned value does not copy out through a borrow" \
+  "$FIXTURE_DIR/revise_bad_copy_out_owned.cat" \
+  "error[CAT0101]: Initializer type mismatch for 'copy': expected String, got ref String"
+run_check_fail "owned aggregate does not copy out through a borrow" \
+  "$FIXTURE_DIR/revise_bad_copy_out_owned_aggregate.cat" \
+  "error[CAT0101]: Initializer type mismatch for 'copy': expected Holder"
+run_check_fail "owned pointee does not copy out in swap form" \
+  "$FIXTURE_DIR/revise_bad_ref_mut_owned_copy.cat" \
+  "error[CAT0101]: Cannot copy owned \`String\` out of a borrow into 'a'"
+run_check_fail "borrow-capture closure does not write through ref mut" \
+  "$FIXTURE_DIR/revise_bad_ref_mut_borrow_closure.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored where it may outlive the captured variables"
+run_check_fail "field setter through shared ref owner" \
+  "$FIXTURE_DIR/revise_bad_field_setter_ref.cat" \
+  "error[CAT0112]: Member assignment requires mutable storage or a ref mut view"
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

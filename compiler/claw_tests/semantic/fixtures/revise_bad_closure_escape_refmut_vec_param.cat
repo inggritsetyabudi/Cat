@@ -1,0 +1,16 @@
+// Interprocedural helper escape through a `ref mut`
+// container parameter: the helper stores the closure into
+// the caller's Vec, so the borrow-capture argument escapes
+// its owner and rejects at `check` (CAT0202). `move` is
+// the spelling for a closure that may be stored this way.
+fn stash(fs: ref mut Vec[fn() -> USize], f: fn() -> USize) {
+    fs.push(f)
+}
+
+fn main() -> Int32 {
+    var fs: Vec[fn() -> USize] = vec[]
+    val text = "alpha".to_string()
+    stash(ref mut fs, || text.len())
+    println(fs[0]())
+    return 0
+}

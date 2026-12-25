@@ -182,11 +182,11 @@ bool SemanticAnalyzer::analyzeGenericCall(
                 call->args[i].get(),
                 "Type parameter '" + conflictParam + "' of '" + calleeName +
                     "' is inferred as both '" +
-                    bindings[conflictParam].describe() + "' and '" +
-                    argTypes[i].describe() +
+                    bindings[conflictParam].describeDiagnostic() + "' and '" +
+                    argTypes[i].describeDiagnostic() +
                     "'. Hint: make the arguments agree on one type, or "
                     "name it explicitly, for example `" + calleeName + "[" +
-                    bindings[conflictParam].describe() + "](...)`.", "CAT0117");
+                    bindings[conflictParam].describeDiagnostic() + "](...)`.", "CAT0117");
         }
     };
     const auto isDeferredArg = [&](size_t i) {
@@ -324,8 +324,8 @@ bool SemanticAnalyzer::analyzeGenericCall(
             reportError(
                 call->args[i].get(),
                 "Call argument type mismatch: expected " +
-                    expected.describeWithOrigin() + ", got " +
-                    argTypes[i].describeWithOrigin() + "." +
+                    expected.describeDiagnosticWithOrigin() + ", got " +
+                    argTypes[i].describeDiagnosticWithOrigin() + "." +
                     mismatchHint(expected, argTypes[i],
                                  "change the parameter type"), "CAT0101");
         }
@@ -477,7 +477,7 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
     if (!call->args.empty()) {
         reportError(
             call,
-            "`" + targetType.describe() +
+            "`" + targetType.describeDiagnostic() +
                 ".default()` takes no arguments. Hint: the default "
                 "value comes from the `Default` contract; pass values "
                 "to a constructor such as `" + typeName + ".new(...)` "
@@ -497,8 +497,8 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
             // design (Setya, 2026-12-23); tutor the manual
             // implementation only, never the derive.
             hint = " Hint: construct the variant you mean, or write "
-                   "`implements " + targetType.describe() +
-                   " with Default { fn default() -> " + targetType.describe() +
+                   "`implements " + targetType.describeDiagnostic() +
+                   " with Default { fn default() -> " + targetType.describeDiagnostic() +
                    " { ... } }` by hand and return that variant "
                    "(`@derive(Default)` on a choice is rejected by "
                    "design).";
@@ -508,15 +508,15 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
             hint = builtin_hint;
         } else {
             hint = " Hint: add `@derive(Default)` to '" + typeName +
-                   "', or write `implements " + targetType.describe() +
-                   " with Default { fn default() -> " + targetType.describe() +
+                   "', or write `implements " + targetType.describeDiagnostic() +
+                   " with Default { fn default() -> " + targetType.describeDiagnostic() +
                    " { ... } }`.";
         }
         reportError(
             call,
-            "Type '" + targetType.describe() +
+            "Type '" + targetType.describeDiagnostic() +
                 "' does not implement contract 'Default', so `" +
-                targetType.describe() + ".default()` is not available." +
+                targetType.describeDiagnostic() + ".default()` is not available." +
                 hint, "CAT0109");
         type = makeUnknownType();
         analysisResult.exprTypes[call] = type;

@@ -555,6 +555,45 @@ void testCarrierProvenance() {
     expect(definite(allFindings(clean)) == 0,
            "owner mutate after carrier last use passes");
 
+    // Span[fn] over a Vec[fn] owner whose fn payload proved
+    // no capture roots (the empty/default owner state roots
+    // only the static set): the span provenance roots at the
+    // owner place itself, so mutating the owner while the
+    // span is live is definite and mutating after its last
+    // use is clean. Without the owner-place root the forward
+    // state followed the owner's empty capture set and push
+    // under a live Span[fn] passed this gate.
+    const std::string fnVec = "Vec[fn(Int32) -> Int32]";
+    const std::string fnSpan = "Span[fn(Int32) -> Int32]";
+    MirCallInst emptyVec;
+    emptyVec.result = "%t9";
+    emptyVec.callee = "Vec.default";
+    emptyVec.builtinTag = "Vec.default";
+    emptyVec.type = fnVec;
+    emptyVec.span = IrSpan{7, 1};
+    MirBindingInst fnOwner = bindOwned("fs", xKey);
+    fnOwner.type = fnVec;
+    fnOwner.init = value("%t9");
+    fnOwner.init->type = fnVec;
+    MirCallInst fnSpanCall = borrowCall("%t0", "fs", xKey, fnSpan);
+    fnSpanCall.builtinReceiver->type = fnVec;
+    const MirFunction fnSpanBad = fn({block("entry", {
+        emptyVec, fnOwner, fnSpanCall,
+        carrierBind("view", viewKey, "%t0", fnSpan),
+        redefine("fs", xKey), useCarrier("view", viewKey), ret(),
+    })});
+    expect(hasCode(allFindings(fnSpanBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "Span[fn] provenance roots at the Vec[fn] owner place");
+    const MirFunction fnSpanClean = fn({block("entry", {
+        emptyVec, fnOwner, fnSpanCall,
+        carrierBind("view", viewKey, "%t0", fnSpan),
+        useCarrier("view", viewKey), redefine("fs", xKey),
+        use("fs", xKey), drop("fs", xKey), ret(),
+    })});
+    expect(definite(allFindings(fnSpanClean)) == 0,
+           "Vec[fn] owner mutate after Span[fn] last use passes");
+
     // A user method returning a borrow of its receiver
     // (`box.view() -> ref Array[Int32, 3]`): lowering puts the
     // receiver in args[0], not builtinReceiver, so the stamped

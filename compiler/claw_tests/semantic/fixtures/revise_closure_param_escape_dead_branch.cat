@@ -1,0 +1,32 @@
+// A store in a constant-dead branch never executes, so it
+// is not an escape: the MIR param-escape summary judges no
+// unreachable block (literal branch edges prune in the MIR
+// CFG), and admission prunes the same edge, so `check` and
+// `build` agree. The live conditional store is the
+// dangerous pair (revise_bad_closure_escape_cond_store).
+fn stash_dead(f: fn() -> USize) -> Vec[fn() -> USize] {
+    var fs: Vec[fn() -> USize] = vec[]
+    if false { fs.push(f) }
+    return fs
+}
+
+fn stash_dead_else(f: fn() -> USize) -> Vec[fn() -> USize] {
+    var fs: Vec[fn() -> USize] = vec[]
+    if true { println(1) } else { fs.push(f) }
+    return fs
+}
+
+fn stash_not_true(f: fn() -> USize) -> Vec[fn() -> USize] {
+    var fs: Vec[fn() -> USize] = vec[]
+    if not true { fs.push(f) }
+    return fs
+}
+
+fn main() -> Int32 {
+    val text = "alpha".to_string()
+    println(stash_dead(|| text.len()).len())
+    println(stash_dead_else(|| text.len()).len())
+    println(stash_not_true(|| text.len()).len())
+    println(text.as_str())
+    return 0
+}

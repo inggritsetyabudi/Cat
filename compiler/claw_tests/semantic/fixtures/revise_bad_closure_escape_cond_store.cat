@@ -1,0 +1,16 @@
+// The live pair of the dead-branch store: a conditional
+// store may execute, so the parameter escapes and the
+// borrow-capture argument rejects at `check` (CAT0202),
+// even when this call passes false.
+fn stash(f: fn() -> USize, flag: Bool) -> Vec[fn() -> USize] {
+    var fs: Vec[fn() -> USize] = vec[]
+    if flag { fs.push(f) }
+    return fs
+}
+
+fn main() -> Int32 {
+    val text = "alpha".to_string()
+    val fs = stash(|| text.len(), false)
+    println(fs.len())
+    return 0
+}

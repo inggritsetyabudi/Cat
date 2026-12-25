@@ -1,0 +1,13 @@
+// The Maybe[Span[fn]] from try_span carries the same owner
+// borrow as the plain Span[fn]: pushing the owner while the
+// Maybe is still live is rejected.
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val maybe = fs.try_span(0, 1)
+    fs.push(|x: Int32| x + 2)
+    pick maybe {
+        Some(view) { println(view[0](41)) }
+        None { println(0) }
+    }
+    return 0
+}

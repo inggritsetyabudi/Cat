@@ -11,7 +11,7 @@
 #include "claw_ir/lir/lir.h"
 #include "claw_ir/mir/mir.h"
 #include "claw_ir/mir/validation/mir_validation.h"
-#include "claw_frontend/ast/builtin_type_names.h"
+#include "claw_driver/driver_fmt.h"
 #include "claw_frontend/lexer/lexer.h"
 #include "claw_frontend/parser/parser.h"
 #include "claw_driver/workspace/workspace.h"
@@ -25,130 +25,9 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <cstdlib>
 #include <fstream>
 
 using namespace claw::driver::driver_detail;
-
-namespace {
-
-// `claw fmt` writes builtin type/contract names in their
-// lowercase surface form (Setya, 2026-12-23): any casing of a
-// builtin name in code (`Int32`, `INT32`, `Vec`, `Show`) becomes
-// `int32` / `vec` / `show`, and a numeric literal suffix follows
-// (`255_UInt8` -> `255_uint8`). Strings, char literals, and
-// comments are preserved byte for byte; user type names are not
-// in the builtin table and never change. The scan is textual,
-// like the rest of fmt: it does not parse, so a builtin spelling
-// in a position the parser would reject is still normalized.
-std::string normalizeBuiltinTypeNames(const std::string& source) {
-    const auto isIdentStart = [](char c) {
-        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
-    };
-    const auto isIdentChar = [&](char c) {
-        return isIdentStart(c) || (c >= '0' && c <= '9');
-    };
-    std::string out;
-    out.reserve(source.size());
-    size_t i = 0;
-    while (i < source.size()) {
-        const char c = source[i];
-        if (c == '/' && i + 1 < source.size() && source[i + 1] == '/') {
-            const size_t end = source.find('\n', i);
-            const size_t stop = end == std::string::npos ? source.size() : end;
-            out += source.substr(i, stop - i);
-            i = stop;
-            continue;
-        }
-        if (c == '/' && i + 1 < source.size() && source[i + 1] == '*') {
-            size_t depth = 0;
-            size_t j = i;
-            while (j < source.size()) {
-                if (source[j] == '/' && j + 1 < source.size() &&
-                    source[j + 1] == '*') {
-                    ++depth;
-                    j += 2;
-                } else if (source[j] == '*' && j + 1 < source.size() &&
-                           source[j + 1] == '/') {
-                    --depth;
-                    j += 2;
-                    if (depth == 0) {
-                        break;
-                    }
-                } else {
-                    ++j;
-                }
-            }
-            out += source.substr(i, j - i);
-            i = j;
-            continue;
-        }
-        if (c == '"' || c == '\'') {
-            size_t j = i + 1;
-            while (j < source.size() && source[j] != c &&
-                   source[j] != '\n') {
-                if (source[j] == '\\' && j + 1 < source.size()) {
-                    ++j;
-                }
-                ++j;
-            }
-            if (j < source.size() && source[j] == c) {
-                ++j;
-            }
-            out += source.substr(i, j - i);
-            i = j;
-            continue;
-        }
-        if (isIdentStart(c)) {
-            size_t j = i;
-            while (j < source.size() && isIdentChar(source[j])) {
-                ++j;
-            }
-            const std::string word = source.substr(i, j - i);
-            if (const auto canonical =
-                    claw::frontend::canonicalBuiltinTypeName(word)) {
-                out += *claw::frontend::builtinTypeSurfaceName(*canonical);
-            } else {
-                out += word;
-            }
-            i = j;
-            continue;
-        }
-        if (c >= '0' && c <= '9') {
-            size_t j = i;
-            while (j < source.size() &&
-                   (isIdentChar(source[j]) || source[j] == '.')) {
-                // A '.' only continues the literal when a digit
-                // follows (1.25), never a member access (1.to).
-                if (source[j] == '.' &&
-                    (j + 1 >= source.size() || source[j + 1] < '0' ||
-                     source[j + 1] > '9')) {
-                    break;
-                }
-                ++j;
-            }
-            std::string literal = source.substr(i, j - i);
-            const size_t underscore = literal.rfind('_');
-            if (underscore != std::string::npos && underscore + 1 < literal.size()) {
-                const std::string suffix = literal.substr(underscore + 1);
-                if (const auto canonical =
-                        claw::frontend::canonicalBuiltinTypeName(suffix)) {
-                    literal = literal.substr(0, underscore + 1) +
-                              *claw::frontend::builtinTypeSurfaceName(
-                                  *canonical);
-                }
-            }
-            out += literal;
-            i = j;
-            continue;
-        }
-        out += c;
-        ++i;
-    }
-    return out;
-}
-
-} // namespace
 
 int main(int argc, char** argv) {
     const bool requestedBuild = argc > 1 &&
@@ -156,27 +35,111 @@ int main(int argc, char** argv) {
          std::string_view(argv[1]) == "run");
     BuildProgress buildProgress(requestedBuild);
 
-    if (argc == 2) {
-        const std::string_view only(argv[1]);
-        if (only == "--help" || only == "-h" || only == "help") {
-            printUsage();
-            return 0;
-        }
-        if (only == "--version" || only == "-V" || only == "version") {
+    // Help/version/unknown-command surface, before any command runs:
+    //   claw --help | -h | help            global help, stdout, exit 0
+    //   claw help <command>                command help, stdout, exit 0
+    //   claw <command> --help | -h         command help, stdout, exit 0
+    //   claw --version | -V | version      version, stdout, exit 0
+    // Anything else unknown is a usage error: a named error line
+    // (with a did-you-mean for a near command typo) plus help, on
+    // stderr, exit 1. Color follows the destination stream.
+    const auto printVersion = []() {
 #ifndef CLAW_VERSION
 #define CLAW_VERSION "unknown"
 #endif
-            // Version comes from CMake project(VERSION ...) in the root
-            // CMakeLists.txt (single source); the surface note is a
-            // milestone claim, kept separate from the version number.
+        // Version comes from CMake project(VERSION ...) in the root
+        // CMakeLists.txt (single source); the surface note is a
+        // milestone claim, kept separate from the version number.
 #ifdef CLAW_ENABLE_LLVM_OBJECT
-            std::cout << "claw (C@ compiler) " CLAW_VERSION
-                         " (development build; language surface v0.1-v0.3; LLVM backend)\n";
+        std::cout << "claw (C@ compiler) " CLAW_VERSION
+                     " (development build; language surface v0.1-v0.3; LLVM backend)\n";
 #else
-            std::cout << "claw (C@ compiler) " CLAW_VERSION
-                         " (development build; language surface v0.1-v0.3; no-LLVM frontend-only variant)\n";
+        std::cout << "claw (C@ compiler) " CLAW_VERSION
+                     " (development build; language surface v0.1-v0.3; no-LLVM frontend-only variant)\n";
 #endif
+    };
+    const auto unknownCommand = [](std::string_view raw) {
+        std::cerr << cliErrorPrefix() << "unknown command '" << raw << "'\n";
+        if (const std::string suggestion = suggestCommand(raw);
+            !suggestion.empty()) {
+            std::cerr << cliHelpPrefix() << "did you mean 'claw " << suggestion
+                      << "'?\n";
+        }
+        printUsage(true);
+        return 1;
+    };
+    if (argc == 1) {
+        printUsage(true);
+        return 1;
+    }
+    {
+        const std::string_view first(argv[1]);
+        if (first == "--help" || first == "-h") {
+            if (argc == 2) {
+                printUsage();
+                return 0;
+            }
+            std::cerr << cliErrorPrefix() << "unexpected argument '"
+                      << argv[2] << "' after '" << first << "'\n"
+                      << cliHelpPrefix()
+                      << "use 'claw --help' for global help or 'claw help "
+                         "<command>' for one command\n";
+            printUsage(true);
+            return 1;
+        }
+        if (first == "help") {
+            if (argc == 2) {
+                printUsage();
+                return 0;
+            }
+            if (argc > 3) {
+                std::cerr << cliErrorPrefix() << "unexpected argument '"
+                          << argv[3] << "' after 'claw help " << argv[2]
+                          << "'\n"
+                          << cliHelpPrefix()
+                          << "use 'claw help <command>' with one command\n";
+                printUsage(true);
+                return 1;
+            }
+            if (std::string_view(argv[2]) == "--help" ||
+                std::string_view(argv[2]) == "-h") {
+                printCommandHelp("help");
+                return 0;
+            }
+            const std::string topic = helpTopicForCommand(argv[2]);
+            if (topic.empty()) {
+                return unknownCommand(argv[2]);
+            }
+            printCommandHelp(topic);
             return 0;
+        }
+        if (first == "--version" || first == "-V" || first == "version") {
+            if (argc == 3 && (std::string_view(argv[2]) == "--help" ||
+                              std::string_view(argv[2]) == "-h")) {
+                printCommandHelp("version");
+                return 0;
+            }
+            if (argc == 2) {
+                printVersion();
+                return 0;
+            }
+            std::cerr << cliErrorPrefix() << "unexpected argument '"
+                      << argv[2] << "' after '" << first << "'\n"
+                      << cliHelpPrefix()
+                      << "use 'claw --version' on its own\n";
+            printUsage(true);
+            return 1;
+        }
+        const std::string topic = helpTopicForCommand(first);
+        if (topic.empty()) {
+            return unknownCommand(first);
+        }
+        for (int i = 2; i < argc; ++i) {
+            const std::string_view arg(argv[i]);
+            if (arg == "--help" || arg == "-h") {
+                printCommandHelp(topic);
+                return 0;
+            }
         }
     }
     const bool isRun = argc > 1 && std::string_view(argv[1]) == "run";
@@ -185,192 +148,84 @@ int main(int argc, char** argv) {
         const std::string_view cmd(argv[1]);
         fs::path target = argc > 2 ? argv[2] : ".";
         if (cmd == "clean") {
-            std::string mode = "default";
-            bool modeSeen = false, targetSeen = false;
-            target = ".";
-            for (int i = 2; i < argc; ++i) {
-                const std::string_view arg(argv[i]);
-                if (arg == "--cache" || arg == "--all") {
-                    if (modeSeen) { std::cerr << "claw clean: give only one of --cache or --all.\nUsage: claw clean [--cache | --all] [path]\n"; return 1; }
-                    modeSeen = true; mode = arg;
-                } else if (!arg.empty() && arg.front() == '-') {
-                    std::cerr << "claw clean: unknown option " << arg << ".\nUsage: claw clean [--cache | --all] [path]\n"; return 1;
-                } else if (targetSeen) {
-                    std::cerr << "claw clean: unexpected extra argument '" << arg << "'.\nUsage: claw clean [--cache | --all] [path]\n"; return 1;
-                } else { targetSeen = true; target = arg; }
-            }
-            std::error_code targetEc;
-            if (!fs::exists(target, targetEc)) {
-                std::cerr << "claw clean: path does not exist: " << target.string() << "\n"; return 1;
-            }
-            fs::path root = fs::is_regular_file(target) ? target.parent_path() : target;
-            if (root.empty()) root = ".";
-            std::error_code ec; size_t removed = 0;
-            const fs::path buildDir = root / "target" / "build";
-            if (mode == "--cache") {
-                const fs::path cacheDir = buildDir / "cache";
-                if (fs::exists(cacheDir)) removed += fs::remove_all(cacheDir, ec);
-            } else if (mode == "--all") {
-                if (fs::exists(root / "target")) removed += fs::remove_all(root / "target", ec);
-                if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
-            } else {
-                for (const char* sub : {"debug", "release"}) {
-                    if (fs::exists(root / "target" / sub)) removed += fs::remove_all(root / "target" / sub, ec);
-                }
-                if (fs::exists(root / "build")) removed += fs::remove_all(root / "build", ec);
-            }
-            if (ec) { std::cerr << "claw clean: failed to remove artifacts under " << root.string() << ": " << ec.message() << "\n"; return 1; }
-            std::cout << "Removed " << removed << (removed == 1 ? " build artifact from " : " build artifacts from ") << buildDir.string() << "\n";
-            return 0;
+            return runCleanCommand(argc, argv);
         }
-        // fmt: idempotent brace-indent formatter, preserves strings/comments
-        // text, and writes builtin type names in lowercase surface form.
-        bool checkOnly = false; bool fmtTargetSeen = false; target = ".";
-        for (int i = 2; i < argc; ++i) {
-            const std::string_view arg(argv[i]);
-            if (arg == "--check") {
-                if (checkOnly) { std::cerr << "claw fmt: --check was given more than once.\nUsage: claw fmt [path] [--check]\n"; return 1; }
-                checkOnly = true;
-            } else if (!arg.empty() && arg.front() == '-') {
-                std::cerr << "claw fmt: unknown option " << arg << ".\nUsage: claw fmt [path] [--check]\n"; return 1;
-            } else if (fmtTargetSeen) {
-                std::cerr << "claw fmt: unexpected extra argument '" << arg << "'.\nUsage: claw fmt [path] [--check]\n"; return 1;
-            } else { fmtTargetSeen = true; target = arg; }
-        }
-        if (!fs::exists(target)) { std::cerr << "claw fmt: path does not exist: " << target.string() << "\n"; return 1; }
-        std::vector<fs::path> files;
-        if (fs::is_directory(target)) {
-            for (const auto& e : fs::recursive_directory_iterator(target))
-                if (e.is_regular_file() && e.path().extension() == ".cat") files.push_back(e.path());
-        } else files.push_back(target);
-        int changed = 0;
-        for (const auto& file : files) {
-            std::ifstream rawIn(file);
-            if (!rawIn) { std::cerr << "claw fmt: cannot read file: " << file.string() << "\n"; return 1; }
-            const std::string original((std::istreambuf_iterator<char>(rawIn)), std::istreambuf_iterator<char>());
-            std::istringstream in(normalizeBuiltinTypeNames(original));
-            std::string line, out; int depth = 0; bool blank = false;
-            auto braceDelta = [](const std::string& l) {
-                int d = 0; bool str = false;
-                for (size_t i = 0; i < l.size(); ++i) {
-                    if (l[i] == '"' && (i == 0 || l[i-1] != '\\')) str = !str;
-                    if (str) continue;
-                    if (l[i] == '/' && i + 1 < l.size() && l[i+1] == '/') break;
-                    if (l[i] == '{') ++d; else if (l[i] == '}') --d;
-                }
-                return d;
-            };
-            while (std::getline(in, line)) {
-                size_t b = line.find_first_not_of(" \t\r");
-                std::string trimmed = b == std::string::npos ? "" : line.substr(b);
-                while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\t' || trimmed.back() == '\r')) trimmed.pop_back();
-                if (trimmed.empty()) { if (!blank && !out.empty()) out += "\n"; blank = true; continue; }
-                blank = false;
-                int useDepth = depth - (trimmed[0] == '}' ? 1 : 0);
-                if (useDepth < 0) useDepth = 0;
-                out += std::string(useDepth * 4, ' ') + trimmed + "\n";
-                depth += braceDelta(trimmed);
-                if (depth < 0) depth = 0;
-            }
-            if (original != out) {
-                ++changed;
-                if (!checkOnly) { std::ofstream o(file); o << out; if (!o) { std::cerr << "claw fmt: cannot write file: " << file.string() << "\n"; return 1; } }
-            }
-        }
-        std::cout << (checkOnly ? "Would format " : "Formatted ") << changed
-                      << (changed == 1 ? " file\n" : " files\n");
-        return (checkOnly && changed > 0) ? 1 : 0;
+        return claw::driver::runFmtCommand(argc, argv);
     }
     if (argc > 1 && std::string_view(argv[1]) == "init") {
-        if (argc > 3 || (argc > 2 && std::string_view(argv[2]).rfind("-", 0) == 0)) {
-            std::cerr << "Usage: claw init [folder]\n"; return 1;
-        }
-        const std::filesystem::path dir = argc > 2 ? argv[2] : ".";
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        if (ec || !std::filesystem::is_directory(dir)) {
-            std::cerr << "claw init: cannot create project folder: " << dir.string() << "\n"; return 1;
-        }
-        const auto manifest = dir / "claw.toml";
-        const auto entry = dir / "src" / "main.cat";
-        if (std::filesystem::exists(manifest)) {
-            std::cerr << "claw init: " << manifest.string() << " already exists; this folder is already a Claw project.\n";
-            return 1;
-        }
-        std::string name = std::filesystem::absolute(dir).filename().string();
-        if (name.empty()) name = "app";
-        std::filesystem::create_directories(dir / "src", ec);
-        if (ec || !std::filesystem::is_directory(dir / "src")) { std::cerr << "claw init: cannot create folder: " << (dir / "src").string() << "\n"; return 1; }
-        { std::ofstream out(manifest); out << "[project]\nname = \"" << name << "\"\nversion = \"0.1.0\"\nedition = \"2025\"\nlicense = \"MIT\"\nentry = \"src/main.cat\"\n\n[dependencies]\n"; if (!out) { std::cerr << "claw init: cannot write file: " << manifest.string() << "\n"; return 1; } }
-        if (!std::filesystem::exists(entry)) {
-            std::ofstream out(entry);
-            out << "fn main() -> Int32 {\n    println(\"Hello, Cat!\")\n    return 0\n}\n";
-            if (!out) { std::cerr << "claw init: cannot write file: " << entry.string() << "\n"; return 1; }
-        }
-        std::cout << "Created project " << name << " (" << manifest.string() << ", " << entry.string() << ")\n";
-        return 0;
+        return runInitCommand(argc, argv);
     }
-    if (argc < 3 && !isRun) {
-        if (requestedBuild) {
-            printBuildError("Usage: claw build [--release] [--native-backend=<backend>] <input> [output]");
-            printBuildFailure("<input>");
-        } else {
-            printUsage(true);
-        }
-        return 1;
-    }
-
     const std::string rawCommand = argv[1];
     const std::string command = canonicalizeCommand(rawCommand);
-    if (command.empty()) {
-        std::cerr << "error: unknown command '" << rawCommand << "'\n";
-        printUsage(true);
-        return 1;
-    }
+    const std::string topic = helpTopicForCommand(rawCommand);
     claw::driver::NativeBuildProfile buildProfile = claw::driver::NativeBuildProfile::Debug;
-    // Product default (Setya, 13 Dec 2026): llvm-direct-lld, no
-    // external clang, the only backend. Any other
-    // --native-backend value is an unknown build option below.
+    // There is exactly one native backend (direct LLVM module
+    // construction, IR runtime, in-process LLD, no external clang)
+    // and no flag selects it: a one-choice flag would be a second
+    // way to say the default. Every unrecognized option -- on
+    // build, run, and every other verb alike -- is the generic
+    // unknown-option error below, tutoring the one usage form.
+    const bool releaseAllowed = command == "build" || command == "llvm";
+    const std::string usageForm =
+        isRun ? "claw run [--release] [input] [output]"
+              : command == "build"
+                    ? "claw build [--release] <input> [output]"
+                    : command == "llvm" ? "claw llvm [--release] <input>"
+                                        : "claw " + topic + " <input>";
+    const auto usageError = [&](const std::string& message) {
+        if (command == "build") {
+            printBuildError(message);
+            std::cerr << cliHelpPrefix() << "use '" << usageForm << "'\n";
+        } else {
+            std::cerr << cliErrorPrefix() << message << "\n";
+            printCommandHelp(topic, true);
+        }
+        return 1;
+    };
     std::vector<std::string> positional;
-    bool backendFlagSeen = false;
     bool releaseFlagSeen = false;
     for (int i = 2; i < argc; ++i) {
         const std::string_view arg(argv[i]);
-        const bool isBackendFlag = command == "build" &&
-            arg == "--native-backend=llvm-direct-lld";
-        if (command == "build" && arg == "--release" && releaseFlagSeen) {
-            printBuildError("option --release was given more than once");
-            printBuildFailure(positional.empty() ? "<input>" : positional[0]);
-            return 1;
-        } else if (isBackendFlag && backendFlagSeen) {
-            // A wrapper appending its own backend must not silently
-            // change the toolchain the user asked for.
-            printBuildError("option " + std::string(arg) +
-                            " was given more than once (--native-backend may be given only once)");
-            printBuildFailure(positional.empty() ? "<input>" : positional[0]);
-            return 1;
-        } else if (command == "build" && arg == "--release") {
+        if (releaseAllowed && arg == "--release") {
+            if (releaseFlagSeen) {
+                const int rc = usageError(
+                    "option --release was given more than once");
+                if (command == "build") {
+                    printBuildFailure(positional.empty() ? "<input>"
+                                                        : positional[0]);
+                }
+                return rc;
+            }
             releaseFlagSeen = true;
             buildProfile = claw::driver::NativeBuildProfile::Release;
-        } else if (command == "build" && arg == "--native-backend=llvm-direct-lld") {
-            backendFlagSeen = true;
-        } else if (command == "build" && arg.size() > 1 && arg.front() == '-') {
-            printBuildError("unknown build option " + std::string(arg));
-            printBuildFailure(positional.empty() ? "<input>" : positional[0]);
-            return 1;
+        } else if (arg.size() > 1 && arg.front() == '-') {
+            const int rc = usageError(
+                std::string(command == "build" ? "unknown build option "
+                                               : "unknown option ") +
+                std::string(arg) + " for 'claw " + topic + "'");
+            if (command == "build") {
+                printBuildFailure(positional.empty() ? "<input>"
+                                                    : positional[0]);
+            }
+            return rc;
         } else {
             positional.emplace_back(arg);
         }
     }
-    if ((!isRun && positional.empty()) || positional.size() > 2 ||
-        (command != "build" && positional.size() > 1)) {
+    const size_t maxPositional = command == "build" ? 2 : 1;
+    if ((!isRun && positional.empty()) ||
+        positional.size() > maxPositional) {
+        const std::string message =
+            positional.empty()
+                ? "missing <input> for 'claw " + topic + "'"
+                : "unexpected extra argument '" +
+                      positional[maxPositional] + "' for 'claw " + topic +
+                      "'";
+        const int rc = usageError(message);
         if (command == "build") {
-            printBuildError("Usage: claw build [--release] [--native-backend=<backend>] <input> [output]");
             printBuildFailure(positional.empty() ? "<input>" : positional[0]);
-        } else {
-            printUsage(true);
         }
-        return 1;
+        return rc;
     }
 #ifndef CLAW_ENABLE_LLVM_OBJECT
     if (command == "build") {
@@ -404,9 +259,9 @@ int main(int argc, char** argv) {
                 if (sources.size() == 1) {
                     filepath = sources.front().string();
                 } else {
-                    std::cerr << "claw run: no claw.toml in " << target.string()
+                    std::cerr << cliErrorPrefix() << "claw run: no claw.toml in " << target.string()
                               << ", and " << sources.size() << " .cat files found, so the entry point is unknown.\n"
-                              << "Hint: run `claw init " << target.string()
+                              << cliHelpPrefix() << "run `claw init " << target.string()
                               << "` to create a project (claw.toml + main.cat), or run a single file: `claw run file.cat`.\n";
                     return 1;
                 }
@@ -414,11 +269,6 @@ int main(int argc, char** argv) {
         }
     }
     const std::string outputArg = positional.size() == 2 ? positional[1] : std::string{};
-
-    if (command == "doc" && argc != 3) {
-        std::cerr << "Usage: claw doc <source.cat>\n";
-        return 1;
-    }
 
     const auto buildStarted = std::chrono::steady_clock::now();
     buildProgress.setContext(std::filesystem::path(filepath).stem().string() + "::main");
@@ -453,18 +303,82 @@ int main(int argc, char** argv) {
     bool projectWarningsEmitted = false;
     const bool releaseBuild = command == "build" &&
         buildProfile == claw::driver::NativeBuildProfile::Release;
-    const auto emitProjectWarnings = [&]() {
-        if (projectWarningsEmitted ||
-            (projectWarnings.empty() && semanticWarnings.empty())) {
-            projectWarningsEmitted = true;
+    const auto emitProjectWarnings =
+        [&](const std::vector<claw::frontend::Diagnostic>& rootErrors = {}) {
+        if (projectWarningsEmitted) {
             return;
         }
         projectWarningsEmitted = true;
-        buildProgress.beforeMessage();
+        // Cascade suppression (integrasi28), deliberately
+        // narrow: a dead-code warning the root error itself
+        // caused is noise on top of that error -- a typo'd use
+        // (`answr`, did-you-mean 'answer') makes its binding
+        // "unused", an unknown field makes every real field
+        // "never read", a duplicate declaration orphans the
+        // first binding, and an initializer error (overflow
+        // literal) orphans its binding on the same line.
+        // Genuine dead code beside an unrelated error still
+        // shows, in check and in release (the pinned order:
+        // root error, then CAT0301, then CAT0008).
+        const auto quotedName = [](const std::string& message,
+                                   const std::string& marker) {
+            const size_t at = message.find(marker);
+            if (at == std::string::npos) return std::string{};
+            const size_t begin = at + marker.size();
+            const size_t end = message.find('\'', begin);
+            return end == std::string::npos
+                ? std::string{}
+                : message.substr(begin, end - begin);
+        };
+        const auto isCascade = [&](const claw::frontend::Diagnostic& warning) {
+            if (warning.stage != "dead-code") return false;
+            const std::string name = quotedName(warning.message, "'");
+            const std::string shape =
+                quotedName(warning.message, "of shape '");
+            const bool unusedBinding =
+                warning.message.rfind("unused ", 0) == 0 &&
+                warning.message.find("private") == std::string::npos &&
+                warning.message.find("import") == std::string::npos;
+            for (const auto& error : rootErrors) {
+                const std::string errorPath =
+                    error.path.empty() ? diagnosticPath : error.path;
+                if (errorPath != warning.path) continue;
+                if (!name.empty() &&
+                    error.message.find("did you mean") !=
+                        std::string::npos &&
+                    error.message.find(name) != std::string::npos) {
+                    return true;
+                }
+                if (!name.empty() && error.code == "CAT0105" &&
+                    error.message.find(name) != std::string::npos) {
+                    return true;
+                }
+                if (!shape.empty() &&
+                    error.message.find("Unknown field") !=
+                        std::string::npos &&
+                    error.message.find("on type " + shape) !=
+                        std::string::npos) {
+                    return true;
+                }
+                if (unusedBinding && warning.span.line != 0 &&
+                    error.span.line == warning.span.line) {
+                    return true;
+                }
+            }
+            return false;
+        };
         std::vector<claw::frontend::Diagnostic> allWarnings =
             semanticWarnings;
-        allWarnings.insert(allWarnings.end(), projectWarnings.begin(),
-                           projectWarnings.end());
+        for (const auto& warning : projectWarnings) {
+            if (isCascade(warning)) {
+                continue;
+            }
+            allWarnings.push_back(warning);
+        }
+        if (allWarnings.empty()) {
+            return;
+        }
+        buildProgress.beforeMessage();
         if (!releaseBuild) {
             std::cerr << formatDiagnosticsWithSources(
                              allWarnings, diagnosticPath, source,
@@ -512,7 +426,7 @@ int main(int argc, char** argv) {
     try {
         if (command == "doc") {
             if (!std::filesystem::is_regular_file(openedPath) || openedPath.extension() != ".cat") {
-                std::cerr << "claw doc expects a regular .cat source file.\n";
+                std::cerr << cliErrorPrefix() << "claw doc expects a regular .cat source file.\n";
                 return 1;
             }
 
@@ -626,7 +540,7 @@ int main(int argc, char** argv) {
             if (command == "build") buildProgress.advance();
         }
 
-        if (command == "check" || command == "mir" || command == "mir-check" || command == "lir" || command == "llvm" || command == "build") {
+        if (command == "check" || command == "validate" || command == "mir" || command == "mir-check" || command == "lir" || command == "llvm" || command == "build") {
             std::vector<claw::frontend::MirUnitView> units;
             units.reserve(project.units.size());
             for (size_t i = 0; i < project.units.size(); ++i) {
@@ -637,7 +551,7 @@ int main(int argc, char** argv) {
                 project.units[project.entryIndex].path.filename() == "main.cat" &&
                 project.units[project.entryIndex].path.parent_path().lexically_normal() == project.packageRoot.lexically_normal();
 
-            if (command == "check") {
+            if (command == "check" || command == "validate") {
                 // `claw check` runs the same MIR gate as build
                 // (MS-06): lower every unit exactly as the build
                 // path does and enforce the definite findings, so
@@ -656,13 +570,30 @@ int main(int argc, char** argv) {
                 // imported module points at that module's file
                 // here and at the MIR -> LIR boundary build uses,
                 // with no per-command path map to keep in sync.
+                // `claw validate` is exactly this gate plus the
+                // required entry point validateEntryPoint already
+                // enforced above; it used to return success before
+                // this branch, so the Maybe temporary escape was
+                // CAT0202 in check/build yet validate exited 0.
                 const auto program = claw::frontend::buildMirProgram(
                     project.units[project.entryIndex].ast->name, units);
                 claw::frontend::mir_analysis::enforceMirCheck(program);
                 emitProjectWarnings();
-                std::cout << "Check passed for module: "
-                          << project.units[project.entryIndex].ast->name
-                          << "\n";
+                if (command == "validate") {
+                    std::cout << "Workspace graph validated";
+                    if (project.config.has_value()) {
+                        std::cout << " for project " << project.config->name
+                                  << " (edition " << project.config->edition
+                                  << ")";
+                    }
+                    std::cout << ", entry module: "
+                              << project.units[project.entryIndex].ast->name
+                              << "\n";
+                } else {
+                    std::cout << "Check passed for module: "
+                              << project.units[project.entryIndex].ast->name
+                              << "\n";
+                }
             } else if (command == "mir") {
                 std::string mirText;
                 if (emitWholeProject) {
@@ -706,27 +637,32 @@ int main(int argc, char** argv) {
                 std::cout << lirText;
             } else if (command == "llvm") {
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
-                // Fase 4: inspection prints exactly what the default
-                // build lowers -- same LIR, same admission, same
-                // direct builder, debug profile. A form admission
-                // rejects is rejected here with the same diagnostic,
-                // never displayed as if it could be built.
+                // Inspection prints exactly what a build lowers --
+                // same LIR, same admission, same direct builder.
+                // Without --release: the verified program IR of a
+                // debug build. With --release: the exact merged
+                // whole-program module a release build links, under
+                // release-build admission. A form admission rejects
+                // is rejected here with the same diagnostic, never
+                // displayed as if it could be built. Nothing is
+                // written to disk; redirect stdout to save the IR.
                 const auto lir = claw::frontend::buildLirProgram(
                     project.units[project.entryIndex].ast->name, units);
                 std::string irText;
                 try {
                     irText = claw::codegen::emitDirectNativeIr(
-                        lir, false, claw::driver::moduleSourcePaths(project));
+                        lir, releaseFlagSeen,
+                        claw::driver::moduleSourcePaths(project));
                 } catch (const std::exception& error) {
                     const std::string message = error.what();
                     if (message.rfind("unsupported for native compilation:", 0) != 0) {
                         throw;
                     }
                     throw std::runtime_error(
-                        message + " The 'llvm-direct-lld' backend (the default) "
-                        "supports a defined subset of the language today; this "
-                        "program uses something outside that subset. No "
-                        "fallback was attempted.");
+                        message + " The native backend (the only backend; "
+                        "no external clang) supports a defined subset of "
+                        "the language today; this program uses something "
+                        "outside that subset. No fallback was attempted.");
                 }
                 emitProjectWarnings();
                 std::cout << irText;
@@ -763,10 +699,11 @@ int main(int argc, char** argv) {
                             throw;
                         }
                         throw std::runtime_error(
-                            message + " The 'llvm-direct-lld' backend (the default) "
-                            "supports a defined subset of the language today; this "
-                            "program uses something outside that subset. No "
-                            "fallback was attempted.");
+                            message + " The native backend (the only "
+                            "backend; no external clang) supports a defined "
+                            "subset of the language today; this program uses "
+                            "something outside that subset. No fallback was "
+                            "attempted.");
                     }
 #endif
                     (void)lir; // admission input; unused in the frontend-only variant
@@ -785,6 +722,7 @@ int main(int argc, char** argv) {
                     project.units[project.entryIndex].ast->name,
                     units,
                     outputPath,
+                    !outputArg.empty(),
                     buildProfile,
                     [&buildProgress](claw::driver::NativeBuildStage stage) {
                         buildProgress.stage(stage);
@@ -843,9 +781,11 @@ int main(int argc, char** argv) {
                                   << "     Running " << shownPath << "\n";
                     }
                     std::cerr.flush(); std::cout.flush();
-                    const std::string cmd = "\"" + absoluteBuilt.string() + "\"";
-                    const int rc = std::system(cmd.c_str());
-                    return rc == 0 ? 0 : 1;
+                    // Exec directly, never through a shell, and
+                    // forward the program's exit status (or death
+                    // by the same signal) exactly; see
+                    // driver_run.cpp.
+                    return runBuiltProgram(absoluteBuilt);
                 }
                 const std::string output = "     Output " + std::filesystem::absolute(builtPath).string();
                 if (diagnosticColorEnabled()) {
@@ -857,29 +797,19 @@ int main(int argc, char** argv) {
             }
             return 0;
         }
-        if (command == "validate") {
-            emitProjectWarnings();
-            std::cout << "Workspace graph validated";
-            if (project.config.has_value()) {
-                std::cout << " for project " << project.config->name
-                          << " (edition " << project.config->edition << ")";
-            }
-            std::cout << ", entry module: "
-                      << project.units[project.entryIndex].ast->name << "\n";
-            return 0;
-        }
 
         emitProjectWarnings();
         std::cout << "Check passed for module: " << project.units[project.entryIndex].ast->name
                   << "\n";
     } catch (const claw::frontend::DiagnosticError& e) {
         // Primary stage errors first, then the project warnings
-        // (promoted errors in a release build): dead code neither
-        // hides the real error nor is swallowed by it, and the
-        // once-only emitter keeps either from being duplicated.
+        // (promoted errors in a release build), with dead-code
+        // cascade in the erroring module suppressed (see
+        // emitProjectWarnings). The once-only emitter keeps
+        // either from being duplicated.
         buildProgress.beforeMessage();
         std::cerr << formatDiagnosticsWithSources(e.diagnostics(), diagnosticPath, source, command == "build") << "\n";
-        emitProjectWarnings();
+        emitProjectWarnings(e.diagnostics());
         if (command == "build") printBuildFailure(buildName);
         buildProgress.fail("build failed; see the errors above");
         return 1;

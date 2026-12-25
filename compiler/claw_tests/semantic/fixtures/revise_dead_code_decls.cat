@@ -1,8 +1,10 @@
 // CAT0301 unused private declarations: every declaration below
 // is provably dead from this module alone. A private shape,
 // choice, contract, or static can only be referenced here, so
-// zero reachable references is proof. `Point`, `Route`, and the
-// constructed variant `left` must NOT be reported.
+// zero reachable references is proof. `Point`, `Route`, the
+// constructed variant `left`, and the pick-handled variants
+// `right`/`up` must NOT be reported (integrasi28: handling a
+// variant is a use); `extra`, mentioned nowhere, must be.
 shape UnusedShape {
     x: Int32
 }
@@ -49,6 +51,7 @@ choice Route {
     left
     right(Int32)
     up
+    extra
 }
 
 shape Shadowed {
@@ -69,6 +72,7 @@ fn main() -> Int32 {
         left { println(p.x) }
         right(v) { println(v) }
         up { println(9) }
+        _ { println(10) }
     }
     val shadowed_counter: Int32 = 9
     println(identity(3) + shadowed_counter)

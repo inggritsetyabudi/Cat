@@ -395,7 +395,19 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 if (it->second.type.isUnknown() && !assignedValueType.isUnknown() && !assignedValueType.isOpaqueExternal()) {
                     it->second.type = assignedValueType;
                 }
-                const bool consumeValue = !isBorrowCarrierType(it->second.type) && assignedValueType.isOwned();
+                // A write-through into borrowed storage moves
+                // an owned right-hand side in, exactly like a
+                // field store; only a carrier rebind/acquisition
+                // leaves the value unconsumed.
+                const auto* rhsBorrow =
+                    dynamic_cast<const BorrowExpr*>(assign->value.get());
+                const bool writeThroughValue = semantic &&
+                    semantic->isRefMutWriteThrough(
+                        it->second.type, assignedValueType,
+                        rhsBorrow && rhsBorrow->isMutable);
+                const bool consumeValue = assignedValueType.isOwned() &&
+                    (!isBorrowCarrierType(it->second.type) ||
+                     writeThroughValue);
                 checkExpr(assign->value.get(), consumeValue);
             } else if (assign->value) {
                 checkExpr(assign->value.get(), assignedValueType.isOwned());
@@ -423,24 +435,28 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     }
                 }
 
-                // Assigning through a `ref mut` scalar carrier writes
-                // to the borrowed storage (the sema
-                // writeThroughRefMutScalar predicate), and compound
-                // assignment never rebinds either. Both keep the
-                // carrier's lexical borrow live: releasing it here
-                // let a second `ref mut`, an arena/pool `reset`, or
-                // any other exclusive use alias the still-live
-                // carrier. Only a plain `=` rebind of a carrier (a
-                // read-only `ref`, a Span, a Result carrier) releases
-                // the old borrow and acquires the new one.
-                const bool writeThroughRefMutScalar =
-                    state.type.viewKind == "ref mut" &&
-                    !assignedValueType.isView() &&
-                    (isNumericTypeName(state.type.name) ||
-                     state.type.name == "Bool" || state.type.name == "Char");
+                // Assigning through a `ref mut` carrier writes
+                // to the borrowed storage (the shared sema
+                // isRefMutWriteThrough predicate: an owned/plain
+                // replacement value, or a plain value copying
+                // out of another borrow in the swap form), and
+                // compound assignment never rebinds either. Both
+                // keep the carrier's lexical borrow live:
+                // releasing it here let a second `ref mut`, an
+                // arena/pool `reset`, or any other exclusive use
+                // alias the still-live carrier. Only a plain `=`
+                // rebind of a carrier (a read-only `ref`, a
+                // Span, a Result carrier) releases the old
+                // borrow and acquires the new one.
+                const auto* rhsBorrow =
+                    dynamic_cast<const BorrowExpr*>(assign->value.get());
+                const bool writeThroughRefMut = semantic &&
+                    semantic->isRefMutWriteThrough(
+                        state.type, assignedValueType,
+                        rhsBorrow && rhsBorrow->isMutable);
                 const bool writeThroughCarrier =
                     isBorrowCarrierType(state.type) &&
-                    (assign->op != "=" || writeThroughRefMutScalar);
+                    (assign->op != "=" || writeThroughRefMut);
 
                 // Deferred `val` (Setya, 2026-12-22): the plain
                 // `=` assignment that initializes it is legal
@@ -483,11 +499,31 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     assignedValueType.viewKind == "ref mut" &&
                     state.storageState != StorageState::Uninitialized &&
                     (state.isMutableStorage || !state.declaredUninitialized)) {
-                    reportError(
-                        assign,
-                        "Cannot rebind `ref mut` view binding '" + ident->name +
-                            "' to a different value. Hint: bind a new view with a new `val` in a narrower scope, or write through the existing view with `" +
-                            ident->name + " = value`.");
+                    ResolvedType peeledType = semantic
+                        ? semantic->refMutPointeeType(state.type)
+                              .value_or(state.type)
+                        : state.type;
+                    peeledType.viewKind.clear();
+                    peeledType.viewScope.clear();
+                    if (!rhsBorrow && semantic &&
+                        !semantic->isPlainCopyType(peeledType)) {
+                        // The swap form with an owned pointee:
+                        // copying it out would move out of
+                        // borrowed storage (the sema message).
+                        reportError(
+                            assign,
+                            "Cannot copy owned `" + peeledType.describe() +
+                                "` out of a borrow into '" + ident->name +
+                                "': that would move out of borrowed storage. Hint: "
+                                "move an owned value in with `" +
+                                ident->name + " = value` instead.");
+                    } else {
+                        reportError(
+                            assign,
+                            "Cannot rebind `ref mut` view binding '" + ident->name +
+                                "' to a different value. Hint: bind a new view with a new `val` in a narrower scope, or write through the existing view with `" +
+                                ident->name + " = value`.");
+                    }
                 }
                 // Writing through a carrier reads the carrier
                 // itself, so a deferred carrier must be acquired
@@ -499,6 +535,53 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
                 if (writeThroughCarrier) {
                     checkWriteThroughCarrier(assign, state);
+                    if (assign->op == "=" && semantic &&
+                        state.type.viewKind == "ref mut" &&
+                        semantic->refMutPointeeType(state.type)) {
+                        ResolvedType peeledType =
+                            *semantic->refMutPointeeType(state.type);
+                        // Replacing the pointee drops the old
+                        // owned value exactly once, at the
+                        // owner's address, after the right-hand
+                        // side has been evaluated (the MIR
+                        // drops-before-statement slot), and the
+                        // store-through reinitializes the slot.
+                        // A plain pointee has nothing to drop; a
+                        // compound assignment computes from the
+                        // old value and never reaches here.
+                        if (peeledType.isOwned() ||
+                            peeledType.isGeneric ||
+                            typeContainsFnDeep(peeledType)) {
+                            recordDropBeforeStmt(
+                                assign, ident->name, peeledType,
+                                ident->backendBindingKey, false);
+                        }
+                        // Storing a value that holds a closure
+                        // into borrowed storage is an escape
+                        // like a field store: adopt the capture
+                        // guard on the carrier and scope-check
+                        // it there, so a borrow-capture closure
+                        // cannot outlive its captures through
+                        // the owner. (A direct borrow-capture
+                        // literal is already rejected by sema;
+                        // an aggregate payload is the route that
+                        // would slip.)
+                        if (typeContainsFnDeep(peeledType) &&
+                            assign->value) {
+                            adoptClosureValue(
+                                assign->value.get(),
+                                state.backendBindingKey,
+                                closureFrameDepth);
+                            if (const auto targetPosition =
+                                    findBindingPosition(
+                                        state.bindingIdentity)) {
+                                checkClosureCarrierScope(
+                                    assign, state.backendBindingKey,
+                                    targetPosition->first,
+                                    ident->name);
+                            }
+                        }
+                    }
                 } else if (isBorrowCarrierType(state.type) ||
                            typeContainsFnDeep(state.type)) {
                     releaseLexicalBorrow(state);
@@ -1024,13 +1107,15 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         if (choiceInfo) {
             std::unordered_set<std::string> visiting;
             const bool hasOwnedPayload = pickTypeContainsOwned(pickedType, visiting);
-            if (hasOwnedPayload) {
-                if (pickedType.isView()) {
-                    reportError(
-                        pick->value.get(),
-                        "Cannot pick an owned payload out of a borrowed `" + pickedType.describe() +
-                            "` value because the branch binding would move data the owner still holds and both would be destroyed. Hint: pick the owning value directly instead of a `ref` view, or handle the value where its owner lives.");
-                } else if (!dynamic_cast<IdentExpr*>(pick->value.get())) {
+            if (hasOwnedPayload && !pickedType.isView()) {
+                // A borrowed scrutinee binds owned payloads as
+                // read-only `ref payload` views (sema assigns the
+                // binding type, registerPickPatternBindings
+                // mirrors it, and the guard borrows below keep
+                // the owner unmutated while a binding is live),
+                // so nothing moves out and nothing is dropped
+                // twice. Only an owned scrutinee is consumed.
+                if (!dynamic_cast<IdentExpr*>(pick->value.get())) {
                     reportError(
                         pick->value.get(),
                         "Cannot pick an owned choice payload from a temporary or projected value. Hint: move the choice into a local variable first.");
@@ -1059,6 +1144,21 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     carrierBorrow = it->second.lexicalBorrow;
                 }
                 scrutineeCarrierKey = ident->backendBindingKey;
+                if (pickBindsBorrowedPayload(pick->branches, pickedType)) {
+                    // The payload binding borrows the owner's
+                    // slot: guard the owner for the whole pick so
+                    // mutating it -- including writing through a
+                    // `ref mut` scrutinee itself -- conflicts
+                    // while the binding is live. A non-ident
+                    // scrutinee acquires the same guard through
+                    // the carrier-candidate path below.
+                    std::vector<BorrowToken> guards =
+                        acquirePickGuardBorrows(
+                            pick->value.get(), scrutineeCarrierKey,
+                            carrierBorrow);
+                    pickBorrows.insert(
+                        pickBorrows.end(), guards.begin(), guards.end());
+                }
             } else {
                 scrutineeCarrierKey = "$pick-scrutinee-" +
                     std::to_string(nextBorrowId);
@@ -1133,6 +1233,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             pick->branches.begin(), pick->branches.end(), [&](const PickBranch& branch) {
                 return hasNestedPattern(branch.pattern.get(), true) ||
                     (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     !pickedType.isView() &&
                      pickTypeContainsOwned(pickedType, ownedVisiting));
             });
         std::optional<std::unordered_map<std::string, TrackedVar>> mergedState;
@@ -1152,7 +1253,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     branch.pattern.get(), pickedType, 0,
                     !pickUsesDecisionTree,
                     carrierBorrow.has_value() ? &*carrierBorrow : nullptr,
-                    scrutineeCarrierKey);
+                    scrutineeCarrierKey, pickedType.isView());
             }
 
             for (auto& stmtInBlock : branch.body->statements) {
