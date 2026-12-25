@@ -143,7 +143,9 @@ private:
     // Deferred bare-case expressions awaiting their sibling /
     // generic-binding expected type, keyed by the expression
     // node; registered by analyzeIfExpr / analyzePickExpr /
-    // analyzeGenericCall, intercepted in analyzeExpr, resolved
+    // analyzeGenericCall and by a collection literal without
+    // an expected element type (its sibling elements are the
+    // determining pool), intercepted in analyzeExpr, resolved
     // (and erased) by the registering frame.
     std::unordered_map<const Expr*, DeferredBareCaseExpr>
         deferredBareCaseExprs;
@@ -322,10 +324,17 @@ private:
     // each result back into `branchTypes` (an unresolved tail
     // becomes Never for unification when a concrete sibling
     // exists, so its CAT0116 root error never swallows a
-    // sibling mismatch whatever the branch order).
+    // sibling mismatch whatever the branch order). The same
+    // resolution serves one collection-literal position pool
+    // (vec/array/set elements, map keys, map values) with
+    // context "collection": the sibling elements determine
+    // the element type, and an unresolved element stays
+    // unknown instead of Never so element-type inference
+    // never adopts it or reports a second mismatch.
     void resolveDeferredBranchTails(
         const std::vector<Expr*>& tails,
-        std::vector<ResolvedType>& branchTypes);
+        std::vector<ResolvedType>& branchTypes,
+        std::string_view context = "sibling");
     bool rejectBareMemberValue(MemberExpr* member, ResolvedType& type);
     bool rejectBareIndexValue(IndexExpr* index, ResolvedType& type);
     bool rejectBareNameCall(CallExpr* call, ResolvedType& type);

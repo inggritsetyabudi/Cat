@@ -900,6 +900,10 @@ run_check_fail "bare case sibling mismatch names both sides" "$FIXTURE_DIR/revis
 run_check_fail "bare case generic argument without binder stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_generic_no_binder.cat" "\`green\` is a case of choice \`Color\`, not a variable"
 run_check_fail "bare case generic mismatch names both sides" "$FIXTURE_DIR/revise_bad_bare_case_generic_mismatch.cat" "this argument's type is inferred as \`Int32\`"
 run_check_fail "bare case generic both arguments bare stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_generic_both_bare.cat" "\`green\` is a case of choice \`Color\`, not a variable"
+run_check_pass "bare case collection sibling inference" "$FIXTURE_DIR/revise_bare_case_collection_sibling.cat"
+run_check_fail "bare case collection both elements bare stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_collection_both_bare.cat" "\`green\` is a case of choice \`Color\`, not a variable"
+run_check_fail "bare case collection mismatch names both sides" "$FIXTURE_DIR/revise_bad_bare_case_collection_mismatch.cat" "but the other elements produce \`Shape\`"
+run_check_fail "bare case map key not determined by value pool" "$FIXTURE_DIR/revise_bad_bare_case_collection_map_pools.cat" "\`green\` is a case of choice \`Color\`, not a variable"
 run_check_fail "generic choice Span carrier is rejected at the annotation" "$FIXTURE_DIR/revise_bad_choice_carrier_generic_span.cat" "Type \`W[Span[Int32]]\` cannot store a borrowed view inside its payload"
 run_check_fail "test_frontend/revise_bad_return_local_ref.cat" "$FIXTURE_DIR/revise_bad_return_local_ref.cat" "Returned ref value must come from one of the function's ref parameters."
 

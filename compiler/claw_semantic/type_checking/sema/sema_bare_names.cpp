@@ -860,17 +860,22 @@ ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
                        " so the case is constructed where that type is "
                        "expected.";
         } else {
-            message += ", but the other branches produce `" +
-                       candidate.describe() +
-                       "`. Hint: make this branch produce `" +
-                       candidate.describe() + "`";
+            const bool collection = context == "collection";
+            message += collection
+                ? ", but the other elements produce `"
+                : ", but the other branches produce `";
+            message += candidate.describe() +
+                       "`. Hint: make this " +
+                       (collection ? "element" : "branch") +
+                       " produce `" + candidate.describe() + "`";
             if (const ChoiceInfo* candidateInfo =
                     lookupChoiceForType(candidate)) {
                 message += " (its cases are " +
                            joinNames(candidateInfo->variantOrder) + ")";
             }
-            message += ", or change the other branches to " +
-                       (ownerType.empty()
+            message += collection ? ", or change the other elements to "
+                                  : ", or change the other branches to ";
+            message += (ownerType.empty()
                             ? std::string("one of those choices")
                             : "`" + ownerType + "`") +
                        ".";
@@ -910,7 +915,8 @@ ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
 
 void SemanticAnalyzer::resolveDeferredBranchTails(
     const std::vector<Expr*>& tails,
-    std::vector<ResolvedType>& branchTypes) {
+    std::vector<ResolvedType>& branchTypes,
+    std::string_view context) {
     std::vector<ResolvedType> candidates;
     for (size_t i = 0; i < tails.size() && i < branchTypes.size(); ++i) {
         if (tails[i] && deferredBareCaseEncountered(tails[i])) {
@@ -947,7 +953,7 @@ void SemanticAnalyzer::resolveDeferredBranchTails(
                 continue;
             }
             const ResolvedType resolved =
-                resolveDeferredBareCase(tails[i], candidates, "sibling");
+                resolveDeferredBareCase(tails[i], candidates, context);
             branchTypes[i] = resolved;
             if (!resolved.isUnknown() && !resolved.isOpaqueExternal() &&
                 resolved.name != "Never") {
@@ -970,8 +976,12 @@ void SemanticAnalyzer::resolveDeferredBranchTails(
         });
     for (const size_t i : pending) {
         const ResolvedType resolved =
-            resolveDeferredBareCase(tails[i], candidates, "sibling");
-        branchTypes[i] = resolved.isUnknown() && hasConcreteCandidate
+            resolveDeferredBareCase(tails[i], candidates, context);
+        // A collection element stays unknown (its root error
+        // is already reported); a branch tail becomes Never
+        // for unification against the concrete sibling.
+        branchTypes[i] = resolved.isUnknown() && hasConcreteCandidate &&
+                context != "collection"
             ? makePlainType("Never")
             : resolved;
     }

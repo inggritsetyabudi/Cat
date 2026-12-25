@@ -130,6 +130,15 @@ ADMITTED = {
         "green\ngreen\nred\ngreen\nred\nnone\ntrue\ngreen\ngreen\n"
         "42\n7\noff\ngreen\ngreen\nred\ngreen\ngreen\ngreen\n"
         "none\ngreen\ngreen\noff\ngreen\nred\nred\n"),
+    # Bare-case collection sibling inference: vec/array/set
+    # elements and map keys/values (separate pools) take the
+    # expected type sibling elements determine, either order;
+    # nested literal, payload case, ambiguous name picked by
+    # the sibling, shadow variable wins. Exact debug/release.
+    "bare-case-collection-native": (
+        FIXTURES / "revise_bare_case_collection_native.cat",
+        "red\ngreen\nblue\ngreen\nred\ngreen\nblue\n2\ntrue\n"
+        "2\n2\ngreen\n2\n20\ngreen\n42\nnone\nblue\n"),
     "string-owner": (
         FIXTURES / "revise_string_owner.cat",
         "static literal\nstatic literal\nstatic literal\nstatic literal\n"

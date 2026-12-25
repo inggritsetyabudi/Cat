@@ -1,0 +1,59 @@
+// Bare-case collection sibling inference: an element of a
+// vec/array/set literal (and a map key or value, each in its
+// own position pool) takes the expected type the sibling
+// elements already determine, in either order -- the same
+// expected-type rule as a branch tail or generic argument.
+// Nested literals, a payload case, an ambiguous name picked
+// by the sibling, and a local variable shadowing a case name
+// (the variable wins) included.
+@derive(Show)
+choice Color { red green blue }
+implements Color with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return pick self { red { 1 } green { 2 } blue { 3 } }
+    }
+}
+implements Color with Equal {
+    fn equal(self: ref, other: ref Color) -> Bool {
+        return pick self {
+            red { other is red }
+            green { other is green }
+            blue { other is blue }
+        }
+    }
+}
+
+@derive(Show)
+choice Shape { none other }
+choice Signal { none level(Int32) }
+fn make() -> Color { return red }
+fn make_shape() -> Shape { return other }
+fn make_signal() -> Signal { return none }
+fn main() -> Int32 {
+    val vec_after = vec[make(), green]
+    val vec_before = vec[green, make()]
+    val array_after = [make(), green, blue]
+    val set_after = set(make(), green)
+    val set_before = set(green, make())
+    val map_value = map{1: make(), 2: green}
+    val map_value_before = map{1: green, 2: make()}
+    val map_key = map{make(): 1, green: 2}
+    val nested = vec[vec[make(), green]]
+    val payload = vec[make_signal(), level(1)]
+    val ambiguous = vec[make_shape(), none]
+    val green: Color = blue
+    val shadowed = vec[make(), green]
+    println(vec_after[1].show())
+    println(vec_before[0].show())
+    println(array_after[2].show())
+    println(set_after.len())
+    println(set_before.len())
+    println(map_value.len())
+    println(map_value_before.len())
+    println(map_key.len())
+    println(nested[0][1].show())
+    println(payload[1] is level)
+    println(ambiguous[1].show())
+    println(shadowed[1].show())
+    return 0
+}
