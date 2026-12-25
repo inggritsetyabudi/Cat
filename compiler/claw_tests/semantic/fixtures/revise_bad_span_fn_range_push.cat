@@ -1,0 +1,11 @@
+// The ranged span form over a Vec[fn] borrows the owner
+// the same way (adversarial repro repro_span_fn_uaf:
+// pushing in a loop under this span reallocated the buffer
+// and the stale element call segfaulted debug and release).
+fn main() -> Int32 {
+    var v: Vec[fn(Int32) -> Int32] = vec[|x| x + 1, |x| x + 2]
+    val s = v.span(0, 2)
+    v.push(|x| x + 1000)
+    println(s[0](41))
+    return 0
+}

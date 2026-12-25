@@ -64,6 +64,18 @@ std::string no_show_default_design_hint(
            "own shape and implement `Default` for the wrapper.";
 }
 
+// A receiver identity the user wrote (`pool`, `holder`) may be
+// named in a diagnostic; a compiler temporary (`%t2`, a field or
+// index projection result) must never leak into one. Returns
+// " 'name'" for a user name and "" for a temporary, so callers
+// write "receiver" + receiver_display(text) + " does not ...".
+std::string receiver_display(const std::string& text) {
+    if (text.empty() || text.front() == '%') {
+        return "";
+    }
+    return " '" + text + "'";
+}
+
 bool default_supported(
     const DirectProgram& program, const std::string& normalized,
     std::unordered_set<std::string>& active) {
@@ -465,8 +477,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         if (starts_with(receiver_type_text, "ref ") &&
             !starts_with(receiver_type_text, "ref mut ")) {
             reject_admission(context.where() + ": builtin '" + tag +
-                "' through shared ref '" + receiver.text +
-                "' is not supported by the native backend yet.");
+                "' through a shared ref" + receiver_display(receiver.text) +
+                " is not supported by the native backend yet.");
         }
         if (collection->kind == DirectTypeKind::Array) {
             const std::string identity =
@@ -479,9 +491,9 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 (definition->kind == Definition::Kind::Param &&
                  !definition->is_address &&
                  receiver_type_text.rfind("ref mut ", 0) != 0)) {
-                reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
-                    receiver.text +
-                    "' does not resolve to a stack object or address "
+                reject_admission(context.where() + ": builtin '" + tag + "' receiver" +
+                    receiver_display(receiver.text) +
+                    " does not resolve to a stack object or address "
                     "parameter (a by-value copy would lose the swap).");
             }
         }
@@ -870,7 +882,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                                         : container->key_type);
         }
         const bool mutating = method == "insert" || method == "remove" ||
-            method == "push" || method == "pop";
+            method == "push" || method == "try_push" ||
+            method == "pop";
         if (mutating) {
             // Growth/removal writes the buffer header back into
             // the owner slot, mirroring Vec.push: the receiver
@@ -882,8 +895,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             if (starts_with(receiver_type_text, "ref ") &&
                 !starts_with(receiver_type_text, "ref mut ")) {
                 reject_admission(context.where() + ": builtin '" + tag +
-                    "' through shared ref '" + receiver.text +
-                    "' is not supported by the native backend yet.");
+                    "' through a shared ref" + receiver_display(receiver.text) +
+                    " is not supported by the native backend yet.");
             }
             const std::string identity =
                 binding_identity(receiver.bindingKey, receiver.text);
@@ -892,8 +905,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 (definition->kind != Definition::Kind::Object &&
                  !definition->is_address)) {
                 reject_admission(context.where() + ": builtin '" + tag +
-                    "' receiver '" + receiver.text +
-                    "' does not resolve to a mutable " +
+                    "' receiver" + receiver_display(receiver.text) +
+                    " does not resolve to a mutable " +
                     (is_set ? "Set" : is_map ? "Map" : "Queue") +
                     " place; bind it to a `var` or pass `ref mut` "
                     "so the change reaches the owner.");
@@ -1031,9 +1044,9 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         if (!definition.has_value() ||
             (definition->kind != Definition::Kind::Object &&
              !definition->is_address)) {
-            reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
-                vec_receiver.text +
-                "' does not resolve to a mutable Vec place; bind the Vec to a "
+            reject_admission(context.where() + ": builtin '" + tag + "' receiver" +
+                receiver_display(vec_receiver.text) +
+                " does not resolve to a mutable Vec place; bind the Vec to a "
                 "`var` or pass `ref mut` so growth reaches the owner.");
         }
         const std::size_t expected_args = tag == "Vec.pop" ? 0 : 1;
@@ -1110,8 +1123,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             normalize_direct_type(static_decl->type) !=
                 strip_direct_ref(receiver_type.normalized)) {
             reject_admission(context.where() +
-                ": builtin 'Pool.take' receiver '" + receiver.text +
-                "' is not a static pool; take() is only for a static "
+                ": builtin 'Pool.take' receiver" + receiver_display(receiver.text) +
+                " is not a static pool; take() is only for a static "
                 "whose type has mutating methods.");
         }
         require_result_type("ref mut " + strip_direct_ref(receiver_type.normalized));
@@ -1169,9 +1182,9 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             if (mutating && (!definition.has_value() ||
                 (definition->kind != Definition::Kind::Object &&
                  !definition->is_address))) {
-                reject_admission(context.where() + ": builtin '" + tag + "' receiver '" +
-                    arena_receiver.text +
-                    "' does not resolve to a Pool place; bind the Pool to a "
+                reject_admission(context.where() + ": builtin '" + tag + "' receiver" +
+                    receiver_display(arena_receiver.text) +
+                    " does not resolve to a Pool place; bind the Pool to a "
                     "`var` or pass `ref mut` so the inline storage "
                     "reaches the owner.");
             }
@@ -1180,8 +1193,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             if (mutating && starts_with(receiver_type_text, "ref ") &&
                 !starts_with(receiver_type_text, "ref mut ")) {
                 reject_admission(context.where() + ": builtin '" + tag +
-                    "' through shared ref '" + arena_receiver.text +
-                    "' is not supported by the native backend yet.");
+                    "' through a shared ref" + receiver_display(arena_receiver.text) +
+                    " is not supported by the native backend yet.");
             }
         }
         const std::string payload_type = arena->element_type;

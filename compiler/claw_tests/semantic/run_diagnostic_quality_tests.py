@@ -20,15 +20,15 @@ from pathlib import Path
 CASES = [
     ("bind_mismatch",
      'fn main() {\n    val x: Int32 = "hello"\n    println(x)\n}\n', True,
-     "error[CAT0101]: Initializer type mismatch for 'x': expected Int32, got ref Str.",
+     "error[CAT0101]: Initializer type mismatch for 'x': expected Int32, got Str.",
      (2, 20, 7), "make this value `Int32`, or change the declared type of 'x'", None),
     ("return_mismatch",
      'fn f() -> Int32 {\n    return "hello"\n}\nfn main() { println(f()) }\n', True,
-     "Return type mismatch in function 'f': expected Int32, got ref Str.",
+     "Return type mismatch in function 'f': expected Int32, got Str.",
      (2, 12, 7), "change the return type of 'f'", None),
     ("assign_mismatch",
      'fn main() {\n    var x: Int32 = 1\n    x = "hello"\n    println(x)\n}\n', True,
-     "Assigned value type mismatch for 'x': expected Int32, got ref Str.",
+     "Assigned value type mismatch for 'x': expected Int32, got Str.",
      (3, 9, 7), "make this value `Int32`", None),
     ("unknown_field",
      "shape Point { x: Int32, y: Int32 }\nfn main() {\n"
@@ -55,7 +55,7 @@ CASES = [
     ("arg_type",
      'fn add(a: Int32, b: Int32) -> Int32 { return a + b }\n'
      'fn main() {\n    println(add(1, "x"))\n}\n', True,
-     "Call argument type mismatch: expected Int32, got ref Str.",
+     "Call argument type mismatch: expected Int32, got Str.",
      (3, 20, 3), "make this value `Int32`, or change the parameter type", None),
     ("duplicate_fn",
      "fn f() -> Int32 { return 1 }\nfn f() -> Int32 { return 2 }\n"
@@ -81,7 +81,7 @@ CASES = [
     ("unused_val",
      "fn main() {\n    val unused_thing: Int32 = 1\n    println(2)\n}\n", False,
      "warning[CAT0301]: unused variable 'unused_thing'",
-     (2, 9, 12), "rename it to '_'", None),
+     (2, 9, 12), "rename it to exactly '_'", None),
     ("unused_shape",
      "shape Unused { x: Int32 }\nfn main() { println(1) }\n", False,
      "warning[CAT0301]: unused private shape 'Unused'",
@@ -120,7 +120,7 @@ CASES = [
      (2, 8, 1), "write a comparison such as `x > 0`", None),
     ("binary_mismatch",
      'fn main() {\n    val x = 1 + "a"\n    println(x)\n}\n', True,
-     "Incompatible arithmetic operands: integer literal and ref Str",
+     "Incompatible arithmetic operands: integer literal and Str",
      (2, 17, 3), "both operands of '+' must have the same type", None),
     ("unknown_variant",
      "choice Color { red green }\nfn main() {\n"
@@ -130,7 +130,7 @@ CASES = [
     ("branch_mismatch",
      'fn main() {\n    val selected = if true {\n        1\n'
      '    } else {\n        "text"\n    }\n    println(selected)\n}\n', True,
-     "Incompatible branch types in if expression: Int32 and ref Str.",
+     "Incompatible branch types in if expression: Int32 and Str.",
      (5, 9, 6), "every branch of a value if expression must produce the same type", None),
     # No removed spelling is special-cased (Setya, 2026-12-23):
     # a word outside the keyword vocabulary is an ordinary
@@ -215,10 +215,195 @@ CASES = [
      None, "annotate the binding, for example "
      "`val value: Color = identity(...)`",
      "CAT0117"),
+    # Integrasi28 diagnostic lane: typo tutors, println help,
+    # syntax tutors, precise spans, one-root-one-error, dead
+    # code cascade suppression, and variant-use dead code.
+    ("lenght_typo_str",
+     'fn main() {\n    val text: Str = "hello"\n'
+     '    println(text.lenght())\n}\n', True,
+     "error[CAT0103]: Type 'Str' does not provide method 'lenght'.",
+     (3, 18, 6), "did you mean `len()`?", "byte-position"),
+    ("lenght_typo_string",
+     'fn main() {\n    val s: String = "hi".to_string()\n'
+     '    println(s.lenght())\n}\n', True,
+     "error[CAT0103]: Type 'String' does not provide method 'lenght'.",
+     (3, 15, 6), "did you mean `len()`?", "byte-position"),
+    ("println_derive_show",
+     "@derive(Show)\nshape Point { x: Int32, y: Int32 }\n"
+     "fn main() {\n    val p = Point { x: 1, y: 2 }\n"
+     "    println(p)\n}\n", True,
+     "error[CAT0101]: Builtin 'println' cannot print value of type Point.",
+     (5, 13, 1), "print its text with `println(value.show())`", None),
+    ("println_maybe",
+     "fn main() {\n    val m: Maybe[Int32] = Some(3)\n"
+     "    println(m)\n}\n", True,
+     "cannot print value of type Maybe[Int32].",
+     (3, 13, 1), "handle the `Maybe` first", None),
+    ("println_vec",
+     "fn main() {\n    var values = vec[1, 2, 3]\n"
+     "    println(values)\n}\n", True,
+     "cannot print value of type Vec[Int32].",
+     (3, 13, 6), "scan item over values", None),
+    ("semicolon_tutor",
+     "fn main() {\n    val x = 1;\n    println(x)\n}\n", True,
+     "error[CAT0002]: Unexpected token in source.",
+     (2, 14, 1), "Cat has no semicolons", None),
+    ("missing_brace_tutor",
+     "fn main() {\n    println(1)\n", True,
+     "error[CAT0002]: Expected '}' to end block.",
+     (2, 14, 1), "never closed; add the missing `}`", None),
+    ("rust_pick_arrow",
+     "choice Signal { ready, done(Int32) }\nfn main() {\n"
+     "    val s: Signal = done(42)\n"
+     "    pick s { ready => println(0), done(v) => println(v) }\n}\n",
+     True,
+     "error[CAT0002]: Expected '{' to start pick branch block.",
+     (4, 20, 2), "a `pick` branch is a pattern followed directly",
+     "Unexpected token at top level"),
+    ("duplicate_var_span",
+     "fn main() {\n    val answer = 1\n    val answer = 2\n"
+     "    println(answer)\n}\n", True,
+     "error[CAT0105]: Duplicate variable declaration: answer.",
+     (3, 9, 6), "rename one of them", "CAT0301"),
+    ("main_signature_span",
+     "fn main(count: Int32) -> Bool {\n    return true\n}\n", True,
+     "`main` must take no parameters and return Unit or Int32.",
+     (1, 4, 4), "move inputs into a helper function", "CAT0301"),
+    ("map_str_one_error",
+     "fn main() {\n    var counts: Map[Str, Int32] = map{}\n"
+     "    println(counts.len())\n}\n", True,
+     "error[CAT0114]: Type `Map[Str, Int32]` cannot store a borrowed view",
+     (2, 17, 3), "use `String` for owned text",
+     "stores a borrowed view inside another"),
+    ("map_str_default_one_error",
+     "fn main() {\n"
+     "    var counts: Map[Str, Int32] = Map[Str, Int32].default()\n"
+     "    println(counts.len())\n}\n", True,
+     "error[CAT0114]: Type `Map[Str, Int32]` cannot store a borrowed view",
+     (2, 17, 3), "use `String` for owned text",
+     "stores a borrowed view inside another"),
+    ("cascade_dead_code_suppressed",
+     "shape Point { x: Int32, y: Int32 }\nfn main() {\n"
+     "    val answer = 1\n    val p = Point { x: 1, y: 2 }\n"
+     "    println(answr + p.z)\n}\n", True,
+     "error[CAT0102]: Undefined variable: answr.",
+     (5, 13, 5), "did you mean 'answer'?", "CAT0301"),
+    ("dead_pick_variant_is_used",
+     "choice Signal { ready, done(Int32) }\n"
+     "fn main() -> Int32 {\n    val s: Signal = done(42)\n"
+     "    pick s { ready { println(0) } done(v) { println(v) } }\n"
+     "    return 0\n}\n", False,
+     "Check passed", None, None, "CAT0301"),
+    ("dead_is_variant_is_used",
+     "choice Signal { ready, done(Int32) }\n"
+     "fn main() -> Int32 {\n    val s: Signal = done(42)\n"
+     "    if s is ready { println(0) } else { println(1) }\n"
+     "    return 0\n}\n", False,
+     "Check passed", None, None, "CAT0301"),
+    ("dead_unmentioned_variant",
+     "choice Signal { ready, done(Int32), extra }\n"
+     "fn main() -> Int32 {\n    val s: Signal = done(42)\n"
+     "    pick s { ready { println(0) } done(v) { println(v) } "
+     "_ { println(9) } }\n    return 0\n}\n", False,
+     "warning[CAT0301]: variant 'extra' of choice 'Signal' is never used",
+     (1, 37, 5), "remove the variant", "variant 'ready'"),
+    # Koda r2: an unused parameter IS dead code (CAT0301,
+    # release error); CLI.md once claimed otherwise. The only
+    # discard spelling is exactly `_`.
+    ("unused_parameter_reported",
+     "fn helper(other: Int32, pid: Int32) -> Int32 {\n"
+     "    return other\n}\nfn main() {\n"
+     "    println(helper(1, 2))\n}\n", False,
+     "warning[CAT0301]: unused parameter 'pid': its value is never read.",
+     (1, 25, 3), "rename it to exactly '_' if it is intentionally unused",
+     "_pid"),
+    ("underscore_parameter_tutor",
+     "fn helper(_other: Int32) -> Int32 {\n    return 1\n}\n"
+     "fn main() {\n    println(helper(1))\n}\n", True,
+     "error[CAT0111]: Parameter name '_other' must start with a "
+     "lowercase letter.",
+     (1, 11, 6),
+     "rename it to 'other' if the value is used, or to exactly '_'",
+     "rename it to '_other'"),
+    ("dash_parameters_clean",
+     "fn helper(_: Int32, _: Int32) -> Int32 {\n    return 1\n}\n"
+     "fn main() {\n    println(helper(1, 2))\n}\n", False,
+     "Check passed", None, None, "CAT0301"),
+    # Koda r2: writing a slot through get_mut/try_get_mut is a
+    # use of the carrier, even with no read back through it.
+    ("getmut_write_only_used",
+     "fn main() {\n    var arena = Arena[Int32].new()\n"
+     "    val id = arena.alloc(1)\n"
+     "    val cell = arena.get_mut(id)\n    cell = 2\n"
+     "    println(arena.get(id))\n}\n", False,
+     "Check passed", None, None, "CAT0301"),
+    ("trygetmut_pick_write_used",
+     "fn main() {\n    var arena = Arena[Int32].new()\n"
+     "    val id = arena.alloc(1)\n"
+     "    pick arena.try_get_mut(id) {\n"
+     "        Ok(cell) { cell = 2 }\n"
+     "        Fail(_) { println(0) }\n    }\n"
+     "    println(arena.get(id))\n}\n", False,
+     "Check passed", None, None, "CAT0301"),
+    ("try_getmut_write_used",
+     "fn update(arena: ref mut Arena[Int32], id: Id[Int32]) "
+     "-> Result[Unit, ArenaError] {\n"
+     "    val cell = try arena.try_get_mut(id)\n    cell = 2\n"
+     "    return Ok(())\n}\nfn main() {\n"
+     "    var arena = Arena[Int32].new()\n"
+     "    val id = arena.alloc(1)\n"
+     "    pick update(ref mut arena, id) {\n"
+     "        Ok(_) { println(arena.get(id)) }\n"
+     "        Fail(_) { println(0) }\n    }\n}\n", False,
+     "Check passed", None, None, "CAT0301"),
+    # A plain write-only variable is still dead code: only a
+    # carrier write is a use.
+    ("writeonly_plain_var_reported",
+     "fn main() {\n    var x = 1\n    x = 2\n"
+     "    println(0)\n}\n", False,
+     "warning[CAT0301]: unused variable 'x': its value is never read.",
+     (2, 9, 1), "rename it to exactly '_'", None),
+    # Vec element mutation (integrasi28): the owner is `var`,
+    # so the diagnostic names the `.span()` element-borrow rule
+    # and the mutable-span form, never "not `val`".
+    ("vec_element_push_span_tutor",
+     "fn main() {\n"
+     "    var outer: Vec[Vec[Int32]] = vec[vec[1]]\n"
+     "    outer[0].push(2)\n"
+     "    println(outer[0].len())\n}\n", True,
+     "error[CAT0112]: `push` cannot borrow a Vec element directly "
+     "for mutation; Vec elements are borrowed through `.span()` first.",
+     (3, 5, 5), "var elements = owner.span(0, owner.len())",
+     "not `val`"),
     ("valid_control",
      "fn main() {\n    val count: Int32 = 3\n    println(count)\n}\n", False,
      "Check passed",
      None, None, "error["),
+]
+
+
+# Workspace cases (integrasi28): import/module-member spans and
+# did-you-mean. name, files, header, (line, column, caret), help
+MATH = "share fn double(value: Int32) -> Int32 {\n    return value * 2\n}\n"
+WORKSPACE_CASES = [
+    ("import_module_typo",
+     {"main.cat": "import src.maths\nfn main() {\n    println(1)\n}\n",
+      "src/math.cat": MATH},
+     "Unable to resolve imported module 'src.maths'.",
+     (1, 8, 9), "did you mean `import src.math`?"),
+    ("import_item_typo",
+     {"main.cat": "import src.math.{ doubl }\nfn main() {\n"
+                  "    println(doubl(21))\n}\n",
+      "src/math.cat": MATH},
+     "Module 'src.math' does not share item 'doubl'.",
+     (1, 19, 5), "did you mean 'double'?"),
+    ("module_member_typo",
+     {"main.cat": "import src.math as math_ops\nfn main() {\n"
+                  "    println(math_ops.doubl(21))\n}\n",
+      "src/math.cat": MATH},
+     "error[CAT0110]: Module 'math_ops' does not expose callable "
+     "member 'doubl'.",
+     (3, 22, 5), "did you mean `math_ops.double(...)`?"),
 ]
 
 
@@ -257,6 +442,41 @@ def main() -> int:
                 problems.append(f"missing help {help_text!r}")
             if forbidden is not None and forbidden in out:
                 problems.append(f"forbidden text present {forbidden!r}")
+            if name.startswith("map_str") and \
+                    out.count("error[CAT0114]") != 1:
+                problems.append(
+                    f"expected exactly one CAT0114, got "
+                    f"{out.count('error[CAT0114]')}")
+            if "lifetime" in out.lower():
+                problems.append("diagnostic mentions lifetime")
+            if problems:
+                failures.append(f"{name}: " + "; ".join(problems) + f"\n{out}")
+        for name, files, header, span, help_text in WORKSPACE_CASES:
+            case_root = root / name
+            for relative, source in files.items():
+                target = case_root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(source, encoding="utf-8")
+            result = subprocess.run(
+                [compiler, "check", str(case_root / "main.cat")],
+                capture_output=True, text=True, encoding="utf-8",
+                env=env, timeout=30, check=False)
+            out = result.stdout + result.stderr
+            problems = []
+            if result.returncode == 0:
+                problems.append("expected failure, check passed")
+            if header not in out:
+                problems.append(f"missing header {header!r}")
+            line, column, caret = span
+            if f"main.cat:{line}:{column}" not in out:
+                problems.append(f"missing span {line}:{column}")
+            caret_lines = [m.group(1) for ln in out.splitlines()
+                           for m in [re.search(r"\|\s*(\^+)\s*$", ln)] if m]
+            if not any(len(ln) == caret for ln in caret_lines):
+                problems.append(
+                    f"no caret of length {caret} in {caret_lines!r}")
+            if help_text not in out:
+                problems.append(f"missing help {help_text!r}")
             if "lifetime" in out.lower():
                 problems.append("diagnostic mentions lifetime")
             if problems:
@@ -264,7 +484,7 @@ def main() -> int:
     if failures:
         print("\n\n".join(failures), file=sys.stderr)
         return 1
-    print(f"diagnostic-quality: {len(CASES)} cases passed")
+    print(f"diagnostic-quality: {len(CASES) + len(WORKSPACE_CASES)} cases passed")
     return 0
 
 

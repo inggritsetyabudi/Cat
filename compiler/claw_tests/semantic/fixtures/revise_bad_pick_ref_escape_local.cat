@@ -1,0 +1,14 @@
+fn escape() -> Maybe[ref String] {
+    val maybe: Maybe[String] = Some("hi".to_string())
+    pick ref maybe {
+        Some(text) { return Some(text) }
+        None { return None }
+    }
+}
+fn main() -> Int32 {
+    pick escape() {
+        Some(text) { println(text.as_str()) }
+        None { println("none") }
+    }
+    return 0
+}

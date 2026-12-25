@@ -1,0 +1,18 @@
+// A field store through a shared `ref` owner is rejected
+// for mutability; the stored value itself is still checked
+// against the declared field type, so this is the single
+// diagnostic.
+shape Holder {
+    s: String
+}
+
+fn set_shared(h: ref Holder) {
+    h.s = "new".to_string()
+}
+
+fn main() -> Int32 {
+    var holder = Holder { s: "old".to_string() }
+    set_shared(ref holder)
+    println(holder.s)
+    return 0
+}

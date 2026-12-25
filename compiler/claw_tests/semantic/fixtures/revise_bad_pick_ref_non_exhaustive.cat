@@ -1,0 +1,13 @@
+choice Key {
+    named(String),
+    numbered(Int32),
+    empty
+}
+fn main() -> Int32 {
+    val key: Key = named("hi".to_string())
+    pick ref key {
+        named(text) { println(text.as_str()) }
+        numbered(value) { println(value) }
+    }
+    return 0
+}

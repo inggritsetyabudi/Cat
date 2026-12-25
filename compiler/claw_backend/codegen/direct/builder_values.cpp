@@ -236,14 +236,35 @@ llvm::Value* FunctionBuilder::materialize_address(
         found != addresses_by_identity.end()) {
         return found->second;
     }
-    if (direct_ref_array_is_address(module_builder.program, value.type)) {
-        // A `ref Array[T, N]` SSA value (a call result) already is
-        // the owner's address (pointer return ABI); spilling it
-        // would store the pointer into an Array slot and hand
-        // back the spill instead of the owner.
-        if (const auto found = values_by_identity.find(identity);
-            found != values_by_identity.end()) {
-            return found->second;
+    if (is_direct_ref_type(normalize_direct_type(value.type))) {
+        // A ref-typed SSA value whose borrow representation is
+        // the owner's address (a `ref Array[T, N]` call result,
+        // a returned `ref Choice`/`ref Shape` address, a
+        // container/Pool header address) already names the
+        // owner; spilling it would store the pointer into a
+        // value slot and hand back the spill instead of the
+        // owner. Other pointer-ABI pointees are different: a
+        // `ref Anchor[T]` SSA value is the cell pointer itself,
+        // not the address of the slot holding it, so it must
+        // spill below like a header-copy ref result (ref
+        // String, a struct SSA).
+        const DirectTypeKind inner_kind = type_info(
+            strip_direct_ref(normalize_direct_type(value.type))).kind;
+        const bool address_representation =
+            inner_kind == DirectTypeKind::Array ||
+            inner_kind == DirectTypeKind::Shape ||
+            inner_kind == DirectTypeKind::Choice ||
+            inner_kind == DirectTypeKind::Vec ||
+            inner_kind == DirectTypeKind::Set ||
+            inner_kind == DirectTypeKind::Map ||
+            inner_kind == DirectTypeKind::Queue ||
+            inner_kind == DirectTypeKind::Pool;
+        if (address_representation) {
+            if (const auto found = values_by_identity.find(identity);
+                found != values_by_identity.end() &&
+                found->second->getType()->isPointerTy()) {
+                return found->second;
+            }
         }
     }
     if (value.bindingKey.empty() && !is_string_literal_text(value.text)) {

@@ -2,10 +2,20 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (335 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (347 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-25-fieldcopy-setter-copy-out.md`](./2026-12-25-fieldcopy-setter-copy-out.md) — Setter field lewat borrow + copy-out plain — 25 Des 2026
+- [`2026-12-25-pick-ref-owned-payload.md`](./2026-12-25-pick-ref-owned-payload.md) — Pick atas scrutinee borrowed mengikat payload owned sebagai `ref payload` — 25 Des 2026
+- [`2026-12-25-validate-mir-gate-run-exec.md`](./2026-12-25-validate-mir-gate-run-exec.md) — `claw validate` menjalankan gerbang MIR; `claw run` exec tanpa shell — 25 Des 2026
+- [`2026-12-25-llvm-mergefunctions-full-relro.md`](./2026-12-25-llvm-mergefunctions-full-relro.md) — LLVM integrasi28: MergeFunctions + full RELRO aktif, kandidat lain terukur tidak menang — 25 Des 2026
+- [`2026-12-25-cli-help-no-backend-flag-no-sibling-ll.md`](./2026-12-25-cli-help-no-backend-flag-no-sibling-ll.md) — CLI: help berwarna, flag backend dihapus, tanpa sibling `.ll`, guard artifact — 25 Des 2026
+- [`2026-12-25-diagnostic-dead-code-variant-use.md`](./2026-12-25-diagnostic-dead-code-variant-use.md) — Diagnostik integrasi28: varian pick/is adalah pemakaian, tutor typo/println/sintaks, span presisi, anti-cascade — 25 Des 2026
+- [`2026-12-25-whole-program-sanitizer.md`](./2026-12-25-whole-program-sanitizer.md) — Sanitizer menginstrumentasi modul gabungan whole-program — 25 Des 2026
+- [`2026-12-25-pool-projection-chained-borrow-vec-element-tutor.md`](./2026-12-25-pool-projection-chained-borrow-vec-element-tutor.md) — Pool proyeksi place, rantai borrow proyeksi, tutor elemen Vec — 25 Des 2026
+- [`2026-12-25-clean-init-root-main-toml.md`](./2026-12-25-clean-init-root-main-toml.md) — `claw clean` root aman, `claw init` root `main.cat`, TOML invalid ditolak `CAT0005` — 25 Des 2026
 - [`2026-12-25-zero-size-containers.md`](./2026-12-25-zero-size-containers.md) — Zero-size di semua kontainer: semantik dummy diratifikasi, optimasi count-only menyusul — 25 Des 2026
 - [`2026-12-25-syntax-appendix-basis-reconciliation.md`](./2026-12-25-syntax-appendix-basis-reconciliation.md) — Rekonsiliasi header lampiran sintaks ke basis integrasi23+bare-case — 25 Des 2026
+- [`2026-12-25-span-fn-borrow-owner.md`](./2026-12-25-span-fn-borrow-owner.md) — Span[fn] meminjam owner-nya: provenance fn-payload carrier — 25 Des 2026
 - [`2026-12-25-semantic-warning-release-promotion.md`](./2026-12-25-semantic-warning-release-promotion.md) — Warning semantik per-unit ikut terpromosi di release — 25 Des 2026
 - [`2026-12-25-readme-output-evidence-claims.md`](./2026-12-25-readme-output-evidence-claims.md) — README: aturan output, level bukti, dan batas klaim Fast/Safe — 25 Des 2026
 - [`2026-12-25-property-fuzz-gate-extension-2.md`](./2026-12-25-property-fuzz-gate-extension-2.md) — Perluasan property/fuzz gate 2: Set/Map/Queue model, zero-size, bare-case sibling, carrier merge, closure bound — 25 Des 2026
@@ -18,12 +28,14 @@ Indeks ini digenerate dari nama berkas (335 entri, terbaru dulu; judul diambil d
 - [`2026-12-25-llvm-o3-polly-measured.md`](./2026-12-25-llvm-o3-polly-measured.md) — LLVM O3 vs O2 dan Polly terukur, keduanya tidak diaktifkan — 25 Des 2026
 - [`2026-12-25-llvm-advance-whole-program.md`](./2026-12-25-llvm-advance-whole-program.md) — LLVM advance tahap kedua: release whole-program merge program+runtime + internalize + globaldce — 25 Des 2026
 - [`2026-12-25-llvm-advance-gc-sections.md`](./2026-12-25-llvm-advance-gc-sections.md) — LLVM advance tahap pertama: release function/data sections + LLD `--gc-sections` — 25 Des 2026
+- [`2026-12-25-fmt-safety-spacing.md`](./2026-12-25-fmt-safety-spacing.md) — fmt aman: validasi parse, traversal bersih, spacing rapi — 25 Des 2026
 - [`2026-12-25-docs-cli-building-consistency.md`](./2026-12-25-docs-cli-building-consistency.md) — Konsistensi README/CLI/BUILDING: contoh, output workspace, tabel command, clean, sibling — 25 Des 2026
 - [`2026-12-25-coverage-fuzz-gate-choice-generic-hash-key.md`](./2026-12-25-coverage-fuzz-gate-choice-generic-hash-key.md) — Fuzz coverage-guided deterministik (libFuzzer) + kunci choice/generik hash-konstan — 25 Des 2026
 - [`2026-12-25-closure-literal-precision.md`](./2026-12-25-closure-literal-precision.md) — Presisi closure per-literal: dua literal dalam fungsi/generik/bound yang sama tidak saling meracuni atau meloloskan — 25 Des 2026
 - [`2026-12-25-closure-escape-abstract-ambiguous.md`](./2026-12-25-closure-escape-abstract-ambiguous.md) — Ringkasan escape closure: dispatch bound abstrak/ambigu/tanpa kandidat ditutup bila semua impl menyimpan — 25 Des 2026
 - [`2026-12-25-borrow-return-merge-mayset.md`](./2026-12-25-borrow-return-merge-mayset.md) — Return carrier multi-sumber lewat may-set ringkasan — 25 Des 2026
 - [`2026-12-25-borrow-return-contract-subset.md`](./2026-12-25-borrow-return-contract-subset.md) — Subset sumber carrier dispatch kontrak bound per instansiasi — 25 Des 2026
+- [`2026-12-25-check-build-parity-static-claim.md`](./2026-12-25-check-build-parity-static-claim.md) — Paritas check/build: store cabang konstan-mati + claim static Pool root-tracked lintas modul — 25 Des 2026
 - [`2026-12-25-borrow-carrier-merge-mayset.md`](./2026-12-25-borrow-carrier-merge-mayset.md) — Merge carrier kandidat ambigu lewat may-set frontend — 25 Des 2026
 - [`2026-12-25-borrow-carrier-merge-call-candidate.md`](./2026-12-25-borrow-carrier-merge-call-candidate.md) — Merge carrier call tak terbukti dengan sisi payload-less: kandidat tunggal — 25 Des 2026
 - [`2026-12-25-borrow-carrier-mayset-adversarial-audit.md`](./2026-12-25-borrow-carrier-mayset-adversarial-audit.md) — Audit adversarial borrow/carrier sesudah may-set — 25 Des 2026

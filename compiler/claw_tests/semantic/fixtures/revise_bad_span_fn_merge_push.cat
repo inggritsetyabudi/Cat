@@ -1,0 +1,12 @@
+// A merged Span[fn] may borrow either owner, so pushing
+// either one while the merged span is live is rejected.
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    var other: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 10]
+    val flag = fs.len() == 1
+    val view: Span[fn(Int32) -> Int32] =
+        if flag { fs.span() } else { other.span() }
+    other.push(|x: Int32| x + 2)
+    println(view[0](41))
+    return 0
+}

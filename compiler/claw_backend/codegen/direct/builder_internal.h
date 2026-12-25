@@ -230,6 +230,9 @@ struct PendingBinding {
     std::string variant_name;
     std::vector<std::string> binding_names;
     std::vector<std::string> binding_keys;
+    // Aligned with binding_names: a `ref payload` view into a
+    // borrowed scrutinee's storage (address, never a copy).
+    std::vector<bool> binding_borrowed;
 };
 
 // Pointer ABI mirrors the emitter; one shared definition with admission.

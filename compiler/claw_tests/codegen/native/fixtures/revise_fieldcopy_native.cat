@@ -1,0 +1,223 @@
+// Field setter through a borrowed owner plus plain
+// copy-out, exact debug and release: owned String/Vec/fn
+// fields assigned through a `ref mut` parameter and a
+// `ref mut self` method drop the old value exactly once and
+// move the right-hand side in; a plain value copied out of
+// a borrow is not a carrier, so the owner mutates after the
+// copy while the copy is still read (swap included).
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+shape Holder {
+    s: String
+    v: Vec[Int32]
+    f: fn(Int32) -> Int32
+    n: Int32
+    point: Point
+}
+
+shape Box[T] {
+    value: T
+}
+
+implements Holder {
+    fn rename(self: ref mut, text: String) {
+        self.s = text
+    }
+}
+
+fn set_all(h: ref mut Holder, text: String, base: Int32) {
+    h.s = text
+    h.v = vec[1, 2, 3]
+    h.f = move |x| x + base
+    h.n = 7
+    h.point = Point { x: 3, y: 4 }
+}
+
+fn set_text(h: ref mut Holder, text: String) {
+    h.s = text
+}
+
+fn set_fn(h: ref mut Holder, label: String) {
+    h.f = move |x| x + label.len() as Int32
+}
+
+fn set_box(b: ref mut Box[String], text: String) {
+    b.value = text
+}
+
+fn set_text_ident(a: ref mut String, text: String) {
+    a = text
+}
+
+fn set_vec_ident(a: ref mut Vec[Int32]) {
+    a = vec[4, 5]
+}
+
+fn set_fn_ident(a: ref mut fn(Int32) -> Int32, label: String) {
+    a = move |x| x + label.len() as Int32
+}
+
+fn set_point_ident(a: ref mut Point, p: ref Point) {
+    a = p
+}
+
+fn swap(a: ref mut Int32, b: ref mut Int32) {
+    val tmp: Int32 = a
+    a = b
+    b = tmp
+}
+
+fn swap_point(a: ref mut Point, b: ref mut Point) {
+    val tmp: Point = a
+    a = b
+    b = tmp
+}
+
+fn take_point(p: Point) -> Int32 {
+    return p.x + p.y
+}
+
+fn point_copy(p: ref Point) -> Point {
+    val copy: Point = p
+    return copy
+}
+
+fn array_copy(values: ref Array[Int32, 3]) -> Array[Int32, 3] {
+    val copy: Array[Int32, 3] = values
+    return copy
+}
+
+fn main() -> Int32 {
+    var holder = Holder {
+        s: "old".to_string(),
+        v: vec[9],
+        f: |x| x,
+        n: 0,
+        point: Point { x: 0, y: 0 }
+    }
+    set_all(ref mut holder, "new".to_string(), 40)
+    println(holder.s)
+    println(holder.v.len())
+    println(holder.f(2))
+    println(holder.n)
+    println(holder.point.x + holder.point.y)
+    holder.v.push(4)
+    println(holder.v.len())
+    println(holder.v[3])
+    holder.rename("renamed".to_string())
+    println(holder.s)
+    set_fn(ref mut holder, "abcd".to_string())
+    println(holder.f(1))
+    set_fn(ref mut holder, "xy".to_string())
+    println(holder.f(1))
+    var i: Int32 = 0
+    loop i < 3 {
+        set_text(ref mut holder, "loop".to_string())
+        i = i + 1
+    }
+    println(holder.s)
+    println(holder.s.len())
+    var text = "moved".to_string()
+    set_text(ref mut holder, text)
+    println(holder.s)
+    var box: Box[String] = Box { value: "a".to_string() }
+    set_box(ref mut box, "boxed".to_string())
+    println(box.value)
+
+    var left: Int32 = 1
+    var right: Int32 = 2
+    swap(ref mut left, ref mut right)
+    println(left)
+    println(right)
+
+    var other = Point { x: 7, y: 8 }
+    swap_point(ref mut holder.point, ref mut other)
+    println(holder.point.x)
+    println(other.x)
+
+    var x: Int32 = 5
+    val rx = ref x
+    val tmp: Int32 = rx
+    x = 99
+    println(tmp)
+    println(x)
+
+    var point = Point { x: 3, y: 4 }
+    val rp = ref point
+    val copied: Point = rp
+    println(copied.x)
+    println(take_point(rp))
+    println(point_copy(ref point).x)
+    point.x = 30
+    println(point.x)
+
+    var values: Array[Int32, 3] = [1, 2, 3]
+    val rv = ref values
+    val copied_values: Array[Int32, 3] = rv
+    println(copied_values[0])
+    println(array_copy(ref values)[0])
+    values[0] = 99
+    println(values[0])
+
+    // Whole-value write-through a `ref mut T` binding:
+    // owned String/Vec/fn pointees are replaced (old value
+    // dropped exactly once, closure environment included)
+    // and a plain pointee copies out of another borrow.
+    set_text_ident(ref mut holder.s, "ident".to_string())
+    println(holder.s)
+    set_text_ident(ref mut holder.s, "again".to_string())
+    println(holder.s.len())
+    set_vec_ident(ref mut holder.v)
+    println(holder.v.len())
+    println(holder.v[1])
+    set_fn_ident(ref mut holder.f, "abc".to_string())
+    println(holder.f(1))
+    set_fn_ident(ref mut holder.f, "z".to_string())
+    println(holder.f(1))
+    var ident_point = Point { x: 11, y: 12 }
+    set_point_ident(ref mut holder.point, ref ident_point)
+    ident_point.x = 99
+    println(holder.point.x)
+    var local_text = "local-old".to_string()
+    val rs = ref mut local_text
+    rs = "local-new".to_string()
+    println(local_text)
+    var local_point = Point { x: 1, y: 2 }
+    var other_point = Point { x: 7, y: 8 }
+    val rp2 = ref mut local_point
+    val ro = ref other_point
+    rp2 = ro
+    other_point.x = 99
+    println(local_point.x)
+
+    // The same owned field setter through Arena/Pool
+    // `get_mut` carriers.
+    var arena: Arena[Holder] = Arena[Holder].new()
+    val arena_id = arena.alloc(Holder {
+        s: "arena-old".to_string(),
+        v: vec[1],
+        f: |x| x,
+        n: 1,
+        point: Point { x: 1, y: 1 }
+    })
+    arena.get_mut(arena_id).s = "arena".to_string()
+    arena.get_mut(arena_id).v = vec[5, 6]
+    println(arena.get(arena_id).s)
+    println(arena.get(arena_id).v.len())
+    var pool: Pool[Holder, 2] = Pool[Holder, 2].new()
+    val pool_id = pool.alloc(Holder {
+        s: "pool-old".to_string(),
+        v: vec[1],
+        f: |x| x,
+        n: 2,
+        point: Point { x: 2, y: 2 }
+    })
+    pool.get_mut(pool_id).s = "pool".to_string()
+    pool.get_mut(pool_id).f = |x| x + 100
+    println(pool.get(pool_id).s)
+    println(pool.get(pool_id).f(1))
+    return 0
+}

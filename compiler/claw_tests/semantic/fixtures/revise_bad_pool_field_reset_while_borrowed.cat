@@ -1,0 +1,11 @@
+// A borrow from a Pool field blocks reset through the same
+// projection while it is live.
+shape Holder { pool: Pool[String, 2] }
+fn main() -> Int32 {
+    var h = Holder { pool: Pool[String, 2].new() }
+    val id = h.pool.alloc("field".to_string())
+    val r = h.pool.get(id)
+    h.pool.reset()
+    println(r.as_str())
+    return 0
+}

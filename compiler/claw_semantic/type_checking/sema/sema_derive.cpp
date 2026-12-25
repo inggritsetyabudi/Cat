@@ -252,7 +252,7 @@ void SemanticAnalyzer::validateDeriveFields(const ModuleDecl* module) {
                         span,
                         "Cannot derive '" + contract + "' for '" + typeName +
                             "': field '" + fieldName + "' has type '" +
-                            fieldType.describe() +
+                            fieldType.describeDiagnostic() +
                             "', which does not implement '" + contract +
                             "'." +
                             (choiceDefault

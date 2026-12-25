@@ -90,8 +90,11 @@ def emit(claw, stem, text=None, path=None):
 def build(claw, stem, text):
     path = source(stem, text)
     output = ARTIFACTS / (stem + ".exe")
+    output.with_suffix(".ll").unlink(missing_ok=True)
     result = run([claw, "build", path, output])
-    if result.returncode or not output.is_file() or not output.with_suffix(".ll").is_file():
+    if (result.returncode or not output.is_file()
+            or output.with_suffix(".ll").exists()
+            or not pathlib.Path(str(output) + ".cat.o").is_file()):
         fail("native build rejected " + stem, result)
     return output
 

@@ -1,0 +1,10 @@
+fn main() -> Int32 {
+    val maybe: Maybe[String] = Some("hi".to_string())
+    var bag: Vec[String] = vec[]
+    pick ref maybe {
+        Some(text) { bag.push(text) }
+        None { println("none") }
+    }
+    println(bag.len())
+    return 0
+}

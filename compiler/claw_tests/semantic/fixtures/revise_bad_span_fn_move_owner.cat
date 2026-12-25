@@ -1,0 +1,14 @@
+// Moving the Vec[fn] owner while a Span[fn] over it is
+// live is rejected: the span would point into storage the
+// callee may drop.
+fn consume(fs: Vec[fn(Int32) -> Int32]) -> Int32 {
+    return fs[0](1)
+}
+
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val view: Span[fn(Int32) -> Int32] = fs.span()
+    println(consume(fs))
+    println(view[0](41))
+    return 0
+}

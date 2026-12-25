@@ -4,7 +4,7 @@ trap 'echo "::error::run_all failed at line $LINENO: $BASH_COMMAND"' ERR
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-# Product contract: claw build defaults to llvm-direct-lld (no flag,
+# Product contract: claw build uses the only backend, llvm-direct-lld (no flag,
 # no external clang). The frontend-only no-LLVM build cannot run this
 # suite (build/run are rejected there); its contract is the ctest
 # native-no-llvm-rejection suite instead.

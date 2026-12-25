@@ -1,6 +1,6 @@
 # Syntax-form inventory (frontend-first seed, 2026-12-19)
 
-Seeded by the legacy-retirement Fase 0 probe (retirement completed Fase 3, 2026-12-20: C runtime + `--native-backend=clang` retired, flag rejected as generic unknown build options; Fase 4 completed 2026-12-20: both tokens rejected as generic unknown build options, text emitter removed, `claw llvm` on direct builder) under Setya's
+Seeded by the legacy-retirement Fase 0 probe (retirement completed Fase 3, 2026-12-20: C runtime + legacy clang backend retired; no backend-selection flag exists; Fase 4 completed 2026-12-20: both tokens rejected as generic unknown build options, text emitter removed, `claw llvm` on direct builder) under Setya's
 frontend-first direction (2026-12-19): completeness means every
 syntax form is accounted for in sema/HIR/MIR/LIR — accepted and
 validated, or honestly rejected with a coded diagnostic — before

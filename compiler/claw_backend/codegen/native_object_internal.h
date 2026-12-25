@@ -2,7 +2,6 @@
 
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <string>
 
 namespace llvm {
@@ -14,31 +13,65 @@ namespace claw::codegen {
 // Shared target contract for the text-parse and direct-API paths: triple
 // and DataLayout validation, verification before and after the optional
 // O2 pipeline, object emission, and staged publication that never
-// truncates a prior object on failure. Returns the verified
-// pre-optimization IR: preserved_ir spelling when the caller supplies it
-// (text path), otherwise the module printer output (direct path).
-std::string finishNativeModule(
+// truncates a prior object on failure. No IR text is materialized:
+// `claw build`/`run` write no .ll artifact, and IR inspection is the
+// explicit `claw llvm` command (printVerifiedNativeModule /
+// printWholeProgramModule below).
+void finishNativeModule(
     std::unique_ptr<llvm::Module> module,
     const std::filesystem::path& output,
-    bool optimize,
-    std::optional<std::string> preserved_ir = std::nullopt);
+    bool optimize);
 
 // Release whole-program finish: link the runtime module (built in the
 // same LLVMContext) into the program module, internalize every
 // definition except the audited preserve list (see native_object.cpp),
 // run globaldce + the O2 pipeline over the merged module so runtime
 // helpers inline/specialize across the old object boundary, verify,
-// and emit one object with function/data sections. Returns the
-// verified pre-merge program IR, so the .ll artifact contract is the
-// same program-only spelling the debug path writes. Debug never takes
-// this path: it keeps the faithful two-object layout.
-std::string finishWholeProgramModule(
+// and emit one object with function/data sections. No IR text is
+// materialized. Debug never takes this path: it keeps the faithful
+// two-object layout.
+void finishWholeProgramModule(
     std::unique_ptr<llvm::Module> program,
     std::unique_ptr<llvm::Module> runtime,
     const std::filesystem::path& output);
 
-// Inspection only: same triple/DataLayout validation and verifier as
-// finishNativeModule, then print. No optimization, no object.
+// Inspection only (`claw llvm`): same triple/DataLayout validation
+// and verifier as finishNativeModule, then print the verified
+// program IR. No optimization, no object, nothing written to disk.
 std::string printVerifiedNativeModule(std::unique_ptr<llvm::Module> module);
+
+// Test-only sanitizer evidence: run the exact release whole-program
+// transform above (link runtime into program, internalize except the
+// audited preserve list, globaldce + O2, verifier at each stage) and
+// return the merged module as IR text with `sanitize_address` on
+// every defined function except the stack-guard signal handler
+// (async-signal context on an alternate stack; it chains foreign
+// faults to the previously installed handler, which under a sanitizer
+// relink is ASan's own). The attribute is the load-bearing part:
+// clang's ASan pass instruments only functions carrying it, so a
+// bare `-fsanitize=address` relink of Cat program/runtime IR (which
+// carries no such attribute) links the sanitizer runtime and its
+// interceptors (LSan, allocator checks) but instruments no memory
+// access at all -- measured 25 Dec 2026, a deliberate heap overflow
+// through an escaping pointer exited 0 unreported without the
+// attribute and is reported with it. There is no equivalent IR
+// attribute/pass for UBSan in LLVM 23 (its checks are inserted by
+// the C frontend from source semantics), so `-fsanitize=undefined`
+// on this IR creates no checks; that limit is sealed in
+// compiler/claw_backend/optimization/README.md, not hidden here.
+// Not user surface: no CLI/config selects this, user builds never
+// take this path.
+std::string emitWholeProgramSanitizerIr(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime);
+
+// Inspection only (`claw llvm --release`): the exact whole-program
+// module a release build links -- same runtime merge, internalize
+// preserve list, globaldce + O2 pipeline, and verifier as
+// finishWholeProgramModule -- printed instead of emitted as an
+// object. Nothing is written to disk.
+std::string printWholeProgramModule(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime);
 
 } // namespace claw::codegen

@@ -209,23 +209,55 @@ void FunctionBuilder::materialize_binding(const PendingBinding& binding) {
     const DirectTypeInfo choice =
         type_info(strip_direct_ref(normalize_direct_type(binding.source.type)));
     const DirectCaseInfo& item = find_case(choice, binding.variant_name);
-    llvm::Value* source = materialize_value(binding.source, binding.source.type);
     if (choice.payload_size_bytes == 0) {
         // Zero-size payloads (Unit): the binding is the one Unit
-        // value; there is no payload slot to load from.
+        // value; there is no payload slot to load from. A
+        // borrowed zero-size payload still binds by address (a
+        // zero-size slot), so `ref Empty` uses reach a place.
         for (std::size_t i = 0; i < binding.binding_names.size(); ++i) {
             const std::string identity = binding_identity(
                 i < binding.binding_keys.size() ? binding.binding_keys[i] : "",
                 binding.binding_names[i]);
+            const bool borrowed =
+                i < binding.binding_borrowed.size() &&
+                binding.binding_borrowed[i];
+            if (borrowed && i < item.payload_fields.size()) {
+                const DirectFieldInfo& field = item.payload_fields[i];
+                addresses_by_identity[identity] = create_entry_alloca(
+                    abi_type(field.type), field.align_bytes,
+                    temp_name("choice.payload.borrowed.zero.addr"));
+                values_by_identity.erase(identity);
+                object_types_by_identity[identity] =
+                    is_direct_ref_type(normalize_direct_type(field.type))
+                        ? field.type
+                        : "ref " + field.type;
+                continue;
+            }
             values_by_identity[identity] =
                 llvm::Constant::getNullValue(abi_type("Unit"));
             addresses_by_identity.erase(identity);
         }
         return;
     }
-    llvm::Value* address = create_entry_alloca(
-        abi_type(binding.source.type), choice.align_bytes, temp_name("choice.case.addr"));
-    store_to_align(address, binding.source.type, choice.align_bytes, source);
+    // A borrowed scrutinee names the owner's storage: extract
+    // payloads from that address directly, so a `ref payload`
+    // binding points into the owner (and a plain payload copy
+    // loads the live value). An owned scrutinee keeps the
+    // snapshot-copy extraction: the pick consumed it and the
+    // payload binding owns the extracted value.
+    llvm::Value* address = nullptr;
+    if (is_direct_ref_type(normalize_direct_type(binding.source.type))) {
+        address = materialize_address(
+            binding.source,
+            strip_direct_ref(normalize_direct_type(binding.source.type)));
+    } else {
+        llvm::Value* source =
+            materialize_value(binding.source, binding.source.type);
+        address = create_entry_alloca(
+            abi_type(binding.source.type), choice.align_bytes,
+            temp_name("choice.case.addr"));
+        store_to_align(address, binding.source.type, choice.align_bytes, source);
+    }
     const std::size_t padding = choice.payload_offset_bytes > choice.tag_size_bytes
         ? choice.payload_offset_bytes - choice.tag_size_bytes
         : 0;
@@ -260,6 +292,20 @@ void FunctionBuilder::materialize_binding(const PendingBinding& binding) {
             object_types_by_identity[identity] = field.type;
             continue;
         }
+        if (i < binding.binding_borrowed.size() &&
+            binding.binding_borrowed[i]) {
+            // `ref payload` binding under a borrowed scrutinee:
+            // the binding is the payload slot address inside the
+            // owner, never a shallow copy that would share the
+            // allocation and drop it twice. Reads load through
+            // the address; the type is `ref payload`, so
+            // mutation/move through the binding was already
+            // rejected in the frontend.
+            addresses_by_identity[identity] = field_ptr;
+            values_by_identity.erase(identity);
+            object_types_by_identity[identity] = "ref " + field.type;
+            continue;
+        }
         llvm::Value* loaded = load_from_align(
             field_ptr, field.type, field.align_bytes, temp_name("choice.payload.field"));
         if (type_info(field.type).kind == DirectTypeKind::Pool) {
@@ -288,8 +334,29 @@ void FunctionBuilder::build_switch(const LirSwitchInst& switch_inst) {
     }
     const DirectTypeInfo choice =
         type_info(strip_direct_ref(normalize_direct_type(switch_inst.value.type)));
-    llvm::Value* value = materialize_value(switch_inst.value, switch_inst.value.type);
-    llvm::Value* tag = builder.CreateExtractValue(value, {0}, temp_name("choice.tag"));
+    llvm::Value* tag = nullptr;
+    if (is_direct_ref_type(normalize_direct_type(switch_inst.value.type))) {
+        // Borrowed scrutinee: read the tag from the owner's
+        // storage. The value may be a pointer SSA (a returned
+        // `ref Choice`), where extracting from a materialized
+        // copy would not even type-check in LLVM.
+        llvm::Value* address = materialize_address(
+            switch_inst.value,
+            strip_direct_ref(normalize_direct_type(switch_inst.value.type)));
+        llvm::Value* tag_ptr = builder.CreateInBoundsGEP(
+            abi_type(switch_inst.value.type), address,
+            {builder.getInt32(0), builder.getInt32(0)},
+            temp_name("choice.tag.ptr"));
+        llvm::LoadInst* loaded = builder.CreateLoad(
+            llvm::Type::getInt32Ty(module_builder.context), tag_ptr,
+            temp_name("choice.tag"));
+        loaded->setAlignment(llvm::Align(choice.tag_size_bytes));
+        tag = loaded;
+    } else {
+        llvm::Value* value =
+            materialize_value(switch_inst.value, switch_inst.value.type);
+        tag = builder.CreateExtractValue(value, {0}, temp_name("choice.tag"));
+    }
     llvm::SwitchInst* switch_builder = builder.CreateSwitch(
         tag, blocks_by_label.at(switch_inst.defaultLabel),
         static_cast<unsigned>(switch_inst.cases.size()));
@@ -308,8 +375,25 @@ bool FunctionBuilder::build_try(const LirTryInst& try_inst) {
     const DirectTypeInfo choice =
         type_info(strip_direct_ref(normalize_direct_type(try_inst.value.type)));
     const DirectCaseInfo& ok = find_case(choice, "Ok");
-    llvm::Value* value = materialize_value(try_inst.value, try_inst.value.type);
-    llvm::Value* tag = builder.CreateExtractValue(value, {0}, temp_name("try.tag"));
+    llvm::Value* tag = nullptr;
+    if (is_direct_ref_type(normalize_direct_type(try_inst.value.type))) {
+        llvm::Value* address = materialize_address(
+            try_inst.value,
+            strip_direct_ref(normalize_direct_type(try_inst.value.type)));
+        llvm::Value* tag_ptr = builder.CreateInBoundsGEP(
+            abi_type(try_inst.value.type), address,
+            {builder.getInt32(0), builder.getInt32(0)},
+            temp_name("try.tag.ptr"));
+        llvm::LoadInst* loaded = builder.CreateLoad(
+            llvm::Type::getInt32Ty(module_builder.context), tag_ptr,
+            temp_name("try.tag"));
+        loaded->setAlignment(llvm::Align(choice.tag_size_bytes));
+        tag = loaded;
+    } else {
+        llvm::Value* value =
+            materialize_value(try_inst.value, try_inst.value.type);
+        tag = builder.CreateExtractValue(value, {0}, temp_name("try.tag"));
+    }
     llvm::Value* is_ok = builder.CreateICmpEQ(
         tag, builder.getInt32(static_cast<unsigned>(case_index(choice, ok))),
         temp_name("try.is_ok"));

@@ -69,6 +69,28 @@ MirEventKind classify(
     return MirEventKind::Read;
 }
 
+// Storage-owner place or explicit ref place (see
+// MirOperandEvent::ownerPlace): the type spelling names a
+// container whose buffer a derived view points into, or an
+// explicit `ref`/`ref mut` of any place.
+bool ownerPlaceType(const std::string& type) {
+    if (type.rfind("ref ", 0) == 0 ||
+        type.rfind("ref mut ", 0) == 0 ||
+        type.rfind("ref[", 0) == 0 ||
+        type.rfind("ref mut[", 0) == 0) {
+        return true;
+    }
+    static const char* const storageOwners[] = {
+        "Vec[", "Array[", "Map[", "Set[",
+        "Queue[", "Arena[", "Pool["};
+    for (const char* prefix : storageOwners) {
+        if (type.rfind(prefix, 0) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 struct EventBuilder {
     std::vector<MirOperandEvent> events;
     IrSpan span;
@@ -87,6 +109,7 @@ struct EventBuilder {
         event.name = operand.text;
         event.valueText = operand.text;
         event.placeKind = operand.placeKind;
+        event.ownerPlace = ownerPlaceType(operand.type);
         event.span = span;
         if (event.kind == MirEventKind::Borrow ||
             event.kind == MirEventKind::BorrowMut) {
@@ -158,6 +181,7 @@ struct EventBuilder {
         event.envOwned = envOwned;
         event.provenNoEnv = provenNoEnv;
         event.fnCarrier = fnCarrier;
+        event.ownerPlace = ownerPlaceType(source.type);
         if (event.key.empty() &&
             (!source.borrowRootKey.empty() ||
              !source.borrowRootName.empty())) {
@@ -252,6 +276,24 @@ bool candidateBorrowInput(const MirValue& value, MirPlaceKind paramKind) {
         value.type.find("[fn(") != std::string::npos;
 }
 
+// Forced event kind for a value stored into a plain-copy
+// destination: a borrow-typed value is read through the
+// borrow and copies out (no carrier creation), while an
+// owned/plain value keeps its ordinary consume
+// classification, so moving an owned plain aggregate into
+// the slot still counts as a move.
+std::optional<MirEventKind> plainCopyOutKind(
+    const MirValue& value, bool plainCopyOut) {
+    if (plainCopyOut &&
+        (inheritsBorrow(value.placeKind) ||
+         value.useKind == MirUseKind::Borrow ||
+         value.useKind == MirUseKind::BorrowMut ||
+         borrowTypedValue(value))) {
+        return MirEventKind::Read;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 std::vector<MirOperandEvent> mirInstEvents(
@@ -263,8 +305,11 @@ std::vector<MirOperandEvent> mirInstEvents(
 
     if (const auto* bind = std::get_if<MirBindingInst>(&inst)) {
         if (bind->init.has_value()) {
+            // A plain-copy destination reads through the
+            // borrow and copies out: no carrier is created.
             out.value(*bind->init, Context::Consume, MirPlaceKind::Unknown,
-                      bind->bindingKey, bind->name);
+                      bind->bindingKey, bind->name,
+                      plainCopyOutKind(*bind->init, bind->plainCopyOut));
         }
         MirOperandEvent define;
         define.kind = MirEventKind::Define;
@@ -276,15 +321,23 @@ std::vector<MirOperandEvent> mirInstEvents(
         define.initialized = bind->init.has_value();
         define.fnCarrier = fnCarrierType(bind->type) ||
             (bind->init.has_value() && fnCarrierType(bind->init->type));
+        define.plainCopyOut = bind->plainCopyOut;
         out.events.push_back(std::move(define));
     } else if (const auto* store = std::get_if<MirStoreInst>(&inst)) {
         if (store->throughBorrow) {
-            out.value(store->value, Context::Consume);
+            // A plain pointee slot copies the value out of
+            // any borrow behind it (`a = b` swap): a read
+            // through that borrow, not a carrier creation.
+            out.value(store->value, Context::Consume,
+                      MirPlaceKind::Unknown, {}, {},
+                      plainCopyOutKind(store->value,
+                                       store->plainCopyOut));
             out.simple(MirEventKind::Mutate, store->targetBindingKey,
                        store->target, MirPlaceKind::RefMut);
         } else {
             out.value(store->value, Context::Consume, MirPlaceKind::Unknown,
-                      store->targetBindingKey, store->target);
+                      store->targetBindingKey, store->target,
+                      plainCopyOutKind(store->value, store->plainCopyOut));
             MirOperandEvent define;
             define.kind = MirEventKind::Define;
             define.key = store->targetBindingKey;
@@ -295,8 +348,9 @@ std::vector<MirOperandEvent> mirInstEvents(
             // place kind from the stored value's type so borrow
             // provenance adopts the new source instead of keeping
             // the carrier's first owner.
-            define.placeKind =
-                inheritsBorrow(store->value.placeKind)
+            define.placeKind = store->plainCopyOut
+                ? MirPlaceKind::Plain
+                : inheritsBorrow(store->value.placeKind)
                     ? store->value.placeKind
                     : mutBorrowSpelling(store->value.type) &&
                               store->value.type.rfind(
@@ -313,10 +367,13 @@ std::vector<MirOperandEvent> mirInstEvents(
             define.span = out.span;
             define.redefine = true;
             define.fnCarrier = fnCarrierType(store->value.type);
+            define.plainCopyOut = store->plainCopyOut;
             out.events.push_back(std::move(define));
         }
     } else if (const auto* store = std::get_if<MirStoreFieldInst>(&inst)) {
-        out.value(store->value, Context::Consume);
+        out.value(store->value, Context::Consume, MirPlaceKind::Unknown,
+                  {}, {},
+                  plainCopyOutKind(store->value, store->plainCopyOut));
         // View-shape literal fields (`Parser { input: ref[s]
         // source }`): the aggregate value holds each field
         // borrow, so record provenance into the object temp /
@@ -325,7 +382,7 @@ std::vector<MirOperandEvent> mirInstEvents(
         // ref mut carrier) builds no aggregate here: the value
         // type only spells ref mut because the field place is
         // borrowed, so it records no provenance.
-        if (borrowTypedValue(store->value) &&
+        if (!store->plainCopyOut && borrowTypedValue(store->value) &&
             store->object.placeKind != MirPlaceKind::Ref &&
             store->object.placeKind != MirPlaceKind::RefMut) {
             out.provenance(
@@ -359,7 +416,9 @@ std::vector<MirOperandEvent> mirInstEvents(
         }
     } else if (const auto* store = std::get_if<MirStoreIndexInst>(&inst)) {
         out.value(store->index, Context::Read);
-        out.value(store->value, Context::Consume);
+        out.value(store->value, Context::Consume, MirPlaceKind::Unknown,
+                  {}, {},
+                  plainCopyOutKind(store->value, store->plainCopyOut));
         out.value(store->object, Context::Read);
         out.simple(MirEventKind::Mutate, store->object.bindingKey,
                    store->object.text, store->object.placeKind);
@@ -376,7 +435,9 @@ std::vector<MirOperandEvent> mirInstEvents(
                 : store->object.borrowPath + ".*";
         }
     } else if (const auto* ret = std::get_if<MirReturnInst>(&inst)) {
-        out.value(ret->value, Context::Consume);
+        out.value(ret->value, Context::Consume, MirPlaceKind::Unknown,
+                  {}, {},
+                  plainCopyOutKind(ret->value, ret->plainCopyOut));
     } else if (const auto* discard = std::get_if<MirDiscardInst>(&inst)) {
         out.value(discard->value, Context::Read);
     } else if (const auto* drop = std::get_if<MirDropInst>(&inst)) {
@@ -486,8 +547,13 @@ std::vector<MirOperandEvent> mirInstEvents(
                 fnCarrierType(tryInst->value.type));
         }
     } else if (const auto* choice = std::get_if<MirChoiceMakeInst>(&inst)) {
-        for (const MirValue& payload : choice->payloads) {
-            out.value(payload, Context::Consume);
+        for (size_t i = 0; i < choice->payloads.size(); ++i) {
+            const bool plainPayload =
+                i < choice->payloadPlainCopyOut.size() &&
+                choice->payloadPlainCopyOut[i];
+            out.value(choice->payloads[i], Context::Consume,
+                      MirPlaceKind::Unknown, {}, {},
+                      plainCopyOutKind(choice->payloads[i], plainPayload));
         }
         // Some(view) / Ok(ref x): the carrier result holds the
         // payload's borrow. Several borrow payloads would need
@@ -499,8 +565,12 @@ std::vector<MirOperandEvent> mirInstEvents(
         // rebind kills the carrier's previous provenance in the
         // borrow dataflow instead of looking unknown.
         bool anyBorrowPayload = false;
-        for (const MirValue& payload : choice->payloads) {
-            if (borrowTypedValue(payload)) {
+        for (size_t i = 0; i < choice->payloads.size(); ++i) {
+            const MirValue& payload = choice->payloads[i];
+            const bool plainPayload =
+                i < choice->payloadPlainCopyOut.size() &&
+                choice->payloadPlainCopyOut[i];
+            if (!plainPayload && borrowTypedValue(payload)) {
                 anyBorrowPayload = true;
                 out.provenance(
                     payload,

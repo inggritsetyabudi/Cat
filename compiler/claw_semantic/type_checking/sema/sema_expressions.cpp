@@ -232,6 +232,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     elementType = normalizeInferredLiteralType(elementType);
                     analysisResult.exprTypes[tupleExpr->elements[i].get()] = elementType;
                 }
+                if (expectedElement &&
+                    canCopyOutPlain(elementType, *expectedElement)) {
+                    // A plain element copies out of the borrow
+                    // into the tuple slot; the slot holds the
+                    // plain type, not the view.
+                    elementType = *expectedElement;
+                }
                 if (!isSupportedTupleDestructuringField(elementType)) {
                     reportError(
                         tupleExpr->elements[i].get(),
@@ -398,7 +405,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         arrayExpr->elements[i].get(),
                         collectionName +
                             " stores owned values; borrowed type '" +
-                            actualType.describe() +
+                            actualType.describeDiagnostic() +
                             "' cannot be stored. Hint: store owned "
                             "values instead, for example "
                             "`view.to_string()` for text.",
@@ -423,12 +430,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         actualType;
                 }
                 if (!actualType.isUnknown() &&
-                    !canAssignType(actualType, targetType)) {
+                    !canAssignType(actualType, targetType) &&
+                    !canCopyOutPlain(actualType, targetType)) {
                     reportError(
                         arrayExpr->elements[i].get(),
                         role + " must have type " +
-                            targetType.describe() + "; got " +
-                            actualType.describe() + ".",
+                            targetType.describeDiagnostic() + "; got " +
+                            actualType.describeDiagnostic() + ".",
                         "CAT0101");
                 }
             }
@@ -505,7 +513,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         reportError(
                             arrayExpr->elements[i].get(),
                             "Vec elements are owned values; borrowed element type '" +
-                                candidate.describe() +
+                                candidate.describeDiagnostic() +
                                 "' cannot be stored. Hint: store owned values "
                                 "instead, for example `view.to_string()` for text.", "CAT0114");
                         elementReported[i] = true;
@@ -519,7 +527,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         reportError(
                             arrayExpr,
                             "Vec literal elements must have one matching element type; expected " +
-                                elementType.describe() + ", got " + normalizedCandidate.describe() + ".", "CAT0101");
+                                elementType.describeDiagnostic() + ", got " + normalizedCandidate.describeDiagnostic() + ".", "CAT0101");
                         elementReported[i] = true;
                     }
                 }
@@ -550,11 +558,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     analysisResult.exprTypes[element.get()] = actualType;
                 }
                 if (!elementReported[i] && !actualType.isUnknown() &&
-                    !canAssignType(actualType, elementType)) {
+                    !canAssignType(actualType, elementType) &&
+                    !canCopyOutPlain(actualType, elementType)) {
                     reportError(
                         element.get(),
-                        "Vec literal elements must have type " + elementType.describe() +
-                            "; got " + actualType.describe() + ".", "CAT0101");
+                        "Vec literal elements must have type " + elementType.describeDiagnostic() +
+                            "; got " + actualType.describeDiagnostic() + ".", "CAT0101");
                 }
             }
             type = makeOwnedType("Vec");
@@ -604,7 +613,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         reportError(
                             arrayExpr->elements[i].get(),
                             "Array elements are owned values; borrowed element type '" +
-                                candidate.describe() +
+                                candidate.describeDiagnostic() +
                                 "' cannot be stored. Hint: store owned values "
                                 "instead, for example `view.to_string()` for text.", "CAT0114");
                     } else if (candidate.name == "Float128") {
@@ -629,7 +638,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         reportError(
                             arrayExpr,
                             "Fixed Array literal elements must have one matching element type; expected " +
-                                elementType.describe() + ", got " + candidate.describe() + ".", "CAT0101");
+                                elementType.describeDiagnostic() + ", got " + candidate.describeDiagnostic() + ".", "CAT0101");
                     }
                 }
                 if (elementType.isUnknown()) {
@@ -658,11 +667,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     (actualType.isView() || actualType.name == "Span" ||
                      actualType.name == "Float128");
                 if (!alreadyReported && !actualType.isUnknown() &&
-                    !canAssignType(actualType, elementType)) {
+                    !canAssignType(actualType, elementType) &&
+                    !canCopyOutPlain(actualType, elementType)) {
                     reportError(
                         element.get(),
-                        "Fixed Array literal elements must have type " + elementType.describe() +
-                            "; got " + actualType.describe() + ".", "CAT0101");
+                        "Fixed Array literal elements must have type " + elementType.describeDiagnostic() +
+                            "; got " + actualType.describeDiagnostic() + ".", "CAT0101");
                 }
             }
 
@@ -672,7 +682,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         arrayExpr,
                         "Array literal has " + std::to_string(arrayExpr->elements.size()) +
-                            (arrayExpr->elements.size() == 1 ? " element, but the expected type is " : " elements, but the expected type is ") + expectedType->describe() + ".", "CAT0101");
+                            (arrayExpr->elements.size() == 1 ? " element, but the expected type is " : " elements, but the expected type is ") + expectedType->describeDiagnostic() + ".", "CAT0101");
                 }
                 type = *expectedType;
             } else {
@@ -894,7 +904,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                            "'. Hint: a shape literal sets every field; add '" +
                                            fieldName + ": " +
                                            (missingIt != shapeInfo->fields.end()
-                                                ? substituteType(missingIt->second, genericBindings).describe()
+                                                ? substituteType(missingIt->second, genericBindings).describeDiagnostic()
                                                 : std::string("...")) +
                                            "' to the literal.", "CAT0103");
             }
@@ -917,12 +927,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
             const bool matches = expectedFieldType.isView()
                 ? canPassArgumentType(field->value.get(), valueType, expectedFieldType)
-                : canAssignType(valueType, expectedFieldType);
+                : canAssignType(valueType, expectedFieldType) ||
+                      canCopyOutPlain(valueType, expectedFieldType);
             if (!valueType.isOpaqueExternal() && !matches) {
                 reportError(
                     field->value.get(),
                     "Shape literal field type mismatch for '" + field->name + "': expected " +
-                        expectedFieldType.describeWithOrigin() + ", got " + valueType.describeWithOrigin() + "." +
+                        expectedFieldType.describeDiagnosticWithOrigin() + ", got " + valueType.describeDiagnosticWithOrigin() + "." +
                         mismatchHint(expectedFieldType, valueType,
                                      "change the declared type of field '" + field->name + "'"), "CAT0101");
             }
@@ -1083,7 +1094,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             "`" + ident->name + "` is a case of " +
                                 ownerPhrase +
                                 ", but the expected type here is `" +
-                                expectedType->describe() +
+                                expectedType->describeDiagnostic() +
                                 "`. Hint: use one of its cases, or "
                                 "change the expected type to " +
                                 ownerPhrase + ".",
@@ -1158,12 +1169,12 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         poolNode->params.push_back(std::move(param));
                     }
                     if (decoded) {
-                        spelled = resolveTypeNode(poolNode.get(), {}).describe();
+                        spelled = resolveTypeNode(poolNode.get(), {}).describeDiagnostic();
                     }
                 }
             } else if (auto payloadNode = decodeTypeExpr(index->index.get())) {
                 spelled = headIdent->name + "[" +
-                    resolveTypeNode(payloadNode.get(), {}).describe() + "]";
+                    resolveTypeNode(payloadNode.get(), {}).describeDiagnostic() + "]";
             }
             // `.new()` is the way out only for Arena/Pool:
             // Set/Map construct from their literals or
@@ -1256,7 +1267,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportBareCaseAmbiguous(
                         index->object.get(), selected,
                         "the expected element type `" +
-                            expectedType->describe() +
+                            expectedType->describeDiagnostic() +
                             "` selects none of the candidates");
                     analyzeExpr(index->object.get(),
                                 &selected.front());
@@ -1280,7 +1291,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportBareCaseAmbiguous(
                         index->object.get(), candidates,
                         "the expected element type `" +
-                            expectedType->describe() +
+                            expectedType->describeDiagnostic() +
                             "` selects none of the candidates");
                     analyzeExpr(index->object.get(),
                                 &candidates.front());
@@ -1308,7 +1319,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                           (objectType.name == "Pool" ? std::string("pool")
                                                      : std::string("arena")) +
                           ".try_get(id)`."
-                    : "`" + objectType.describe() +
+                    : "`" + objectType.describeDiagnostic() +
                           "` is an opaque handle and cannot be indexed; pass it to "
                           "`arena.get(id)` or `arena.try_get(id)`.", "CAT0101");
             type = makeUnknownType();
@@ -1351,7 +1362,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     "Hint: use `values.span(start, end)` (panics out of range) or "
                     "`values.try_span(start, end)` (returns `Maybe[Span[T]]`).", "CAT0101");
             } else {
-                reportError(index->index.get(), "Index expression must have type USize, got " + indexType.describe(), "CAT0101");
+                reportError(index->index.get(), "Index expression must have type USize, got " + indexType.describeDiagnostic(), "CAT0101");
             }
         }
 
@@ -1386,7 +1397,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             } else {
                 reportError(
                     index,
-                    "Type '" + objectType.describe() +
+                    "Type '" + objectType.describeDiagnostic() +
                         "' does not support index access." +
                         builtin_methods::collectionUseHint(objectType.name), "CAT0101");
             }
@@ -1470,7 +1481,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     "through a borrow, or use `ref` for read-only access.";
             } else if (targetType.name == "Tuple" || targetType.name == "Array" ||
                        targetType.name == "Range") {
-                message = "Cannot create `ref mut` borrow of a " + targetType.describe() +
+                message = "Cannot create `ref mut` borrow of a " + targetType.describeDiagnostic() +
                     " value yet. Hint: borrow a field or element instead, wrap the value in "
                     "a shape and borrow `ref mut` of the shape, or return the updated value.";
             } else {
@@ -1562,7 +1573,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     }
                 }
             } else {
-                reportError(unary, "Unary operator '-' requires a numeric operand, got " + operandType.describe() + ".", "CAT0101");
+                reportError(unary, "Unary operator '-' requires a numeric operand, got " + operandType.describeDiagnostic() + ".", "CAT0101");
                 type = makeUnknownType();
             }
         } else if (unary->op.rfind("as:", 0) == 0) {
@@ -1599,7 +1610,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 reportError(unary, "`as` casting target must be a numeric type, got " + spelling + ". Hint: " + hint, "CAT0101");
                 type = makeUnknownType();
             } else if (!sourceNumeric) {
-                reportError(unary, "`as` casting requires a numeric operand, got " + operandType.describe() + ". Hint: only integer, float, and Char values can be cast with `as`.", "CAT0101");
+                reportError(unary, "`as` casting requires a numeric operand, got " + operandType.describeDiagnostic() + ". Hint: only integer, float, and Char values can be cast with `as`.", "CAT0101");
                 type = makeUnknownType();
             } else {
                 type = makePlainType(targetName);
@@ -1612,7 +1623,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 reportError(
                     unary,
                     "Bitwise operator '~' requires an integer operand, got " +
-                        operandType.describe() +
+                        operandType.describeDiagnostic() +
                         ". Hint: '~' flips every bit of an integer; use `not` "
                         "for Bool negation.", "CAT0101");
                 type = makeUnknownType();
@@ -1623,7 +1634,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
         } else if (unary->op == "not") {
             if (!operandType.isUnknown() && operandType.name != "Bool") {
-                reportError(unary, "Unary operator 'not' requires Bool, got " + operandType.describe() + ".", "CAT0101");
+                reportError(unary, "Unary operator 'not' requires Bool, got " + operandType.describeDiagnostic() + ".", "CAT0101");
                 type = makeUnknownType();
             } else {
                 type = makePlainType("Bool");
@@ -1713,8 +1724,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             reportError(
                                 binary,
                                 "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types, got " +
-                                    leftBound.describe() + " and " +
-                                    rightBound.describe() + ".",
+                                    leftBound.describeDiagnostic() + " and " +
+                                    rightBound.describeDiagnostic() + ".",
                                 "CAT0101");
                         }
                         type = makeUnknownType();
@@ -1762,7 +1773,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         binary,
                         "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types, got " +
-                            leftType.describe() + " and " + rightType.describe() + ".", "CAT0101");
+                            leftType.describeDiagnostic() + " and " + rightType.describeDiagnostic() + ".", "CAT0101");
                 }
                 type = makeUnknownType();
             }
@@ -1854,7 +1865,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         binary,
                         "Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair, got " +
-                            leftType.describe() + " and " + rightType.describe() + "." +
+                            leftType.describeDiagnostic() + " and " + rightType.describeDiagnostic() + "." +
                             builtin_methods::collectionUseHint(rightType.name), "CAT0101");
                 }
                 type = makeUnknownType();
@@ -1956,7 +1967,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 if (i != 0) {
                     text += i + 1 == types.size() ? " or " : ", ";
                 }
-                text += "`" + types[i].describe() + "`";
+                text += "`" + types[i].describeDiagnostic() + "`";
             }
             return text;
         };
@@ -2102,7 +2113,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                                      : binary->right.get(),
                             "This operand could be `" +
                                 (leftBare ? pair.left : pair.right)
-                                    .describe() +
+                                    .describeDiagnostic() +
                                 "`, and operator `" + binary->op +
                                 "` determines that choice, but nothing "
                                 "determines its type argument. Hint: "
@@ -2265,9 +2276,9 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                             "`: the left side could be " +
                             candidateList(leftCandidates) +
                             " and the right side is `" +
-                            rightType.describe() +
+                            rightType.describeDiagnostic() +
                             "`. Hint: make the left side a `" +
-                            rightType.describe() +
+                            rightType.describeDiagnostic() +
                             "` value, or change the right side to "
                             "match one candidate.",
                         "CAT0101");
@@ -2402,10 +2413,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
 
         if (isLogical) {
             if (!leftType.isUnknown() && leftType.name != "Bool") {
-                reportError(binary->left.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + leftType.describe() + ". Hint: write a comparison such as `x > 0` on each side; Cat does not treat numbers or text as conditions.", "CAT0101");
+                reportError(binary->left.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + leftType.describeDiagnostic() + ". Hint: write a comparison such as `x > 0` on each side; Cat does not treat numbers or text as conditions.", "CAT0101");
             }
             if (!rightType.isUnknown() && rightType.name != "Bool") {
-                reportError(binary->right.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + rightType.describe() + ". Hint: write a comparison such as `x > 0` on each side; Cat does not treat numbers or text as conditions.", "CAT0101");
+                reportError(binary->right.get(), "Logical operator '" + binary->op + "' requires Bool operands, got " + rightType.describeDiagnostic() + ". Hint: write a comparison such as `x > 0` on each side; Cat does not treat numbers or text as conditions.", "CAT0101");
             }
             type = makePlainType("Bool");
         } else if (leftType.isOpaqueExternal() || rightType.isOpaqueExternal()) {
@@ -2421,10 +2432,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 if (!canAssignType(rightType, other) && !sameType(rightType, other) &&
                     !sameType(rightType, otherReferent)) {
                     reportError(binary->right.get(),
-                        "Operator '" + binary->op + "' on '" + leftType.describe() +
-                            "' expects '" + other.describe() + "', got '" +
-                            rightType.describe() + "'. Hint: make the right operand `" +
-                            other.describe() + "` to match the operator method.", "CAT0101");
+                        "Operator '" + binary->op + "' on '" + leftType.describeDiagnostic() +
+                            "' expects '" + other.describeDiagnostic() + "', got '" +
+                            rightType.describeDiagnostic() + "'. Hint: make the right operand `" +
+                            other.describeDiagnostic() + "` to match the operator method.", "CAT0101");
                 }
             }
             if (isComparison) {
@@ -2436,7 +2447,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         binary,
                         "Operator method '" + leftType.name + "." + opMethod +
                             "' must return " + want + " for comparison '" + binary->op +
-                            "', got " + opMethodSig->returnType.describe() + ".", "CAT0101");
+                            "', got " + opMethodSig->returnType.describeDiagnostic() + ".", "CAT0101");
                     type = makeUnknownType();
                 } else {
                     type = makePlainType("Bool");
@@ -2472,9 +2483,9 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 if (!canAssignType(rightType, leftType) && !canAssignType(leftType, rightType) &&
                     !canCompareTypes(leftType, rightType)) {
                     const std::string hintType = isNumericLiteralType(leftType)
-                        ? normalizeInferredLiteralType(leftType).describe()
-                        : leftType.describe();
-                    reportError(binary->right.get(), "Incompatible comparison operands: " + leftType.describe() + " and " + rightType.describe() +
+                        ? normalizeInferredLiteralType(leftType).describeDiagnostic()
+                        : leftType.describeDiagnostic();
+                    reportError(binary->right.get(), "Incompatible comparison operands: " + leftType.describeDiagnostic() + " and " + rightType.describeDiagnostic() +
                                                           ". Hint: both sides of '" + binary->op +
                                                           "' must have the same type; make this side `" +
                                                           hintType +
@@ -2482,14 +2493,14 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 } else if (leftType.name == "Id" || rightType.name == "Id") {
                     reportError(
                         binary,
-                        "`" + (leftType.name == "Id" ? leftType : rightType).describe() +
+                        "`" + (leftType.name == "Id" ? leftType : rightType).describeDiagnostic() +
                             "` handles support `==` and `!=` only; ordering, arithmetic "
                             "and conversion to an integer are not supported. Hint: keep "
                             "the `Id` and read the payload through `arena.get(id)`.", "CAT0101");
                 } else {
                     reportError(
                         binary,
-                        "Comparison '" + binary->op + "' on type '" + leftType.describe() +
+                        "Comparison '" + binary->op + "' on type '" + leftType.describeDiagnostic() +
                             "' is not supported (numeric scalars and Char support all comparisons; "
                             "Bool, Str and Unit support == and != only).", "CAT0101");
                 }
@@ -2525,7 +2536,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     binary,
                     "Bitwise operator '" + binary->op +
                         "' requires integer operands of the same type, got " +
-                        leftType.describe() + " and " + rightType.describe() +
+                        leftType.describeDiagnostic() + " and " + rightType.describeDiagnostic() +
                         ". Hint: bitwise operators work on one integer type; "
                         "cast with `as` first if the widths differ, and use "
                         "`and`/`or` for Bool logic.", "CAT0101");
@@ -2553,7 +2564,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 reportError(
                     binary->right.get(),
                     "Modulo operator '%' requires integer operands of the same type, got " +
-                        leftType.describe() + " and " + rightType.describe() +
+                        leftType.describeDiagnostic() + " and " + rightType.describeDiagnostic() +
                         ". Hint: make both operands one integer type, casting with `as` if the widths differ.", "CAT0101");
                 type = makeUnknownType();
             }
@@ -2562,9 +2573,9 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 type = leftType;
             } else {
                 const std::string hintType = isNumericLiteralType(leftType)
-                    ? normalizeInferredLiteralType(leftType).describe()
-                    : leftType.describe();
-                reportError(binary->right.get(), "Incompatible arithmetic operands: " + leftType.describe() + " and " + rightType.describe() +
+                    ? normalizeInferredLiteralType(leftType).describeDiagnostic()
+                    : leftType.describeDiagnostic();
+                reportError(binary->right.get(), "Incompatible arithmetic operands: " + leftType.describeDiagnostic() + " and " + rightType.describeDiagnostic() +
                                                       ". Hint: both operands of '" + binary->op +
                                                       "' must have the same type; make this side `" +
                                                       hintType +
@@ -2711,7 +2722,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             if (objectType.name == "Id" || objectType.name == "ArenaError") {
                 reportError(
                     spanOr(member->memberSpan, member->span),
-                    "`" + objectType.describe() +
+                    "`" + objectType.describeDiagnostic() +
                         "` is opaque and has no fields or methods; " +
                         (objectType.name == "Id"
                              ? "pass the handle to `arena.get(id)`, `arena.get_mut(id)`, "
@@ -2738,7 +2749,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         spanOr(member->memberSpan, member->span),
                         "Field '" + member->member + "' of " +
-                            objectType.describeWithOrigin() +
+                            objectType.describeDiagnosticWithOrigin() +
                             " is private to its defining module: only "
                             "`share` fields are visible here. Hint: use a "
                             "`share fn` method from its module, or declare "
@@ -2774,7 +2785,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     reportError(
                         spanOr(member->memberSpan, member->span),
                         "`" + member->member + "` is a method of `" +
-                            objectType.describe() +
+                            objectType.describeDiagnostic() +
                             "`, not a value. Hint: call it on the "
                             "receiver, for example `value." +
                             member->member +
@@ -2815,7 +2826,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         lookupChoiceForType(objectType) == nullptr) {
                         reportError(
                             spanOr(member->memberSpan, member->span),
-                            "Type " + objectType.describeWithOrigin() +
+                            "Type " + objectType.describeDiagnosticWithOrigin() +
                                 " does not expose its fields here because its declaration "
                                 "is not imported in this module. Hint: import the type by "
                                 "name, for example `import ...{ " + objectType.name +
@@ -2838,7 +2849,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     const auto fieldIt = shape->fields.find(member->member);
                     if (fieldIt == shape->fields.end()) {
                         reportError(spanOr(member->memberSpan, member->span),
-                                    "Unknown field '" + member->member + "' on type " + objectType.describeWithOrigin() + "." +
+                                    "Unknown field '" + member->member + "' on type " + objectType.describeDiagnosticWithOrigin() + "." +
                                         memberListHint(objectType.name, "fields", shape->fieldOrder,
                                                        "add a '" + member->member + "' field to '" + objectType.name + "'"), "CAT0103");
                     } else {

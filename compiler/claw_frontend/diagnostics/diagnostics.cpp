@@ -18,6 +18,12 @@ std::string diagnosticCode(const Diagnostic& d) {
     if (d.stage == "parse") return "CAT0002";
     if (d.stage == "module") return "CAT0003";
     if (d.stage == "entry") return "CAT0004";
+    // Workspace entry resolution (missing root main.cat) is the
+    // same entry family; claw.toml/YAML config errors are their
+    // own family so a bad manifest never reports as the generic
+    // CAT0000 bucket.
+    if (d.stage == "workspace") return "CAT0004";
+    if (d.stage == "config") return "CAT0005";
     if (d.stage == "ownership") {
         // A borrow-capture closure escape is a borrow conflict
         // (CAT0202, the code the MIR gate gives the same escape

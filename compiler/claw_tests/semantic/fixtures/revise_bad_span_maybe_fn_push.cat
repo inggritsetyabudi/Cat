@@ -1,0 +1,11 @@
+// A Span over Maybe[fn] elements borrows the Vec owner:
+// the fn nested in the choice payload does not turn the
+// span into a capture-only carrier with no owner.
+fn main() -> Int32 {
+    var v: Vec[Maybe[fn(Int32) -> Int32]] =
+        vec[Some(|x: Int32| x + 1)]
+    val s = v.span()
+    v.push(Some(|x: Int32| x + 2))
+    println(s.len())
+    return 0
+}

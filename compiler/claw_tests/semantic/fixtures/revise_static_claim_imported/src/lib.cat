@@ -1,0 +1,6 @@
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+share fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    return ref handle
+}

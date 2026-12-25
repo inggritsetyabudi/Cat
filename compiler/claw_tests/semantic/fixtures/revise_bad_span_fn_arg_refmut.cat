@@ -1,0 +1,15 @@
+// A Span[fn] argument borrows its owner for the whole call:
+// handing the same owner to the callee as ref mut in the
+// next argument is rejected at the call site, exactly as
+// for a Span[Int32] argument.
+fn take(view: Span[fn(Int32) -> Int32],
+        fs: ref mut Vec[fn(Int32) -> Int32]) -> Int32 {
+    fs.push(|x: Int32| x + 2)
+    return view[0](41)
+}
+
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    println(take(fs.span(), ref mut fs))
+    return 0
+}

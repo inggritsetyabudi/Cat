@@ -1,0 +1,9 @@
+// A Span[fn] over an Array[fn] borrows the array place:
+// replacing an element while the span is live is rejected.
+fn main() -> Int32 {
+    var fs: Array[fn(Int32) -> Int32, 1] = [|x: Int32| x + 1]
+    val view: Span[fn(Int32) -> Int32] = fs.span()
+    fs[0] = |x: Int32| x + 2
+    println(view[0](41))
+    return 0
+}

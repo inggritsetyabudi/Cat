@@ -33,6 +33,13 @@ def run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs)
 
 
+def run_ir(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    # IR goes to stdout, warnings to stderr: keep them separate so
+    # a warning can never land inside the captured .ll.
+    return subprocess.run(cmd, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE)
+
+
 def require_success(result: subprocess.CompletedProcess[str], description: str) -> None:
     if result.returncode:
         raise AssertionError(f"{description} failed ({result.returncode}):\n{result.stdout}")
@@ -41,7 +48,7 @@ def require_success(result: subprocess.CompletedProcess[str], description: str) 
 def constant_bits(token: str, width: int) -> int:
     """Exact bits of an LLVM IR float/double constant token.
 
-    The default backend's .ll uses the LLVM printer spelling: decimal
+    The `claw llvm` IR uses the LLVM printer spelling: decimal
     scientific for exactly-representable values, f0x<hex> otherwise.
     """
     if token.lower().startswith("f0x"):
@@ -68,7 +75,10 @@ def main() -> None:
         path.unlink(missing_ok=True)
     require_success(run([claw, "check", str(FIXTURE)]), "positive semantic check")
     require_success(run([claw, "build", str(FIXTURE), str(output)]), "positive native build")
-    assert output.is_file() and ll.is_file(), "native build omitted expected artifacts"
+    assert output.is_file() and not ll.exists(), "native build must write no sibling .ll"
+    inspected = run_ir([claw, "llvm", str(FIXTURE)])
+    require_success(inspected, "claw llvm inspection")
+    ll.write_text(inspected.stdout)
     native = run([str(output)])
     require_success(native, "positive native execution")
     assert native.stdout.replace("\r", "") == SUCCESS, repr(native.stdout)
@@ -99,6 +109,10 @@ def main() -> None:
         path.unlink(missing_ok=True)
     require_success(run([claw, "check", str(paths_fixture)]), "literal paths semantic check")
     require_success(run([claw, "build", str(paths_fixture), str(paths_output)]), "literal paths build")
+    assert not paths_ll.exists(), "native build must write no sibling .ll"
+    paths_inspected = run_ir([claw, "llvm", str(paths_fixture)])
+    require_success(paths_inspected, "claw llvm literal paths inspection")
+    paths_ll.write_text(paths_inspected.stdout)
     paths_native = run([str(paths_output)])
     require_success(paths_native, "static/tuple/carrier/assignment native execution")
     assert paths_native.stdout == "", paths_native.stdout
@@ -167,7 +181,7 @@ def main() -> None:
                 assert not target.exists() and not target.with_suffix(".ll").exists(), name
     print(f"[float/pass] {len(cases)} independent rejection cases through check and build")
 
-    # Sanitizer relink: program .ll + runtime-ir.ll (IR runtime text
+    # Sanitizer relink: program IR from `claw llvm` + runtime-ir.ll
     # from the claw-runtime-ir helper beside claw), clang probed for
     # LLVM 23 IR + ASan/UBSan/LSan. Mandatory on Linux.
     sys.path.insert(0, str(TESTS))

@@ -1,0 +1,23 @@
+choice Key {
+    named(String),
+    empty
+}
+shape Cell {
+    key: Key
+}
+implements Cell {
+    fn replace(self: ref mut) {
+        pick ref mut self.key {
+            named(text) {
+                self.key = empty
+                println(text.as_str())
+            }
+            empty { println("empty") }
+        }
+    }
+}
+fn main() -> Int32 {
+    var cell = Cell { key: named("hi".to_string()) }
+    cell.replace()
+    return 0
+}

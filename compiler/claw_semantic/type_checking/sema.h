@@ -116,6 +116,80 @@ public:
     // private); a bare type keeps the name lookup.
     const ShapeInfo* lookupShapeForType(const ResolvedType& type) const;
     const ChoiceInfo* lookupChoiceForType(const ResolvedType& type) const;
+    // True when a value of this type owns data anywhere inside it
+    // (including a nested choice payload such as Maybe[String]).
+    // Choice and tuple types carry the Owned category as
+    // containers; what matters is whether a payload inside them
+    // owns data, so a payload-less choice and a plain-payload
+    // choice own nothing, while a shape (an owned aggregate)
+    // always counts. One predicate for sema, ownership, and MIR:
+    // it decides both whether picking the type consumes the
+    // scrutinee and whether a payload bound under a borrowed
+    // scrutinee binds as `ref payload` instead of moving out.
+    bool pickTypeContainsOwned(const ResolvedType& type) const;
+    // The type a payload binding gets when the pick scrutinee is
+    // borrowed (`ref`/`ref mut` choice, or a nested borrowed
+    // column): an owned-containing payload binds as a read-only
+    // `ref payload` view of the owner's slot -- never a move and
+    // never a silent copy -- while a plain payload keeps copying
+    // exactly as it did before, and a payload that is already a
+    // borrow (Str, Span, Maybe[ref T]) keeps its own type.
+    ResolvedType borrowedPickBindingType(const ResolvedType& payloadType) const;
+    // True when a value of `type` is plain data all the way
+    // down: scalars, Bool, Char, Unit, and aggregates
+    // (shape/choice/Array/Tuple/Maybe/Result/Range) whose
+    // every part is plain. No owned storage, no borrowed
+    // storage, no closure environment, no generic parameter
+    // (whose instantiation could be owned). Reading such a
+    // value through a `ref`/`ref mut` copies it out; the
+    // copy borrows nothing. Used by sema copy-out checks and
+    // MIR lowering stamps.
+    bool isPlainCopyType(const ResolvedType& type) const;
+    // True when `from` is a `ref`/`ref mut` view of the plain
+    // type `to`, so the value copies out into a `to` slot
+    // instead of the borrow being stored there. An owned or
+    // owned-aggregate `to` never copies out through a borrow.
+    bool canCopyOutPlain(const ResolvedType& from,
+                         const ResolvedType& to) const;
+    // True when `target = value` with `target: ref mut T`
+    // writes through the borrow into the owner's slot
+    // instead of rebinding the carrier: the value is a `T`
+    // (owned/plain replacement, old pointee dropped exactly
+    // once) or a `ref`/`ref mut` view of a plain `T` copying
+    // out (the swap form `a = b`). An explicit `ref mut`
+    // borrow creation on the right (`a = ref mut y`) is a
+    // rebind/acquisition, never a write-through, so callers
+    // pass that form in `explicitMutableBorrow`. An owned
+    // value behind a borrow (`a = b` with `b: ref mut
+    // String`) never writes through: copying it out would
+    // move out of borrowed storage. Shared by sema,
+    // ownership, and MIR lowering so the three layers
+    // classify the same assignment identically.
+    bool isRefMutWriteThrough(const ResolvedType& target,
+                              const ResolvedType& value,
+                              bool explicitMutableBorrow) const;
+    // Pointee type `T` of a `ref mut T` carrier, with the
+    // category the slot itself holds (Plain for plain data,
+    // Owned otherwise): carrier adaptation stamps category
+    // View on the whole type, which is the borrow's
+    // category, not the pointee's. Nullopt when the
+    // pointee itself holds borrowed storage (`Str`,
+    // `Span`, a view shape, `Maybe[ref T]`, a scoped
+    // view), whose replacement through a carrier would
+    // need borrow-provenance adoption the write-through
+    // path does not do.
+    std::optional<ResolvedType> refMutPointeeType(
+        const ResolvedType& target) const;
+    // Declared type of a shape field or tuple projection on
+    // `objectType`, instantiated at the object's type
+    // arguments, without the view adaptation a read through
+    // a borrowed owner carries (`h.s` through `ref mut
+    // Holder` reads as `ref mut String`, but the field slot
+    // itself holds `String`). Nullopt when the member is
+    // not a field/projection of the object type.
+    std::optional<ResolvedType> declaredFieldType(
+        const ResolvedType& objectType,
+        const std::string& field) const;
     const TargetSpec& targetSpec() const;
     // True when `type` implements `contract` (PRD section 22 points
     // 2-3): a manual or `@derive`d implementation, a builtin
@@ -548,7 +622,8 @@ private:
         const ResolvedType& type,
         const std::string& path,
         bool topLevel,
-        std::vector<std::pair<PickPattern*, ResolvedType>>& bindings);
+        std::vector<std::pair<PickPattern*, ResolvedType>>& bindings,
+        bool borrowed = false);
     // Shared branch analysis for pick expressions and statements:
     // pattern validation, exhaustiveness/unreachable checks over the
     // pattern matrix, binding definition, and branch bodies. Returns
@@ -694,7 +769,7 @@ private:
     // return, a conservative keep at a call site).
     // `stable` is false only when the fixpoint cap was hit,
     // in which case no exact claim may be made either way.
-    std::optional<std::set<size_t>> evaluateViewSourceEquation(
+    std::optional<ViewSourceEvaluation> evaluateViewSourceEquation(
         const ViewSourceExpr& expr,
         const std::unordered_map<std::string, ResolvedType>&
             bindings,

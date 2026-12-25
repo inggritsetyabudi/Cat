@@ -38,7 +38,7 @@ void admitDirectNativeProgram(
         monomorphized, true, toModulePaths(modulePaths));
 }
 
-std::string emitDirectNativeObject(
+void emitDirectNativeObject(
     const claw::frontend::LirProgram& program,
     const std::filesystem::path& output,
     bool optimize,
@@ -58,24 +58,35 @@ std::string emitDirectNativeObject(
         // it alone. Debug keeps the separate runtime object.
         auto runtime = claw::native::runtime::buildRuntimeModule(
             context, nativeTargetTriple());
-        return finishWholeProgramModule(
+        finishWholeProgramModule(
             std::move(module), std::move(runtime), output);
+        return;
     }
-    return finishNativeModule(std::move(module), output, false);
+    finishNativeModule(std::move(module), output, false);
 }
 
 std::string emitDirectNativeIr(
     const claw::frontend::LirProgram& program,
     bool optimize,
     const std::map<std::string, std::string>& modulePaths) {
-    // Inspection admits a library module without `fn main` (no
-    // entry wrapper); staged forms still reject in admission with
-    // the same diagnostic a build produces.
+    // Debug inspection admits a library module without `fn main`
+    // (no entry wrapper); release inspection is the exact
+    // whole-program module a release build links, so its admission
+    // is a release build's too (entry required -- a library's
+    // unreferenced definitions would be globaldce'd away, which is
+    // not an inspection of anything). Staged forms reject in
+    // admission with the same diagnostic a build produces.
     const auto monomorphized = direct::monomorphize_direct_program(program);
     const direct::DirectProgram admitted = direct::admit_direct_program(
-        monomorphized, false, toModulePaths(modulePaths));
+        monomorphized, optimize, toModulePaths(modulePaths));
     llvm::LLVMContext context;
     auto module = direct::build_direct_module(admitted, context, optimize);
+    if (optimize) {
+        auto runtime = claw::native::runtime::buildRuntimeModule(
+            context, nativeTargetTriple());
+        return printWholeProgramModule(std::move(module),
+                                       std::move(runtime));
+    }
     return printVerifiedNativeModule(std::move(module));
 }
 

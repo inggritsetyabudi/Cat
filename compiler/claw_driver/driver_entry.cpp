@@ -19,10 +19,11 @@ namespace driver_detail {
 bool isRootMainEntryUnit(
     const claw::workspace::LoadedProject& project,
     const claw::workspace::LoadedUnit& unit) {
+    // Root main.cat only: a main.cat in a subfolder (src/
+    // included) is an ordinary module file, never the entry.
     return project.structuredPackage &&
         unit.path.filename() == "main.cat" &&
-        (std::filesystem::weakly_canonical(unit.path.parent_path()) == std::filesystem::weakly_canonical(project.packageRoot) ||
-         std::filesystem::weakly_canonical(unit.path.parent_path()) == std::filesystem::weakly_canonical(project.packageRoot / "src"));
+        std::filesystem::weakly_canonical(unit.path.parent_path()) == std::filesystem::weakly_canonical(project.packageRoot);
 }
 
 const claw::frontend::FnDecl* findDeclaredMain(const claw::frontend::ModuleDecl* module) {
@@ -216,18 +217,34 @@ void validateMainDeclarations(const claw::workspace::LoadedProject& project) {
         if (!isEntryUnit || (project.structuredPackage && !isWorkspaceEntry)) {
             claw::frontend::Diagnostic diagnostic;
             diagnostic.stage = "entry";
-            diagnostic.message = "`fn main` is only allowed in root main.cat.";
-            diagnostic.span = firstMain ? firstMain->span : unit.ast->span;
+            diagnostic.message = "`fn main` is only allowed in root main.cat. Hint: move `fn main` into the workspace root `main.cat`, or rename this function if it is a helper.";
+            diagnostic.span = firstMain
+                ? claw::frontend::spanOr(firstMain->nameSpan, firstMain->span)
+                : unit.ast->span;
             diagnostic.path = unit.path.string();
             diagnostics.push_back(std::move(diagnostic));
             continue;
         }
 
         if (mainCount > 1) {
+            // Point at the second `main`, the one to remove or
+            // rename, not at the first.
+            const claw::frontend::FnDecl* secondMain = nullptr;
+            size_t seenMains = 0;
+            for (const auto& decl : unit.ast->declarations) {
+                const auto* fn =
+                    dynamic_cast<const claw::frontend::FnDecl*>(decl.get());
+                if (fn && fn->name == "main" && ++seenMains == 2) {
+                    secondMain = fn;
+                    break;
+                }
+            }
             claw::frontend::Diagnostic diagnostic;
             diagnostic.stage = "entry";
-            diagnostic.message = "main.cat must contain exactly one `fn main` declaration.";
-            diagnostic.span = firstMain ? firstMain->span : unit.ast->span;
+            diagnostic.message = "main.cat must contain exactly one `fn main` declaration. Hint: remove this second `main`, or rename it and call it from the first `main`.";
+            diagnostic.span = secondMain
+                ? claw::frontend::spanOr(secondMain->nameSpan, secondMain->span)
+                : unit.ast->span;
             diagnostic.path = unit.path.string();
             diagnostics.push_back(std::move(diagnostic));
         }
@@ -256,7 +273,7 @@ void validateMainCalls(const claw::workspace::LoadedProject& project) {
                 if (const auto* found = findMainCallNode(stmt.get())) {
                     claw::frontend::Diagnostic diagnostic;
                     diagnostic.stage = "entry";
-                    diagnostic.message = "`main` is the program entry point and cannot be called like a normal function.";
+                    diagnostic.message = "`main` is the program entry point and cannot be called like a normal function. Hint: move the shared work into a helper function and call that from both places.";
                     diagnostic.span = found->span;
                     diagnostic.path = unit.path.string();
                     diagnostics.push_back(std::move(diagnostic));
@@ -374,8 +391,14 @@ void validateEntryPoint(
     if (!entryFn) {
         claw::frontend::Diagnostic diagnostic;
         diagnostic.stage = "entry";
-        diagnostic.message = "Entry module must define `fn main()` with no parameters.";
-        diagnostic.span = module->span;
+        diagnostic.message = "Entry module must define `fn main()` with no parameters. Hint: add `fn main() { ... }` to this file, or build the workspace whose root `main.cat` is the entry point.";
+        // The module span can be a leading doc comment; point
+        // at the first declaration instead when there is one.
+        diagnostic.span = module->declarations.empty()
+            ? module->span
+            : claw::frontend::spanOr(
+                  module->declarations.front()->nameSpan,
+                  module->declarations.front()->span);
         diagnostic.path = unit.path.string();
         throw claw::frontend::DiagnosticError("Entry point validation failed.", {diagnostic});
     }
@@ -387,8 +410,9 @@ void validateEntryPoint(
     if (!signature || !signature->paramTypes.empty() || !validReturn) {
         claw::frontend::Diagnostic diagnostic;
         diagnostic.stage = "entry";
-        diagnostic.message = "`main` must take no parameters and return Unit or Int32.";
-        diagnostic.span = entryFn->span;
+        diagnostic.message = "`main` must take no parameters and return Unit or Int32. Hint: move inputs into a helper function called from `main`, and return an exit code as Int32 or nothing (Unit).";
+        diagnostic.span =
+            claw::frontend::spanOr(entryFn->nameSpan, entryFn->span);
         diagnostic.path = unit.path.string();
         throw claw::frontend::DiagnosticError("Entry point validation failed.", {diagnostic});
     }

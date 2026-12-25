@@ -1,0 +1,116 @@
+// Span[fn] and the sibling fn-payload carriers stay fully
+// usable: each view is read first and its owner mutated
+// only after the view's last use (dataflow last-use
+// release), exact in debug and release. Covers the direct
+// span, try_span, a two-owner merge, a span returned from a
+// ref parameter, a Vec[fn] field span, a span alias, an
+// Arena.get element ref, a ref to a closure binding, a
+// move-capture element span, a ref Vec[fn], and a Map.get
+// ref fn.
+shape Holder {
+    fs: Vec[fn(Int32) -> Int32]
+}
+
+fn view_of(fs: ref Vec[fn(Int32) -> Int32]) -> Span[fn(Int32) -> Int32] {
+    return fs.span()
+}
+
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val view: Span[fn(Int32) -> Int32] = fs.span()
+    println(view[0](41))
+    fs.push(|x: Int32| x + 2)
+    println(fs.len())
+    println(fs[1](40))
+
+    var ts: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 10]
+    val maybe = ts.try_span(0, 1)
+    pick maybe {
+        Some(span) { println(span[0](1)) }
+        None { println(0) }
+    }
+    ts.push(|x: Int32| x + 20)
+    println(ts.len())
+
+    var left: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    var right: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 100]
+    val flag = left.len() == 1
+    val merged: Span[fn(Int32) -> Int32] =
+        if flag { left.span() } else { right.span() }
+    println(merged[0](1))
+    left.push(|x: Int32| x + 2)
+    right.push(|x: Int32| x + 3)
+    println(left.len())
+    println(right.len())
+
+    var hs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 5]
+    val helped = view_of(ref hs)
+    println(helped[0](1))
+    hs.push(|x: Int32| x + 6)
+    println(hs[1](1))
+
+    var holder = Holder { fs: vec[|x: Int32| x + 3] }
+    val field_view: Span[fn(Int32) -> Int32] = holder.fs.span()
+    println(field_view[0](1))
+    holder.fs.push(|x: Int32| x + 4)
+    println(holder.fs[1](1))
+
+    var aliased_owner: Vec[fn(Int32) -> Int32] =
+        vec[|x: Int32| x + 7]
+    val first: Span[fn(Int32) -> Int32] = aliased_owner.span()
+    val alias = first
+    println(alias[0](1))
+    aliased_owner.push(|x: Int32| x + 8)
+    println(aliased_owner.len())
+
+    var arena: Arena[fn(Int32) -> Int32] =
+        Arena[fn(Int32) -> Int32].new()
+    val id = arena.alloc(|x: Int32| x + 9)
+    val element = arena.get(id)
+    println(element(1))
+    arena.reset()
+    println(arena.len())
+
+    var base = 40
+    var f: fn(Int32) -> Int32 = |x: Int32| x + base
+    val f_view: ref fn(Int32) -> Int32 = ref f
+    println(f_view(1))
+    f = |x: Int32| x + 100
+    println(f(1))
+
+    var moved: Vec[fn(Int32) -> Int32] =
+        vec[move |x: Int32| x + base]
+    val moved_view: Span[fn(Int32) -> Int32] = moved.span()
+    println(moved_view[0](2))
+    moved.push(|x: Int32| x + 1)
+    println(moved.len())
+
+    var ref_owner: Vec[fn(Int32) -> Int32] =
+        vec[|x: Int32| x + 1]
+    val ref_view: ref Vec[fn(Int32) -> Int32] = ref ref_owner
+    println(ref_view[0](41))
+    ref_owner.push(|x: Int32| x + 2)
+    println(ref_owner.len())
+
+    var entries: Map[String, fn(Int32) -> Int32] =
+        map{"a".to_string(): |x: Int32| x + 1}
+    val key = "a".to_string()
+    val found = entries.get(ref key)
+    pick found {
+        Some(value) { println(value(41)) }
+        None { println(0) }
+    }
+    val _ = entries.insert("b".to_string(), |x: Int32| x + 2)
+    println(entries.len())
+
+    var captured: Vec[fn(Int32) -> Int32] =
+        vec[|x: Int32| x + 1]
+    if true {
+        val captured_view = captured.span()
+        val call_view = || captured_view[0](41)
+        println(call_view())
+    }
+    captured.push(|x: Int32| x + 2)
+    println(captured.len())
+    return 0
+}

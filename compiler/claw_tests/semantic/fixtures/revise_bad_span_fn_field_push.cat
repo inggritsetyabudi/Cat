@@ -1,0 +1,13 @@
+// A Span[fn] over a Vec[fn] field borrows that field place:
+// pushing the field while the span is live is rejected.
+shape Holder {
+    fs: Vec[fn(Int32) -> Int32]
+}
+
+fn main() -> Int32 {
+    var holder = Holder { fs: vec[|x: Int32| x + 1] }
+    val view: Span[fn(Int32) -> Int32] = holder.fs.span()
+    holder.fs.push(|x: Int32| x + 2)
+    println(view[0](41))
+    return 0
+}

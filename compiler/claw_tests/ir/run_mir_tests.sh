@@ -170,7 +170,7 @@ run_mir_fail "borrowed temporary cannot cross an if-expression branch join" "$FI
 run_mir_fail "member assignment cannot store a borrowed temporary view" "$FIXTURE_DIR/semantic/fixtures/revise_bad_temporary_string_member_assignment.cat" "This view refers to a temporary value that is about to be destroyed"
 run_mir_fail "missing else in if value" "$FIXTURE_DIR/semantic/fixtures/revise_bad_if_value_missing_else.cat" "'if' as a value requires an 'else' branch."
 run_mir_fail "incompatible if branch values" "$FIXTURE_DIR/semantic/fixtures/revise_bad_if_value_incompatible.cat" "Incompatible branch types in if expression"
-run_mir_fail "incompatible pick branch values" "$FIXTURE_DIR/semantic/fixtures/revise_bad_pick_value_incompatible.cat" "Branch type mismatch in pick expression: expected Int32, got ref Str."
+run_mir_fail "incompatible pick branch values" "$FIXTURE_DIR/semantic/fixtures/revise_bad_pick_value_incompatible.cat" "Branch type mismatch in pick expression: expected Int32, got Str."
 run_mir_fail "non-exhaustive pick value" "$FIXTURE_DIR/semantic/fixtures/revise_bad_pick_value_non_exhaustive.cat" "Non-exhaustive pick for choice type 'Route'."
 run_mir_fail "wildcard must be last in pick value" "$FIXTURE_DIR/semantic/fixtures/revise_bad_pick_value_wildcard_nonfinal.cat" "The '_' catch-all branch must be the last branch in a pick."
 run_mir_fail "branch after wildcard is unreachable" "$FIXTURE_DIR/semantic/fixtures/revise_bad_pick_value_wildcard_nonfinal.cat" "Unreachable pick branch after the '_' catch-all branch."

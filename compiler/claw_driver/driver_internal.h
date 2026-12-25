@@ -21,12 +21,22 @@ namespace claw::driver {
 namespace driver_detail {
 
 bool standardErrorIsTerminal();
+bool standardOutputIsTerminal();
+// Color decision for one destination stream: that stream is a TTY,
+// NO_COLOR is unset, and TERM is not dumb. Help printed to stdout
+// and usage errors printed to stderr each follow their own stream.
+bool streamColorEnabled(bool toStderr);
 bool diagnosticColorEnabled();
 
 class BuildProgress {
 public:
     explicit BuildProgress(bool enabled)
-        : enabled_(enabled), terminal_(enabled && standardErrorIsTerminal()),
+        : enabled_(enabled),
+          // The animated line rewrites itself with CR + ESC[K, so it
+          // runs only on a color-capable terminal. A pipe, NO_COLOR,
+          // or TERM=dumb gets no escape bytes at all; the plain
+          // Completed/Running summary lines still print.
+          terminal_(enabled && diagnosticColorEnabled()),
           color_(enabled && diagnosticColorEnabled()) {}
 
     void setContext(std::string context) { context_ = std::move(context); }
@@ -207,11 +217,38 @@ std::string renderDocumentation(const claw::frontend::ModuleDecl& module);
 
 void printUsage(bool toStderr = false);
 
+// Per-command help (`claw <command> --help`, `claw help <command>`),
+// same palette and stream rules as printUsage.
+void printCommandHelp(std::string_view topic, bool toStderr = false);
+
+// Canonical help topic for a raw command word (aliases resolve to
+// their command), or empty when the word is not a command.
+std::string helpTopicForCommand(std::string_view rawCommand);
+
+// Closest command name for a typo, or empty when nothing is near.
+std::string suggestCommand(std::string_view rawCommand);
+
+// Colored-or-plain CLI error/help prefixes for stderr usage errors,
+// following the stderr stream's color decision.
+std::string cliErrorPrefix();
+std::string cliHelpPrefix();
+
+// `claw clean` / `claw init` (driver_cli.cpp): the project-folder
+// commands, with their root-safety and all-or-nothing contracts.
+int runCleanCommand(int argc, char** argv);
+int runInitCommand(int argc, char** argv);
+
 std::string canonicalizeCommand(std::string_view rawCommand);
 
 std::string buildUnitContext(const claw::workspace::LoadedProject& project,
                              const claw::workspace::LoadedUnit& unit,
                              std::string_view projectName);
+
+// `claw run`: execute the just-built program directly (no shell,
+// so path metacharacters are literal), inheriting claw's stdio,
+// and forward its exit status exactly; a program killed by a
+// signal kills claw by the same signal. See driver_run.cpp.
+int runBuiltProgram(const std::filesystem::path& program);
 
 } // namespace driver_detail
 

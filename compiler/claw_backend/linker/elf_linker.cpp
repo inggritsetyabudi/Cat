@@ -25,7 +25,18 @@ void linkElfExecutable(const std::filesystem::path& catObject,
     // Cat, not clang, owns the invocation.
     std::vector<std::string> args = {
         "ld.lld",
+        // Full RELRO: -z relro alone leaves the GOT writable for
+        // lazy PLT binding; -z now resolves every dynamic symbol at
+        // startup and the whole RELRO segment (GOT included) is
+        // mapped read-only. No reachable foreign symbol can depend
+        // on lazy binding here: LLD already rejects an undefined
+        // foreign symbol at link time (measured 25 Dec 2026), so
+        // existence is proven against the linked libc before the
+        // program ever runs. Cost measured the same day: +16 B on
+        // hello/loop/Vec/string executables, startup/run CPU
+        // unchanged within noise, BIND_NOW + FLAGS_1 NOW present.
         "-z", "relro",
+        "-z", "now",
         "--hash-style=gnu",
         "--build-id",
         "--eh-frame-hdr",

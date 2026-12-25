@@ -1,0 +1,13 @@
+// An imported static Pool is root-tracked in the frontend
+// through the claim equation the export summary carries:
+// a second live claim of `src.lib`'s pool rejects at
+// `check` (CAT0202), not only as a runtime take panic.
+import src.lib.{ claim }
+
+fn main() -> Int32 {
+    val first = claim()
+    val second = claim()
+    println(first.len())
+    println(second.len())
+    return 0
+}

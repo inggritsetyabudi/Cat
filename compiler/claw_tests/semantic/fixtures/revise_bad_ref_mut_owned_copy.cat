@@ -1,0 +1,15 @@
+// The swap form copies plain data out of a borrow; an owned
+// pointee never copies out, because that would move out of
+// borrowed storage. Move an owned value in instead.
+fn swap_text(a: ref mut String, b: ref mut String) {
+    a = b
+}
+
+fn main() -> Int32 {
+    var left = "left".to_string()
+    var right = "right".to_string()
+    swap_text(ref mut left, ref mut right)
+    println(left)
+    println(right)
+    return 0
+}

@@ -3,7 +3,9 @@
 
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Config/llvm-config.h>
+#include <llvm/IR/Attributes.h>
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalValue.h>
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -23,6 +25,7 @@
 #include <llvm/TargetParser/Triple.h>
 #include <llvm/Transforms/IPO/GlobalDCE.h>
 #include <llvm/Transforms/IPO/Internalize.h>
+#include <llvm/Transforms/IPO/MergeFunctions.h>
 
 #include <memory>
 #include <mutex>
@@ -160,6 +163,23 @@ void runOptimizationPipeline(llvm::Module& module, llvm::TargetMachine& machine,
         pipeline.addPass(llvm::GlobalDCEPass());
     }
     pipeline.addPass(builder.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O2));
+    if (wholeProgram) {
+        // Merge identical function bodies the O2 pipeline left
+        // behind (monomorphized helpers, closure thunks, drop/show
+        // glue). MergeFunctions replaces each merged-away body with
+        // a tail-jump thunk at its own address, so function-pointer
+        // identity is preserved -- unlike LLD --icf=all, which was
+        // measured and rejected for exactly that reason (see
+        // claw_backend/optimization/README.md). Measured 25 Dec
+        // 2026: a program with 24 identical closure thunks shrank
+        // 13.928 -> 11.176 B (-19,8%) with output exact and run
+        // time unchanged; hello/loop/Vec/string executables were
+        // byte-identical. A merged preserve-list root (main, stack
+        // guard) would remain a defined symbol at its own address
+        // as such a thunk; the symbol pin and the stack-guard
+        // behaviour tests cover that contract.
+        pipeline.addPass(llvm::MergeFunctionsPass());
+    }
     pipeline.run(module, modules);
     verify(module);
 }
@@ -233,69 +253,113 @@ bool preserveWholeProgramSymbol(const llvm::GlobalValue& value,
            name.starts_with("llvm.") || usedNames.contains(name.str());
 }
 
-} // namespace
-
-std::string finishNativeModule(
-    std::unique_ptr<llvm::Module> module,
-    const std::filesystem::path& output,
-    bool optimize,
-    std::optional<std::string> preserved_ir) {
-    const NativeTarget target = createNativeTarget(optimize);
-    const bool hadLayout = prepareModule(*module, target);
-    std::string verifiedIr;
-    if (preserved_ir.has_value()) {
-        // Keep Cat's inspectable pre-optimization IR spelling stable. LLVM's
-        // printer can rewrite constants (for example i8 255 to i8 -1); that
-        // would break the existing artifact contract despite identical
-        // machine bits. The parsed module has already verified this exact
-        // text under this layout.
-        verifiedIr = std::move(*preserved_ir);
-        if (!hadLayout) {
-            verifiedIr = "target datalayout = \"" + target.layout.getStringRepresentation() + "\"\n" + verifiedIr;
-        }
-    } else {
-        // Direct path artifact contract: verified printer output.
-        verifiedIr = printModule(*module);
-    }
-
-    if (optimize) {
-        runOptimizationPipeline(*module, *target.machine, false);
-    }
-    emitObject(*module, *target.machine, output);
-    return verifiedIr;
-}
-
-std::string finishWholeProgramModule(
-    std::unique_ptr<llvm::Module> program,
-    std::unique_ptr<llvm::Module> runtime,
-    const std::filesystem::path& output) {
-    const NativeTarget target = createNativeTarget(true);
-    prepareModule(*program, target);
-    // The .ll artifact stays the verified program-only IR, exactly
-    // what the debug two-object path writes; the merge below is a
-    // release code-generation step, not a new artifact spelling.
-    std::string verifiedIr = printModule(*program);
-    prepareModule(*runtime, target);
-    llvm::Linker linker(*program);
+// The release whole-program transform itself, shared verbatim by
+// the product finish path and the test-only sanitizer IR path so
+// the sanitizer evidence covers the same merged module release
+// emits, not a look-alike: link the runtime module into the
+// program module, verify, internalize except the preserve list,
+// then globaldce + O2 over the merged module (which verifies
+// again). Both modules must already be prepared (triple/layout/
+// verifier) by the caller.
+void applyWholeProgramTransform(llvm::Module& program,
+                                std::unique_ptr<llvm::Module> runtime,
+                                llvm::TargetMachine& machine) {
+    llvm::Linker linker(program);
     if (linker.linkInModule(std::move(runtime))) {
         throw std::runtime_error(
             "Cat whole-program link of program and runtime LLVM modules failed; "
             "no fallback to separate objects was attempted.");
     }
-    verify(*program);
-    const auto usedNames = collectUsedNames(*program);
-    llvm::internalizeModule(*program, [&usedNames](const llvm::GlobalValue& value) {
+    verify(program);
+    const auto usedNames = collectUsedNames(program);
+    llvm::internalizeModule(program, [&usedNames](const llvm::GlobalValue& value) {
         return preserveWholeProgramSymbol(value, usedNames);
     });
-    runOptimizationPipeline(*program, *target.machine, true);
+    runOptimizationPipeline(program, machine, true);
+}
+
+} // namespace
+
+void finishNativeModule(
+    std::unique_ptr<llvm::Module> module,
+    const std::filesystem::path& output,
+    bool optimize) {
+    const NativeTarget target = createNativeTarget(optimize);
+    prepareModule(*module, target);
+    if (optimize) {
+        runOptimizationPipeline(*module, *target.machine, false);
+    }
+    emitObject(*module, *target.machine, output);
+}
+
+namespace {
+
+// The one whole-program preparation shared by the release object
+// finish, `claw llvm --release` inspection, and (through
+// applyWholeProgramTransform) the test-only sanitizer IR, so the
+// printed/instrumented IR is exactly the module a release build links: merge the runtime,
+// internalize outside the audited preserve list, globaldce + O2,
+// verify. Returns the target machine for object emission.
+NativeTarget prepareWholeProgramModule(
+    std::unique_ptr<llvm::Module>& program,
+    std::unique_ptr<llvm::Module> runtime) {
+    NativeTarget target = createNativeTarget(true);
+    prepareModule(*program, target);
+    prepareModule(*runtime, target);
+    applyWholeProgramTransform(*program, std::move(runtime), *target.machine);
+    return target;
+}
+
+} // namespace
+
+void finishWholeProgramModule(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime,
+    const std::filesystem::path& output) {
+    const NativeTarget target =
+        prepareWholeProgramModule(program, std::move(runtime));
     emitObject(*program, *target.machine, output);
-    return verifiedIr;
+}
+
+std::string emitWholeProgramSanitizerIr(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime) {
+    const NativeTarget target = createNativeTarget(true);
+    prepareModule(*program, target);
+    prepareModule(*runtime, target);
+    applyWholeProgramTransform(*program, std::move(runtime), *target.machine);
+    // Mark every defined function for ASan instrumentation. The
+    // stack-guard handler is the one exclusion: it runs in
+    // async-signal context on an alternate stack (its own frame
+    // would poison shadow for the alt-stack global), touches only
+    // kernel siginfo/ucontext and its own globals, and chains
+    // foreign faults to the previously installed handler -- under
+    // a sanitizer relink that is ASan's handler, so foreign
+    // SIGSEGV reporting is preserved, not swallowed.
+    for (llvm::Function& function : *program) {
+        if (function.isDeclaration()) continue;
+        if (function.getName() ==
+            "claw.runtime.internal.stack_guard_handler") {
+            continue;
+        }
+        function.removeFnAttr(llvm::Attribute::DisableSanitizerInstrumentation);
+        function.addFnAttr(llvm::Attribute::SanitizeAddress);
+    }
+    verify(*program);
+    return printModule(*program);
 }
 
 std::string printVerifiedNativeModule(std::unique_ptr<llvm::Module> module) {
     const NativeTarget target = createNativeTarget(false);
     prepareModule(*module, target);
     return printModule(*module);
+}
+
+std::string printWholeProgramModule(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime) {
+    (void)prepareWholeProgramModule(program, std::move(runtime));
+    return printModule(*program);
 }
 
 } // namespace claw::codegen

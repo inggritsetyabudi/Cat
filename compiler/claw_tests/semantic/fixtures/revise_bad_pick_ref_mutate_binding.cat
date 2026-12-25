@@ -1,0 +1,12 @@
+choice Payloads {
+    words(Vec[String]),
+    nothing
+}
+fn main() -> Int32 {
+    val payload: Payloads = words(vec["a".to_string()])
+    pick ref payload {
+        words(ws) { ws.push("b".to_string()) }
+        nothing { println("nothing") }
+    }
+    return 0
+}

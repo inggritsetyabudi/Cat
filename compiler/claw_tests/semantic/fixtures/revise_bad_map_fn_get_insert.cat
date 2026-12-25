@@ -1,0 +1,16 @@
+// A live ref fn from Map.get borrows the Map owner: insert
+// may grow and move the storage under the returned ref, so
+// it is rejected while the get result is still used, even
+// when the stored closure is non-capturing.
+fn main() -> Int32 {
+    var entries: Map[String, fn(Int32) -> Int32] =
+        map{"a".to_string(): |x: Int32| x + 1}
+    val key = "a".to_string()
+    val found = entries.get(ref key)
+    val _ = entries.insert("b".to_string(), |x: Int32| x + 2)
+    pick found {
+        Some(value) { println(value(41)) }
+        None { println(0) }
+    }
+    return 0
+}

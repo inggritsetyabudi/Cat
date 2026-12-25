@@ -9,13 +9,13 @@ Claw is the C++20 compiler for C@. Build the compiler first, then use it to chec
 | C++20-capable compiler | Build Claw; the current CI uses `clang++` |
 | CMake 3.20+ | Configure the compiler build |
 | Ninja | Build generator used by CI and these instructions |
-| LLVM SDK exactly 23.1.3 (static components + headers) | Product build: linked into Claw for the default `llvm-direct-lld` backend |
+| LLVM SDK exactly 23.1.3 (static components + headers) | Product build: linked into Claw for the only backend, `llvm-direct-lld` |
 | `clang` on `PATH` | Building Claw itself and test relinks; the only backend needs no external `clang` |
 | Bash, Python 3, `diff`, standard shell utilities | Run the repository's regression suites |
 
 The **product build is the CMake default**: LLVM is linked into Claw and `claw build` defaults to `llvm-direct-lld` with no external `clang`. It currently requires native GNU/Linux x86_64 (the only proven target) and an explicit exact LLVM 23.1.3 SDK (`-DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config`); configuring without that path fails with a message naming the alternative. The **explicit no-LLVM variant** (`-DCLAW_WITHOUT_LLVM=ON`) is frontend-only: `check`, `fmt`, `doc`, `mir-check`, and IR inspection work, while native `build`/`run` and every `llvm-*` backend are rejected honestly with a diagnostic naming the rebuild with the exact LLVM SDK 23.1.3 — never a silent fallback.
 
-The only backend is `llvm-direct-lld` (no external `clang`); `claw llvm` prints the direct builder's verified IR (same admission as build), and the frontend-only variant rejects `claw llvm` honestly. Windows has no native backend until a product Windows backend exists, and Windows CI stays parked disabled. See [CLI](CLI.md#build-output-and-runtime).
+The only backend is `llvm-direct-lld` (no external `clang`); `claw llvm` prints the direct builder's verified IR (`--release` prints the exact whole-program module a release build links, under release-build admission); there is no backend-selection flag, and the frontend-only variant rejects `claw llvm` honestly. Windows has no native backend until a product Windows backend exists, and Windows CI stays parked disabled. See [CLI](CLI.md#build-output-and-runtime).
 
 The automated matrix in [ci.yml](../../.github/workflows/ci.yml) uses Ubuntu 24.04. Linux jobs build the explicit no-LLVM frontend-only variant (Release and sanitizers, plus its rejection ctest), the product LLVM backend (exact 23.1.3 SDK downloaded from the official LLVM release with a pinned SHA-256, full product ctest including the direct sweep), and the product backend under ASan/UBSan/LSan (Cat's own code instrumented; the prebuilt LLVM/LLD archives are not). Windows jobs are parked disabled and Windows has no native backend until a product Windows backend exists. Other hosts and compilers are not established by that matrix.
 
@@ -69,7 +69,7 @@ export CLAW_EXE="$PWD/build-ci/claw"
 bash compiler/claw_tests/run_all_tests.sh
 ```
 
-For a compiler development build, use a separate directory such as `build-dev` with `-DCMAKE_BUILD_TYPE=Debug`. Do not reuse a CMake cache after changing toolchains. Native Cat builds independently default to the unoptimized profile on the default `llvm-direct-lld` backend; use `claw build --release` for the optimized profile. This optimization selection does not complete PRD debug/release language semantics.
+For a compiler development build, use a separate directory such as `build-dev` with `-DCMAKE_BUILD_TYPE=Debug`. Do not reuse a CMake cache after changing toolchains. Native Cat builds independently default to the unoptimized profile on the only backend, `llvm-direct-lld`; use `claw build --release` for the optimized profile. This optimization selection does not complete PRD debug/release language semantics.
 
 ## Windows: MSYS2 UCRT64 (frontend-only)
 
@@ -115,7 +115,7 @@ With `CLAW_EXE` still set to the absolute compiler path:
 /path/to/hello
 ```
 
-Replace the illustrative paths with your actual paths; quote any path containing spaces. An explicit output path is used exactly as given. Without one, a standalone file creates `build/<name>` under the loaded package root (manifest project name if present, else the entry source stem), while a structured workspace project writes `target/debug/<name>` (`target/release/<name>` with `--release`), in both cases with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. Sibling `.ll` (verified IR) and `.cat.o` object files are retained for inspection. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
+Replace the illustrative paths with your actual paths; quote any path containing spaces. An explicit output path is used exactly as given. Without one, a standalone file creates `build/<name>` under the loaded package root (manifest project name if present, else the entry source stem), while a structured workspace project writes `target/debug/<name>` (`target/release/<name>` with `--release`), in both cases with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. The implicit `.cat.o` object is retained beside the executable; no `.ll` file is written -- print IR on demand with `claw llvm [--release] <input> > output.ll`. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
 
 For a structured workspace, put `main.cat` at its root and run `check`, `validate`, or `build` on the directory or `claw.toml`. A minimal manifest is:
 

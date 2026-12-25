@@ -130,7 +130,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (i == 0 && !canPassArgumentType(call->args[i].get(), argumentType, expectedArg)) {
                 reportError(
                     call->args[i].get(),
-                    "Char.from(n) requires UInt32, got " + argumentType.describe() +
+                    "Char.from(n) requires UInt32, got " + argumentType.describeDiagnostic() +
                         ". Hint: convert explicitly first, for example `value as UInt32`, then handle the Maybe[Char] result with `pick`.", "CAT0101");
             }
         }
@@ -175,7 +175,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(
                     call,
                     "`String.from` is staged for a future non-`Str` source and no such source is ratified yet, so it does not accept `" +
-                        argumentType.describe() +
+                        argumentType.describeDiagnostic() +
                         "` today. Hint: for a `Str` source write `value.to_string()`; a non-`Str` `String.from` source needs its own ratified decision first and is not silently accepted.", "CAT0113");
             }
         }
@@ -257,7 +257,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     call,
                     "`to[" + targetName + "]()` needs an integer "
                     "receiver, got '" +
-                        receiverType.describe() +
+                        receiverType.describeDiagnostic() +
                         "'. Hint: `to[T]()` is the safe integer "
                         "conversion returning `Maybe[T]` (`None` when "
                         "the value does not fit); Char converts with "
@@ -295,7 +295,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     "' expects " + std::to_string(paramCount) +
                     (paramCount == 1 ? " argument, got " : " arguments, got ") +
                     std::to_string(call->args.size()) + ". Hint: the "
-                    "closure type is " + fnType.describe() + ".", "CAT0104");
+                    "closure type is " + fnType.describeDiagnostic() + ".", "CAT0104");
         }
         for (size_t i = 0; i < call->args.size(); ++i) {
             const ResolvedType* paramType =
@@ -307,8 +307,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(
                     call->args[i].get(),
                     "Argument type mismatch: expected " +
-                        paramType->describeWithOrigin() + ", got " +
-                        argType.describeWithOrigin() + "." +
+                        paramType->describeDiagnosticWithOrigin() + ", got " +
+                        argType.describeDiagnosticWithOrigin() + "." +
                         mismatchHint(*paramType, argType,
                                      "change the closure parameter type"), "CAT0101");
             }
@@ -385,7 +385,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 }
                 reportError(
                     call,
-                    "Value of type `" + calleeType.describe() +
+                    "Value of type `" + calleeType.describeDiagnostic() +
                         "` is not callable. Hint: only a `fn(A) -> R` "
                         "closure value or a named `fn` can be called.", "CAT0104");
                 type = makeUnknownType();
@@ -464,8 +464,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 }
             }
             const std::string spelled = payloadKnown
-                ? (arenaHead == "Pool" ? headType.describe()
-                                       : arenaHead + "[" + payloadType.describe() + "]")
+                ? (arenaHead == "Pool" ? headType.describeDiagnostic()
+                                       : arenaHead + "[" + payloadType.describeDiagnostic() + "]")
                 : arenaHead;
             if (arenaHead == "Id") {
                 if (!payloadKnown) {
@@ -573,7 +573,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     const std::unordered_set<std::string> activeParams(
                         currentTypeParams.begin(), currentTypeParams.end());
                     spelled = resolveTypeNode(typeNode.get(), activeParams)
-                                  .describe();
+                                  .describeDiagnostic();
                 }
                 const std::string construction =
                     owner == "Set"
@@ -630,6 +630,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         }
 
         ResolvedType payloadType = makeUnknownType();
+        ResolvedType effectivePayloadType = makeUnknownType();
         if (!call->args.empty()) {
             payloadType = analyzeExpr(call->args.front().get(), expectedPayloadType);
             if (payloadType.isOpaqueExternal()) {
@@ -638,8 +639,29 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (rawDepth == 0 && isRawAddressType(payloadType)) {
                 reportError(call->args.front().get(), "Raw address values may only appear inside raw blocks.", "CAT0115");
             }
+            // A plain payload copies out of a borrow into
+            // the Anchor slot (`Anchor[Point].new(rp)` with
+            // `rp: ref Point` anchors a copy, exactly like
+            // any plain slot); an owned payload behind a
+            // borrow still cannot be anchored directly.
+            effectivePayloadType = payloadType;
+            if (expectedPayloadType &&
+                canCopyOutPlain(payloadType, *expectedPayloadType)) {
+                effectivePayloadType = *expectedPayloadType;
+            } else if ((payloadType.viewKind == "ref" ||
+                        payloadType.viewKind == "ref mut") &&
+                       payloadType.viewScope.empty()) {
+                ResolvedType peeled = payloadType;
+                peeled.viewKind.clear();
+                peeled.scopeName.clear();
+                peeled.category = TypeCategory::Plain;
+                if (isPlainCopyType(peeled)) {
+                    effectivePayloadType = peeled;
+                }
+            }
             if (!payloadType.isUnknown() && !payloadType.isOpaqueExternal()) {
-                canValidatePayloadGraph = isAnchorPayloadTypeAllowed(payloadType);
+                canValidatePayloadGraph =
+                    isAnchorPayloadTypeAllowed(effectivePayloadType);
                 if (!canValidatePayloadGraph) {
                     reportError(call->args.front().get(), anchorPayloadTypeError(payloadType), "CAT0111");
                 }
@@ -648,8 +670,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 !canPassArgumentType(call->args.front().get(), payloadType, *expectedPayloadType)) {
                 reportError(
                     call->args.front().get(),
-                    "Anchor payload type mismatch: expected " + expectedPayloadType->describeWithOrigin() +
-                        ", got " + payloadType.describeWithOrigin() + "." +
+                    "Anchor payload type mismatch: expected " + expectedPayloadType->describeDiagnosticWithOrigin() +
+                        ", got " + payloadType.describeDiagnosticWithOrigin() + "." +
                         mismatchHint(*expectedPayloadType, payloadType,
                                      "change the Anchor payload type"), "CAT0111");
             }
@@ -663,7 +685,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             if (isIntegerLiteralType(payloadType)) {
                 validateInferredIntegerLiteral(call->args.front().get(), "Int32");
             }
-            type.params.push_back(normalizeInferredLiteralType(payloadType));
+            type.params.push_back(normalizeInferredLiteralType(effectivePayloadType));
         }
         if (canValidatePayloadGraph && !validateAnchorPayloadType(type, call, "Anchor.new payloads")) {
             type = makeUnknownType();
@@ -739,8 +761,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         if (payloadType && !canPassArgumentType(call->args[i].get(), argType, *payloadType)) {
                             reportError(
                                 call->args[i].get(),
-                                "Constructor argument type mismatch: expected " + payloadType->describeWithOrigin() +
-                                    ", got " + argType.describeWithOrigin() + "." +
+                                "Constructor argument type mismatch: expected " + payloadType->describeDiagnosticWithOrigin() +
+                                    ", got " + argType.describeDiagnosticWithOrigin() + "." +
                                     mismatchHint(*payloadType, argType,
                                                  "change the variant payload type"), "CAT0101");
                         }
@@ -794,7 +816,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             skipCalleeAnalysis = true;
                         } else if (exported->second.kind != SymbolKind::Function) {
                             reportError(
-                                call,
+                                spanOr(member->memberSpan, member->span),
                                 "Module member '" + objectIdent->name + "." +
                                     member->member +
                                     "' is a type, not a callable. Hint: "
@@ -813,40 +835,36 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         // same through a namespace (only the shared
                         // surface is visible here); say so and name
                         // both fixes, plus the exact spelling when
-                        // only the case differs.
-                        std::string caseMatch;
+                        // a shared member is one typo away
+                        // (integrasi28: `doubl` means `double`).
+                        std::vector<std::string> exportedNames;
                         for (const auto& [exportedName, exportedBinding] :
                              sym->moduleInfo->exportedItems) {
                             (void)exportedBinding;
-                            if (exportedName.size() == member->member.size()) {
-                                bool same = true;
-                                for (size_t i = 0; i < exportedName.size(); ++i) {
-                                    if (std::tolower(static_cast<unsigned char>(exportedName[i])) !=
-                                        std::tolower(static_cast<unsigned char>(member->member[i]))) {
-                                        same = false;
-                                        break;
-                                    }
-                                }
-                                if (same) {
-                                    caseMatch = exportedName;
-                                    break;
-                                }
-                            }
+                            exportedNames.push_back(exportedName);
                         }
+                        const std::string suggestion =
+                            closestNameSuggestion(exportedNames,
+                                                  member->member);
                         reportError(
-                            call,
+                            spanOr(member->memberSpan, member->span),
                             "Module '" + objectIdent->name +
                                 "' does not expose callable member '" +
                                 member->member + "'. Hint: " +
-                                (caseMatch.empty()
+                                (suggestion.empty()
                                      ? "only a `share fn` can be called "
                                        "through a module name; check the "
                                        "spelling, or mark the function "
                                        "`share` in its module and import "
                                        "it by name."
-                                     : "names are case-sensitive; did you "
-                                       "mean `" + objectIdent->name + "." +
-                                           caseMatch + "(...)`?"), "CAT0110");
+                                     : "did you mean `" +
+                                           objectIdent->name + "." +
+                                           suggestion +
+                                           "(...)`? Names are "
+                                           "case-sensitive, and only a "
+                                           "`share fn` can be called "
+                                           "through a module name."),
+                            "CAT0110");
                         skipCalleeAnalysis = true;
                     }
                 } else {
@@ -890,17 +908,36 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             analysisResult.exprTypes[call->args[0].get()] = payloadType;
                         }
 
+                        // Plain payload copy-out, as in the
+                        // `Anchor[T].new(...)` form above.
+                        ResolvedType effectivePayloadType = payloadType;
+                        if (payloadExpectedType &&
+                            canCopyOutPlain(payloadType,
+                                            *payloadExpectedType)) {
+                            effectivePayloadType = *payloadExpectedType;
+                        } else if ((payloadType.viewKind == "ref" ||
+                                    payloadType.viewKind == "ref mut") &&
+                                   payloadType.viewScope.empty()) {
+                            ResolvedType peeled = payloadType;
+                            peeled.viewKind.clear();
+                            peeled.scopeName.clear();
+                            peeled.category = TypeCategory::Plain;
+                            if (isPlainCopyType(peeled)) {
+                                effectivePayloadType = peeled;
+                            }
+                        }
                         ResolvedType anchorType = makeOwnedType("Anchor");
                         if (payloadExpectedType) {
                             anchorType.params.push_back(*payloadExpectedType);
-                            if (!canAssignType(payloadType, *payloadExpectedType)) {
+                            if (!canAssignType(payloadType, *payloadExpectedType) &&
+                                !canCopyOutPlain(payloadType, *payloadExpectedType)) {
                                 reportError(
                                     call->args[0].get(),
-                                    "Anchor.new payload type mismatch: expected " + payloadExpectedType->describeWithOrigin() +
-                                        ", got " + payloadType.describeWithOrigin(), "CAT0111");
+                                    "Anchor.new payload type mismatch: expected " + payloadExpectedType->describeDiagnosticWithOrigin() +
+                                        ", got " + payloadType.describeDiagnosticWithOrigin(), "CAT0111");
                             }
                         } else {
-                            anchorType.params.push_back(payloadType);
+                            anchorType.params.push_back(effectivePayloadType);
                         }
 
                         if (!validateAnchorPayloadType(anchorType, call, "Anchor.new payloads")) {
@@ -1034,10 +1071,149 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                           member->member == "remove")) ||
                         (receiverType.name == "Queue" &&
                          (member->member == "push" ||
+                          member->member == "try_push" ||
                           member->member == "pop"))) {
                         vecMethodName = member->member;
                         vecReceiverType = receiverType;
                     }
+                    // A mutating method on a Vec element
+                    // (`outer[0].push(...)`, `pools[0].alloc(...)`)
+                    // fails the receiver borrow not because the
+                    // owner is `val` -- it may well be `var` -- but
+                    // because Vec elements are only borrowed
+                    // through `.span()`. Name that rule and the
+                    // legal form instead of the generic
+                    // mutable-receiver message, whose "not `val`"
+                    // sends the user to fix a declaration that is
+                    // already right. The same holds for an element
+                    // of a temporary span, which is shared: the
+                    // mutable span must be bound from a `ref mut`
+                    // owner first.
+                    const auto vecElementTutor =
+                        [&]() -> std::optional<std::string> {
+                        if (methodSignature->receiverType.viewKind !=
+                            "ref mut") {
+                            return std::nullopt;
+                        }
+                        std::string suffix;
+                        const Expr* cursor = member->object.get();
+                        while (cursor) {
+                            if (const auto* proj =
+                                    dynamic_cast<const MemberExpr*>(cursor)) {
+                                suffix = "." + proj->member + suffix;
+                                cursor = proj->object.get();
+                                continue;
+                            }
+                            const auto* index =
+                                dynamic_cast<const IndexExpr*>(cursor);
+                            if (!index) {
+                                return std::nullopt;
+                            }
+                            const ResolvedType* objectType =
+                                lookupExprType(index->object.get());
+                            if (!objectType ||
+                                (objectType->name != "Vec" &&
+                                 objectType->name != "Span")) {
+                                suffix.clear();
+                                cursor = index->object.get();
+                                continue;
+                            }
+                            std::string indexText = "0";
+                            if (const auto* literal =
+                                    dynamic_cast<const IntExpr*>(
+                                        index->index.get())) {
+                                indexText = literal->value;
+                            } else if (const auto* ident =
+                                           dynamic_cast<const IdentExpr*>(
+                                               index->index.get())) {
+                                indexText = ident->name;
+                            }
+                            const std::string callForm =
+                                "`elements[" + indexText + "]" + suffix +
+                                "." + member->member + "(...)`";
+                            const std::string headline =
+                                "`" + member->member +
+                                "` cannot borrow " +
+                                (objectType->name == "Vec"
+                                     ? std::string("a Vec element directly "
+                                                   "for mutation; Vec "
+                                                   "elements are borrowed "
+                                                   "through `.span()` "
+                                                   "first")
+                                     : std::string("an element through a "
+                                                   "shared or temporary "
+                                                   "span for "
+                                                   "mutation; the span "
+                                                   "must be a mutable "
+                                                   "span bound from a "
+                                                   "`ref mut` owner")) +
+                                ". Hint: ";
+                            // Concrete form when the Vec itself is
+                            // named storage (`outer`, `holder.values`)
+                            // or already a `ref mut` borrow of it.
+                            const Expr* ownerCursor = index->object.get();
+                            bool namedOwner =
+                                objectType->name == "Vec";
+                            while (namedOwner && ownerCursor) {
+                                if (dynamic_cast<const IdentExpr*>(
+                                        ownerCursor)) {
+                                    break;
+                                }
+                                if (const auto* ownerProj =
+                                        dynamic_cast<const MemberExpr*>(
+                                            ownerCursor)) {
+                                    ownerCursor = ownerProj->object.get();
+                                    continue;
+                                }
+                                namedOwner = false;
+                            }
+                            if (namedOwner) {
+                                const std::string ownerText =
+                                    describeCalleeExpr(index->object.get());
+                                if (objectType->isView() &&
+                                    objectType->viewKind == "ref mut") {
+                                    return headline +
+                                        "bind `var elements = " +
+                                        ownerText + ".span(0, " +
+                                        ownerText +
+                                        ".len())` first, then call " +
+                                        callForm + ".";
+                                }
+                                if (objectType->isView()) {
+                                    return headline +
+                                        "this Vec is behind a read-only "
+                                        "`ref`, so take the span from a "
+                                        "`ref mut` borrow of the owner "
+                                        "instead: `var elements = "
+                                        "owner.span(0, owner.len())`, "
+                                        "then call " + callForm + ".";
+                                }
+                                ResolvedType vecType = *objectType;
+                                vecType.viewKind.clear();
+                                vecType.viewScope.clear();
+                                return headline +
+                                    "declare the Vec with `var` if it "
+                                    "is not already, bind `var owner: "
+                                    "ref mut " + vecType.describe() +
+                                    " = ref mut " + ownerText +
+                                    "`, then `var elements = "
+                                    "owner.span(0, owner.len())`, and "
+                                    "call " + callForm + ".";
+                            }
+                            return headline +
+                                "bind a mutable span from a `ref mut` "
+                                "owner first, for example `var "
+                                "elements = owner.span(0, "
+                                "owner.len())` where `owner` is a "
+                                "`ref mut` borrow of the Vec (for an "
+                                "Arena/Pool payload, from "
+                                "`get_mut(id)`), then call " +
+                                callForm + ".";
+                        }
+                        return std::nullopt;
+                    };
+                    const std::optional<std::string> elementTutor =
+                        vecElementTutor();
                     if (receiverType.name == "Arena" ||
                         receiverType.name == "Pool") {
                         arenaMethodName = member->member;
@@ -1045,6 +1221,15 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         // A borrow of a nested arena payload
                         // (`outer.get_mut(id).alloc(...)`) is rooted in
                         // a named arena, not a temporary arena value.
+                        // The same holds for a projection out of
+                        // borrowed storage at any depth
+                        // (`arena.get_mut(id).pool.alloc(...)`,
+                        // `values.span(0, 1)[0].get(id)`): the
+                        // receiver names the owner's inline storage,
+                        // and a returned borrow is rooted in that
+                        // owner (a borrow that itself borrows an
+                        // owned temporary is still caught by the
+                        // temporary-borrow check on the result).
                         bool borrowedReceiver = false;
                         if (const auto* receiverCall =
                                 dynamic_cast<const CallExpr*>(member->object.get())) {
@@ -1054,20 +1239,41 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                 receiverMethod->viewReturnFromReceiver &&
                                 receiverType.isView();
                         }
+                        {
+                            const Expr* cursor = member->object.get();
+                            while (cursor && !borrowedReceiver) {
+                                const Expr* object = nullptr;
+                                if (const auto* proj =
+                                        dynamic_cast<const MemberExpr*>(cursor)) {
+                                    object = proj->object.get();
+                                } else if (const auto* index =
+                                               dynamic_cast<const IndexExpr*>(cursor)) {
+                                    object = index->object.get();
+                                } else {
+                                    break;
+                                }
+                                const ResolvedType* objectType =
+                                    lookupExprType(object);
+                                borrowedReceiver = objectType &&
+                                    hasBorrowedStorageType(*objectType);
+                                cursor = object;
+                            }
+                        }
                         if (const auto* borrow =
                                 dynamic_cast<const BorrowExpr*>(member->object.get())) {
                             borrowedReceiver = isPlaceExpression(borrow->target.get());
                         }
-                        if (!borrowedReceiver && !isPlaceExpression(member->object.get())) {
+                        if (!borrowedReceiver && !elementTutor.has_value() &&
+                            !isPlaceExpression(member->object.get())) {
                             // A temporary Arena/Pool has no owner to
                             // free it and no binding the borrow checker
                             // can root the returned borrow in.
                             const std::string payload = !receiverType.params.empty()
-                                ? receiverType.params.front().describe()
+                                ? receiverType.params.front().describeDiagnostic()
                                 : "T";
                             const bool isPool = receiverType.name == "Pool";
                             const std::string spelledType = isPool
-                                ? receiverType.describe()
+                                ? receiverType.describeDiagnostic()
                                 : "Arena[" + payload + "]";
                             reportError(
                                 member->object.get(),
@@ -1116,7 +1322,11 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             methodSignature->receiverType.params.size();
                     if (!plainReceiverBorrow &&
                         !canPassArgumentType(member->object.get(), receiverType, methodSignature->receiverType)) {
-                        if ((receiverType.name == "Arena" ||
+                        if (elementTutor.has_value()) {
+                            reportError(
+                                member->object.get(), *elementTutor,
+                                "CAT0112");
+                        } else if ((receiverType.name == "Arena" ||
                              receiverType.name == "Pool") &&
                             methodSignature->receiverType.viewKind == "ref mut") {
                             const bool readOnlyRef = receiverType.isView() &&
@@ -1158,8 +1368,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         } else {
                             reportError(
                                 member->object.get(),
-                                "Method receiver type mismatch: expected " + methodSignature->receiverType.describeWithOrigin() +
-                                    ", got " + receiverType.describeWithOrigin(), "CAT0101");
+                                "Method receiver type mismatch: expected " + methodSignature->receiverType.describeDiagnosticWithOrigin() +
+                                    ", got " + receiverType.describeDiagnosticWithOrigin(), "CAT0101");
                         }
                     }
                 } else if (!receiverType.isUnknown() && receiverType.isGeneric) {
@@ -1187,7 +1397,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         member->member == "hash" ? "Hash" : "Equal";
                     reportError(
                         spanOr(member->memberSpan, member->span),
-                        "Type '" + receiverType.describe() +
+                        "Type '" + receiverType.describeDiagnostic() +
                             "' does not implement contract '" +
                             contract + "', so `" + member->member +
                             "(...)` is not available." +
@@ -1202,14 +1412,14 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         noShowDefaultHint(receiverType, "Show");
                     reportError(
                         spanOr(member->memberSpan, member->span),
-                        "Type '" + receiverType.describe() +
+                        "Type '" + receiverType.describeDiagnostic() +
                             "' does not implement contract 'Show', so "
                             "`show()` is not available." +
                             (builtin_hint.empty()
                                  ? " Hint: add `@derive(Show)` to '" +
                                        receiverType.name +
                                        "', or write `implements " +
-                                       receiverType.describe() +
+                                       receiverType.describeDiagnostic() +
                                        " with Show { fn show(self: ref) "
                                        "-> String { ... } }`."
                                  : builtin_hint), "CAT0109");
@@ -1316,7 +1526,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         checkBoundChecks(
             methodSignature->boundChecks, call,
             "method '" + methodSignature->name + "' of '" +
-                methodSignature->receiverType.describe() + "'");
+                methodSignature->receiverType.describeDiagnostic() + "'");
     }
 
     // A named function in callee position is called, not read
@@ -1461,9 +1671,68 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 continue;
             }
             if (isBuiltinPrint && !isRuntimePrintableType(argType)) {
+                // Name the one legal way to print this type
+                // (integrasi28): a bare "cannot print" leaves a
+                // derive-Show user guessing whether println or
+                // the derive is wrong.
+                std::string printHint;
+                if (argType.name == "Maybe") {
+                    printHint = " Hint: handle the `Maybe` first, "
+                        "for example `pick value { Some(v) { "
+                        "println(v) } None { println(\"none\") } }`; "
+                        "`println` prints scalars and text directly.";
+                } else if (argType.name == "Result") {
+                    printHint = " Hint: handle the `Result` first, "
+                        "for example `pick value { Ok(v) { "
+                        "println(v) } Fail(e) { println(e) } }`, or "
+                        "propagate it with `try` in a "
+                        "`Result`-returning function; `println` "
+                        "prints scalars and text directly.";
+                } else if (argType.name == "Vec" ||
+                           argType.name == "Array" ||
+                           argType.name == "Span" ||
+                           argType.name == "Set" ||
+                           argType.name == "Queue") {
+                    printHint = " Hint: print its size with "
+                        "`println(values.len())`, or walk it with "
+                        "`scan item over values { println(item) }`; "
+                        "`println` prints scalars and text directly, "
+                        "not a whole collection.";
+                } else if (argType.name == "Map") {
+                    printHint = " Hint: print its size with "
+                        "`println(values.len())`, or walk it with "
+                        "`scan entry over values { println(entry.0) }` "
+                        "(`entry.0` is the key, `entry.1` the value); "
+                        "`println` prints scalars and text directly, "
+                        "not a whole collection.";
+                } else if (satisfiesContract(argType, "Show", {},
+                                             currentBounds)) {
+                    printHint = " Hint: this type implements "
+                        "`Show`, so print its text with "
+                        "`println(value.show())`; `println` itself "
+                        "prints scalars and text directly.";
+                } else if (argType.isGeneric) {
+                    printHint = " Hint: bound the parameter with "
+                        "`with " + argType.name + ": Show`, then "
+                        "print its text with `println(value.show())`; "
+                        "`println` itself prints scalars and text "
+                        "directly.";
+                } else if (lookupShapeForType(argType) ||
+                           lookupChoiceForType(argType)) {
+                    printHint = " Hint: add `@derive(Show)` to `" +
+                        argType.name + "`, then print its text with "
+                        "`println(value.show())`, or print one field "
+                        "or payload at a time; `println` itself "
+                        "prints scalars and text directly.";
+                } else {
+                    printHint = " Hint: print a scalar or text "
+                        "value instead, for example a field, an "
+                        "element, or `value.show()` when the type "
+                        "implements `Show`.";
+                }
                 reportError(
                     call->args[i].get(),
-                    "Builtin '" + calleeIdent->name + "' cannot print value of type " + argType.describe() + ".", "CAT0101");
+                    "Builtin '" + calleeIdent->name + "' cannot print value of type " + argType.describeDiagnostic() + "." + printHint, "CAT0101");
                 continue;
             }
             if (rawDepth == 0 &&
@@ -1482,18 +1751,18 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     !arenaReceiverType->params.empty()) {
                     const ResolvedType& payload = arenaReceiverType->params.front();
                     const std::string got = isNumericLiteralType(argType)
-                        ? normalizeInferredLiteralType(argType).describe()
-                        : argType.describe();
+                        ? normalizeInferredLiteralType(argType).describeDiagnostic()
+                        : argType.describeDiagnostic();
                     if (arenaMethodName == "alloc" || arenaMethodName == "try_alloc") {
                         reportError(
                             call->args[i].get(),
-                            "`" + arenaMethodName + "` needs `" + payload.describe() +
+                            "`" + arenaMethodName + "` needs `" + payload.describeDiagnostic() +
                                 "`, but got `" + got +
                                 "`. Hint: this " +
                                 (arenaReceiverType->name == "Pool"
                                      ? std::string("pool")
                                      : std::string("arena")) +
-                                " stores `" + payload.describe() +
+                                " stores `" + payload.describeDiagnostic() +
                                 "` payloads; convert the value first or use an `" +
                                 arenaReceiverType->name + "[" + got +
                                 (arenaReceiverType->name == "Pool"
@@ -1507,7 +1776,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                      ? std::string("pool")
                                      : std::string("arena")) +
                                 "'s `" + arenaMethodName + "` needs `Id[" +
-                                payload.describe() + "]`, but got `" + got +
+                                payload.describeDiagnostic() + "]`, but got `" + got +
                                 "`. Hint: pass a handle from this arena's `alloc` or "
                                 "`try_alloc`.", "CAT0101");
                     }
@@ -1517,14 +1786,14 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                            !vecReceiverType->params.empty()) {
                     const ResolvedType& element = vecReceiverType->params.front();
                     const std::string got = isNumericLiteralType(argType)
-                        ? normalizeInferredLiteralType(argType).describe()
-                        : argType.describe();
+                        ? normalizeInferredLiteralType(argType).describeDiagnostic()
+                        : argType.describeDiagnostic();
                     reportError(
                         call->args[i].get(),
-                        "`" + vecMethodName + "` needs `" + element.describe() +
+                        "`" + vecMethodName + "` needs `" + element.describeDiagnostic() +
                             "`, but got `" + got +
                             "`. Hint: this " + vecReceiverType->name +
-                            " stores `" + element.describe() +
+                            " stores `" + element.describeDiagnostic() +
                             "` elements; convert the value first or use a `" +
                             vecReceiverType->name + "[" + got +
                             (vecReceiverType->name == "Array" ? ", N]`." : "]`."), "CAT0101");
@@ -1537,7 +1806,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     reportError(
                         call->args[i].get(),
                         "Call argument type mismatch: expected `raw CStr`, got " +
-                            argType.describeWithOrigin() +
+                            argType.describeDiagnosticWithOrigin() +
                             ". Hint: Cat text does not convert to `raw CStr` "
                             "implicitly, and `as_c_str()` is staged until "
                             "NUL termination, interior-NUL handling and "
@@ -1546,8 +1815,8 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 } else {
                     reportError(
                         call->args[i].get(),
-                        "Call argument type mismatch: expected " + instantiatedParam.describeWithOrigin() +
-                            ", got " + argType.describeWithOrigin() + "." +
+                        "Call argument type mismatch: expected " + instantiatedParam.describeDiagnosticWithOrigin() +
+                            ", got " + argType.describeDiagnosticWithOrigin() + "." +
                             mismatchHint(instantiatedParam, argType,
                                          "change the parameter type"), "CAT0101");
                 }

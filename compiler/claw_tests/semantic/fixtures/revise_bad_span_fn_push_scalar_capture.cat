@@ -1,0 +1,11 @@
+// The pushed closure capturing a scalar does not matter:
+// a live Span[fn] over plain elements guards the owner
+// against any push.
+fn main() -> Int32 {
+    var v: Vec[fn() -> Int32] = vec[move || 41]
+    val sp = v.span()
+    val n: Int32 = 7
+    v.push(move || n)
+    println(sp[0]())
+    return 0
+}

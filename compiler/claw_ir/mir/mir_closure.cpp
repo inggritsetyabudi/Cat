@@ -162,7 +162,10 @@ std::string MirEmitter::outlineClosure(
                     context, currentBlockIndex, value.borrowedOwners);
                 value = MirValue{"unit", "Unit", true};
             }
-            appendInst(context, currentBlockIndex, MirReturnInst{value});
+            MirReturnInst returnInst{value};
+            returnInst.plainCopyOut =
+                plainCopyOutReturn(sema, context, closure->bodyExpr.get());
+            appendInst(context, currentBlockIndex, std::move(returnInst));
         }
     } else if (closure->bodyBlock) {
         // Block body lowers like a function body: statements, an
@@ -207,7 +210,10 @@ std::string MirEmitter::outlineClosure(
                     implicitTailExpr->span.line, implicitTailExpr->span.column};
                 appendDropInsts(
                     context, *blockIndex, dropsAtBlockEnd(ownership, body));
-                appendInst(context, *blockIndex, MirReturnInst{value});
+                MirReturnInst returnInst{value};
+                returnInst.plainCopyOut = plainCopyOutReturn(
+                    sema, context, implicitTailExpr->expr.get());
+                appendInst(context, *blockIndex, std::move(returnInst));
                 blockIndex = std::nullopt;
                 break;
             }

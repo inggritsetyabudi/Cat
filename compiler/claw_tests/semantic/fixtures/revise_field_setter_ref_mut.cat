@@ -1,0 +1,97 @@
+// Field setter through a borrowed owner: assigning an owned
+// field through a `ref mut` parameter or a `ref mut self`
+// method stores into the declared field slot, exactly like a
+// field store on a local `var` owner. The read type of the
+// field is the adapted view (`ref mut String`); the stored
+// value is checked against the declared field type.
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+shape Holder {
+    s: String
+    v: Vec[Int32]
+    f: fn(Int32) -> Int32
+    n: Int32
+    point: Point
+}
+
+shape Box[T] {
+    value: T
+}
+
+implements Holder {
+    fn rename(self: ref mut, text: String) {
+        self.s = text
+    }
+
+    fn reset(self: ref mut) {
+        self.v = vec[0]
+        self.f = |x| x
+        self.n = 0
+        self.point = Point { x: 0, y: 0 }
+    }
+}
+
+fn set_all(h: ref mut Holder, text: String, base: Int32) {
+    h.s = text
+    h.v = vec[1, 2, 3]
+    h.f = move |x| x + base
+    h.n = 7
+    h.point = Point { x: 3, y: 4 }
+}
+
+fn set_box(b: ref mut Box[String], text: String) {
+    b.value = text
+}
+
+fn set_plain_field(h: ref mut Holder, p: ref Point) {
+    // A plain field copies out of the borrow into the slot.
+    h.point = p
+    h.n = p.x
+}
+
+// Whole-value write-through: assigning to a `ref mut T`
+// binding itself replaces the pointee (owned String/Vec/fn
+// included, old value dropped exactly once) or copies a
+// plain pointee out of another borrow.
+fn set_text_ident(a: ref mut String, text: String) {
+    a = text
+}
+
+fn set_vec_ident(a: ref mut Vec[Int32]) {
+    a = vec[4, 5]
+}
+
+fn set_fn_ident(a: ref mut fn(Int32) -> Int32, base: Int32) {
+    a = move |x| x + base
+}
+
+fn set_point_ident(a: ref mut Point, p: ref Point) {
+    a = p
+}
+
+fn main() -> Int32 {
+    var holder = Holder {
+        s: "old".to_string(),
+        v: vec[9],
+        f: |x| x,
+        n: 0,
+        point: Point { x: 0, y: 0 }
+    }
+    set_all(ref mut holder, "new".to_string(), 40)
+    holder.rename("renamed".to_string())
+    holder.reset()
+    var box: Box[String] = Box { value: "a".to_string() }
+    set_box(ref mut box, "b".to_string())
+    val point = Point { x: 5, y: 6 }
+    set_plain_field(ref mut holder, ref point)
+    set_text_ident(ref mut holder.s, "ident".to_string())
+    set_vec_ident(ref mut holder.v)
+    set_fn_ident(ref mut holder.f, 10)
+    set_point_ident(ref mut holder.point, ref point)
+    return holder.n + holder.point.x + holder.point.y +
+        holder.s.len() as Int32 + holder.v.len() as Int32 +
+        holder.f(1) + box.value.len() as Int32
+}

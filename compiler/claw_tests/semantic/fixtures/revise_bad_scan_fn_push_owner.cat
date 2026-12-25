@@ -1,0 +1,11 @@
+// Scanning a Vec[fn] borrows the owner for the body:
+// pushing it mid-scan is rejected while the scan item is
+// still used afterwards.
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    scan f over fs {
+        fs.push(|x: Int32| x + 2)
+        println(f(41))
+    }
+    return 0
+}

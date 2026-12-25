@@ -45,11 +45,15 @@ std::optional<size_t> lowerStmt(
                 return std::nullopt;
             }
         }
-        appendInst(context, currentBlockIndex, MirBindingInst{
+        MirBindingInst bindingInst{
             bind->isMutable, bind->name, type, init, bind->backendBindingKey,
             bindingIt != sema.result().bindingTypes.end()
                 ? mirPlaceKind(&bindingIt->second)
-                : MirPlaceKind::Unknown});
+                : MirPlaceKind::Unknown};
+        bindingInst.plainCopyOut =
+            bindingIt != sema.result().bindingTypes.end() &&
+            sema.isPlainCopyType(bindingIt->second);
+        appendInst(context, currentBlockIndex, std::move(bindingInst));
         if (bindingIt != sema.result().bindingTypes.end() &&
             bindingIt->second.isOwned() && !bindingIt->second.isView()) {
             appendInst(context, currentBlockIndex, MirDropFlagInst{
@@ -133,27 +137,57 @@ std::optional<size_t> lowerStmt(
         }
         appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
         if (auto* ident = dynamic_cast<const IdentExpr*>(assign->target.get())) {
-            // Assigning a plain value to a `ref mut` view writes
-            // through the borrow; assigning a view value acquires
-            // the borrow of a deferred carrier (`val r: ref mut T;
-            // r = ref mut x`, Setya 2026-12-22) and stores into
-            // the carrier itself. Mark the store explicitly
-            // instead of letting backends guess from store order.
-            const std::string targetType = exprType(sema, assign->target.get());
+            // Assigning a value to a `ref mut` view writes
+            // through the borrow when the shared sema predicate
+            // says so (an owned/plain replacement, or a plain
+            // value copying out of another borrow in the swap
+            // form `a = b`); an explicit `ref mut` borrow
+            // creation acquires a deferred carrier (`val r:
+            // ref mut T; r = ref mut x`, Setya 2026-12-22) and
+            // stores into the carrier itself. Mark the store
+            // explicitly instead of letting backends guess
+            // from store order.
+            const ResolvedType* targetResolved =
+                sema.lookupExprType(assign->target.get());
+            const ResolvedType* valueResolved =
+                sema.lookupExprType(assign->value.get());
+            const auto* rhsBorrow =
+                dynamic_cast<const BorrowExpr*>(assign->value.get());
             // A mutated move capture in an outlined closure body
             // assigns through its environment slot (`ref mut T`
             // parameter), even though the source type is plain T.
             const std::string targetIdentity = ident->backendBindingKey.empty()
                 ? ident->name
                 : ident->backendBindingKey;
-            const bool valueIsView = value.type.rfind("ref ", 0) == 0 ||
-                value.type.rfind("ref mut ", 0) == 0;
             const bool throughBorrow =
-                (targetType.rfind("ref mut ", 0) == 0 &&
-                 (assign->op != "=" || !valueIsView)) ||
+                (targetResolved && valueResolved &&
+                 (assign->op != "="
+                      ? targetResolved->viewKind == "ref mut"
+                      : sema.isRefMutWriteThrough(
+                            *targetResolved, *valueResolved,
+                            rhsBorrow && rhsBorrow->isMutable))) ||
                 context.mutatedCaptureIdentities.contains(targetIdentity);
-            appendInst(context, currentBlockIndex, MirStoreInst{
-                ident->name, value, ident->backendBindingKey, throughBorrow});
+            MirStoreInst storeInst{
+                ident->name, value, ident->backendBindingKey, throughBorrow};
+            if (targetResolved) {
+                // The slot that receives the value: the
+                // pointee for a write-through, the binding
+                // itself otherwise. Plain data there means a
+                // value read through a borrow copies out.
+                ResolvedType slotType = *targetResolved;
+                if (throughBorrow) {
+                    if (const auto pointee =
+                            sema.refMutPointeeType(slotType)) {
+                        slotType = *pointee;
+                    } else {
+                        slotType.viewKind.clear();
+                        slotType.viewScope.clear();
+                    }
+                }
+                storeInst.plainCopyOut =
+                    sema.isPlainCopyType(slotType);
+            }
+            appendInst(context, currentBlockIndex, std::move(storeInst));
             const ResolvedType* assignedType = sema.lookupExprType(assign->target.get());
             if (assign->op == "=" && !throughBorrow && assignedType &&
                 assignedType->isOwned() && !assignedType->isView()) {
@@ -166,11 +200,31 @@ std::optional<size_t> lowerStmt(
             const MirValue object = compoundMemberObject.has_value()
                 ? *compoundMemberObject
                 : lowerExpr(sema, member->object.get(), context, currentBlockIndex);
-            appendInst(context, currentBlockIndex, MirStoreFieldInst{object, member->member, value});
+            MirStoreFieldInst storeField{object, member->member, value};
+            if (const ResolvedType* objectType =
+                    sema.lookupExprType(member->object.get())) {
+                if (const auto declared =
+                        sema.declaredFieldType(*objectType, member->member)) {
+                    storeField.plainCopyOut =
+                        sema.isPlainCopyType(*declared);
+                }
+            }
+            appendInst(context, currentBlockIndex, std::move(storeField));
             return currentBlockIndex;
         }
         if (dynamic_cast<const IndexExpr*>(assign->target.get())) {
-            appendInst(context, currentBlockIndex, MirStoreIndexInst{*indexedObject, *indexedIndex, value});
+            MirStoreIndexInst storeIndex{
+                *indexedObject, *indexedIndex, value};
+            if (const ResolvedType* elementType =
+                    sema.lookupExprType(assign->target.get())) {
+                ResolvedType slotType = *elementType;
+                slotType.viewKind.clear();
+                slotType.viewScope.clear();
+                storeIndex.plainCopyOut =
+                    sema.isPlainCopyType(slotType);
+            }
+            appendInst(
+                context, currentBlockIndex, std::move(storeIndex));
             return currentBlockIndex;
         }
         // Same seal as the compound form above: sema admits only
@@ -194,7 +248,10 @@ std::optional<size_t> lowerStmt(
              it != context.scanTemporaryDrops.rend(); ++it) {
             appendTemporaryDrops(context, currentBlockIndex, *it);
         }
-        appendInst(context, currentBlockIndex, MirReturnInst{value});
+        MirReturnInst returnInst{value};
+        returnInst.plainCopyOut =
+            plainCopyOutReturn(sema, context, returnStmt->value.get());
+        appendInst(context, currentBlockIndex, std::move(returnInst));
         return std::nullopt;
     }
 
@@ -447,8 +504,12 @@ std::optional<size_t> lowerStmt(
             const std::string branchLabel = context.blockName("pick_irrefutable");
             const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
             if (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
-                pickedType && sema.lookupChoiceForType(*pickedType) != nullptr &&
+                pickedType && !pickedType->isView() &&
+                sema.lookupChoiceForType(*pickedType) != nullptr &&
                 pickTypeContainsOwned(sema, *pickedType)) {
+                // Owned scrutinee only: a borrowed scrutinee's
+                // payload still belongs to its owner, so the
+                // wildcard drops nothing.
                 appendDropForValue(
                     context, currentBlockIndex, value.text, *pickedType, value.bindingKey);
             }
@@ -471,6 +532,7 @@ std::optional<size_t> lowerStmt(
             [&](const PickBranch& branch) {
                 return pickPatternHasNested(branch.pattern.get()) ||
                     (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     !pickedType->isView() &&
                      pickTypeContainsOwned(sema, *pickedType));
             });
         if (needsDecisionTree) {
@@ -535,6 +597,8 @@ std::optional<size_t> lowerStmt(
                 std::move(bindingKeys)};
             pickCase.bindingPlaceKinds =
                 flatPickCaseBindingKinds(sema, pickedType, branch);
+            pickCase.bindingBorrowed =
+                flatPickCaseBindingBorrowed(sema, pickedType, branch);
             cases.push_back(std::move(pickCase));
         }
         MirPickInst pickInst{value, cases};

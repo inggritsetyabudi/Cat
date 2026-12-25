@@ -66,9 +66,14 @@
 //
 // The analysis stays conservative, statement-granular, and
 // name-based for uses:
-//   - a carrier mentioned inside any closure body never
-//     releases early (the closure may run after any later
-//     statement);
+//   - a carrier borrow-captured (or otherwise mentioned)
+//     inside a closure body never releases early (the
+//     closure may run after any later statement, and the
+//     carrier's own token is its only guard); a move
+//     capture transfers the guard to a clone token tagged
+//     with the adopting closure binding, so the carrier's
+//     original token releases like any dead carrier while
+//     the clone guards the owner for the closure's life;
 //   - a carrier defined outside the current loop/scan body
 //     releases inside it only through the flow proof, which
 //     evaluates the body again for the next iteration, and
@@ -123,6 +128,28 @@ struct LastUseWalker {
     bool identUseAllowed = false;
     bool callArgUseAllowed = false;
     bool inLoopCondition = false;
+    // Captures of the closure bodies currently being walked,
+    // innermost last: (name, isMove). A borrow capture keeps
+    // the captured carrier's own token as the only guard on
+    // its owner, so the carrier never releases early. A move
+    // capture transfers that guard to a clone token tagged
+    // with the adopting closure binding (or lexical when no
+    // binding adopts it), so the carrier's original token is
+    // an ordinary dead carrier once its last use passes and
+    // the clone alone guards the owner while the closure is
+    // live. Only borrow/unknown mentions therefore enter
+    // closureMentionedNames / escapingUseNames.
+    std::vector<std::pair<std::string, bool>> closureCaptures;
+
+    bool moveCapturedHere(const std::string& name) const {
+        for (auto it = closureCaptures.rbegin();
+             it != closureCaptures.rend(); ++it) {
+            if (it->first == name) {
+                return it->second;
+            }
+        }
+        return false;
+    }
     size_t nextSequence = 0;
     // Enclosing conditional/repeating bodies, outermost first.
     std::vector<const void*> context;
@@ -164,10 +191,11 @@ struct LastUseWalker {
     }
 
     void noteUse(const IdentExpr* ident) {
-        if (inClosure) {
+        const bool moveCapture = inClosure && moveCapturedHere(ident->name);
+        if (inClosure && !moveCapture) {
             closureMentionedNames.insert(ident->name);
         }
-        if (!identUseAllowed) {
+        if (!identUseAllowed && !moveCapture) {
             escapingUseNames.insert(ident->name);
         }
         if (inLoopCondition) {
@@ -250,9 +278,51 @@ struct LastUseWalker {
     // Walk a binding/rebind value: a plain copy or a call whose
     // result the new binding holds adopts the closure's capture
     // tokens there, so closure uses inside it do not escape.
-    // Any other shape (a container, a choice payload, a field)
-    // may store the closure where no binding adopts it.
+    // An `if`/`pick` merge is the same transfer through its
+    // branch tails: adoptClosureValue clones the capture
+    // tokens of every closure binding a tail mentions onto
+    // the new binding (duplicateClosureCaptureTokens walks
+    // the tails), so a tail copy does not escape either; the
+    // condition/scrutinee and non-tail branch statements are
+    // ordinary uses, and the alt-group context is recorded
+    // exactly as in expr() so the flow proof still sees
+    // which branch each use/kill sits in. Any other shape (a
+    // container, a choice payload, a field) may store the
+    // closure where no binding adopts it.
+    void adoptedBlock(const BlockStmt* branch) {
+        if (!branch) {
+            return;
+        }
+        for (size_t i = 0; i < branch->statements.size(); ++i) {
+            const Stmt* statement = branch->statements[i].get();
+            const auto* tail =
+                dynamic_cast<const ExprStmt*>(statement);
+            if (i + 1 == branch->statements.size() && tail &&
+                tail->expr) {
+                stmtSequence[statement] = nextSequence++;
+                stmtContext[statement] = context;
+                adoptedValue(tail->expr.get());
+            } else {
+                stmt(statement);
+            }
+        }
+    }
+
+    void altBranchAdopted(const void* groupId,
+                          const BlockStmt* branch) {
+        if (!branch) {
+            return;
+        }
+        CarrierContextInfo info;
+        info.kind = CarrierContextKind::AltBranch;
+        info.group = groupId;
+        inContext(branch, info, [&] { adoptedBlock(branch); });
+    }
+
     void adoptedValue(const Expr* node) {
+        if (!node) {
+            return;
+        }
         if (dynamic_cast<const IdentExpr*>(node)) {
             const bool saved = identUseAllowed;
             identUseAllowed = true;
@@ -263,6 +333,35 @@ struct LastUseWalker {
             callArgUseAllowed = true;
             expr(node);
             callArgUseAllowed = saved;
+        } else if (const auto* ifExpr =
+                       dynamic_cast<const IfExpr*>(node)) {
+            expr(ifExpr->condition.get());
+            altGroup(ifExpr,
+                     ownership_detail::literalBoolCondition(
+                         ifExpr->condition.get()),
+                     {ifExpr->thenBlock.get(),
+                      ifExpr->elseBlock.get()},
+                     [&] {
+                         altBranchAdopted(ifExpr,
+                                          ifExpr->thenBlock.get());
+                         altBranchAdopted(ifExpr,
+                                          ifExpr->elseBlock.get());
+                     });
+        } else if (const auto* pick =
+                       dynamic_cast<const PickExpr*>(node)) {
+            expr(pick->value.get());
+            std::vector<const void*> branchIds;
+            for (const PickBranch& branch : pick->branches) {
+                branchIds.push_back(branch.body.get());
+            }
+            altGroup(pick, std::nullopt, std::move(branchIds),
+                     [&] {
+                         for (const PickBranch& branch :
+                              pick->branches) {
+                             altBranchAdopted(pick,
+                                              branch.body.get());
+                         }
+                     });
         } else {
             expr(node);
         }
@@ -361,8 +460,15 @@ struct LastUseWalker {
         } else if (const auto* closure = dynamic_cast<const ClosureExpr*>(node)) {
             // Sema's capture list is authoritative; the body walk
             // also marks every mentioned name, captured or not.
+            // A move capture transfers the carrier guard to the
+            // clone token (see closureCaptures), so only a
+            // borrow capture marks the carrier closure-mentioned.
+            const size_t captureDepth = closureCaptures.size();
             for (const ClosureCapture& capture : closure->captures) {
-                closureMentionedNames.insert(capture.name);
+                if (!closure->isMove) {
+                    closureMentionedNames.insert(capture.name);
+                }
+                closureCaptures.push_back({capture.name, closure->isMove});
             }
             const bool outer = inClosure;
             inClosure = true;
@@ -373,6 +479,7 @@ struct LastUseWalker {
                 block(closure->bodyBlock.get());
             });
             inClosure = outer;
+            closureCaptures.resize(captureDepth);
         } else if (const auto* fstring = dynamic_cast<const FStringExpr*>(node)) {
             for (const FStringPart& part : fstring->parts) expr(part.expr.get());
         } else if (const auto* shape = dynamic_cast<const ShapeInitExpr*>(node)) {

@@ -1,0 +1,177 @@
+// Plain copy-out: reading plain data through a `ref` or
+// `ref mut` into a plain slot copies the value; the slot is
+// not a borrow carrier, so the owner may be mutated after
+// the copy while the copy is still read. This covers every
+// scalar width, Bool, Char, Unit, and plain aggregates
+// (shape, Array, Tuple, Maybe) whose parts are all plain.
+// Owned values and owned aggregates never copy out through
+// a borrow (the revise_bad_copy_out_owned fixtures).
+shape Point {
+    x: Int32
+    y: Int32
+}
+
+shape Wrapper {
+    point: Point
+    values: Array[Int32, 2]
+    flag: Bool
+}
+
+implements Point {
+    fn consume(self) -> Int32 {
+        return self.x + self.y
+    }
+}
+
+choice Signal {
+    on(Point)
+    off
+}
+
+fn swap(a: ref mut Int32, b: ref mut Int32) {
+    val tmp: Int32 = a
+    a = b
+    b = tmp
+}
+
+fn swap_point(a: ref mut Point, b: ref mut Point) {
+    val tmp: Point = a
+    a = b
+    b = tmp
+}
+
+share fn widths(
+    a: ref Int8, b: ref Int16, c: ref Int32, d: ref Int64,
+    e: ref Int128, f: ref UInt8, g: ref UInt16, h: ref UInt32,
+    i: ref UInt64, j: ref UInt128, k: ref USize,
+    l: ref Float32, m: ref Float64, n: ref Bool, o: ref Char
+) -> Int32 {
+    val ca: Int8 = a
+    val cb: Int16 = b
+    val cc: Int32 = c
+    val cd: Int64 = d
+    val ce: Int128 = e
+    val cf: UInt8 = f
+    val cg: UInt16 = g
+    val ch: UInt32 = h
+    val ci: UInt64 = i
+    val cj: UInt128 = j
+    val ck: USize = k
+    val cl: Float32 = l
+    val cm: Float64 = m
+    val cn: Bool = n
+    val co: Char = o
+    if cn and co == 'x' and cl > 0.0 and cm > 0.0 and
+        ca == ca and cb == cb and cd == cd and ce == ce and
+        cf == cf and cg == cg and ch == ch and ci == ci and
+        cj == cj and ck == ck {
+        return cc
+    }
+    return 0
+}
+
+share fn unit_copy(u: ref Unit) -> Unit {
+    val copy: Unit = u
+    return copy
+}
+
+fn point_copy(p: ref Point) -> Point {
+    val copy: Point = p
+    return copy
+}
+
+fn array_copy(values: ref Array[Int32, 3]) -> Array[Int32, 3] {
+    val copy: Array[Int32, 3] = values
+    return copy
+}
+
+fn take_point(p: Point) -> Int32 {
+    return p.x + p.y
+}
+
+fn main() -> Int32 {
+    // Scalar copy-out, then mutate the owner, then read the
+    // copy: the copy is not a carrier of the borrow.
+    var x: Int32 = 5
+    val rx = ref x
+    val tmp: Int32 = rx
+    x = 99
+    println(tmp)
+    println(x)
+
+    // Swap through two ref mut parameters.
+    var left: Int32 = 1
+    var right: Int32 = 2
+    swap(ref mut left, ref mut right)
+    println(left)
+    println(right)
+
+    // Plain shape copy-out; every copy below is taken while
+    // the borrow is live, the owner is mutated only after
+    // the borrow's last use, and the copies are read after
+    // that mutation.
+    var point = Point { x: 3, y: 4 }
+    var other = Point { x: 7, y: 8 }
+    val rp = ref point
+    val copied: Point = rp
+    var slot = Point { x: 0, y: 0 }
+    slot = rp
+    val chosen: Point = if tmp > 0 { rp } else { ref other }
+    val wrapper = Wrapper {
+        point: rp,
+        values: [copied.x, chosen.y],
+        flag: true
+    }
+    var seed: Int32 = 11
+    val rseed = ref seed
+    val pair: (Int32, Int32) = (rseed, tmp)
+    var nums: Vec[Int32] = vec[0]
+    nums[0] = rseed
+    val vec_copy: Vec[Point] = vec[rp]
+    var arr: Array[Point, 1] = [Point { x: 0, y: 0 }]
+    arr[0] = rp
+    val anchored = Anchor[Point].new(rp)
+    val maybe: Maybe[Point] = Some(rp)
+    val signal: Signal = on(rp)
+    println(take_point(rp))
+    println(rp.consume())
+    point.x = 30
+    println(vec_copy[0].x + arr[0].x + anchored.get().x)
+    println(copied.x)
+    println(point.x)
+    seed = 99
+    println(nums[0])
+    println(slot.y + wrapper.point.y + pair.0)
+    println(wrapper.values[0] + wrapper.values[1])
+    if wrapper.flag {
+        println(1)
+    }
+
+    swap_point(ref mut point, ref mut other)
+    println(point.x)
+    println(other.x)
+    println(point_copy(ref other).x)
+
+    // Plain Array copy-out, owner mutated after the copy.
+    var values: Array[Int32, 3] = [1, 2, 3]
+    val rv = ref values
+    val copied_values: Array[Int32, 3] = rv
+    println(copied_values[0])
+    println(array_copy(ref values)[0])
+    values[0] = 99
+    println(values[0])
+    pick maybe {
+        Some(p) { println(p.y) }
+        None { println(0) }
+    }
+    pick signal {
+        on(p) { println(p.x) }
+        off { println(0) }
+    }
+    val signal_off: Signal = off
+    pick signal_off {
+        on(p) { println(p.x) }
+        off { println(0) }
+    }
+    return 0
+}

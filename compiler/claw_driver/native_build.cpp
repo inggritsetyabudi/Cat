@@ -177,30 +177,102 @@ void publishStagingFile(const std::filesystem::path& staging,
 #endif
 }
 
-// Write text through a unique staging file + rename, so a pre-planted
-// symlink at the destination is replaced, never followed.
-void writeTextFileAtomic(const std::filesystem::path& path, const std::string& content) {
-    UniqueStagingFile staging = UniqueStagingFile::create(
-        path.parent_path(), path.filename().string() + ".claw-staging", "");
-    {
-        std::ofstream out(staging.path(), std::ios::binary | std::ios::trunc);
-        if (!out.is_open()) {
-            throw std::runtime_error("Failed to write staging file '" +
-                                     staging.path().string() + "'.");
-        }
-        out << content;
-        out.flush();
-        if (!out.good()) {
-            throw std::runtime_error("Failed to flush staging file '" +
-                                     staging.path().string() + "'.");
-        }
-    }
-    publishStagingFile(staging.path(), path, false);
-    staging.release();
+// Artifact destination guard. A build publishes exactly two
+// destinations: the executable and its implicit <output>.cat.o
+// object. Staging/temp files beside them are created O_EXCL under
+// random names (UniqueStagingFile above, createUniqueFile in
+// publishObject), so they can never name an existing source or user
+// file. The two destinations are guarded before anything is
+// written:
+//   - never the same file as a loaded source module, the input, or
+//     the project manifest (canonical path, symlink, and hardlink
+//     spellings all resolve through equivalent()/weakly_canonical);
+//   - never a symlink (replacing it would destroy the link itself)
+//     or a non-regular file;
+//   - an implicit destination (the .cat.o always; the executable
+//     when its path is the default) that already exists must look
+//     like a prior build artifact -- an ELF64 x86-64 relocatable
+//     object for .cat.o, an ELF64 x86-64 executable/shared object
+//     for the default output -- or the build refuses instead of
+//     silently clobbering a user file it was never told to write.
+// An explicitly named output path is the user's own instruction to
+// replace that file, so its prior contents are not second-guessed.
+bool sameFilePath(const std::filesystem::path& a,
+                  const std::filesystem::path& b) {
+    std::error_code error;
+    if (std::filesystem::equivalent(a, b, error) && !error) return true;
+    error.clear();
+    return std::filesystem::weakly_canonical(
+               std::filesystem::absolute(a, error)) ==
+           std::filesystem::weakly_canonical(
+               std::filesystem::absolute(b, error));
 }
 
-std::string llvmArtifactNote(const std::filesystem::path& llvmPath) {
-    return " Generated LLVM IR was left at '" + llvmPath.string() + "'.";
+bool looksLikePriorArtifact(const std::filesystem::path& path,
+                            bool relocatableObject) {
+    std::ifstream in(path, std::ios::binary);
+    std::array<unsigned char, 20> header{};
+    if (!in.read(reinterpret_cast<char*>(header.data()),
+                 static_cast<std::streamsize>(header.size()))) {
+        return false;
+    }
+    if (header[0] != 0x7f || header[1] != 'E' || header[2] != 'L' ||
+        header[3] != 'F' || header[4] != 2 /* ELFCLASS64 */ ||
+        header[5] != 1 /* ELFDATA2LSB */) {
+        return false;
+    }
+    const unsigned type = header[16] | (header[17] << 8);
+    const unsigned machine = header[18] | (header[19] << 8);
+    if (machine != 62 /* EM_X86_64 */) return false;
+    return relocatableObject ? type == 1 /* ET_REL */
+                             : (type == 2 /* ET_EXEC */ || type == 3 /* ET_DYN */);
+}
+
+struct ProtectedPath {
+    std::filesystem::path path;
+    std::string label;
+};
+
+[[maybe_unused]] void guardArtifactDestination(const std::filesystem::path& destination,
+                              const std::string& role,
+                              bool implicit, bool relocatableObject,
+                              const std::vector<ProtectedPath>& protectedPaths) {
+    for (const auto& entry : protectedPaths) {
+        if (!entry.path.empty() && sameFilePath(destination, entry.path)) {
+            throw std::runtime_error(
+                role + " path '" + destination.string() +
+                "' is the same file as " + entry.label + " '" +
+                entry.path.string() +
+                "'; refusing to overwrite it with a build artifact. "
+                "Choose a different output path.");
+        }
+    }
+    std::error_code error;
+    const auto status = std::filesystem::symlink_status(destination, error);
+    if (error || status.type() == std::filesystem::file_type::not_found) {
+        return;
+    }
+    if (status.type() == std::filesystem::file_type::symlink) {
+        throw std::runtime_error(
+            role + " path '" + destination.string() +
+            "' is a symlink; refusing to replace it with a build "
+            "artifact. Remove the symlink or choose a different "
+            "output path.");
+    }
+    if (status.type() != std::filesystem::file_type::regular) {
+        throw std::runtime_error(
+            role + " path '" + destination.string() +
+            "' exists and is not a regular file; refusing to "
+            "overwrite it. Choose a different output path.");
+    }
+    if (implicit && !looksLikePriorArtifact(destination, relocatableObject)) {
+        throw std::runtime_error(
+            "refusing to overwrite '" + destination.string() +
+            "': the " + role +
+            " path is implicit (you did not name it) and the existing "
+            "file is not a prior Claw build artifact. Move or remove "
+            "that file, or choose a different output path.");
+    }
 }
 
 } // namespace
@@ -244,6 +316,7 @@ std::filesystem::path buildNativeExecutable(
     std::string_view entryModule,
     const std::vector<claw::frontend::MirUnitView>& units,
     const std::filesystem::path& outputPath,
+    bool explicitOutput,
     claw::driver::NativeBuildProfile profile,
     const std::function<void(claw::driver::NativeBuildStage)>& onStage,
     const std::function<void()>& beforeLinkOutput) {
@@ -257,42 +330,18 @@ std::filesystem::path buildNativeExecutable(
         "binary is a frontend-only build "
         "without LLVM (explicit CLAW_WITHOUT_LLVM=ON) and cannot build "
         "or run native executables. Rebuild Claw with LLVM SDK 23.1.3 "
-        "(the CMake default, via CLAW_LLVM_CONFIG) to use the product "
-        "default 'llvm-direct-lld' backend. No fallback was attempted.");
+        "(the CMake default, via CLAW_LLVM_CONFIG) to use the only "
+        "backend, 'llvm-direct-lld'. No fallback was attempted.");
 #endif
-    // Every remaining backend uses the runtime object Claw emits from
-    // IR; no runtime C source is located or compiled at user build
-    // time.
+    // The one backend uses the runtime object Claw emits from IR;
+    // no runtime C source is located or compiled at user build time.
+    // A build writes the executable and its implicit <output>.cat.o
+    // object only -- no .ll file, and no verified-IR string is
+    // materialized. IR is on demand: `claw llvm [--release] <input>`.
     const auto absoluteOutput = std::filesystem::absolute(outputPath);
-    // Never publish the executable over one of the program's own
-    // source files: `claw build main.cat main.cat` used to succeed
-    // and replace the source with the ELF. Compare canonical forms
-    // so `./main.cat`, symlinked directories, and hard links to a
-    // unit are refused too, before any artifact is written.
-    for (const auto& unit : project.units) {
-        std::error_code ec;
-        const bool sameFile = std::filesystem::equivalent(absoluteOutput, unit.path, ec);
-        const bool samePath = !ec && sameFile;
-        const bool sameCanonical =
-            std::filesystem::weakly_canonical(absoluteOutput) ==
-            std::filesystem::weakly_canonical(std::filesystem::absolute(unit.path));
-        if (samePath || sameCanonical) {
-            throw std::runtime_error(
-                "output path '" + outputPath.string() +
-                "' is the same file as the input source '" + unit.path.string() +
-                "'; refusing to overwrite the source with the executable. "
-                "Choose a different output path.");
-        }
-    }
+    auto nativeInputPath = absoluteOutput;
+    nativeInputPath += ".cat.o";
     const auto outputDir = absoluteOutput.parent_path();
-    const auto ensureOutputDir = [&]() {
-        if (!outputDir.empty()) {
-            std::filesystem::create_directories(outputDir);
-        }
-    };
-
-    auto llvmOutputPath = absoluteOutput;
-    llvmOutputPath.replace_extension(".ll");
     if (onStage) {
         onStage(claw::driver::NativeBuildStage::Lowering);
     }
@@ -300,14 +349,14 @@ std::filesystem::path buildNativeExecutable(
     if (onStage) {
         onStage(claw::driver::NativeBuildStage::Emitting);
     }
-    auto nativeInputPath = llvmOutputPath;
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
     {
-        // Admission runs before the output directory or any artifact is
-        // touched, so a rejection leaves no trace. Only a
-        // backend-subset admission rejection gets the boundary
-        // wording; a coded user diagnostic from admission (the
-        // CAT0202 borrow-closure escape), builder, verifier and
+        // Admission runs before the output directory or any artifact
+        // is touched, so a rejection leaves no trace (and keeps its
+        // own diagnostic even when a stale artifact also sits in the
+        // way). Only a backend-subset admission rejection gets the
+        // boundary wording; a coded user diagnostic from admission
+        // (the CAT0202 borrow-closure escape), builder, verifier and
         // I/O failures are reported as themselves.
         const auto rethrowWithBoundary = [&](const std::exception& error) -> void {
             const std::string message = error.what();
@@ -315,9 +364,10 @@ std::filesystem::path buildNativeExecutable(
                 throw;
             }
             throw std::runtime_error(
-                message + " The 'llvm-direct-lld' backend (the default) "
-                "supports a defined subset of the language today; this program "
-                "uses something outside that subset. No fallback was attempted.");
+                message + " The native backend (the only backend; no "
+                "external clang) supports a defined subset of the "
+                "language today; this program uses something outside "
+                "that subset. No fallback was attempted.");
         };
         try {
             claw::codegen::admitDirectNativeProgram(
@@ -325,19 +375,50 @@ std::filesystem::path buildNativeExecutable(
         } catch (const std::exception& error) {
             rethrowWithBoundary(error);
         }
-        ensureOutputDir();
-        nativeInputPath = absoluteOutput;
-        nativeInputPath += ".cat.o";
-        std::string verifiedIr;
+        // Artifact guard, after admission and before the output
+        // directory or any artifact is created: neither destination
+        // may be a loaded source module, the input, or the project
+        // manifest, and an implicit destination may not silently
+        // clobber a file that is not a prior build artifact (see
+        // guardArtifactDestination). `claw build collide/foo.ll
+        // collide/foo` once replaced the source with generated IR
+        // through the sibling .ll; that sibling no longer exists,
+        // and the .cat.o sibling is guarded the same way.
+        std::vector<ProtectedPath> protectedPaths;
+        for (const auto& unit : project.units) {
+            protectedPaths.push_back({unit.path, "the input source"});
+        }
+        if (!project.inputPath.empty()) {
+            protectedPaths.push_back({project.inputPath, "the build input"});
+        }
+        if (project.configPath.has_value()) {
+            protectedPaths.push_back(
+                {*project.configPath, "the project manifest"});
+        }
+        guardArtifactDestination(absoluteOutput, "output",
+                                 !explicitOutput, false, protectedPaths);
+        guardArtifactDestination(nativeInputPath, "object artifact",
+                                 true, true, protectedPaths);
+        std::error_code dirError;
+        if (!outputDir.empty() &&
+            std::filesystem::exists(outputDir, dirError) &&
+            !std::filesystem::is_directory(outputDir, dirError)) {
+            throw std::runtime_error(
+                "output directory '" + outputDir.string() +
+                "' exists and is not a directory; choose a different "
+                "output path.");
+        }
+        if (!outputDir.empty()) {
+            std::filesystem::create_directories(outputDir);
+        }
         try {
-            verifiedIr = claw::codegen::emitDirectNativeObject(
+            claw::codegen::emitDirectNativeObject(
                 lir, nativeInputPath,
                 profile == NativeBuildProfile::Release,
                 moduleSourcePaths(project));
         } catch (const std::exception& error) {
             rethrowWithBoundary(error);
         }
-        writeTextFileAtomic(llvmOutputPath, verifiedIr);
     }
 #endif
 
@@ -379,11 +460,24 @@ std::filesystem::path buildNativeExecutable(
             publishStagingFile(stagingOutput.path(), absoluteOutput, true);
             stagingOutput.release();
         } catch (const std::exception& error) {
-            throw std::runtime_error(std::string(error.what()) + llvmArtifactNote(llvmOutputPath));
+            // A failed link leaves the prior executable
+            // byte-identical and leaves no .ll behind (builds write
+            // none); point at the on-demand IR command instead.
+            const std::string input =
+                project.inputPath.empty()
+                    ? std::string("<input>")
+                    : project.inputPath.string();
+            throw std::runtime_error(
+                std::string(error.what()) +
+                " No .ll file was written; inspect the IR with `claw llvm" +
+                (release ? " --release " : " ") + input +
+                " > output.ll`.");
         }
         return absoluteOutput;
     }
 #endif
+    (void)absoluteOutput;
+    (void)nativeInputPath;
     throw std::runtime_error(
         "native backend 'llvm-direct-lld' is unavailable in this "
         "frontend-only build; no fallback was attempted.");

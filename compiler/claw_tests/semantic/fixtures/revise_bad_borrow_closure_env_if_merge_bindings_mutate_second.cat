@@ -1,0 +1,15 @@
+// Dangerous pair: a merge of existing closure bindings
+// keeps the second binding's captured owner borrowed
+// while the merged closure is still live.
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[10, 20, 30]
+    val sa = a.span()
+    val sb = b.span()
+    var f = move || sa[0]
+    var h = move || sb[0]
+    var g = if a.len() == 3 { f } else { h }
+    b.push(40)
+    println(g())
+    return 0
+}

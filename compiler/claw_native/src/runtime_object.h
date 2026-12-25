@@ -43,11 +43,25 @@ void emitRuntimeObject(const std::filesystem::path& path,
                        bool optimize);
 
 // Same runtime module as emitRuntimeObject, returned as verified IR
-// text. Test evidence only: it lets the default-matrix gate relink the
-// default program IR together with the IR runtime under target
-// ASan/UBSan/LSan, so runtime code is instrumented too instead of
-// silently substituting the legacy C runtime. User builds never take
-// this path; they link the object above in-process.
+// text. Test evidence only: relink suites link program IR against
+// this IR runtime instead of silently substituting the legacy C
+// runtime. Note a bare `-fsanitize=address` relink of those separate
+// modules instruments no memory access (no `sanitize_address`
+// attribute; interceptor/LSan value only) -- genuine ASan evidence
+// goes through emitWholeProgramSanitizerIrText below. User builds
+// never take this path; they link the object above in-process.
 std::string emitRuntimeIrText(std::string_view expectedTargetTriple);
+
+// Test-only sanitizer evidence: parse a program `.ll` artifact,
+// build the runtime in the same LLVMContext, and return the merged
+// whole-program module (the exact release transform: internalize
+// except the preserve list, globaldce + O2) as IR text carrying
+// `sanitize_address` on its defined functions, so a clang
+// ASan/LSan relink instruments the combined program+runtime module
+// release actually emits instead of two unmarked separate modules.
+// Throws on parse/target/verification failure; no fallback to the
+// separate-module relink. User builds never take this path.
+std::string emitWholeProgramSanitizerIrText(
+    const std::filesystem::path& programIrPath);
 
 } // namespace claw::native::runtime

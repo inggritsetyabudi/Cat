@@ -224,7 +224,8 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                     });
                     for (const auto& item : value.cases) {
                         loweredSwitch.cases.push_back(
-                            LirSwitchCase{item.tag, item.bindings, item.targetLabel, item.bindingKeys});
+                            LirSwitchCase{item.tag, item.bindings, item.targetLabel, item.bindingKeys,
+                                          item.bindingBorrowed});
                     }
                     currentBlock.insts.push_back(std::move(loweredSwitch));
                     auto& loweredSwitchInst = std::get<LirSwitchInst>(currentBlock.insts.back());

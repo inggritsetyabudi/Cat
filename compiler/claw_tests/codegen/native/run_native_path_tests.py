@@ -64,8 +64,8 @@ def assert_build(compiler_path: Path, command: str, source: Path, output: Path, 
     if result.returncode:
         raise AssertionError(f"{command} failed ({result.returncode}):\n{result.stdout}")
     ll = output.with_suffix(".ll")
-    if not output.is_file() or not ll.is_file():
-        raise AssertionError(f"{command} omitted expected executable/.ll: {output}")
+    if not output.is_file() or ll.exists():
+        raise AssertionError(f"{command} omitted executable or wrote sibling .ll: {output}")
     executed = run([output], cwd=cwd)
     stdout = executed.stdout.replace("\r\n", "\n").replace("\r", "\n")
     if executed.returncode != 7 or stdout != EXPECTED:
@@ -77,8 +77,8 @@ def assert_default_build(compiler_path: Path, command: str, source: Path, output
     result = run([compiler_path, command, source], cwd=cwd)
     if result.returncode:
         raise AssertionError(f"{command} default output failed ({result.returncode}):\n{result.stdout}")
-    if not output.is_file() or not output.with_suffix(".ll").is_file():
-        raise AssertionError(f"{command} default output omitted expected executable/.ll: {output}")
+    if not output.is_file() or output.with_suffix(".ll").exists():
+        raise AssertionError(f"{command} default output omitted executable or wrote sibling .ll: {output}")
     executed = run([output], cwd=cwd)
     stdout = executed.stdout.replace("\r\n", "\n").replace("\r", "\n")
     if executed.returncode != 7 or stdout != EXPECTED:
@@ -121,9 +121,21 @@ def main() -> None:
             control_source.write_text(SOURCE_TEXT, encoding="utf-8")
             assert_build(original_compiler, "build", control_source, control_output, unrelated_cwd)
             shutil.copy2(control_output, ARTIFACTS / "control.exe")
-            shutil.copy2(control_output.with_suffix(".ll"), ARTIFACTS / "control.ll")
+            # IR is on demand; keep an inspection copy as an artifact.
+            # Separate stderr: warnings must not land in the IR file.
+            inspected = subprocess.run(
+                [native_arg(original_compiler), "llvm",
+                 native_arg(control_source)],
+                executable=str(original_compiler), cwd=str(unrelated_cwd),
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                shell=False, timeout=120)
+            if inspected.returncode:
+                raise AssertionError(
+                    f"claw llvm control failed:\n{inspected.stderr}")
+            (ARTIFACTS / "control.ll").write_text(
+                inspected.stdout, encoding="utf-8")
 
-    print("[native-path/pass] spaced input/output/compiler (default backend, no bundled runtime), build aliases, and no-space control")
+    print("[native-path/pass] spaced input/output/compiler (only backend, no bundled runtime, no sibling .ll), build aliases, and no-space control")
 
 
 if __name__ == "__main__":

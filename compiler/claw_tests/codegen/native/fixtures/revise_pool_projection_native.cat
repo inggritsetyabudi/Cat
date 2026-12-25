@@ -1,0 +1,115 @@
+// Pool[T, N] mutation through a projection place: shape field,
+// nested field, Array element, and Span element (mutable span
+// bound from a `ref mut` owner) all reach the owner's inline
+// storage, exactly like a named Pool binding and like Arena
+// through the same projections. Queue.try_push through a field
+// stores into the owner too. Exact stdout is pinned in
+// run_llvm_direct_tests.py (debug and release).
+shape Node {
+    value: Int32
+}
+
+shape Holder {
+    pool: Pool[String, 2]
+    queue: Queue[Int32]
+}
+
+shape Inner {
+    pool: Pool[Int32, 2]
+}
+
+shape Outer {
+    inner: Inner
+}
+
+fn main() -> Int32 {
+    // Field projection: alloc/get/len/reset/alloc again.
+    var h = Holder { pool: Pool[String, 2].new(), queue: Queue[Int32].default() }
+    val id = h.pool.alloc("field".to_string())
+    println(h.pool.get(id).as_str())
+    println(h.pool.len())
+    h.pool.reset()
+    println(h.pool.len())
+    val id2 = h.pool.alloc("again".to_string())
+    println(h.pool.get(id2).as_str())
+
+    // Queue.try_push through a field stores in the owner.
+    pick h.queue.try_push(7) {
+        Some(x) { println(x) }
+        None { println("queued") }
+    }
+    println(h.queue.len())
+    val popped = h.queue.pop()
+    pick popped {
+        Some(x) { println(x) }
+        None { println("empty") }
+    }
+
+    // Nested field projection.
+    var o = Outer { inner: Inner { pool: Pool[Int32, 2].new() } }
+    val nid = o.inner.pool.alloc(41)
+    println(o.inner.pool.get(nid) + 1)
+    o.inner.pool.reset()
+    println(o.inner.pool.len())
+
+    // Array element projections are independent places.
+    var a: Array[Pool[String, 2], 2] = [Pool[String, 2].new(), Pool[String, 2].new()]
+    val aid = a[0].alloc("array".to_string())
+    val bid = a[1].alloc("second".to_string())
+    println(a[0].get(aid).as_str())
+    println(a[1].get(bid).as_str())
+    a[0].reset()
+    println(a[0].len())
+    println(a[1].len())
+
+    // Span element projection through a mutable span.
+    var v: Vec[Pool[String, 2]] = vec[Pool[String, 2].new(), Pool[String, 2].new()]
+    var owner: ref mut Vec[Pool[String, 2]] = ref mut v
+    var elements = owner.span(0, owner.len())
+    val sid = elements[0].alloc("span".to_string())
+    val tid = elements[1].alloc("span2".to_string())
+    println(elements[0].get(sid).as_str())
+    println(elements[1].get(tid).as_str())
+    elements[0].reset()
+    println(elements[0].len())
+    println(elements[1].len())
+
+    // try_alloc / get_mut / try_get / try_get_mut through a field.
+    var holder = Holder { pool: Pool[String, 2].new(), queue: Queue[Int32].default() }
+    var nodes: Array[Pool[Node, 2], 1] = [Pool[Node, 2].new()]
+    pick nodes[0].try_alloc(Node { value: 40 }) {
+        Some(node_id) {
+            nodes[0].get_mut(node_id).value = 41
+            println(nodes[0].get(node_id).value + 1)
+            pick nodes[0].try_get(node_id) {
+                Ok(r) { println(r.value) }
+                Fail(_) { println("fail") }
+            }
+            pick nodes[0].try_get_mut(node_id) {
+                Ok(r) { r.value = 43 println(r.value) }
+                Fail(_) { println("fail") }
+            }
+            println(nodes[0].get(node_id).value)
+        }
+        None { println("none") }
+    }
+    println(holder.pool.len())
+
+    // Pool field of an Arena payload, and a read through a
+    // temporary span element, name the owner's storage too.
+    var arena: Arena[Holder] = Arena[Holder].new()
+    val hid = arena.alloc(Holder { pool: Pool[String, 2].new(), queue: Queue[Int32].default() })
+    val deep_id = arena.get_mut(hid).pool.alloc("deep".to_string())
+    println(arena.get(hid).pool.get(deep_id).as_str())
+    println(arena.get(hid).pool.len())
+    arena.get_mut(hid).pool.reset()
+    println(arena.get(hid).pool.len())
+
+    var pools: Vec[Pool[String, 2]] = vec[Pool[String, 2].new()]
+    var pools_owner: ref mut Vec[Pool[String, 2]] = ref mut pools
+    var pool_elements = pools_owner.span(0, 1)
+    val pool_id = pool_elements[0].alloc("span".to_string())
+    println(pools.span(0, 1)[0].get(pool_id).as_str())
+    println(pools.span(0, 1)[0].len())
+    return 0
+}

@@ -1297,29 +1297,29 @@ ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
                         message +=
                             ", but this argument's type is inferred "
                             "as `" +
-                            candidate.describe() +
+                            candidate.describeDiagnostic() +
                             "` from the other arguments or the "
                             "expected result. Hint: make this closure "
                             "return `" +
-                            returnType.describe() + "`";
+                            returnType.describeDiagnostic() + "`";
                     } else if (context == "collection") {
                         message +=
                             ", but the other elements produce `" +
-                            candidate.describe() +
+                            candidate.describeDiagnostic() +
                             "`. Hint: make this closure return `" +
-                            returnType.describe() + "`";
+                            returnType.describeDiagnostic() + "`";
                     } else if (context == "return") {
                         message +=
                             ", but the other returns produce `" +
-                            candidate.describe() +
+                            candidate.describeDiagnostic() +
                             "`. Hint: make this closure return `" +
-                            returnType.describe() + "`";
+                            returnType.describeDiagnostic() + "`";
                     } else {
                         message +=
                             ", but the other branches produce `" +
-                            candidate.describe() +
+                            candidate.describeDiagnostic() +
                             "`. Hint: make this closure return `" +
-                            returnType.describe() + "`";
+                            returnType.describeDiagnostic() + "`";
                     }
                     if (const ChoiceInfo* returnInfo =
                             lookupChoiceForType(returnType)) {
@@ -1403,10 +1403,10 @@ ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
         }
         if (context == "generic") {
             message += ", but this argument's type is inferred as `" +
-                       candidate.describe() +
+                       candidate.describeDiagnostic() +
                        "` from the other arguments or the expected "
                        "result. Hint: pass a `" +
-                       candidate.describe() + "` value here, or make the "
+                       candidate.describeDiagnostic() + "` value here, or make the "
                        "other arguments and the expected result " +
                        (ownerType.empty()
                             ? "one of those choices"
@@ -1420,11 +1420,11 @@ ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
                 ? ", but the other elements produce `"
                 : returns ? ", but the other returns produce `"
                           : ", but the other branches produce `";
-            message += candidate.describe() +
+            message += candidate.describeDiagnostic() +
                        "`. Hint: make this " +
                        (collection ? "element"
                                    : returns ? "return" : "branch") +
-                       " produce `" + candidate.describe() + "`";
+                       " produce `" + candidate.describeDiagnostic() + "`";
             if (const ChoiceInfo* candidateInfo =
                     lookupChoiceForType(candidate)) {
                 message += " (its cases are " +
@@ -2134,7 +2134,7 @@ bool SemanticAnalyzer::checkInferredBareCaseType(
     if (inferredChoiceStoresBorrow(type)) {
         reportError(
             expr,
-            "Type `" + type.describe() +
+            "Type `" + type.describeDiagnostic() +
                 "` cannot store a borrowed view inside its payload. "
                 "Hint: use `String` for owned text, or keep `Str` as "
                 "a local view and pass it directly; a choice payload "
@@ -3085,7 +3085,7 @@ std::string candidateListPhrase(
         if (i != 0) {
             phrase += i + 1 == candidates.size() ? " and " : ", ";
         }
-        phrase += "`" + candidates[i].describe() + "`";
+        phrase += "`" + candidates[i].describeDiagnostic() + "`";
     }
     return phrase;
 }
@@ -4066,7 +4066,7 @@ void SemanticAnalyzer::reportBareCaseAmbiguous(
                   contextPhrase +
                   ", so its type is not determined. Hint: annotate "
                   "the value first, for example `val value: " +
-                  candidates.front().describe() + " = " + spelled +
+                  candidates.front().describeDiagnostic() + " = " + spelled +
                   "`, then use `value` here.";
     } else {
         message = "This expression could have type " +
@@ -4115,7 +4115,7 @@ std::string undeterminedExampleType(
     if (const ChoiceInfo* info = sema.lookupChoiceForType(candidate)) {
         return spelledChoiceType(candidate.name, info);
     }
-    return candidate.describe();
+    return candidate.describeDiagnostic();
 }
 
 } // namespace
@@ -4205,7 +4205,7 @@ ResolvedType SemanticAnalyzer::analyzeMethodReceiver(
             std::string message =
                 (spelled.empty()
                      ? "This receiver could be `" +
-                           candidate.describe() + "`"
+                           candidate.describeDiagnostic() + "`"
                      : "`" + spelled + "` is a case of choice `" +
                            candidate.name + "`") +
                 ", and method `" + methodName + "(...)` determines `" +
@@ -4509,7 +4509,7 @@ ResolvedType SemanticAnalyzer::analyzeIsExpr(BinaryExpr* binary) {
                     binary,
                     "Operator `is` only tests a choice variant, but the "
                     "left side has type " +
-                        leftType.describe() +
+                        leftType.describeDiagnostic() +
                         ". Hint: write `value is variant` where `value` is "
                         "a choice (or Result/Maybe), for example "
                         "`shape is circle`; use `==` to compare plain values.",
@@ -4579,7 +4579,7 @@ ResolvedType SemanticAnalyzer::analyzeIsExpr(BinaryExpr* binary) {
         reportError(
             left,
             (spelled.empty()
-                 ? "This value could be `" + candidate.describe() +
+                 ? "This value could be `" + candidate.describeDiagnostic() +
                        "`"
                  : "`" + spelled + "` is a case of choice `" +
                        candidate.name + "`") +
@@ -4621,7 +4621,7 @@ ResolvedType SemanticAnalyzer::analyzeIsExpr(BinaryExpr* binary) {
         std::string message;
         if (!spelled.empty() && candidates.size() == 1) {
             message = "`" + spelled + "` is a case of `" +
-                      candidates.front().describe() + "`, but `is " +
+                      candidates.front().describeDiagnostic() + "`, but `is " +
                       variantName + "` tests a case of " +
                       candidateListPhrase(ownerTypes) + ".";
         } else {
@@ -4745,7 +4745,7 @@ bool SemanticAnalyzer::analyzeBareCaseShowContext(
                 expr,
                 (spelled.empty()
                      ? "This value could be `" +
-                           candidate.describe() + "`"
+                           candidate.describeDiagnostic() + "`"
                      : "`" + spelled + "` is a case of choice `" +
                            candidate.name + "`") +
                     ", and " + contextName +
@@ -4888,7 +4888,7 @@ bool SemanticAnalyzer::analyzeBareConstructWithoutContext(
             expr,
             (spelled.empty()
                  ? "This expression could be `" +
-                       candidate.describe() + "`"
+                       candidate.describeDiagnostic() + "`"
                  : "`" + spelled + "` is a case of choice `" +
                        candidate.name + "`") +
                 ", but no expected type here determines its type "
@@ -4909,18 +4909,18 @@ bool SemanticAnalyzer::analyzeBareConstructWithoutContext(
         expr,
         (spelled.empty()
              ? "This expression could be constructed as `" +
-                   candidate.describe() + "`"
+                   candidate.describeDiagnostic() + "`"
              : "`" + spelled +
                    "` is constructed where the expected type is "
                    "known") +
             ", but no expected type determines it here; the case "
             "name alone does not say the type is `" +
-            candidate.describe() +
+            candidate.describeDiagnostic() +
             "`. Hint: annotate the binding, for example `val "
             "value: " +
-            candidate.describe() + " = " +
+            candidate.describeDiagnostic() + " = " +
             (spelled.empty() ? std::string("...") : spelled) +
-            "`, or pass it where a `" + candidate.describe() +
+            "`, or pass it where a `" + candidate.describeDiagnostic() +
             "` is expected.",
         "CAT0116");
     type = analyzeExpr(expr, &candidate);

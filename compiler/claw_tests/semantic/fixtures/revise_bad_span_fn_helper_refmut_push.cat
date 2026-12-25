@@ -1,0 +1,13 @@
+// Pushing the owner through a ref mut helper while a
+// Span[fn] over plain closures is live: the call-site
+// ref mut argument conflicts with the span guard.
+fn grow(v: ref mut Vec[fn() -> Int32]) {
+    v.push(move || 1)
+}
+fn main() -> Int32 {
+    var v: Vec[fn() -> Int32] = vec[move || 41]
+    val sp = v.span()
+    grow(ref mut v)
+    println(sp[0]())
+    return 0
+}

@@ -24,6 +24,7 @@ struct CallExpr;
 struct BinaryExpr;
 struct BlockStmt;
 struct PickPattern;
+struct PickBranch;
 
 struct BorrowToken {
     std::string rootName;
@@ -266,10 +267,13 @@ private:
     std::vector<LoopEdgeCollector> loopEdgeStack;
     // Last-use (dataflow) borrow release, per function: the
     // textually last identifier use of each name, and the names
-    // a closure body mentions (a captured carrier can be used
-    // whenever the closure is called, so it is never released
-    // early). Name-based on purpose: a shadowed same-name
-    // binding only ever keeps a borrow alive longer.
+    // a closure body borrow-captures or otherwise mentions (a
+    // borrow-captured carrier can be used whenever the closure
+    // is called and its own token is the only guard, so it is
+    // never released early; a move capture transfers the guard
+    // to a clone token, so its original token may release).
+    // Name-based on purpose: a shadowed same-name binding only
+    // ever keeps a borrow alive longer.
     std::unordered_map<std::string, SourceSpan> lastUseByName;
     std::unordered_set<std::string> closureMentionedNames;
     // Flow-aware extension of the same analysis: every use of
@@ -359,6 +363,12 @@ private:
     // a parameter or local restores the seeded state on scope
     // exit through the usual previous-state record.
     std::unordered_map<std::string, ResolvedType> staticPoolTypes;
+    // Module being checked, for static Pool root identities
+    // (`static:<module>::<name>`): the same identity the
+    // return-equation claim names, so a direct `take()` and
+    // a forwarded claim of one root conflict, while two
+    // modules' same-named statics stay distinct roots.
+    std::string moduleName;
     size_t loopDepth = 0;
     // The synthetic capture-use expression has no AST node MIR
     // lowering could key a flag clear on; the closure expression
@@ -501,14 +511,41 @@ private:
     // type, recursing through nested variant and tuple patterns.
     // carrierBorrow, when set, is the borrow the picked value carries
     // (try_get's Result[ref T, ArenaError]); a branch binding of
-    // borrow-carrier type inherits it as its lexical borrow.
+    // borrow-carrier type inherits it as its lexical borrow. When
+    // `borrowed` (the scrutinee is a `ref`/`ref mut` choice, or a
+    // nested column under one), an owned-containing payload binds
+    // as `ref payload` and a wildcard drops nothing: the owner
+    // still holds the payload.
     void registerPickPatternBindings(
         const PickPattern* pattern, const ResolvedType& type, int depth = 0,
         bool dropFlatWildcards = true,
         const BorrowToken* carrierBorrow = nullptr,
-        const std::string& scrutineeCarrierKey = {});
+        const std::string& scrutineeCarrierKey = {},
+        bool borrowed = false);
+    // True when any branch pattern binds a payload that borrows
+    // the scrutinee's storage (an owned-containing payload bound
+    // under a borrowed scrutinee, or a borrow-carrying payload):
+    // the pick then needs a guard borrow on the owner for the
+    // whole branch, so mutating the owner -- including through
+    // the `ref mut` scrutinee itself -- conflicts while the
+    // binding is live. Wildcard/plain-copy-only patterns need
+    // no guard.
+    bool pickBindsBorrowedPayload(
+        const std::vector<PickBranch>& branches,
+        const ResolvedType& pickedType);
+    // Acquires the guard borrows for a borrowed-scrutinee pick
+    // whose scrutinee is a named carrier (parameter, local view):
+    // one read-only token per candidate owner the carrier may
+    // borrow, nested under the carrier's own borrow, released by
+    // the caller after the pick. Returns the acquired tokens;
+    // `carrierBorrow` is updated to the guard when the named
+    // carrier had no lexical token of its own (a parameter).
+    std::vector<BorrowToken> acquirePickGuardBorrows(
+        Expr* scrutinee, const std::string& scrutineeCarrierKey,
+        std::optional<BorrowToken>& carrierBorrow);
     // True when a value of this type owns data anywhere inside it
     // (including a nested choice payload such as Maybe[String]).
+    // Delegates to the one sema predicate.
     bool pickTypeContainsOwned(const ResolvedType& type, std::unordered_set<std::string>& visiting, int depth = 0);
 
     void enterScope(const BlockStmt* block = nullptr, ScopeKind kind = ScopeKind::Normal);
@@ -575,6 +612,12 @@ private:
     // input at all, stay unknown and conservative.
     std::optional<std::vector<BorrowToken>> borrowCandidateSet(
         Expr* expr) const;
+    // Place token for a storage-owner place (a Vec/Array/Map/
+    // Set/Queue/Arena/Pool or shape value) whose fn payload
+    // proved the empty capture set: a view derived from that
+    // place borrows the place itself, so the empty closure
+    // provenance must not leave the view guarding no owner.
+    std::optional<BorrowToken> ownerPlaceToken(Expr* expr) const;
     // Provenance record for `expr`: the candidate may-set
     // above plus a representative token (the sole candidate,
     // or the legacy resolved token when the may-set is

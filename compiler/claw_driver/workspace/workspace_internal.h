@@ -91,6 +91,10 @@ struct BorrowContract {
 struct BorrowWalkContext {
     std::string moduleName;
     std::unordered_set<std::string> statics;
+    // Statics whose type is `Pool`: naming one in a view or
+    // calling `take()` on it exclusively claims the root,
+    // unlike a shared scalar/text static.
+    std::unordered_set<std::string> staticPools;
     BorrowSiblingRegistry methods;
     BorrowSiblingRegistry functions;
     std::unordered_map<std::string, BorrowShapeInfo> shapes;

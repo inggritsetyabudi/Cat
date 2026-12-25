@@ -1,8 +1,10 @@
 # Invariant keamanan memori Claw — teorema, asumsi, dan batas jaminan
 
-**Status dokumen:** argumen formal tertulis, 23 Desember 2026.
-**Basis implementasi yang dinilai:** `main` remote `80c39a6` (PR #94),
-tree lokal `8878aef`. **Bukan bukti formal mekanis.** Tidak ada proof
+**Status dokumen:** argumen formal tertulis, pertama 23 Desember 2026,
+diperbarui 25 Desember 2026.
+**Basis implementasi yang dinilai:** `main` `01a75566` (PR #133,
+integrasi27); basis awal dokumen ini `80c39a6` (PR #94) hanya disebut
+sebagai riwayat audit. **Bukan bukti formal mekanis.** Tidak ada proof
 assistant, model terverifikasi mesin, atau verifikasi compiler
 terhadap semantik formal di repo ini; verifikasi formal borrow
 checker adalah item roadmap v2.0
@@ -31,14 +33,19 @@ yang harus diperbaiki.
   IR yang diemit compiler sendiri.
 - **Lolos**: `claw check` *dan* `claw build` (debug atau
   `--release`) keduanya sukses menghasilkan executable. `check`
-  saja **tidak cukup** untuk teorema ini: `check` hanya menjalankan
-  sema + ownership checker atas AST
-  (`compiler/claw_driver/main.cpp`), sedangkan gerbang MIR
-  (`enforceMirCheck` di `compiler/claw_ir/lir/lir_program.cpp`) dan
-  admission backend (`compiler/claw_backend/codegen/direct/admission_*.cpp`)
-  hanya berjalan di jalur build. Audit 23 Des 2026 menemukan enam
-  pola borrow yang lolos `check` dan baru ditolak di build; itu
-  konsisten dengan definisi ini, bukan pengecualian.
+  saja **tidak cukup** untuk teorema ini, tetapi bukan lagi karena
+  gerbang MIR: sejak integrasi18 `claw check` menjalankan sema +
+  ownership checker atas AST lalu menurunkan MIR semua unit persis
+  jalur build dan menjalankan `enforceMirCheck` yang sama tanpa
+  LIR/codegen (`compiler/claw_driver/main.cpp`), jadi temuan
+  definite MIR ditolak `check` dengan kode/span/tutor yang sama
+  seperti build. Yang tetap hanya di jalur build adalah admission
+  backend (`compiler/claw_backend/codegen/direct/admission_*.cpp`,
+  termasuk penolakan subset native staged) dan promosi warning
+  pada build release. Audit 23 Des 2026 menemukan enam pola borrow
+  yang saat itu lolos `check` dan baru ditolak di build; kelas itu
+  ditutup penolakan frontend plus gerbang MIR di `check` ini
+  (§6 butir 2), jadi riwayat itu bukan lagi perilaku kini.
 - **Target**: GNU/Linux x86_64, satu-satunya target yang terbukti.
   Backend satu-satunya `llvm-direct-lld` (LLVM 23.1.3 tertaut di
   dalam Claw, LLD in-process, tanpa `clang` eksternal, tanpa
@@ -78,7 +85,9 @@ yang harus diperbaiki.
 > terjadi, bukan melanjutkan dengan memori rusak. Trap yang bernama
 > mencetak pesan `fatal:`/`panic:` ke stderr lalu `abort()`,
 > termasuk trap indeks/span/range yang menyebut indeks/range dan
-> panjangnya (irisan pesan trap OOB, 23 Des 2026).
+> panjangnya (irisan pesan trap OOB, 23 Des 2026). Kehabisan stack
+> thread utama berakhir `fatal: stack overflow; …` lalu
+> `_exit(101)` lewat guard B7, dengan batas diskriminasi §5.
 
 Yang **tidak** diklaim teorema ini: terminasi, kebenaran logika
 program, ketiadaan leak pada semua jalur (abort/panic dan siklus
@@ -86,7 +95,7 @@ program, ketiadaan leak pada semua jalur (abort/panic dan siklus
 memori, keamanan terhadap serangan side-channel, dan perilaku
 sesudah proses menerima sinyal eksternal.
 
-### 1.3 Status teorema pada 24 Desember 2026: belum berlaku tanpa syarat
+### 1.3 Status teorema pada 25 Desember 2026: belum berlaku tanpa syarat
 
 Teorema di atas adalah kontrak yang harus ditegakkan; dokumen ini
 tidak boleh dibaca sebagai klaim bahwa implementasi sudah
@@ -179,6 +188,31 @@ ditemukan audit sudah ditutup dan menjadi fixture regresi:
    `revise_bad_cross_module_method_ref_reassign`,
    `revise_bad_cross_module_method_arg_source`, pasangan sah
    `revise_cross_module_method_borrow`.
+   Carrier yang hanya mengandung `fn` di payload-nya
+   (`Span[fn]`, `Maybe[Span[fn]]`, `ref Vec[fn]`, `ref fn`,
+   hasil `Map.get`/`Arena.get` berpayload `fn`) meminjam
+   *place owner-nya* di samping owner capture yang ditandai
+   padanya: provenance closure yang terbukti kosong
+   (elemen closure non-capturing) tidak pernah membuktikan
+   carrier tidak meminjam owner mana pun. Di frontend,
+   himpunan kandidat carrier semacam itu menamai token
+   lexical/place owner plus token capture; derivasi
+   member/index/`ref` eksplisit dan sumber terbukti
+   call/operator menambahkan token place storage-owner saat
+   himpunan capture-nya kosong terbukti. Di gerbang MIR,
+   event provenance dari place storage-owner atau `ref`
+   eksplisit me-root hasil view ke place itu di samping root
+   capture-nya, jadi push/insert/reset/rebind/move owner
+   selagi view hidup konflik definite di kedua lapis
+   (`CAT0202` di `check` untuk mutasi receiver). Fixture:
+   `revise_bad_span_fn_*`, `revise_bad_try_span_fn_*`,
+   `revise_bad_ref_vec_fn_push`,
+   `revise_bad_ref_fn_rebind_while_live`,
+   `revise_bad_map_fn_get_insert`,
+   `revise_bad_arena_fn_get_reset`,
+   `revise_bad_closure_capture_span_fn_push`, pasangan sah
+   exact `revise_span_fn_borrow`, unit MIR
+   `testCarrierProvenance` kasus `Span[fn]`.
 
 Sesudah slice itu, audit ulang tidak menemukan counterexample
 baru pada 157 probe-nya (88/89 probe berbahaya satu berkas
@@ -205,7 +239,7 @@ melanggar invariant lapisan mana pun di §3:
 | LLD in-process + penautan CRT | Simbol, relokasi, dan startup (`_start`/CRT) benar; executable yang dihasilkan adalah program yang di-lower | Hanya libc default yang tertaut; kunci link `claw.toml` belum dipin |
 | libc (glibc) | `malloc`/`free`/`realloc`, `abort`, `fputs`/`fflush`, dan fungsi yang dipanggil runtime IR berperilaku sesuai kontrak C | Allocator adalah bagian trusted base: runtime mengandalkan `malloc` mengembalikan memori tak tumpang tindih berukuran diminta atau NULL |
 | ABI System V AMD64 | Klasifikasi argumen/return, alignment, dan layout yang diemit backend cocok dengan yang diasumsikan runtime IR dan libc | Layout kanonik dihitung compiler (`compiler/claw_semantic/type_checking/types/types_layout.cpp`); ABI Cat-internal belum stabil antar versi dan bukan jaminan publik |
-| OS/kernel Linux + perangkat keras x86_64 | Proteksi memori proses, semantik sinyal (`SIGABRT`/`SIGILL`/`SIGSEGV`), stack yang tumbuh sampai batas rlimit | Stack overflow rekursi dalam = `SIGSEGV` tanpa pesan (lihat §5–§6) |
+| OS/kernel Linux + perangkat keras x86_64 | Proteksi memori proses, semantik sinyal (`SIGABRT`/`SIGILL`/`SIGSEGV`), stack yang tumbuh sampai batas rlimit | Stack overflow thread utama ditangkap guard B7 menjadi `fatal: stack overflow; …` + `_exit(101)`; batas diskriminasinya di §5 |
 | Bootstrap C++ compiler | Claw sendiri (C++20) tidak mengalami UB saat mengompilasi; host compiler yang membangun Claw benar | Compiler diuji di bawah ASan/UBSan/LSan di CI, tetapi itu pengujian, bukan bukti ketiadaan UB. `compiler/claw_bootstrap/` dan `compiler/claw_runtime/` saat ini hanya README staged — tidak ada runtime C; runtime produk adalah IR yang diemit `compiler/claw_native/` |
 | Sumber program | Byte sumber adalah yang dimaksud pemakai; tidak ada modifikasi musuh atas executable/`target/` di antara build dan run | Di luar model ancaman dokumen ini |
 
@@ -214,9 +248,8 @@ melanggar invariant lapisan mana pun di §3:
 Pipeline nyata (`compiler/claw_driver/main.cpp`): lexer/parser →
 sema → ownership checker (AST) → MIR → gerbang MIR pada batas
 MIR→LIR → LIR → admission backend → builder LLVM langsung + runtime
-(`claw check` berhenti sesudah gerbang MIR yang sama atas semua
-unit, tanpa LIR/codegen)
-IR → `verifyModule` → objek → LLD. HIR (`compiler/claw_ir/hir/`)
+IR → `verifyModule` → objek → LLD. `claw check` berhenti sesudah
+gerbang MIR yang sama atas semua unit, tanpa LIR/codegen. HIR (`compiler/claw_ir/hir/`)
 adalah emiter teks untuk inspeksi (`claw hir`), **bukan** lapisan
 yang dilalui program menuju codegen; invariant keamanan tidak boleh
 digantungkan padanya.
@@ -264,10 +297,13 @@ digantungkan padanya.
   diratifikasi: `Maybe[Str]`, `Maybe[Span[T]]` (hasil `try_span`),
   `Result[ref T, ArenaError]` (hasil `try_get`), dan field
   `view shape[s]` berscope nama. Shape biasa tidak boleh menyimpan
-  field borrowed. **Invariant inilah yang bocor untuk payload
-  `choice` pengguna (§1.3, §6):** penjaga di `types_catalog.cpp`
-  bekerja atas node tipe berparameter; deklarasi payload `choice`
-  tidak melewati penjaga yang sama untuk `Span[T]`.
+  field borrowed. **Invariant inilah yang dulu bocor untuk payload
+  `choice` pengguna (§1.3):** penjaga di `types_catalog.cpp`
+  bekerja atas node tipe berparameter dan deklarasi payload
+  `choice` tidak melewati penjaga yang sama untuk `Span[T]`;
+  celah itu ditutup PR #101 (payload borrowed ditolak CAT0114,
+  fixture regresi), jadi bunyi kini adalah invariant ditegakkan,
+  bukan counterexample terbuka.
 - **S4 — `pick` exhaustive, must-use ditegakkan.** `pick` atas
   `choice`/`Maybe`/`Result`/tuple harus mencakup semua varian
   (matriks pola, `sema_pick_patterns.cpp`); nilai `Result`/`Maybe`
@@ -277,8 +313,10 @@ digantungkan padanya.
   diperiksa terhadap badan generik, orphan rule dan overlap
   `implements` ditolak, `@derive` memeriksa setiap field/payload;
   `@derive(Default)` pada `choice` ditolak bernama by design
-  (keputusan Setya 23 Des 2026) — penolakan itu saat ini baru
-  muncul di admission backend, belum di `check` (§6).
+  (keputusan Setya 23 Des 2026) di sema dengan `CAT0109`
+  bertutor manual (`sema/sema_derive.cpp`), jadi sudah muncul di
+  `check` tanpa pemakaian `default()` sekalipun; celah lama yang
+  baru tertangkap admission sudah tertutup (§6 butir 4).
   `Send`/`Sync` diturunkan otomatis dari isi tipe dan tidak bisa
   diimplementasikan tangan (`sema_contracts.cpp`); fakta ini belum
   menegakkan apa pun karena threading belum ada (§5).
@@ -311,13 +349,14 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   diterima setengah.
 - **O2 — Definite assignment.** `val`/`var` tanpa initializer hanya
   boleh dibaca sesudah terbukti terisi di semua jalur; `val` tepat
-  sekali (CAT0200). **Celah diketahui:** assign di operand kanan
-  `and`/`or` dianggap pasti oleh frontend, sehingga baca sesudahnya
-  lolos `check` (audit dataflow 23 Des 2026, 10/65 probe, satu akar
-  masalah). Jalur build tetap menolaknya di admission (§3.5), jadi
-  celah ini menggugurkan klaim "`check` hijau = program sah", bukan
-  teorema §1.2 yang mensyaratkan build. Lane perbaikan sedang
-  berjalan, belum merge.
+  sekali (CAT0200), termasuk join jalur skip operand kanan
+  `and`/`or`: assign di operand kanan yang mungkin tidak dievaluasi
+  tidak membuat baca sesudahnya definite
+  (`ownership_expressions.cpp`, join sesudah operator). Celah audit
+  dataflow 23 Des 2026 di titik ini (10/65 probe, satu akar masalah,
+  lolos `check` dan baru ditolak admission) ditutup slice
+  definite-assignment short-circuit 23 Des 2026; admission L2 tetap
+  jaring kedua, bukan satu-satunya penolak.
 - **O3 — Eksklusivitas borrow.** Selama borrow (`ref`, `ref mut`,
   `Str`, `Span`, capture closure borrow, hasil metode/`try_get`)
   masih hidup menurut last-use, pemiliknya tidak boleh dimutasi,
@@ -351,7 +390,9 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   ada lompatan implisit yang tidak terlihat analisis.
 - **M2 — Gerbang definite.** `buildLirProgram`
   (`compiler/claw_ir/lir/lir_program.cpp`) menjalankan
-  `enforceMirCheck` pada *setiap* program yang menuju lowering:
+  `enforceMirCheck` pada *setiap* program yang menuju lowering,
+  dan `claw check` menjalankan gerbang yang sama atas semua unit
+  tanpa LIR/codegen (sejak integrasi18, M3):
   validasi struktural (`mir/validation/mir_validation.cpp` — label
   duplikat, target lompatan tak teresolusi, instruksi sesudah
   terminator, `pick` kosong, `try` tanpa target gagal) plus
@@ -446,18 +487,22 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   must-analysis per identitas (`Unknown`/`Uninit`/`Live`/`Dropped`/
   `Maybe`): pakai/drop nilai `Uninit`/`Dropped`/`Maybe` ditolak,
   move ke storage mematikan sumber, borrow store tidak mematikan
-  pemilik. Inilah jaring yang menangkap celah O2 short-circuit dan
-  pola escape yang lolos `check`: program invalid ditolak sebelum
-  codegen, walau diagnostiknya saat ini berbunyi "unsupported for
-  native compilation" dan menyesatkan (§6).
+  pemilik. Inilah jaring kedua yang dulu menangkap celah O2
+  short-circuit dan pola escape yang lolos `check` sebelum keduanya
+  ditutup di frontend/gerbang MIR; kini program invalid yang
+  mencapainya tetap ditolak sebelum codegen, walau sebagian
+  diagnostiknya masih berbunyi "unsupported for native
+  compilation" (§6 butir 10).
 - **L3 — Admission foreign/raw.** Panggilan eksternal opaque/raw-only
   di luar `raw`, signature di luar skalar yang diakui, dan
   `raw CStr` pada panggilan yang terjangkau ditolak bernama di
   admission (`admission_foreign.cpp`) karena semantik
   NUL/ownership/lifetime CStr belum diratifikasi. Deklarasi
-  `raw CStr` yang tidak pernah dipanggil saat ini lolos (§6) —
-  tidak ada jalur nilai raw yang bisa lahir darinya, tetapi bunyi
-  SPEC dan perilaku belum sama.
+  `raw CStr` kini disegel lebih dulu di sema pada deklarasinya,
+  dipakai atau tidak (`sema/sema_top_level.cpp`, ditolak bernama),
+  jadi deklarasi mati tidak lagi lolos `check`+build seperti pada
+  audit 23 Des 2026 (§6 butir 4 tertutup); admission tetap jaring
+  kedua untuk panggilan terjangkau.
 - **L4 — Monomorphisasi tertutup.** Instansiasi generik yang
   di-lower adalah himpunan konkret yang terdaftar; template tak
   terpakai dibuang; argumen tipe yang tidak bisa diresolusi native
@@ -713,15 +758,15 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 |---|---|---|
 | P1–P3 | Parser/lexer menolak bernama | Probe malformed audit false-accept 23 Des (96 probe, 0 crash/hang compiler, nesting 10.000 ditolak CAT0002); suite robustness input rusak `compiler/claw_tests/semantic/run_robustness_tests.py` (tanpa crash/hang/banjir diagnostik, jalan di `run_all_tests.sh`); fixture frontend |
 | S1–S2, S4, S7 | Sema menolak bernama | Fixture frontend; probe audit (layout cycle, pick non-exhaustive, siklus import, must-use) |
-| S3/O4 | Sema CAT0114 + ownership escape | Fixture + probe borrow audit 81/97 ditolak di `check` — **dan counterexample choice-`Span` yang menggugurkannya (§1.3)** |
-| S5 | Sema definisi generik/derive | Fixture generic_contracts; celah `@derive(Default)` choice baru tertangkap admission (§6) |
-| S6/L3 | Sema + admission foreign | Audit FFI 23 Des: 72 probe, 70 benar, 2 false-accept deklarasi `raw CStr` mati (§6), ABI batas exact |
+| S3/O4 | Sema CAT0114 + ownership escape | Fixture + probe borrow audit 81/97 ditolak di `check`; counterexample choice-`Span` yang dulu menggugurkannya ditutup PR #101 sebagai fixture penolakan (§1.3) |
+| S5 | Sema definisi generik/derive | Fixture generic_contracts; `@derive(Default)` choice ditolak sema `CAT0109` di `check` (§6 butir 4 tertutup) |
+| S6/L3 | Sema + admission foreign | Audit FFI 23 Des: 72 probe, 70 benar, 2 false-accept deklarasi `raw CStr` mati — kini disegel di deklarasi sema (§6 butir 4 tertutup); ABI batas exact |
 | O1, O3, O5 | Ownership checker CAT0201/CAT0202 | Probe borrow/dataflow audit; fixture last-use/rebind; gerbang MIR M2–M3 sebagai pemeriksa kedua |
-| O2 | Ownership CAT0200 + admission L2 | Fixture uninit; celah short-circuit lolos `check`, tertolak build (§6) |
+| O2 | Ownership CAT0200 + admission L2 | Fixture uninit; celah short-circuit audit 23 Des ditutup join jalur skip di ownership, admission tetap jaring kedua (§6 butir 3 tertutup) |
 | O6/B4 | Sema static + atomik builder | Fixture Pool static `take()`; probe `take()` dua kali tertolak build |
 | M1–M4 (MS-06 di M3) | Gerbang definite tiap build dan tiap `claw check` (semua unit, tanpa codegen) | Tes analisis MIR termasuk `testTemporaryBorrowEscape`; fixture `mir-temporary-borrow-escape.cat` ditolak frontend `CAT0114` di check/mir-check/lir + `mir-temporary-borrow-transient.cat` definite 0; escape carrier `Maybe`/closure/impor ditolak `check`+lir `CAT0202` dan pasangan owner bernama lolos, di `run_mir_check_tests.sh`; `claw mir-check` melaporkan definite vs note |
 | L1, L4 | Admission menolak bernama | Matriks penolakan staged terpaku; direct sweep fixture native |
-| L2 | Must-analysis admission | Menangkap 6 pola lolos-`check` + celah O2 pada audit; fixture native |
+| L2 | Must-analysis admission | Dulu menangkap 6 pola lolos-`check` + celah O2 pada audit 23 Des (keduanya kini ditutup lebih awal); fixture native |
 | B1 | Bounds/trap runtime semua mode | Audit false-accept: 25 trap bernama + 11 trap SIGILL tanpa pesan — 11 itu kini bernama berisi indeks/panjang (irisan 23 Des 2026); matriks trap batas stderr eksak debug+release |
 | B2 | `mallocOrFatal` / `try_*` | `native-alloc-fault` fault injection; Pool-penuh audit. OOM sungguhan skala besar tidak diprobe |
 | B3 | Cek generasi/tag/batas runtime | Fixture arena_final + native; audit `try_get` Fail semua mode, `get` release bounds-only sesuai kontrak |
@@ -818,8 +863,9 @@ dikutip seolah berlaku:
   CI parkir nonaktif dan belum ada backend native Windows. Teorema
   hanya untuk GNU/Linux x86_64.
 - **Bentuk staged/ditolak bernama.** Fitur di luar subset native
-  (Set/Map/Queue penuh, Float128, sebagian closure/generik, dan
-  sejenisnya menurut lampiran sintaks) ditolak bernama di
+  (Float128, literal `Queue`, sebagian closure/generik, dan
+  sejenisnya menurut lampiran sintaks; Set/Map/Queue sendiri sudah
+  native menurut lampiran itu) ditolak bernama di
   check/admission. Penolakan itu aman, tetapi program yang
   membutuhkannya berada di luar teorema karena tidak pernah menjadi
   executable.
@@ -828,23 +874,23 @@ dikutip seolah berlaku:
   keterbatasan backend (§6) tanpa melanggar keamanan memori.
   Sebaliknya diagnostik yang bagus bukan bukti keamanan.
 
-## 6. Celah argumen vs implementasi (keadaan 23 Desember 2026)
+## 6. Celah argumen vs implementasi (keadaan 25 Desember 2026)
 
-Daftar jujur pada basis `main` `80c39a6`. Lane perbaikan untuk
-butir 1–4 sedang berjalan di worktree terpisah saat dokumen ini
-ditulis; **belum ada yang merge**, jadi semuanya dinyatakan terbuka.
-Dokumen ini harus diperbarui pada merge tiap perbaikan, dengan
-counterexample-nya menjadi fixture regresi bernama.
+Daftar jujur pada basis `main` `01a75566` (integrasi27). Butir yang
+sudah tertutup sejak basis awal `80c39a6` ditandai tertutup dengan
+buktinya, bukan dihapus, agar riwayat audit tetap terbaca; butir
+tanpa tanda itu masih terbuka. Dokumen ini harus diperbarui pada
+merge tiap perbaikan, dengan counterexample-nya menjadi fixture
+regresi bernama.
 
-1. **Counterexample soundness: `Span[T]` payload `choice` (S3/O4).**
-   UAF-baca terbukti debug+release (§1.3). Ini satu-satunya
-   pelanggaran teorema yang terbukti pada audit 23 Des, dari satu
-   akar masalah; varian `Maybe[choice-Span]` dan payload ganda ikut
-   lolos. Perbaikan yang konsisten dengan perlakuan `ref`/`Str` di
-   posisi yang sama adalah menolak `Span[T]` di payload `choice`
-   CAT0114, atau mendaftarkannya sebagai borrow terlacak penuh —
-   pilihan semantiknya keputusan Setya/lane perbaikan, bukan
-   dokumen ini.
+1. **Counterexample soundness: `Span[T]` payload `choice` (S3/O4)
+   — tertutup PR #101.** UAF-baca terbukti debug+release pada audit
+   23 Des 2026 (§1.3), satu-satunya pelanggaran teorema yang
+   terbukti pada audit itu, dari satu akar masalah; varian
+   `Maybe[choice-Span]` dan payload ganda ikut lolos saat itu.
+   Perbaikannya menolak payload borrowed `choice` CAT0114, sejajar
+   perlakuan `ref`/`Str` di posisi yang sama, dan bentuknya kini
+   fixture regresi penolakan.
 2. **`check` lebih lemah dari build — tertutup untuk kelas
    gerbang MIR (24 Des 2026).** Enam pola escape borrow audit
    23 Des (closure disimpan keluar scope pemilik lewat var
@@ -860,22 +906,25 @@ counterexample-nya menjadi fixture regresi bernama.
    check/build yang tersisa disengaja dan bukan kelas MIR:
    admission subset native staged dan promosi warning pada
    build release hanya ada di build.
-3. **Definite assignment short-circuit (O2).** Assign di operand
-   kanan `and`/`or` dianggap pasti; baca sesudahnya lolos `check`
-   dan `mir-check` (note `maybe-use-of-uninitialized`, definite=0),
-   ditolak admission build dengan diagnostik menyesatkan
-   "unsupported for native compilation … outside that subset"
-   untuk program yang sebenarnya invalid. Belum ditemukan bentuk
-   baca yang lolos backend; residual yang belum teruji: bersarang
-   di loop/pick/scan dan assign lewat `ref mut` parameter.
-4. **Seal yang belum rapat di `check`.** `@derive(Default)` pada
-   `choice` lolos `check` dan build tanpa pemakaian; pemakaian
-   `default()` gagal di admission tanpa kode CAT dan dibingkai
-   keterbatasan backend, padahal penolakan by-design bertutor.
-   Deklarasi `foreign c` `raw CStr` yang tidak pernah dipanggil
-   lolos check+build (admission hanya memeriksa panggilan
-   terjangkau), bertentangan bunyi SPEC; tidak ada jalur soundness
-   darinya. Keduanya cacat konsistensi seal, bukan UAF.
+3. **Definite assignment short-circuit (O2) — tertutup 23 Des
+   2026.** Dulu assign di operand kanan `and`/`or` dianggap pasti;
+   baca sesudahnya lolos `check` dan `mir-check` (note
+   `maybe-use-of-uninitialized`, definite=0) dan baru ditolak
+   admission build. Kini ownership men-join jalur skip operand
+   kanan (`ownership_expressions.cpp`), jadi baca yang mungkin
+   belum terisi ditolak di `check`; changelog
+   `2026-12-23-short-circuit-definite-assignment.md` mencatat
+   akar dan fixture-nya.
+4. **Seal yang belum rapat di `check` — tertutup.** Dulu
+   `@derive(Default)` pada `choice` lolos `check` dan build tanpa
+   pemakaian dan pemakaian `default()` gagal di admission tanpa
+   kode CAT; kini sema menolaknya `CAT0109` bertutor manual di
+   deklarasi (`sema/sema_derive.cpp`). Dulu deklarasi `foreign c`
+   `raw CStr` yang tidak pernah dipanggil lolos check+build karena
+   admission hanya memeriksa panggilan terjangkau; kini sema
+   menyegelnya di deklarasi, dipakai atau tidak
+   (`sema/sema_top_level.cpp`). Keduanya cacat konsistensi seal,
+   bukan UAF, dan keduanya sudah sejajar bunyi SPEC.
 5. **Trap indeks/span tanpa pesan (B1) — tertutup irisan 23 Des
    2026.** Dulu 11 probe OOB berakhir SIGILL output kosong di semua
    mode. Kini indeks Array/Vec/Span (baca/tulis/compound),
@@ -883,8 +932,10 @@ counterexample-nya menjadi fixture regresi bernama.
    `fatal: … out of bounds: …` berisi indeks/range dan panjang di
    stderr lalu `abort()`, debug dan release, terpaku stderr eksak
    di suite direct + matriks (21 fixture defect). Rekursi sangat
-   dalam tetap SIGSEGV tanpa pesan (§5): guard stack butuh
-   keputusan Setya soal batas/perilaku, belum dikarang.
+   dalam yang dulu mati SIGSEGV tanpa pesan kini ditangkap guard
+   stack B7 (keputusan Setya 24 Des 2026): `fatal: stack
+   overflow; …` + `_exit(101)`, debug dan release, dengan batas
+   diskriminasi jujur di §5 — bukan jaminan ketersediaan stack.
 6. **Gerbang MIR hanya definite (M2).** Temuan "maybe" tidak
    memblokir build; argumen bergantung pada checker AST dan
    admission menangkap yang mungkin. Setiap kelas pelanggaran yang
@@ -968,13 +1019,18 @@ counterexample-nya menjadi fixture regresi bernama.
 ## 7. Cara membaca klaim keamanan Cat sesudah dokumen ini
 
 - Klaim yang sah hari ini: *"Desain Cat menargetkan teorema §1.2;
-  invariant §3 ditegakkan checker/gate/runtime yang ditunjuk;
+  invariant §3 ditegakkan checker/gate/runtime yang ditunjuk,
+  termasuk gerbang MIR yang sama di `claw check` dan build;
   bukti pendukungnya test/sanitizer/fault-injection/audit terarah
-  (§4); satu counterexample kelas-borrow diketahui terbuka dan
-  sedang diperbaiki (§1.3, §6). Belum ada bukti formal mekanis."*
+  (§4); counterexample kelas-borrow yang diketahui sudah ditutup
+  sebagai fixture dan audit ulang bersih pada korpusnya (§1.3),
+  tetapi teorema belum berlaku tanpa syarat (§6 butir 6–10).
+  Belum ada bukti formal mekanis."*
 - Klaim yang tidak sah: "terbukti formal", "Rust-level memory
-  safety" tanpa menyebut counterexample terbuka, "`claw check`
-  hijau berarti aman", atau mengutip teorema untuk program
+  safety" tanpa menyebut batas §5–§6, "`claw check`
+  hijau berarti aman" (admission/native subset dan promosi
+  warning release tetap hanya di build), atau mengutip teorema
+  untuk program
   ber-`raw`/`foreign`, target selain GNU/Linux x86_64, atau
   `get` Arena/Pool release atas `Id` yang mungkin basi.
 - Setiap perubahan yang menyentuh lapisan §3 wajib menyatakan

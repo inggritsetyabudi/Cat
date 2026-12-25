@@ -330,7 +330,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         !supportedStaticTypes.contains(sym->type.name)) {
                         reportError(
                             stat,
-                            "Static '" + stat->name + "' type '" + sym->type.describe() +
+                            "Static '" + stat->name + "' type '" + sym->type.describeDiagnostic() +
                                 "' is not a supported static type (supported: Bool, Char, Str, Unit, "
                                 "integer widths, USize, Float32, Float64, and Pool[T, N] "
                                 "whose payload needs no drop).", "CAT0111");
@@ -340,7 +340,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             if (stat->init) {
                 const ResolvedType initType = analyzeExpr(stat->init.get(), sym ? &sym->type : nullptr);
                 if (sym && !canAssignType(initType, sym->type)) {
-                    reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeWithOrigin() + ", got " + initType.describeWithOrigin() + "." + mismatchHint(sym->type, initType, "change the declared type of '" + stat->name + "'"), "CAT0111");
+                    reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeDiagnosticWithOrigin() + ", got " + initType.describeDiagnosticWithOrigin() + "." + mismatchHint(sym->type, initType, "change the declared type of '" + stat->name + "'"), "CAT0111");
                 }
                 const bool isPoolStatic = sym && sym->type.name == "Pool" &&
                     sym->type.viewKind.empty();
@@ -377,7 +377,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         reportError(
                             stat->init.get(),
                             "Static Pool initializer must be `" +
-                                sym->type.describe() +
+                                sym->type.describeDiagnostic() +
                                 ".new()`. Hint: a static pool starts empty; "
                                 "fill it through the exclusive handle from `" +
                                 stat->name + ".take()`.", "CAT0111");
@@ -455,9 +455,9 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             typeNeedsDrop(poolType.params.front(), visiting)) {
             reportError(
                 stat,
-                "Static '" + stat->name + "' type '" + poolType.describe() +
+                "Static '" + stat->name + "' type '" + poolType.describeDiagnostic() +
                     "' needs drop: payload '" +
-                    poolType.params.front().describe() +
+                    poolType.params.front().describeDiagnostic() +
                     "' must be dropped exactly once, and a static is never "
                     "dropped. Hint: use a payload with no drop effect, for "
                     "example `Pool[Node, N]` with plain fields, or keep the "
@@ -560,7 +560,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                     node ? node->span : fn->span,
                     "Foreign function '" + fn->name + "' " +
                         (isReturn ? std::string("return") : std::string("parameter")) +
-                        " type '" + type.describe() +
+                        " type '" + type.describeDiagnostic() +
                         "' is not a supported `foreign c` type yet "
                         "(supported: Int32, Int64, UInt32, UInt64, USize, "
                         "Float32, Float64; `raw CStr` is rejected by "
@@ -604,7 +604,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             if (fn->isForeignC) {
                 if (fn->name == "main") {
                     reportError(
-                        fn,
+                        spanOr(fn->nameSpan, fn->span),
                         "`main` cannot be declared in `foreign c`: the "
                         "entry point is a Cat function. Hint: declare "
                         "`fn main()` in Cat and call foreign functions "
@@ -629,12 +629,12 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         if (i != 0) {
                             params += ", ";
                         }
-                        params += signature.paramTypes[i].describe();
+                        params += signature.paramTypes[i].describeDiagnostic();
                     }
                     reportError(
-                        fn,
+                        spanOr(fn->nameSpan, fn->span),
                         "`main` must take no parameters and return Unit or Int32. Got `main(" +
-                            params + ") -> " + signature.returnType.describe() +
+                            params + ") -> " + signature.returnType.describeDiagnostic() +
                             "`. Hint: move inputs into a helper function called from `main`, "
                             "and return an exit code as Int32 or nothing (Unit).", "CAT0111");
                 }
@@ -721,7 +721,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                             contractName +
                             "' is defined in this module, so this "
                             "module cannot implement '" + contractName +
-                            "' for '" + targetType.describe() +
+                            "' for '" + targetType.describeDiagnostic() +
                             "'. Hint: move the implementation to the "
                             "module that defines '" + impl->typeName +
                             "' or '" + contractName +
@@ -987,7 +987,7 @@ void SemanticAnalyzer::validateContractImplementation(
             const ResolvedType expectedReceiver = substituteSelf(contractSig.receiverType.value());
             if (expectedReceiver.isView() != implSig.receiverType->isView() || 
                 expectedReceiver.viewKind != implSig.receiverType->viewKind) {
-                reportError(&impl, "Method '" + methodName + "' receiver type does not match contract '" + contractName + "': expected " + expectedReceiver.describe() + ", got " + implSig.receiverType->describe() + ".", "CAT0109");
+                reportError(&impl, "Method '" + methodName + "' receiver type does not match contract '" + contractName + "': expected " + expectedReceiver.describeDiagnostic() + ", got " + implSig.receiverType->describeDiagnostic() + ".", "CAT0109");
             }
         }
 
@@ -1005,15 +1005,15 @@ void SemanticAnalyzer::validateContractImplementation(
             if (expected.describe() != actual.describe()) {
                 reportError(&impl, "Method '" + methodName + "' parameter " + std::to_string(i) +
                                      " does not match contract '" + contractName + "': expected " +
-                                     expected.describe() + ", got " + actual.describe() + ".", "CAT0109");
+                                     expected.describeDiagnostic() + ", got " + actual.describeDiagnostic() + ".", "CAT0109");
             }
         }
 
         const ResolvedType expectedReturn = substituteSelf(contractSig.returnType);
         if (expectedReturn.describe() != implSig.returnType.describe()) {
             reportError(&impl, "Method '" + methodName + "' return type does not match contract '" +
-                                 contractName + "': expected " + expectedReturn.describe() +
-                                 ", got " + implSig.returnType.describe() + ".", "CAT0109");
+                                 contractName + "': expected " + expectedReturn.describeDiagnostic() +
+                                 ", got " + implSig.returnType.describeDiagnostic() + ".", "CAT0109");
         }
     }
 }

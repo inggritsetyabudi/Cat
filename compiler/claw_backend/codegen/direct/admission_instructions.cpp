@@ -520,6 +520,11 @@ void validate_switch(FunctionContext& context, const LirSwitchInst& switch_inst)
             reject_admission(context.where() + ": switch case '" + item.tag +
                 "' binding identities do not match its bindings.");
         }
+        if (!item.bindingBorrowed.empty() &&
+            item.bindingBorrowed.size() != item.bindings.size()) {
+            reject_admission(context.where() + ": switch case '" + item.tag +
+                "' borrowed-binding marks do not match its bindings.");
+        }
         if (!item.bindings.empty() &&
             (!binding_targets.insert(item.targetLabel).second ||
              item.targetLabel == switch_inst.defaultLabel)) {

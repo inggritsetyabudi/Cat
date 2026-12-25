@@ -1,0 +1,12 @@
+// Arena.get hands back a ref to the stored closure element:
+// resetting the arena (dropping every element) while that
+// ref is live is rejected, non-capturing element or not.
+fn main() -> Int32 {
+    var arena: Arena[fn(Int32) -> Int32] =
+        Arena[fn(Int32) -> Int32].new()
+    val id = arena.alloc(|x: Int32| x + 1)
+    val element = arena.get(id)
+    arena.reset()
+    println(element(41))
+    return 0
+}

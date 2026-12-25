@@ -1,5 +1,6 @@
 #include "claw_ir/mir/analysis/borrow_check/mir_borrow_check.h"
 
+#include <algorithm>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -793,7 +794,13 @@ MirBorrowCheckResult checkMirBorrows(
                     // carries the union of both branches' sources
                     // (mergeTemp), so adoption needs no ambiguity
                     // guard: the may-set roots all conflict-check.
-                    if ((borrowTyped || temp != byTemp.end() ||
+                    // A plain-copy destination copied the value
+                    // out of any borrow behind the initializer:
+                    // it adopts no provenance and is no carrier,
+                    // even when the initializer temp carries a
+                    // borrow creation.
+                    if (!event.plainCopyOut &&
+                        (borrowTyped || temp != byTemp.end() ||
                          borrowBindingKeys.count(event.key) ||
                          event.fnCarrier) &&
                         (!byKey.count(event.key) || event.redefine)) {
@@ -891,7 +898,7 @@ MirBorrowCheckResult checkMirBorrows(
          ++blockIndex) {
         for (const MirInst& inst : fn.blocks[blockIndex].insts) {
             const auto* ret = std::get_if<MirReturnInst>(&inst);
-            if (!ret || ret->value.isUnit) {
+            if (!ret || ret->value.isUnit || ret->plainCopyOut) {
                 continue;
             }
             EscapeCheck check;
@@ -1441,6 +1448,23 @@ MirBorrowCheckResult checkMirBorrows(
                                           event.valueText,
                                           event.path});
             }
+            if (event.ownerPlace && isTempSlot(event.valueText)) {
+                // A view derived from a temporary storage
+                // owner (`make_vec().span()`) borrows that
+                // temp slot beside any capture roots, the
+                // same owner-place rule as a named owner.
+                const std::string anon = anonRootKey(event.valueText);
+                const bool represented = std::any_of(
+                    snap.roots.begin(), snap.roots.end(),
+                    [&](const Root& root) {
+                        return root.key == anon &&
+                            root.path == event.path;
+                    });
+                if (!represented) {
+                    snap.roots.push_back(
+                        Root{anon, event.valueText, event.path});
+                }
+            }
             snap.mut = snap.mut ||
                 event.kind == MirEventKind::BorrowMut;
             if (event.provenNoEnv &&
@@ -1483,6 +1507,27 @@ MirBorrowCheckResult checkMirBorrows(
                         root.key, root.name,
                         joinPath(root.path, event.path),
                         root.placeRoot});
+                }
+                if (event.ownerPlace) {
+                    // A view derived from a storage-owner or
+                    // explicit ref place borrows that place
+                    // itself, beside any capture roots the
+                    // place's value carries: a non-capturing
+                    // `Vec[fn]` owner proved only the static/
+                    // empty capture set, so following its state
+                    // alone left a live `Span[fn]` guarding no
+                    // owner and push under it passed this gate.
+                    const bool represented = std::any_of(
+                        snap.roots.begin(), snap.roots.end(),
+                        [&](const Root& root) {
+                            return root.key == event.key &&
+                                root.path == event.path;
+                        });
+                    if (!represented) {
+                        snap.roots.push_back(Root{
+                            event.key, event.name, event.path,
+                            true});
+                    }
                 }
                 addParent(snap, event.key);
                 for (const std::string& parent :

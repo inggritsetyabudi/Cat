@@ -1,9 +1,18 @@
 # Lampiran kanonik sintaks Cat (25 Des 2026)
 
-Basis: commit `d291d89` (main sesudah integrasi26 PR #132;
-rekonsiliasi integrasi27: isi entri mengikuti delta di bawah,
-termasuk subset sumber carrier dispatch kontrak bound per
-instansiasi dan bare-case receiver/closure/`is`). Hitungan
+Basis: commit `a06c5e0a` (tree integrasi28 empat belas lane di
+atas main `01a75566` sesudah integrasi27 PR #133; rekonsiliasi
+lanjutan:
+method tak dikenal pada typo lokal/builtin berkode `CAT0103`,
+payload `Unit` Arena/Pool disamakan ke bukti native exact-nya,
+tanpa entri/status baru; irisan CLI 25 Des 2026: help
+berwarna, flag pemilih backend dihapus, build tanpa sibling
+`.ll`, guard artifact, validate gerbang MIR, run exec tanpa
+shell, clean/init root aman, pick-ref payload owned, setter
+field owned lewat `ref mut` + copy-out plain;
+isi entri selebihnya mengikuti delta di bawah, termasuk subset
+sumber carrier dispatch kontrak bound per instansiasi dan
+bare-case receiver/closure/`is`). Hitungan
 dihitung ulang
 mekanis dari entri dan ledger G2 dari kolom Label-nya; tidak ada
 status yang diubah tanpa bukti probe/gate. Lampiran ini dokumen repo
@@ -20,7 +29,7 @@ di commit yang sama ditolak bila riwayat git tersedia (slice yang
 mengubah entri menaikkan basis ke basis slice-nya sendiri).
 
 Kode status: **N** = native terbukti (lowering + eksekusi native
-backend default `llvm-direct-lld` menurut sumber); **C** = check
+backend satu-satunya `llvm-direct-lld` menurut sumber); **C** = check
 staged (lolos check/sema/HIR/MIR/LIR, native belum/staged bernama di
 admission); **R** = ditolak bernama (diagnostik bernama, bukan lubang
 diam); **?** = belum terverifikasi dari sumber yang dibaca.
@@ -151,7 +160,7 @@ akses lewat `ref` tanpa operator `*`.
 | literal Bool/int (desimal/0x/0b/0o, `_`, suffix)/float/Char/string+escape | literal range-checked terhadap tipe target | N | SFI Expressions; FFI F-LEX-05..08 |
 | identifier, `self` | nama terikat dengan aturan kapital per kategori | N | FFI F-EXPR-02, F-LEX-03 |
 | auto-deref field/method/index lewat `ref`/`ref mut` | borrow terbaca otomatis, satu cara tanpa `*` | N | SPEC Bindings; CL22 auto-deref |
-| auto-deref scalar plain: aritmetika/bitwise/unary/perbandingan + copy-out (inisialisasi/assignment/return/argumen) | scalar plain tersalin keluar borrow, borrow tak tersimpan ke slot plain | N | CL22 auto-deref (`revise_auto_deref_native.cat` exact) |
+| auto-deref plain: aritmetika/bitwise/unary/perbandingan scalar + copy-out plain (inisialisasi/assignment/return/argumen/field/payload/elemen) | data plain tersalin keluar borrow (scalar semua lebar/Bool/Char/Unit dan agregat plain shape/Array/Tuple/Maybe/choice yang seluruh bagiannya plain), borrow tak tersimpan ke slot plain dan slot hasil salinan bukan carrier borrow | N | CL22 auto-deref (`revise_auto_deref_native.cat` exact); CL25 fieldcopy (`revise_plain_copy_out.cat`, `revise_fieldcopy_native.cat` exact) |
 | `*value` deref eksplisit | tidak ada operator deref, tutor auto-deref | R | SPEC Bindings; CL22 auto-deref |
 | copy-out agregat owned lewat borrow (`return h.name` via `ref Holder`) | menyalin = move keluar storage pinjaman | R | CL22 auto-deref |
 | `+ - * / %` numerik; overflow/`MIN / -1`/bagi nol defect semua mode | `%` integer saja; `MIN % -1` = 0 | N | SFI; FFI F-EXPR-10; STATUS Integer overflow |
@@ -173,7 +182,7 @@ akses lewat `ref` tanpa operator `*`.
 | borrow `ref place` / `ref mut place` / `ref[s] place` | borrow tempat, bukan temporary | N | SFI; FFI F-EXPR-08 |
 | shape literal `Name { field: value }` modul pendefinisi | konstruksi lengkap dicek sema | N | SFI; FFI F-EXPR-07 |
 | `print(x)` / `println(x)` satu argumen scalar/Str/String | output domain terbatas; agregat/Unit/Float128 ditolak di argumen | N | SFI Builtin; FFI F-BUILTIN-01 |
-| `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect; method tak dikenal di `Str`/`String` (termasuk nama posisi byte lama yang hilang total 23 Des 2026) adalah error umum berkode aktual `CAT0110` (lihat temuan delta terakhir soal peta kode) bertutor `starts_with`/`ends_with`/`contains`, `scan byte over text`, dan view range byte — bukan penolakan bernama khusus | N | BM; FFI F-BUILTIN-04; CL23 byte-method-surface-cleanup |
+| `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect; method tak dikenal di `Str`/`String` (termasuk nama posisi byte lama yang hilang total 23 Des 2026) adalah error umum berkode `CAT0103` (typo lokal/builtin; method yang absen dari permukaan `share` tipe impor hari ini berkode `CAT0110` — pilihan `CAT0110` vs `CAT0103` untuk kasus impor itu keputusan terbuka, dicatat apa adanya dan tidak diputuskan di sini) bertutor `starts_with`/`ends_with`/`contains`, `scan byte over text`, dan view range byte — bukan penolakan bernama khusus | N | BM; FFI F-BUILTIN-04; CL23 byte-method-surface-cleanup; CL24 diagnostic-unknown-method-code |
 | `String.as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit; salinan owned `clone()`, view `as_str()` | N | SFI Builtin; FFI F-BUILTIN-02; CL23 str-string-conversion |
 | `String.from(...)` | hanya sumber selain `Str` (Setya 2026-12-23); argumen `Str`/literal ditolak `CAT0113` bertutor `value.to_string()`, sumber non-`Str` (`Char`/`UInt8`/`Span[UInt8]`/`String`) belum diratifikasi jadi staged bernama, tidak diterima diam-diam | R | CL23 string-from-staged (`revise_bad_string_from_*`); PRD §12 |
 | `Str.as_str()` pinjaman identitas, `Str.to_string()` salinan owned | as_str tanpa alokasi terikat sumber sama (mutasi/move owner ditolak); to_string alloc+copy bebas sumber, drop sekali | N | CL23 str-string-conversion (`revise_str_string_conversion.cat` + workspace exact debug+release) |
@@ -195,7 +204,7 @@ adalah satu-satunya pencocokan pola.
 | `loop { }`, `loop cond { }`, `stop`, `skip` | perulangan eksplisit, target stop/skip dicek | N | SFI; FFI F-STMT-10 |
 | `scan item over iterable`, `scan item, i over iterable` | iterasi Range/Array/Vec/Span/Str saja; `i: USize` | N | SFI; FFI F-STMT-11 |
 | `scope s { ... }` | wilayah borrow ter-scope, escape ditolak | N | SFI; FFI F-STMT-12 |
-| `pick value { pattern { ... } }` statement dan nilai | exhaustive, kasus hilang dinamai, cabang unreachable ditolak | N | SFI; FFI F-EXPR-18 |
+| `pick value { pattern { ... } }` statement dan nilai | exhaustive, kasus hilang dinamai, cabang unreachable ditolak; scrutinee borrowed (`ref`/`ref mut`) mengikat payload yang mengandung owned sebagai `ref payload` read-only (payload plain copy, wildcard tidak men-drop, owner diguard selama binding hidup lalu utuh sesudahnya), scrutinee owned tetap move/consume; `try` atas borrowed berpayload owned tetap ditolak bernama | N | SFI; FFI F-EXPR-18; `revise_pick_ref_owned_payload_native.cat` exact debug+release + fixture `revise_pick_ref_*`/`revise_bad_pick_ref_*` |
 | pattern `_`, binding, varian `Ok(v)`, bersarang `Ok(Some(x))`, tuple `(a, b)` | matriks exhaustiveness rekursif | N | SFI pick patterns; FFI F-PAT-01..05 |
 | pattern literal / guard / or-pattern | bukan permukaan Cat, ditolak bernama + hint | R | SFI; FFI F-PAT-06..08 |
 | varian di dalam pattern tuple | field tuple belum bisa choice | R | SFI; STATUS Pick patterns |
@@ -204,7 +213,7 @@ adalah satu-satunya pencocokan pola.
 | `var x = try ...`, `return try ...`, `try` berantai | `try` hanya inisialisasi `val`, satu lapis `Result` | R | SFI Statements |
 | `return expr` / `return` | keluar fn bertipe signature | N | SFI; FFI F-STMT-09 |
 | rekursi fn langsung/tak langsung; kehabisan stack thread utama | rekursi native tanpa cek per panggilan; stack habis = defect bernama `fatal: stack overflow; ...` di stderr + exit 101 debug dan `--release` (handler SIGSEGV+sigaltstack, keputusan Setya 24 Des 2026), tanpa janji kedalaman maksimum/unwinding/cleanup; SIGSEGV bukan-overflow mempertahankan perilaku asal | N | SPEC (paragraf stack exhaustion); STATUS Stack-overflow guard; changelog `2026-12-24-stack-overflow-guard` |
-| assignment `place = expr` ident/field/index | statement bukan nilai; eval dan drop lama tepat sekali | N | SFI; FFI F-STMT-07 (batas indexed store disebut) |
+| assignment `place = expr` ident/field/index | statement bukan nilai; eval dan drop lama tepat sekali; field owned lewat owner `ref mut` dan pointee utuh binding `ref mut` (`a = value`, plain `a = b` bentuk swap) mengganti slot terdeklarasi, `a = ref mut y` rebind ditolak, pointee owned tak copy-out | N | SFI; FFI F-STMT-07 (batas indexed store disebut); CL25 fieldcopy (`revise_field_setter_ref_mut.cat`, `revise_fieldcopy_native.cat` exact) |
 | compound `+= -= *= /= %=` ident/field/Span index | eval-sekali, overflow defect | N | SFI; FFI F-STMT-08 |
 | compound index `a[i] += x` Array/Vec plain numerik | index eval sekali, bounds-check sebelum RHS | N | STATUS Fixed arrays |
 | assignment field bersarang `outer.inner.x = ...` | pinjam nilai dalam dulu | R | SFI; FFI F-STMT-07 |
@@ -257,14 +266,14 @@ itu juga (fixture exact debug+release + fault-injection OOM).
 | `replace(i, v)` Array/Vec `ref mut` | ambil elemen keluar, bounds-check semua mode | N | BM replace; STATUS Span range |
 | index sebagai borrow, move-out elemen owned | elemen owned dibaca lewat borrow, keluar lewat `replace`/`pop` | N | STATUS Span range collection elements |
 | elemen borrowed/`Float128` di Vec/Span | ditolak check bernama | R | SFI Vec/Span rows; BM |
-| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks/`Unit`, `@derive(Hash, Equal)` shape termasuk berfield `Unit`, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan Setya 24 Des 2026); `Unit` kunci sah lewat `Hash` konstanta tetap + `Equal` selalu `true` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11): `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` satu kunci insert ganti value, value `Map[K, Unit]` native | N | `revise_set_map_queue_native.cat` + `revise_smq_unit_hash_equal.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue + `Unit` `Hash`/`Equal` 24 Des 2026; kunci/elemen/value zero-size (`Set[Empty]` maks satu, `Map[Empty, V]` satu kunci, `Map[K, Empty]`) native 25 Des 2026 `revise_zero_size_containers.cat` |
+| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks/`Unit`, `@derive(Hash, Equal)` shape termasuk berfield `Unit`, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan Setya 24 Des 2026); `Unit` kunci sah lewat `Hash` konstanta tetap + `Equal` selalu `true` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11): `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` satu kunci insert ganti value, value `Map[K, Unit]` native | N | `revise_set_map_queue_native.cat` + `revise_smq_unit_hash_equal.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue + `Unit` `Hash`/`Equal` 24 Des 2026; kunci/elemen/value zero-size (`Set[Empty]` maks satu, `Map[Empty, V]` satu kunci, `Map[K, Empty]`) native 25 Des 2026 `revise_zero_size_containers.cat`; kunci choice berpayload owned (`String`) dengan Hash/Equal manual bisa ditulis sejak pick-ref mengikat `ref payload` (25 Des 2026), `revise_pick_ref_owned_payload_native.cat` exact debug+release, derive choice tetap staged bernama |
 | `set(...)`, `map{...}`, `Set[T].default()`/`Map[K, V].default()` kosong, metode Set/Map (`insert/get/contains/remove/len/is_empty`, `scan` Set `ref T` / Map `entry: ref (K, V)`) | semantik Setya 24 Des 2026: urutan insertion deterministik bebas hash/collision, duplikat pertahankan kunci+posisi pertama (Map ganti value, kembalikan lama `Maybe[V]` must-use; Set `insert -> Bool`, argumen duplikat di-drop tepat sekali), `get(ref K) -> Maybe[ref V]` meminjam owner, literal = insert berurutan, remove menggeser dan insert ulang masuk akhir, OOM insert abort `fatal: collection allocation failed.` | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_smq_set_map_queue.cat` check; alloc-fault Set/Map insert abort; changelog `2026-12-24-set-map-queue-hash-equal` |
 | `Queue[T]` tipe, `Queue[T].default()`, `push/try_push/pop/len/is_empty`, `scan` depan-ke-belakang `ref T` | semantik Setya 24 Des 2026 cermin `Vec`: FIFO, `pop -> Maybe[T]` must-use tidak panic, `push` OOM abort, `try_push -> Maybe[T]` kembalikan elemen saat OOM tanpa mengubah antrean; literal `Queue` staged bertutor `Queue[T].default()` + `push`, `Queue.new()` bukan bentuk Cat; `Queue[Unit]` native exact slot dummy seperti `Vec[Unit]` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11; `revise_smq_unit_elements.cat`); `Queue[Empty]` zero-size native 25 Des 2026 slot dummy internal yang sama | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_queue_try_push_oom.cat` fault-injection exact + alloc/free report; PRD keputusan 24 Des 2026 |
-| `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | heap homogen, `alloc` → `Id[T]`, OOM abort/`None`, reset drop terbalik tepat sekali; payload zero-size sah stride dummy yang sama (25 Des 2026) | N | STATUS Arena final; BM Arena; `revise_zero_size_containers.cat` |
-| `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot; payload zero-size `Pool[Empty, N]` sah (25 Des 2026) | N | STATUS Arena final Pool; BM Pool; `revise_zero_size_containers.cat` |
+| `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | heap homogen, `alloc` → `Id[T]`, OOM abort/`None`, reset drop terbalik tepat sekali; payload `Unit` dan zero-size lain sah stride dummy yang sama (Unit native sejak 21 Des 2026, zero-size umum 25 Des 2026) | N | STATUS Arena final; BM Arena; `revise_unit_collections.cat` (Arena[Unit] alloc/get/get_mut/try_get/try_get_mut/reset exact debug+release) + `revise_zero_size_containers.cat` |
+| `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot; payload `Unit` (`Pool[Unit, N]`, native sejak 21 Des 2026) dan zero-size lain (`Pool[Empty, N]`, 25 Des 2026) sah | N | STATUS Arena final Pool; BM Pool; `revise_unit_collections.cat` + `revise_pool_unit_payload.cat` exact + `revise_zero_size_containers.cat` |
 | `Id[T]` simpan di Array/Vec/Span, `==`/`!=` | self-reference lewat id indeks+generasi+tag | N | STATUS Arena final; FFI F-BUILTIN-06 |
 | `ArenaError` pick exhaustive (`StaleId`/`ForeignId`/`OutOfBounds`) | sebab kegagalan `try_get`/`try_get_mut` tanpa panic | N | STATUS Arena final |
-| payload Arena/Pool borrowed/`Unit`/nested `Anchor` | payload owned bebas borrow saja | R | STATUS Arena final; BM Pool |
+| payload Arena/Pool borrowed/nested `Anchor` | payload owned bebas borrow saja; payload `Unit`/zero-size bukan baris ini — sah native di baris Arena/Pool di atas | R | STATUS Arena final; BM Pool |
 
 ## 8. Closure / f-string
 
@@ -277,7 +286,7 @@ milik; f-string interpolasi wajib `Show` tanpa mini-bahasa format.
 | `move \|x\| ...` tangkapan owned/agregat (String, shape owned, Array/Vec owned, Anchor/Arena/Pool, closure lain) | environment heap memiliki tangkapan, drop tepat sekali urutan terbalik | N | CL22 closure-owned-captures (`revise_closure_owned_native.cat` exact + sanitizer) |
 | mutasi tangkapan `move` (assign, field, `ref mut self` method, lend `ref mut`) | persisten lewat slot environment antar-call | N | CL22 closure-owned-captures |
 | mutasi tangkapan pinjam lewat field/method/lend | error frontend tutor (lubang ditutup slice ini) | R | CL22 closure-owned-captures |
-| tangkapan pinjam nilai owned/agregat yang tetap lokal (String, shape owned, Array/Vec owned, Anchor/Arena/Pool, closure bersarang) | environment stack melihat bit owner read-only, header drop null, owner tetap bisa dipakai dan drop sekali di akhir scope-nya; ringkasan param-escape frontend membuktikan closure tidak lolos dari owner lewat parameter (admission backstop) | N | CL23 closure-borrow-owned + CL24 closure-param-escape-summary (`revise_closure_borrow_owned_native.cat` exact + sanitizer) |
+| tangkapan pinjam nilai owned/agregat yang tetap lokal (String, shape owned, Array/Vec owned, Anchor/Arena/Pool, closure bersarang) dan `Span` top-level (termasuk `Span[fn]`) | environment stack melihat bit owner read-only, header drop null, owner tetap bisa dipakai dan drop sekali di akhir scope-nya; guard borrow frontend menahan mutasi owner span selagi closure hidup; ringkasan param-escape frontend membuktikan closure tidak lolos dari owner lewat parameter (admission backstop) | N | CL23 closure-borrow-owned + CL24 closure-param-escape-summary (`revise_closure_borrow_owned_native.cat` exact + sanitizer) + CL25 span-fn-borrow-owner (`revise_span_fn_borrow.cat` exact) |
 | closure tangkapan pinjam yang lolos dari owner (disimpan lewat parameter/method/generik/`share`, di-assign ke variabel di luar scope owner lalu dipanggil sesudah owner drop, return/simpan/capture) | ditolak `CAT0202` di `check` (ringkasan param-escape sensitif-instansiasi MIR, termasuk implementasi menyimpan yang hanya terjangkau dispatch bound-contract generik; instansiasi bound yang hanya memanggil tetap sah; simpan langsung `CAT0114`), hint `move` | R | CL24 closure-param-escape-summary + closure-bound-dispatch-escape (fixture param/method/generik/share/bound terpin) |
 | closure disimpan di field shape / return literal `move` / parameter `fn(A) -> R` / dibuat di loop / ganti di `var` | nilai closure kelas satu dalam batas itu | N | CL22 closure-owned-captures |
 | closure owned (non-capturing/`move`) disimpan di elemen `Vec`/`Array`, dibaca lewat `Span`, payload `Arena`/`Pool`/`Anchor`/`Maybe`/`Result`/choice, koleksi bersarang/generik | fat pointer adalah slot elemen/payload; drop glue koleksi men-drop environment tepat sekali, tangkapan mutasi persisten lewat elemen; closure pinjam yang disimpan tetap R (baris escape di atas) | N | CL23 closure-collection (`revise_closure_collection_native.cat` exact + sanitizer) |
@@ -329,17 +338,19 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 
 Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
-dari kolom Status di atas pada basis `d291d89` 25 Des 2026 —
+dari kolom Status di atas pada basis `a06c5e0a` 25 Des 2026 —
 191 entri, sama dengan hitungan sejak Set/Map/Queue naik native
 24 Des 2026 karena slice sesudahnya (Unit `Hash`+`Equal`,
-zero-size semua kontainer, bare-case sibling/generik/koleksi)
+zero-size semua kontainer, bare-case sibling/generik/koleksi,
+CLI help/backend/artifact, validate/run/clean/init, pick-ref
+payload owned, setter field owned + copy-out plain)
 memperluas cakupan di dalam entri yang sudah N tanpa entri/status
 baru; rantai perubahan hitungan dari basis-basis sebelumnya ada
 di bagian Delta status. Ini bukan hitungan 110 baris FFI maupun
 112 bentuk SFI seed, dan bukan ledger G2 (509 ID:
 101 `[diterima compiler]` / 284 `[diputuskan]` /
 124 `[diusulkan]`, dihitung ulang mekanis dari kolom Label baris
-tabel ledger pada basis `d291d89` 25 Des 2026, sama dengan
+tabel ledger pada basis `a06c5e0a` 25 Des 2026, sama dengan
 ringkasan ledger dan tidak berubah sejak Set/Map/Queue) —
 granularitas entri di sini dipilih per batas status, jadi
 persennya tidak boleh dibaca sebagai persen kelengkapan bahasa.
@@ -933,8 +944,9 @@ compiler tidak dijalankan lokal (bukti CI).
   `contains` yang hidup native belum teratifikasi tertulis,
   katalog nama raw `Addr`/`RawPtr`/`RawMut`/`OwnedCStr`
   (di luar daftar builtin teratifikasi PRD/SPEC), serta alias
-  CLI `emit-*`/`build-native` dan flag `--native-backend=`
-  bernilai tunggal. Sumber changelog
+  CLI `emit-*`/`build-native`. Flag pemilih backend bernilai
+  tunggal yang dulu ikut tercatat dihapus 25 Des 2026 (satu
+  backend, tanpa flag). Sumber changelog
   `2026-12-24-legacy-audit-slice-hint`.
 
 ### Keputusan Set/Map/Queue (24 Des 2026)
@@ -1222,3 +1234,49 @@ compiler tidak dijalankan lokal (bukti CI).
   `revise_borrow_return_contract_subset.cat` +
   workspace-nya exact debug+release, 13 fixture berbahaya
   berkode persis. Sumber CL25 borrow-return-contract-subset.
+
+### Payload `Unit` Arena/Pool disamakan ke bukti native (25 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  121/6/62/2 dari 191; ledger G2 tetap 101/509). Baris R payload
+  Arena/Pool sebelumnya ikut menyebut `Unit`, padahal
+  `Arena[Unit]`/`Pool[Unit, N]` native exact debug+release
+  sejak 21 Des 2026 (`revise_unit_collections.cat`:
+  alloc/get/get_mut/try_get/try_get_mut/reset/len;
+  `revise_pool_unit_payload.cat`), sejajar bunyi
+  spec/semantics butir 12 dan baris Arena/Pool yang sudah N
+  untuk payload zero-size; probe koleksi adversarial
+  integrasi28 (66 program sah exact, termasuk Unit
+  Arena/Pool) mengonfirmasi perilaku main `01a75566`.
+  `Unit` dikeluarkan dari baris R itu dan disebut eksplisit
+  di baris Arena/Pool; payload borrowed/nested `Anchor`
+  tetap R. Basis header dinaikkan `d291d89` → `01a75566`
+  sesuai disiplin basis checker.
+
+### Method tak dikenal typo lokal `CAT0103` (25 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  121/6/62/2 dari 191; ledger G2 tetap 101/509). Entri kelompok 4
+  `Str`/`String` sebelumnya mencatat kode aktual `CAT0110` dan
+  temuan delta lama di atas menyebut ketidaksesuaian itu belum
+  diperbaiki; keduanya basi sejak penyelarasan kode method/member
+  tak dikenal 24 Des 2026 (CL24
+  diagnostic-unknown-method-code): method tak dikenal pada
+  receiver yang terlihat penuh — builtin seperti `Str`/`String`/
+  `Vec`/`Arena`/`Pool`/`Span` dan shape/choice lokal — berkode
+  `CAT0103` (`sema_calls.cpp`: receiver asing `CAT0110`, selain
+  itu `CAT0103`; fixture `revise_bad_str_unknown_method.cat`,
+  `revise_bad_shape_unknown_method.cat`). Teks delta historis
+  itu tidak ditulis ulang; bagian ini yang menutupnya untuk
+  typo lokal.
+- **Tetap terbuka, tidak diputuskan di sini**: method yang
+  absen dari permukaan `share` tipe impor hari ini berkode
+  `CAT0110` (tak terbedakan dari method privat dari modul
+  pemanggil); apakah kasus impor itu seharusnya `CAT0110`
+  (visibilitas/`share`) atau `CAT0103` (method tak dikenal)
+  adalah keputusan terbuka. Entri kelompok 4 mencatat perilaku
+  aktual itu apa adanya.
+- Basis header dinaikkan `01a75566` → `827b2574` sesuai
+  disiplin basis checker (edit lampiran sesudah basis wajib
+  menaikkan baris Basis di commit yang sama); basis kode yang
+  dinilai tidak berubah, main `01a75566`.

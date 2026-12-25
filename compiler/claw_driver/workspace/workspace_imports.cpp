@@ -83,6 +83,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             return true;
         };
         std::string caseMatch;
+        std::vector<std::string> candidateNames;
         if (target.ast) {
             for (const auto& decl : target.ast->declarations) {
                 std::string declName;
@@ -135,6 +136,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                         }
                     }
                 }
+                if (!declName.empty()) candidateNames.push_back(declName);
                 if (declName == itemName) {
                     if (isStatic) {
                         return prefix + "a `static` cannot be shared or "
@@ -155,6 +157,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             }
         }
         for (const auto& binding : target.importedBindings) {
+            candidateNames.push_back(binding.name);
             if (binding.name == itemName) {
                 return prefix + "'" + moduleLabel + "' only imports '" +
                     itemName + "' itself; importing does not re-share an "
@@ -170,6 +173,14 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 caseMatch + "'? Types start with an uppercase letter and "
                 "functions with a lowercase letter, for example `import " +
                 moduleLabel + ".{ " + caseMatch + " }`.";
+        }
+        if (const std::string suggestion =
+                closestNameSuggestion(candidateNames, itemName);
+            !suggestion.empty()) {
+            return prefix + "did you mean '" + suggestion + "'? '" +
+                moduleLabel + "' declares no item named '" + itemName +
+                "'; names are case-sensitive (types start with an "
+                "uppercase letter, functions with a lowercase letter).";
         }
         return prefix + "'" + moduleLabel + "' declares no item named '" +
             itemName + "'. Check the spelling and case (types start with "
@@ -201,13 +212,85 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         return label;
     };
 
+    // Precise spans (integrasi28): an import error points at
+    // the path, the offending segment, or the item -- never at
+    // the `import` keyword when the parser recorded better.
+    auto pathSpanOf = [](const ImportDecl& imp) {
+        return spanOr(imp.pathSpan, imp.span);
+    };
+    auto segmentSpanOf = [](const ImportDecl& imp, size_t segmentIndex) {
+        if (!imp.pathSpan.isValid()) return imp.span;
+        size_t offset = 0;
+        for (size_t i = 0; i < segmentIndex; ++i) {
+            const size_t dot = imp.modulePath.find('.', offset);
+            if (dot == std::string::npos) return imp.pathSpan;
+            offset = dot + 1;
+        }
+        const size_t dot = imp.modulePath.find('.', offset);
+        const size_t length =
+            (dot == std::string::npos ? imp.modulePath.size() : dot) -
+            offset;
+        return SourceSpan{imp.pathSpan.line,
+                          imp.pathSpan.column + offset, length};
+    };
+    auto lastSegmentSpanOf = [&segmentSpanOf](const ImportDecl& imp) {
+        size_t segments = 1;
+        for (const char ch : imp.modulePath) {
+            if (ch == '.') ++segments;
+        }
+        return segmentSpanOf(imp, segments - 1);
+    };
+    // `import src.maths` when `src/math.cat` exists is a typo:
+    // name the module file one step away instead of only
+    // suggesting creating the misspelled file.
+    auto moduleSuggestionHint = [&](const std::vector<std::string>& segments) {
+        std::string hint;
+        if (segments.empty()) return hint;
+        std::vector<std::string> parent(segments.begin(),
+                                        segments.end() - 1);
+        const auto parentDir = parent.empty()
+            ? std::optional<std::filesystem::path>(project.packageRoot)
+            : tryResolveNamespaceDir(parent);
+        if (!parentDir.has_value()) return hint;
+        std::vector<std::string> candidates;
+        std::error_code ec;
+        for (const auto& entry :
+             std::filesystem::directory_iterator(parentDir.value(), ec)) {
+            if (entry.is_regular_file(ec) &&
+                entry.path().extension() == ".cat") {
+                candidates.push_back(entry.path().stem().string());
+            } else if (entry.is_directory(ec)) {
+                const std::string dirName =
+                    entry.path().filename().string();
+                // Build output and hidden trees are not module
+                // namespaces a typo could mean.
+                if (dirName != "target" && dirName != "build" &&
+                    (dirName.empty() || dirName.front() != '.')) {
+                    candidates.push_back(dirName);
+                }
+            }
+        }
+        const std::string suggestion =
+            closestNameSuggestion(candidates, segments.back());
+        if (suggestion.empty()) return hint;
+        std::vector<std::string> suggested = parent;
+        suggested.push_back(suggestion);
+        return " Hint: did you mean `import " + joinSegments(suggested) +
+               "`? No module file matches '" + joinSegments(segments) +
+               "'; check the spelling and case (module segments are "
+               "lowercase), or create the file for the path you wrote "
+               "under the workspace root.";
+    };
+
     for (const auto& imp : imports) {
         if (imp.isSuper) {
             for (const auto& item : imp.items) {
-                const size_t moduleIndex = loadUnitRecursive(resolveSiblingModule(importerPath, item.name, imp.span));
+                const size_t moduleIndex = loadUnitRecursive(resolveSiblingModule(importerPath, item.name, spanOr(item.span, imp.span)));
                 auto binding = makeModuleBinding(item.name, moduleIndex);
                 binding.name = importedItemName(item);
-                binding.span = imp.span;
+                binding.span = item.alias.empty()
+                    ? spanOr(item.span, imp.span)
+                    : spanOr(item.aliasSpan, imp.span);
                 bindings.push_back(std::move(binding));
             }
             continue;
@@ -219,7 +302,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         if (workPrefixed) {
             baseSegments.erase(baseSegments.begin());
             if (baseSegments.empty()) {
-                throwDiagnostic(importerPath, "module", "Import 'work' alone names the workspace; add a module, e.g. `import work.math.{ add }`.", imp.span);
+                throwDiagnostic(importerPath, "module", "Import 'work' alone names the workspace; add a module, e.g. `import work.math.{ add }`.", pathSpanOf(imp));
             }
         }
         // Direct item form: import work.module.Item (capital = shape/choice item)
@@ -229,13 +312,15 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             directItems.push_back(item);
             baseSegments.pop_back();
         }
-        for (const auto& segment : baseSegments) {
+        for (size_t segmentIndex = 0; segmentIndex < baseSegments.size();
+             ++segmentIndex) {
+            const std::string& segment = baseSegments[segmentIndex];
             if (!hasLowercaseInitial(segment)) {
                 throwDiagnostic(
                     importerPath,
                     "module",
                     "Module name segment '" + segment + "' must start with a lowercase letter. Hint: module segments name files and are lowercase, for example `import src.math.{ add }`; a capitalized name is a type and is imported as an item, for example `import src.point.{ Point }`.",
-                    imp.span);
+                    segmentSpanOf(imp, segmentIndex + (workPrefixed ? 1 : 0)));
             }
         }
         if (refersToWorkspaceEntryModule(baseSegments)) {
@@ -243,7 +328,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 importerPath,
                 "module",
                 "Workspace entry 'main.cat' cannot be imported or used as a module. Hint: move the shared item into another module file, mark it `share` there, and import it from that module.",
-                imp.span);
+                pathSpanOf(imp));
         }
         if (directItems.empty()) {
             const auto resolved = tryResolveModuleFile(baseSegments);
@@ -251,7 +336,9 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 const size_t moduleIndex = loadUnitRecursive(resolved.value());
                 const std::string bindingName = imp.alias.empty() ? baseSegments.back() : imp.alias;
                 auto binding = makeModuleBinding(bindingName, moduleIndex);
-                binding.span = imp.span;
+                binding.span = imp.alias.empty()
+                    ? lastSegmentSpanOf(imp)
+                    : spanOr(imp.aliasSpan, imp.span);
                 bindings.push_back(std::move(binding));
                 continue;
             }
@@ -260,7 +347,9 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 if (!imp.alias.empty()) {
                     binding.name = imp.alias;
                 }
-                binding.span = imp.span;
+                binding.span = imp.alias.empty()
+                    ? segmentSpanOf(imp, workPrefixed ? 1 : 0)
+                    : spanOr(imp.aliasSpan, imp.span);
                 bindings.push_back(std::move(binding));
                 continue;
             }
@@ -274,14 +363,20 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                     if (it != summary.sharedItems.end()) {
                         auto binding = it->second;
                         binding.name = imp.alias.empty() ? baseSegments.back() : imp.alias;
-                        binding.span = imp.span;
+                        binding.span = imp.alias.empty()
+                            ? lastSegmentSpanOf(imp)
+                            : spanOr(imp.aliasSpan, imp.span);
                         bindings.push_back(std::move(binding));
                         continue;
                     }
-                    throwDiagnostic(importerPath, "module", missingItemMessage(parentIndex, joinSegments(parent), baseSegments.back()), imp.span);
+                    throwDiagnostic(importerPath, "module", missingItemMessage(parentIndex, joinSegments(parent), baseSegments.back()), lastSegmentSpanOf(imp));
                 }
             }
-            throwDiagnostic(importerPath, "module", "Unable to resolve imported module '" + imp.modulePath + "'." + moduleFileHint(baseSegments), imp.span);
+            {
+                const std::string suggestion =
+                    moduleSuggestionHint(baseSegments);
+                throwDiagnostic(importerPath, "module", "Unable to resolve imported module '" + imp.modulePath + "'." + (suggestion.empty() ? moduleFileHint(baseSegments) : suggestion), pathSpanOf(imp));
+            }
         }
 
         const auto baseModule = tryResolveModuleFile(baseSegments);
@@ -295,11 +390,13 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                         importerPath,
                         "module",
                         missingItemMessage(baseIndex, joinSegments(baseSegments), item.name),
-                        imp.span);
+                        spanOr(item.span, lastSegmentSpanOf(imp)));
                 }
                 auto binding = it->second;
                 binding.name = importedItemName(item);
-                binding.span = imp.span;
+                binding.span = item.alias.empty()
+                    ? spanOr(item.span, lastSegmentSpanOf(imp))
+                    : spanOr(item.aliasSpan, imp.span);
                 bindings.push_back(std::move(binding));
             }
             continue;
@@ -313,18 +410,24 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                         importerPath,
                         "module",
                         "Module name '" + item.name + "' must start with a lowercase letter. Hint: this import group names submodule files, which are lowercase; a capitalized type is imported from its module file, for example `import src.point.{ Point }`.",
-                        imp.span);
+                        spanOr(item.span, imp.span));
                 }
                 const auto childFile = normalizePath(namespaceDir.value() / (item.name + ".cat"));
                 if (!std::filesystem::exists(childFile) || !std::filesystem::is_regular_file(childFile)) {
                     std::vector<std::string> childSegments = namespaceSegments;
                     childSegments.push_back(item.name);
-                    throwDiagnostic(importerPath, "module", "Missing module file for '" + imp.modulePath + "." + item.name + "'." + moduleFileHint(childSegments), imp.span);
+                    {
+                        const std::string suggestion =
+                            moduleSuggestionHint(childSegments);
+                        throwDiagnostic(importerPath, "module", "Missing module file for '" + imp.modulePath + "." + item.name + "'." + (suggestion.empty() ? moduleFileHint(childSegments) : suggestion), spanOr(item.span, imp.span));
+                    }
                 }
                 const size_t moduleIndex = loadUnitRecursive(childFile);
                 auto binding = makeModuleBinding(item.name, moduleIndex);
                 binding.name = importedItemName(item);
-                binding.span = imp.span;
+                binding.span = item.alias.empty()
+                    ? spanOr(item.span, imp.span)
+                    : spanOr(item.aliasSpan, imp.span);
                 bindings.push_back(std::move(binding));
             }
             continue;
@@ -339,13 +442,18 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                     binding = resolveDependencyFunctionBinding(baseSegments.front(), item.name);
                 }
                 binding.name = importedItemName(item);
-                binding.span = imp.span;
+                binding.span = item.alias.empty()
+                    ? spanOr(item.span, lastSegmentSpanOf(imp))
+                    : spanOr(item.aliasSpan, imp.span);
                 bindings.push_back(std::move(binding));
             }
             continue;
         }
 
-        throwDiagnostic(importerPath, "module", "Unable to resolve import group rooted at '" + imp.modulePath + "'." + moduleFileHint(baseSegments), imp.span);
+        {
+            const std::string suggestion = moduleSuggestionHint(baseSegments);
+            throwDiagnostic(importerPath, "module", "Unable to resolve import group rooted at '" + imp.modulePath + "'." + (suggestion.empty() ? moduleFileHint(baseSegments) : suggestion), pathSpanOf(imp));
+        }
     }
 
     for (const auto& binding : bindings) {

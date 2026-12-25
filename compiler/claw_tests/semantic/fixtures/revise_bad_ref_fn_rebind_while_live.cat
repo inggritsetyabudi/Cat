@@ -1,0 +1,11 @@
+// A ref to a closure binding borrows the binding slot
+// itself, on top of whatever the closure captures:
+// rebinding the slot while the ref is live is rejected.
+fn main() -> Int32 {
+    var base = 40
+    var f: fn(Int32) -> Int32 = |x: Int32| x + base
+    val view: ref fn(Int32) -> Int32 = ref f
+    f = |x: Int32| x + 100
+    println(view(1))
+    return 0
+}

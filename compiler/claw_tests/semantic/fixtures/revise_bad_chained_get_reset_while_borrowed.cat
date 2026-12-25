@@ -1,0 +1,16 @@
+// The chained borrow `a.get(id)[0].get(ref k)` is rooted in
+// the arena: reset while it is live is rejected.
+fn main() -> Int32 {
+    var a: Arena[Vec[Map[String, Queue[Int32]]]] = Arena[Vec[Map[String, Queue[Int32]]]].new()
+    var q: Queue[Int32] = Queue[Int32].default()
+    q.push(7)
+    val id = a.alloc(vec[map{"k".to_string(): q}])
+    val k: String = "k".to_string()
+    val got = a.get(id)[0].get(ref k)
+    a.reset()
+    pick got {
+        Some(inner) { println(inner.len()) }
+        None { println("missing") }
+    }
+    return 0
+}

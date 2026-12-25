@@ -1,0 +1,11 @@
+// First element plain, pushed closure has an owned
+// environment: the span guard does not depend on which
+// elements need drop.
+fn main() -> Int32 {
+    var v: Vec[fn() -> USize] = vec[move || 41 as USize]
+    val sp = v.span()
+    val t = "abc".to_string()
+    v.push(move || t.as_str().len())
+    println(sp[0]())
+    return 0
+}

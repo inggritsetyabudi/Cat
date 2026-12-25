@@ -1,3 +1,5 @@
+// Nested pick over a borrowed Result/Maybe binds the owned
+// payload as a read-only `ref String` through both layers.
 fn main() {
     val value: Result[Maybe[String], Int32] = Ok(Some("hi".to_string()))
     val borrowed = ref value

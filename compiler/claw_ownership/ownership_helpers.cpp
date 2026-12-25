@@ -160,6 +160,15 @@ bool isIndexedPathSegment(std::string_view segment) {
 
 std::string formatBorrowTarget(const BorrowToken& token) {
     std::string text = token.rootName;
+    // A static Pool root keys on its module-qualified
+    // identity (`src.lib::pool`); the diagnostic names the
+    // static itself, as the direct `take()` message did.
+    if (token.rootBindingIdentity.rfind("static:", 0) == 0) {
+        const size_t scope = text.rfind("::");
+        if (scope != std::string::npos) {
+            text = text.substr(scope + 2);
+        }
+    }
     for (const auto& segment : token.accessPath) {
         if (isIndexedPathSegment(segment)) {
             text += "[]";

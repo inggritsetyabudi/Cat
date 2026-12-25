@@ -1,0 +1,16 @@
+choice Key {
+    named(String),
+    empty
+}
+fn main() -> Int32 {
+    var key: Key = named("hi".to_string())
+    val borrowed = ref key
+    pick borrowed {
+        named(text) {
+            key = empty
+            println(text.as_str())
+        }
+        empty { println("empty") }
+    }
+    return 0
+}

@@ -125,6 +125,12 @@ struct MirPickCase {
     // scrutinee's borrow provenance (pick token inheritance),
     // an owned payload owns its data and inherits nothing.
     std::vector<MirPlaceKind> bindingPlaceKinds;
+    // Aligned with bindings: true when the binding is a
+    // read-only `ref payload` view into a borrowed scrutinee's
+    // storage (pick over `ref`/`ref mut` choice). The backend
+    // materializes the payload slot address, never a copy, and
+    // no drop is scheduled for the binding.
+    std::vector<bool> bindingBorrowed;
 };
 
 struct MirBindingInst {
@@ -134,6 +140,12 @@ struct MirBindingInst {
     std::optional<MirValue> init;
     std::string bindingKey;
     MirPlaceKind placeKind = MirPlaceKind::Unknown;
+    // The binding type is plain data all the way down
+    // (SemanticAnalyzer::isPlainCopyType): an initializer
+    // read through a borrow copies out, so the binding is
+    // not a borrow carrier even when the initializer value
+    // is stamped Ref/RefMut/Carrier.
+    bool plainCopyOut = false;
     IrSpan span;
 };
 
@@ -146,6 +158,10 @@ struct MirStoreInst {
     // Binding/result-slot stores keep this false (they store the
     // owner's address into a borrow object).
     bool throughBorrow = false;
+    // The target slot holds plain data (see
+    // MirBindingInst::plainCopyOut): storing a value read
+    // through a borrow copies it out and rebinds no carrier.
+    bool plainCopyOut = false;
     IrSpan span;
 };
 
@@ -153,11 +169,20 @@ struct MirStoreFieldInst {
     MirValue object;
     std::string field;
     MirValue value;
+    // The field/element slot holds plain data (see
+    // MirBindingInst::plainCopyOut): a value read through a
+    // borrow copies into the slot and the object acquires
+    // no borrow provenance from it.
+    bool plainCopyOut = false;
     IrSpan span;
 };
 
 struct MirReturnInst {
     MirValue value;
+    // The declared return type is plain data (see
+    // MirBindingInst::plainCopyOut): returning a value read
+    // through a borrow copies it out, not an escape.
+    bool plainCopyOut = false;
     IrSpan span;
 };
 
@@ -310,6 +335,11 @@ struct MirChoiceMakeInst {
     // when the type spelling names a scoped view shape the
     // borrow gate cannot recognise from text alone.
     bool borrowCarrierResult = false;
+    // Per payload: the payload slot holds plain data (see
+    // MirBindingInst::plainCopyOut), so a payload read
+    // through a borrow copies in and the result acquires
+    // no borrow provenance from it.
+    std::vector<bool> payloadPlainCopyOut;
     IrSpan span;
 };
 
@@ -456,6 +486,11 @@ struct MirStoreIndexInst {
     MirValue object;
     MirValue index;
     MirValue value;
+    // The element slot holds plain data (see
+    // MirBindingInst::plainCopyOut): a value read through a
+    // borrow copies into the element and the object acquires
+    // no borrow provenance from it.
+    bool plainCopyOut = false;
     IrSpan span;
 };
 

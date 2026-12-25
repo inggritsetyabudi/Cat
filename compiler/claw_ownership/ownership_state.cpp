@@ -99,7 +99,26 @@ void OwnershipChecker::mergeTrackedState(TrackedVar& target, const TrackedVar& s
     target.declaredUninitialized =
         target.declaredUninitialized || source.declaredUninitialized;
     for (const auto& borrow : source.activeBorrows) {
-        if (std::find(target.activeBorrows.begin(), target.activeBorrows.end(), borrow) == target.activeBorrows.end()) {
+        // Token equality ignores borrowId/carrierBindingKey so
+        // the same borrow snapshot on both paths joins as one,
+        // but two distinct borrows of the same root acquired
+        // on different paths (a carrier's own token on one
+        // path, the clone a move-capture closure adopted on
+        // the other) are separate may-guards: dropping either
+        // loses the carrier identity last-use release and
+        // rebind kill key on, so the surviving token either
+        // never releases (false reject after the closure is
+        // rebound) or releases while the closure is still
+        // live. Keep both when their ids differ; a transient
+        // token (id 0) still joins by equality.
+        const bool present = std::any_of(
+            target.activeBorrows.begin(), target.activeBorrows.end(),
+            [&](const BorrowToken& existing) {
+                return existing == borrow &&
+                    (borrow.borrowId == 0 ||
+                     existing.borrowId == borrow.borrowId);
+            });
+        if (!present) {
             target.activeBorrows.push_back(borrow);
         }
     }

@@ -6,6 +6,8 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Verifier.h>
+#include <llvm/IRReader/IRReader.h>
+#include <llvm/Support/SourceMgr.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/TargetParser/Triple.h>
 
@@ -66,7 +68,7 @@ void emitRuntimeObject(const std::filesystem::path& path,
     // finishNativeModule verifies, optionally optimizes, emits the
     // object, and publishes it staged so a failure never truncates a
     // prior object.
-    (void)claw::codegen::finishNativeModule(
+    claw::codegen::finishNativeModule(
         buildRuntimeModule(context, expectedTargetTriple), path, optimize);
 }
 
@@ -84,6 +86,26 @@ std::string emitRuntimeIrText(std::string_view expectedTargetTriple) {
     module->print(stream, nullptr);
     stream.flush();
     return text;
+}
+
+std::string emitWholeProgramSanitizerIrText(
+    const std::filesystem::path& programIrPath) {
+    llvm::LLVMContext context;
+    llvm::SMDiagnostic diagnostic;
+    auto program = llvm::parseIRFile(programIrPath.string(), diagnostic, context);
+    if (!program) {
+        std::string message;
+        llvm::raw_string_ostream stream(message);
+        diagnostic.print("claw-runtime-ir", stream);
+        stream.flush();
+        throw std::runtime_error(
+            "Cat whole-program sanitizer IR: cannot parse program IR " +
+            programIrPath.string() + ": " + message);
+    }
+    auto runtime = buildRuntimeModule(
+        context, runtimeManifest().targetTriple);
+    return claw::codegen::emitWholeProgramSanitizerIr(
+        std::move(program), std::move(runtime));
 }
 
 } // namespace claw::native::runtime

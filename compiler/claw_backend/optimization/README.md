@@ -16,10 +16,11 @@ Sumber: `claw_backend/codegen/native_object.cpp`,
 | Aspek | Debug | Release |
 |---|---|---|
 | Modul | program + runtime dua objek terpisah | **whole-program**: runtime dibangun di `LLVMContext` yang sama, di-`Linker::linkInModule` ke modul program, satu objek `.cat.o` |
-| IR pipeline | tidak ada | internalize (preserve-list teraudit) → `GlobalDCEPass` → `PassBuilder::buildPerModuleDefaultPipeline(O2)` atas modul gabungan (inlining lintas program↔runtime, instcombine/simplifycfg/GVN, loop passes, vectorizer/SLP sebagai bagian pipeline standar O2) |
-| CodeGenOptLevel | `None` | `Default` |
+| IR pipeline | tidak ada | internalize (preserve-list teraudit) → `GlobalDCEPass` → `PassBuilder::buildPerModuleDefaultPipeline(O2)` atas modul gabungan (inlining lintas program↔runtime, instcombine/simplifycfg/GVN, loop passes, vectorizer/SLP sebagai bagian pipeline standar O2) → `MergeFunctionsPass` (25 Des 2026, terukur di bawah) |
+| CodeGenOptLevel | `None` | `Default` (`Aggressive` terukur byte-identik, di bawah) |
 | Function/data sections | tidak | ya (25 Des 2026) |
 | LLD `--gc-sections` | tidak | ya (25 Des 2026), lapisan kedua sesudah globaldce |
+| RELRO | `-z relro -z now` (full RELRO, 25 Des 2026) | sama |
 | Target CPU/fitur | `generic`, fitur kosong | sama |
 | Reloc/code model | PIC, default | sama |
 | Verifier | sebelum emit | program + runtime sebelum merge, sesudah merge, sesudah pipeline |
@@ -116,15 +117,73 @@ program; run loop/Vec membaik, Show/foreign setara dalam noise.
 Karena benchmark menang dan exactness terbukti, whole-program aktif
 sebagai jalur release; tidak ada flag permukaan baru.
 
-Catatan sanitizer: relink ASan/UBSan/LSan yang ada menginstrumentasi
-IR program + IR runtime terpisah (artefak `.ll` tidak berubah), jadi
-subset sanitizer tetap membuktikan kode program+runtime, tetapi
-tidak menginstrumentasi modul gabungan hasil internalize/globaldce
-itu sendiri. Transformasi gabungan dibuktikan verifier LLVM
-sebelum/sesudah merge dan pipeline, output exact debug+release,
-panic/trap, stack guard, dan pin simbol di atas. Mengemit IR
-gabungan khusus test untuk sanitizer adalah permukaan test baru;
-belum dikerjakan, dicatat sebagai residual.
+Catatan sanitizer (diperbarui 25 Des 2026, integrasi28): relink
+lama ternyata lebih lemah dari yang tertulis sebelumnya. Relink
+`clang -fsanitize=address,undefined,leak` atas IR program + IR
+runtime terpisah **tidak menginstrumentasi akses memori apa pun**:
+pass ASan clang hanya menginstrumentasi fungsi yang membawa
+atribut `sanitize_address`, dan IR program/runtime Cat tidak
+membawa atribut itu, jadi flag hanya menautkan runtime sanitizer
+dan interceptornya (LSan, cek alokator). Probe penentu: heap
+overflow sengaja lewat pointer yang lolos ke `printf`
+(`malloc(argc)`, store/load di offset `argc+7`) exit 0 tanpa
+laporan pada relink terpisah di O0/O1/O2, dan dilaporkan
+`heap-buffer-overflow` begitu fungsi yang sama membawa
+`sanitize_address`. Klaim lama "program dan runtime
+terinstrumentasi" karena itu ditarik; yang terbukti dari relink
+lama hanya perilaku alokator/leak lewat interceptor.
+
+Jalur yang benar sekarang test-only, tanpa permukaan CLI/config
+baru: `claw-runtime-ir --whole-program-sanitizer <program.ll>
+<out.ll>` menjalankan transformasi whole-program yang persis sama
+dengan release (kode bersama `applyWholeProgramTransform`:
+link runtime ke program, verifier, internalize kecuali
+preserve-list, globaldce + O2, verifier lagi), lalu menandai
+setiap fungsi terdefinisi dengan `sanitize_address` kecuali
+handler stack guard (konteks async-signal di alternate stack;
+fault asing tetap di-chain ke handler sebelumnya, di bawah relink
+sanitizer itu handler ASan sendiri). Relink clang SDK
+`-fsanitize=address,undefined,leak -O0` atas satu modul gabungan
+itu — `-O0` agar tidak ada pipeline optimasi kedua yang
+mengeliminasi akses sebelum pass ASan melihatnya (eliminasi heap
+di O1 terbukti menyembunyikan overflow probe di atas). Artefak
+`.ll` produk tidak berubah; ini permukaan test, bukan flag user.
+
+Bukti dipaku ctest `native-whole-program-sanitizer`
+(`run_whole_program_sanitizer_tests.py`): IR gabungan dari build
+`--release` (single-file, string-owner, vec-push-pop, arena-heap)
+global terdefinisinya hanya dalam preserve-list, runtime tak
+terjangkau hilang oleh globaldce, semua fungsi terdefinisi
+kecuali handler membawa `sanitize_address`, objek tersanitasi
+mereferensikan `__asan_report_*`, executable exact dengan
+`detect_leaks=1`, stack overflow tetap fatal bernama exit 101 di
+bawah ASan, fixture IR sengaja heap-overflow dan leak dilaporkan
+ASan/LSan, dan kontrol negatif relink terpisah atas fixture yang
+sama tidak melaporkan apa pun. Subset sanitizer
+`native-default-matrix` dimigrasi ke jalur gabungan yang sama
+(inputnya IR build default/debug, jadi cek debug Arena ikut
+terinstrumentasi; transformasinya identik).
+
+Segel UBSan, jujur: LLVM 23 tidak punya pass UBSan level-IR atau
+atribut `sanitize_undefined` (daftar atribut SDK hanya
+`sanitize_address`/`hwaddress`/`memory`/`memtag` dan kawan);
+cek UBSan disisipkan frontend C dari semantik sumber, jadi
+`-fsanitize=undefined` atas IR gabungan tidak menciptakan cek
+apa pun — objek tersanitasi tidak punya simbol
+`__ubsan_handle_*` (dipaku test; bila LLVM kelak menambahkannya,
+test gagal dan catatan ini wajib ditinjau) dan fixture
+signed-overflow IR (`mul nsw` argc=2) membungkus ke -2 tanpa
+laporan. Flag dipertahankan demi paritas runtime/interceptor,
+bukan sebagai klaim cakupan. Kelas UB yang dicek UBSan di C
+ditangani permukaan Cat sendiri: overflow aritmetika panic semua
+mode, shift berlebih panic, bagi nol panic, bounds panic, dan
+tidak ada deref null di permukaan aman; yang tersisa untuk ASan
+adalah bug backend/runtime sendiri, dan itu yang kini benar-benar
+terinstrumentasi. Residual: suite relink lain (native shell,
+composition, division, float, fixed-alloca, owned-shape) masih
+merelink IR terpisah tanpa atribut — nilai ASan mereka hanya
+interceptor/LSan; migrasi mereka ke helper gabungan adalah
+pekerjaan mekanis lanjutan, belum dikerjakan di slice ini.
 
 ## Terukur 25 Des 2026: O3 tidak menang, Polly tidak lolos ambang
 
@@ -190,6 +249,106 @@ config tetap keputusan Setya, `generic` tetap default. JIT dan
 PGO tidak dieksperimenkan: keduanya keputusan permukaan, bukan
 pilihan pipeline internal.
 
+## Terukur 25 Des 2026 (integrasi28): MergeFunctions + full RELRO aktif, sisanya tidak
+
+Metode: switch eksperimen sementara di `native_object.cpp`/
+`elf_linker.cpp` (env, tidak di-commit) di atas basis `01a75566`,
+enam program (hello, loop numerik 20 jt, Vec push/index
+200 rb × 200 ronde, string/Show f-string 2 jt, 24 closure thunk
+identik, rekursi ekor), CPU-time proses anak ter-interleave,
+median 3× compile dan 5× run (minimum run dilaporkan; VM berbagi
+lane paralel jadi waktu absolut kasar, ukuran deterministik).
+Output semua varian exact sama (stdout/stderr/exit) di semua
+program. Hanya dua kandidat yang diaktifkan; sisanya dicatat
+dengan angkanya supaya tidak diukur ulang tanpa hipotesis baru.
+
+**Aktif: `MergeFunctionsPass`** sesudah pipeline O2 whole-program
+release. Program 24 closure identik: 13.928 → 11.176 B (−19,8%),
+compile CPU median 153 → 110 ms, run minimum 63,1 → 63,2 ms;
+hello/loop/Vec/string executable **byte-identik** lawan basis.
+Bukti identitas: 24 thunk closure tetap 24 simbol di alamat
+berbeda (thunk tail-jump 8 B), jadi identitas function-pointer
+terjaga — inilah bedanya dengan `--icf=all` di bawah. Badan
+identik dari monomorphisasi/drop/show glue adalah bentuk yang
+memang dihasilkan compiler ini, jadi pass ini bekerja pada
+bentuk program nyata, bukan hanya fixture.
+
+**Aktif: full RELRO (`-z now` menemani `-z relro` yang sudah
+ada)**, debug dan release (link line yang sama). Biaya +16 B di
+hello/loop/Vec/string (7.864 → 7.880 B dst.), startup/run CPU
+tidak berubah dalam noise (hello run minimum 0,64 → 0,63 ms per
+run batch 100), `BIND_NOW` + `FLAGS_1 NOW` terbukti di
+`readelf -d`, GOT ikut read-only sesudah relokasi. Tidak ada
+semantik lazy-binding yang hilang: simbol `foreign c` yang tidak
+ada (`missing_symbol_xyz`, cabang terjangkau) sudah ditolak LLD
+saat link di basis, jadi keberadaan simbol terbukti terhadap
+libc yang ter-link sebelum program jalan.
+
+**Tidak diaktifkan, dengan angka:**
+
+- **Hot-cold splitting** (`HotColdSplittingPass` sesudah O2):
+  ukuran naik Vec +152 B, string +80 B, closure-identik +384 B,
+  hello/loop identik; run minimum tidak membaik (Vec 16,3 →
+  16,1 ms, string 150,0 → 149,8 ms, dalam noise). Blok panic
+  yang terbelah membayar overhead fungsi `.cold` tanpa bukti
+  icache menang pada ukuran modul ini.
+- **CodeGenOpt `Aggressive`** lawan `Default`: executable
+  **byte-identik** hello/loop/closure-identik dan ukuran identik
+  di semua program. Tidak ada kode berbeda yang dihasilkan;
+  tetap `Default`.
+- **LLD `--icf=safe`**: byte-identik di semua program — thunk
+  closure alamatnya diambil, jadi mode safe memang tidak boleh
+  melipatnya, dan tidak ada fungsi identik lain yang tersisa
+  sesudah globaldce+gc-sections. **`--icf=all`**: closure-identik
+  13.928 → 10.984 B (−21,1%, 192 B lebih kecil dari
+  MergeFunctions), tetapi melipat alamat fungsi yang diambil
+  alamatnya, mengubah identitas function-pointer yang bisa
+  diamati program. Selisih 192 B tidak membayar risiko semantik
+  itu; MergeFunctions mengambil hampir semua kemenangan dengan
+  thunk beralamat sendiri.
+- **`GuaranteedTailCallOpt`**: rekursi ekor run minimum
+  4,32 → 4,34 ms, ukuran sama; string +16 B; loop/Vec berubah
+  kode tanpa menang ukuran/run. Rekursi ekor diri dan mutual
+  sederhana sudah jadi loop oleh O2 di basis (program tak hingga
+  keduanya hang di basis maupun varian, bukan exit 101), jadi
+  tidak ada kemenangan terukur dan interaksi stack-guard untuk
+  bentuk mutual non-inline tidak terbukti aman. Tetap mati.
+- **Tuning loop-vectorize/SLP**: mematikan salah satunya
+  (`PipelineTuningOptions`) menghasilkan executable
+  **byte-identik 4/4** (loop/Vec/string/rekursi ekor) — kedua
+  vectorizer saat ini tidak menghasilkan apa-apa pada bentuk
+  program representatif (panggilan panic bounds/overflow di
+  badan loop, sama seperti temuan Polly). Tidak ada tuas tuning
+  yang terbukti; default O2 dipertahankan supaya program masa
+  depan yang ceknya ter-hoist tetap bisa ter-vektorisasi.
+- **Omit frame pointer release**: sudah terjadi. Memaksa
+  `frame-pointer=none` pada semua fungsi menghasilkan executable
+  byte-identik; memaksa `frame-pointer=all` mengubah kode
+  (Vec/string +16 B). Tidak ada yang perlu diaktifkan.
+- **Stack protector** (`sspstrong` semua fungsi): biaya
+  +304…+328 B (+3,5…4,2%) di hello/loop/Vec/string, run minimum
+  sama dalam noise, `__stack_chk_fail` jadi undefined baru.
+  Ini hardening dengan biaya ukuran nyata dan mode gagal baru
+  (abort canary), bukan kemenangan performa; keputusannya
+  permukaan keamanan Setya, belum diaktifkan.
+- **Function/data sections di debug**: executable ukuran sama
+  persis, objek hello +264 B, 91 simbol `claw.runtime.*` tetap.
+  Sections + `--gc-sections` di debug memang mengecilkan hello
+  27.216 → 8.568 B tetapi membuang simbol runtime 91 → 2,
+  menghancurkan kontrak debug layout setia/simbol penuh yang
+  dipaku test. Debug tetap tanpa sections/gc; pengecilan adalah
+  pekerjaan release yang sudah aktif.
+- **Parallel codegen / ThinLTO cache**: satu modul gabungan,
+  compile CPU median hanya 28–45 ms untuk program representatif
+  (159 KB IR/51 fungsi untuk program closure terbesar, 153 ms).
+  Memecah modul untuk codegen paralel paling banter menghemat
+  sebagian kecil dari itu dengan biaya thread/determinisme, dan
+  cache ThinLTO tidak punya unit backend berulang untuk
+  di-cache. Tidak relevan pada arsitektur satu modul ini;
+  ukur ulang hanya bila modul/compile-time tumbuh material.
+- **JIT/PGO/target CPU**: tidak dieksperimenkan ulang; permukaan
+  keputusan Setya, data target-native sebelumnya geomean 0,999.
+
 ## Roadmap bersyarat (belum aktif, jangan diklaim)
 
 - **Polly**: sudah dieksperimenkan eksternal 25 Des 2026 dan tidak
@@ -214,10 +373,13 @@ pilihan pipeline internal.
 - **O3 vs O2**: sudah diukur 25 Des 2026 (di atas): executable
   byte-identik 6/6, compile CPU geomean +1,0%; release tetap O2
   tanpa permukaan CLI/config level optimasi. **Codegen
-  units/parallel/ThinLTO cache**: tidak relevan
-  untuk satu modul in-process; memecah modul kehilangan optimasi
-  lintas fungsi. **`--icf`**: ditolak kecuali terbukti aman, karena
-  bisa mengubah identitas function-pointer.
+  units/parallel/ThinLTO cache**: terukur tidak relevan
+  25 Des 2026 (satu modul, compile CPU 28–45 ms; di atas).
+  **`--icf`**: terukur 25 Des 2026 — `safe` byte-identik,
+  `all` mengubah identitas function-pointer; MergeFunctions
+  mengambil kemenangannya dengan aman (di atas).
 - **Sanitizer/coverage sebagai permukaan produk**: hari ini test-only
-  (relink clang SDK). Menjadikannya flag CLI/config adalah keputusan
-  permukaan Setya.
+  (modul gabungan whole-program ditandai `sanitize_address`, relink
+  clang SDK; lihat catatan sanitizer di atas, termasuk segel UBSan
+  level-IR dan residual suite relink terpisah). Menjadikannya flag
+  CLI/config adalah keputusan permukaan Setya.
