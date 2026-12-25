@@ -301,6 +301,15 @@ struct MirChoiceMakeInst {
     std::string type;
     std::string variantName;
     std::vector<MirValue> payloads;
+    // The choice type carries a borrow in some variant
+    // (`Maybe[Span[T]]`, `Maybe[Name[s]]`,
+    // `Result[ref T, ArenaError]`), stamped at lowering from
+    // the resolved type: a variant with no borrow payload
+    // (`None`, `Fail(...)`) then records static provenance
+    // instead of looking like an unknown call result, even
+    // when the type spelling names a scoped view shape the
+    // borrow gate cannot recognise from text alone.
+    bool borrowCarrierResult = false;
     IrSpan span;
 };
 
@@ -335,11 +344,16 @@ struct MirCallInst {
     // ("src.math::add"); empty for builtin/runtime/foreign calls.
     // `callee` stays the source spelling for diagnostics and format.
     std::string calleeSymbol;
-    // When the result is a borrow of one argument (index into args,
-    // receiver included for methods) or of the builtin receiver,
-    // lowering stamps the source so borrow provenance can follow the
-    // result instead of counting it untracked.
+    // When the result is a borrow of argument(s) (indices
+    // into args, receiver included for methods) or of the
+    // builtin receiver, lowering stamps every source in the
+    // callee's return may-set so borrow provenance can
+    // follow the result instead of counting it untracked.
+    // `borrowSourceArg` keeps the first source for
+    // single-source consumers; `borrowSourceArgs` is the
+    // whole set the MIR gate records provenance from.
     std::optional<size_t> borrowSourceArg;
+    std::vector<size_t> borrowSourceArgs;
     bool borrowFromReceiver = false;
     // A closure call whose result carries borrowed storage: the
     // fn type does not say whether the borrow came from a capture
@@ -349,21 +363,23 @@ struct MirCallInst {
     // The result is a static borrow (a view-returning fn/method
     // whose every return is static text): it borrows no owner.
     bool borrowStaticResult = false;
-    // The result carries a borrow but no single source is
-    // body-proven: a contract/generic-bound method or an export
-    // summary whose conservative signature derivation is
-    // ambiguous (several borrow-typed inputs, no view receiver)
-    // or merely unproven (one derived source the defining body
-    // did not prove). Provenance is then the may-set of the
+    // The result carries a borrow but its source may-set is
+    // not body-proven: a contract/generic-bound method or an
+    // export summary whose body walk could not prove the
+    // exact set. Provenance is then the may-set of the
     // borrow-typed inputs (receiver and arguments, Fn-typed
     // included), mirroring the frontend multi-candidate guard:
     // a safe implementation can only hand back a borrow of a
     // borrow-typed input or a static, so an owner outside that
-    // set is not borrowed by the result. A body-proven exact
-    // source, a static result, a closure call (its own may-set
-    // stamp above), a builtin, and a foreign call never carry
-    // this stamp; those results keep their existing provenance
-    // (foreign/builtin unstamped results stay unknown).
+    // set is not borrowed by the result. An operator result
+    // (`a + b -> Str`) is an implicit method call and carries
+    // the same stamps, with the operands as its inputs. A
+    // body-proven exact source, a proven static result, and a
+    // closure call (its own may-set stamp above) never carry
+    // this stamp. Builtin borrow returns stamp their exact
+    // receiver (or static for `Default.default`); a foreign
+    // call is scalar-only, so no borrow carrier can come from
+    // one and its result stays unknown/conservative.
     bool borrowFromCandidateInputs = false;
     IrSpan span;
     // Monomorphization type arguments of a generic call, and the
@@ -401,6 +417,15 @@ struct MirFieldInst {
     // Place address for a `ref mut` projection borrow: result holds
     // the field's address (type is the ref mut view type), not a copy.
     bool address = false;
+    // The loaded field value itself carries a borrow (a
+    // `ref[s] Str` view-shape field, a `Span`/`Str`/carrier
+    // field, a nested view aggregate), stamped at lowering
+    // from the resolved result type: the result temp's
+    // provenance is the object place, at field-path
+    // precision. Without the stamp only `ref`-spelled
+    // projections recorded provenance and a scoped field
+    // load counted untracked.
+    bool borrowResult = false;
     IrSpan span;
 };
 
@@ -411,6 +436,10 @@ struct MirIndexInst {
     std::string type;
     // Same place-address form as MirFieldInst::address.
     bool address = false;
+    // Same borrow-carrying result stamp as
+    // MirFieldInst::borrowResult (a byte-range `Str` view, a
+    // carrier element): provenance is the object place.
+    bool borrowResult = false;
     IrSpan span;
 };
 

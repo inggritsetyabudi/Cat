@@ -139,6 +139,16 @@ ADMITTED = {
         FIXTURES / "revise_bare_case_collection_native.cat",
         "red\ngreen\nblue\ngreen\nred\ngreen\nblue\n2\ntrue\n"
         "2\n2\ngreen\n2\n20\ngreen\n42\nnone\nblue\n"),
+    # Bare-case pick scrutinee inference: the branch patterns
+    # determine the scrutinee choice (ambiguous name picked by
+    # the other patterns, nested pick/if/generic-call
+    # scrutinees, generic choice bound by payload and nested
+    # patterns, try operands bound by declared/propagated
+    # types, shadow variable wins, shared choices across
+    # modules). Exact debug and release.
+    "bare-case-scrutinee-workspace": (
+        FIXTURES / "revise_bare_case_scrutinee_workspace" / "main.cat",
+        "1\n30\n3\n1\n1\n2\n1\n1\n1\n7\n0\n2\n1\n1\n5\n3\n7\n1\n9\n"),
     "string-owner": (
         FIXTURES / "revise_string_owner.cat",
         "static literal\nstatic literal\nstatic literal\nstatic literal\n"
@@ -1038,6 +1048,17 @@ ADMITTED = {
         FIXTURES / "revise_closure_bound_abstract_workspace"
         / "main.cat",
         "16\n16\n16\n0\n11\n1\n"),
+    # Per-literal precision: one slot rebound borrow -> `move`
+    # -> borrow -> `move` (called, stored through a parameter,
+    # called, pushed), both branches rebinding to `move`
+    # before a store, a loop recreating the slot each
+    # iteration, and borrow/`move` pairs through a
+    # two-parameter callee and bound dispatch. No literal is
+    # judged by another literal's fate; exact debug and
+    # release. The rebound-to-borrow mirror rejects below.
+    "closure-literal-precision-native": (
+        FIXTURES / "revise_closure_literal_precision_native.cat",
+        "11\n12\n13\n14\n11\n15\n11\n11\n13\n12\n28\n11\n0\n18\n"),
     "closure-collection-native": (
         FIXTURES / "revise_closure_collection_native.cat",
         "3\n42\n5\n12\n4\n20\n33\n4\n36\n2\n101\n51\n0\n4\n4\n4\n"
@@ -1131,6 +1152,30 @@ ADMITTED = {
         FRONTEND / "revise_borrow_carrier_merge_mayset.cat",
         "6\n14\n7\n4\n3\n3\n8\n41\n2\n1\n5\n1\n1\n1\n"
         "8\n13\n1\n1\n1\n1\n12\n101\n21\n"),
+    # Return merge may-set (25 Des 2026): fn/method/generic/
+    # contract/recursive/forward returns naming several
+    # sources bind exactly those owners, exact both modes.
+    "borrow-return-merge-mayset": (
+        FRONTEND / "revise_borrow_return_merge_mayset.cat",
+        "32\n30\n33\n1\n34\n7\n3\n8\n86\n86\n42\n3\n35\n"
+        "10\n35\n24\n23\n37\n38\n1\n13\n43\n42\n42\n2\n35\n"),
+    "borrow-return-merge-workspace": (
+        FRONTEND / "revise_borrow_return_merge_workspace" / "main.cat",
+        "32\n33\n33\n35\n40\n"),
+    # Stamped provenance sources (25 Des 2026): operator
+    # Str/Maybe[Span]/static/scan results, a merged operator
+    # carrier, a by-value operator temporary, scoped field
+    # rebind, view-aggregate choose rebind, exact in both modes.
+    "borrow-carrier-stamp-provenance": (
+        FRONTEND / "revise_borrow_carrier_stamp_provenance.cat",
+        "3\n3\n12\n7\n7\n102\n6\n14\n4\n5\n6\n6\n11\n4\n2\n"),
+    # i26 adversarial audit legal pairs (25 Des 2026):
+    # independent merges, copy/loop/scan rebind release, and
+    # a generic carrier argument beside a shared alias,
+    # exact in both modes.
+    "borrow-carrier-merge-audit-legal": (
+        FRONTEND / "revise_borrow_carrier_merge_audit_legal.cat",
+        "1\n11\n28\n9\n9\n1\n10\n20\n39\n7\n"),
 }
 # Bounds defects are named traps in every mode, like integer
 # overflow: the runtime defect function prints the exact fatal
@@ -1394,13 +1439,25 @@ REJECTED = {
         / "main.cat",
         "error[CAT0202]: This borrow-capture closure escapes "
         "its owner"),
+    # Per-literal precision mirror: a slot rebound from a
+    # `move` literal to a borrow-capture literal and stored
+    # through a parameter is the same CAT0202 at check and
+    # build; the earlier `move` literal does not launder it.
+    "closure-literal-rebind-escape": (
+        FRONTEND / "revise_bad_closure_literal_rebind_store.cat",
+        "error[CAT0202]: This borrow-capture closure escapes "
+        "its owner"),
     "closure-field-owned-signature-staged": (
         FIXTURES / "revise_closure_field_owned_signature_rejected.cat",
         "has a closure signature that is staged"),
+    # The annotated slot is rebound to a borrow literal inside
+    # the branch, so the flow-current category makes the return
+    # a direct CAT0114 (it was CAT0202 from the MIR summary
+    # when the category was the declaration snapshot).
     "closure-borrow-return-binding-staged": (
         FIXTURES / "revise_closure_return_binding_rejected.cat",
-        "error[CAT0202]: This borrow-capture closure escapes "
-        "its owner"),
+        "error[CAT0114]: This closure captures by borrow, so it "
+        "cannot be returned"),
     "closure-owned-signature-staged": (
         FIXTURES / "revise_closure_owned_signature_rejected.cat",
         "closure lowering admits a `fn(A) -> R` value with "),

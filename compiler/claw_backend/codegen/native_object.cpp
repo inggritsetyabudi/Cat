@@ -93,6 +93,14 @@ std::string finishNativeModule(
     const auto* target = llvm::TargetRegistry::lookupTarget(expected, targetError);
     if (!target) throw std::runtime_error("Cannot resolve Cat LLVM target: " + targetError);
     llvm::TargetOptions options;
+    // Release dead-code elimination at link time: one section per
+    // function/global lets LLD --gc-sections drop runtime helpers the
+    // program never reaches. This is LLVM/LLD DCE only; Cat's CAT0301
+    // dead-code diagnostic has already run in the frontend and its
+    // debug-warning/release-error policy is unchanged. Debug keeps
+    // the faithful single-section layout.
+    options.FunctionSections = optimize;
+    options.DataSections = optimize;
     std::unique_ptr<llvm::TargetMachine> machine(target->createTargetMachine(
         expected, "generic", "", options, llvm::Reloc::PIC_, std::nullopt,
         optimize ? llvm::CodeGenOptLevel::Default : llvm::CodeGenOptLevel::None));

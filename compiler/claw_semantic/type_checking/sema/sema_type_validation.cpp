@@ -567,66 +567,143 @@ bool SemanticAnalyzer::validateArrayLayoutSizesInType(
     }
     return reported;
 }
-const Symbol* SemanticAnalyzer::resolveBorrowSourceSymbol(const Expr* expr) const {
+std::optional<std::vector<const Symbol*>>
+SemanticAnalyzer::resolveBorrowSourceSymbols(const Expr* expr) const {
     if (!expr) {
-        return nullptr;
+        return std::nullopt;
     }
-
+    if (dynamic_cast<const StringExpr*>(expr)) {
+        return std::vector<const Symbol*>{}; // static: no owner
+    }
     if (auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
+        if (ident->name == "None") {
+            const auto ctor = analysisResult.choiceConstructors.find(expr);
+            if (ctor != analysisResult.choiceConstructors.end() &&
+                typeCarriesBorrow(ctor->second.resultType)) {
+                return std::vector<const Symbol*>{};
+            }
+        }
         const auto sym = lookupSymbol(ident->name);
-        return sym && sym->kind == SymbolKind::Variable ? sym.get() : nullptr;
+        if (sym && sym->kind == SymbolKind::Variable) {
+            if (sym->isStatic) {
+                return std::vector<const Symbol*>{};
+            }
+            return std::vector<const Symbol*>{sym.get()};
+        }
+        return std::nullopt;
     }
-
     if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
-        return resolveBorrowSourceSymbol(member->object.get());
+        return resolveBorrowSourceSymbols(member->object.get());
     }
-
     if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
-        return resolveBorrowSourceSymbol(index->object.get());
+        return resolveBorrowSourceSymbols(index->object.get());
     }
-
     if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
-        return resolveBorrowSourceSymbol(borrow->target.get());
+        return resolveBorrowSourceSymbols(borrow->target.get());
     }
-
+    const auto branchTail = [](const BlockStmt* block) -> const Expr* {
+        if (!block || block->statements.empty()) return nullptr;
+        const auto* stmt =
+            dynamic_cast<const ExprStmt*>(block->statements.back().get());
+        return stmt ? stmt->expr.get() : nullptr;
+    };
+    const auto joinBranches =
+        [&](const std::vector<const Expr*>& tails)
+        -> std::optional<std::vector<const Symbol*>> {
+        std::vector<const Symbol*> joined;
+        for (const Expr* tail : tails) {
+            const auto branch = resolveBorrowSourceSymbols(tail);
+            if (!branch.has_value()) {
+                return std::nullopt;
+            }
+            for (const Symbol* symbol : *branch) {
+                if (std::find(joined.begin(), joined.end(), symbol) ==
+                    joined.end()) {
+                    joined.push_back(symbol);
+                }
+            }
+        }
+        return joined;
+    };
+    if (auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+        return joinBranches({branchTail(ifExpr->thenBlock.get()),
+                             branchTail(ifExpr->elseBlock.get())});
+    }
+    if (auto* pickExpr = dynamic_cast<const PickExpr*>(expr)) {
+        std::vector<const Expr*> tails;
+        for (const auto& branch : pickExpr->branches) {
+            tails.push_back(branchTail(branch.body.get()));
+        }
+        return tails.empty() ? std::nullopt : joinBranches(tails);
+    }
     if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
-        const FunctionSignature* signature = lookupCallableSignature(call->callee.get());
+        const auto ctor = analysisResult.choiceConstructors.find(expr);
+        if (ctor != analysisResult.choiceConstructors.end() &&
+            typeCarriesBorrow(ctor->second.resultType)) {
+            if ((ctor->second.variantName == "Some" ||
+                 ctor->second.variantName == "Ok") &&
+                call->args.size() == 1) {
+                return resolveBorrowSourceSymbols(
+                    call->args.front().get());
+            }
+            if (ctor->second.variantName == "Fail" ||
+                ctor->second.variantName == "None") {
+                return std::vector<const Symbol*>{};
+            }
+            return std::nullopt;
+        }
         auto methodSignature = lookupMethodSignature(call->callee.get());
-
+        const FunctionSignature* signature =
+            methodSignature.has_value()
+                ? &methodSignature->function
+                : lookupCallableSignature(call->callee.get());
+        const auto* member =
+            dynamic_cast<const MemberExpr*>(call->callee.get());
         if (methodSignature.has_value()) {
             if (methodSignature->viewReturnFromReceiver) {
-                if (auto* member = dynamic_cast<const MemberExpr*>(call->callee.get())) {
-                    return resolveBorrowSourceSymbol(member->object.get());
-                }
-                return nullptr;
+                return member ? resolveBorrowSourceSymbols(
+                                    member->object.get())
+                              : std::nullopt;
             }
             if (methodSignature->viewReturnSourceArg.has_value()) {
-                const size_t sourceIndex = *methodSignature->viewReturnSourceArg;
-                if (sourceIndex < call->args.size()) {
-                    return resolveBorrowSourceSymbol(call->args[sourceIndex].get());
+                const size_t sourceIndex =
+                    *methodSignature->viewReturnSourceArg;
+                return sourceIndex < call->args.size()
+                    ? resolveBorrowSourceSymbols(
+                          call->args[sourceIndex].get())
+                    : std::nullopt;
+            }
+        }
+        if (signature && typeCarriesBorrow(signature->returnType) &&
+            signature->hasViewReturnSourceSummary()) {
+            // Every source in the return may-set must be a
+            // valid scoped root, not only the first.
+            std::vector<const Expr*> sourceExprs;
+            const bool methodReceiver =
+                methodSignature.has_value() &&
+                signature->receiverType.has_value();
+            for (const size_t source : signature->viewReturnSources()) {
+                if (methodReceiver && source == 0 && member) {
+                    sourceExprs.push_back(member->object.get());
+                } else {
+                    const size_t argIndex =
+                        methodReceiver ? source - 1 : source;
+                    if (argIndex >= call->args.size()) {
+                        return std::nullopt;
+                    }
+                    sourceExprs.push_back(call->args[argIndex].get());
                 }
-                return nullptr;
             }
+            return joinBranches(sourceExprs);
         }
-
-        if (signature &&
-            (signature->returnType.isView() || signature->returnType.name == "Span" ||
-             (isBorrowedStrMaybeType(signature->returnType) || isBorrowedSpanMaybeType(signature->returnType) || isBorrowedArenaResultType(signature->returnType))) &&
-            signature->viewReturnSourceParam.has_value()) {
-            const size_t sourceIndex = *signature->viewReturnSourceParam;
-            if (sourceIndex < call->args.size()) {
-                return resolveBorrowSourceSymbol(call->args[sourceIndex].get());
-            }
-        }
-        if (signature && typeContainsScopeName(signature->returnType) && signature->scopeReturnSourceParam.has_value()) {
-            const size_t sourceIndex = *signature->scopeReturnSourceParam;
-            if (sourceIndex < call->args.size()) {
-                return resolveBorrowSourceSymbol(call->args[sourceIndex].get());
-            }
+        if (signature && typeContainsScopeName(signature->returnType) &&
+            signature->scopeReturnSourceParam.has_value() &&
+            *signature->scopeReturnSourceParam < call->args.size()) {
+            return resolveBorrowSourceSymbols(
+                call->args[*signature->scopeReturnSourceParam].get());
         }
     }
-
-    return nullptr;
+    return std::nullopt;
 }
 
 bool SemanticAnalyzer::validateScopedBorrowSource(
@@ -647,8 +724,8 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
         return false;
     }
 
-    const auto* sourceSymbol = resolveBorrowSourceSymbol(expr);
-    if (!sourceSymbol) {
+    const auto sourceSymbols = resolveBorrowSourceSymbols(expr);
+    if (!sourceSymbols.has_value() || sourceSymbols->empty()) {
         reportError(
             node,
             "Scoped view `" + targetType.describe() +
@@ -656,35 +733,37 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
         return false;
     }
 
-    if (sourceSymbol->lexicalDepth > namedScope->lexicalDepth) {
-        reportError(
-            node,
-            "Source value for `" + targetType.describe() + "` is declared inside `scope " +
-                targetType.viewScope + "`, so it is destroyed before that scope ends. Hint: move the source binding outside the inner block, or keep the ref in a shorter scope.", "CAT0114");
-        return false;
-    }
-
-    if (namedScope->isFormalParameter) {
-        std::vector<std::string> sourceScopes;
-        collectNamedScopeNames(sourceSymbol->type, sourceScopes);
-        if (std::find(sourceScopes.begin(), sourceScopes.end(), targetType.viewScope) == sourceScopes.end()) {
+    for (const Symbol* sourceSymbol : *sourceSymbols) {
+        if (sourceSymbol->lexicalDepth > namedScope->lexicalDepth) {
             reportError(
                 node,
-                "Source value for `" + targetType.describe() + "` does not belong to scope '" +
-                    targetType.viewScope + "'. Borrow from a parameter that uses the same scope name.", "CAT0114");
+                "Source value for `" + targetType.describe() + "` is declared inside `scope " +
+                    targetType.viewScope + "`, so it is destroyed before that scope ends. Hint: move the source binding outside the inner block, or keep the ref in a shorter scope.", "CAT0114");
             return false;
         }
-    }
 
-    if (sourceSymbol->type.isView() && !sourceSymbol->type.viewScope.empty() &&
-        sourceSymbol->type.viewScope != targetType.viewScope) {
-        reportError(
-            node,
-            "Cannot rebind `" + sourceSymbol->type.describe() + "` into `" + targetType.describe() +
-                "`. Scoped refs must stay in the same named scope.", "CAT0114");
-        return false;
-    }
+        if (namedScope->isFormalParameter) {
+            std::vector<std::string> sourceScopes;
+            collectNamedScopeNames(sourceSymbol->type, sourceScopes);
+            if (std::find(sourceScopes.begin(), sourceScopes.end(), targetType.viewScope) == sourceScopes.end()) {
+                reportError(
+                    node,
+                    "Source value for `" + targetType.describe() + "` does not belong to scope '" +
+                        targetType.viewScope + "'. Borrow from a parameter that uses the same scope name.", "CAT0114");
+                return false;
+            }
+        }
 
+        if (sourceSymbol->type.isView() && !sourceSymbol->type.viewScope.empty() &&
+            sourceSymbol->type.viewScope != targetType.viewScope) {
+            reportError(
+                node,
+                "Cannot rebind `" + sourceSymbol->type.describe() + "` into `" + targetType.describe() +
+                    "`. Scoped refs must stay in the same named scope.", "CAT0114");
+            return false;
+        }
+
+    }
     return true;
 }
 

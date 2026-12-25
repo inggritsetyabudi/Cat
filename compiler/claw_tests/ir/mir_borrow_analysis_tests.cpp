@@ -996,6 +996,55 @@ void testCarrierRebindCandidateCallFlow() {
                "unproven call keeps non-derived candidate borrowed");
     }
 
+    // A proven multi-source return stamps every source in
+    // borrowSourceArgs (pick2(a, b, c) returning a view of
+    // a or b): both named owners stay borrowed after the
+    // rebind, the non-source argument and the previous
+    // owner are released, and no candidate stamp is needed.
+    {
+        const std::string cOwnerKey = "$local.binding.8";
+        const auto provenCall = [&]() {
+            MirCallInst call;
+            call.result = "%t2";
+            call.callee = "pick2";
+            call.args = {refArg("a", aKey), refArg("b", bKey),
+                         refArg("other", cOwnerKey)};
+            call.argParamKinds = {MirPlaceKind::Ref,
+                                  MirPlaceKind::Ref,
+                                  MirPlaceKind::Ref};
+            call.borrowSourceArg = 0;
+            call.borrowSourceArgs = {0, 1};
+            call.type = maybeSpan;
+            call.span = IrSpan{23, 1};
+            return call;
+        };
+        const auto build = [&](const std::string& mutateName,
+                               const std::string& mutateKey) {
+            std::vector<MirInst> insts = entryWithCarrier();
+            insts.push_back(bindOwned("other", cOwnerKey));
+            insts.push_back(provenCall());
+            insts.push_back(
+                carrierStore("c", cKey, "%t2", maybeSpan));
+            insts.push_back(redefine(mutateName, mutateKey));
+            insts.push_back(useCarrier("c", cKey));
+            insts.push_back(ret());
+            return fn({block("entry", insts)});
+        };
+        expect(definite(allFindings(build("local", localKey))) == 0,
+               "proven multi-source rebind releases previous owner");
+        expect(definite(allFindings(build("other", cOwnerKey))) == 0,
+               "proven multi-source return releases non-source input");
+        for (const auto& owner :
+             {std::pair{"a", aKey}, std::pair{"b", bKey}}) {
+            expect(hasCode(allFindings(build(owner.first, owner.second)),
+                           "mutate-while-borrowed",
+                           MirFindingSeverity::Definite),
+                   "proven multi-source return keeps every source borrowed");
+        }
+        expect(untrackedOf(build("other", cOwnerKey)) == 0,
+               "proven multi-source carrier is tracked");
+    }
+
     MirBranchInst branch;
     branch.condition = value("flag");
     branch.trueLabel = "then";
@@ -1930,6 +1979,210 @@ void testAnonymousTemporaryProvenance() {
            "temporary projection stored in Maybe carrier escapes");
     expect(untrackedOf(maybeEscaped) == 0,
            "escaped Maybe carrier provenance is tracked, not untracked");
+}
+
+void testStampedProvenanceSources() {
+    const std::string sourceKey = "$local.binding.1";
+    const std::string carrierKey = "$local.binding.2";
+    const std::string outKey = "$local.binding.3";
+    const std::string otherKey = "$local.binding.4";
+
+    // Scoped field projection (`parser.current -> ref[s] Str`):
+    // the field stamp makes the extracted view tracked under
+    // the parser's root, so mutating the source owner while
+    // the view is live conflicts and the binding is not
+    // untracked. Before the stamp the `ref[s]` spelling fell
+    // through every provenance path.
+    MirFieldInst field;
+    field.result = "%t1";
+    field.object = carrierValue("parser", "Parser[borrow]");
+    field.object.bindingKey = carrierKey;
+    field.field = "current";
+    field.type = "ref[borrow] Str";
+    field.borrowResult = true;
+    field.span = IrSpan{20, 1};
+    MirBindingInst cur = carrierBind("cur", outKey, "%t1",
+                                     "ref[borrow] Str");
+    cur.placeKind = MirPlaceKind::Ref;
+    const MirFunction fieldBad = fn({block("entry", {
+        bindOwned("source", sourceKey),
+        borrowCall("%t0", "source", sourceKey, "Parser[borrow]"),
+        carrierBind("parser", carrierKey, "%t0", "Parser[borrow]"),
+        field, cur, redefine("source", sourceKey),
+        useCarrier("cur", outKey), ret(),
+    })});
+    expect(hasCode(allFindings(fieldBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "mutate source while scoped field view live conflicts");
+    expect(untrackedOf(fieldBad) == 0,
+           "scoped field view binding is tracked, not untracked");
+    const MirFunction fieldClean = fn({block("entry", {
+        bindOwned("source", sourceKey),
+        borrowCall("%t0", "source", sourceKey, "Parser[borrow]"),
+        carrierBind("parser", carrierKey, "%t0", "Parser[borrow]"),
+        field, cur, useCarrier("cur", outKey),
+        redefine("source", sourceKey), use("source", sourceKey),
+        ret(),
+    })});
+    expect(definite(allFindings(fieldClean)) == 0,
+           "mutate source after scoped field view last use passes");
+
+    // Carrier index projection (`span[0] -> ref Int32`): the
+    // index stamp roots the element borrow at the span's
+    // owner the same way.
+    MirIndexInst index;
+    index.result = "%t1";
+    index.object = carrierValue("view", "Span[Int32]");
+    index.object.bindingKey = carrierKey;
+    index.index = value("0");
+    index.index.type = "Int32";
+    index.type = "ref Int32";
+    index.borrowResult = true;
+    index.span = IrSpan{21, 1};
+    MirBindingInst elem = carrierBind("elem", outKey, "%t1",
+                                      "ref Int32");
+    elem.placeKind = MirPlaceKind::Ref;
+    const MirFunction indexBad = fn({block("entry", {
+        bindOwned("values", sourceKey),
+        borrowCall("%t0", "values", sourceKey, "Span[Int32]"),
+        carrierBind("view", carrierKey, "%t0", "Span[Int32]"),
+        index, elem, redefine("values", sourceKey),
+        useCarrier("elem", outKey), ret(),
+    })});
+    expect(hasCode(allFindings(indexBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "mutate owner while indexed element borrow live conflicts");
+    expect(untrackedOf(indexBad) == 0,
+           "indexed element borrow binding is tracked, not untracked");
+
+    // Payload-less scoped carrier (`None` of
+    // `Maybe[Name[s]]`): the choice stamp records static
+    // provenance even though the scoped spelling names no
+    // carrier the gate recognizes, so rebinding releases the
+    // previous owner.
+    MirChoiceMakeInst none = choiceMake("%t1", "Maybe[Name[s]]",
+                                        "None", {});
+    none.borrowCarrierResult = true;
+    const MirFunction noneRebind = fn({block("entry", {
+        bindOwned("source", sourceKey),
+        borrowCall("%t0", "source", sourceKey, "Maybe[Name[s]]"),
+        carrierBind("m", carrierKey, "%t0", "Maybe[Name[s]]"),
+        none,
+        carrierStore("m", carrierKey, "%t1", "Maybe[Name[s]]"),
+        redefine("source", sourceKey),
+        useCarrier("m", carrierKey), ret(),
+    })});
+    expect(definite(allFindings(noneRebind)) == 0,
+           "rebind scoped carrier to None releases previous owner");
+    expect(untrackedOf(noneRebind) == 0,
+           "scoped carrier None rebind is tracked, not untracked");
+
+    // Move-capture closure over a carrier (`move || view[0]`):
+    // the create_move stamp records the capture's roots on
+    // the closure binding, so mutating the captured owner
+    // while the closure is live conflicts.
+    MirCallInst createMove;
+    createMove.result = "%t1";
+    createMove.callee = "closure";
+    createMove.builtinTag = "Closure.create_move";
+    MirValue capture = carrierValue("view", "Span[Int32]");
+    capture.bindingKey = carrierKey;
+    createMove.args = {capture};
+    createMove.type = "fn() -> Int32";
+    createMove.span = IrSpan{22, 1};
+    MirBindingInst closure = carrierBind("f", outKey, "%t1",
+                                         "fn() -> Int32");
+    closure.placeKind = MirPlaceKind::Owned;
+    const MirFunction moveCaptureBad = fn({block("entry", {
+        bindOwned("values", sourceKey),
+        borrowCall("%t0", "values", sourceKey, "Span[Int32]"),
+        carrierBind("view", carrierKey, "%t0", "Span[Int32]"),
+        createMove, closure, redefine("values", sourceKey),
+        useCarrier("f", outKey), ret(),
+    })});
+    expect(hasCode(allFindings(moveCaptureBad),
+                   "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "mutate owner while move-captured carrier closure live conflicts");
+    expect(untrackedOf(moveCaptureBad) == 0,
+           "move-capture closure binding is tracked, not untracked");
+
+    // Zero-capture closure call result: static provenance, so
+    // rebinding a carrier to it releases the previous owner
+    // instead of keeping the unknown root alive.
+    MirCallInst createEmpty;
+    createEmpty.result = "%t1";
+    createEmpty.callee = "closure";
+    createEmpty.builtinTag = "Closure.create_move";
+    createEmpty.type = "fn() -> Maybe[Span[Int32]]";
+    createEmpty.span = IrSpan{23, 1};
+    MirBindingInst emptyClosure = carrierBind(
+        "g", outKey, "%t1", "fn() -> Maybe[Span[Int32]]");
+    emptyClosure.placeKind = MirPlaceKind::Owned;
+    MirCallInst closureCall;
+    closureCall.result = "%t2";
+    closureCall.callee = "g";
+    closureCall.builtinTag = "Closure.call";
+    MirValue callee = value("g", outKey);
+    callee.type = "fn() -> Maybe[Span[Int32]]";
+    closureCall.builtinReceiver = callee;
+    closureCall.borrowFromClosureInputs = true;
+    closureCall.type = "Maybe[Span[Int32]]";
+    closureCall.span = IrSpan{24, 1};
+    const MirFunction zeroCaptureRebind = fn({block("entry", {
+        bindOwned("values", sourceKey),
+        borrowCall("%t0", "values", sourceKey, "Maybe[Span[Int32]]"),
+        carrierBind("m", carrierKey, "%t0", "Maybe[Span[Int32]]"),
+        createEmpty, emptyClosure, closureCall,
+        carrierStore("m", carrierKey, "%t2", "Maybe[Span[Int32]]"),
+        redefine("values", sourceKey),
+        useCarrier("m", carrierKey), ret(),
+    })});
+    expect(definite(allFindings(zeroCaptureRebind)) == 0,
+           "rebind carrier to zero-capture closure result releases owner");
+    expect(untrackedOf(zeroCaptureRebind) == 0,
+           "zero-capture closure result is tracked, not untracked");
+
+    // Operator candidate stamp (`a + b -> Str`, unproven
+    // source): the result may borrow either operand, so
+    // mutating one while the result is live conflicts, and
+    // rebinding to a static literal releases both.
+    MirCallInst add;
+    add.result = "%t0";
+    add.callee = "Holder.add";
+    MirValue leftArg = owned("a", sourceKey);
+    leftArg.type = "Holder";
+    leftArg.useKind = MirUseKind::Borrow;
+    MirValue rightArg = owned("b", otherKey);
+    rightArg.type = "Holder";
+    rightArg.useKind = MirUseKind::Borrow;
+    add.args = {leftArg, rightArg};
+    add.argParamKinds = {MirPlaceKind::Ref, MirPlaceKind::Ref};
+    add.borrowFromCandidateInputs = true;
+    add.type = "Str";
+    add.span = IrSpan{25, 1};
+    const MirFunction operatorBad = fn({block("entry", {
+        bindOwned("a", sourceKey), bindOwned("b", otherKey), add,
+        carrierBind("s", carrierKey, "%t0", "Str"),
+        redefine("a", sourceKey), useCarrier("s", carrierKey),
+        ret(),
+    })});
+    expect(hasCode(allFindings(operatorBad), "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "mutate operand while operator result live conflicts");
+    expect(untrackedOf(operatorBad) == 0,
+           "operator result binding is tracked, not untracked");
+    const MirFunction operatorRebind = fn({block("entry", {
+        bindOwned("a", sourceKey), bindOwned("b", otherKey), add,
+        carrierBind("s", carrierKey, "%t0", "Str"),
+        carrierStore("s", carrierKey, "\"static\"", "Str"),
+        redefine("a", sourceKey), redefine("b", otherKey),
+        useCarrier("s", carrierKey), ret(),
+    })});
+    expect(definite(allFindings(operatorRebind)) == 0,
+           "rebind operator result to static releases operands");
+    expect(untrackedOf(operatorRebind) == 0,
+           "operator static rebind is tracked, not untracked");
 }
 
 } // namespace claw::frontend::mir_analysis_tests

@@ -1,0 +1,18 @@
+// Per-literal precision with same-tailed implementations: the
+// left `Stash` only calls and the right `Stash` stores. The
+// `move` literal into the call-only left implementation does
+// not launder the borrow-capture literal into the storing
+// right one (CAT0202); the legal order is
+// revise_closure_bound_same_tail_workspace.
+import src.lib.{ run_bound }
+import src.left.{ Stash }
+import src.right.{ Stash as RightStash }
+fn main() -> Int32 {
+    val base = 10
+    var stash = Stash.new()
+    var other = RightStash.new()
+    println(run_bound(ref mut stash, move |x: Int32| x + base))
+    println(run_bound(ref mut other, |x: Int32| x + base + 1))
+    println(other.fs[0](2))
+    return 0
+}

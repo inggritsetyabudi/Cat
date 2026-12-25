@@ -529,8 +529,11 @@ bool callsBorrowingMethodOnOwnedTemporary(const SemanticAnalyzer& sema, const Ex
     if (!method || !method->receiverType.isView()) {
         return false;
     }
+    // The receiver is source 0 of the return may-set: a
+    // multi-source method that may borrow its receiver
+    // counts exactly like a receiver-only one here.
     const bool returnsBorrowFromReceiver = method->viewReturnFromReceiver ||
-        (method->function.viewReturnSourceParam.has_value() && *method->function.viewReturnSourceParam == 0) ||
+        method->function.viewReturnSourceIncludes(0) ||
         (method->function.scopeReturnSourceParam.has_value() && *method->function.scopeReturnSourceParam == SIZE_MAX);
     return returnsBorrowFromReceiver && isOwnedTemporaryExpression(sema, receiver);
 }
@@ -563,8 +566,16 @@ bool callReturnsBorrowFromOwnedTemporaryArgument(
             !expressionReturnsBorrowFromOwnedTemporary(sema, call->args[i].get())) {
             continue;
         }
+        // A method's may-set counts `self` as source 0, so
+        // explicit argument i is source i + 1; a free
+        // function's argument i is source i. Any source in
+        // the set naming this temporary counts.
+        const size_t sourceIndex =
+            method && method->function.receiverType.has_value()
+                ? i + 1
+                : i;
         const bool signatureReturnsBorrowFromArg = signature &&
-            ((signature->viewReturnSourceParam.has_value() && *signature->viewReturnSourceParam == i) ||
+            (signature->viewReturnSourceIncludes(sourceIndex) ||
              (signature->scopeReturnSourceParam.has_value() && *signature->scopeReturnSourceParam == i));
         const bool methodReturnsBorrowFromArg = method &&
             method->viewReturnSourceArg.has_value() && *method->viewReturnSourceArg == i;
@@ -612,8 +623,7 @@ bool expressionReturnsBorrowFromOwnedTemporary(const SemanticAnalyzer& sema, con
         }
         const bool returnsBorrowFromReceiver = method.has_value() &&
             (method->viewReturnFromReceiver ||
-             (method->function.viewReturnSourceParam.has_value() &&
-              *method->function.viewReturnSourceParam == 0) ||
+             method->function.viewReturnSourceIncludes(0) ||
              (method->function.scopeReturnSourceParam.has_value() &&
               *method->function.scopeReturnSourceParam == SIZE_MAX));
         if (returnsBorrowFromReceiver && member &&
@@ -621,9 +631,14 @@ bool expressionReturnsBorrowFromOwnedTemporary(const SemanticAnalyzer& sema, con
             return true;
         }
         for (size_t i = 0; i < call->args.size(); ++i) {
+            const size_t sourceIndex =
+                method.has_value() &&
+                        method->function.receiverType.has_value()
+                    ? i + 1
+                    : i;
             const bool returnsBorrowFromArg =
                 (signature &&
-                 ((signature->viewReturnSourceParam.has_value() && *signature->viewReturnSourceParam == i) ||
+                 (signature->viewReturnSourceIncludes(sourceIndex) ||
                   (signature->scopeReturnSourceParam.has_value() && *signature->scopeReturnSourceParam == i))) ||
                 (method.has_value() && method->viewReturnSourceArg.has_value() && *method->viewReturnSourceArg == i);
             if (returnsBorrowFromArg && expressionReturnsBorrowFromOwnedTemporary(sema, call->args[i].get())) {

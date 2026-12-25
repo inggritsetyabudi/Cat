@@ -1,0 +1,26 @@
+// Guard: a generic parameter instantiated to a carrier still
+// borrows every candidate owner for the call, so a later
+// `ref mut` argument aliasing the second candidate conflicts
+// even though the parameter spelling is `T`, not the carrier
+// type (audit i26: this passed check and build).
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn gpair[T](value: T, v: ref mut Vec[Int32]) -> Int32 {
+    v.push(99)
+    return 1
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val flag = a.len() == 3
+    println(gpair[Maybe[Span[Int32]]](
+        if flag { Some(a.span()) } else { Some(b.span()) },
+        ref mut b))
+    return 0
+}

@@ -1,0 +1,5 @@
+choice Color { red green blue }
+fn main() -> Int32 {
+    val value = try green else error { return 0 }
+    return 1
+}

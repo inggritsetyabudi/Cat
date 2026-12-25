@@ -361,7 +361,8 @@ std::filesystem::path buildNativeExecutable(
                 profile == NativeBuildProfile::Release);
             beforeLinkOutput();
             claw::native::link::linkElfExecutable(
-                nativeInputPath, runtimeStaging.path(), stagingOutput.path());
+                nativeInputPath, runtimeStaging.path(), stagingOutput.path(),
+                profile == NativeBuildProfile::Release);
             publishStagingFile(stagingOutput.path(), absoluteOutput, true);
             stagingOutput.release();
         } catch (const std::exception& error) {

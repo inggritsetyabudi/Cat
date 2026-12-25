@@ -1,0 +1,155 @@
+// Bare-case pick scrutinee inference, exact stdout in debug
+// and release: payload-less and payload cases, an ambiguous
+// name disambiguated by the other patterns, nested pick/if/
+// generic-call scrutinees, a generic choice bound by payload
+// and nested patterns, `try` operands bound by the declared
+// binding and the propagated failure type, a shadow variable
+// winning over the case, and shared choices from another
+// module (Hue under its import alias) determined by patterns.
+import src.lib.{ Token, Hue as Shade }
+
+choice Color {
+    red
+    green
+    blue
+}
+
+choice Shape {
+    none
+    other
+}
+
+choice Signal {
+    none
+    level(Int32)
+}
+
+choice Flag[T] {
+    on(T)
+    off
+}
+
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn propagate() -> Result[Color, String] {
+    val color = try Ok(green)
+    return Ok(color)
+}
+
+fn fail_color() -> Int32 {
+    val value: Int32 = try Fail(green) else color {
+        return pick color {
+            green { 5 }
+            red { 6 }
+            blue { 7 }
+        }
+    }
+    return value
+}
+
+fn main() -> Int32 {
+    println(pick green {
+        green { 1 }
+        red { 2 }
+        blue { 3 }
+    })
+    pick blue {
+        green { println(10) }
+        red { println(20) }
+        blue { println(30) }
+    }
+    println(pick level(3) {
+        none { 0 }
+        level(value) { value }
+    })
+    println(pick none {
+        none { 1 }
+        other { 2 }
+    })
+    println(pick none {
+        none { 1 }
+        level(value) { value }
+    })
+    println(pick other {
+        none { 1 }
+        other { 2 }
+    })
+    println(pick pick green {
+        green { red }
+        red { blue }
+        blue { green }
+    } {
+        red { 1 }
+        green { 2 }
+        blue { 3 }
+    })
+    val flag = true
+    println(pick if flag { green } else { red } {
+        green { 1 }
+        red { 2 }
+        blue { 3 }
+    })
+    println(pick identity(green) {
+        green { 1 }
+        red { 2 }
+        blue { 3 }
+    })
+    println(pick on(7) {
+        on(value) { value }
+        off { 0 }
+    })
+    val off_flag: Flag[Int32] = off
+    println(pick off_flag {
+        on(value) { value }
+        off { 0 }
+    })
+    println(pick on(green) {
+        on(red) { 1 }
+        on(green) { 2 }
+        on(blue) { 3 }
+        off { 4 }
+    })
+    println(pick Some(green) {
+        Some(color) {
+            pick color {
+                green { 1 }
+                red { 2 }
+                blue { 3 }
+            }
+        }
+        None { 4 }
+    })
+    val propagated = propagate()
+    println(pick propagated {
+        Ok(color) {
+            pick color {
+                green { 1 }
+                red { 2 }
+                blue { 3 }
+            }
+        }
+        Fail(_) { 0 }
+    })
+    println(fail_color())
+    val green: Color = blue
+    println(pick green {
+        green { 1 }
+        red { 2 }
+        blue { 3 }
+    })
+    println(pick none {
+        ok(value) { value }
+        none { 7 }
+    })
+    println(pick crimson {
+        crimson { 1 }
+        azure { 2 }
+    })
+    println(pick ok(9) {
+        ok(value) { value }
+        none { 0 }
+    })
+    return 0
+}

@@ -113,10 +113,23 @@ ditemukan audit sudah ditutup dan menjadi fixture regresi:
    provenance sintaktis; `view_of` bersumber argumen, `label`
    statis tidak mengikat owner mana pun) dan menandainya
    proven, dan ownership checker hanya percaya sumber proven
-   itu. Sumber yang tidak terbukti — metode kontrak, ekspor
-   yang walk-nya tidak membuktikan satu sumber, closure —
-   tetap konservatif: semua kandidat owner (receiver +
-   argumen carrier) terikat sampai pemakaian terakhir view.
+   itu. Sejak slice return-merge 25 Des 2026 sumber proven
+   itu berupa may-set parameter lengkap: fungsi/metode/
+   generik/share yang mengembalikan carrier dari beberapa
+   parameter, cabang, explicit return, forwarding subset,
+   rebind var (kondisional = union, tanpa syarat = ganti),
+   atau rekursi (least fixpoint persamaan sumber, jadi
+   parameter yang tidak pernah dicapai return basis tidak
+   ikut) menamai semua sumbernya di ringkasan signature,
+   dan pemanggil mengikat tepat owner-owner itu — mutasi
+   input non-sumber selagi carrier hidup sah, mutasi sumber
+   mana pun ditolak. Walk ekspor membuktikan may-set yang
+   sama lintas modul. Sumber yang tidak terbukti — metode
+   kontrak tanpa badan, ekspor yang walk-nya gagal, closure,
+   foreign — tetap konservatif: semua kandidat owner
+   (receiver + argumen bertipe borrow) terikat sampai
+   pemakaian terakhir view, himpunan yang sama yang
+   di-stamp gerbang MIR.
    Return carrier `Maybe[Span]`/`Maybe[Str]`/
    `Result[ref T, ArenaError]` dari metode dan forwarding
    lewat generic bound sah dan terikat owner yang sama;
@@ -136,13 +149,15 @@ ditemukan audit sudah ditutup dan menjadi fixture regresi:
    `revise_borrow_carrier_merge_none` +
    `revise_borrow_carrier_merge_call_candidate` +
    `revise_borrow_carrier_merge_mayset` +
-   `revise_bad_borrow_carrier_merge_*`; payload
+   `revise_bad_borrow_carrier_merge_*` dan pasangan return
+   `revise_borrow_return_merge_mayset` +
+   `revise_borrow_return_merge_workspace` +
+   `revise_bad_borrow_return_merge_*`; payload
    `Ok(ref place)` menyimpan alamat place owner,
    bukan salinan. Walk provenance hanya membuktikan metode
    sibling bila tipe nominal receiver adalah tipe impl-nya
    dan metode builtin hanya pada receiver builtin; carrier
-   yang ditarget ulang di cabang membuat sumber signature
-   ambigu-unproven; carrier bersarang di konstruktor tipe
+   bersarang di konstruktor tipe
    lain (`Vec[Maybe[Span]]`, termasuk substitusi generik)
    ditolak karena owner-nya tidak terlacak. Fixture:
    `revise_bad_cross_module_method_span_push`,
@@ -339,7 +354,28 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   closure, root parameter, dan argumen builtin/foreign membawa
   asal borrow-nya, sehingga mutasi pemilik lewat
   helper/metode/closure-call yang tidak terlihat checker AST
-  tetap tertangkap sebagai konflik definite. Termasuk kelas
+  tetap tertangkap sebagai konflik definite. Sejak 25 Des
+  2026 sumber yang sebelumnya tanpa stamp ikut terlacak:
+  hasil operator borrow (`a + b -> Str/Span/Maybe[Span]/
+  Result[ref T, ArenaError]`, call method implisit — sumber
+  eksak/statis terbukti atau may-set kandidat kedua operand,
+  dicerminkan token kandidat frontend untuk merge/binding/
+  argumen by-value/scrutinee; sebelumnya mutasi owner sumber
+  di bawah hasil operator lolos `check`), proyeksi
+  field/index ber-borrow (field view-shape `ref[s] Str`,
+  carrier field), varian payload-less carrier scoped
+  (`Maybe[Name[s]]` `None` statis), capture carrier closure
+  `move`, dan carrier rekursif (`Maybe[ref T]` semua T,
+  `Box[Name[s]]`, `Maybe[Name[s]]`). Foreign tetap hanya
+  skalar (carrier borrow tidak bisa lahir darinya) dan
+  builtin borrow-return ber-stamp receiver eksak/statis;
+  residual lapisan MIR yang dijaga frontend pada probe:
+  closure `move` campuran capture owned+carrier dan closure
+  ber-capture carrier di dalam kontainer (`Vec[fn]`).
+  Fixture `revise_borrow_carrier_stamp_provenance` +
+  `revise_bad_borrow_carrier_stamp_operator_*`, unit
+  `testStampedProvenanceSources`, changelog
+  `2026-12-25-mir-stamp-provenance-operator-field.md`. Termasuk kelas
   escape borrow temporary anonim: borrow hasil method pengguna
   atas receiver temporary (`make().view()`) yang disimpan ke
   binding bernama, di-rebind/store ke binding atau agregat
@@ -599,7 +635,20 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    luar bentuk forwarding tunggal (dua hop, forwarding impl
    generik bersarang, dua bound satu fungsi) dengan instansiasi
    menyimpan sebagai kembaran ditolak, serta mutasi atas sumber
-   sah baru itu. Mutan yang diterima
+   sah baru itu. Lane kedua 25 Des 2026 (778 → 850 kasus, 778
+   pertama byte-identik): kunci shape Set/Map dengan `Hash`
+   manual konstan (collision total, hanya `Equal` manual yang
+   membedakan, pada sebagian field sehingga duplikat membawa
+   payload owned berbeda dan scan membuktikan kunci/payload
+   pertama dipertahankan) melawan model Python — insert
+   duplikat/remove/reinsert/get/scan/urutan insertion/drop,
+   termasuk field zero-size/`Unit`, kunci zero-size `OnlyUnit`
+   manual, payload bersarang `Vec[String]` di dalam kunci, dan
+   growth 36–60 kunci bertabrakan — tiap kasus exact debug dan
+   kembaran `--release`, ditambah trap bernama dari `Hash`/
+   `Equal` manual yang menjebak (overflow `UInt64` saat
+   insert/probe, bagi-nol saat insert duplikat) di kedua mode,
+   serta mutasi atas sumber sah baru itu. Mutan yang diterima
    tetap hanya di-build, tidak dieksekusi.
    Ini bukan kampanye fuzzing coverage-guided/berkelanjutan: seed
    dan jumlah kasus tetap agar selesai di CI dan kegagalan dapat
@@ -841,7 +890,14 @@ counterexample-nya menjadi fixture regresi bernama.
    lagi, dan mutasi owner di cabang tempat carrier bernilai
    `None`, kini sah; join/back-edge yang mungkin masih
    memegang `Some(view)`, copy carrier, dan rebind tak
-   dikenal tetap mengikat owner). False-reject lain di luar daftar itu mungkin
+   dikenal tetap mengikat owner), dan return carrier
+   multi-sumber (ringkasan may-set terbukti per parameter
+   termasuk forwarding subset, rebind var, rekursi/forward
+   reference lewat least fixpoint, dan ekspor share lewat
+   walk may-set; metode kontrak tanpa badan tetap
+   konservatif semua input bertipe borrow karena subset
+   eksaknya tidak dapat diketahui dari signature, dan
+   hasil closure/foreign tetap tak terbukti). False-reject lain di luar daftar itu mungkin
    masih ada; false-reject tidak melanggar teorema, tetapi
    menekan pemakai ke workaround dan menandakan presisi analisis
    belum final — presisi yang sama yang, bila salah arah, menjadi

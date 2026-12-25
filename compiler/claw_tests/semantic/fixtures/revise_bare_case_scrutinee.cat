@@ -1,0 +1,75 @@
+// Bare-case pick scrutinee inference: the branch patterns
+// determine the one choice the scrutinee case is constructed
+// as, when exactly one visible choice declares every pattern
+// and the scrutinee case. Payload cases, an ambiguous name
+// disambiguated by the other patterns, a wildcard beside a
+// determining pattern, nested pick/if/generic-call
+// scrutinees, a generic choice bound by its payload and by
+// nested patterns, `try` operands bound by the declared
+// binding and the propagated failure type, and a local
+// variable shadowing a case name (the variable wins).
+choice Color { red green blue }
+choice Shape { none other }
+choice Signal { none level(Int32) }
+choice Flag[T] { on(T) off }
+fn identity[T](value: T) -> T { return value }
+fn propagate() -> Result[Color, String] {
+    val color = try Ok(green)
+    return Ok(color)
+}
+fn fail_color() -> Int32 {
+    val value: Int32 = try Fail(green) else color {
+        return pick color { green { 5 } red { 6 } blue { 7 } }
+    }
+    return value
+}
+fn main() -> Int32 {
+    val basic = pick green { green { 1 } red { 2 } blue { 3 } }
+    pick blue { green { println(1) } red { println(2) } blue { println(3) } }
+    val payload = pick level(3) { none { 0 } level(value) { value } }
+    val shape_pick = pick none { none { 1 } other { 2 } }
+    val signal = pick none { none { 1 } level(value) { value } }
+    val other_pick = pick other { none { 1 } other { 2 } }
+    val wildcard = pick green { green { 1 } _ { 2 } }
+    val nested = pick pick green {
+        green { red }
+        red { blue }
+        blue { green }
+    } { red { 1 } green { 2 } blue { 3 } }
+    val flag = true
+    val branch = pick if flag { green } else { red } {
+        green { 1 }
+        red { 2 }
+        blue { 3 }
+    }
+    val generic_call = pick identity(green) {
+        green { 1 }
+        red { 2 }
+        blue { 3 }
+    }
+    val generic_choice = pick on(7) { on(value) { value } off { 0 } }
+    val off_flag: Flag[Int32] = off
+    val off_pick = pick off_flag { on(value) { value } off { 0 } }
+    val nested_pattern = pick on(green) {
+        on(red) { 1 }
+        on(green) { 2 }
+        on(blue) { 3 }
+        off { 4 }
+    }
+    val bare_payload = pick Some(green) {
+        Some(color) { pick color { green { 1 } red { 2 } blue { 3 } } }
+        None { 4 }
+    }
+    val propagated_result = propagate()
+    val propagated = pick propagated_result {
+        Ok(color) { pick color { green { 1 } red { 2 } blue { 3 } } }
+        Fail(_) { 0 }
+    }
+    val failed = fail_color()
+    val green: Color = blue
+    val shadowed = pick green { green { 1 } red { 2 } blue { 3 } }
+    println(basic + payload + shape_pick + signal + other_pick + wildcard + nested)
+    println(branch + generic_call + generic_choice + off_pick + nested_pattern)
+    println(bare_payload + propagated + failed + shadowed)
+    return 0
+}

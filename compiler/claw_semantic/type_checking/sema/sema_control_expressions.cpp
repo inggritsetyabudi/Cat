@@ -37,15 +37,26 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
 
     std::vector<ResolvedType> branchTypes;
     ++conditionalDepth;
+    const FnCategoryState entryCategories = snapshotFnCategories();
+    std::vector<FnCategoryState> branchEnds;
     if (!valueRequired) {
         enterSemanticScope();
         analyzeBlock(ifExpr->thenBlock.get());
+        if (!blockDefinitelyTerminates(ifExpr->thenBlock.get())) {
+            branchEnds.push_back(snapshotFnCategories());
+        }
         exitSemanticScope();
         if (ifExpr->elseBlock) {
+            restoreFnCategories(entryCategories);
             enterSemanticScope();
             analyzeBlock(ifExpr->elseBlock.get());
+            if (!blockDefinitelyTerminates(ifExpr->elseBlock.get())) {
+                branchEnds.push_back(snapshotFnCategories());
+            }
             exitSemanticScope();
         }
+        joinFnCategories(
+            entryCategories, branchEnds, !ifExpr->elseBlock);
         type = makePlainType("Unit");
     } else {
         // Without an expected type from outside, a branch tail
@@ -68,12 +79,26 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
         }
         enterSemanticScope();
         branchTypes.push_back(analyzeBlockValue(ifExpr->thenBlock.get(), expectedType));
+        if (branchTypes.back().name != "Never") {
+            branchEnds.push_back(snapshotFnCategories());
+        }
         exitSemanticScope();
         if (ifExpr->elseBlock) {
+            restoreFnCategories(entryCategories);
             enterSemanticScope();
             branchTypes.push_back(analyzeBlockValue(ifExpr->elseBlock.get(), expectedType));
+            if (branchTypes.back().name != "Never") {
+                branchEnds.push_back(snapshotFnCategories());
+            }
             exitSemanticScope();
         }
+        // Join before deferred tails resolve: a deferred tail
+        // carries its own branch's category state in its record
+        // and restores it for its analysis, so the merged state
+        // is what the continuation after the if expression
+        // reads.
+        joinFnCategories(
+            entryCategories, branchEnds, !ifExpr->elseBlock);
         resolveDeferredBranchTails(deferredTails, branchTypes);
     }
     --conditionalDepth;
@@ -95,7 +120,10 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
 }
 
 ResolvedType SemanticAnalyzer::analyzePickExpr(PickExpr* pickExpr, const ResolvedType* expectedType, bool valueRequired) {
-    const ResolvedType pickedType = analyzeExpr(pickExpr->value.get());
+    // A bare-case scrutinee takes its expected choice type
+    // from the branch patterns when they determine it.
+    const ResolvedType pickedType =
+        analyzePickScrutinee(pickExpr->value.get(), pickExpr->branches);
     if (pickExpr->branches.empty()) {
         reportError(
             pickExpr,

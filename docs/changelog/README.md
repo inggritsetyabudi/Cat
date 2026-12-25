@@ -2,9 +2,20 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (319 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (328 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-25-docs-cli-building-consistency.md`](./2026-12-25-docs-cli-building-consistency.md) — Konsistensi README/CLI/BUILDING: contoh, output workspace, tabel command, clean, sibling — 25 Des 2026
+- [`2026-12-25-llvm-advance-gc-sections.md`](./2026-12-25-llvm-advance-gc-sections.md) — LLVM advance tahap pertama: release function/data sections + LLD `--gc-sections` — 25 Des 2026
+- [`2026-12-25-borrow-return-merge-mayset.md`](./2026-12-25-borrow-return-merge-mayset.md) — Return carrier multi-sumber lewat may-set ringkasan — 25 Des 2026
+- [`2026-12-25-bare-case-scrutinee-pattern.md`](./2026-12-25-bare-case-scrutinee-pattern.md) — Inferensi bare case scrutinee `pick` dari pattern dan operand `try` — 25 Des 2026
+- [`2026-12-25-mir-stamp-provenance-operator-field.md`](./2026-12-25-mir-stamp-provenance-operator-field.md) — Stamp provenance MIR: operator, proyeksi scoped, carrier rekursif, closure move — 25 Des 2026
+Indeks ini digenerate dari nama berkas (321 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+## 2026-12
+- [`2026-12-25-closure-literal-precision.md`](./2026-12-25-closure-literal-precision.md) — Presisi closure per-literal: dua literal dalam fungsi/generik/bound yang sama tidak saling meracuni atau meloloskan — 25 Des 2026
+- [`2026-12-25-property-fuzz-const-hash-key.md`](./2026-12-25-property-fuzz-const-hash-key.md) — Property/fuzz gate: kunci shape hash-konstan (collision total) Set/Map — 25 Des 2026
+- [`2026-12-25-borrow-carrier-mayset-adversarial-audit.md`](./2026-12-25-borrow-carrier-mayset-adversarial-audit.md) — Audit adversarial borrow/carrier sesudah may-set — 25 Des 2026
 - [`2026-12-25-syntax-appendix-basis-reconciliation.md`](./2026-12-25-syntax-appendix-basis-reconciliation.md) — Rekonsiliasi header lampiran sintaks ke basis integrasi23+bare-case — 25 Des 2026
+- [`2026-12-25-readme-output-evidence-claims.md`](./2026-12-25-readme-output-evidence-claims.md) — README: aturan output, level bukti, dan batas klaim Fast/Safe — 25 Des 2026
 - [`2026-12-25-borrow-carrier-merge-mayset.md`](./2026-12-25-borrow-carrier-merge-mayset.md) — Merge carrier kandidat ambigu lewat may-set frontend — 25 Des 2026
 - [`2026-12-25-property-fuzz-gate-extension-2.md`](./2026-12-25-property-fuzz-gate-extension-2.md) — Perluasan property/fuzz gate 2: Set/Map/Queue model, zero-size, bare-case sibling, carrier merge, closure bound — 25 Des 2026
 - [`2026-12-25-closure-escape-abstract-ambiguous.md`](./2026-12-25-closure-escape-abstract-ambiguous.md) — Ringkasan escape closure: dispatch bound abstrak/ambigu/tanpa kandidat ditutup bila semua impl menyimpan — 25 Des 2026

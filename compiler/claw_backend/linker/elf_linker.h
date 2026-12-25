@@ -11,6 +11,7 @@ namespace claw::native::link {
 // staging output is removed by the caller. Linux x86_64 glibc only.
 void linkElfExecutable(const std::filesystem::path& catObject,
                        const std::filesystem::path& runtimeObject,
-                       const std::filesystem::path& stagingOutput);
+                       const std::filesystem::path& stagingOutput,
+                       bool garbageCollectSections = false);
 
 } // namespace claw::native::link

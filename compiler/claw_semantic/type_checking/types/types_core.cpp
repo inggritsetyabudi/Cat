@@ -493,52 +493,165 @@ void populateFunctionScopeMetadata(FunctionSignature& signature) {
 }
 
 bool typeCarriesBorrow(const ResolvedType& type) {
-    if (type.isView() || type.name == "Span") {
+    if (type.isView() || type.name == "Span" ||
+        !type.scopeName.empty() || !type.viewScope.empty()) {
         return true;
     }
-    if (type.name == "Maybe" && type.params.size() == 1) {
-        const ResolvedType& payload = type.params.front();
-        // Maybe[ref T] is a borrow carrier for every T, not
-        // only Str (Map.get returns Maybe[ref V]): without it
-        // an unproven Maybe[ref T] result got no candidate
-        // stamp at all, so a zero-input call such as
-        // `make[Maybe[ref Int32]]()` over a `T: Default`
-        // bound stayed unknown in the MIR gate and a rebound
-        // carrier kept its previous owner forever. Mirrors
-        // the ownership pass carrier predicate.
-        return payload.isView() ||
-            (payload.name == "Span" && payload.params.size() == 1 &&
-             payload.viewKind.empty());
+    // A function type's parameters are a signature, not stored
+    // borrows (a closure value's captures are tracked through
+    // its creation provenance, not its type), and an Id[T] is a
+    // plain arena handle even when T carries a borrow: neither
+    // makes the value itself borrow an owner.
+    if (type.name == "Fn" || type.name == "Id") {
+        return false;
     }
-    return type.name == "Result" && type.params.size() == 2 &&
-        type.params.front().isView() &&
-        type.params[1].name == "ArenaError";
+    // Every other aggregate carries a borrow when any part of
+    // it does: Maybe[ref T] for every T (Map.get returns
+    // Maybe[ref V]), Maybe[Span[T]], Result[ref T, ArenaError],
+    // a scoped view shape, and a generic aggregate instantiated
+    // with one (`Box[Name[s]]`, `Maybe[Name[s]]`). Without the
+    // recursive forms an unproven result of that type got no
+    // candidate stamp at all in the MIR gate, so it stayed
+    // unknown and a rebound carrier kept its previous owner
+    // forever. Storage of a borrow payload in most of these
+    // shapes is rejected by sema (CAT0114); the predicate only
+    // decides provenance stamping, so naming them here is the
+    // conservative direction, never a new permission.
+    return std::any_of(
+        type.params.begin(), type.params.end(),
+        [](const ResolvedType& param) {
+            return typeCarriesBorrow(param);
+        });
 }
+
+ViewSourceExpr unionViewSources(ViewSourceExpr left,
+                                const ViewSourceExpr& right) {
+    left.unknown = left.unknown || right.unknown;
+    left.params.insert(right.params.begin(), right.params.end());
+    left.calls.insert(left.calls.end(), right.calls.begin(),
+                      right.calls.end());
+    return left;
+}
+
+std::optional<std::set<size_t>> evaluateViewSources(
+    const ViewSourceExpr& expr,
+    const std::unordered_map<std::string, std::set<size_t>>&
+        calleeSources) {
+    if (expr.unknown) {
+        return std::nullopt;
+    }
+    std::set<size_t> sources = expr.params;
+    for (const auto& call : expr.calls) {
+        std::set<size_t> selected;
+        if (call.hasFixedSources) {
+            selected.insert(call.fixedSources.begin(),
+                            call.fixedSources.end());
+        } else {
+            const auto found = calleeSources.find(call.calleeIdentity);
+            if (found == calleeSources.end()) {
+                return std::nullopt;
+            }
+            selected = found->second;
+        }
+        for (const size_t index : selected) {
+            if (index >= call.inputs.size()) {
+                return std::nullopt;
+            }
+            const auto input =
+                evaluateViewSources(call.inputs[index], calleeSources);
+            if (!input.has_value()) {
+                return std::nullopt;
+            }
+            sources.insert(input->begin(), input->end());
+        }
+    }
+    return sources;
+}
+
+std::set<size_t> FunctionSignature::viewReturnSources() const {
+    if (viewReturnSourceProven) {
+        return std::set<size_t>(viewReturnSourceParams.begin(),
+                                viewReturnSourceParams.end());
+    }
+    if (!viewReturnSourceParams.empty()) {
+        return std::set<size_t>(viewReturnSourceParams.begin(),
+                                viewReturnSourceParams.end());
+    }
+    if (viewReturnSourceParam.has_value() &&
+        *viewReturnSourceParam !=
+            std::numeric_limits<size_t>::max()) {
+        return {*viewReturnSourceParam};
+    }
+    return {};
+}
+
+bool FunctionSignature::hasViewReturnSourceSummary() const {
+    return viewReturnSourceProven ||
+        viewReturnSourceParam.has_value() ||
+        !viewReturnSourceParams.empty();
+}
+
+bool FunctionSignature::viewReturnIsStatic() const {
+    return hasViewReturnSourceSummary() &&
+        viewReturnSources().empty();
+}
+
+bool FunctionSignature::viewReturnSourceIncludes(
+    size_t paramIndex) const {
+    return viewReturnSources().contains(paramIndex);
+}
+
+void FunctionSignature::setViewReturnSources(
+    std::set<size_t> sources, bool proven) {
+    viewReturnSourceParams.assign(sources.begin(), sources.end());
+    viewReturnSourceProven = proven;
+    if (sources.size() == 1) {
+        viewReturnSourceParam = *sources.begin();
+    } else if (sources.empty()) {
+        viewReturnSourceParam =
+            std::numeric_limits<size_t>::max();
+    } else {
+        viewReturnSourceParam.reset();
+    }
+}
+
+namespace {
+
+// A parameter can be the source of a returned borrow when
+// its type carries one, or when it is (or contains) a
+// closure the body could call and forward a capture from.
+bool typeMayCarryBorrowSource(const ResolvedType& type) {
+    // A scoped view shape (`PairView[borrow]`) carries
+    // borrowed fields without itself being a view/carrier:
+    // its scope name is the tell, at any nesting level.
+    if (type.isView() || typeCarriesBorrow(type) ||
+        type.name == "Fn" || !type.scopeName.empty() ||
+        !type.viewScope.empty()) {
+        return true;
+    }
+    return std::any_of(type.params.begin(), type.params.end(),
+                       typeMayCarryBorrowSource);
+}
+
+} // namespace
 
 void deriveConservativeViewReturnSource(FunctionSignature& signature) {
     if (!typeCarriesBorrow(signature.returnType) ||
-        signature.viewReturnSourceParam.has_value()) {
+        signature.hasViewReturnSourceSummary()) {
         return;
     }
+    std::set<size_t> sources;
     if (signature.receiverType.has_value() &&
-        signature.receiverType->isView()) {
-        signature.viewReturnSourceParam = 0;
-        return;
+        typeMayCarryBorrowSource(*signature.receiverType)) {
+        sources.insert(0);
     }
     const size_t offset = signature.receiverType.has_value() ? 1 : 0;
-    std::optional<size_t> source;
     for (size_t i = 0; i < signature.paramTypes.size(); ++i) {
-        if (!signature.paramTypes[i].isView() &&
-            !typeCarriesBorrow(signature.paramTypes[i])) {
-            continue;
+        if (typeMayCarryBorrowSource(signature.paramTypes[i])) {
+            sources.insert(offset + i);
         }
-        if (source.has_value()) {
-            return; // ambiguous: call-site candidate tracking covers it
-        }
-        source = offset + i;
     }
-    signature.viewReturnSourceParam =
-        source.value_or(std::numeric_limits<size_t>::max());
+    signature.setViewReturnSources(std::move(sources), false);
 }
 
 } // namespace claw::frontend

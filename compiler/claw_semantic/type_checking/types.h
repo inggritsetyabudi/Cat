@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -161,6 +162,48 @@ struct BoundInfo {
     std::vector<ResolvedType> contractArgs;
 };
 
+// Symbolic borrow-source expression for one carrier value
+// inside a defining body: the set of parameter indices
+// (counting `self` as 0 for a method) the value may borrow
+// from, plus call terms whose callee summary is not fixed
+// yet (a local fn/method, possibly recursive or declared
+// later). A call term with `hasFixedSources` instead names
+// the complete may-set of a contract, imported, or builtin
+// callee directly. `unknown` means provenance cannot be
+// proven (a local owner, a closure/foreign result); a known
+// empty expression is a static/payload-less value borrowing
+// no owner. Evaluating every local equation to its least
+// fixpoint gives each signature its exact return may-set:
+// a recursive return contributes only the parameters some
+// base path actually returns, never every borrow input.
+struct ViewSourceExpr {
+    bool unknown = false;
+    std::set<size_t> params;
+    struct CallTerm {
+        std::string calleeIdentity;
+        // One input expression per callee parameter index
+        // (receiver first for a method); an unknown input
+        // only poisons the result when the callee summary
+        // actually selects that index.
+        std::vector<ViewSourceExpr> inputs;
+        std::vector<size_t> fixedSources;
+        bool hasFixedSources = false;
+    };
+    std::vector<CallTerm> calls;
+};
+
+// Union of two source expressions (branch merge, several
+// returns, conditional rebind): may borrow from either.
+ViewSourceExpr unionViewSources(ViewSourceExpr left,
+                                const ViewSourceExpr& right);
+// Evaluate a source expression against callee summaries by
+// identity. Returns nullopt when a selected input or the
+// expression itself is unknown.
+std::optional<std::set<size_t>> evaluateViewSources(
+    const ViewSourceExpr& expr,
+    const std::unordered_map<std::string, std::set<size_t>>&
+        calleeSources);
+
 struct FunctionSignature {
     std::optional<ResolvedType> receiverType;
     std::vector<ResolvedType> paramTypes;
@@ -180,15 +223,43 @@ struct FunctionSignature {
     // modules when the method crosses a module boundary.
     std::string contractName;
     std::string contractIdentity;
+    // Legacy single-source spelling of the return may-set
+    // below: the one source index, SIZE_MAX for a static
+    // return, or unset when the may-set names several
+    // parameters (or no summary exists yet). Kept in sync by
+    // setViewReturnSources for consumers that only need the
+    // single-source case; new code reads the may-set.
     std::optional<size_t> viewReturnSourceParam;
-    // True when `viewReturnSourceParam` was proven from the
-    // defining body (local semantic analysis, or the export
+    // Proven return may-set: every parameter index (counting
+    // `self` as 0 for a method) the returned carrier may
+    // borrow from, sorted and unique. A multi-source return
+    // (`return if flag { Some(a.span()) } else
+    // { Some(b.span()) }`, several explicit returns, a
+    // receiver/argument method merge) names all of them, so
+    // a caller binds exactly those owners -- mutating a
+    // non-source input stays legal, mutating any source
+    // while the carrier is live conflicts. Empty with
+    // `viewReturnSourceProven` is a proven static return
+    // borrowing no owner.
+    std::vector<size_t> viewReturnSourceParams;
+    // True when the may-set was proven from the defining
+    // body (local semantic analysis fixpoint, or the export
     // summary's body provenance walk), not merely derived
-    // conservatively from the signature. Only a proven source
-    // lets a caller bind exactly that owner; a conservative
-    // source keeps every candidate owner borrowed. SIZE_MAX
-    // means a proven static return borrowing no owner.
+    // conservatively from the signature. Only a proven set
+    // lets a caller bind exactly those owners; a
+    // conservative set (every borrow-typed input, the
+    // contract/import fallback) keeps every candidate owner
+    // borrowed, which is the same guard set spelled out.
     bool viewReturnSourceProven = false;
+    // The may-set as a set, from the vector when proven and
+    // from the legacy single source otherwise (empty for a
+    // static return or when no summary exists; distinguish
+    // with hasViewReturnSourceSummary).
+    std::set<size_t> viewReturnSources() const;
+    bool hasViewReturnSourceSummary() const;
+    bool viewReturnIsStatic() const;
+    bool viewReturnSourceIncludes(size_t paramIndex) const;
+    void setViewReturnSources(std::set<size_t> sources, bool proven);
     std::vector<std::string> scopeParams;
     std::optional<size_t> scopeReturnSourceParam;
     bool isExternal = false;
@@ -475,14 +546,19 @@ void populateFunctionScopeMetadata(FunctionSignature& signature);
 // (`ref T`, `Str`), a `Span`, or the Maybe/Result wrappers the
 // borrow checker treats as carriers.
 bool typeCarriesBorrow(const ResolvedType& type);
-// Conservative signature-only derivation of
-// `viewReturnSourceParam` for a callable whose body is not
-// available here (contract methods, export summaries before
-// body provenance): a borrowed receiver is source 0 (counting
-// `self`), otherwise the one borrowed/carrier parameter, and
-// SIZE_MAX when no input can be borrowed from. Ambiguous
-// multi-source signatures stay unset so call sites keep every
-// candidate owner borrowed. Never sets the proven flag.
+// Conservative signature-only derivation of the return
+// may-set for a callable whose body is not available here
+// (contract methods, export summaries before body
+// provenance, a local signature before its body is
+// analyzed): every borrow-typed input (a borrowed receiver
+// counting `self` as 0, each view/carrier/Fn parameter) is
+// a candidate source, and the empty set when no input can
+// be borrowed from. A safe body may only return a borrow
+// of a borrow-typed input or a static, so this set is a
+// complete guard set; it is never marked proven, so call
+// sites keep every candidate owner borrowed exactly as
+// the set names. Body analysis replaces it with the exact
+// proven subset.
 void deriveConservativeViewReturnSource(FunctionSignature& signature);
 bool sameType(const ResolvedType& left, const ResolvedType& right);
 bool isNumericTypeName(const std::string& name);

@@ -158,9 +158,13 @@ borrow_carrier_returns_output="$ARTIFACT_DIR/revise_borrow_carrier_returns.exe"
 borrow_carrier_merge_none_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_none.exe"
 borrow_carrier_merge_call_candidate_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_call_candidate.exe"
 borrow_carrier_merge_mayset_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_mayset.exe"
+borrow_return_merge_mayset_output="$ARTIFACT_DIR/revise_borrow_return_merge_mayset.exe"
+borrow_return_merge_workspace_output="$ARTIFACT_DIR/revise_borrow_return_merge_workspace.exe"
+borrow_carrier_merge_audit_legal_output="$ARTIFACT_DIR/revise_borrow_carrier_merge_audit_legal.exe"
 borrow_carrier_rebind_payloadless_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_payloadless.exe"
 borrow_carrier_rebind_call_candidates_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_call_candidates.exe"
 borrow_carrier_rebind_default_stamp_output="$ARTIFACT_DIR/revise_borrow_carrier_rebind_default_stamp.exe"
+borrow_carrier_stamp_provenance_output="$ARTIFACT_DIR/revise_borrow_carrier_stamp_provenance.exe"
 cross_module_contracts_output="$ARTIFACT_DIR/revise_cross_module_contracts.exe"
 cross_module_fields_output="$ARTIFACT_DIR/revise_cross_module_fields.exe"
 maybe_output="$ARTIFACT_DIR/revise_maybe.exe"
@@ -869,6 +873,33 @@ if [[ "$borrow_carrier_merge_mayset_stdout" != $'6\n14\n7\n4\n3\n3\n8\n41\n2\n1\
   exit 1
 fi
 
+echo "[build/pass] test_frontend/revise_borrow_return_merge_mayset.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_return_merge_mayset.cat" "$borrow_return_merge_mayset_output" >/dev/null
+expect_generated_ll "$borrow_return_merge_mayset_output"
+borrow_return_merge_mayset_stdout="$(normalize_stdout "$borrow_return_merge_mayset_output")"
+if [[ "$borrow_return_merge_mayset_stdout" != $'32\n30\n33\n1\n34\n7\n3\n8\n86\n86\n42\n3\n35\n10\n35\n24\n23\n37\n38\n1\n13\n43\n42\n42\n2\n35' ]]; then
+  echo "borrow return merge mayset native build produced unexpected output: $borrow_return_merge_mayset_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_return_merge_workspace"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_return_merge_workspace" "$borrow_return_merge_workspace_output" >/dev/null
+expect_generated_ll "$borrow_return_merge_workspace_output"
+borrow_return_merge_workspace_stdout="$(normalize_stdout "$borrow_return_merge_workspace_output")"
+if [[ "$borrow_return_merge_workspace_stdout" != $'32\n33\n33\n35\n40' ]]; then
+  echo "borrow return merge workspace native build produced unexpected output: $borrow_return_merge_workspace_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_carrier_merge_audit_legal.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_merge_audit_legal.cat" "$borrow_carrier_merge_audit_legal_output" >/dev/null
+expect_generated_ll "$borrow_carrier_merge_audit_legal_output"
+borrow_carrier_merge_audit_legal_stdout="$(normalize_stdout "$borrow_carrier_merge_audit_legal_output")"
+if [[ "$borrow_carrier_merge_audit_legal_stdout" != $'1\n11\n28\n9\n9\n1\n10\n20\n39\n7' ]]; then
+  echo "borrow carrier merge audit legal native build produced unexpected output: $borrow_carrier_merge_audit_legal_stdout" >&2
+  exit 1
+fi
+
 echo "[build/pass] test_frontend/revise_borrow_carrier_rebind_payloadless.cat"
 "$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_rebind_payloadless.cat" "$borrow_carrier_rebind_payloadless_output" >/dev/null
 expect_generated_ll "$borrow_carrier_rebind_payloadless_output"
@@ -893,6 +924,15 @@ expect_generated_ll "$borrow_carrier_rebind_default_stamp_output"
 borrow_carrier_rebind_default_stamp_stdout="$(normalize_stdout "$borrow_carrier_rebind_default_stamp_output")"
 if [[ "$borrow_carrier_rebind_default_stamp_stdout" != $'4\ndog\n7\n30\nfish\n8\n33\n16\ndog' ]]; then
   echo "borrow carrier rebind default stamp native build produced unexpected output: $borrow_carrier_rebind_default_stamp_stdout" >&2
+  exit 1
+fi
+
+echo "[build/pass] test_frontend/revise_borrow_carrier_stamp_provenance.cat"
+"$CLAW_EXE" build "$FRONTEND_FIXTURE_DIR/revise_borrow_carrier_stamp_provenance.cat" "$borrow_carrier_stamp_provenance_output" >/dev/null
+expect_generated_ll "$borrow_carrier_stamp_provenance_output"
+borrow_carrier_stamp_provenance_stdout="$(normalize_stdout "$borrow_carrier_stamp_provenance_output")"
+if [[ "$borrow_carrier_stamp_provenance_stdout" != $'3\n3\n12\n7\n7\n102\n6\n14\n4\n5\n6\n6\n11\n4\n2' ]]; then
+  echo "borrow carrier stamp provenance native build produced unexpected output: $borrow_carrier_stamp_provenance_stdout" >&2
   exit 1
 fi
 

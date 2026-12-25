@@ -1498,56 +1498,80 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         }
 
         type = instantiateSignatureType(signature->returnType, scopeBindings);
-        if (type.isView() && type.viewScope.empty() && signature->viewReturnSourceParam.has_value()) {
-            const size_t sourceIndex = *signature->viewReturnSourceParam;
-            if (sourceIndex < call->args.size()) {
-                if (const auto* sourceType = lookupExprType(call->args[sourceIndex].get())) {
-                    type.viewScope = sourceType->viewScope;
-                }
-            }
-        }
-        if (type.isView() && methodSignature.has_value()) {
-            if (methodSignature->viewReturnFromReceiver) {
-                if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
-                    if (const auto* receiverType = lookupExprType(member->object.get())) {
-                        if (type.viewScope.empty()) {
-                            type.viewScope = receiverType->viewScope;
+        {
+            // The result may borrow from every source in the
+            // callee's return may-set (receiver counting as
+            // source 0 for a method). It inherits a named
+            // scope only when every source agrees on it: no
+            // single scope name can name a union of scopes,
+            // and the ownership may-set binds every owner
+            // either way.
+            std::vector<const Expr*> sourceExprs;
+            const auto* memberCallee =
+                dynamic_cast<const MemberExpr*>(call->callee.get());
+            if (methodSignature.has_value() &&
+                methodSignature->viewReturnFromReceiver &&
+                memberCallee) {
+                sourceExprs.push_back(memberCallee->object.get());
+            } else if (methodSignature.has_value() &&
+                       methodSignature->viewReturnSourceArg.has_value() &&
+                       *methodSignature->viewReturnSourceArg <
+                           call->args.size()) {
+                sourceExprs.push_back(
+                    call->args[*methodSignature->viewReturnSourceArg]
+                        .get());
+            } else {
+                const bool methodReceiver =
+                    methodSignature.has_value() &&
+                    signature->receiverType.has_value();
+                for (const size_t source :
+                     signature->viewReturnSources()) {
+                    if (methodReceiver && source == 0 &&
+                        memberCallee) {
+                        sourceExprs.push_back(
+                            memberCallee->object.get());
+                    } else {
+                        const size_t argIndex =
+                            methodReceiver ? source - 1 : source;
+                        if (argIndex < call->args.size()) {
+                            sourceExprs.push_back(
+                                call->args[argIndex].get());
                         }
                     }
                 }
-            } else if (methodSignature->viewReturnSourceArg.has_value()) {
-                const size_t sourceIndex = *methodSignature->viewReturnSourceArg;
-                if (sourceIndex < call->args.size()) {
-                    if (const auto* sourceType = lookupExprType(call->args[sourceIndex].get())) {
-                        if (type.viewScope.empty()) {
-                            type.viewScope = sourceType->viewScope;
-                        }
-                    }
+            }
+            std::optional<std::string> commonScope;
+            bool scopeAgrees = !sourceExprs.empty();
+            for (const Expr* sourceExpr : sourceExprs) {
+                const ResolvedType* sourceType =
+                    lookupExprType(sourceExpr);
+                if (!sourceType) {
+                    scopeAgrees = false;
+                    break;
+                }
+                std::string scope = sourceType->viewScope;
+                if (scope.empty() && !sourceType->params.empty() &&
+                    (sourceType->name == "Maybe" ||
+                     sourceType->name == "Result")) {
+                    scope = sourceType->params.front().viewScope;
+                }
+                if (!commonScope.has_value()) {
+                    commonScope = scope;
+                } else if (*commonScope != scope) {
+                    scopeAgrees = false;
+                    break;
                 }
             }
-        }
-        if (isBorrowedStrMaybeType(type)) {
-            const ResolvedType* sourceType = nullptr;
-            if (methodSignature.has_value() && methodSignature->viewReturnFromReceiver) {
-                if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
-                    sourceType = lookupExprType(member->object.get());
-                }
-            } else if (signature->viewReturnSourceParam.has_value()) {
-                const size_t sourceIndex = *signature->viewReturnSourceParam;
-                if (sourceIndex < call->args.size()) {
-                    sourceType = lookupExprType(call->args[sourceIndex].get());
-                }
-            }
-            if (sourceType) {
-                inheritMaybeStrViewScope(type, *sourceType);
-            }
-        }
-        if (isBorrowedArenaResultType(type) && methodSignature.has_value() &&
-            methodSignature->viewReturnFromReceiver &&
-            type.params.front().viewScope.empty()) {
-            if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
-                if (const auto* receiverType = lookupExprType(member->object.get())) {
-                    type.params.front().viewScope = receiverType->viewScope;
+            if (scopeAgrees && commonScope.has_value() &&
+                !commonScope->empty()) {
+                if (type.isView() && type.viewScope.empty()) {
+                    type.viewScope = *commonScope;
+                } else if ((type.name == "Maybe" ||
+                            type.name == "Result") &&
+                           !type.params.empty() &&
+                           type.params.front().isView() &&
+                           type.params.front().viewScope.empty()) {
+                    type.params.front().viewScope = *commonScope;
                 }
             }
         }

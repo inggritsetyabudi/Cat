@@ -1,0 +1,16 @@
+// The second source of a multi-source return stays
+// borrowed while the carrier is live.
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+fn pick2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+fn main() -> Int32 {
+    var a = vec[1]
+    var b = vec[2]
+    val m = pick2(ref a, ref b, a.len() == 9)
+    b.push(20)
+    println(read_maybe(m))
+    return 0
+}

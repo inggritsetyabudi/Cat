@@ -107,6 +107,35 @@ previous extension and had no generator coverage:
   sources above, same check property, accepted mutants built
   only, never executed.
 
+A second 2026-12-25 lane appends 72 more cases from its own
+seeded streams (850 total at scale 1; the first 778 stay
+byte-identical), closing the residual the extension above
+recorded — Set/Map shape keys with a constant hash had only
+fixture coverage, no model generator:
+
+- `const-hash-key-valid` (24) plus an exact-stdout `--release`
+  twin of every case (24): Set/Map over shape keys whose
+  hand-written `Hash` returns a constant (total collision, so
+  only the hand-written `Equal` discriminates — on a subset of
+  the fields, meaning a duplicate insert carries a different
+  owned payload than the stored key and the closing scan proves
+  the first key/payload is kept and the duplicate dropped).
+  Random insert/contains/remove/get sequences over small id
+  domains checked op-by-op against a Python model; subfamilies
+  cover two-field `Equal` with zero-size/`Unit` fields, a
+  zero-size `OnlyUnit` key with manual impls, a nested owned
+  `Vec[String]` payload inside the key (drop on duplicate,
+  remove, and replace), and growth to 36–60 colliding keys with
+  mass removal/reinsertion (shuffled Set, loop-grown Map).
+- `trap-const-hash-key` (6) plus `--release` twins (6): a
+  trapping hand-written `Hash` (UInt64 overflow on insert or on
+  a contains/remove/get probe) or `Equal` (division by zero
+  when a duplicate insert compares equal ids) must stop at its
+  named `fatal:` trap in both modes.
+- `mutate-const-hash-key` (12): seeded mutations of the
+  constant-hash valid sources, same check property, accepted
+  mutants built only, never executed.
+
 Options: `--seed N` (default 20261223), `--scale N` to multiply
 generated counts for a longer local campaign, `--check-only`,
 `--jobs N`, `--artifacts DIR` for failing sources, `--time-budget`.

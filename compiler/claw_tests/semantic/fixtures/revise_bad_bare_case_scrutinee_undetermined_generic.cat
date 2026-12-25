@@ -1,0 +1,7 @@
+choice Color { red green blue }
+choice Shape { none other }
+choice Signal { none level(Int32) }
+choice Flag[T] { on(T) off }
+fn main() -> Int32 {
+    return pick off { on(value) { value } off { 0 } }
+}

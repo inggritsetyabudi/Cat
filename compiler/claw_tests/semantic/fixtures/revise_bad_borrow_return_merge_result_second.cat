@@ -1,0 +1,15 @@
+// The second source of a Result[ref] return merge stays
+// borrowed after try unwraps the payload.
+shape Holder { value: Int32 }
+fn pick_result(a: ref Holder, b: ref Holder, flag: Bool) -> Result[ref Int32, ArenaError] {
+    return if flag { Ok(ref a.value) } else { Ok(ref b.value) }
+}
+fn main() -> Int32 {
+    var h1 = Holder { value: 41 }
+    var h2 = Holder { value: 42 }
+    val r = pick_result(ref h1, ref h2, h1.value == 9)
+    val payload: ref Int32 = try r else _ { return 0 }
+    h2.value = 2
+    println(payload)
+    return 0
+}

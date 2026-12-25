@@ -175,14 +175,34 @@ bool inheritsBorrow(MirPlaceKind kind) {
 // value borrows, so provenance must follow it or the carrier
 // binding counts untracked and a temporary escape slips past.
 bool borrowTypedValue(const MirValue& value) {
+    // Lowering stamps the place kind of borrow-carrying
+    // result temps (call/operator/field/index/choice), so
+    // the spelling checks are the fallback for values whose
+    // kind was not stamped: a plain `Str`, a scoped
+    // `ref[s] Str`, and carrier spellings whose payload is
+    // itself a view or span.
     return inheritsBorrow(value.placeKind) ||
         value.useKind == MirUseKind::Borrow ||
         value.useKind == MirUseKind::BorrowMut ||
+        value.type == "Str" ||
         value.type.rfind("ref ", 0) == 0 ||
         value.type.rfind("ref mut ", 0) == 0 ||
+        value.type.rfind("ref[", 0) == 0 ||
+        value.type.rfind("ref mut[", 0) == 0 ||
         value.type.rfind("Span[", 0) == 0 ||
+        value.type.rfind("Maybe[Str]", 0) == 0 ||
+        value.type.rfind("Maybe[Span[", 0) == 0 ||
         value.type.find("[ref ") != std::string::npos ||
-        value.type.find("[ref mut ") != std::string::npos;
+        value.type.find("[ref mut ") != std::string::npos ||
+        value.type.find("[ref[") != std::string::npos ||
+        value.type.find("[borrow]") != std::string::npos;
+}
+
+bool mutBorrowSpelling(const std::string& type) {
+    return type.rfind("ref mut ", 0) == 0 ||
+        type.rfind("ref mut[", 0) == 0 ||
+        type.find("[ref mut ") != std::string::npos ||
+        type.find("[ref mut[") != std::string::npos;
 }
 
 // A carrier choice type (`Maybe[Span[T]]`, `Maybe[ref Str]`,
@@ -197,7 +217,9 @@ bool carrierChoiceType(const std::string& type) {
     return type.rfind("Maybe[Span[", 0) == 0 ||
         type.rfind("Maybe[Str]", 0) == 0 ||
         type.find("[ref ") != std::string::npos ||
-        type.find("[ref mut ") != std::string::npos;
+        type.find("[ref mut ") != std::string::npos ||
+        type.find("[ref[") != std::string::npos ||
+        type.find("[borrow]") != std::string::npos;
 }
 
 // One input a borrow-carrying call result may borrow when no
@@ -261,11 +283,21 @@ std::vector<MirOperandEvent> mirInstEvents(
             // place kind from the stored value's type so borrow
             // provenance adopts the new source instead of keeping
             // the carrier's first owner.
-            define.placeKind = store->value.type.rfind("ref mut ", 0) == 0
-                ? MirPlaceKind::RefMut
-                : store->value.type.rfind("ref ", 0) == 0
-                    ? MirPlaceKind::Ref
-                    : MirPlaceKind::Unknown;
+            define.placeKind =
+                inheritsBorrow(store->value.placeKind)
+                    ? store->value.placeKind
+                    : mutBorrowSpelling(store->value.type) &&
+                              store->value.type.rfind(
+                                  "ref mut", 0) == 0
+                        ? MirPlaceKind::RefMut
+                        : store->value.type.rfind("ref ", 0) == 0 ||
+                                  store->value.type.rfind(
+                                      "ref[", 0) == 0 ||
+                                  store->value.type == "Str"
+                            ? MirPlaceKind::Ref
+                            : borrowTypedValue(store->value)
+                                ? MirPlaceKind::Carrier
+                                : MirPlaceKind::Unknown;
             define.span = out.span;
             define.redefine = true;
             out.events.push_back(std::move(define));
@@ -286,7 +318,8 @@ std::vector<MirOperandEvent> mirInstEvents(
             out.provenance(
                 store->value,
                 store->value.placeKind == MirPlaceKind::RefMut ||
-                    store->value.useKind == MirUseKind::BorrowMut,
+                    store->value.useKind == MirUseKind::BorrowMut ||
+                    mutBorrowSpelling(store->value.type),
                 store->object.bindingKey,
                 store->object.bindingKey.empty() ? store->object.text
                                                   : std::string{});
@@ -453,11 +486,14 @@ std::vector<MirOperandEvent> mirInstEvents(
                 out.provenance(
                     payload,
                     payload.placeKind == MirPlaceKind::RefMut ||
-                        payload.useKind == MirUseKind::BorrowMut,
+                        payload.useKind == MirUseKind::BorrowMut ||
+                        mutBorrowSpelling(payload.type),
                     std::string{}, choice->result);
             }
         }
-        if (!anyBorrowPayload && carrierChoiceType(choice->type)) {
+        if (!anyBorrowPayload &&
+            (choice->borrowCarrierResult ||
+             carrierChoiceType(choice->type))) {
             MirValue staticSource;
             staticSource.text = "\"\"";
             out.provenance(
@@ -523,29 +559,37 @@ std::vector<MirOperandEvent> mirInstEvents(
         }
         if (call->result.has_value() &&
             (call->borrowSourceArg.has_value() || call->borrowFromReceiver)) {
-            const MirValue* source = nullptr;
+            // One provenance source per may-set input: the
+            // receiver (builtinReceiver, or args[0] for a
+            // user method) plus every stamped source
+            // argument. A multi-source return records all
+            // of them, so mutating any named owner while
+            // the result is live is a definite conflict and
+            // mutating a non-source stays legal.
+            const bool mut =
+                call->type.find("ref mut") != std::string::npos;
             if (call->borrowFromReceiver &&
                 call->builtinReceiver.has_value()) {
-                source = &*call->builtinReceiver;
+                out.provenance(
+                    *call->builtinReceiver, mut, std::string{},
+                    *call->result);
             } else if (call->borrowFromReceiver &&
                        !call->args.empty()) {
-                // A user method's receiver rides in args[0]
-                // (only builtin methods use builtinReceiver), so
-                // a borrow returned from the receiver
-                // (`box.view() -> ref Array[T, N]`) sources
-                // from that first argument.
-                source = &call->args.front();
-            } else if (call->borrowSourceArg.has_value() &&
-                       *call->borrowSourceArg < call->args.size()) {
-                source = &call->args[*call->borrowSourceArg];
-            }
-            if (source) {
-                // Result[ref mut T, ArenaError] carries an
-                // exclusive borrow inside the carrier spelling.
                 out.provenance(
-                    *source,
-                    call->type.find("ref mut") != std::string::npos,
-                    std::string{}, *call->result);
+                    call->args.front(), mut, std::string{},
+                    *call->result);
+            }
+            std::vector<size_t> sourceArgs = call->borrowSourceArgs;
+            if (sourceArgs.empty() &&
+                call->borrowSourceArg.has_value()) {
+                sourceArgs.push_back(*call->borrowSourceArg);
+            }
+            for (const size_t sourceIndex : sourceArgs) {
+                if (sourceIndex < call->args.size()) {
+                    out.provenance(
+                        call->args[sourceIndex], mut, std::string{},
+                        *call->result);
+                }
             }
         }
         if (call->result.has_value() && call->borrowFromClosureInputs) {
@@ -644,13 +688,40 @@ std::vector<MirOperandEvent> mirInstEvents(
                 staticSource, false, std::string{}, *call->result);
         }
         if (call->result.has_value() && call->builtinTag.has_value() &&
-            *call->builtinTag == "Closure.create") {
+            (*call->builtinTag == "Closure.create" ||
+             *call->builtinTag == "Closure.create_move")) {
             // A borrow-capture closure holds a shared borrow of
             // every capture for as long as the closure value is
             // used; record one provenance source per capture.
+            // A move-capture closure owns copies of its captures
+            // in its environment, so consuming it does not move
+            // the captured owners: only a capture that is itself
+            // a borrow carrier (a Span/ref/view value moved into
+            // the environment) still borrows its owner through
+            // the closure. With no borrowed capture the result
+            // borrows no owner and records static provenance, so
+            // rebinding a slot from a borrow literal to a move
+            // literal kills the slot's previous capture root
+            // instead of keeping it bound to the old literal.
+            const bool moveCapture =
+                *call->builtinTag == "Closure.create_move";
+            bool recorded = false;
             for (const MirValue& capture : call->args) {
+                if (moveCapture && !borrowTypedValue(capture)) {
+                    continue;
+                }
+                recorded = true;
                 out.provenance(
-                    capture, false, std::string{}, *call->result);
+                    capture,
+                    capture.placeKind == MirPlaceKind::RefMut ||
+                        capture.useKind == MirUseKind::BorrowMut,
+                    std::string{}, *call->result);
+            }
+            if (!recorded) {
+                MirValue staticSource;
+                staticSource.text = "\"\"";
+                out.provenance(
+                    staticSource, false, std::string{}, *call->result);
             }
         }
         if (call->result.has_value() && call->builtinTag.has_value() &&
@@ -673,14 +744,22 @@ std::vector<MirOperandEvent> mirInstEvents(
         }
     } else if (const auto* field = std::get_if<MirFieldInst>(&inst)) {
         const bool refResult = field->type.rfind("ref mut ", 0) == 0 ||
-            field->type.rfind("ref ", 0) == 0;
-        if (field->address || refResult) {
-            // Place-address projection, or a ref-typed field load:
+            field->type.rfind("ref ", 0) == 0 ||
+            field->type.rfind("ref[", 0) == 0 ||
+            field->type.rfind("ref mut[", 0) == 0;
+        if (field->address || field->borrowResult || refResult) {
+            // Place-address projection, a ref-typed field load,
+            // or a borrow-carrying field value (a scoped
+            // `ref[s] Str` view-shape field, a carrier field):
             // creates a borrow of the object place's field into
             // the result temp (provenance for the binding that
-            // adopts the temp, at field-path precision).
+            // adopts the temp, at field-path precision). An
+            // object temp chains through its own creation
+            // provenance, so extracting a view field from a
+            // temporary view aggregate roots at the aggregate's
+            // sources, not at the temporary slot.
             MirOperandEvent event;
-            event.kind = field->type.rfind("ref mut ", 0) == 0
+            event.kind = mutBorrowSpelling(field->type)
                 ? MirEventKind::BorrowMut
                 : MirEventKind::Borrow;
             event.key = field->object.bindingKey;
@@ -717,10 +796,12 @@ std::vector<MirOperandEvent> mirInstEvents(
     } else if (const auto* index = std::get_if<MirIndexInst>(&inst)) {
         out.value(index->index, Context::Read);
         const bool refResult = index->type.rfind("ref mut ", 0) == 0 ||
-            index->type.rfind("ref ", 0) == 0;
-        if (index->address || refResult) {
+            index->type.rfind("ref ", 0) == 0 ||
+            index->type.rfind("ref[", 0) == 0 ||
+            index->type.rfind("ref mut[", 0) == 0;
+        if (index->address || index->borrowResult || refResult) {
             MirOperandEvent event;
-            event.kind = index->type.rfind("ref mut ", 0) == 0
+            event.kind = mutBorrowSpelling(index->type)
                 ? MirEventKind::BorrowMut
                 : MirEventKind::Borrow;
             event.key = index->object.bindingKey;

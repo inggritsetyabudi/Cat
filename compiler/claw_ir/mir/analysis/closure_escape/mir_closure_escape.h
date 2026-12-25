@@ -55,6 +55,26 @@
 // rejection from build admission to `claw check` with the same
 // CAT0202 diagnostic.
 //
+// The derived-value tracking is flow-sensitive per literal: a
+// may-set over the CFG, generated at the creation instruction
+// (or at entry for a parameter summary), propagated through
+// binding initializers and local-slot stores, and killed when
+// a slot is rebound to a value that is not derived. Two
+// literals sharing one slot in sequence -- a borrow literal
+// that is only called and a `move` literal that is stored, in
+// either order -- neither poison nor launder each other;
+// branch merges union the may-set (one branch keeping the
+// borrow literal proves the escape at a merge store, both
+// rebinding to `move` leaves it clean), loop back edges carry
+// it into the next iteration, an alias taken before the
+// rebind keeps its own identity, and blocks no CFG path
+// reaches are not judged. Sema stamps the same per-literal
+// provenance as the slot's Fn category (View/Owned/Plain,
+// joined at merges), so a direct push/index-assign/return of
+// the rebound value is CAT0114 exactly when the slot may hold
+// the borrow literal, and admission's LIR proof tracks the
+// same flow (phi inputs judged per predecessor edge).
+//
 // Honest limits:
 //   - Instantiations are discovered from reachable code only:
 //     ordinary functions are roots whether or not they are
@@ -67,19 +87,25 @@
 //     no instantiation selects does not poison a call-only
 //     instantiation, and an uninstantiated template's creation
 //     is not reported.
-//   - A bound dispatch whose receiver is still abstract (a
-//     generic call site with no stamped type arguments, the
-//     identity-substitution fallback), which resolves to no
-//     candidate implementation, which is ambiguous across
-//     modules, or whose receiver is not an instantiation of
-//     the implementation's `self` pattern stays optimistic
-//     here: monomorphization/admission rejects those shapes by
-//     name at build, so the summary does not claim a CAT0202 it
-//     cannot prove and does not false-reject a legal
-//     instantiation. Generic-instance discovery is capped
-//     (monomorphization caps instantiations lower and rejects
-//     by name at build); forwarding past the cap is optimistic
-//     for the same reason.
+//   - A bound dispatch that names no single implementation
+//     (receiver still abstract under the identity-substitution
+//     fallback, ambiguous across modules, no candidate, or a
+//     receiver that is not an instantiation of the unique
+//     candidate's `self` pattern) is judged against every
+//     implementation that could be selected: the escape is
+//     proven only when all of them store, and one call-only
+//     candidate keeps the summary optimistic, because the
+//     instantiation may select that one. Creations inside a
+//     summary-only candidate are not reported unless a
+//     reachable call selects it for real. Generic-instance
+//     discovery is capped in breadth far above any elaborable
+//     program (8192; a proven escape must not launder merely
+//     because hundreds of instantiations precede the dangerous
+//     one) and in substitution depth (64, so polymorphic
+//     recursion `poly[T]` -> `poly[Vec[T]]` cannot expand
+//     without bound); forwarding past either cap is optimistic
+//     and monomorphization rejects those programs by name at
+//     build (its own cap is 128 distinct instantiations).
 //   - A call whose callee does not resolve inside the program
 //     (builtin, foreign, print) is an escape for a derived
 //     argument, exactly as admission treats it.

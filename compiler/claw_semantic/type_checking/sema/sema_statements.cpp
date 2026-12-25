@@ -119,11 +119,15 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             : makeUnknownType();
         const bool opaqueInitializer = bind->value && valueType.isOpaqueExternal();
         ResolvedType finalType = bind->type ? declaredType : normalizeInferredLiteralType(valueType);
-        if (valueType.name == "Fn" && valueType.isView()) {
-            // A borrow-capture closure stays borrowed storage even
-            // under an fn type annotation, so return/store escape
-            // checks still see it.
-            finalType.category = TypeCategory::View;
+        if (bind->value) {
+            // The slot's category is the initializer literal's
+            // exact provenance, even under an fn type annotation
+            // (whose own category is Plain): View for a borrow
+            // capture so return/store escape checks see it,
+            // Owned for a `move` capture, Plain for a
+            // non-capturing closure. Assignment later restamps
+            // it per literal (see the assignment path).
+            copyFnCategories(finalType, valueType);
         }
 
         // Definite assignment (Setya, 2026-12-22): both `var` and
@@ -202,10 +206,10 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         }
 
-        const std::optional<size_t> viewSourceParamIndex =
-            ((finalType.isView() || finalType.name == "Span" || typeContainsScopeName(finalType) ||
-              (isBorrowedStrMaybeType(finalType) || isBorrowedSpanMaybeType(finalType) || isBorrowedArenaResultType(finalType))) && bind->value)
-            ? resolveViewSourceParam(bind->value.get())
+        const std::optional<ViewSourceExpr> viewSources =
+            ((typeCarriesBorrow(finalType) ||
+              typeContainsScopeName(finalType)) && bind->value)
+            ? resolveViewSources(bind->value.get())
             : std::nullopt;
 
         analysisResult.bindingTypes[bind] = finalType;
@@ -215,14 +219,20 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             bind->isMutable,
             "Duplicate variable declaration: " + bind->name,
             bind->span,
-            viewSourceParamIndex,
+            std::move(viewSources),
             bind);
         return;
     }
 
     if (auto* tryStmt = dynamic_cast<TryStmt*>(stmt)) {
         const ResolvedType declaredType = tryStmt->type ? resolveTypeNode(tryStmt->type.get(), {}) : makeUnknownType();
-        const ResolvedType outcomeType = analyzeExpr(tryStmt->expr.get());
+        // A bare-case operand takes the Result type `try`
+        // itself determines, bound by the declared binding
+        // type, the propagated failure type, and the payload.
+        const ResolvedType outcomeType = analyzeTryOperand(
+            tryStmt->expr.get(),
+            tryStmt->type ? &declaredType : nullptr,
+            tryStmt->autoPropagate);
         ResolvedType okType = makeUnknownType();
         ResolvedType failType = makeUnknownType();
 
@@ -286,6 +296,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     reportError(tryStmt, "`try ... else` failure block must terminate the current control path.", "CAT0112");
                 }
 
+                // The fail block must terminate, so the
+                // continuation is the success path alone:
+                // assignments inside it never restamp a slot
+                // category past the try.
+                const FnCategoryState entryCategories =
+                    snapshotFnCategories();
                 enterSemanticScope();
                 defineVariable(
                     tryStmt->failName,
@@ -300,6 +316,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 analyzeBlock(tryStmt->failBlock.get());
                 --conditionalDepth;
                 exitSemanticScope();
+                restoreFnCategories(entryCategories);
             }
         }
 
@@ -315,13 +332,18 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         }
 
         analysisResult.tryBindingTypes[tryStmt] = finalType;
+        // The Ok payload borrows exactly what the Result
+        // carrier borrows, so returning it (or re-wrapping
+        // it) forwards the carrier's whole may-set.
         defineVariable(
             tryStmt->name,
             finalType,
             false,
             "Duplicate variable declaration: " + tryStmt->name,
             tryStmt->span,
-            std::nullopt,
+            typeCarriesBorrow(finalType)
+                ? resolveViewSources(tryStmt->expr.get())
+                : std::nullopt,
             nullptr,
             &tryStmt->backendBindingKey);
         return;
@@ -547,15 +569,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             if (isNumericLiteralType(valueType)) {
                                 analysisResult.exprTypes[assign->value.get()] = inferredType;
                             }
-                            if (inferredType.isView() || inferredType.name == "Span" ||
-                                typeContainsScopeName(inferredType) ||
-                                isBorrowedStrMaybeType(inferredType) ||
-                                isBorrowedSpanMaybeType(inferredType) ||
-                                isBorrowedArenaResultType(inferredType)) {
+                            if (typeCarriesBorrow(inferredType) ||
+                                typeContainsScopeName(inferredType)) {
                                 updateViewSource(*sym, assign->value.get());
                             } else {
-                                sym->viewSourceParamIndex.reset();
-                                sym->viewSourceAmbiguous = false;
+                                sym->viewSources.reset();
                             }
                         }
                     }
@@ -616,12 +634,27 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     }
 
                     if (!writeThroughRefMutScalar && assign->op == "=" &&
-                        (sym->type.isView() || sym->type.name == "Span" ||
-                         typeContainsScopeName(sym->type) ||
-                         isBorrowedStrMaybeType(sym->type) ||
-                         isBorrowedSpanMaybeType(sym->type) ||
-                         isBorrowedArenaResultType(sym->type))) {
+                        (typeCarriesBorrow(sym->type) ||
+                         typeContainsScopeName(sym->type))) {
                         updateViewSource(*sym, assign->value.get());
+                    }
+                    // A plain rebind restamps the slot's closure
+                    // category to the new literal's provenance,
+                    // after the type match above read the old
+                    // one: a borrow slot rebound to a `move`
+                    // literal may be stored, a `move` slot
+                    // rebound to a borrow literal may not
+                    // (CAT0114 at the store, not a stale
+                    // declaration snapshot either way). A `ref`
+                    // carrier views another slot and is never
+                    // restamped; compound assignment never
+                    // rebinds a closure.
+                    if (assign->op == "=" && !writeThroughRefMutScalar &&
+                        assignmentTypeMatches &&
+                        sym->kind == SymbolKind::Variable &&
+                        sym->type.viewKind.empty() &&
+                        (sym->isMutable || deferredInit)) {
+                        copyFnCategories(sym->type, valueType);
                     }
                 }
             }
@@ -850,8 +883,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "` because it contains a view that is only valid inside `scope " + scopeName + "`.", "CAT0114");
             }
         } else if (currentSignature &&
-                   (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
-                            currentSignature->returnType.name == "Span")) {
+                   typeCarriesBorrow(currentSignature->returnType)) {
             const bool returnTypeMatches = currentSignature->returnType.isView()
                 ? canBorrowAsView(valueType, currentSignature->returnType)
                 : canAssignType(valueType, currentSignature->returnType);
@@ -864,20 +896,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         mismatchHint(currentSignature->returnType, valueType,
                                      "change the return type of '" + currentFunction->name + "'"), "CAT0101");
             }
-            const auto sourceParamIndex = returnStmt->value ? resolveViewSourceParam(returnStmt->value.get()) : std::nullopt;
-            if (!sourceParamIndex.has_value()) {
-                reportError(returnStmt, "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.", "CAT0114");
-            } else if (sourceParamIndex.value() != SIZE_MAX) {
-                if (!currentViewReturnSourceParam.has_value() || currentViewReturnSourceParam.value() == SIZE_MAX) {
-                    currentViewReturnSourceParam = sourceParamIndex;
-                    currentViewReturnSeen = true;
-                } else if (currentViewReturnSourceParam != sourceParamIndex) {
-                    reportError(returnStmt, "All returned ref values in a function must come from the same parameter.", "CAT0114");
-                }
-            } else if (!currentViewReturnSeen) {
-                currentViewReturnSourceParam = sourceParamIndex;
-                currentViewReturnSeen = true;
-            }
+            // Several returns may name several parameters:
+            // the equation unions them all into the return
+            // may-set instead of rejecting the second source.
+            recordViewReturnSources(returnStmt->value.get(),
+                                    returnStmt);
         } else if (currentSignature && currentFunction && !canAssignType(valueType, currentSignature->returnType)) {
             reportError(
                 returnStmt->value ? static_cast<const AstNode*>(returnStmt->value.get())
@@ -1063,15 +1086,29 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         }
 
         ++conditionalDepth;
+        const FnCategoryState entryCategories = snapshotFnCategories();
+        std::vector<FnCategoryState> branchEnds;
         enterSemanticScope();
         analyzeBlock(ifStmt->thenBlock.get());
+        if (!blockDefinitelyTerminates(ifStmt->thenBlock.get())) {
+            branchEnds.push_back(snapshotFnCategories());
+        }
         exitSemanticScope();
 
         if (ifStmt->elseBlock) {
+            restoreFnCategories(entryCategories);
             enterSemanticScope();
             analyzeBlock(ifStmt->elseBlock.get());
+            if (!blockDefinitelyTerminates(ifStmt->elseBlock.get())) {
+                branchEnds.push_back(snapshotFnCategories());
+            }
             exitSemanticScope();
         }
+        // One branch keeping the borrow literal keeps the slot
+        // View at the merge; both rebinding to `move` leaves it
+        // Owned. Without an else, the entry path joins too.
+        joinFnCategories(
+            entryCategories, branchEnds, !ifStmt->elseBlock);
         --conditionalDepth;
         return;
     }
@@ -1086,13 +1123,20 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         }
 
+        const FnCategoryState entryCategories = snapshotFnCategories();
         enterSemanticScope();
         ++loopDepth;
         ++conditionalDepth;
         analyzeBlock(loop->body.get());
         --conditionalDepth;
         --loopDepth;
+        const FnCategoryState bodyEnd = snapshotFnCategories();
         exitSemanticScope();
+        // The body may run zero times or many: the slot
+        // category after the loop joins entry and body end, so
+        // a borrow literal rebound at the tail is View at a
+        // store on the next iteration and after the loop.
+        joinFnCategories(entryCategories, {bodyEnd}, true);
         return;
     }
 
@@ -1171,10 +1215,16 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         }
         analysisResult.scanItemTypes[scan] = itemType;
 
+        const FnCategoryState entryCategories = snapshotFnCategories();
         enterSemanticScope();
         ++loopDepth;
         scan->itemBindingKey = "$scan.binding." + std::to_string(nextScanBindingIdentity++);
-        defineVariable(scan->itemName, itemType, false, "Duplicate scan variable: " + scan->itemName, scan->span);
+        // A scan item borrows from the iterable, so
+        // returning it forwards the iterable's sources.
+        defineVariable(scan->itemName, itemType, false, "Duplicate scan variable: " + scan->itemName, scan->span,
+                       typeCarriesBorrow(itemType)
+                           ? resolveViewSources(scan->iterable.get())
+                           : std::nullopt);
         if (auto* currentScope = scopes.currentScope()) {
             if (const auto itemSymbol = currentScope->lookupLocal(scan->itemName)) {
                 itemSymbol->backendBindingKey = scan->itemBindingKey;
@@ -1203,7 +1253,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         analyzeBlock(scan->body.get());
         --conditionalDepth;
         --loopDepth;
+        const FnCategoryState bodyEnd = snapshotFnCategories();
         exitSemanticScope();
+        joinFnCategories(entryCategories, {bodyEnd}, true);
         return;
     }
 
@@ -1223,7 +1275,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
     }
 
     if (auto* pick = dynamic_cast<PickStmt*>(stmt)) {
-        const ResolvedType valueType = analyzeExpr(pick->value.get());
+        const ResolvedType valueType =
+            analyzePickScrutinee(pick->value.get(), pick->branches);
         if (pick->branches.empty()) {
             reportError(
                 pick,

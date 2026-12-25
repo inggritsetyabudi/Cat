@@ -1,6 +1,9 @@
 #include "claw_ir/mir/analysis/closure_escape/mir_closure_escape.h"
 
+#include "claw_ir/mir/analysis/mir_cfg.h"
+
 #include <algorithm>
+#include <deque>
 #include <map>
 #include <optional>
 #include <set>
@@ -276,12 +279,25 @@ struct Instance {
 };
 
 // Monomorphization caps distinct instantiations at 128 and
-// rejects beyond it by name at build; this summary stops
-// discovering generic instances past a slack cap and treats
-// forwarding to an undiscovered instance optimistically, so a
-// polymorphic-recursion program keeps its named build rejection
+// rejects beyond it by name at build. This summary must not
+// launder a proven escape merely because a program names many
+// instantiations before the dangerous one (probed: 300 storing
+// bound implementations, the borrow literal forwarded to the
+// 301st, escaped the old 256-instance cap and `check` passed),
+// so the breadth cap sits far above any program the frontend
+// can elaborate, and the parameter fixpoint below is a worklist
+// so a long forwarding chain costs one re-evaluation per flip,
+// not a rescan per hop. What stays bounded tightly is
+// substitution *depth*: polymorphic recursion
+// (`poly[T]` forwarding to `poly[Vec[T]]`) grows the type
+// spelling every level and would expand without bound, so an
+// instance whose substitution nests past the depth cap is not
+// discovered and forwarding to it stays optimistic -- that
+// program keeps monomorphization's named build rejection
 // instead of a false CAT0202 or an unbounded expansion here.
-constexpr size_t kMaxGenericInstances = 256;
+constexpr size_t kMaxGenericInstances = 8192;
+constexpr size_t kMaxSubstitutionDepth = 64;
+constexpr size_t kMaxSubstitutionLength = 2048;
 
 struct EscapeAnalysis {
     std::vector<FunctionRef> functions;
@@ -290,6 +306,7 @@ struct EscapeAnalysis {
     std::vector<Instance> instances;
     std::unordered_map<std::string, size_t> instanceByKey;
     size_t genericInstances = 0;
+    std::vector<std::optional<MirCfg>> cfgByFunction;
 
     std::optional<size_t> resolve(const MirCallInst& call) const {
         if (call.calleeSymbol.empty()) {
@@ -323,6 +340,22 @@ struct EscapeAnalysis {
         if (!subst.empty() &&
             genericInstances >= kMaxGenericInstances) {
             return std::nullopt;
+        }
+        for (const auto& [name, type] : subst) {
+            (void)name;
+            if (type.size() > kMaxSubstitutionLength) {
+                return std::nullopt;
+            }
+            size_t depth = 0;
+            for (const char c : type) {
+                if (c == '[' || c == '(') {
+                    if (++depth > kMaxSubstitutionDepth) {
+                        return std::nullopt;
+                    }
+                } else if ((c == ']' || c == ')') && depth > 0) {
+                    --depth;
+                }
+            }
         }
         Instance instance;
         instance.function = function;
@@ -870,70 +903,315 @@ struct EscapeAnalysis {
     // local-slot store. Only the call classification is
     // instantiation-sensitive: forwarding is judged against the
     // callee instance this substitution selects.
-    bool derivedValueEscapes(size_t instanceIndex, const std::string& seed) {
+    //
+    // The tracking is flow-sensitive per literal: the derived
+    // identities are a may-set over the CFG, generated at the
+    // creation instruction (or at entry for a parameter seed),
+    // propagated through binding initializers and local-slot
+    // stores, and killed when the slot is rebound to a value
+    // that is not derived. Two closure literals sharing one
+    // slot in sequence therefore keep separate fates -- the
+    // borrow literal that is only called does not poison the
+    // `move` literal stored after the rebind, and the `move`
+    // literal stored first does not launder the borrow literal
+    // stored after it. Branch merges union the may-set (one
+    // branch keeping the borrow literal is enough to prove the
+    // escape at a store after the merge; both branches
+    // rebinding to `move` leaves the slot clean), loop back
+    // edges carry the set around (a store that receives the
+    // `move` literal on the first iteration and the borrow
+    // literal, rebound at the loop tail, on the second is
+    // proven), and an alias taken before the rebind keeps its
+    // own derived identity. Blocks no CFG path reaches are not
+    // judged: a creation there never executes. (A constant-
+    // false branch is still a CFG edge, so its body is judged
+    // exactly as admission judges it.)
+    //
+    // `forwardingQueries`, when given, collects every
+    // (callee instance, parameter) pair a derived value was
+    // forwarded to on a non-escaping evaluation, so the
+    // parameter fixpoint can re-evaluate only dependents of a
+    // parameter that flips to escaping.
+    bool derivedValueEscapes(
+        size_t instanceIndex, const std::string& seed,
+        std::optional<std::pair<size_t, size_t>> creation =
+            std::nullopt,
+        std::vector<std::pair<size_t, size_t>>* forwardingQueries =
+            nullptr) {
         const size_t functionIndex = instances[instanceIndex].function;
-        const MirFunction& function = *functions[functionIndex].function;
-        std::unordered_set<std::string> derived{seed};
+        const MirFunction& function =
+            *functions[functionIndex].function;
+        if (cfgByFunction.size() != functions.size()) {
+            cfgByFunction.assign(functions.size(), std::nullopt);
+        }
+        if (!cfgByFunction[functionIndex].has_value()) {
+            cfgByFunction[functionIndex] = buildMirCfg(function);
+        }
+        const MirCfg& cfg = *cfgByFunction[functionIndex];
+        const size_t blocks = function.blocks.size();
+        if (blocks == 0 || cfg.reversePostOrder.empty()) {
+            return false;
+        }
+        using Derived = std::unordered_set<std::string>;
+        std::vector<Derived> in(blocks), out(blocks);
+        // One instruction's gen/kill step over the derived set.
+        // Definitions kill: a binding, slot store, or result
+        // temp holds the derived value exactly when its source
+        // does, so rebinding a slot to another literal replaces
+        // the identity instead of accumulating it.
+        const auto step = [&](Derived& derived, size_t b, size_t n) {
+            const MirInst& inst = function.blocks[b].insts[n];
+            const auto setDerived =
+                [&](const std::string& target, bool value) {
+                    if (target.empty()) {
+                        return;
+                    }
+                    if (value) {
+                        derived.insert(target);
+                    } else {
+                        derived.erase(target);
+                    }
+                };
+            if (const auto* binding =
+                    std::get_if<MirBindingInst>(&inst)) {
+                setDerived(
+                    identity(binding->bindingKey, binding->name),
+                    binding->init.has_value() &&
+                        derived.contains(
+                            valueIdentity(*binding->init)));
+            } else if (
+                const auto* store =
+                    std::get_if<MirStoreInst>(&inst)) {
+                if (!store->throughBorrow) {
+                    setDerived(
+                        identity(
+                            store->targetBindingKey, store->target),
+                        derived.contains(
+                            valueIdentity(store->value)));
+                }
+                // A store through a borrow writes the pointee,
+                // not the slot identity: the slot may still hold
+                // the derived value through another alias, so
+                // its identity is kept (the value itself is
+                // classified as an escape below when derived).
+            } else if (
+                const auto* call = std::get_if<MirCallInst>(&inst)) {
+                if (call->result.has_value()) {
+                    if (creation.has_value() &&
+                        creation->first == b &&
+                        creation->second == n) {
+                        derived.insert(seed);
+                    } else {
+                        derived.erase(*call->result);
+                    }
+                }
+            } else if (
+                const auto* field =
+                    std::get_if<MirFieldInst>(&inst)) {
+                derived.erase(field->result);
+            } else if (
+                const auto* index =
+                    std::get_if<MirIndexInst>(&inst)) {
+                derived.erase(index->result);
+            } else if (
+                const auto* unary =
+                    std::get_if<MirUnaryInst>(&inst)) {
+                derived.erase(unary->result);
+            } else if (
+                const auto* binary =
+                    std::get_if<MirBinaryInst>(&inst)) {
+                derived.erase(binary->result);
+            } else if (
+                const auto* choice =
+                    std::get_if<MirChoiceMakeInst>(&inst)) {
+                derived.erase(choice->result);
+            } else if (
+                const auto* scan =
+                    std::get_if<MirScanInitInst>(&inst)) {
+                if (!scan->itemName.empty()) {
+                    derived.erase(identity(
+                        scan->itemBindingKey, scan->itemName));
+                }
+                if (!scan->indexName.empty()) {
+                    derived.erase(identity(
+                        scan->indexBindingKey, scan->indexName));
+                }
+            } else if (
+                const auto* tryInst =
+                    std::get_if<MirTryInst>(&inst)) {
+                // The ok binding is defined for the continuation
+                // and the fail binding only on the fail edge; a
+                // derived scrutinee is classified as an escape
+                // below, so both payload identities are clean,
+                // and killing both keeps a loop-carried identity
+                // from a previous iteration out of either path.
+                derived.erase(
+                    identity(tryInst->okBindingKey, tryInst->okName));
+                derived.erase(identity(
+                    tryInst->failBindingKey, tryInst->failName));
+            }
+        };
+        // The derived set an edge carries into its target. Edge
+        // definitions kill the identities they bind: pick case
+        // payloads and scan item/index are fresh values
+        // extracted from a scrutinee or iterable whose own
+        // derived use is classified as an escape at the
+        // defining instruction. The try fail edge is mid-block,
+        // so it snapshots the set at the try instruction, not
+        // at block end -- a rebind after the try in the same
+        // block must not kill (or create) the identity the
+        // fail path carries.
+        const auto edgeOut = [&](const MirEdge& edge) {
+            Derived derived;
+            if (edge.kind == MirEdgeKind::TryFail) {
+                derived = in[edge.from];
+                const MirBlock& from = function.blocks[edge.from];
+                if (from.insts.empty()) {
+                    return derived;
+                }
+                const size_t last =
+                    std::min(edge.instIndex, from.insts.size() - 1);
+                for (size_t n = 0; n <= last; ++n) {
+                    step(derived, edge.from, n);
+                }
+                return derived;
+            }
+            derived = out[edge.from];
+            const MirBlock& from = function.blocks[edge.from];
+            if (edge.instIndex >= from.insts.size()) {
+                return derived;
+            }
+            const MirInst& inst = from.insts[edge.instIndex];
+            if (edge.kind == MirEdgeKind::PickCase) {
+                if (const auto* pick =
+                        std::get_if<MirPickInst>(&inst);
+                    pick != nullptr &&
+                    edge.caseIndex < pick->cases.size()) {
+                    const MirPickCase& item =
+                        pick->cases[edge.caseIndex];
+                    for (size_t i = 0; i < item.bindings.size();
+                         ++i) {
+                        derived.erase(identity(
+                            i < item.bindingKeys.size()
+                                ? item.bindingKeys[i]
+                                : std::string{},
+                            item.bindings[i]));
+                    }
+                }
+            } else if (
+                edge.kind == MirEdgeKind::ScanBody ||
+                edge.kind == MirEdgeKind::ScanExit) {
+                if (const auto* scan =
+                        std::get_if<MirScanInst>(&inst)) {
+                    if (!scan->itemName.empty()) {
+                        derived.erase(identity(
+                            scan->itemBindingKey, scan->itemName));
+                    }
+                    if (!scan->indexName.empty()) {
+                        derived.erase(identity(
+                            scan->indexBindingKey,
+                            scan->indexName));
+                    }
+                }
+            }
+            return derived;
+        };
+        // Forward may-dataflow to the least fixpoint. Every
+        // transfer is a positive boolean function of the input
+        // set (an identity survives, is generated from a
+        // derived source, or is killed by a definition whose
+        // source is not derived), so growing in/out by union
+        // converges to that fixpoint.
         bool changed = true;
         while (changed) {
             changed = false;
-            for (const MirBlock& block : function.blocks) {
-                for (const MirInst& inst : block.insts) {
-                    const auto isDerived = [&](const MirValue& value) {
-                        return derived.contains(valueIdentity(value));
-                    };
-                    const auto propagate = [&](const std::string& target) {
-                        if (!target.empty() &&
-                            derived.insert(target).second) {
-                            changed = true;
+            for (const size_t b : cfg.reversePostOrder) {
+                Derived nextIn;
+                if (b == 0 && !creation.has_value()) {
+                    nextIn.insert(seed);
+                }
+                for (const size_t edgeIndex : cfg.predecessors[b]) {
+                    const MirEdge& edge = cfg.edges[edgeIndex];
+                    if (!edge.to.has_value() ||
+                        !cfg.reachable[edge.from]) {
+                        continue;
+                    }
+                    Derived pred = edgeOut(edge);
+                    nextIn.insert(pred.begin(), pred.end());
+                }
+                const size_t inBefore = in[b].size();
+                in[b].insert(nextIn.begin(), nextIn.end());
+                if (in[b].size() != inBefore) {
+                    changed = true;
+                }
+                Derived nextOut = in[b];
+                for (size_t n = 0;
+                     n < function.blocks[b].insts.size(); ++n) {
+                    step(nextOut, b, n);
+                }
+                const size_t outBefore = out[b].size();
+                out[b].insert(nextOut.begin(), nextOut.end());
+                if (out[b].size() != outBefore) {
+                    changed = true;
+                }
+            }
+        }
+        // Final classification pass over reachable blocks with
+        // the derived set at each instruction point.
+        for (const size_t b : cfg.reversePostOrder) {
+            Derived derived = in[b];
+            const MirBlock& block = function.blocks[b];
+            for (size_t n = 0; n < block.insts.size(); ++n) {
+                const MirInst& inst = block.insts[n];
+                const auto isDerived = [&](const MirValue& value) {
+                    return derived.contains(valueIdentity(value));
+                };
+                const auto forwards =
+                    [&](const CalleeResolution& callee, size_t param) {
+                        if (forwardingQueries != nullptr &&
+                            !callee.optimistic) {
+                            for (const size_t index :
+                                 callee.instances) {
+                                forwardingQueries->emplace_back(
+                                    index, param);
+                            }
                         }
+                        return forwardsSafely(callee, param);
                     };
-                    if (const auto* binding =
-                            std::get_if<MirBindingInst>(&inst)) {
-                        if (binding->init.has_value() &&
-                            isDerived(*binding->init)) {
-                            propagate(identity(
-                                binding->bindingKey, binding->name));
-                        }
-                    } else if (
-                        const auto* store = std::get_if<MirStoreInst>(&inst)) {
-                        if (isDerived(store->value)) {
-                            if (store->throughBorrow) {
+                if (const auto* store =
+                        std::get_if<MirStoreInst>(&inst)) {
+                    if (store->throughBorrow &&
+                        isDerived(store->value)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* call =
+                        std::get_if<MirCallInst>(&inst)) {
+                    const std::string tag =
+                        call->builtinTag.value_or("");
+                    if (tag == "Closure.call") {
+                        // Calling the derived closure is the
+                        // local use; handing it to another
+                        // closure as an argument is not: that
+                        // closure's parameter is unknown here,
+                        // exactly as admission treats it.
+                        for (const MirValue& arg : call->args) {
+                            if (isDerived(arg)) {
                                 return true;
-                            } else {
-                                propagate(identity(
-                                    store->targetBindingKey, store->target));
                             }
                         }
                     } else if (
-                        const auto* call = std::get_if<MirCallInst>(&inst)) {
-                        const std::string tag =
-                            call->builtinTag.value_or("");
-                        if (tag == "Closure.call") {
-                            // Calling the derived closure is the
-                            // local use; handing it to another
-                            // closure as an argument is not: that
-                            // closure's parameter is unknown here,
-                            // exactly as admission treats it.
-                            for (const MirValue& arg : call->args) {
-                                if (isDerived(arg)) {
-                                    return true;
-                                }
+                        tag == "Closure.create" ||
+                        tag == "Closure.create_move") {
+                        // Captured by another closure: the
+                        // derived value now lives in that
+                        // closure's environment.
+                        for (const MirValue& arg : call->args) {
+                            if (isDerived(arg)) {
+                                return true;
                             }
-                            continue;
                         }
-                        if (tag == "Closure.create" ||
-                            tag == "Closure.create_move") {
-                            // Captured by another closure: the
-                            // derived value now lives in that
-                            // closure's environment.
-                            for (const MirValue& arg : call->args) {
-                                if (isDerived(arg)) {
-                                    return true;
-                                }
-                            }
-                            continue;
-                        }
+                    } else {
                         const CalleeResolution callee =
                             tag.empty() || tag == "Generic.call" ||
                                     tag == "Generic.method"
@@ -946,7 +1224,7 @@ struct EscapeAnalysis {
                             // other builtin receiver (push, alloc,
                             // Show, ...) keeps the value.
                             if (tag != "Generic.method" ||
-                                !forwardsSafely(callee, 0)) {
+                                !forwards(callee, 0)) {
                                 return true;
                             }
                         }
@@ -958,96 +1236,110 @@ struct EscapeAnalysis {
                         // aligns arguments with parameters.
                         const size_t paramOffset =
                             tag == "Generic.method" ? 1 : 0;
-                        for (size_t a = 0; a < call->args.size(); ++a) {
-                            if (!isDerived(call->args[a])) {
-                                continue;
-                            }
-                            if (!forwardsSafely(callee, a + paramOffset)) {
+                        for (size_t a = 0; a < call->args.size();
+                             ++a) {
+                            if (isDerived(call->args[a]) &&
+                                !forwards(callee, a + paramOffset)) {
                                 return true;
                             }
                         }
-                    } else if (
-                        const auto* ret = std::get_if<MirReturnInst>(&inst)) {
-                        if (isDerived(ret->value)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* field =
-                            std::get_if<MirStoreFieldInst>(&inst)) {
-                        if (isDerived(field->object) ||
-                            isDerived(field->value)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* index =
-                            std::get_if<MirStoreIndexInst>(&inst)) {
-                        if (isDerived(index->object) ||
-                            isDerived(index->index)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* choice =
-                            std::get_if<MirChoiceMakeInst>(&inst)) {
-                        for (const MirValue& payload : choice->payloads) {
-                            if (isDerived(payload)) {
-                                return true;
-                            }
-                        }
-                    } else if (
-                        const auto* branch =
-                            std::get_if<MirBranchInst>(&inst)) {
-                        if (isDerived(branch->condition)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* scan = std::get_if<MirScanInst>(&inst)) {
-                        if (isDerived(scan->iterable)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* scan =
-                            std::get_if<MirScanInitInst>(&inst)) {
-                        if (isDerived(scan->iterable)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* pick = std::get_if<MirPickInst>(&inst)) {
-                        if (isDerived(pick->value)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* tryInst = std::get_if<MirTryInst>(&inst)) {
-                        if (isDerived(tryInst->value)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* field = std::get_if<MirFieldInst>(&inst)) {
-                        if (isDerived(field->object)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* index = std::get_if<MirIndexInst>(&inst)) {
-                        if (isDerived(index->object) ||
-                            isDerived(index->index)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* unary = std::get_if<MirUnaryInst>(&inst)) {
-                        if (isDerived(unary->operand)) {
-                            return true;
-                        }
-                    } else if (
-                        const auto* binary =
-                            std::get_if<MirBinaryInst>(&inst)) {
-                        if (isDerived(binary->left) ||
-                            isDerived(binary->right)) {
+                    }
+                } else if (
+                    const auto* ret =
+                        std::get_if<MirReturnInst>(&inst)) {
+                    if (isDerived(ret->value)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* field =
+                        std::get_if<MirStoreFieldInst>(&inst)) {
+                    if (isDerived(field->object) ||
+                        isDerived(field->value)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* index =
+                        std::get_if<MirStoreIndexInst>(&inst)) {
+                    // The stored value itself escapes into the
+                    // element, exactly as admission classifies
+                    // it; judging only object/index laundered a
+                    // borrow literal rebound into a slot and
+                    // index-assigned (`fs[0] = f`) past `check`.
+                    if (isDerived(index->object) ||
+                        isDerived(index->index) ||
+                        isDerived(index->value)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* choice =
+                        std::get_if<MirChoiceMakeInst>(&inst)) {
+                    for (const MirValue& payload : choice->payloads) {
+                        if (isDerived(payload)) {
                             return true;
                         }
                     }
-                    // Discard/drop/drop-flag/goto/stop/skip carry
-                    // no derived value operand that can escape:
-                    // dropping the closure cannot keep it alive.
+                } else if (
+                    const auto* branch =
+                        std::get_if<MirBranchInst>(&inst)) {
+                    if (isDerived(branch->condition)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* scan =
+                        std::get_if<MirScanInst>(&inst)) {
+                    if (isDerived(scan->iterable)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* scan =
+                        std::get_if<MirScanInitInst>(&inst)) {
+                    if (isDerived(scan->iterable)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* pick =
+                        std::get_if<MirPickInst>(&inst)) {
+                    if (isDerived(pick->value)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* tryInst =
+                        std::get_if<MirTryInst>(&inst)) {
+                    if (isDerived(tryInst->value)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* field =
+                        std::get_if<MirFieldInst>(&inst)) {
+                    if (isDerived(field->object)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* index =
+                        std::get_if<MirIndexInst>(&inst)) {
+                    if (isDerived(index->object) ||
+                        isDerived(index->index)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* unary =
+                        std::get_if<MirUnaryInst>(&inst)) {
+                    if (isDerived(unary->operand)) {
+                        return true;
+                    }
+                } else if (
+                    const auto* binary =
+                        std::get_if<MirBinaryInst>(&inst)) {
+                    if (isDerived(binary->left) ||
+                        isDerived(binary->right)) {
+                        return true;
+                    }
                 }
+                // Binding/local store/discard/drop/goto/stop/
+                // skip carry no derived value operand that can
+                // escape: dropping the closure cannot keep it
+                // alive.
+                step(derived, b, n);
             }
         }
         return false;
@@ -1065,24 +1357,80 @@ struct EscapeAnalysis {
     // and the summary is only consulted for a borrow-closure
     // argument, which type checking only admits where a closure
     // value fits.
+    //
+    // Worklist form: each non-escaping evaluation records the
+    // (callee instance, parameter) pairs it forwarded a derived
+    // value to, and a parameter flipping to escaping
+    // re-evaluates only its recorded dependents. A forwarding
+    // chain of any length therefore costs one evaluation per
+    // hop per flip instead of a full rescan per hop, which is
+    // what lets the instance breadth cap sit far above the old
+    // 256 without a quadratic check on chain-shaped programs.
     void computeParamEscapes() {
-        bool changed = true;
-        while (changed) {
-            changed = false;
-            for (size_t i = 0; i < instances.size(); ++i) {
-                const MirFunction& function =
-                    *functions[instances[i].function].function;
-                for (size_t p = 0; p < function.params.size(); ++p) {
-                    if (instances[i].paramEscapes[p]) {
-                        continue;
+        using ParamRef = std::pair<size_t, size_t>;
+        std::map<ParamRef, std::set<ParamRef>> dependents;
+        std::deque<ParamRef> work;
+        std::set<ParamRef> queued;
+        const auto enqueue = [&](ParamRef ref) {
+            if (ref.first < instances.size() &&
+                ref.second <
+                    instances[ref.first].paramEscapes.size() &&
+                !instances[ref.first].paramEscapes[ref.second] &&
+                queued.insert(ref).second) {
+                work.push_back(ref);
+            }
+        };
+        // Callees are discovered after their callers, so
+        // evaluating in reverse discovery order settles most
+        // summaries before the parameters forwarding to them.
+        for (size_t i = instances.size(); i-- > 0;) {
+            for (size_t p = 0;
+                 p < instances[i].paramEscapes.size(); ++p) {
+                enqueue({i, p});
+            }
+        }
+        std::vector<ParamRef> queries;
+        size_t knownInstances = instances.size();
+        while (!work.empty()) {
+            const ParamRef ref = work.front();
+            work.pop_front();
+            queued.erase(ref);
+            const size_t i = ref.first;
+            const size_t p = ref.second;
+            if (i >= instances.size() ||
+                instances[i].paramEscapes[p]) {
+                continue;
+            }
+            const MirFunction& function =
+                *functions[instances[i].function].function;
+            const std::string seed = identity(
+                function.params[p].bindingKey,
+                function.params[p].name);
+            queries.clear();
+            const bool escapes = derivedValueEscapes(
+                i, seed, std::nullopt, &queries);
+            // Resolution during evaluation can still discover
+            // an instance discovery did not reach; summarize it
+            // too instead of leaving its parameters optimistic.
+            while (knownInstances < instances.size()) {
+                const size_t fresh = knownInstances++;
+                for (size_t q = 0;
+                     q < instances[fresh].paramEscapes.size();
+                     ++q) {
+                    enqueue({fresh, q});
+                }
+            }
+            if (escapes) {
+                instances[i].paramEscapes[p] = 1;
+                const auto found = dependents.find(ref);
+                if (found != dependents.end()) {
+                    for (const ParamRef dependent : found->second) {
+                        enqueue(dependent);
                     }
-                    const std::string seed = identity(
-                        function.params[p].bindingKey,
-                        function.params[p].name);
-                    if (derivedValueEscapes(i, seed)) {
-                        instances[i].paramEscapes[p] = 1;
-                        changed = true;
-                    }
+                }
+            } else {
+                for (const ParamRef query : queries) {
+                    dependents[query].insert(ref);
                 }
             }
         }
@@ -1196,7 +1544,9 @@ std::vector<MirFinding> checkMirClosureEscapes(
                     continue;
                 }
                 const auto* call = std::get_if<MirCallInst>(&inst);
-                if (!analysis.derivedValueEscapes(i, *call->result)) {
+                if (!analysis.derivedValueEscapes(
+                    i, *call->result,
+                    std::pair<size_t, size_t>{b, n})) {
                     continue;
                 }
                 reported.insert({functionIndex, {b, n}});

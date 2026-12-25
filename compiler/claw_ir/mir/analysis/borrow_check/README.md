@@ -62,12 +62,43 @@ menyimpan borrow-nya melampaui statement/konstruk pembuatnya
 tetap `temporary-borrow-escape` definite (item scan yang
 di-assign ke binding luar kini tertangkap di gerbang ini
 juga, sebelumnya item ber-root dirinya sendiri dan lolos
-diam-diam). Yang masih dihitung untracked hanya sumber yang
+diam-diam). Sumber provenance yang di-stamp sejak 25 Des
+2026 (slice stamp provenance): hasil operator borrow
+(`a + b -> Str/Span/Maybe[Span]/Result[ref T, ArenaError]`
+adalah call method implisit — sumber eksak operand terbukti,
+statis terbukti, atau may-set kandidat kedua operand
+bertipe borrow; sebelumnya tanpa stamp sama sekali, mutasi
+owner sumber di bawah hasil operator lolos `check` dan
+rebind dari hasil operator mempertahankan owner lama),
+proyeksi field/index yang hasilnya membawa borrow (field
+view-shape `ref[s] Str`, carrier field, elemen carrier —
+sebelumnya hanya ejaan `ref `/`ref mut ` yang dikenali),
+varian payload-less carrier scoped (`None` dari
+`Maybe[Name[s]]`, statis lewat stamp lowering, bukan
+ejaan), capture carrier closure `move` (capture owned
+adalah environment closure sendiri, tanpa root luar;
+closure tanpa capture tercatat ber-provenance statis), dan
+place kind carrier rekursif (`Maybe[ref T]` semua T,
+`Box[Name[s]]`, `Maybe[Name[s]]`; kontainer/cell owned
+tetap owned). Predikat `typeCarriesBorrow` rekursif yang
+sama memutuskan stamp kandidat call/operator. Frontend
+cerminnya: `borrowCandidateSet` mengenal BinaryExpr
+operator, jadi merge/binding/argumen by-value/scrutinee
+hasil operator mengikat token kandidat yang sama di
+`check`. Yang masih dihitung untracked hanya sumber yang
 benar-benar tidak bisa diikuti (hasil call borrow tanpa
-stamp sumber), dan root yang diketahui dari provenance
-parsial tetap dicek konflik; rebind carrier dari nilai tak
-dikenal ber-root slot temporary tidak membersihkan root
-sebelumnya (union konservatif). Sweep
+stamp sumber; foreign hanya skalar sehingga carrier borrow
+tidak bisa lahir darinya, builtin borrow-return ber-stamp
+receiver eksak/statis/`Default`), dan root yang diketahui
+dari provenance parsial tetap dicek konflik; rebind carrier
+dari nilai tak dikenal ber-root slot temporary tidak
+membersihkan root sebelumnya (union konservatif). Residual
+lapisan MIR yang dijaga frontend pada probe: capture owned
++ carrier campuran pada closure `move` (hasil call yang
+meminjam environment owned hanya terwakili root carrier),
+dan closure ber-capture carrier di dalam kontainer
+(`Vec[fn]` pop — frontend menolak pasangan berbahayanya,
+untracked 0, provenance kontainer-of-fn tidak ditambah). Sweep
 ulang slice closure-call: 1.223 file korpus, 465 mencapai MIR,
 untracked 0, terlacak 830, definite hanya fixture konflik
 yang disengaja + escape closure yang diketahui.
@@ -134,8 +165,12 @@ borrow + argumen ref/carrier/Fn, cermin penjaga
 multi-kandidat frontend), jadi rebind memegang persis root
 kandidat itu dan melepas owner di luar himpunan, sedangkan
 owner kandidat sendiri tetap terikat; hasil tanpa stamp itu
-(foreign/builtin, atau tanpa input kandidat sama sekali)
-tetap tak dikenal dan konservatif. Fixture
+(foreign skalar, atau tanpa input kandidat sama sekali —
+yang terakhir tercatat statis) tetap tak dikenal dan
+konservatif. Stamp statis call hanya untuk return statis
+terbukti body; statis turunan derivasi tanpa bukti jatuh ke
+may-set kandidat, jadi input `Fn` yang capture-nya tak
+terlihat derivasi tetap terikat. Fixture
 `revise_borrow_carrier_rebind_call_candidates` (frontend +
 native exact debug/release) dan empat
 `revise_bad_borrow_carrier_rebind_call_*`; unit MIR

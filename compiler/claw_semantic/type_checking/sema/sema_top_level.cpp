@@ -592,6 +592,14 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             validateForeignType(fn->returnType.get(), signature.returnType, true);
             inForeignSignature = previousInForeignSignature;
             populateFunctionScopeMetadata(signature);
+            if (!fn->isForeignC) {
+                // Seed the conservative every-borrow-input
+                // may-set so recursive and forward-referenced
+                // calls guard every candidate until body
+                // analysis proves the exact subset. A foreign
+                // body is not safe-checked and stays unknown.
+                deriveConservativeViewReturnSource(signature);
+            }
             signature.isDeprecated = fn->hasAnnotation("deprecated");
             if (fn->isForeignC) {
                 if (fn->name == "main") {
@@ -829,6 +837,9 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         : asViewType(targetType, vk);
                 }
                 populateFunctionScopeMetadata(signature);
+                // Conservative may-set seed, as for free
+                // functions above; the body fixpoint narrows it.
+                deriveConservativeViewReturnSource(signature);
 
                 std::string fullMethodName = impl->typeName + "." + method->name;
                 signature.isDeprecated = method->hasAnnotation("deprecated");

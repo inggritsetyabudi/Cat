@@ -398,6 +398,21 @@ for expect in \
     exit 1
   fi
 done
+# Stamped provenance sources: operator Str/Maybe[Span]/
+# static/scan results, a merged operator carrier, a by-value
+# operator temporary, scoped field rebind, view-aggregate
+# choose rebind, and a move-capture closure all root their
+# borrow bindings, so none is untracked. Before the stamps
+# the operator and scoped-field bindings counted untracked
+# (and mutating their source owner passed the gate).
+stamp_fixture="$SCRIPT_DIR/../semantic/fixtures/revise_borrow_carrier_stamp_provenance.cat"
+check_ok "borrow-carrier-stamp-provenance" "$stamp_fixture"
+report="$("$CLAW_EXE" mir-check "$stamp_fixture" 2>&1)"
+if [[ "$report" != *"untracked-borrow-bindings=0"* ]]; then
+  echo "mir-check stamp-provenance fixture has untracked borrow bindings" >&2
+  echo "$report" >&2
+  exit 1
+fi
 mutate_fixture="$SCRIPT_DIR/fixtures/mir-scan-projection-mutate.cat"
 if gate_output="$("$CLAW_EXE" check "$mutate_fixture" 2>&1)"; then
   echo "check scan-projection mutate unexpectedly passed" >&2

@@ -236,5 +236,6 @@ void testMustEnterScanRebind();
 void testClosureCallProvenance();
 void testTemporaryBorrowEscape();
 void testAnonymousTemporaryProvenance();
+void testStampedProvenanceSources();
 
 } // namespace claw::frontend::mir_analysis_tests

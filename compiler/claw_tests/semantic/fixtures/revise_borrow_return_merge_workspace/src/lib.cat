@@ -1,0 +1,32 @@
+// Share multi-source returns: the export summary carries
+// the exact may-set across the module boundary, for a
+// free fn, a method (receiver + argument), and a generic.
+share shape Holder {
+    share values: Vec[Int32]
+    share value: Int32
+}
+
+implements Holder {
+    share fn view_or(self: ref, other: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+        return if flag { Some(self.values.span()) } else { Some(other.span()) }
+    }
+}
+
+share fn pick2(a: ref Vec[Int32], b: ref Vec[Int32], _: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+
+share fn pick_g[T](a: ref Vec[T], b: ref Vec[T], _: ref Vec[T], flag: Bool) -> Maybe[Span[T]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+
+share fn make_holder() -> Holder {
+    return Holder { values: vec[1], value: 41 }
+}
+
+// Recursive share return: the export walk's least fixpoint
+// excludes `c`, which no base return can reach.
+share fn pick_rec(a: ref Vec[Int32], b: ref Vec[Int32], c: ref Vec[Int32], n: Int32) -> Maybe[Span[Int32]] {
+    if n == 0 { return Some(a.span()) }
+    return pick_rec(ref b, ref a, ref c, n - 1)
+}

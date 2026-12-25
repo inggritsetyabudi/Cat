@@ -1,0 +1,13 @@
+// Per-literal precision across `share`: a borrow-capture
+// literal into the shared call-only parameter and a `move`
+// literal into the shared storing parameter, plus the shared
+// creator's own pair. None of these may be rejected; the
+// swapped mirror is revise_bad_closure_literal_share_store.
+import src.lib.{ apply, store, probe }
+fn main() -> Int32 {
+    val base = 10
+    println(apply(|x: Int32| x + base))
+    println(store(move |x: Int32| x + base + 1)[0](1))
+    println(probe(base))
+    return 0
+}

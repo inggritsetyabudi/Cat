@@ -47,8 +47,10 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
     currentFunction = nullptr;
     currentSignature = nullptr;
     implicitTailExpr = nullptr;
-    currentViewReturnSourceParam.reset();
+    currentViewReturnSources = ViewSourceExpr{};
     currentViewReturnSeen = false;
+    currentViewReturnNode = nullptr;
+    viewReturnEquations.clear();
     loopDepth = 0;
     rawDepth = 0;
     activeNamedScopes.clear();
@@ -137,6 +139,11 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
     for (auto& decl : module->declarations) {
         analyzeDecl(decl.get());
     }
+
+    // Every local body is analyzed: narrow each carrier
+    // return summary from the conservative every-input set
+    // to the exact proven may-set of its return equation.
+    refineViewReturnSummaries();
 
     exitSemanticScope();
 

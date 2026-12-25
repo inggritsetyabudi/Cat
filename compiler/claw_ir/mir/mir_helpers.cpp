@@ -86,25 +86,37 @@ MirPlaceKind mirPlaceKind(const ResolvedType* type) {
         return type->viewKind == "ref mut" ? MirPlaceKind::RefMut
                                         : MirPlaceKind::Ref;
     }
-    // Borrow carriers mirror isBorrowCarrierType in the AST pass:
-    // Span, Maybe[ref Str], Maybe[Span[T]], Result[ref T, ArenaError],
-    // and scoped view shapes copy without moving an owner.
-    if (!type->scopeName.empty() || !type->viewScope.empty() ||
-        type->name == "Span" ||
-        (type->name == "Maybe" && type->params.size() == 1 &&
-         ((type->params.front().name == "Str" &&
-           type->params.front().isView() &&
-           type->params.front().viewKind == "ref" &&
-           type->params.front().params.empty()) ||
-          (type->params.front().name == "Span" &&
-           !type->params.front().isView() &&
-           type->params.front().params.size() == 1))) ||
-        (type->name == "Result" && type->params.size() == 2 &&
-         type->params.front().isView() &&
-         type->params.front().viewScope.empty() &&
-         type->params[1].name == "ArenaError" &&
-         type->params[1].params.empty() &&
-         type->params[1].viewKind.empty())) {
+    // Borrow carriers copy without moving an owner: Span,
+    // Maybe[ref T] for every T, Maybe[Span[T]],
+    // Result[ref T, ArenaError], scoped view shapes, and a
+    // generic aggregate instantiated with one of those
+    // (`Box[Name[s]]`, `Maybe[Name[s]]`) -- recursively, any
+    // aggregate part of which carries a borrow. An owned
+    // container or cell holding such a part (Vec/Set/Map/
+    // Queue/Arena/Pool/Anchor) is still an owned place: its
+    // buffer moves and drops, and its element provenance is
+    // recorded at production, not by the place kind. A
+    // function value and an Id[T] handle are likewise not
+    // carriers by type alone.
+    const bool ownedContainer =
+        type->name == "Vec" || type->name == "Set" ||
+        type->name == "Map" || type->name == "Queue" ||
+        type->name == "Arena" || type->name == "Pool" ||
+        type->name == "Anchor" || type->name == "Fn" ||
+        type->name == "Id";
+    if (!ownedContainer &&
+        (!type->scopeName.empty() || !type->viewScope.empty() ||
+         type->name == "Span" ||
+         std::any_of(
+             type->params.begin(), type->params.end(),
+             [](const ResolvedType& param) {
+                 return mirPlaceKind(&param) ==
+                         MirPlaceKind::Ref ||
+                     mirPlaceKind(&param) ==
+                         MirPlaceKind::RefMut ||
+                     mirPlaceKind(&param) ==
+                         MirPlaceKind::Carrier;
+             }))) {
         return MirPlaceKind::Carrier;
     }
     if (type->isOwned()) {
@@ -348,6 +360,14 @@ void stampBorrowRoot(
         : object.borrowPath + "." + segment;
 }
 
+void stampBorrowPlaceKind(MirValue& result, const ResolvedType* type) {
+    const MirPlaceKind kind = mirPlaceKind(type);
+    if (kind == MirPlaceKind::Ref || kind == MirPlaceKind::RefMut ||
+        kind == MirPlaceKind::Carrier) {
+        result.placeKind = kind;
+    }
+}
+
 bool hasBorrowedStorage(const ResolvedType& type) {
     if (type.isView() || !type.scopeName.empty() || !type.viewScope.empty() || type.name == "Span") {
         return true;
@@ -387,8 +407,7 @@ bool methodReturnsBorrowFromReceiver(const MethodSignature& method) {
     // SIZE_MAX is a static/literal source: it borrows no owner,
     // so it is not a receiver borrow (lowering stamps it static).
     const bool selfSource = method.function.receiverType.has_value() &&
-        ((method.function.viewReturnSourceParam.has_value() &&
-          *method.function.viewReturnSourceParam == 0) ||
+        (method.function.viewReturnSourceIncludes(0) ||
          (method.function.scopeReturnSourceParam.has_value() &&
           *method.function.scopeReturnSourceParam == 0));
     return method.viewReturnFromReceiver || selfSource;
@@ -405,17 +424,21 @@ bool callReturnsBorrowFromArgument(
         method && method->function.receiverType.has_value()
             ? argumentIndex + 1
             : argumentIndex;
+    // Any source in the return may-set naming this
+    // argument counts; the scope index counts explicit
+    // arguments directly.
     return (signature &&
-            ((signature->viewReturnSourceParam.has_value() && *signature->viewReturnSourceParam == sourceIndex) ||
-             (signature->scopeReturnSourceParam.has_value() && *signature->scopeReturnSourceParam == sourceIndex))) ||
+            (signature->viewReturnSourceIncludes(sourceIndex) ||
+             (signature->scopeReturnSourceParam.has_value() && *signature->scopeReturnSourceParam == argumentIndex))) ||
         (method && method->viewReturnSourceArg.has_value() && *method->viewReturnSourceArg == argumentIndex);
 }
 
 bool callReturnsStaticBorrow(const FunctionSignature* signature) {
+    // A proven empty may-set, or a conservative empty set
+    // (no borrow-typed input exists for a safe body to
+    // return a borrow of), borrows no owner.
     return signature &&
-        ((signature->viewReturnSourceParam.has_value() &&
-          *signature->viewReturnSourceParam ==
-              std::numeric_limits<size_t>::max()) ||
+        (signature->viewReturnIsStatic() ||
          (signature->scopeReturnSourceParam.has_value() &&
           *signature->scopeReturnSourceParam ==
               std::numeric_limits<size_t>::max()));

@@ -11,6 +11,33 @@ namespace claw::frontend {
 
 using namespace ownership_detail;
 
+namespace {
+
+// Whether two tracked types differ in their Fn category tree
+// (borrow View vs move Owned vs non-capturing Plain at any Fn
+// node). A loop back edge that only changes the literal a
+// closure slot holds still changes the next iteration's
+// consume/drop decisions, so it counts as an entry difference
+// for the re-validation pass.
+bool fnCategoryTreeDiffers(const ResolvedType& left,
+                           const ResolvedType& right) {
+    if (left.name != right.name ||
+        left.params.size() != right.params.size()) {
+        return false;
+    }
+    if (left.name == "Fn" && left.category != right.category) {
+        return true;
+    }
+    for (size_t i = 0; i < left.params.size(); ++i) {
+        if (fnCategoryTreeDiffers(left.params[i], right.params[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIteration,
                                          LoopEntry entry) {
     const auto baseline = varStates;
@@ -90,7 +117,8 @@ void OwnershipChecker::checkRepeatedBody(const std::function<void()>& runIterati
         if (state.storageState != before.storageState ||
             state.activeBorrows != before.activeBorrows ||
             state.lexicalBorrow != before.lexicalBorrow ||
-            state.isStaticBorrow != before.isStaticBorrow) {
+            state.isStaticBorrow != before.isStaticBorrow ||
+            fnCategoryTreeDiffers(state.type, before.type)) {
             entryDiffers = true;
             break;
         }
@@ -557,6 +585,20 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 state.storageState = StorageState::Initialized;
                 if (!writeThroughCarrier) {
                     state.isStaticBorrow = isStaticBorrowExpr(assign->value.get());
+                    // The slot now holds the assigned literal:
+                    // its Fn category follows the value, not
+                    // the declaration. Without this a slot
+                    // declared with a move literal and rebound
+                    // to a borrow literal stayed Owned, so a
+                    // call-only use consumed it and the loop
+                    // back edge reported possibly-moved instead
+                    // of letting the escape gate judge the
+                    // borrow literal (and the reverse rebind
+                    // stayed View, so a stored move literal was
+                    // never consumed).
+                    if (assign->op == "=") {
+                        copyFnCategories(state.type, assignedValueType);
+                    }
                 }
             }
             return;

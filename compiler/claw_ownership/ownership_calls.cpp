@@ -46,12 +46,42 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
     if (!signature && !methodSignature.has_value()) {
         // Calling a closure / fn-typed value: owned parameters
         // consume their arguments, borrowed parameters do not.
+        // A borrow-carrier argument (a merge temporary, a
+        // `ref mut` place) is held across the remaining
+        // arguments and the call exactly as on the signature
+        // path below: the callee receives every argument at
+        // once, so a later `ref mut`/move argument aliasing a
+        // candidate owner conflicts, and a carrier evaluated
+        // after a `ref mut` argument conflicts with the token
+        // that argument still holds. Without the guard both
+        // orders passed `check` (audit i26).
         const ResolvedType calleeType = typeOfExpr(call->callee.get());
+        struct HeldArg {
+            Expr* expr;
+            ResolvedType type;
+        };
+        std::vector<HeldArg> heldArgs;
         for (size_t i = 0; i < call->args.size(); ++i) {
-            const bool consume = calleeType.name == "Fn" &&
-                i + 1 < calleeType.params.size() &&
-                calleeType.params[i].isOwned();
-            checkExpr(call->args[i].get(), consume);
+            Expr* arg = call->args[i].get();
+            const ResolvedType paramType =
+                calleeType.name == "Fn" &&
+                        i + 1 < calleeType.params.size()
+                    ? calleeType.params[i]
+                    : makeUnknownType();
+            const ResolvedType argType = typeOfExpr(arg);
+            if (isBorrowCarrierType(paramType) ||
+                isBorrowCarrierType(argType)) {
+                const ResolvedType guardType =
+                    isBorrowCarrierType(paramType) ? paramType : argType;
+                checkExpr(arg, false);
+                acquireView(arg, guardType);
+                heldArgs.push_back({arg, guardType});
+            } else {
+                checkExpr(arg, paramType.isOwned());
+            }
+        }
+        for (auto it = heldArgs.rbegin(); it != heldArgs.rend(); ++it) {
+            releaseView(it->expr, it->type);
         }
         return;
     }
@@ -154,7 +184,18 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         const ResolvedType paramType = i < signature->paramTypes.size() ? signature->paramTypes[i] : makeUnknownType();
         Expr* arg = call->args[i].get();
 
-        if (isBorrowCarrierType(paramType)) {
+        // The parameter spelling may be a generic `T` the
+        // instantiation bound to a carrier/view: the argument
+        // value still borrows its candidate owners for the
+        // call, so guard by the argument's actual type when
+        // the parameter type does not name the carrier
+        // (`gpair[Maybe[Span[Int32]]](merge, ref mut b)`
+        // passed `check` and build before audit i26).
+        const ResolvedType argType = typeOfExpr(arg);
+        if (isBorrowCarrierType(paramType) ||
+            isBorrowCarrierType(argType)) {
+            const ResolvedType guardType =
+                isBorrowCarrierType(paramType) ? paramType : argType;
             // Evaluate the argument first, then acquire its
             // borrow: the argument value (and the borrow it
             // carries) only exists once evaluation finishes.
@@ -169,8 +210,8 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
             // downgrade evaluated under an already-live shared
             // argument still conflicts inside its own call.
             checkExpr(arg, false);
-            acquireView(arg, paramType);
-            borrowedArgs.push_back({arg, paramType});
+            acquireView(arg, guardType);
+            borrowedArgs.push_back({arg, guardType});
         } else {
             checkExpr(arg, paramType.isOwned());
         }

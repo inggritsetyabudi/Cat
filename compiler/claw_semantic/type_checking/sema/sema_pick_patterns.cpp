@@ -3,6 +3,7 @@
 #include "claw_frontend/ast/ast.h"
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -235,6 +236,37 @@ bool SemanticAnalyzer::validatePickPattern(
 
     const ChoiceInfo* choiceInfo = lookupChoiceForType(type);
 
+    // Name the exact spelling on a case-only miss, and the
+    // owning choice when the pattern is another choice's
+    // case, so a conflicting pattern teaches which side to
+    // change instead of only naming the anchored type.
+    const auto unknownVariantHint = [this, choiceInfo,
+                                     &type](const std::string& name) {
+        if (choiceInfo) {
+            const auto folded = [](const std::string& text) {
+                std::string lower = text;
+                for (char& ch : lower) {
+                    ch = static_cast<char>(
+                        std::tolower(static_cast<unsigned char>(ch)));
+                }
+                return lower;
+            };
+            for (const std::string& variant : choiceInfo->variantOrder) {
+                if (variant != name && folded(variant) == folded(name)) {
+                    return " Did you mean '" + variant +
+                           "'? Cases are case-sensitive.";
+                }
+            }
+        }
+        for (const auto& owner : bareCaseOwners(name)) {
+            if (owner.first != type.name) {
+                return " '" + name + "' is a case of choice '" +
+                       owner.first + "', not '" + type.name + "'.";
+            }
+        }
+        return std::string();
+    };
+
     if (pattern->kind == PickPatternKind::Binding) {
         if (choiceInfo && choiceInfo->variants.count(pattern->name) != 0) {
             // Bare payload-free variant tag, e.g. `Ok(None)`.
@@ -253,7 +285,8 @@ bool SemanticAnalyzer::validatePickPattern(
                 pattern->span,
                 "Unknown choice variant '" + pattern->name + "' for type '" + type.name +
                     "'. Hint: a name in a choice `pick` must be a variant of '" + type.name +
-                    "'; use the '_' catch-all branch to handle every remaining value.", "CAT0108");
+                    "'; use the '_' catch-all branch to handle every remaining value." +
+                    unknownVariantHint(pattern->name), "CAT0108");
             return false;
         }
         if (!startsWithLowercase(pattern->name)) {
@@ -262,7 +295,8 @@ bool SemanticAnalyzer::validatePickPattern(
                     pattern->span,
                     "Unknown choice variant '" + pattern->name + "' for type '" + type.name +
                         "'. Hint: a name in a choice `pick` must be a variant of '" + type.name +
-                        "'; binding names start with a lowercase letter, and '_' discards the value.", "CAT0108");
+                        "'; binding names start with a lowercase letter, and '_' discards the value." +
+                        unknownVariantHint(pattern->name), "CAT0108");
             } else {
                 reportError(
                     pattern->span,
@@ -303,7 +337,8 @@ bool SemanticAnalyzer::validatePickPattern(
             pattern->span,
             "Unknown choice variant '" + pattern->name + "' for type '" + type.name +
                 "'. Hint: a name in a choice `pick` must be a variant of '" + type.name +
-                "'; use the '_' catch-all branch to handle every remaining value.", "CAT0108");
+                "'; use the '_' catch-all branch to handle every remaining value." +
+                unknownVariantHint(pattern->name), "CAT0108");
         return false;
     }
     const auto& payloadTypes = variantIt->second.payloadTypes;
@@ -550,6 +585,8 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
     };
 
     std::vector<ResolvedType> branchTypes;
+    const FnCategoryState entryCategories = snapshotFnCategories();
+    std::vector<FnCategoryState> branchEnds;
     std::vector<PatternRow> previousRows;
     bool wildcardSeen = false;
     bool bindingSeen = false;
@@ -649,23 +686,38 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
             isIrrefutablePattern(branch.pattern.get())) {
             tupleIrrefutableSeen = true;
         }
-        if (branch.pattern) {
+        // An invalid pattern (unknown variant, wrong payload
+        // count) already carries its CAT0108; keeping it out
+        // of the matrix stops it reading as a wildcard row
+        // that makes every later branch unreachable.
+        if (branch.pattern && patternValid) {
             previousRows.push_back(PatternRow{branch.pattern.get()});
         }
 
+        // Each branch starts from the entry slot categories:
+        // one branch rebinding a slot to a borrow literal must
+        // not poison the next branch's reading of it, and the
+        // merge below joins exactly the branch ends.
+        restoreFnCategories(entryCategories);
         enterSemanticScope();
         branch.bindings.clear();
         branch.bindingKeys.clear();
         for (auto& [node, bindingType] : bindings) {
             branch.bindings.push_back(node->name);
             branch.bindingKeys.emplace_back();
+            // A borrow-carrying payload borrows exactly
+            // what the scrutinee carrier borrows, so
+            // returning or re-wrapping it forwards the
+            // scrutinee's whole may-set.
             defineVariable(
                 node->name,
                 patternValid ? bindingType : makeUnknownType(),
                 false,
                 "Duplicate pick binding: " + node->name,
                 node->span,
-                std::nullopt,
+                patternValid && typeCarriesBorrow(bindingType)
+                    ? resolveViewSources(scrutinee)
+                    : std::nullopt,
                 nullptr,
                 &node->backendBindingKey);
             branch.bindingKeys.back() = node->backendBindingKey;
@@ -673,15 +725,23 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
         ++conditionalDepth;
         if (valueRequired) {
             branchTypes.push_back(analyzeBlockValue(branch.body.get(), expectedType));
+            if (branchTypes.back().name != "Never") {
+                branchEnds.push_back(snapshotFnCategories());
+            }
         } else {
             analyzeBlock(branch.body.get());
+            if (!blockDefinitelyTerminates(branch.body.get())) {
+                branchEnds.push_back(snapshotFnCategories());
+            }
         }
         --conditionalDepth;
         exitSemanticScope();
     }
 
+    bool exhaustive = wildcardSeen || tupleIrrefutableSeen;
     if (allPatternsValid && !wildcardSeen && (choiceInfo || tupleValue)) {
         const auto missing = witness(previousRows, std::vector<ResolvedType>{pickedType});
+        exhaustive = exhaustive || !missing.has_value();
         if (missing && !missing->empty()) {
             const std::string missingCase = missing->front();
             if (choiceInfo) {
@@ -700,6 +760,10 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
         }
     }
 
+    // A non-exhaustive pick may fall through with the entry
+    // categories; an exhaustive one merges exactly its branch
+    // ends (terminating branches excluded above).
+    joinFnCategories(entryCategories, branchEnds, !exhaustive);
     return branchTypes;
 }
 

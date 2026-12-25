@@ -1,0 +1,17 @@
+// A ref mut argument aliasing the second source of a
+// by-value multi-source temporary conflicts.
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+fn pick2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+fn take(m: Maybe[Span[Int32]], x: ref mut Vec[Int32]) -> Int32 {
+    return read_maybe(m) + x.len() as Int32
+}
+fn main() -> Int32 {
+    var a = vec[1]
+    var b = vec[2]
+    println(take(pick2(ref a, ref b, a.len() == 9), ref mut b))
+    return 0
+}

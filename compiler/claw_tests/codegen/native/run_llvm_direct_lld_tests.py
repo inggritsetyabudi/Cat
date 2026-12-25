@@ -203,6 +203,25 @@ def main() -> int:
                 runner.results["cases"][f"{mode}/{name}"] = "exact"
         check_elf(runner, runner.artifacts / "lld-debug-single-file.exe")
 
+        # Release LLVM/LLD dead-code elimination (25 Des 2026):
+        # function/data sections + --gc-sections must actually drop
+        # unreachable runtime helpers from a scalar release binary,
+        # while the stack guard root survives. Debug keeps the full
+        # runtime. This is link-time DCE, distinct from Cat's
+        # CAT0301 frontend dead-code diagnostic.
+        release_bytes = (runner.artifacts / "lld-release-single-file.exe").read_bytes()
+        debug_bytes = (runner.artifacts / "lld-debug-single-file.exe").read_bytes()
+        for dropped in (b"claw.runtime.arena.new", b"claw.runtime.string.alloc",
+                        b"claw.runtime.closure.alloc"):
+            if dropped in release_bytes:
+                raise Failure(f"release gc-sections kept unreachable {dropped!r}")
+            if dropped not in debug_bytes:
+                raise Failure(f"debug binary unexpectedly dropped {dropped!r}")
+        if b"claw.runtime.stack_guard.install" not in release_bytes:
+            raise Failure("release gc-sections dropped the stack guard root")
+        runner.results["release-gc-sections"] = (
+            "unreachable runtime helpers dropped, stack guard kept")
+
         # Product default: no --native-backend flag is llvm-direct-lld.
         # PATH holds only spies, so any external clang/linker use fails.
         for name in ("single-file", "string-owner", "foreign-c-wrappers",

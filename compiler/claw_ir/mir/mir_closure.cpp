@@ -70,7 +70,7 @@ MirValue lowerClosureExpr(
             closure->isMove ? "Closure.create_move" : "Closure.create"},
         std::nullopt, std::nullopt,
         context.function.moduleName + "::" + outlinedName,
-        std::nullopt, false};
+        std::nullopt, {}, false};
     for (const MirValue& capture : create.args) {
         create.argParamKinds.push_back(
             capture.useKind == MirUseKind::Move

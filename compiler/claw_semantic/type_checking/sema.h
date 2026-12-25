@@ -55,6 +55,22 @@ struct NamedBorrowScope {
 // the cases are checked against, exactly as an annotation
 // would supply it. `scope` and the depths are captured where
 // the expression sits, so resolution re-enters that context.
+// Flow-current closure-capture categories of the visible
+// Fn-carrying variable symbols: one category tree (preorder
+// over ResolvedType::params) per symbol. The `fn(A) -> R` type
+// does not distinguish borrow from move captures, so a slot's
+// category is the may-borrow provenance of the literal it
+// currently holds -- View for a borrow capture, Owned for a
+// `move` capture, Plain for a non-capturing closure or a
+// parameter -- updated on assignment and joined at branch
+// merges, never a snapshot of the declaration. Two literals
+// sharing one slot in sequence keep separate fates: rebinding
+// a borrow slot to a `move` literal makes a later store legal,
+// and rebinding a `move` slot to a borrow literal makes the
+// same store CAT0114.
+using FnCategoryState =
+    std::vector<std::pair<std::shared_ptr<Symbol>, std::vector<TypeCategory>>>;
+
 struct DeferredBareCaseExpr {
     Expr* expr = nullptr;
     std::vector<std::string> caseNames;
@@ -64,6 +80,10 @@ struct DeferredBareCaseExpr {
     int conditionalDepth = 0;
     int rawDepth = 0;
     bool encountered = false;
+    // Category state where the deferred expression sits, so
+    // resolving it after its sibling branches reads the slot
+    // categories of its own branch, not the merged ones.
+    FnCategoryState fnCategories;
 };
 
 class SemanticAnalyzer {
@@ -111,15 +131,33 @@ private:
     const FnDecl* currentFunction = nullptr;
     const FunctionSignature* currentSignature = nullptr;
     const ExprStmt* implicitTailExpr = nullptr;
-    std::optional<size_t> currentViewReturnSourceParam;
+    // Return borrow-source equation of the body being
+    // analyzed: the union of every explicit return and the
+    // implicit tail. Several returns may name several
+    // parameters; the equation is stored per declaration
+    // and evaluated to its least fixpoint once every body
+    // in the module is analyzed, so recursive and
+    // forward-referenced callees contribute exactly the
+    // parameters their own returns can reach.
+    ViewSourceExpr currentViewReturnSources;
     bool currentViewReturnSeen = false;
-    // Cleared when a carrier source in this body forwards an
-    // unproven (conservative) signature source, e.g. a contract
-    // method whose implementation may borrow a different
-    // candidate than the signature derivation names. The
-    // function's own source then stays unproven too, so call
-    // sites keep every candidate owner borrowed.
-    mutable bool currentViewReturnSourceProven = true;
+    // First return/tail node of the body being analyzed, so
+    // a fixpoint evaluation that proves a returned carrier
+    // borrows an unproven input (a local owner forwarded
+    // through a callee that returns that input) can still
+    // point at the return that escapes it.
+    const AstNode* currentViewReturnNode = nullptr;
+    struct ViewReturnEquation {
+        ViewSourceExpr sources;
+        bool seen = false;
+        const AstNode* node = nullptr;
+        // Key into functionsByName ("name" / "Type.method")
+        // whose signature the fixpoint rewrites.
+        std::string signatureKey;
+    };
+    // Local carrier-returning declarations by identity.
+    std::unordered_map<std::string, ViewReturnEquation>
+        viewReturnEquations;
     int loopDepth = 0;
     int rawDepth = 0;
     // > 0 while analyzing a branch/loop/short-circuit operand
@@ -199,7 +237,12 @@ private:
     // Reports each distinct overflowing Array type once.
     bool validateArrayLayoutSizesInType(const ResolvedType& type, const SourceSpan& span);
     std::unordered_set<std::string> reportedArrayLayoutOverflows;
-    const Symbol* resolveBorrowSourceSymbol(const Expr* expr) const;
+    // Every named root symbol a scoped view value may borrow
+    // from (all merge branches / summary sources), or nullopt
+    // when provenance is unknown. A known empty list is a
+    // static value.
+    std::optional<std::vector<const Symbol*>>
+    resolveBorrowSourceSymbols(const Expr* expr) const;
     bool validateScopedBorrowSource(const Expr* expr, const ResolvedType& targetType, const AstNode* node, std::string_view context);
     void registerPrelude();
     void registerImports(const ModuleDecl* module);
@@ -335,6 +378,41 @@ private:
         const std::vector<Expr*>& tails,
         std::vector<ResolvedType>& branchTypes,
         std::string_view context = "sibling");
+    // Bare-case scrutinee inference (in sema_bare_names.cpp):
+    // a pick scrutinee (or try operand) holding a bare case
+    // in an expected-type position takes its expected choice
+    // type from the branch patterns (or, for `try`, the
+    // Result the statement itself names) when that determines
+    // exactly one visible choice consistent with the
+    // scrutinee; generic type arguments are bound from
+    // nested patterns and the payload arguments, before and
+    // after the one analysis of the scrutinee. Ambiguous,
+    // undetermined, or pattern-less forms keep the ordinary
+    // CAT0116 tutor, a local variable of the same name keeps
+    // its meaning, and a scrutinee case of another choice is
+    // a CAT0101 mismatch naming both sides. Both entry
+    // points return the picked/operand type.
+    enum class BareCaseWalk { Prebind, Postbind, Apply };
+    std::vector<std::pair<std::string, const ChoiceInfo*>>
+    visibleBareCaseChoices() const;
+    std::vector<std::pair<std::string, const ChoiceInfo*>>
+    bareCaseOwners(const std::string& caseName) const;
+    ResolvedType bareCaseChoiceType(
+        const std::string& name, const ChoiceInfo* info) const;
+    IdentExpr* bareCaseHead(Expr* expr, bool& shadowed) const;
+    void walkBareCaseExpected(ResolvedType& slot, Expr* expr,
+                              BareCaseWalk mode);
+    void prebindBareCasePattern(ResolvedType& slot,
+                                PickPattern* pattern);
+    bool checkInferredBareCaseType(
+        Expr* expr, const std::string& caseSpelled,
+        const std::string& choiceName, const ChoiceInfo* info,
+        const ResolvedType& type, bool tryContext);
+    ResolvedType analyzePickScrutinee(
+        Expr* scrutinee, std::vector<PickBranch>& branches);
+    ResolvedType analyzeTryOperand(
+        Expr* operand, const ResolvedType* declaredOkType,
+        bool autoPropagate);
     bool rejectBareMemberValue(MemberExpr* member, ResolvedType& type);
     bool rejectBareIndexValue(IndexExpr* index, ResolvedType& type);
     bool rejectBareNameCall(CallExpr* call, ResolvedType& type);
@@ -416,6 +494,27 @@ private:
     void reportBorrowClosureStore(
         const Expr* value, const ResolvedType& valueType,
         const std::string& storedWhere);
+    // Flow-current Fn category state (see FnCategoryState):
+    // snapshot the visible Fn-carrying symbols, restore a
+    // snapshot, or join branch-end states into the symbols
+    // (View > Owned > Plain; `includeEntry` when a path may
+    // skip every branch, an empty `ends` when every branch
+    // terminates). copyFnCategories stamps a value's exact
+    // category tree onto a structurally matching target type
+    // (binding initializer, plain assignment rebind);
+    // joinFnCategoryTree joins one branch type's Fn categories
+    // into a unified branch type. A `ref`/`ref mut` carrier
+    // target is never restamped: it views the slot, it is not
+    // the slot. Implemented in sema_closure_fstring.cpp.
+    FnCategoryState snapshotFnCategories();
+    void restoreFnCategories(const FnCategoryState& state);
+    void joinFnCategories(
+        const FnCategoryState& entry,
+        const std::vector<FnCategoryState>& ends, bool includeEntry);
+    static void copyFnCategories(
+        ResolvedType& target, const ResolvedType& source);
+    static void joinFnCategoryTree(
+        ResolvedType& common, const ResolvedType& branch);
     ResolvedType analyzeFStringExpr(FStringExpr* fstring);
     // Declared `fn(A) -> R` signature of a closure stored in the
     // member's shape/tuple field, or nullopt when the member is
@@ -439,7 +538,19 @@ private:
         const std::string& context);
     std::optional<MethodSignature> lookupMethodSignature(const ResolvedType& receiverType, const std::string& methodName,
         std::optional<size_t> argCount = std::nullopt) const;
-    std::optional<size_t> resolveViewSourceParam(const Expr* expr) const;
+    // Borrow-source expression of a carrier value, or
+    // nullopt when provenance cannot be proven (a local
+    // owner, a closure/foreign result, an untracked shape).
+    std::optional<ViewSourceExpr> resolveViewSources(
+        const Expr* expr) const;
+    // Record one return value's sources into the current
+    // body's equation; reports CAT0114 when they are unknown.
+    void recordViewReturnSources(const Expr* value,
+                                 const AstNode* node);
+    // Evaluate every local return equation to its least
+    // fixpoint and rewrite the signatures (and recorded
+    // method-call signatures) with the exact may-sets.
+    void refineViewReturnSummaries();
     bool canBorrowAsView(const ResolvedType& from, const ResolvedType& to) const;
     bool canPassArgumentType(Expr* expr, const ResolvedType& from, const ResolvedType& to) const;
     bool canBorrowExprAsRefMut(const Expr* expr) const;
@@ -476,7 +587,7 @@ private:
         bool isMutable,
         const std::string& duplicateMessage,
         const SourceSpan& duplicateSpan = {},
-        std::optional<size_t> viewSourceParamIndex = std::nullopt,
+        std::optional<ViewSourceExpr> viewSources = std::nullopt,
         BindingStmt* bindingDecl = nullptr,
         std::string* backendBindingKeyOut = nullptr);
     bool isConditionLike(const ResolvedType& type) const;

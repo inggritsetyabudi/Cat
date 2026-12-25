@@ -1,0 +1,15 @@
+import src.lib.{ Holder, make_holder, pick2 }
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+
+fn main() -> Int32 {
+    var a = vec[1]
+    var b = vec[2]
+    var c = vec[3]
+    val m = pick2(ref a, ref b, ref c, a.len() == 9)
+    b.push(20)
+    println(read_maybe(m))
+    return 0
+}

@@ -1,0 +1,65 @@
+// Legal pairs pinned by the i26 adversarial borrow/carrier
+// audit (175 probes): two simultaneous merges release their
+// exclusive candidates independently, a copy pair rebound to
+// `None` on both bindings frees both owners, a loop-carried
+// merge rebound to `None` at the top of each iteration frees
+// the second candidate inside the loop, a must-enter scan
+// rebound to `None` frees it after the scan, and a generic
+// carrier argument beside a shared `ref` of a candidate is
+// legal (the dangerous generic/closure/forwarding/share
+// pairs are the revise_bad_borrow_carrier_*_arg_* and
+// revise_bad_borrow_carrier_share_merge_second fixtures).
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn gpair_ref[T](_: T, v: ref Vec[Int32]) -> Int32 {
+    return v[0]
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    var c = vec[0]
+    val flag = a.len() == 3
+
+    val m1: Maybe[Span[Int32]] = if flag { Some(a.span()) } else { Some(b.span()) }
+    val m2: Maybe[Span[Int32]] = if flag { Some(b.span()) } else { Some(c.span()) }
+    println(read_maybe(m1))
+    a.push(4)
+    println(read_maybe(m2) + a[3])
+
+    var copied: Maybe[Span[Int32]] = if flag { Some(a.span()) } else { Some(b.span()) }
+    var copy = copied
+    copied = None
+    copy = None
+    b.push(10)
+    println(read_maybe(copied) + read_maybe(copy) + b[3])
+
+    var carried: Maybe[Span[Int32]] = if flag { Some(a.span()) } else { Some(b.span()) }
+    var i = 0
+    loop i < 2 {
+        carried = None
+        b.push(20 + i)
+        println(read_maybe(carried))
+        carried = if flag { Some(a.span()) } else { Some(b.span()) }
+        i = i + 1
+    }
+    println(read_maybe(carried))
+
+    var scanned: Maybe[Span[Int32]] = if flag { Some(a.span()) } else { Some(b.span()) }
+    scan n over vec[10, 20] {
+        scanned = None
+        println(n)
+    }
+    b.push(30)
+    println(read_maybe(scanned) + b[b.len() - 1])
+
+    println(gpair_ref[Maybe[Span[Int32]]](
+        if flag { Some(a.span()) } else { Some(b.span()) },
+        ref b))
+    return 0
+}

@@ -1,0 +1,10 @@
+// Move-capture closure over a Span carrier: legal while the
+// captured owner is not mutated under the closure.
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    val s = a.span()
+    val f = move || s[0]
+    println(f())
+    println(a[2])
+    return 0
+}

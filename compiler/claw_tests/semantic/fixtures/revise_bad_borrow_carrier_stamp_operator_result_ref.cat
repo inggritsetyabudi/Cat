@@ -1,0 +1,15 @@
+// Guard: mutating the source field while an operator Result[ref] payload is live conflicts.
+shape Holder { n: Int32, m: Int32 }
+contract Add { fn add(self: ref, other: ref Holder) -> Result[ref Int32, ArenaError] }
+implements Holder with Add {
+    fn add(self: ref, _: ref Holder) -> Result[ref Int32, ArenaError] { return Ok(ref self.n) }
+}
+fn main() -> Int32 {
+    var a = Holder { n: 1, m: 10 }
+    var b = Holder { n: 2, m: 20 }
+    val r: Result[ref Int32, ArenaError] = a + b
+    a.n = 99
+    pick r { Ok(v) { println(v) } Fail(e) { println(9) } }
+    println(b.n + a.m + b.m)
+    return 0
+}

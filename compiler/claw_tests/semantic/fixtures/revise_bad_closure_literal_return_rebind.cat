@@ -1,0 +1,18 @@
+// Per-literal precision, dangerous mirror: the returned slot
+// was rebound from a `move` literal to a borrow-capture
+// literal, so returning it returns the borrow literal:
+// CAT0114. The legal pair (borrow called, then rebound to
+// `move` and returned) is make_move in
+// revise_closure_literal_precision_pairs.cat.
+fn apply(f: fn(Int32) -> Int32) -> Int32 { return f(1) }
+fn make(base: Int32) -> fn(Int32) -> Int32 {
+    var f = move |x: Int32| x + base
+    println(apply(f))
+    f = |x: Int32| x + base + 1
+    return f
+}
+fn main() -> Int32 {
+    val base = 10
+    println(make(base)(1))
+    return 0
+}

@@ -361,12 +361,29 @@ bool SemanticAnalyzer::analyzeGenericCall(
     analysisResult.callInstantiations[call] = std::move(instantiation);
 
     type = substituteType(signature.returnType, bindings);
-    if (type.isView() && type.viewScope.empty() &&
-        signature.viewReturnSourceParam.has_value() &&
-        *signature.viewReturnSourceParam < call->args.size()) {
-        if (const auto* sourceType =
-                lookupExprType(call->args[*signature.viewReturnSourceParam].get())) {
-            type.viewScope = sourceType->viewScope;
+    if (type.isView() && type.viewScope.empty()) {
+        // Inherit a named scope only when every source in
+        // the return may-set agrees on it (see sema_calls).
+        std::optional<std::string> commonScope;
+        bool scopeAgrees = !signature.viewReturnSources().empty();
+        for (const size_t source : signature.viewReturnSources()) {
+            const ResolvedType* sourceType =
+                source < call->args.size()
+                    ? lookupExprType(call->args[source].get())
+                    : nullptr;
+            if (!sourceType) {
+                scopeAgrees = false;
+                break;
+            }
+            if (!commonScope.has_value()) {
+                commonScope = sourceType->viewScope;
+            } else if (*commonScope != sourceType->viewScope) {
+                scopeAgrees = false;
+                break;
+            }
+        }
+        if (scopeAgrees && commonScope.has_value()) {
+            type.viewScope = *commonScope;
         }
     }
     analysisResult.exprTypes[call] = type;

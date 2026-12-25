@@ -1,0 +1,18 @@
+// A conditional rebind unions sources: the first source
+// stays borrowed because the rebind may not execute.
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+fn pick_rebind(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var m: Maybe[Span[Int32]] = Some(a.span())
+    if flag { m = Some(b.span()) }
+    return m
+}
+fn main() -> Int32 {
+    var a = vec[1]
+    var b = vec[2]
+    val m = pick_rebind(ref a, ref b, a.len() == 9)
+    a.push(10)
+    println(read_maybe(m))
+    return 0
+}

@@ -3,6 +3,8 @@
 #include "claw_frontend/diagnostics/diagnostics.h"
 
 #include <map>
+#include <optional>
+#include <unordered_map>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -295,9 +297,12 @@ void validate_capture_use(
 // or forwarding pass reachable from an owner's drop without
 // passing the creation again (loop re-creation refreshes the
 // environment) is likewise an escape: the owner may already be
-// gone. The analysis is conservative: a slot reused for another
-// closure keeps the derived identity, so a use after the owner
-// drops rejects even if the slot was reassigned meanwhile.
+// gone. The tracking is flow-sensitive per literal (see
+// derived_value_escapes): a slot rebound to another closure
+// stops carrying this creation's identity, so two literals
+// sharing one slot in sequence neither poison nor launder
+// each other, while an alias taken before the rebind and a
+// branch that keeps the borrow literal still prove the escape.
 using ParamEscapeMap =
     std::map<std::pair<std::string, std::size_t>, bool>;
 
@@ -320,177 +325,432 @@ struct DerivedUse {
 // Tracks identities derived from `seed` inside `function`.
 // Returns true when a derived value escapes; call/forwarding
 // use positions are collected in `uses` when requested.
+//
+// Flow-sensitive per literal, mirroring the MIR summary: the
+// derived identities are a may-set over the CFG, generated at
+// the creation instruction (or at entry for a parameter seed),
+// propagated through local-slot stores and phi inputs, and
+// killed when a slot is rebound to a value that is not
+// derived. A slot reused for another closure therefore keeps
+// the two literals' fates separate -- the borrow literal that
+// is only called does not poison the `move` literal stored
+// after the rebind (including for the owner-drop reachability
+// below: a call of the rebound slot is not a derived use), and
+// the `move` literal stored first does not launder the borrow
+// literal stored after it. Branch merges union the may-set,
+// loop back edges carry it around, phi inputs are judged on
+// the predecessor edge they arrive on, and an alias taken
+// before the rebind keeps its own derived identity. Blocks no
+// CFG path reaches are not judged.
 bool derived_value_escapes(
     const DirectProgram& program, const LirFunction& function,
-    const std::string& seed, const ParamEscapeMap& param_escapes,
+    const std::string& seed,
+    const std::optional<std::pair<std::size_t, std::size_t>>& creation,
+    const ParamEscapeMap& param_escapes,
     std::vector<DerivedUse>* uses) {
-    std::unordered_set<std::string> derived{seed};
-    bool escapes = false;
-    bool changed = true;
-    while (changed) {
-        changed = false;
-        for (std::size_t b = 0; b < function.blocks.size(); ++b) {
-            const LirBlock& block = function.blocks[b];
-            for (std::size_t i = 0; i < block.insts.size(); ++i) {
-                const LirInst& inst = block.insts[i];
-                const auto is_derived = [&](const LirValue& value) {
-                    return derived.contains(value_identity(value));
-                };
-                if (const auto* store = std::get_if<LirStoreInst>(&inst)) {
-                    if (is_derived(store->value)) {
-                        if (store->throughBorrow) {
-                            escapes = true;
-                        } else if (derived.insert(binding_identity(
-                                       store->targetBindingKey,
-                                       store->target))
-                                       .second) {
-                            changed = true;
-                        }
-                    }
-                } else if (const auto* phi = std::get_if<LirPhiInst>(&inst)) {
-                    for (const LirPhiInput& input : phi->inputs) {
-                        if (is_derived(input.value) &&
-                            derived.insert(phi->result).second) {
-                            changed = true;
-                        }
-                    }
-                } else if (const auto* call = std::get_if<LirCallInst>(&inst)) {
-                    const std::string tag = call->builtinTag.value_or("");
-                    if (tag == "Closure.call" &&
-                        call->builtinReceiver.has_value() &&
-                        is_derived(*call->builtinReceiver)) {
-                        if (uses != nullptr) {
-                            uses->push_back(DerivedUse{b, i});
-                        }
-                    } else if (call->builtinReceiver.has_value() &&
-                               is_derived(*call->builtinReceiver)) {
-                        escapes = true;
-                    }
-                    for (std::size_t a = 0; a < call->args.size(); ++a) {
-                        if (!is_derived(call->args[a])) {
-                            continue;
-                        }
-                        const LirFunction* callee =
-                            tag.empty() ? resolve_direct_callee(
-                                              program, call->callee,
-                                              call->calleeSymbol)
-                                        : nullptr;
-                        bool forwarded = false;
-                        if (callee != nullptr &&
-                            a < callee->params.size()) {
-                            const auto found = param_escapes.find(
-                                {callee->linkage.symbol, a});
-                            forwarded = found != param_escapes.end() &&
-                                !found->second;
-                        }
-                        if (forwarded) {
-                            if (uses != nullptr) {
-                                uses->push_back(DerivedUse{b, i});
-                            }
-                        } else {
-                            escapes = true;
-                        }
-                    }
-                } else if (const auto* ret = std::get_if<LirReturnInst>(&inst)) {
-                    if (is_derived(ret->value)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* field = std::get_if<LirStoreFieldInst>(&inst)) {
-                    if (is_derived(field->object) || is_derived(field->value)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* index = std::get_if<LirStoreIndexInst>(&inst)) {
-                    if (is_derived(index->object) || is_derived(index->index) ||
-                        is_derived(index->value)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* choice = std::get_if<LirChoiceMakeInst>(&inst)) {
-                    for (const LirValue& payload : choice->payloads) {
-                        if (is_derived(payload)) {
-                            escapes = true;
-                        }
-                    }
-                } else if (
-                    const auto* discard = std::get_if<LirDiscardInst>(&inst)) {
-                    (void)discard; // dropping the value cannot escape it
-                } else if (std::get_if<LirDropInst>(&inst) != nullptr ||
-                           std::get_if<LirObjectInst>(&inst) != nullptr ||
-                           std::get_if<LirDropFlagInst>(&inst) != nullptr ||
-                           std::get_if<LirGotoInst>(&inst) != nullptr ||
-                           std::get_if<LirBreakInst>(&inst) != nullptr ||
-                           std::get_if<LirContinueInst>(&inst) != nullptr ||
-                           std::get_if<LirDefectInst>(&inst) != nullptr) {
-                    // No derived value operand.
-                } else if (
-                    const auto* branch = std::get_if<LirBranchInst>(&inst)) {
-                    if (is_derived(branch->condition)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* sw = std::get_if<LirSwitchInst>(&inst)) {
-                    if (is_derived(sw->value)) {
-                        escapes = true;
-                    }
-                } else if (const auto* try_inst = std::get_if<LirTryInst>(&inst)) {
-                    if (is_derived(try_inst->value)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* scan = std::get_if<LirScanInitInst>(&inst)) {
-                    if (is_derived(scan->iterable)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
-                    if (is_derived(iter->iterable)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* field = std::get_if<LirFieldInst>(&inst)) {
-                    if (is_derived(field->object)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* index = std::get_if<LirIndexInst>(&inst)) {
-                    if (is_derived(index->object) || is_derived(index->index)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* range =
-                        std::get_if<LirStrRangeViewInst>(&inst)) {
-                    if (is_derived(range->receiver) || is_derived(range->range)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
-                    if (is_derived(unary->operand)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* binary = std::get_if<LirBinaryInst>(&inst)) {
-                    if (is_derived(binary->left) || is_derived(binary->right)) {
-                        escapes = true;
-                    }
-                } else if (
-                    const auto* bounds =
-                        std::get_if<LirBoundsCheckInst>(&inst)) {
-                    if (bounds->receiver.has_value() &&
-                        is_derived(*bounds->receiver)) {
-                        escapes = true;
-                    }
-                    for (const LirValue& arg : bounds->args) {
-                        if (is_derived(arg)) {
-                            escapes = true;
-                        }
-                    }
+    const std::size_t blocks = function.blocks.size();
+    if (blocks == 0) {
+        return false;
+    }
+    std::unordered_map<std::string, std::size_t> block_indices;
+    for (std::size_t b = 0; b < blocks; ++b) {
+        block_indices.emplace(function.blocks[b].label, b);
+    }
+    struct Edge {
+        std::size_t from = 0;
+        std::size_t to = 0;
+        std::vector<std::string> kill;
+    };
+    std::vector<Edge> edges;
+    std::vector<std::vector<std::size_t>> predecessors(blocks);
+    const auto add_edge = [&](std::size_t from, const std::string& label,
+                              std::vector<std::string> kill) {
+        const auto found = block_indices.find(label);
+        if (found == block_indices.end()) {
+            return;
+        }
+        predecessors[found->second].push_back(edges.size());
+        edges.push_back(Edge{from, found->second, std::move(kill)});
+    };
+    for (std::size_t b = 0; b < blocks; ++b) {
+        const LirBlock& block = function.blocks[b];
+        if (block.insts.empty()) {
+            if (b + 1 < blocks) {
+                predecessors[b + 1].push_back(edges.size());
+                edges.push_back(Edge{b, b + 1, {}});
+            }
+            continue;
+        }
+        const LirInst& last = block.insts.back();
+        if (const auto* branch = std::get_if<LirBranchInst>(&last)) {
+            add_edge(b, branch->trueLabel, {});
+            add_edge(b, branch->falseLabel, {});
+        } else if (const auto* go = std::get_if<LirGotoInst>(&last)) {
+            add_edge(b, go->targetLabel, {});
+        } else if (const auto* sw = std::get_if<LirSwitchInst>(&last)) {
+            for (const LirSwitchCase& item : sw->cases) {
+                std::vector<std::string> kill;
+                for (std::size_t i = 0; i < item.bindings.size(); ++i) {
+                    kill.push_back(binding_identity(
+                        i < item.bindingKeys.size()
+                            ? item.bindingKeys[i]
+                            : std::string{},
+                        item.bindings[i]));
                 }
+                add_edge(b, item.targetLabel, std::move(kill));
+            }
+            add_edge(b, sw->defaultLabel, {});
+        } else if (const auto* try_inst = std::get_if<LirTryInst>(&last)) {
+            // Payload bindings are fresh values extracted from a
+            // scrutinee whose own derived use is an escape at
+            // the try instruction.
+            add_edge(
+                b, try_inst->successLabel,
+                {binding_identity(
+                    try_inst->okBindingKey, try_inst->okName)});
+            add_edge(
+                b, try_inst->failLabel,
+                {binding_identity(
+                    try_inst->failBindingKey, try_inst->failName)});
+        } else if (const auto* iter = std::get_if<LirIterNextInst>(&last)) {
+            std::vector<std::string> kill;
+            if (!iter->itemName.empty()) {
+                kill.push_back(binding_identity(
+                    iter->itemBindingKey, iter->itemName));
+            }
+            if (!iter->indexName.empty()) {
+                kill.push_back(binding_identity(
+                    iter->indexBindingKey, iter->indexName));
+            }
+            add_edge(b, iter->bodyLabel, kill);
+            add_edge(b, iter->exitLabel, std::move(kill));
+        } else if (const auto* br = std::get_if<LirBreakInst>(&last)) {
+            add_edge(b, br->targetLabel, {});
+        } else if (const auto* cont = std::get_if<LirContinueInst>(&last)) {
+            add_edge(b, cont->targetLabel, {});
+        } else if (
+            std::get_if<LirReturnInst>(&last) == nullptr &&
+            std::get_if<LirDefectInst>(&last) == nullptr &&
+            b + 1 < blocks) {
+            // Fallthrough. A bounds-check fail block holds only
+            // a defect instruction, so no derived use can hide
+            // on that edge; it is not followed, exactly as the
+            // owner-drop successor walk treats it.
+            predecessors[b + 1].push_back(edges.size());
+            edges.push_back(Edge{b, b + 1, {}});
+        }
+    }
+    std::vector<char> reachable(blocks, 0);
+    std::vector<std::size_t> stack{0};
+    reachable[0] = 1;
+    std::vector<std::vector<std::size_t>> successors(blocks);
+    for (std::size_t e = 0; e < edges.size(); ++e) {
+        successors[edges[e].from].push_back(e);
+    }
+    while (!stack.empty()) {
+        const std::size_t b = stack.back();
+        stack.pop_back();
+        for (const std::size_t e : successors[b]) {
+            if (!reachable[edges[e].to]) {
+                reachable[edges[e].to] = 1;
+                stack.push_back(edges[e].to);
             }
         }
     }
-    return escapes;
+
+    using Derived = std::unordered_set<std::string>;
+    std::vector<Derived> in(blocks), out(blocks);
+    const auto edge_out = [&](const Edge& edge) {
+        Derived derived = out[edge.from];
+        for (const std::string& identity : edge.kill) {
+            derived.erase(identity);
+        }
+        return derived;
+    };
+    // One instruction's gen/kill step. Definitions kill: a
+    // slot store or result temp holds the derived value exactly
+    // when its source does. Phi results are defined at block
+    // entry (below), in parallel, from predecessor edges.
+    const auto step = [&](Derived& derived, std::size_t b,
+                          std::size_t i) {
+        const LirInst& inst = function.blocks[b].insts[i];
+        if (const auto* store = std::get_if<LirStoreInst>(&inst)) {
+            if (!store->throughBorrow) {
+                const std::string target = binding_identity(
+                    store->targetBindingKey, store->target);
+                if (derived.contains(value_identity(store->value))) {
+                    derived.insert(target);
+                } else {
+                    derived.erase(target);
+                }
+            }
+            // A store through a borrow writes the pointee, not
+            // the slot identity; the value itself is classified
+            // as an escape below when derived.
+        } else if (const auto* object = std::get_if<LirObjectInst>(&inst)) {
+            derived.erase(
+                binding_identity(object->bindingKey, object->name));
+        } else if (const auto* call = std::get_if<LirCallInst>(&inst)) {
+            if (call->result.has_value()) {
+                if (creation.has_value() && creation->first == b &&
+                    creation->second == i) {
+                    derived.insert(seed);
+                } else {
+                    derived.erase(*call->result);
+                }
+            }
+        } else if (const auto* field = std::get_if<LirFieldInst>(&inst)) {
+            derived.erase(field->result);
+        } else if (const auto* index = std::get_if<LirIndexInst>(&inst)) {
+            derived.erase(index->result);
+        } else if (
+            const auto* choice = std::get_if<LirChoiceMakeInst>(&inst)) {
+            derived.erase(choice->result);
+        } else if (const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
+            derived.erase(unary->result);
+        } else if (const auto* binary = std::get_if<LirBinaryInst>(&inst)) {
+            derived.erase(binary->result);
+        } else if (
+            const auto* range = std::get_if<LirStrRangeViewInst>(&inst)) {
+            derived.erase(range->result);
+        } else if (const auto* scan = std::get_if<LirScanInitInst>(&inst)) {
+            if (!scan->itemName.empty()) {
+                derived.erase(
+                    binding_identity(scan->itemBindingKey, scan->itemName));
+            }
+            if (!scan->indexName.empty()) {
+                derived.erase(binding_identity(
+                    scan->indexBindingKey, scan->indexName));
+            }
+        }
+    };
+    // Phi definitions at block entry, in parallel: a result is
+    // derived exactly when an input's identity is derived on
+    // the predecessor edge that input arrives on.
+    const auto apply_phis = [&](Derived& derived, std::size_t b) {
+        for (const LirInst& inst : function.blocks[b].insts) {
+            const auto* phi = std::get_if<LirPhiInst>(&inst);
+            if (phi == nullptr) {
+                continue;
+            }
+            bool phi_derived = false;
+            for (const LirPhiInput& input : phi->inputs) {
+                const auto pred = block_indices.find(input.label);
+                if (pred == block_indices.end()) {
+                    if (derived.contains(value_identity(input.value))) {
+                        phi_derived = true;
+                    }
+                    continue;
+                }
+                for (const std::size_t e : predecessors[b]) {
+                    if (edges[e].from == pred->second &&
+                        edge_out(edges[e]).contains(
+                            value_identity(input.value))) {
+                        phi_derived = true;
+                    }
+                }
+            }
+            if (phi_derived) {
+                derived.insert(phi->result);
+            } else {
+                derived.erase(phi->result);
+            }
+        }
+    };
+    // Block transfer: phi definitions first, then the
+    // sequential steps.
+    const auto transfer = [&](std::size_t b) {
+        Derived derived = in[b];
+        apply_phis(derived, b);
+        const LirBlock& block = function.blocks[b];
+        for (std::size_t i = 0; i < block.insts.size(); ++i) {
+            if (std::get_if<LirPhiInst>(&block.insts[i]) == nullptr) {
+                step(derived, b, i);
+            }
+        }
+        return derived;
+    };
+    // Forward may-dataflow to the least fixpoint; every
+    // transfer is a positive boolean function of its inputs,
+    // so growing in/out by union converges there.
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (std::size_t b = 0; b < blocks; ++b) {
+            if (!reachable[b]) {
+                continue;
+            }
+            Derived next_in;
+            if (b == 0 && !creation.has_value()) {
+                next_in.insert(seed);
+            }
+            for (const std::size_t e : predecessors[b]) {
+                if (!reachable[edges[e].from]) {
+                    continue;
+                }
+                Derived pred = edge_out(edges[e]);
+                next_in.insert(pred.begin(), pred.end());
+            }
+            const std::size_t in_before = in[b].size();
+            in[b].insert(next_in.begin(), next_in.end());
+            if (in[b].size() != in_before) {
+                changed = true;
+            }
+            Derived next_out = transfer(b);
+            const std::size_t out_before = out[b].size();
+            out[b].insert(next_out.begin(), next_out.end());
+            if (out[b].size() != out_before) {
+                changed = true;
+            }
+        }
+    }
+
+    // Final classification pass over reachable blocks with the
+    // derived set at each instruction point. Phi inputs are
+    // local-slot stores on their predecessor edge (judged in
+    // the transfer), never an escape by themselves.
+    for (std::size_t b = 0; b < blocks; ++b) {
+        if (!reachable[b]) {
+            continue;
+        }
+        const LirBlock& block = function.blocks[b];
+        Derived derived = in[b];
+        apply_phis(derived, b);
+        for (std::size_t i = 0; i < block.insts.size(); ++i) {
+            const LirInst& inst = block.insts[i];
+            const auto is_derived = [&](const LirValue& value) {
+                return derived.contains(value_identity(value));
+            };
+            bool use_here = false;
+            if (const auto* store = std::get_if<LirStoreInst>(&inst)) {
+                if (store->throughBorrow && is_derived(store->value)) {
+                    return true;
+                }
+            } else if (const auto* call = std::get_if<LirCallInst>(&inst)) {
+                const std::string tag = call->builtinTag.value_or("");
+                if (tag == "Closure.call" &&
+                    call->builtinReceiver.has_value() &&
+                    is_derived(*call->builtinReceiver)) {
+                    use_here = true;
+                } else if (
+                    call->builtinReceiver.has_value() &&
+                    is_derived(*call->builtinReceiver)) {
+                    return true;
+                }
+                for (std::size_t a = 0; a < call->args.size(); ++a) {
+                    if (!is_derived(call->args[a])) {
+                        continue;
+                    }
+                    const LirFunction* callee =
+                        tag.empty() ? resolve_direct_callee(
+                                          program, call->callee,
+                                          call->calleeSymbol)
+                                    : nullptr;
+                    bool forwarded = false;
+                    if (callee != nullptr && a < callee->params.size()) {
+                        const auto found = param_escapes.find(
+                            {callee->linkage.symbol, a});
+                        forwarded = found != param_escapes.end() &&
+                            !found->second;
+                    }
+                    if (forwarded) {
+                        use_here = true;
+                    } else {
+                        return true;
+                    }
+                }
+            } else if (const auto* ret = std::get_if<LirReturnInst>(&inst)) {
+                if (is_derived(ret->value)) {
+                    return true;
+                }
+            } else if (
+                const auto* field = std::get_if<LirStoreFieldInst>(&inst)) {
+                if (is_derived(field->object) || is_derived(field->value)) {
+                    return true;
+                }
+            } else if (
+                const auto* index = std::get_if<LirStoreIndexInst>(&inst)) {
+                if (is_derived(index->object) || is_derived(index->index) ||
+                    is_derived(index->value)) {
+                    return true;
+                }
+            } else if (
+                const auto* choice = std::get_if<LirChoiceMakeInst>(&inst)) {
+                for (const LirValue& payload : choice->payloads) {
+                    if (is_derived(payload)) {
+                        return true;
+                    }
+                }
+            } else if (
+                const auto* branch = std::get_if<LirBranchInst>(&inst)) {
+                if (is_derived(branch->condition)) {
+                    return true;
+                }
+            } else if (const auto* sw = std::get_if<LirSwitchInst>(&inst)) {
+                if (is_derived(sw->value)) {
+                    return true;
+                }
+            } else if (const auto* try_inst = std::get_if<LirTryInst>(&inst)) {
+                if (is_derived(try_inst->value)) {
+                    return true;
+                }
+            } else if (
+                const auto* scan = std::get_if<LirScanInitInst>(&inst)) {
+                if (is_derived(scan->iterable)) {
+                    return true;
+                }
+            } else if (
+                const auto* iter = std::get_if<LirIterNextInst>(&inst)) {
+                if (is_derived(iter->iterable)) {
+                    return true;
+                }
+            } else if (const auto* field = std::get_if<LirFieldInst>(&inst)) {
+                if (is_derived(field->object)) {
+                    return true;
+                }
+            } else if (const auto* index = std::get_if<LirIndexInst>(&inst)) {
+                if (is_derived(index->object) || is_derived(index->index)) {
+                    return true;
+                }
+            } else if (
+                const auto* range = std::get_if<LirStrRangeViewInst>(&inst)) {
+                if (is_derived(range->receiver) || is_derived(range->range)) {
+                    return true;
+                }
+            } else if (const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
+                if (is_derived(unary->operand)) {
+                    return true;
+                }
+            } else if (
+                const auto* binary = std::get_if<LirBinaryInst>(&inst)) {
+                if (is_derived(binary->left) || is_derived(binary->right)) {
+                    return true;
+                }
+            } else if (
+                const auto* bounds =
+                    std::get_if<LirBoundsCheckInst>(&inst)) {
+                if (bounds->receiver.has_value() &&
+                    is_derived(*bounds->receiver)) {
+                    return true;
+                }
+                for (const LirValue& arg : bounds->args) {
+                    if (is_derived(arg)) {
+                        return true;
+                    }
+                }
+            }
+            // Discard/drop/object/drop-flag/goto/break/
+            // continue/defect/phi carry no derived value operand
+            // that can escape.
+            if (use_here && uses != nullptr) {
+                uses->push_back(DerivedUse{b, i});
+            }
+            if (std::get_if<LirPhiInst>(&inst) == nullptr) {
+                step(derived, b, i);
+            }
+        }
+    }
+    return false;
 }
 
 // Fixpoint: a `fn` parameter escapes when the value derived
@@ -520,7 +780,8 @@ ParamEscapeMap compute_param_escapes(const DirectProgram& program) {
                 const std::string seed = binding_identity(
                     function->params[i].bindingKey, function->params[i].name);
                 if (derived_value_escapes(
-                        program, *function, seed, escapes, nullptr)) {
+                        program, *function, seed, std::nullopt,
+                        escapes, nullptr)) {
                     found->second = true;
                     changed = true;
                 }
@@ -677,6 +938,8 @@ void validate_borrow_escape(
     std::vector<DerivedUse> uses;
     if (derived_value_escapes(
             context.program, context.function, *call.result,
+            std::pair<std::size_t, std::size_t>{
+                context.block_index, context.inst_index},
             param_escapes, &uses)) {
         reject_borrow_escape(context, tag);
     }

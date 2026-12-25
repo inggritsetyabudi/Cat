@@ -1,0 +1,8 @@
+// A shared fn whose carrier return merges two parameter
+// sources through a local carrier variable: the result may
+// borrow either argument owner at the call site.
+share fn either(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+    return c
+}

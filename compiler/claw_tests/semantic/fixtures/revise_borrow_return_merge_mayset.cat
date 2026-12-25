@@ -1,0 +1,289 @@
+// Return merge may-set (25 Des 2026): a function, method,
+// or generic that returns a borrow carrier from several
+// sources names every source parameter in its return
+// summary. The caller binds exactly those owners: mutating
+// a non-source input while the carrier is live and
+// mutating every source after its last use both stay
+// legal. The dangerous pairs are the
+// revise_bad_borrow_return_merge_* fixtures (mutating the
+// second source, the receiver, the argument, a forwarded
+// third source, or a conditionally rebound first source).
+contract Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+shape Holder {
+    values: Vec[Int32]
+    value: Int32
+}
+
+implements Holder with Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+
+    fn view_or(self: ref, other: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+        return if flag { Some(self.values.span()) } else { Some(other.span()) }
+    }
+}
+
+choice Route { first second third }
+
+fn route(n: Int32) -> Route {
+    if n == 1 { return first() }
+    if n == 2 { return second() }
+    return third()
+}
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+// Direct if merge; `c` is not a source.
+fn pick2(a: ref Vec[Int32], b: ref Vec[Int32], _: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+
+// Explicit returns from two parameters plus a payload-less
+// return.
+fn pick3(a: ref Vec[Int32], b: ref Vec[Int32], _: ref Vec[Int32], n: Int32) -> Maybe[Span[Int32]] {
+    if n == 1 { return Some(a.span()) }
+    if n == 2 { return Some(b.span()) }
+    return None
+}
+
+// Pick merge of two sources plus None.
+fn pick_route(a: ref Vec[Int32], b: ref Vec[Int32], _: ref Vec[Int32], n: Int32) -> Maybe[Span[Int32]] {
+    return pick route(n) {
+        first { Some(a.span()) }
+        second { Some(b.span()) }
+        third { None }
+    }
+}
+
+// Explicit return plus implicit tail, bare Span.
+fn pick_span(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Span[Int32] {
+    if flag { return a.span() }
+    b.span()
+}
+
+fn pick_str(a: ref String, b: ref String, flag: Bool) -> Str {
+    return if flag { a.as_str() } else { b.as_str() }
+}
+
+fn pick_maybe_str(a: ref String, b: ref String, flag: Bool) -> Maybe[Str] {
+    return if flag { Some(a.as_str()) } else { Some(b.as_str()) }
+}
+
+fn pick_result(a: ref Holder, b: ref Holder, flag: Bool) -> Result[ref Int32, ArenaError] {
+    return if flag { Ok(ref a.value) } else { Ok(ref b.value) }
+}
+
+fn pick_result_str(a: ref String, b: ref String, flag: Bool) -> Result[Str, ArenaError] {
+    return if flag { Ok(a.as_str()) } else { Ok(b.as_str()) }
+}
+
+fn pick_ref(a: ref Holder, b: ref Holder, flag: Bool) -> ref Int32 {
+    return if flag { ref a.value } else { ref b.value }
+}
+
+fn pick_maybe_ref(a: ref Holder, b: ref Holder, flag: Bool) -> Maybe[ref Int32] {
+    return if flag { Some(ref a.value) } else { Some(ref b.value) }
+}
+
+// Generic merge; the third parameter is not a source.
+fn pick_g[T](a: ref Vec[T], b: ref Vec[T], _: ref Vec[T], flag: Bool) -> Maybe[Span[T]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+
+fn inner(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+
+// Forwarding a subset: `b` is passed over, so the summary
+// is {a, c} and `b` may mutate while the result is live.
+fn outer(a: ref Vec[Int32], _: ref Vec[Int32], c: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return inner(ref a, ref c, flag)
+}
+
+// Forward reference: the callee is declared after the
+// caller, and the summary still resolves exactly.
+fn outer_fwd(a: ref Vec[Int32], _: ref Vec[Int32], c: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return inner_fwd(ref a, ref c, flag)
+}
+
+fn inner_fwd(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+
+// Recursion with swapped sources; `c` is never returned,
+// so the least fixpoint excludes it.
+fn pick_rec(a: ref Vec[Int32], b: ref Vec[Int32], c: ref Vec[Int32], n: Int32) -> Maybe[Span[Int32]] {
+    if n == 0 { return Some(a.span()) }
+    return pick_rec(ref b, ref a, ref c, n - 1)
+}
+
+// Var assigned per branch, then returned.
+fn pick_var(a: ref Vec[Int32], b: ref Vec[Int32], _: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var m: Maybe[Span[Int32]] = None
+    if flag { m = Some(a.span()) } else { m = Some(b.span()) }
+    return m
+}
+
+// Conditional rebind unions both sources.
+fn pick_cond_rebind(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var m: Maybe[Span[Int32]] = Some(a.span())
+    if flag { m = Some(b.span()) }
+    return m
+}
+
+// Unconditional rebind replaces the source set.
+fn pick_replace(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var m: Maybe[Span[Int32]] = Some(a.span())
+    m = if flag { Some(b.span()) } else { None }
+    return m
+}
+
+// Contract-bound merge: the summary is every borrow-typed
+// input (receiver, argument, third), so only a fourth
+// owner may mutate while the result is live.
+fn grab[T](h: ref T, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return if flag { h.maybe_view(other) } else { Some(third.span()) }
+}
+
+fn take(m: Maybe[Span[Int32]], x: ref mut Vec[Int32]) -> Int32 {
+    x.push(30)
+    return read_maybe(m) + x[1]
+}
+
+fn main() -> Int32 {
+    var a = vec[1]
+    var b = vec[2]
+    var c = vec[3]
+    val no = a.len() == 9
+    val yes = a.len() == 1
+
+    val m = pick2(ref a, ref b, ref c, no)
+    c.push(30)
+    println(read_maybe(m) + c[1])
+    a.push(10)
+    b.push(20)
+    println(a[1] + b[1])
+
+    val m3 = pick3(ref a, ref b, ref c, 2)
+    c.push(31)
+    println(read_maybe(m3) + c[2])
+
+    val mr = pick_route(ref a, ref b, ref c, 1)
+    println(read_maybe(mr))
+
+    val span = pick_span(ref a, ref b, no)
+    c.push(32)
+    println(span[0] + c[3])
+
+    var sa: String = "cat".to_string()
+    var sb: String = "doggy".to_string()
+    var sc: String = "x".to_string()
+    val text = pick_str(ref sa, ref sb, no)
+    sc = "yy".to_string()
+    println(text.len() + sc.len())
+    val maybe_text = pick_maybe_str(ref sa, ref sb, yes)
+    pick maybe_text {
+        Some(s) { println(s.len()) }
+        None { println(9) }
+    }
+
+    val result_text = pick_result_str(ref sa, ref sb, no)
+    val text_payload: Str = try result_text else _ {
+        return 0
+    }
+    sc = "zzz".to_string()
+    println(text_payload.len() + sc.len())
+
+    var h1 = Holder { values: vec[1], value: 41 }
+    var h2 = Holder { values: vec[2], value: 42 }
+    var h3 = Holder { values: vec[3], value: 43 }
+    val result = pick_result(ref h1, ref h2, no)
+    val payload: ref Int32 = try result else _ {
+        return 0
+    }
+    h3.value = 44
+    println(payload + h3.value)
+    val direct = pick_ref(ref h1, ref h2, yes)
+    h3.value = 45
+    println(direct + h3.value)
+    val maybe_ref = pick_maybe_ref(ref h1, ref h2, no)
+    pick maybe_ref {
+        Some(v) { println(v) }
+        None { println(9) }
+    }
+    h1.value = 1
+    h2.value = 2
+    println(h1.value + h2.value)
+
+    // Method receiver/argument merge.
+    val method_m = h1.view_or(ref b, no)
+    c.push(33)
+    println(read_maybe(method_m) + c[4])
+    h1.values.push(10)
+    println(h1.values[1])
+
+    val generic_m = pick_g[Int32](ref a, ref b, ref c, yes)
+    c.push(34)
+    println(read_maybe(generic_m) + c[5])
+
+    val forwarded = outer(ref a, ref b, ref c, no)
+    b.push(21)
+    println(read_maybe(forwarded) + b[2])
+
+    val forwarded_fwd = outer_fwd(ref a, ref b, ref c, yes)
+    b.push(22)
+    println(read_maybe(forwarded_fwd) + b[3])
+
+    val recursive = pick_rec(ref a, ref b, ref c, 1)
+    c.push(35)
+    println(read_maybe(recursive) + c[6])
+
+    val var_m = pick_var(ref a, ref b, ref c, no)
+    c.push(36)
+    println(read_maybe(var_m) + c[7])
+
+    val cond_m = pick_cond_rebind(ref a, ref b, no)
+    println(read_maybe(cond_m))
+
+    val replaced = pick_replace(ref a, ref b, yes)
+    a.push(11)
+    println(read_maybe(replaced) + a[2])
+
+    var d = vec[4]
+    val grabbed = grab(ref h1, ref b, ref c, no)
+    d.push(40)
+    println(read_maybe(grabbed) + d[1])
+
+    // By-value multi-source temporary beside a ref mut
+    // non-source argument.
+    println(take(pick2(ref a, ref b, ref c, no), ref mut d))
+
+    // Pick scrutinee temporary guards both sources inside
+    // the branch; a non-source may mutate there.
+    pick pick2(ref a, ref b, ref c, yes) {
+        Some(s) {
+            d.push(41)
+            println(s[0] + d[3])
+        }
+        None { println(9) }
+    }
+
+    // Copy keeps both sources; a None rebind releases them.
+    var copied: Maybe[Span[Int32]] = pick2(ref a, ref b, ref c, no)
+    val copy = copied
+    println(read_maybe(copy))
+    copied = None
+    a.push(12)
+    b.push(23)
+    println(a[3] + b[4])
+    return 0
+}

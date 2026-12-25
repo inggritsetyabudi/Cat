@@ -1,0 +1,19 @@
+// Guard: argument order does not matter for a closure call:
+// a `ref mut` argument evaluated first is still held when
+// the carrier merge naming its owner is evaluated, because
+// the callee receives both at once (audit i26).
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val flag = a.len() == 3
+    val f = |v: ref mut Vec[Int32], m: Maybe[Span[Int32]]| read_maybe(m) + v[0]
+    println(f(ref mut b, if flag { Some(a.span()) } else { Some(b.span()) }))
+    return 0
+}
