@@ -1,0 +1,111 @@
+// Bare-case receiver/closure/is inference, exact stdout in
+// debug and release: receiver selected by method/arity/
+// argument/payload, `is` tag selecting the choice, closure
+// results from generic/sibling/return binders, comparison and
+// operator operands, Show positions, a generic choice bound by
+// payload and method argument, a shadow variable winning, and
+// a shared choice from another module under an import alias.
+import src.lib.{ Hue as Shade, make_hue }
+
+@derive(Show)
+choice Color { red green blue }
+@derive(Show)
+choice Shape { none other }
+choice Signal { none level(Int32) }
+@derive(Show)
+choice Flag[T] { on(T) off }
+
+implements Color {
+    fn code(self: ref) -> Int32 {
+        return pick self { red { 1 } green { 2 } blue { 3 } }
+    }
+    fn flip(self: ref) -> Color {
+        return pick self { red { green } green { blue } blue { red } }
+    }
+    fn add(self: ref, other: ref Color) -> Color {
+        return pick other { red { red } green { green } blue { blue } }
+    }
+}
+implements Shape {
+    fn code(self: ref) -> Int32 {
+        return pick self { none { 10 } other { 20 } }
+    }
+}
+implements Signal {
+    fn code(self: ref, bonus: Int32) -> Int32 { return bonus }
+    fn label(self: ref) -> String { return "signal".to_string() }
+}
+implements Color with Equal {
+    fn equal(self: ref, other: ref Color) -> Bool {
+        return pick self {
+            red { other is red }
+            green { other is green }
+            blue { other is blue }
+        }
+    }
+}
+implements Shape with Equal {
+    fn equal(self: ref, other: ref Shape) -> Bool {
+        return pick self { none { other is none } other { other is other } }
+    }
+}
+implements Signal with Equal {
+    fn equal(self: ref, other: ref Signal) -> Bool {
+        return pick self { none { other is none } level(v) { pick other { none { false } level(w) { v == w } } } }
+    }
+}
+implements Flag[T] {
+    fn at(self: ref, value: T) -> Flag[T] {
+        return on(value)
+    }
+}
+
+fn make() -> Color { return red }
+fn apply[T](f: fn() -> T, _: T) -> T { return f() }
+fn apply_only[T](f: fn() -> T) -> T { return f() }
+
+fn main() -> Int32 {
+    println(green.show())
+    println(green.code())
+    println(none.code())
+    println(none.code(5))
+    println(none.label())
+    println(none.show())
+    println(level(3).label())
+    println(on(7).show())
+    println(Some(green).show())
+    println(green.flip().show())
+    println(green.equal(blue))
+    println(none.equal(other))
+    println(green is red)
+    println(none is other)
+    println(none is level)
+    println(on(green) is on)
+    println(apply(|| green.code(), 0))
+    val from_result: Int32 = apply_only(|| blue.code())
+    println(from_result)
+    val flag = true
+    val sibling = if flag { || green.code() } else { || make().code() }
+    println(sibling())
+    val return_sibling = || -> {
+        if flag { return green.code() }
+        return make().code()
+    }
+    println(return_sibling())
+    println(green == red)
+    println(none == other)
+    println((green + blue).show())
+    println(f"{green}")
+    println(f"{blue}")
+    println(off.at(green).show())
+    println(vec[green][0].show())
+    println(crimson.show())
+    println(make_hue().show())
+    println(crimson == azure)
+    println(crimson is azure)
+    println(apply(|| crimson is crimson, false))
+    val green: Color = blue
+    println(green.code())
+    println(green is blue)
+    return 0
+}

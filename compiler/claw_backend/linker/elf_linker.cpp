@@ -14,7 +14,7 @@ LLD_HAS_DRIVER(elf)
 namespace claw::native::link {
 
 void linkElfExecutable(const std::filesystem::path& catObject,
-                       const std::filesystem::path& runtimeObject,
+                       const std::optional<std::filesystem::path>& runtimeObject,
                        const std::filesystem::path& stagingOutput,
                        bool garbageCollectSections) {
     const ElfCrtLayout crt = discoverElfCrtLayout();
@@ -39,16 +39,19 @@ void linkElfExecutable(const std::filesystem::path& catObject,
     };
     if (garbageCollectSections) {
         // Release only, paired with LLVM function/data sections in
-        // both objects: unreachable runtime helpers are dropped by
-        // the linker instead of being carried in every executable.
-        // Entry/init/fini and referenced sections remain roots.
+        // the whole-program object: sections nothing reaches (for
+        // example an out-of-line copy the inliner made dead) are
+        // dropped by the linker. Entry/init/fini and referenced
+        // sections remain roots.
         args.push_back("--gc-sections");
     }
     for (const auto& dir : crt.libraryDirs) {
         args.push_back("-L" + dir.string());
     }
     args.push_back(catObject.string());
-    args.push_back(runtimeObject.string());
+    if (runtimeObject.has_value()) {
+        args.push_back(runtimeObject->string());
+    }
     for (const char* arg : {"-lgcc", "--as-needed", "-lgcc_s", "--no-as-needed",
                             "-lc", "-lgcc", "--as-needed", "-lgcc_s",
                             "--no-as-needed"}) {

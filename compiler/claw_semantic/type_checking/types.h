@@ -167,15 +167,31 @@ struct BoundInfo {
 // (counting `self` as 0 for a method) the value may borrow
 // from, plus call terms whose callee summary is not fixed
 // yet (a local fn/method, possibly recursive or declared
-// later). A call term with `hasFixedSources` instead names
-// the complete may-set of a contract, imported, or builtin
-// callee directly. `unknown` means provenance cannot be
-// proven (a local owner, a closure/foreign result); a known
-// empty expression is a static/payload-less value borrowing
-// no owner. Evaluating every local equation to its least
+// later). `unknown` means provenance cannot be proven (a
+// local owner, a closure/foreign result); a known empty
+// expression is a static/payload-less value borrowing no
+// owner. Evaluating every local equation to its least
 // fixpoint gives each signature its exact return may-set:
 // a recursive return contributes only the parameters some
 // base path actually returns, never every borrow input.
+//
+// A call term also records how the callee was dispatched,
+// so the equation can be re-evaluated per instantiation:
+// a generic callee carries its type-argument patterns in
+// the enclosing declaration's type parameters, and a
+// contract-bound dispatch (`h.maybe_view(other)` on
+// `h: ref T` with `T: Viewer`, or the operator spelling
+// `h + other`) carries the contract identity, the method,
+// and the receiver/contract-argument patterns. At a
+// concrete instantiation the one implementation the
+// overlap rule admits is resolved and its own equation
+// evaluated, so the subset that implementation actually
+// returns replaces the conservative set. `fixedSources`
+// is always that complete conservative may-set (every
+// borrow-typed input, or a proven callee set): evaluation
+// falls back to it whenever the dispatch cannot be
+// resolved to a proven implementation equation, so a
+// narrowed set is only ever claimed from a body proof.
 struct ViewSourceExpr {
     bool unknown = false;
     std::set<size_t> params;
@@ -188,8 +204,46 @@ struct ViewSourceExpr {
         std::vector<ViewSourceExpr> inputs;
         std::vector<size_t> fixedSources;
         bool hasFixedSources = false;
+        // Type arguments of a generic callee, as patterns
+        // over the enclosing declaration's type parameters
+        // (`grab[U]` inside a definition generic over `U`
+        // records `[U]`; `grab[Holder]` records the
+        // concrete type). Empty for a non-generic callee,
+        // or when the arguments could not be derived --
+        // evaluation then keeps the conservative set.
+        std::vector<ResolvedType> calleeTypeArgs;
+        // Contract-bound dispatch: the receiver pattern is
+        // the referent type (`T` for `h: ref T`, `Box[T]`
+        // for a field receiver), substituted with the
+        // instantiation before the implementation is
+        // resolved. The contract identity, not the
+        // spelling, decides which implementation applies,
+        // so two same-named contracts or two bounds
+        // providing one method name never cross.
+        bool isContractDispatch = false;
+        std::string contractName;
+        std::string contractIdentity;
+        std::string methodName;
+        std::optional<ResolvedType> receiverType;
+        std::vector<ResolvedType> contractArgs;
     };
     std::vector<CallTerm> calls;
+};
+
+// One declaration's symbolic return equation, carried in
+// an exported signature for every sibling declaration its
+// equation references (a private generic helper an exported
+// generic forwards to is not nameable by the importer, so
+// its equation travels in the registry below instead of
+// being resolved by name there).
+struct ViewReturnEquationInfo {
+    std::vector<std::string> typeParams;
+    std::vector<BoundInfo> bounds;
+    ViewSourceExpr sources;
+    // Complete conservative may-set of the declaration,
+    // the fallback when its equation cannot be evaluated
+    // to a proven subset at some instantiation.
+    std::vector<size_t> fallbackSources;
 };
 
 // Union of two source expressions (branch merge, several
@@ -251,6 +305,27 @@ struct FunctionSignature {
     // contract/import fallback) keeps every candidate owner
     // borrowed, which is the same guard set spelled out.
     bool viewReturnSourceProven = false;
+    // Symbolic return equation of the defining body, when
+    // body analysis (local fixpoint) or the export walk
+    // derived one. The collapsed may-set above is its
+    // evaluation at the declaration's own type parameters
+    // (contract dispatch unresolved, hence conservative);
+    // a call site with concrete type arguments re-evaluates
+    // it per instantiation and binds exactly the subset
+    // the resolved implementations return.
+    std::optional<ViewSourceExpr> viewReturnSourceExpr;
+    // Equations of sibling declarations this signature's
+    // equation references by identity, for the ones an
+    // importer cannot resolve by name (private siblings of
+    // an exported declaration, and equations an imported
+    // callee itself carried). Keyed by callee identity.
+    std::unordered_map<std::string, ViewReturnEquationInfo>
+        viewReturnCalleeEquations;
+    // Transient per-call copy only: bounds of the enclosing
+    // definition where this call was recorded, for the same
+    // nested-bound proof as GenericInstantiationInfo.
+    // Declaration signatures leave it empty.
+    std::vector<BoundInfo> enclosingBounds;
     // The may-set as a set, from the vector when proven and
     // from the legacy single source otherwise (empty for a
     // static return or when no summary exists; distinguish
@@ -333,6 +408,11 @@ struct ExportedContractImpl {
 struct GenericInstantiationInfo {
     std::string callee;
     std::vector<ResolvedType> typeArgs;
+    // Bounds of the enclosing definition at the call site,
+    // so per-instantiation return evaluation can prove a
+    // nested generic implementation's bounds (`Box[U]`
+    // inside a definition generic over `U: Viewer`).
+    std::vector<BoundInfo> enclosingBounds;
 };
 
 struct LayoutFieldInfo {
@@ -488,6 +568,24 @@ struct AnalysisResult {
     // MIR lowering and ownership see the same resolution afterwards.
     std::unordered_map<const Expr*, MethodSignature> callMethodSignatures;
     std::unordered_map<const CallExpr*, GenericInstantiationInfo> callInstantiations;
+    // Per-call-site signature whose return may-set was
+    // re-evaluated at that call's instantiation (a generic
+    // callee, or a generic-impl method receiver): the same
+    // signature with the exact subset the resolved
+    // implementations return, proven. Ownership and MIR
+    // read it through lookupCallableSignature, so a
+    // non-source owner stays mutable while the carrier is
+    // live and every source stays guarded. Keyed by the
+    // callee expression, like callMethodSignatures.
+    std::unordered_map<const Expr*, FunctionSignature>
+        callFunctionSignatures;
+    // Operator method signature per binary/unary expression,
+    // recorded while the generic bounds that resolved it are
+    // active (a bound operator on a type parameter has no
+    // `Type.method` registry entry afterwards), then
+    // specialized per instantiation like a method call.
+    std::unordered_map<const Expr*, FunctionSignature>
+        callOperatorSignatures;
 };
 
 class TypeCatalog {

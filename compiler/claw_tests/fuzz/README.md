@@ -1,9 +1,12 @@
 # Property/fuzz gate
 
-Deterministic property/fuzz gate for the compiler — evidence class 6
-in `docs/design/memory-safety-invariants.md`. Not a coverage-guided
-fuzzing campaign: fixed seed, fixed case counts, sized for CI, every
-failure reproducible byte-for-byte.
+Deterministic property/fuzz gates for the compiler — evidence
+class 6 in `docs/design/memory-safety-invariants.md`. Two halves:
+the structured property gate (fixed seed, fixed case counts, exact
+oracles) and a coverage-guided libFuzzer gate pinned to a fixed
+seed and run count. Both are sized for CI and every failure is
+reproducible: structured cases byte-for-byte from the seed,
+coverage findings from the saved artifact run standalone.
 
 Run it (one command, from the repo root, product build present):
 
@@ -136,9 +139,111 @@ fixture coverage, no model generator:
   constant-hash valid sources, same check property, accepted
   mutants built only, never executed.
 
+A third 2026-12-25 lane appends 72 more cases from its own
+seeded streams (922 total at scale 1; the first 850 stay
+byte-identical), closing the choice/generic residual the
+constant-hash lane recorded:
+
+- `choice-hash-key-valid` (12) plus an exact-stdout `--release`
+  twin of every case (12): Set/Map over choice keys
+  (`alpha(Int32, Int32)` / `beta(Int32)` / `gamma`) whose
+  hand-written `Hash` is constant and whose hand-written `Equal`
+  discriminates variant, then id — the alpha tag code is outside
+  `Equal`, so `alpha(k, tag)` and `beta(k)` coexist under total
+  collision and a duplicate alpha proves the stored tag code is
+  kept. Random insert/contains/remove/get sequences against a
+  Python model, closing scan pins insertion order; growth churns
+  24–36 alpha/beta id pairs plus the gamma singleton with mass
+  alpha removal/reinsertion. The fourth subfamily is the
+  owned-payload form `alpha(String)` / `beta(Int32)` / `gamma`:
+  picking a choice through a `ref` is rejected `CAT0201` today
+  even when only copy payloads are bound and the owned payload
+  is wildcarded, so no `Equal` discriminating on the owned
+  payload is writable; this subfamily uses the writable
+  variant-only `Equal` (via `is`) and the derived `Show` scan
+  pins which owned payload a duplicate insert kept/dropped.
+  The `CAT0201` limitation is recorded with a repro in the lane
+  changelog, not hidden by the generator.
+- `generic-hash-key-valid` (12) plus `--release` twins (12):
+  Set/Map over `Wrap[T]` keys whose generic `Hash`/`Equal` impls
+  are unconditional over `T` (no `T: Hash` bound; only the id
+  discriminates), across `Wrap[String]`, `Wrap[Int32]`, zero-size
+  `Wrap[Empty]` (distinct ids coexist), nested owned
+  `Wrap[Vec[String]]`, and `Wrap[Wrap[String]]`, with a generic
+  `probe_contains[T]` helper dispatching through the same impls.
+  Model-checked op-by-op like the shape keys.
+- `trap-choice-generic-hash-key` (6) plus `--release` twins (6):
+  a trapping hand-written `Hash`/`Equal` on a choice or generic
+  key — overflow in the alpha `Hash` branch or the generic
+  `Hash`, division by zero in an `Equal` only same-variant/
+  same-id comparisons reach, on insert and on contains/get
+  probes — must stop at its named `fatal:` trap in both modes.
+- `mutate-choice-generic-hash-key` (12): seeded mutations of the
+  choice/generic valid sources, same check property, accepted
+  mutants built only, never executed.
+
 Options: `--seed N` (default 20261223), `--scale N` to multiply
 generated counts for a longer local campaign, `--check-only`,
 `--jobs N`, `--artifacts DIR` for failing sources, `--time-budget`.
+
+## Coverage-guided gate (libFuzzer)
+
+`fuzz_check.cpp` is a libFuzzer harness over the frontend check
+pipeline (lex → parse → sema → ownership → MIR build + MIR check
+gate → LIR lowering) with ASan/UBSan no-recover and
+SanitizerCoverage feedback. The only expected rejection is the
+coded `DiagnosticError` path; a crash, sanitizer report, or hang
+is a finding and libFuzzer saves the input as an artifact.
+Native codegen is out of scope (LLVM/LLD process state); the
+property gate's accepted-mutant builds and native suites cover
+that side.
+
+It builds only in a dedicated directory — enabling it instruments
+`claw_frontend`, which the product and no-LLVM builds must never
+carry. libFuzzer ships with Clang, so there is no dependency
+beyond the toolchain the product build already requires:
+
+```bash
+cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=/path/to/llvm-23.1.3/bin/clang++ \
+  -DCLAW_WITHOUT_LLVM=ON -DCLAW_BUILD_FUZZ_HARNESS=ON
+cmake --build build-fuzz --target claw-fuzz-check --parallel 4
+ctest --test-dir build-fuzz -R coverage-fuzz-gate --output-on-failure
+# or directly:
+python3 compiler/claw_tests/fuzz/run_coverage_fuzz_gate.py \
+  --harness "$PWD/build-fuzz/claw-fuzz-check"
+```
+
+`run_coverage_fuzz_gate.py` pins the campaign so it can sit in a
+gate: fixed campaign seed (default 20261225, recorded in the
+summary), fixed run count (default 6000 inputs, ~11 s per 3000
+inputs unloaded and inside the 300 s budget even under
+parallel-lane load — raise `--runs` for a longer campaign),
+per-input timeout and RSS cap, and a seed corpus generated
+deterministically from the property gate's single-file valid
+sources at its fixed seed (deduplicated, size-capped, passed as
+an explicit ordered list; regenerated byte-identically, never
+committed as loose files and never grown in the repo — the
+corpus directory is temporary). Replay was measured, not
+assumed: identical seed/runs on the same binary drifted in
+cov/ft/corpus under ASLR (pointer-hash iteration order inside
+the compiler changes coverage feedback; the harness build also
+disables trace-cmp/indirect-calls so no pointer-derived
+dictionary operands enter), and replayed exactly (same cov, ft,
+and grown corpus) with ASLR disabled. The driver therefore
+probes `setarch -R` and uses it when available, recording
+`aslr=off/on` in the summary so the weaker guarantee is never
+silent where personality is unavailable. The canonical
+reproduction of a finding is the artifact standalone
+(`claw-fuzz-check <artifact>`), independent of campaign replay.
+A longer local campaign is `--runs N` / `--seed N`, or libFuzzer
+directly with a persistent corpus directory; findings follow the
+same rule as below (minimize into `corpus/`, fix the root cause).
+The harness build is not part of the product/no-LLVM ctest (it
+needs its own instrumented build); `run_all_tests.sh` runs this
+gate when `CLAW_FUZZ_EXE` points at a built harness and prints a
+loud skip otherwise. Adding a CI job for `build-fuzz` is the
+remaining wiring, recorded in the lane changelog.
 
 When a run (here or in an audit) finds a failing input: minimize it,
 add it to `corpus/` with its expectation and origin in

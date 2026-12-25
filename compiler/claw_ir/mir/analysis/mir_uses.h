@@ -113,6 +113,29 @@ struct MirOperandEvent {
     // an escape. Assigning it to an outer binding or returning
     // it still is.
     bool scopedCarrier = false;
+    // Provenance only: the source place itself is a root (a
+    // closure receiver slot whose environment a returned view
+    // may point into), not only the borrow that place was
+    // derived from. The borrow check suppresses it when the
+    // receiver's creation proves no owned environment
+    // (provenNoEnv below: a borrow/static/plain/carrier-only
+    // capture literal), and keeps it for an unknown receiver
+    // (parameter, field, container element, call result).
+    bool rootPlace = false;
+    // Provenance only: the source is an owned closure/element
+    // environment created in a temp slot. Adopting it into an
+    // Fn-carrying binding transfers the root to that binding;
+    // adopting it into a borrow carrier is a temporary escape;
+    // returning it transfers it to the caller.
+    bool envOwned = false;
+    // Provenance only: this creation proves the value holds
+    // no owned environment a view could point into (closure
+    // create with borrow/static/plain/carrier captures only).
+    bool provenNoEnv = false;
+    // Define/provenance target holds an Fn value somewhere in
+    // its type spelling, so an envOwned source transfers to
+    // the target place instead of escaping.
+    bool fnCarrier = false;
     // Drop only: disposal drop of a scrutinee a consuming pick
     // already took ownership of (MirDropInst::afterConsume); not
     // a drop-after-move.

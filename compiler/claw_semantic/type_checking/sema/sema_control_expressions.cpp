@@ -24,7 +24,7 @@ Expr* blockTailExpr(BlockStmt* block) {
 
 ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType* expectedType, bool valueRequired) {
     ResolvedType type = makeUnknownType();
-    const ResolvedType conditionType = analyzeExpr(ifExpr->condition.get());
+    const ResolvedType conditionType = analyzeConditionExpr(ifExpr->condition.get());
     if (conditionType.isOpaqueExternal()) {
         reportError(ifExpr->condition.get(), opaqueExternalValueUseMessage(conditionType, "'if' condition"), "CAT0115");
     } else if (!isConditionLike(conditionType)) {

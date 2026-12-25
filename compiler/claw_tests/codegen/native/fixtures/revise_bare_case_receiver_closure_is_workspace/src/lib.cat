@@ -1,0 +1,25 @@
+// Shared choice for the bare-case receiver/closure/is native
+// fixture: the importing module constructs its cases as
+// `Show`/`Equal` receivers, `is` operands, closure results,
+// and comparison operands, with the context determining the
+// imported choice (nominal identity included) under its
+// import alias. Inherent choice methods stay private to this
+// module; the contract implementations travel with the type.
+@derive(Show)
+share choice Hue {
+    crimson
+    azure
+}
+
+implements Hue with Equal {
+    fn equal(self: ref, other: ref Hue) -> Bool {
+        return pick self {
+            crimson { other is crimson }
+            azure { other is azure }
+        }
+    }
+}
+
+share fn make_hue() -> Hue {
+    return azure
+}

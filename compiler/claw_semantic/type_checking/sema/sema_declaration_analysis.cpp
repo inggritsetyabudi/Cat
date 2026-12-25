@@ -169,11 +169,22 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                     : makePlainType("Unit");
                 hasImplicitTailReturn = valueType.name != "Never";
 
-                if (valueType.name != "Never" && typeContainsBorrowedStorage(valueType) &&
-                    tailExprStmt->expr && expressionReturnsBorrowFromOwnedTemporary(*this, tailExprStmt->expr.get())) {
-                    reportError(
+                const bool temporaryBorrow =
+                    valueType.name != "Never" &&
+                    typeContainsBorrowedStorage(valueType) &&
+                    tailExprStmt->expr &&
+                    checkBorrowFromTemporary(
                         tailExprStmt->expr.get(),
-                        "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.", "CAT0114");
+                        tailExprStmt->expr.get(),
+                        "This view refers to a temporary value that is about to be destroyed. Hint: keep the owner in a local variable, then derive the view from it.",
+                        tailExprStmt);
+                if (temporaryBorrow) {
+                    if (currentSignature &&
+                        typeCarriesBorrow(
+                            currentSignature->returnType)) {
+                        recordViewReturnSources(
+                            tailExprStmt->expr.get(), tailExprStmt);
+                    }
                 } else if (valueType.name != "Never" && valueType.isOpaqueExternal()) {
                     reportError(tailExprStmt->expr.get(), opaqueExternalValueUseMessage(valueType, "implicit return value"), "CAT0115");
                 } else if (valueType.name != "Never" && typeContainsScopeName(valueType) &&

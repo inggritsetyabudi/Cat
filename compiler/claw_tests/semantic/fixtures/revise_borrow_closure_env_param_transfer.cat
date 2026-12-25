@@ -1,0 +1,79 @@
+// Moving an Fn value or an Fn container from a parameter
+// into a new binding transfers ownership of the closure
+// environment(s); the new binding does not borrow the
+// parameter slot. Pop-then-push on the transferred container
+// stays legal while the popped element is live, the source
+// slot may be rebound after a local transfer, and a
+// carrier-capture root transfers with the closure and is
+// released by rebinding the new slot. Regression: the MIR
+// gate recorded the parameter slot as the new binding's
+// borrow root, so the transfer move itself was rejected
+// ('fs' is moved while 'owned' still borrows it).
+fn take_pop_push(fs: Vec[fn() -> Int32]) -> Int32 {
+    var owned = fs
+    val popped = owned.pop()
+    owned.push(|| 9)
+    pick popped {
+        Some(pf) { return pf() + owned[0]() }
+        None { return 0 }
+    }
+}
+
+fn apply(f: fn() -> Str) -> Int32 {
+    var g = f
+    val part = g()
+    println(part)
+    g = || "static"
+    println(g())
+    return 0
+}
+
+fn take_maybe(m: Maybe[fn() -> Int32]) -> Int32 {
+    var owned = m
+    pick owned {
+        Some(pf) { return pf() }
+        None { return 0 }
+    }
+}
+
+fn take_array(fs: Array[fn() -> Int32, 1]) -> Int32 {
+    var owned = fs
+    return owned[0]()
+}
+
+fn take_result(r: Result[fn() -> Int32, Int32]) -> Int32 {
+    var owned = r
+    pick owned {
+        Ok(pf) { return pf() }
+        Fail(e) { return e }
+    }
+}
+
+fn main() -> Int32 {
+    println(take_pop_push(vec[|| 3]))
+    var text = "owned-env".to_string()
+    println(apply(move || text.as_str()))
+    println(take_maybe(Some(|| 4)))
+    println(take_array([|| 5]))
+    println(take_result(Ok(|| 6)))
+
+    // Assign into an existing binding, then rebind the
+    // source slot: the transferred container is independent.
+    var fs: Vec[fn() -> Int32] = vec[|| 3]
+    var owned: Vec[fn() -> Int32] = vec[]
+    owned = fs
+    fs = vec[|| 9]
+    println(owned[0]() + fs[0]())
+
+    // Carrier-capture root transfers with the closure and
+    // releases when the new slot is rebound.
+    var a = vec[1, 2, 3]
+    val s = a.span()
+    var f = move || s[0]
+    var g = f
+    println(g())
+    g = || 7
+    a.push(4)
+    println(a[3])
+    return 0
+}

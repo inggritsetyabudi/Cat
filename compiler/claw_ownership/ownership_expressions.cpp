@@ -515,6 +515,79 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 continue;
             }
             if (closure->isMove) {
+                // Moving a carrier/view/Fn capture into the
+                // environment transfers its borrow guard to
+                // the closure: clone the capture's lexical and
+                // tagged tokens into the pending frame (tagged
+                // with the adopting binding, killed by its
+                // rebind, seen by the return-escape check),
+                // then release the moved binding's own tokens.
+                // An alias carrier made before the capture keeps
+                // its own token and still guards the owner.
+                // Without the transfer the lexical token stayed
+                // bound forever (rebind release false-reject)
+                // and a returned closure holding a Span of a
+                // local passed `check`.
+                if (it->second.lexicalBorrow.has_value() ||
+                    isBorrowCarrierType(it->second.type) ||
+                    typeContainsFnDeep(it->second.type)) {
+                    std::vector<BorrowToken> sourceTokens;
+                    std::unordered_set<size_t> seenIds;
+                    const auto addSourceToken =
+                        [&](const BorrowToken& token) {
+                            if (token.borrowId != 0 &&
+                                seenIds.insert(token.borrowId).second) {
+                                sourceTokens.push_back(token);
+                            }
+                        };
+                    if (it->second.lexicalBorrow.has_value()) {
+                        addSourceToken(*it->second.lexicalBorrow);
+                    }
+                    if (!it->second.backendBindingKey.empty()) {
+                        for (const auto& [ownerName, ownerState] :
+                             varStates) {
+                            (void)ownerName;
+                            for (const BorrowToken& active :
+                                 ownerState.activeBorrows) {
+                                if (active.carrierBindingKey ==
+                                    it->second.backendBindingKey) {
+                                    addSourceToken(active);
+                                }
+                            }
+                        }
+                    }
+                    for (const BorrowToken& sourceToken :
+                         sourceTokens) {
+                        BorrowToken clone = sourceToken;
+                        clone.borrowId = nextBorrowId++;
+                        clone.carrierBindingKey.clear();
+                        clone.originSpan = closure->span;
+                        if (std::find(
+                                clone.reborrowAncestorIds.begin(),
+                                clone.reborrowAncestorIds.end(),
+                                sourceToken.borrowId) ==
+                            clone.reborrowAncestorIds.end()) {
+                            clone.reborrowAncestorIds.push_back(
+                                sourceToken.borrowId);
+                        }
+                        if (acquireBorrowToken(clone, closure)) {
+                            pendingClosureCaptureFrames.back()
+                                .push_back(clone.borrowId);
+                        }
+                    }
+                    for (auto& [ownerName, ownerState] : varStates) {
+                        (void)ownerName;
+                        auto& borrows = ownerState.activeBorrows;
+                        borrows.erase(
+                            std::remove_if(
+                                borrows.begin(), borrows.end(),
+                                [&](const BorrowToken& active) {
+                                    return seenIds.count(
+                                        active.borrowId);
+                                }),
+                            borrows.end());
+                    }
+                }
                 recordDropFlagClear(closure, name, it->second);
                 IdentExpr captureUse;
                 captureUse.span = closure->span;

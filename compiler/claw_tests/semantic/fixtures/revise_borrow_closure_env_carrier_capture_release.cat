@@ -1,0 +1,43 @@
+// Move-capture of a Span carrier transfers the borrow guard
+// to the closure carrier: rebinding the closure (or the
+// Maybe/Vec holding it) to a payload-less value releases the
+// captured owner. Check-only: move capture of borrowed
+// storage is still staged in the native backend.
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    val s = a.span()
+    var f = move || s[0]
+    println(f())
+    f = || 7
+    a.push(4)
+    println(a[3])
+
+    val s2 = a.span()
+    var part: Maybe[fn() -> Int32] = Some(move || s2[0])
+    var fs: Vec[fn() -> Int32] = vec[|| 7]
+    part = fs.pop()
+    pick part {
+        Some(pf) { println(pf()) }
+        None { println(0) }
+    }
+    a.push(5)
+    println(a[4])
+
+    val s3 = a.span()
+    var part2: Maybe[fn() -> Int32] = Some(move || s3[0])
+    part2 = Maybe[fn() -> Int32].default()
+    pick part2 {
+        Some(pf) { println(pf()) }
+        None { println(0) }
+    }
+    a.push(6)
+    println(a[5])
+
+    val s4 = a.span()
+    var fs2: Vec[fn() -> Int32] = vec[move || s4[0]]
+    fs2 = Vec[fn() -> Int32].default()
+    println(fs2.len())
+    a.push(7)
+    println(a[6])
+    return 0
+}

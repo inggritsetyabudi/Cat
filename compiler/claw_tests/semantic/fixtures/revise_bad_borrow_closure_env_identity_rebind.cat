@@ -1,0 +1,10 @@
+fn identity[T](value: T) -> T { return value }
+
+fn main() -> Int32 {
+    var text = "owned-env".to_string()
+    var f = identity[fn() -> Str](move || text.as_str())
+    val part = f()
+    f = || "static"
+    println(part)
+    return 0
+}

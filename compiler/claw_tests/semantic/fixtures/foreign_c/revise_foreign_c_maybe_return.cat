@@ -1,0 +1,7 @@
+foreign c {
+    fn maybe_value(value: Int32) -> Maybe[Int32]
+}
+
+fn main() {
+    println(1)
+}

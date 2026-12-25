@@ -28,12 +28,15 @@ cat_object_sdk_query(libdir --libdir)
 cat_object_sdk_query(host --host-target)
 cat_object_sdk_query(rtti --has-rtti)
 cat_object_sdk_query(flags --cppflags)
-# lto/dtlto/option are required by liblldELF (LTO/opt APIs). all-targets
+# lto/dtlto/option are required by liblldELF (LTO/opt APIs); linker/ipo
+# are used directly by the release whole-program merge (llvm::Linker,
+# internalize, globaldce) and were already pulled in transitively.
+# all-targets
 # is deliberately NOT requested: Cat only emits x86_64, and the LLD
 # driver's InitializeAllTargets references to non-X86 initializers are
 # satisfied by compiler/claw_backend/linker/target_stubs.cpp instead of linking all
 # 97 non-X86 backend archives (+87 MB measured, 13 Dec 2026 probe).
-cat_object_sdk_query(archives --link-static --libfiles core asmparser passes codegen mc target x86codegen x86desc x86info x86asmparser lto dtlto option)
+cat_object_sdk_query(archives --link-static --libfiles core asmparser passes codegen mc target x86codegen x86desc x86info x86asmparser lto dtlto option linker ipo)
 cat_object_sdk_query(system_libs --link-static --system-libs)
 if(NOT host MATCHES "^x86_64.*linux.*gnu" OR NOT EXISTS "${headers}/llvm/Config/llvm-config.h")
     message(FATAL_ERROR "The LLVM SDK must provide native GNU/Linux x86_64 headers and archives")

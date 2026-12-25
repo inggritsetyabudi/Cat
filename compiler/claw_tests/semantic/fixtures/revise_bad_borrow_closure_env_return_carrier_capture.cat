@@ -1,0 +1,12 @@
+// The returned closure holds a Span of a local that dies with
+// this frame; capturing the owning Vec by move is the fix.
+fn make() -> fn() -> Int32 {
+    var a = vec[1, 2, 3]
+    val s = a.span()
+    return move || s[0]
+}
+
+fn main() -> Int32 {
+    println(make()())
+    return 0
+}

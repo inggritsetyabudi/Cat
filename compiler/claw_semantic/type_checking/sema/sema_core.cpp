@@ -47,6 +47,15 @@ const FunctionSignature* SemanticAnalyzer::lookupFunctionSignature(const std::st
 }
 
 const FunctionSignature* SemanticAnalyzer::lookupCallableSignature(const Expr* callee) const {
+    // A per-call-site signature specialized at this call's
+    // instantiation wins over the declaration summary: its
+    // return may-set is the exact subset the resolved
+    // implementations return.
+    if (const auto specialized =
+            analysisResult.callFunctionSignatures.find(callee);
+        specialized != analysisResult.callFunctionSignatures.end()) {
+        return &specialized->second;
+    }
     if (auto* ident = dynamic_cast<const IdentExpr*>(callee)) {
         return lookupFunctionSignature(ident->name);
     }
@@ -99,6 +108,15 @@ const FunctionSignature* SemanticAnalyzer::lookupCallableSignature(const Expr* c
     }
 
     return nullptr;
+}
+
+const FunctionSignature* SemanticAnalyzer::lookupOperatorSignature(
+    const Expr* expr) const {
+    const auto recorded =
+        analysisResult.callOperatorSignatures.find(expr);
+    return recorded != analysisResult.callOperatorSignatures.end()
+        ? &recorded->second
+        : nullptr;
 }
 
 const ShapeInfo* SemanticAnalyzer::lookupShape(const std::string& name) const {
@@ -234,10 +252,10 @@ void SemanticAnalyzer::warnNonTailValueExpression(const Stmt* stmt, bool isDisca
             "Hint: bind the owner to a local variable first, then use the projection.", "CAT0114");
         return;
     }
-    if (typeContainsBorrowedStorage(*type) && expressionReturnsBorrowFromOwnedTemporary(*this, expr)) {
-        reportError(
-            expressionStmt,
-            "Cannot discard a borrowed view whose owner is a temporary. Hint: consume it in the same expression, or bind the owner to a local variable.", "CAT0114");
+    if (typeContainsBorrowedStorage(*type) &&
+        checkBorrowFromTemporary(
+            expr, expressionStmt,
+            "Cannot discard a borrowed view whose owner is a temporary. Hint: consume it in the same expression, or bind the owner to a local variable.")) {
         return;
     }
     if (type->name == "Unit" || type->name == "Never") {

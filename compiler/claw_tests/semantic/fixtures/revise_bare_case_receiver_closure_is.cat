@@ -1,0 +1,151 @@
+// Bare-case receiver/closure/is inference: a bare case is
+// constructed where the surrounding context proves exactly one
+// expected type -- the method (existence, arity, arguments,
+// expected result), the `is` variant tag, a sibling closure or
+// return, a generic binding, the other comparison/operator
+// operand, or a `Show` position. A local variable of the same
+// name always wins.
+@derive(Show)
+choice Color { red green blue }
+@derive(Show)
+choice Shape { none other }
+choice Signal { none level(Int32) }
+@derive(Show)
+choice Flag[T] { on(T) off }
+choice Wrap { empty has(Color) }
+
+implements Color {
+    fn code(self: ref) -> Int32 {
+        return pick self { red { 1 } green { 2 } blue { 3 } }
+    }
+    fn flip(self: ref) -> Color {
+        return pick self { red { green } green { blue } blue { red } }
+    }
+    fn add(self: ref, other: ref Color) -> Color {
+        return pick other { red { red } green { green } blue { blue } }
+    }
+}
+implements Shape {
+    fn code(self: ref) -> Int32 {
+        return pick self { none { 10 } other { 20 } }
+    }
+}
+implements Signal {
+    fn code(self: ref, bonus: Int32) -> Int32 { return bonus }
+    fn label(self: ref) -> String { return "signal".to_string() }
+}
+implements Color with Equal {
+    fn equal(self: ref, other: ref Color) -> Bool {
+        return pick self {
+            red { other is red }
+            green { other is green }
+            blue { other is blue }
+        }
+    }
+}
+implements Shape with Equal {
+    fn equal(self: ref, other: ref Shape) -> Bool {
+        return pick self { none { other is none } other { other is other } }
+    }
+}
+implements Signal with Equal {
+    fn equal(self: ref, other: ref Signal) -> Bool {
+        return pick self { none { other is none } level(v) { other is level } }
+    }
+}
+implements Color with Hash {
+    fn hash(self: ref) -> UInt64 { return 7 }
+}
+
+fn make() -> Color { return red }
+fn identity[T](value: T) -> T { return value }
+fn apply[T](f: fn() -> T, fallback: T) -> T { return f() }
+fn apply_only[T](f: fn() -> T) -> T { return f() }
+fn run_color(f: fn() -> Color) -> Color { return f() }
+
+fn main() -> Int32 {
+    // Receiver selected by method, arity, argument, payload.
+    println(green.show())
+    println(green.code())
+    println(none.code())
+    println(none.code(5))
+    println(none.label())
+    println(none.show())
+    println(level(3).label())
+    println(on(7).show())
+    println(Some(green).show())
+    val outcome: Result[Color, String] = Ok(green)
+    println(outcome.show())
+    println(outcome is Ok)
+    println(has(green) is has)
+    println(empty is empty)
+    println(green.flip().show())
+    println(identity(green).show())
+    println((if true { green } else { red }).show())
+    println(green.equal(blue))
+    println(none.equal(other))
+    println(none.equal(level(1)))
+    println(vec[green].show())
+    println(off.at(green).show())
+    val expected_flag: Flag[Color] = off.at(red)
+    println(expected_flag.show())
+    // `is` tag selects the choice jointly with the case.
+    println(green is red)
+    println(none is other)
+    println(none is level)
+    println(level(3) is level)
+    println(on(7) is on)
+    println(Some(green) is Some)
+    // Closure result from expected fn, generic binding,
+    // sibling closure, collection sibling, sibling return.
+    val expected_fn: fn() -> Color = || green
+    println(expected_fn().show())
+    println(run_color(|| green).show())
+    println(apply(|| green, make()).show())
+    println(apply(|| make(), green).show())
+    val from_result: Color = apply_only(|| green)
+    println(from_result.show())
+    val sibling = if true { || green } else { || make() }
+    println(sibling().show())
+    val sibling_rev = if true { || make() } else { || green }
+    println(sibling_rev().show())
+    val collected = vec[|| make(), || green]
+    println(collected[1]().show())
+    val flag = true
+    val return_sibling = || -> {
+        if flag { return green }
+        return make()
+    }
+    println(return_sibling().show())
+    val tail_sibling = || -> {
+        if flag { return make() }
+        green
+    }
+    println(tail_sibling().show())
+    val shadow_param = |green: Color| green
+    println(shadow_param(blue).show())
+    val direct: Color = (|| green)()
+    println(direct.show())
+    // Comparison/operator operands determine each other.
+    println(green == red)
+    println(none == other)
+    println(none == level(1))
+    println((green + red).show())
+    val typed: Color = red
+    println((typed + green).show())
+    // Show positions and expected element type.
+    println(f"{green}")
+    println(f"{none}")
+    println(vec[green][0].show())
+    // Shadow variables win over case names.
+    val green: Color = blue
+    println(green.code())
+    println(green is blue)
+    return 0
+}
+
+implements Flag[T] {
+    fn at(self: ref, value: T) -> Flag[T] {
+        return on(value)
+    }
+}

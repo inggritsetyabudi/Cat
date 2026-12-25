@@ -140,7 +140,9 @@ struct EventBuilder {
     void provenance(
         const MirValue& source, bool mut,
         const std::string& createsKey, const std::string& createsName,
-        bool scopedCarrier = false) {
+        bool scopedCarrier = false, bool rootPlace = false,
+        bool envOwned = false, bool provenNoEnv = false,
+        bool fnCarrier = false) {
         MirOperandEvent event;
         event.kind = mut ? MirEventKind::BorrowMut : MirEventKind::Borrow;
         event.key = source.bindingKey;
@@ -152,6 +154,10 @@ struct EventBuilder {
         event.createsName = createsName;
         event.provenanceOnly = true;
         event.scopedCarrier = scopedCarrier;
+        event.rootPlace = rootPlace;
+        event.envOwned = envOwned;
+        event.provenNoEnv = provenNoEnv;
+        event.fnCarrier = fnCarrier;
         if (event.key.empty() &&
             (!source.borrowRootKey.empty() ||
              !source.borrowRootName.empty())) {
@@ -222,6 +228,10 @@ bool carrierChoiceType(const std::string& type) {
         type.find("[borrow]") != std::string::npos;
 }
 
+bool fnCarrierType(const std::string& type) {
+    return type.find("fn(") != std::string::npos;
+}
+
 // One input a borrow-carrying call result may borrow when no
 // single source is body-proven (the candidate may-set lowering
 // stamps, mirroring the frontend multi-candidate guard): a
@@ -264,6 +274,8 @@ std::vector<MirOperandEvent> mirInstEvents(
         define.placeKind = bind->placeKind;
         define.span = out.span;
         define.initialized = bind->init.has_value();
+        define.fnCarrier = fnCarrierType(bind->type) ||
+            (bind->init.has_value() && fnCarrierType(bind->init->type));
         out.events.push_back(std::move(define));
     } else if (const auto* store = std::get_if<MirStoreInst>(&inst)) {
         if (store->throughBorrow) {
@@ -300,6 +312,7 @@ std::vector<MirOperandEvent> mirInstEvents(
                                 : MirPlaceKind::Unknown;
             define.span = out.span;
             define.redefine = true;
+            define.fnCarrier = fnCarrierType(store->value.type);
             out.events.push_back(std::move(define));
         }
     } else if (const auto* store = std::get_if<MirStoreFieldInst>(&inst)) {
@@ -322,7 +335,10 @@ std::vector<MirOperandEvent> mirInstEvents(
                     mutBorrowSpelling(store->value.type),
                 store->object.bindingKey,
                 store->object.bindingKey.empty() ? store->object.text
-                                                  : std::string{});
+                                                  : std::string{},
+                false, false, false, false,
+                fnCarrierType(store->value.type));
+            out.events.back().path = store->field;
         }
         out.value(store->object, Context::Read);
         // The store itself mutates the object place; when the object
@@ -435,7 +451,8 @@ std::vector<MirOperandEvent> mirInstEvents(
                 out.provenance(
                     pick->value, kind == MirPlaceKind::RefMut, key,
                     key.empty() ? pickCase.bindings[i] : std::string{},
-                    /*scopedCarrier=*/true);
+                    /*scopedCarrier=*/true, false, false, false,
+                    fnCarrierType(pick->value.type));
             }
         }
     } else if (const auto* tryInst = std::get_if<MirTryInst>(&inst)) {
@@ -455,7 +472,8 @@ std::vector<MirOperandEvent> mirInstEvents(
                 tryInst->okBindingKey,
                 tryInst->okBindingKey.empty() ? tryInst->okName
                                                : std::string{},
-                /*scopedCarrier=*/true);
+                /*scopedCarrier=*/true, false, false, false,
+                fnCarrierType(tryInst->value.type));
         }
         if (inheritsBorrow(tryInst->failPlaceKind)) {
             out.provenance(
@@ -464,7 +482,8 @@ std::vector<MirOperandEvent> mirInstEvents(
                 tryInst->failBindingKey,
                 tryInst->failBindingKey.empty() ? tryInst->failName
                                                  : std::string{},
-                /*scopedCarrier=*/true);
+                /*scopedCarrier=*/true, false, false, false,
+                fnCarrierType(tryInst->value.type));
         }
     } else if (const auto* choice = std::get_if<MirChoiceMakeInst>(&inst)) {
         for (const MirValue& payload : choice->payloads) {
@@ -606,6 +625,19 @@ std::vector<MirOperandEvent> mirInstEvents(
                 out.provenance(
                     *call->builtinReceiver, mut, std::string{},
                     *call->result);
+                // The returned view may point into the closure
+                // environment itself (a move capture of owned
+                // storage returned as `text.as_str()`), so the
+                // receiver place is a root beside its captures:
+                // dropping/rebinding that place while the result
+                // is live destroys the environment. The borrow
+                // check suppresses this root when the receiver
+                // creation proves no owned environment (borrow,
+                // static, plain, or carrier-only captures), so
+                // rebinding those slots stays legal.
+                out.provenance(
+                    *call->builtinReceiver, mut, std::string{},
+                    *call->result, false, /*rootPlace=*/true);
             }
             for (size_t i = 0; i < call->args.size(); ++i) {
                 const MirPlaceKind paramKind =
@@ -618,6 +650,16 @@ std::vector<MirOperandEvent> mirInstEvents(
                         *call->result);
                 }
             }
+        }
+        if (call->result.has_value() && call->borrowEnvResult) {
+            // Builtin element move-out: the closure environment
+            // leaves the container with the result temp.
+            MirValue envSource;
+            envSource.text = *call->result;
+            envSource.type = call->type;
+            out.provenance(
+                envSource, false, std::string{}, *call->result,
+                false, false, /*envOwned=*/true);
         }
         if (call->result.has_value() &&
             call->borrowFromCandidateInputs) {
@@ -705,6 +747,26 @@ std::vector<MirOperandEvent> mirInstEvents(
             // instead of keeping it bound to the old literal.
             const bool moveCapture =
                 *call->builtinTag == "Closure.create_move";
+            // A move capture of owned storage (String, Vec, a
+            // shape, a nested closure) lives in the closure
+            // environment: a returned view may point into it,
+            // so the environment itself is a provenance root
+            // that transfers to the adopting Fn binding. Plain,
+            // carrier, and borrow captures hold no such storage
+            // (their roots, recorded below, are the owners), so
+            // that creation proves no owned environment and a
+            // call result does not root at the closure slot.
+            const bool envOwnedCapture = moveCapture &&
+                [&] {
+                    for (const MirValue& capture : call->args) {
+                        if (capture.placeKind ==
+                                MirPlaceKind::Owned &&
+                            !borrowTypedValue(capture)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }();
             bool recorded = false;
             for (const MirValue& capture : call->args) {
                 if (moveCapture && !borrowTypedValue(capture)) {
@@ -715,19 +777,35 @@ std::vector<MirOperandEvent> mirInstEvents(
                     capture,
                     capture.placeKind == MirPlaceKind::RefMut ||
                         capture.useKind == MirUseKind::BorrowMut,
-                    std::string{}, *call->result);
+                    std::string{}, *call->result, false, false,
+                    false, /*provenNoEnv=*/!envOwnedCapture);
+            }
+            if (envOwnedCapture) {
+                MirValue envSource;
+                envSource.text = *call->result;
+                envSource.type = call->type;
+                out.provenance(
+                    envSource, false, std::string{}, *call->result,
+                    false, false, /*envOwned=*/true);
+                recorded = true;
             }
             if (!recorded) {
                 MirValue staticSource;
                 staticSource.text = "\"\"";
                 out.provenance(
-                    staticSource, false, std::string{}, *call->result);
+                    staticSource, false, std::string{}, *call->result,
+                    false, false, false, /*provenNoEnv=*/true);
             }
         }
         if (call->result.has_value() && call->builtinTag.has_value() &&
-            *call->builtinTag == "Default.default" &&
+            (*call->builtinTag == "Default.default" ||
+             *call->builtinTag == "Vec.default" ||
+             *call->builtinTag == "Map.default" ||
+             *call->builtinTag == "Set.default" ||
+             *call->builtinTag == "Queue.default") &&
             (call->type == "ref Str" || call->type == "Str" ||
-             carrierChoiceType(call->type))) {
+             carrierChoiceType(call->type) ||
+             fnCarrierType(call->type))) {
             // Str.default() is the static empty view and a
             // carrier Maybe's default is None: no owner. The
             // orphan rule keeps a user Default impl off
@@ -736,7 +814,11 @@ std::vector<MirOperandEvent> mirInstEvents(
             // never a hand-written default that could hand back
             // a borrow. Without the record the result looked
             // unknown and a rebound carrier kept its previous
-            // owner forever.
+            // owner forever. An Fn-carrying default is the same
+            // shape (`Maybe[fn() -> Int32].default()` is None,
+            // an empty Vec/Map/Set/Queue holds no closure), and
+            // a derived Default holds only field defaults,
+            // never a caller local.
             MirValue staticSource;
             staticSource.text = "\"\"";
             out.provenance(

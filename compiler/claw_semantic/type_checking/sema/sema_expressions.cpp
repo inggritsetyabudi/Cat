@@ -7,7 +7,9 @@
 #include "claw_frontend/ast/builtin_type_names.h"
 
 #include <algorithm>
+#include <functional>
 #include <cstddef>
+#include <functional>
 #include <unordered_set>
 
 namespace claw::frontend {
@@ -1062,12 +1064,39 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         } else if (!sym) {
             if (!rejectBareNameValue(ident, sym, type)) {
                 if (expectedChoiceInfo) {
-                    reportError(
-                        ident,
-                        "Unknown choice variant '" + ident->name + "' for type '" + expectedType->name + "'." +
-                            memberListHint(expectedType->name, "variants",
-                                           expectedChoiceInfo->variantOrder,
-                                           "add a '" + ident->name + "' variant to '" + expectedType->name + "'"), "CAT0103");
+                    const auto owners = bareCaseOwners(ident->name);
+                    if (!owners.empty()) {
+                        // A case of another choice against a
+                        // known expected choice is a type
+                        // mismatch naming both sides, not an
+                        // unknown variant of the expected type.
+                        std::string ownerPhrase;
+                        for (size_t i = 0; i < owners.size(); ++i) {
+                            if (i != 0) {
+                                ownerPhrase +=
+                                    i + 1 == owners.size() ? " and " : ", ";
+                            }
+                            ownerPhrase += "`" + owners[i].first + "`";
+                        }
+                        reportError(
+                            ident,
+                            "`" + ident->name + "` is a case of " +
+                                ownerPhrase +
+                                ", but the expected type here is `" +
+                                expectedType->describe() +
+                                "`. Hint: use one of its cases, or "
+                                "change the expected type to " +
+                                ownerPhrase + ".",
+                            "CAT0101");
+                        type = makeUnknownType(ident->name);
+                    } else {
+                        reportError(
+                            ident,
+                            "Unknown choice variant '" + ident->name + "' for type '" + expectedType->name + "'." +
+                                memberListHint(expectedType->name, "variants",
+                                               expectedChoiceInfo->variantOrder,
+                                               "add a '" + ident->name + "' variant to '" + expectedType->name + "'"), "CAT0103");
+                    }
                 } else if (!rejectBareVariantValue(ident, type)) {
                     reportError(ident, "Undefined variable: " + ident->name +
                                            undefinedNameHint(ident->name), "CAT0102");
@@ -1194,7 +1223,75 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 }
             }
         }
-        const ResolvedType objectType = analyzeExpr(index->object.get());
+        ResolvedType objectType;
+        {
+            bool handledObject = false;
+            if (!bareCaseNamesInExpectedPosition(index->object.get())
+                     .empty() &&
+                !bareCaseExprShadowed(index->object.get())) {
+                const std::vector<ResolvedType> candidates =
+                    bareCaseConstructCandidates(index->object.get());
+                std::vector<ResolvedType> selected;
+                if (expectedType && !expectedType->isUnknown() &&
+                    !expectedType->isOpaqueExternal()) {
+                    for (const ResolvedType& candidate : candidates) {
+                        if ((candidate.name == "Vec" ||
+                             candidate.name == "Array" ||
+                             candidate.name == "Span") &&
+                            !candidate.params.empty() &&
+                            sameType(candidate.params.front(),
+                                     *expectedType)) {
+                            selected.push_back(candidate);
+                        }
+                    }
+                }
+                if (selected.size() == 1) {
+                    // The expected element type determines the
+                    // collection literal's element:
+                    // `val c: Color = vec[green][0]`.
+                    objectType = analyzeExpr(index->object.get(),
+                                             &selected.front());
+                    handledObject = true;
+                } else if (selected.size() > 1) {
+                    reportBareCaseAmbiguous(
+                        index->object.get(), selected,
+                        "the expected element type `" +
+                            expectedType->describe() +
+                            "` selects none of the candidates");
+                    analyzeExpr(index->object.get(),
+                                &selected.front());
+                    objectType = makeUnknownType();
+                    handledObject = true;
+                } else if (candidates.size() == 1 &&
+                           !dynamic_cast<ArrayExpr*>(
+                               index->object.get())) {
+                    // A sole non-collection candidate is analyzed
+                    // as its type so the index diagnostic names
+                    // it (`green[0]`). A collection literal
+                    // without an expected element type keeps its
+                    // CAT0116: indexing alone does not determine
+                    // the element type.
+                    objectType = analyzeExpr(index->object.get(),
+                                             &candidates.front());
+                    handledObject = true;
+                } else if (expectedType &&
+                           !expectedType->isUnknown() &&
+                           candidates.size() > 1) {
+                    reportBareCaseAmbiguous(
+                        index->object.get(), candidates,
+                        "the expected element type `" +
+                            expectedType->describe() +
+                            "` selects none of the candidates");
+                    analyzeExpr(index->object.get(),
+                                &candidates.front());
+                    objectType = makeUnknownType();
+                    handledObject = true;
+                }
+            }
+            if (!handledObject) {
+                objectType = analyzeExpr(index->object.get());
+            }
+        }
         if (objectType.name == "Arena" || objectType.name == "Pool" ||
             objectType.name == "Id") {
             analyzeExpr(index->index.get());
@@ -1219,7 +1316,14 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             return type;
         }
         const ResolvedType expectedIndexType = makePlainType("USize");
-        const ResolvedType indexType = analyzeExpr(index->index.get(), &expectedIndexType);
+        ResolvedType indexType;
+        if (!analyzeBareCaseOperand(
+                index->index.get(), indexType,
+                "an index must be `USize`, which selects none of "
+                "the candidates")) {
+            indexType = analyzeExpr(index->index.get(),
+                                    &expectedIndexType);
+        }
         const bool strRangeIndex = objectType.name == "Str" && isInt32RangeType(indexType);
         if (objectType.name == "Array") {
             const auto* unaryIndex = dynamic_cast<const UnaryExpr*>(index->index.get());
@@ -1288,13 +1392,49 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
         }
     } else if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
-        const ResolvedType targetType = analyzeExpr(borrow->target.get());
+        ResolvedType targetType;
+        bool bareTarget = false;
+        if (expectedType &&
+            (expectedType->viewKind == "ref" ||
+             expectedType->viewKind == "ref mut") &&
+            !bareCaseNamesInExpectedPosition(borrow->target.get())
+                 .empty() &&
+            !bareCaseExprShadowed(borrow->target.get())) {
+            // An expected `ref T` determines the target case;
+            // the temporary-borrow diagnostic below still
+            // applies to the constructed value.
+            ResolvedType referent = *expectedType;
+            referent.viewKind.clear();
+            referent.viewScope.clear();
+            referent.scopeName.clear();
+            targetType = analyzeExpr(borrow->target.get(), &referent);
+            bareTarget = true;
+        } else {
+            bareTarget = analyzeBareCaseOperand(
+                borrow->target.get(), targetType,
+                "a borrow target must be named storage, which "
+                "selects none of the candidates");
+            if (!bareTarget) {
+                targetType = analyzeExpr(borrow->target.get());
+            }
+        }
+        const bool borrowAmbiguous =
+            bareTarget && targetType.isUnknown();
+        if (bareTarget && !borrowAmbiguous) {
+            // A constructed case is a temporary, however unique
+            // its owner: `ref green` borrows nothing named.
+            reportError(
+                borrow,
+                "Borrow target must be a named variable, field, or element, not a temporary or "
+                "computed value. Hint: bind the value to a local variable first, then borrow "
+                "that variable.", "CAT0114");
+        }
         const bool addressable =
             dynamic_cast<IdentExpr*>(borrow->target.get()) ||
             dynamic_cast<MemberExpr*>(borrow->target.get()) ||
             dynamic_cast<IndexExpr*>(borrow->target.get());
 
-        if (!addressable) {
+        if (!addressable && !bareTarget) {
             reportError(
                 borrow,
                 "Borrow target must be a named variable, field, or element, not a temporary or "
@@ -1311,7 +1451,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 }
             }
         }
-        if (borrow->isMutable && !canBorrowExprAsRefMut(borrow->target.get())) {
+        if (borrow->isMutable && !bareTarget &&
+            !canBorrowExprAsRefMut(borrow->target.get())) {
             // Name the actual reason: an immutable `val`, a read-only
             // `ref` view that cannot be upgraded, or non-mutable storage.
             std::string message;
@@ -1351,10 +1492,17 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             validateScopedBorrowSource(borrow->target.get(), scopedType, borrow, "borrow expression");
         }
 
-        type = targetType;
-        type.viewKind = borrow->isMutable ? "ref mut" : "ref";
-        type.viewScope = borrow->scopeName;
-        type.category = TypeCategory::View;
+        if (borrowAmbiguous) {
+            // One ambiguous root already reported; an unknown
+            // view type here would cascade a temporary-view
+            // error at the binding.
+            type = makeUnknownType();
+        } else {
+            type = targetType;
+            type.viewKind = borrow->isMutable ? "ref mut" : "ref";
+            type.viewScope = borrow->scopeName;
+            type.category = TypeCategory::View;
+        }
     } else if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {
         const auto* negatedIntegerLiteral = dynamic_cast<IntExpr*>(unary->operand.get());
         const bool allowNegativeMagnitude = unary->op == "-" && negatedIntegerLiteral;
@@ -1367,9 +1515,32 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             negatedSpan.length = negatedIntegerLiteral->span.column -
                                  unary->span.column + negatedIntegerLiteral->span.length;
         }
-        const ResolvedType operandType = autoDerefScalarType(
-            analyzeExpr(unary->operand.get(), expectedType, allowNegativeMagnitude,
-                        true, negatedSpan));
+        ResolvedType rawOperandType;
+        if (unary->op != "not" && expectedType &&
+            !expectedType->isUnknown() &&
+            !bareCaseNamesInExpectedPosition(unary->operand.get())
+                 .empty() &&
+            !bareCaseExprShadowed(unary->operand.get())) {
+            // A suppressed/expected analysis of the unary
+            // construct itself (`-off` against `Flag[T]` from
+            // an ambiguous `Show` root) determines the operand
+            // case; the unary mismatch is reported once by the
+            // caller context, not again here.
+            rawOperandType =
+                analyzeExpr(unary->operand.get(), expectedType);
+        } else if (unary->op == "not") {
+            rawOperandType = analyzeConditionExpr(unary->operand.get());
+        } else if (!analyzeBareCaseOperand(
+                       unary->operand.get(), rawOperandType,
+                       "unary operator `" + unary->op +
+                           "` requires a numeric operand, which "
+                           "selects none of the candidates")) {
+            rawOperandType = analyzeExpr(
+                unary->operand.get(), expectedType,
+                allowNegativeMagnitude, true, negatedSpan);
+        }
+        const ResolvedType operandType =
+            autoDerefScalarType(rawOperandType);
         if (unary->op == "-") {
             if (operandType.name == "Char" && negatedIntegerLiteral == nullptr) {
                 reportError(unary, "Unary operator '-' on Char is not supported: Char is a Unicode scalar value, not an integer.", "CAT0101");
@@ -1460,6 +1631,98 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
     } else if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
         if (binary->op == ".." || binary->op == "..=") {
+            const auto bareSide = [this](Expr* side) {
+                return !bareCaseNamesInExpectedPosition(side).empty() &&
+                       !bareCaseExprShadowed(side);
+            };
+            if (bareSide(binary->left.get()) ||
+                bareSide(binary->right.get())) {
+                // One root for the pair: an ambiguous bound
+                // suppresses the other side's bare-case error,
+                // a sole candidate bound keeps the ordinary
+                // range mismatch naming its type, and a
+                // self-determining bound (`green.code()..5`)
+                // still forms its range.
+                const std::vector<ResolvedType> leftCandidates =
+                    bareSide(binary->left.get())
+                        ? bareCaseConstructCandidates(binary->left.get())
+                        : std::vector<ResolvedType>{};
+                const std::vector<ResolvedType> rightCandidates =
+                    bareSide(binary->right.get())
+                        ? bareCaseConstructCandidates(
+                              binary->right.get())
+                        : std::vector<ResolvedType>{};
+                ResolvedType leftBound;
+                ResolvedType rightBound;
+                if (leftCandidates.size() > 1 ||
+                    rightCandidates.size() > 1) {
+                    const bool leftAmbiguous =
+                        leftCandidates.size() > 1;
+                    reportBareCaseAmbiguous(
+                        leftAmbiguous ? binary->left.get()
+                                      : binary->right.get(),
+                        leftAmbiguous ? leftCandidates
+                                      : rightCandidates,
+                        "a range bound must be an integer or "
+                        "`Char`, which selects none of the "
+                        "candidates");
+                    if (!leftCandidates.empty()) {
+                        analyzeExpr(binary->left.get(),
+                                    &leftCandidates.front());
+                    } else {
+                        analyzeExpr(binary->left.get());
+                    }
+                    if (!rightCandidates.empty()) {
+                        analyzeExpr(binary->right.get(),
+                                    &rightCandidates.front());
+                    } else {
+                        analyzeExpr(binary->right.get());
+                    }
+                    type = makeUnknownType();
+                } else {
+                    if (!analyzeBareCaseOperand(
+                            binary->left.get(), leftBound,
+                            "a range bound must be an integer or "
+                            "`Char`")) {
+                        leftBound = analyzeExpr(binary->left.get());
+                    }
+                    const ResolvedType* rightExpected =
+                        isSupportedRangeElementType(leftBound)
+                            ? &leftBound
+                            : nullptr;
+                    if (!analyzeBareCaseOperand(
+                            binary->right.get(), rightBound,
+                            "a range bound must be an integer or "
+                            "`Char`")) {
+                        rightBound = analyzeExpr(binary->right.get(),
+                                                 rightExpected);
+                    }
+                    if (isIntegerLiteralType(leftBound) &&
+                        isSupportedRangeElementType(rightBound)) {
+                        leftBound = analyzeExpr(binary->left.get(),
+                                                &rightBound);
+                    }
+                    if (isSupportedRangeElementType(leftBound) &&
+                        isSupportedRangeElementType(rightBound) &&
+                        sameType(leftBound, rightBound)) {
+                        type = makePlainType("Range");
+                        type.params.push_back(leftBound);
+                    } else {
+                        if (!leftBound.isUnknown() &&
+                            !rightBound.isUnknown()) {
+                            reportError(
+                                binary,
+                                "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types, got " +
+                                    leftBound.describe() + " and " +
+                                    rightBound.describe() + ".",
+                                "CAT0101");
+                        }
+                        type = makeUnknownType();
+                    }
+                }
+                analysisResult.exprTypes[expr] = type;
+                return type;
+            }
             const ResolvedType int32Type = makePlainType("Int32");
             const ResolvedType charType = makePlainType("Char");
             const ResolvedType* endpointExpected = nullptr;
@@ -1508,10 +1771,81 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
 
         if (binary->op == "in") {
-            const ResolvedType rightType = analyzeExpr(binary->right.get());
-            const ResolvedType leftType = isSupportedRangeType(rightType)
-                ? analyzeExpr(binary->left.get(), &rightType.params.front())
-                : analyzeExpr(binary->left.get());
+            const auto bareSide = [this](Expr* side) {
+                return !bareCaseNamesInExpectedPosition(side).empty() &&
+                       !bareCaseExprShadowed(side);
+            };
+            ResolvedType rightType;
+            ResolvedType leftType;
+            if (bareSide(binary->left.get()) ||
+                bareSide(binary->right.get())) {
+                const std::vector<ResolvedType> leftCandidates =
+                    bareSide(binary->left.get())
+                        ? bareCaseConstructCandidates(binary->left.get())
+                        : std::vector<ResolvedType>{};
+                const std::vector<ResolvedType> rightCandidates =
+                    bareSide(binary->right.get())
+                        ? bareCaseConstructCandidates(
+                              binary->right.get())
+                        : std::vector<ResolvedType>{};
+                if (leftCandidates.size() > 1 ||
+                    rightCandidates.size() > 1) {
+                    const bool leftAmbiguous =
+                        leftCandidates.size() > 1;
+                    reportBareCaseAmbiguous(
+                        leftAmbiguous ? binary->left.get()
+                                      : binary->right.get(),
+                        leftAmbiguous ? leftCandidates
+                                      : rightCandidates,
+                        "`in` requires a range on the right and "
+                        "its element type on the left, which "
+                        "selects none of the candidates");
+                    if (!leftCandidates.empty()) {
+                        analyzeExpr(binary->left.get(),
+                                    &leftCandidates.front());
+                    } else {
+                        analyzeExpr(binary->left.get());
+                    }
+                    if (!rightCandidates.empty()) {
+                        analyzeExpr(binary->right.get(),
+                                    &rightCandidates.front());
+                    } else {
+                        analyzeExpr(binary->right.get());
+                    }
+                    type = makePlainType("Bool");
+                    analysisResult.exprTypes[expr] = type;
+                    return type;
+                }
+                if (!analyzeBareCaseOperand(
+                        binary->right.get(), rightType,
+                        "`in` requires a range on the right")) {
+                    rightType = analyzeExpr(binary->right.get());
+                }
+                if (analyzeBareCaseOperand(
+                        binary->left.get(), leftType,
+                        "`in` requires the range element "
+                        "type on the left")) {
+                    // Sole candidate analyzed as its type: a
+                    // choice case mismatches the range element
+                    // type by name (CAT0101 below), a construct
+                    // producing the element type still passes.
+                } else if (isSupportedRangeType(rightType)) {
+                    leftType = analyzeExpr(
+                        binary->left.get(),
+                        &rightType.params.front());
+                } else if (!analyzeBareCaseOperand(
+                               binary->left.get(), leftType,
+                               "`in` requires the range element "
+                               "type on the left")) {
+                    leftType = analyzeExpr(binary->left.get());
+                }
+            } else {
+                rightType = analyzeExpr(binary->right.get());
+                leftType = isSupportedRangeType(rightType)
+                    ? analyzeExpr(binary->left.get(),
+                                  &rightType.params.front())
+                    : analyzeExpr(binary->left.get());
+            }
             if (isSupportedRangeType(rightType) && isSupportedRangeElementType(leftType) &&
                 sameType(leftType, rightType.params.front())) {
                 type = makePlainType("Bool");
@@ -1530,44 +1864,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
 
         if (binary->op == "is") {
-            // `value is variant` (Setya, 2026-12-19): tests which
-            // variant a choice value holds and yields Bool. It
-            // binds nothing and does not consume the value; payload
-            // binding stays with `pick`. The right side is a bare
-            // variant tag, never an expression.
-            const ResolvedType leftType = analyzeExpr(binary->left.get());
-            const auto* variantIdent =
-                dynamic_cast<const IdentExpr*>(binary->right.get());
-            const std::string variantName =
-                variantIdent ? variantIdent->name : std::string{};
-            if (!leftType.isUnknown()) {
-                const ChoiceInfo* choice = lookupChoiceForType(leftType);
-                if (choice == nullptr) {
-                    reportError(
-                        binary,
-                        "Operator `is` only tests a choice variant, but the "
-                        "left side has type " + leftType.describe() +
-                            ". Hint: write `value is variant` where `value` is "
-                            "a choice (or Result/Maybe), for example "
-                            "`shape is circle`; use `==` to compare plain values.", "CAT0101");
-                } else if (choice->variants.find(variantName) ==
-                           choice->variants.end()) {
-                    std::string known;
-                    for (const auto& tag : choice->variantOrder) {
-                        if (!known.empty()) {
-                            known += ", ";
-                        }
-                        known += "`" + tag + "`";
-                    }
-                    reportError(
-                        binary->right.get(),
-                        "Unknown choice variant '" + variantName + "' for type '" +
-                            leftType.name + "'. Hint: `" + leftType.name +
-                            "` declares " + known + ".", "CAT0103");
-                }
-            }
-            type = makePlainType("Bool");
-            analysisResult.exprTypes[expr] = type;
+            type = analyzeIsExpr(binary);
             return type;
         }
 
@@ -1575,70 +1872,421 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         const bool isComparison = binary->op == "==" || binary->op == "!=" || binary->op == "<" || binary->op == "<=" ||
             binary->op == ">" || binary->op == ">=";
         const ResolvedType* operandExpected = (expectedType && isConcreteNumericType(*expectedType)) ? expectedType : nullptr;
-        // A bare case name in comparison position (`color ==
-        // green`, `green == color`) takes its expected type from
-        // the other operand when that operand is a choice: the
-        // comparison is exactly a place where the expected type
-        // is known, like an annotated binding. Only a name with
-        // no binding of its own is a case candidate; a local
-        // variable of the same name keeps its meaning.
-        const auto bareCaseCandidate = [this](Expr* operand) {
-            const IdentExpr* ident = dynamic_cast<IdentExpr*>(operand);
-            if (!ident) {
-                if (const auto* call = dynamic_cast<CallExpr*>(operand)) {
-                    ident = dynamic_cast<IdentExpr*>(call->callee.get());
+        // Bare-case operands (`green == red`, `none == other`,
+        // `green + red`, typed `color + red`): the operator
+        // context -- the other operand and the operator
+        // method's parameter -- selects among the candidate
+        // types each side could construct. Exactly one viable
+        // pair determines both sides; several viable pairs
+        // keep one CAT0116 root; no pair is a CAT0101 naming
+        // both sides; one pair whose operator is unsupported
+        // or whose parameter disagrees keeps the ordinary
+        // downstream diagnostic for that disagreement. A
+        // local variable of the same name is never a case.
+        const auto isBareOperand = [this](Expr* operand) {
+            return !bareCaseNamesInExpectedPosition(operand).empty() &&
+                   !bareCaseExprShadowed(operand);
+        };
+        const auto candidatesFor = [this, &isBareOperand](Expr* operand) {
+            std::vector<ResolvedType> candidates;
+            if (isBareOperand(operand)) {
+                candidates = bareCaseConstructCandidates(operand);
+            } else if (const auto peek = peekBareCaseExprType(operand)) {
+                candidates.push_back(*peek);
+            }
+            return candidates;
+        };
+        const std::function<bool(const ResolvedType&)> hasUnknownLeaf =
+            [&hasUnknownLeaf](const ResolvedType& type) {
+                if (type.isUnknown()) {
+                    return true;
                 }
-            }
-            return ident && !lookupSymbol(ident->name);
+                return std::any_of(
+                    type.params.begin(), type.params.end(),
+                    [&hasUnknownLeaf](const ResolvedType& param) {
+                        return hasUnknownLeaf(param);
+                    });
+            };
+        const std::function<bool(const ResolvedType&,
+                                 const ResolvedType&)>
+            typesCompatible =
+                [&typesCompatible](const ResolvedType& rawA,
+                                   const ResolvedType& rawB) {
+                    ResolvedType a = rawA;
+                    ResolvedType b = rawB;
+                    a.viewKind.clear();
+                    a.viewScope.clear();
+                    b.viewKind.clear();
+                    b.viewScope.clear();
+                    if (a.isUnknown() || b.isUnknown()) {
+                        return true;
+                    }
+                    if (isNumericLiteralType(a)) {
+                        return isConcreteNumericType(b) ||
+                               isNumericLiteralType(b);
+                    }
+                    if (isNumericLiteralType(b)) {
+                        return isConcreteNumericType(a);
+                    }
+                    if (a.name != b.name ||
+                        a.params.size() != b.params.size()) {
+                        return false;
+                    }
+                    if (!a.nominalIdentity.empty() &&
+                        !b.nominalIdentity.empty() &&
+                        a.nominalIdentity != b.nominalIdentity) {
+                        return false;
+                    }
+                    for (size_t i = 0; i < a.params.size(); ++i) {
+                        if (!typesCompatible(a.params[i], b.params[i])) {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+        const auto peelView = [](ResolvedType type) {
+            type.viewKind.clear();
+            type.viewScope.clear();
+            type.scopeName.clear();
+            return type;
         };
-        const auto choiceOperandExpected =
-            [this](const ResolvedType& other) -> std::optional<ResolvedType> {
-            if (other.isUnknown() || !lookupChoiceForType(other)) {
-                return std::nullopt;
+        const auto candidateList = [](const std::vector<ResolvedType>& types) {
+            std::string text;
+            for (size_t i = 0; i < types.size(); ++i) {
+                if (i != 0) {
+                    text += i + 1 == types.size() ? " or " : ", ";
+                }
+                text += "`" + types[i].describe() + "`";
             }
-            ResolvedType expected = other;
-            expected.viewKind.clear();
-            expected.viewScope.clear();
-            expected.scopeName.clear();
-            return expected;
+            return text;
         };
-        // Auto-deref plain-scalar borrows in operator position:
-        // `value + 1`, `value & 3`, `a + b` over `ref` operands
-        // read through the borrow. Owned aggregates keep their
-        // view type, so operator methods and comparisons on them
-        // are unchanged.
+        const std::string binaryOpMethod =
+            binary->op == "+" ? "add"
+            : binary->op == "-" ? "sub"
+            : binary->op == "*" ? "mul"
+            : binary->op == "/" ? "div"
+            : binary->op == "==" || binary->op == "!=" ? "equal"
+            : isComparison ? "compare" : "";
         ResolvedType leftType;
         ResolvedType rightType;
-        if (isComparison && bareCaseCandidate(binary->left.get()) &&
-            !bareCaseCandidate(binary->right.get())) {
+        if (isLogical) {
+            leftType = autoDerefScalarType(
+                analyzeConditionExpr(binary->left.get()));
+            const FnCategoryState entryCategories =
+                snapshotFnCategories();
+            ++conditionalDepth;
             rightType = autoDerefScalarType(
-                analyzeExpr(binary->right.get(), operandExpected));
-            const auto expected = choiceOperandExpected(rightType);
-            leftType = autoDerefScalarType(analyzeExpr(
-                binary->left.get(),
-                expected ? &*expected : operandExpected));
+                analyzeConditionExpr(binary->right.get()));
+            --conditionalDepth;
+            joinFnCategories(
+                entryCategories, {snapshotFnCategories()}, true);
+        } else if (isBareOperand(binary->left.get()) ||
+                   isBareOperand(binary->right.get())) {
+            const bool leftBare = isBareOperand(binary->left.get());
+            const bool rightBare = isBareOperand(binary->right.get());
+            const std::vector<ResolvedType> leftCandidates =
+                candidatesFor(binary->left.get());
+            const std::vector<ResolvedType> rightCandidates =
+                candidatesFor(binary->right.get());
+            struct OperandPair {
+                ResolvedType left;
+                ResolvedType right;
+                std::optional<MethodSignature> method;
+                bool viable = false;
+            };
+            const auto scalarViable = [&](const ResolvedType& left,
+                                          const ResolvedType& right) {
+                if (isComparison) {
+                    const bool equality =
+                        binary->op == "==" || binary->op == "!=";
+                    return (isNumericTypeName(left.name) &&
+                            isNumericTypeName(right.name) &&
+                            typesCompatible(left, right)) ||
+                           (equality && left.name == right.name &&
+                            (left.name == "Bool" || left.name == "Str" ||
+                             left.name == "Unit" ||
+                             (left.name == "Id" &&
+                              typesCompatible(left, right))));
+                }
+                if (binary->op == "&" || binary->op == "|" ||
+                    binary->op == "^" || binary->op == "<<" ||
+                    binary->op == ">>" || binary->op == "%") {
+                    return isIntegerLikeTypeName(left.name) &&
+                           left.name != "Char" &&
+                           typesCompatible(left, right);
+                }
+                return isNumericTypeName(left.name) &&
+                       typesCompatible(left, right);
+            };
+            if (!leftCandidates.empty() && !rightCandidates.empty()) {
+                std::vector<OperandPair> pairs;
+                for (const ResolvedType& left : leftCandidates) {
+                    for (const ResolvedType& right : rightCandidates) {
+                        OperandPair pair;
+                        pair.left = left;
+                        pair.right = right;
+                        if (!binaryOpMethod.empty() &&
+                            !left.isGeneric) {
+                            pair.method = lookupMethodSignature(
+                                peelView(left), binaryOpMethod, 1);
+                        }
+                        const bool paramCompatible =
+                            pair.method.has_value() &&
+                            pair.method->function.paramTypes.size() == 1 &&
+                            typesCompatible(
+                                right,
+                                pair.method->function.paramTypes.front());
+                        const std::string wantReturn =
+                            binaryOpMethod == "compare" ? "Int32"
+                            : binaryOpMethod == "equal" ? "Bool" : "";
+                        pair.viable =
+                            (paramCompatible &&
+                             (wantReturn.empty() ||
+                              pair.method->function.returnType.name ==
+                                  wantReturn)) ||
+                            scalarViable(left, right);
+                        const bool diagnosticPair =
+                            typesCompatible(left, right) ||
+                            paramCompatible ||
+                            (pair.method.has_value() &&
+                             leftCandidates.size() == 1);
+                        if (pair.viable || diagnosticPair) {
+                            pairs.push_back(std::move(pair));
+                        }
+                    }
+                }
+                std::vector<OperandPair> viable;
+                for (const OperandPair& pair : pairs) {
+                    if (!pair.viable) {
+                        continue;
+                    }
+                    const bool seen = std::any_of(
+                        viable.begin(), viable.end(),
+                        [&](const OperandPair& other) {
+                            return sameType(other.left, pair.left) &&
+                                   sameType(other.right, pair.right);
+                        });
+                    if (!seen) {
+                        viable.push_back(pair);
+                    }
+                }
+                const auto analyzePair = [&](const OperandPair& pair,
+                                             bool suppressTypes) {
+                    leftType = autoDerefScalarType(
+                        leftBare ? analyzeExpr(binary->left.get(),
+                                               &pair.left)
+                                 : analyzeExpr(binary->left.get(),
+                                               operandExpected));
+                    ResolvedType rightExpected = pair.right;
+                    if (pair.method.has_value() &&
+                        pair.method->function.paramTypes.size() == 1) {
+                        rightExpected = peelView(
+                            pair.method->function.paramTypes.front());
+                    }
+                    rightType = autoDerefScalarType(
+                        rightBare ? analyzeExpr(binary->right.get(),
+                                                &rightExpected)
+                                  : analyzeExpr(binary->right.get(),
+                                                operandExpected));
+                    if (suppressTypes) {
+                        leftType = makeUnknownType();
+                        rightType = makeUnknownType();
+                    }
+                };
+                if (viable.size() == 1) {
+                    const OperandPair& pair = viable.front();
+                    if ((leftBare && hasUnknownLeaf(pair.left)) ||
+                        (rightBare && hasUnknownLeaf(pair.right))) {
+                        reportError(
+                            leftBare ? binary->left.get()
+                                     : binary->right.get(),
+                            "This operand could be `" +
+                                (leftBare ? pair.left : pair.right)
+                                    .describe() +
+                                "`, and operator `" + binary->op +
+                                "` determines that choice, but nothing "
+                                "determines its type argument. Hint: "
+                                "annotate the value with a concrete "
+                                "type first, then use that binding "
+                                "here, or construct a case whose "
+                                "payload determines the type argument.",
+                            "CAT0116");
+                        analyzePair(pair, true);
+                    } else {
+                        analyzePair(pair, false);
+                    }
+                } else if (viable.size() > 1) {
+                    std::vector<ResolvedType> distinctLeft;
+                    for (const OperandPair& pair : viable) {
+                        if (std::none_of(
+                                distinctLeft.begin(), distinctLeft.end(),
+                                [&](const ResolvedType& seen) {
+                                    return sameType(seen, pair.left);
+                                })) {
+                            distinctLeft.push_back(pair.left);
+                        }
+                    }
+                    if (distinctLeft.size() > 1) {
+                        reportBareCaseAmbiguous(
+                            binary->left.get(), distinctLeft,
+                            "operator `" + binary->op +
+                                "` is available on every candidate");
+                    } else {
+                        std::vector<ResolvedType> distinctRight;
+                        for (const OperandPair& pair : viable) {
+                            if (std::none_of(
+                                    distinctRight.begin(),
+                                    distinctRight.end(),
+                                    [&](const ResolvedType& seen) {
+                                        return sameType(seen, pair.right);
+                                    })) {
+                                distinctRight.push_back(pair.right);
+                            }
+                        }
+                        reportBareCaseAmbiguous(
+                            binary->right.get(), distinctRight,
+                            "operator `" + binary->op +
+                                "` does not select one candidate");
+                    }
+                    analyzePair(viable.front(), true);
+                } else if (pairs.size() == 1) {
+                    // One pair, but the operator does not support
+                    // it or its parameter disagrees: the ordinary
+                    // downstream diagnostic names that exactly.
+                    analyzePair(pairs.front(), false);
+                } else if (!pairs.empty()) {
+                    reportBareCaseAmbiguous(
+                        binary->left.get(), leftCandidates,
+                        "operator `" + binary->op +
+                            "` does not select one candidate");
+                    analyzePair(pairs.front(), true);
+                } else {
+                    reportError(
+                        binary,
+                        "Incompatible operands for `" + binary->op +
+                            "`: the left side could be " +
+                            candidateList(leftCandidates) +
+                            " and the right side could be " +
+                            candidateList(rightCandidates) +
+                            ". Hint: both sides of `" + binary->op +
+                            "` must agree through its operator "
+                            "method; make one side match the other "
+                            "side's type.",
+                        "CAT0101");
+                    OperandPair suppressed;
+                    suppressed.left = leftCandidates.front();
+                    suppressed.right = rightCandidates.front();
+                    analyzePair(suppressed, true);
+                }
+            } else if (rightBare && !rightCandidates.empty()) {
+                // The left type is only known by analyzing it.
+                leftType = autoDerefScalarType(
+                    analyzeExpr(binary->left.get(), operandExpected));
+                std::optional<ResolvedType> expected;
+                if (!binaryOpMethod.empty() && !leftType.isUnknown() &&
+                    !leftType.isGeneric) {
+                    if (const auto method = lookupMethodSignature(
+                            peelView(leftType), binaryOpMethod, 1);
+                        method.has_value() &&
+                        method->function.paramTypes.size() == 1) {
+                        expected = peelView(
+                            method->function.paramTypes.front());
+                    }
+                }
+                if (!expected.has_value() && isComparison &&
+                    !leftType.isUnknown()) {
+                    expected = peelView(leftType);
+                }
+                if (expected.has_value() &&
+                    std::any_of(rightCandidates.begin(),
+                                rightCandidates.end(),
+                                [&](const ResolvedType& candidate) {
+                                    return typesCompatible(candidate,
+                                                           *expected);
+                                })) {
+                    rightType = autoDerefScalarType(analyzeExpr(
+                        binary->right.get(), &*expected));
+                } else if (rightCandidates.size() == 1) {
+                    rightType = autoDerefScalarType(analyzeExpr(
+                        binary->right.get(), &rightCandidates.front()));
+                } else {
+                    reportBareCaseAmbiguous(
+                        binary->right.get(), rightCandidates,
+                        "operator `" + binary->op +
+                            "` does not select one candidate");
+                    analyzeExpr(binary->right.get(),
+                                &rightCandidates.front());
+                    rightType = makeUnknownType();
+                }
+            } else if (leftBare && !leftCandidates.empty()) {
+                rightType = autoDerefScalarType(
+                    analyzeExpr(binary->right.get(), operandExpected));
+                std::vector<ResolvedType> viable;
+                for (const ResolvedType& candidate : leftCandidates) {
+                    bool ok = scalarViable(candidate, rightType);
+                    if (!binaryOpMethod.empty() && !candidate.isGeneric) {
+                        if (const auto method = lookupMethodSignature(
+                                peelView(candidate), binaryOpMethod, 1);
+                            method.has_value() &&
+                            method->function.paramTypes.size() == 1 &&
+                            typesCompatible(
+                                rightType,
+                                method->function.paramTypes.front())) {
+                            ok = true;
+                        }
+                    }
+                    if (ok && std::none_of(
+                                  viable.begin(), viable.end(),
+                                  [&](const ResolvedType& seen) {
+                                      return sameType(seen, candidate);
+                                  })) {
+                        viable.push_back(candidate);
+                    }
+                }
+                if (viable.size() == 1 &&
+                    !hasUnknownLeaf(viable.front())) {
+                    leftType = autoDerefScalarType(analyzeExpr(
+                        binary->left.get(), &viable.front()));
+                } else if (viable.size() > 1) {
+                    reportBareCaseAmbiguous(
+                        binary->left.get(), viable,
+                        "operator `" + binary->op +
+                            "` is available on every candidate");
+                    analyzeExpr(binary->left.get(), &viable.front());
+                    leftType = makeUnknownType();
+                    rightType = makeUnknownType();
+                } else if (leftCandidates.size() == 1) {
+                    leftType = autoDerefScalarType(analyzeExpr(
+                        binary->left.get(), &leftCandidates.front()));
+                } else {
+                    reportError(
+                        binary,
+                        "Incompatible operands for `" + binary->op +
+                            "`: the left side could be " +
+                            candidateList(leftCandidates) +
+                            " and the right side is `" +
+                            rightType.describe() +
+                            "`. Hint: make the left side a `" +
+                            rightType.describe() +
+                            "` value, or change the right side to "
+                            "match one candidate.",
+                        "CAT0101");
+                    analyzeExpr(binary->left.get(),
+                                &leftCandidates.front());
+                    leftType = makeUnknownType();
+                    rightType = makeUnknownType();
+                }
+            } else {
+                leftType = autoDerefScalarType(
+                    analyzeExpr(binary->left.get(), operandExpected));
+                rightType = autoDerefScalarType(
+                    analyzeExpr(binary->right.get(), operandExpected));
+            }
         } else {
             leftType = autoDerefScalarType(
                 analyzeExpr(binary->left.get(), operandExpected));
-            const auto expected =
-                isComparison && bareCaseCandidate(binary->right.get())
-                    ? choiceOperandExpected(leftType)
-                    : std::nullopt;
-            // The right operand of `and`/`or` may not execute, so a
-            // carrier assignment inside it merges borrow sources
-            // and slot categories alike: join the entry state
-            // with the right operand's end state.
-            const FnCategoryState entryCategories =
-                isLogical ? snapshotFnCategories() : FnCategoryState{};
-            if (isLogical) ++conditionalDepth;
-            rightType = autoDerefScalarType(analyzeExpr(
-                binary->right.get(),
-                expected ? &*expected : operandExpected));
-            if (isLogical) {
-                --conditionalDepth;
-                joinFnCategories(
-                    entryCategories, {snapshotFnCategories()}, true);
-            }
+            rightType = autoDerefScalarType(
+                analyzeExpr(binary->right.get(), operandExpected));
         }
 
         const auto preferredType = numericLiteralContextType(operandExpected, leftType, rightType);
@@ -1691,6 +2339,65 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     opMethodSig = nullptr;
                 }
             }
+        }
+
+        if (opMethodSig != nullptr && !isComparison &&
+            !isLogical) {
+            // Record the resolved operator method for this
+            // expression: borrow provenance (a carrier result
+            // may borrow an operand), ownership, and MIR all
+            // read the same signature instead of re-resolving
+            // by name, which cannot see a bound dispatch or a
+            // generic implementation's instantiation. A
+            // concrete generic implementation's types are
+            // substituted from the left operand, matching the
+            // method-call recording.
+            FunctionSignature recorded = *opMethodSig;
+            if (!leftType.isGeneric &&
+                recorded.receiverType.has_value() &&
+                !recorded.typeParams.empty()) {
+                std::unordered_map<std::string, ResolvedType>
+                    bindings;
+                const std::function<bool(const ResolvedType&,
+                                         const ResolvedType&)>
+                    matchPattern =
+                        [&](const ResolvedType& pattern,
+                            const ResolvedType& actual) -> bool {
+                    if (pattern.isGeneric) {
+                        bindings.emplace(pattern.name, actual);
+                        return true;
+                    }
+                    if (pattern.params.size() !=
+                        actual.params.size()) {
+                        return false;
+                    }
+                    bool matched = true;
+                    for (size_t i = 0;
+                         i < pattern.params.size(); ++i) {
+                        matched = matched &&
+                            matchPattern(pattern.params[i],
+                                         actual.params[i]);
+                    }
+                    return matched;
+                };
+                ResolvedType pattern = *recorded.receiverType;
+                pattern.viewKind.clear();
+                pattern.viewScope.clear();
+                ResolvedType actual = leftType;
+                actual.viewKind.clear();
+                actual.viewScope.clear();
+                if (matchPattern(pattern, actual)) {
+                    recorded.returnType = substituteType(
+                        recorded.returnType, bindings);
+                    for (auto& paramType : recorded.paramTypes) {
+                        paramType =
+                            substituteType(paramType, bindings);
+                    }
+                }
+            }
+            recorded.enclosingBounds = currentBounds;
+            analysisResult.callOperatorSignatures[expr] =
+                std::move(recorded);
         }
 
         if (isLogical) {
@@ -1924,7 +2631,82 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
         }
 
-        const ResolvedType objectType = analyzeExpr(member->object.get());
+        ResolvedType objectType;
+        {
+            bool handledObject = false;
+            if (!bareCaseNamesInExpectedPosition(member->object.get())
+                     .empty() &&
+                !bareCaseExprShadowed(member->object.get())) {
+                const std::vector<ResolvedType> candidates =
+                    bareCaseConstructCandidates(member->object.get());
+                std::vector<ResolvedType> withMember;
+                std::vector<ResolvedType> expectedField;
+                for (const ResolvedType& candidate : candidates) {
+                    ResolvedType base = candidate;
+                    base.viewKind.clear();
+                    base.viewScope.clear();
+                    const ShapeInfo* shape =
+                        lookupShapeForType(base);
+                    const bool hasField =
+                        shape && shape->fields.contains(member->member);
+                    if (hasField && expectedType &&
+                        !expectedType->isUnknown()) {
+                        std::unordered_map<std::string, ResolvedType>
+                            bindings;
+                        for (size_t i = 0;
+                             i < shape->typeParams.size() &&
+                             i < base.params.size();
+                             ++i) {
+                            bindings[shape->typeParams[i]] =
+                                base.params[i];
+                        }
+                        const ResolvedType fieldType = substituteType(
+                            shape->fields.at(member->member),
+                            bindings);
+                        if (sameType(fieldType, *expectedType)) {
+                            expectedField.push_back(candidate);
+                        }
+                    }
+                    if (hasField ||
+                        lookupMethodSignature(base, member->member)
+                            .has_value()) {
+                        withMember.push_back(candidate);
+                    }
+                }
+                const std::vector<ResolvedType>& selected =
+                    !expectedField.empty() ? expectedField : withMember;
+                if (selected.size() == 1) {
+                    objectType = analyzeExpr(member->object.get(),
+                                             &selected.front());
+                    handledObject = true;
+                } else if (selected.size() > 1) {
+                    reportBareCaseAmbiguous(
+                        member->object.get(), selected,
+                        "member `" + member->member +
+                            "` is available on every candidate");
+                    analyzeExpr(member->object.get(),
+                                &selected.front());
+                    objectType = makeUnknownType();
+                    handledObject = true;
+                } else if (candidates.size() == 1) {
+                    objectType = analyzeExpr(member->object.get(),
+                                             &candidates.front());
+                    handledObject = true;
+                } else if (candidates.size() > 1) {
+                    reportBareCaseAmbiguous(
+                        member->object.get(), candidates,
+                        "no candidate provides member `" +
+                            member->member + "`");
+                    analyzeExpr(member->object.get(),
+                                &candidates.front());
+                    objectType = makeUnknownType();
+                    handledObject = true;
+                }
+            }
+            if (!handledObject) {
+                objectType = analyzeExpr(member->object.get());
+            }
+        }
         if (!objectType.isUnknown()) {
             if (objectType.name == "Id" || objectType.name == "ArenaError") {
                 reportError(

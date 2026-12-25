@@ -413,6 +413,17 @@ if [[ "$report" != *"untracked-borrow-bindings=0"* ]]; then
   echo "$report" >&2
   exit 1
 fi
+# Closure-environment provenance: move-env/static/borrow/
+# field/merge/identity closure results and the popped Fn all
+# root their borrow bindings, so none is untracked.
+env_fixture="$SCRIPT_DIR/../semantic/fixtures/revise_borrow_closure_env_provenance.cat"
+check_ok "borrow-closure-env-provenance" "$env_fixture"
+report="$("$CLAW_EXE" mir-check "$env_fixture" 2>&1)"
+if [[ "$report" != *"untracked-borrow-bindings=0"* ]]; then
+  echo "mir-check closure-env fixture has untracked borrow bindings" >&2
+  echo "$report" >&2
+  exit 1
+fi
 mutate_fixture="$SCRIPT_DIR/fixtures/mir-scan-projection-mutate.cat"
 if gate_output="$("$CLAW_EXE" check "$mutate_fixture" 2>&1)"; then
   echo "check scan-projection mutate unexpectedly passed" >&2

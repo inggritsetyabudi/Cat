@@ -10,8 +10,12 @@ a CI job. The original families keep their exact case stream; the
 2026-12-24 and 2026-12-25 extension families draw from their own
 seeded streams appended after them (628 cases before the
 2026-12-25 extension, 778 after it, 850 after the constant-hash
-key lane the same day, at scale 1; the first 778 stay
-byte-identical). Families:
+shape-key lane and 922 after the choice/generic constant-hash
+key lane the same day, at scale 1; the first 850 stay
+byte-identical). The coverage-guided complement is
+run_coverage_fuzz_gate.py (libFuzzer harness, fixed seed and run
+count, seed corpus generated from this gate's valid sources);
+this gate stays the structured exact-oracle half. Families:
 
 - valid    structured programs (ownership/move/drop, borrow/span,
            definite assignment, choice payloads, boundary
@@ -160,6 +164,34 @@ byte-identical). Families:
            modes, never a silent crash or a wrong answer.
 - mutate-const-hash-key
            the same mutation property over the constant-hash
+           valid sources.
+- choice-hash-key-valid / generic-hash-key-valid
+           (+ -release twin for every case)
+           Set/Map over constant-hash choice keys (hand-written
+           Hash/Equal; Equal discriminates variant then id, the
+           alpha tag code is outside Equal, so alpha(k) and
+           beta(k) coexist and a duplicate alpha keeps the stored
+           tag code; the owned-payload form alpha(String) uses
+           the writable variant-only Equal -- pick through a ref
+           is CAT0201 today even binding only copy payloads --
+           with the derived Show scan pinning the kept payload)
+           and generic Wrap[T] keys (unconditional generic
+           Hash/Equal over T; only the id discriminates, across
+           Wrap[String], Wrap[Int32], zero-size Wrap[Empty],
+           nested Wrap[Vec[String]] and Wrap[Wrap[String]]).
+           Random insert/contains/remove/get sequences against a
+           Python model, closing scan pins insertion order and
+           the kept first key/payload; choice growth churns
+           alpha/beta pairs sharing ids plus the gamma singleton.
+- trap-choice-generic-hash-key (+ -release twin for every case)
+           a trapping hand-written Hash/Equal on a choice or
+           generic key (overflow in the alpha Hash branch or the
+           generic Hash, division by zero in an Equal only
+           same-variant/same-id comparisons reach, on insert and
+           on contains/get probes) must stop at its named fatal
+           trap in both modes.
+- mutate-choice-generic-hash-key
+           the same mutation property over the choice/generic
            valid sources.
 - garbage  random bytes and token soup under the same check
            property as mutate.
@@ -3596,6 +3628,974 @@ implements Key with Equal {
 
 
 # ------------------------------------------------------------------
+# Extension generators (2026-12-25, third lane): constant-hash
+# choice keys and generic Wrap[T] keys in Set/Map. The shape-key
+# lane recorded these as residual: a choice derives neither Hash
+# nor Equal, so both are hand-written and Equal must discriminate
+# variant first and payload subset second (alpha(1, tag) and
+# beta(1) share a hash and an id yet are distinct keys; a duplicate
+# alpha carries a different tag code and the stored one is kept).
+# The owned-payload form alpha(String) cannot be picked through a
+# ref today (CAT0201 even when only copy payloads are bound and
+# the owned payload is wildcarded), so no discriminating Equal
+# over its payload is writable; that family uses the writable
+# variant-only Equal via `is` and pins the kept owned payload
+# with the derived Show scan, and the CAT0201 limitation is
+# recorded as residual in the lane changelog with a repro.
+# The generic key's hand-written Hash/Equal are unconditional over
+# T (no T: Hash bound), so Wrap[String], Wrap[Vec[String]],
+# Wrap[Wrap[String]], and zero-size Wrap[Empty] all collide in one
+# slot and only the id discriminates. Own seeded streams appended
+# after the 850-case stream, which stays byte-identical. Every
+# valid/trap case also runs as an exact --release twin.
+# ------------------------------------------------------------------
+
+def _choice_key_header(const):
+    return """choice Key {
+    alpha(Int32, Int32)
+    beta(Int32)
+    gamma
+}
+
+implements Key with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return %d
+    }
+}
+
+implements Key with Equal {
+    fn equal(self: ref, other: ref Key) -> Bool {
+        pick self {
+            alpha(id, _) {
+                pick other {
+                    alpha(other_id, _) { return id == other_id }
+                    beta(_) { return false }
+                    gamma { return false }
+                }
+            }
+            beta(id) {
+                pick other {
+                    alpha(_, _) { return false }
+                    beta(other_id) { return id == other_id }
+                    gamma { return false }
+                }
+            }
+            gamma {
+                pick other {
+                    alpha(_, _) { return false }
+                    beta(_) { return false }
+                    gamma { return true }
+                }
+            }
+        }
+    }
+}
+
+fn key_code(key: ref Key) -> Int32 {
+    pick key {
+        alpha(_, _) { return 1 }
+        beta(_) { return 2 }
+        gamma { return 3 }
+    }
+}
+
+fn key_id(key: ref Key) -> Int32 {
+    pick key {
+        alpha(id, _) { return id }
+        beta(id) { return id }
+        gamma { return -1 }
+    }
+}
+
+fn key_tag(key: ref Key) -> Int32 {
+    pick key {
+        alpha(_, tag) { return tag }
+        beta(_) { return -1 }
+        gamma { return -1 }
+    }
+}
+
+""" % const
+
+
+def _choice_key_expr(variant, key_id, tag):
+    if variant == 1:
+        return f"alpha({key_id}, {tag})"
+    if variant == 2:
+        return f"beta({key_id})"
+    return "gamma"
+
+
+def _choice_key_model(variant, key_id, tag):
+    # (variant, id, stored tag code); identity is (variant, id).
+    if variant == 1:
+        return (1, key_id, tag)
+    if variant == 2:
+        return (2, key_id, -1)
+    return (3, -1, -1)
+
+
+def gen_choice_hash_key_valid(rng, i):
+    """Set/Map over constant-hash choice keys vs a Python model.
+
+    Equal discriminates variant, then id; the alpha tag code is
+    payload outside Equal, so a duplicate alpha proves the stored
+    key is kept, while alpha(k) and beta(k) prove variant
+    discrimination under total collision. The fourth family is
+    the owned-payload form (alpha(String)): pick through a ref
+    is CAT0201 today even binding only copy payloads, so its
+    Equal is the writable variant-only form and the derived
+    Show scan pins which owned payload was kept.
+    """
+    family = i % 4
+    const = rng.choice(CONST_HASH_VALUES)
+    header = _choice_key_header(const)
+    lines, out = [], []
+    if family == 0:  # Set[Key] random ops
+        init = [(1, rng.randint(0, 4), rng.randint(10, 99)),
+                (2, rng.randint(0, 4), -1),
+                (3, -1, -1)]
+        model = []
+        for variant, key_id, tag in init:
+            entry = _choice_key_model(variant, key_id, tag)
+            if entry[:2] not in [e[:2] for e in model]:
+                model.append(entry)
+        literal = ", ".join(_choice_key_expr(v, k, t)
+                            for v, k, t in init)
+        lines.append(f"    var values: Set[Key] = set({literal})")
+        lines.append("    var probe: Key = gamma")
+        probe = (3, -1, -1)
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        lines.append("    val same: Key = alpha(-1, 77)")
+        lines.append("    println(probe.equal(ref same))")
+        out.append("false")
+        lines.append("    val twin: Key = gamma")
+        lines.append("    println(probe.equal(ref twin))")
+        out.append("true")
+        lines.append("    println(values.len())")
+        out.append(str(len(model)))
+        for _ in range(16):
+            op = rng.randrange(4)
+            variant = rng.choice([1, 1, 2, 2, 3])
+            key_id = rng.randint(0, 4)
+            tag = rng.randint(10, 99)
+            entry = _choice_key_model(variant, key_id, tag)
+            if op == 0:
+                lines.append(
+                    "    println(values.insert("
+                    f"{_choice_key_expr(variant, key_id, tag)}))")
+                present = entry[:2] in [e[:2] for e in model]
+                out.append(_bool(not present))
+                if not present:
+                    model.append(entry)
+            elif op == 1:
+                probe = entry
+                lines.append(
+                    f"    probe = {_choice_key_expr(variant, key_id, 55)}")
+                lines.append("    println(values.contains(ref probe))")
+                out.append(_bool(entry[:2] in [e[:2] for e in model]))
+            elif op == 2:
+                probe = entry
+                lines.append(
+                    f"    probe = {_choice_key_expr(variant, key_id, 55)}")
+                lines.append("    println(values.remove(ref probe))")
+                present = entry[:2] in [e[:2] for e in model]
+                out.append(_bool(present))
+                if present:
+                    model = [e for e in model if e[:2] != entry[:2]]
+            else:
+                lines.append("    println(values.len())")
+                out.append(str(len(model)))
+        lines.append("    scan item over values {")
+        lines.append("        println(key_code(ref item))")
+        lines.append("        println(key_id(ref item))")
+        lines.append("        println(key_tag(ref item))")
+        lines.append("    }")
+        for variant, key_id, tag_len in model:
+            out.extend([str(variant), str(key_id), str(tag_len)])
+        lines.append("    println(values.is_empty())")
+        out.append(_bool(not model))
+        lines.append("    println(key_code(ref probe))")
+        out.append(str(probe[0]))
+        lines.append("    println(key_id(ref probe))")
+        out.append(str(probe[1]))
+    elif family == 1:  # Map[Key, String] random ops
+        init = [(1, rng.randint(0, 4), rng.randint(10, 99),
+                 rng.choice(CONST_HASH_WORDS)),
+                (2, rng.randint(0, 4), -1,
+                 rng.choice(CONST_HASH_WORDS)),
+                (3, -1, -1, rng.choice(CONST_HASH_WORDS))]
+        model = {}
+        for variant, key_id, tag, value in init:
+            entry = _choice_key_model(variant, key_id, tag)
+            if entry[:2] in model:
+                model[entry[:2]] = (model[entry[:2]][0], value)
+            else:
+                model[entry[:2]] = (entry, value)
+        literal = ", ".join(
+            f'{_choice_key_expr(v, k, t)}: "{value}".to_string()'
+            for v, k, t, value in init)
+        lines.append(f"    var table: Map[Key, String] = map{{{literal}}}")
+        lines.append("    var probe: Key = beta(0)")
+        probe = (2, 0, -1)
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        lines.append("    println(table.len())")
+        out.append(str(len(model)))
+        counter = 0
+        for _ in range(16):
+            op = rng.randrange(5)
+            variant = rng.choice([1, 1, 2, 2, 3])
+            key_id = rng.randint(0, 4)
+            tag = rng.randint(10, 99)
+            entry = _choice_key_model(variant, key_id, tag)
+            if op == 0:
+                value = rng.choice(CONST_HASH_WORDS)
+                lines.append(
+                    f"    val old_{counter} = table.insert("
+                    f'{_choice_key_expr(variant, key_id, tag)}, '
+                    f'"{value}".to_string())')
+                lines.append(f"    pick old_{counter} {{")
+                lines.append("        Some(old) { println(old.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(model[entry[:2]][1]))
+                           if entry[:2] in model else "-1")
+                if entry[:2] in model:
+                    model[entry[:2]] = (model[entry[:2]][0], value)
+                else:
+                    model[entry[:2]] = (entry, value)
+            elif op in (1, 2, 3):
+                probe = entry
+                lines.append(
+                    f"    probe = {_choice_key_expr(variant, key_id, 55)}")
+                if op == 1:
+                    lines.append(
+                        f"    val got_{counter} = table.get(ref probe)")
+                    lines.append(f"    pick got_{counter} {{")
+                    lines.append(
+                        "        Some(value) { println(value.len()) }")
+                    lines.append("        None { println(-1) }")
+                    lines.append("    }")
+                    counter += 1
+                    out.append(str(len(model[entry[:2]][1]))
+                               if entry[:2] in model else "-1")
+                elif op == 2:
+                    lines.append(
+                        "    println(table.contains(ref probe))")
+                    out.append(_bool(entry[:2] in model))
+                else:
+                    lines.append(
+                        f"    val gone_{counter} = "
+                        "table.remove(ref probe)")
+                    lines.append(f"    pick gone_{counter} {{")
+                    lines.append(
+                        "        Some(value) { println(value.len()) }")
+                    lines.append("        None { println(-1) }")
+                    lines.append("    }")
+                    counter += 1
+                    out.append(str(len(model.pop(entry[:2])[1]))
+                               if entry[:2] in model else "-1")
+            else:
+                lines.append("    println(table.len())")
+                out.append(str(len(model)))
+        lines.append("    scan entry over table {")
+        lines.append("        println(key_code(ref entry.0))")
+        lines.append("        println(key_id(ref entry.0))")
+        lines.append("        println(key_tag(ref entry.0))")
+        lines.append("        println(entry.1.len())")
+        lines.append("    }")
+        for entry, value in model.values():
+            out.extend([str(entry[0]), str(entry[1]), str(entry[2]),
+                        str(len(value))])
+        lines.append("    println(table.is_empty())")
+        out.append(_bool(not model))
+        lines.append("    println(key_code(ref probe) + key_id(ref probe))")
+        out.append(str(probe[0] + probe[1]))
+    elif family == 2:  # growth: alpha/beta share ids, churn
+        n = rng.choice([24, 30, 36])
+        stride = rng.choice([7, 11, 13])
+        prime = 37
+        word = rng.randint(10, 99)
+        lines.append("    var values: Set[Key] = Set[Key].default()")
+        lines.append(f"    scan step over 0..{n} {{")
+        lines.append(f"        val key_id = (step * {stride}) % {prime}")
+        lines.append(
+            f"        println(values.insert(alpha(key_id, {word})))")
+        lines.append("        println(values.insert(beta(key_id)))")
+        lines.append("    }")
+        out.extend(["true", "true"] * n)
+        lines.append("    println(values.insert(gamma))")
+        out.append("true")
+        lines.append("    println(values.insert(gamma))")
+        out.append("false")
+        lines.append("    println(values.len())")
+        out.append(str(2 * n + 1))
+        # Remove every alpha whose id is even; beta twins stay.
+        lines.append(f"    scan step over 0..{n} {{")
+        lines.append(f"        val key_id = (step * {stride}) % {prime}")
+        lines.append("        if key_id % 2 == 0 {")
+        lines.append(
+            "            var probe: Key = alpha(key_id, 55)")
+        lines.append("            println(values.remove(ref probe))")
+        lines.append("        }")
+        lines.append("    }")
+        order = [(step * stride) % prime for step in range(n)]
+        out.extend("true" for key_id in order if key_id % 2 == 0)
+        lines.append("    println(values.len())")
+        remaining = [k for k in order if k % 2 == 1]
+        out.append(str(n + 1 + len(remaining)))
+        # Reinsert the removed alphas with a second tag: appended.
+        lines.append(f"    scan step over 0..{n} {{")
+        lines.append(f"        val key_id = (step * {stride}) % {prime}")
+        lines.append("        if key_id % 2 == 0 {")
+        lines.append(
+            "            println(values.insert(alpha(key_id, 66)))")
+        lines.append("        }")
+        lines.append("    }")
+        removed = [k for k in order if k % 2 == 0]
+        out.extend("true" for _ in removed)
+        lines.append("    scan item over values {")
+        lines.append("        println(key_code(ref item))")
+        lines.append("        println(key_id(ref item))")
+        lines.append("        println(key_tag(ref item))")
+        lines.append("    }")
+        model = []
+        for key_id in order:
+            if key_id % 2 == 1:
+                model.append((1, key_id, word))
+            model.append((2, key_id, -1))
+        model.append((3, -1, -1))
+        model.extend((1, key_id, 66) for key_id in removed)
+        for variant, key_id, tag_len in model:
+            out.extend([str(variant), str(key_id), str(tag_len)])
+        lines.append("    println(values.len())")
+        out.append(str(len(model)))
+    else:  # owned String payload key, variant-only Equal
+        # A choice variant carrying an owned payload cannot be
+        # picked through a `ref` today (CAT0201 rejects the pick
+        # even when only copy payloads are bound and the owned
+        # payload is wildcarded), so a discriminating Equal over
+        # the payload is not writable; the honest writable form
+        # is variant-only Equal via `is`, with the stored key
+        # pinned by the derived Show scan. Duplicate inserts with
+        # a different owned payload prove the first key is kept
+        # and the incoming payload dropped under total collision.
+        header = """@derive(Show)
+choice TextKey {
+    alpha(String)
+    beta(Int32)
+    gamma
+}
+
+implements TextKey with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return %d
+    }
+}
+
+implements TextKey with Equal {
+    fn equal(self: ref, other: ref TextKey) -> Bool {
+        if self is alpha {
+            return other is alpha
+        }
+        if self is beta {
+            return other is beta
+        }
+        return other is gamma
+    }
+}
+
+""" % const
+
+        def text_expr(variant, payload):
+            if variant == 1:
+                return f'alpha("{payload}".to_string())'
+            if variant == 2:
+                return f"beta({payload})"
+            return "gamma"
+
+        def text_show(variant, payload):
+            if variant == 1:
+                return f"alpha({payload})"
+            if variant == 2:
+                return f"beta({payload})"
+            return "gamma"
+
+        init = [(1, rng.choice(CONST_HASH_WORDS)),
+                (2, rng.randint(0, 9)),
+                (3, 0)]
+        model = {}
+        for variant, payload in init:
+            model.setdefault(variant, text_show(variant, payload))
+        literal = ", ".join(text_expr(v, p) for v, p in init)
+        lines.append(
+            f"    var values: Set[TextKey] = set({literal})")
+        lines.append("    var probe: TextKey = gamma")
+        probe_variant = 3
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        lines.append(
+            '    val other: TextKey = alpha("zz".to_string())')
+        lines.append("    println(probe.equal(ref other))")
+        out.append("false")
+        lines.append("    println(values.len())")
+        out.append(str(len(model)))
+        for _ in range(16):
+            op = rng.randrange(4)
+            variant = rng.choice([1, 1, 2, 2, 3])
+            payload = rng.choice(CONST_HASH_WORDS) \
+                if variant == 1 else rng.randint(0, 9)
+            if op == 0:
+                lines.append(
+                    "    println(values.insert("
+                    f"{text_expr(variant, payload)}))")
+                out.append(_bool(variant not in model))
+                if variant not in model:
+                    model[variant] = text_show(variant, payload)
+            elif op in (1, 2):
+                probe_variant = variant
+                probe_payload = "q" if variant == 1 else 55
+                lines.append(
+                    f"    probe = {text_expr(variant, probe_payload)}")
+                if op == 1:
+                    lines.append(
+                        "    println(values.contains(ref probe))")
+                    out.append(_bool(variant in model))
+                else:
+                    lines.append(
+                        "    println(values.remove(ref probe))")
+                    out.append(_bool(variant in model))
+                    model.pop(variant, None)
+            else:
+                lines.append("    println(values.len())")
+                out.append(str(len(model)))
+        lines.append("    scan item over values {")
+        lines.append("        println(item.show())")
+        lines.append("    }")
+        out.extend(model.values())
+        lines.append("    println(values.is_empty())")
+        out.append(_bool(not model))
+        lines.append("    println(probe.show())")
+        out.append(text_show(
+            probe_variant,
+            "q" if probe_variant == 1 else
+            55 if probe_variant == 2 else 0))
+    src = (header + "fn main() -> Int32 {\n" + "\n".join(lines)
+           + "\n    return 0\n}\n")
+    return Case(f"choice-hash-key-valid-{family}-{i}",
+                "choice-hash-key-valid", src, "\n".join(out) + "\n")
+
+
+def _generic_key_header(const, extra=""):
+    return """shape Wrap[T] {
+    id: Int32
+    value: T
+}
+
+implements Wrap[T] with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return %d
+    }
+}
+
+implements Wrap[T] with Equal {
+    fn equal(self: ref, other: ref Wrap[T]) -> Bool {
+        return self.id == other.id
+    }
+}
+
+fn probe_contains[T](values: ref Set[Wrap[T]], key: ref Wrap[T]) -> Bool {
+    return values.contains(ref key)
+}
+
+%s""" % (const, extra)
+
+
+def _str_expr(word):
+    return f'"{word}".to_string()'
+
+
+def _wrap_expr(key_id, value_expr):
+    return f"Wrap {{ id: {key_id}, value: {value_expr} }}"
+
+
+def gen_generic_hash_key_valid(rng, i):
+    """Set/Map over constant-hash Wrap[T] keys vs a Python model.
+
+    The generic Hash/Equal impls are unconditional over T, so the
+    payload type never discriminates: duplicates with a different
+    owned payload keep the stored key, and the same id under a
+    different T is a different container's key, never a collision
+    the model confuses.
+    """
+    family = i % 3
+    const = rng.choice(CONST_HASH_VALUES)
+    lines, out = [], []
+    if family == 0:  # Set[Wrap[String]] + generic probe helper
+        header = _generic_key_header(const)
+        init = [(rng.randint(0, 5), rng.choice(CONST_HASH_WORDS))
+                for _ in range(4)]
+        model = []
+        for key_id, tag in init:
+            if key_id not in [e[0] for e in model]:
+                model.append((key_id, tag))
+        literal = ", ".join(
+            _wrap_expr(k, f'"{t}".to_string()') for k, t in init)
+        lines.append(
+            f"    var values: Set[Wrap[String]] = set({literal})")
+        lines.append(
+            f"    var probe: Wrap[String] = {_wrap_expr(0, _str_expr('p'))}")
+        probe_id = 0
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        lines.append(
+            f"    val same: Wrap[String] = {_wrap_expr(0, _str_expr('zz'))}")
+        lines.append("    println(probe.equal(ref same))")
+        out.append("true")
+        lines.append("    println(probe_contains(ref values, ref probe))")
+        out.append(_bool(0 in [e[0] for e in model]))
+        lines.append("    println(values.len())")
+        out.append(str(len(model)))
+        for _ in range(14):
+            op, key_id = rng.randrange(4), rng.randint(0, 5)
+            if op == 0:
+                tag = rng.choice(CONST_HASH_WORDS)
+                lines.append(
+                    "    println(values.insert("
+                    f"{_wrap_expr(key_id, _str_expr(tag))}))")
+                present = key_id in [e[0] for e in model]
+                out.append(_bool(not present))
+                if not present:
+                    model.append((key_id, tag))
+            elif op == 1:
+                probe_id = key_id
+                lines.append(
+                    f"    probe = {_wrap_expr(key_id, _str_expr('q'))}")
+                lines.append(
+                    "    println(probe_contains(ref values, ref probe))")
+                out.append(_bool(key_id in [e[0] for e in model]))
+            elif op == 2:
+                probe_id = key_id
+                lines.append(
+                    f"    probe = {_wrap_expr(key_id, _str_expr('q'))}")
+                lines.append("    println(values.remove(ref probe))")
+                present = key_id in [e[0] for e in model]
+                out.append(_bool(present))
+                if present:
+                    model = [e for e in model if e[0] != key_id]
+            else:
+                lines.append("    println(values.len())")
+                out.append(str(len(model)))
+        lines.append("    scan item over values {")
+        lines.append("        println(item.id)")
+        lines.append("        println(item.value.len())")
+        lines.append("    }")
+        for key_id, tag in model:
+            out.extend([str(key_id), str(len(tag))])
+        lines.append("    println(values.is_empty())")
+        out.append(_bool(not model))
+        lines.append("    println(probe.id)")
+        out.append(str(probe_id))
+    elif family == 1:  # Map[Wrap[Int32], String] + Wrap[Empty] set
+        header = _generic_key_header(const, """@derive(Equal)
+shape Empty {}
+
+""")
+        model = {}
+        lines.append(
+            "    var table: Map[Wrap[Int32], String] = "
+            "Map[Wrap[Int32], String].default()")
+        lines.append(
+            f"    var probe: Wrap[Int32] = {_wrap_expr(0, '0')}")
+        probe_id = 0
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        counter = 0
+        for _ in range(14):
+            op, key_id = rng.randrange(5), rng.randint(0, 5)
+            if op == 0:
+                payload = rng.randint(100, 999)
+                value = rng.choice(CONST_HASH_WORDS)
+                lines.append(
+                    f"    val old_{counter} = table.insert("
+                    f'{_wrap_expr(key_id, str(payload))}, '
+                    f'"{value}".to_string())')
+                lines.append(f"    pick old_{counter} {{")
+                lines.append("        Some(old) { println(old.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(model[key_id][1]))
+                           if key_id in model else "-1")
+                if key_id in model:
+                    model[key_id] = (model[key_id][0], value)
+                else:
+                    model[key_id] = (payload, value)
+            elif op in (1, 2, 3):
+                probe_id = key_id
+                lines.append(f"    probe = {_wrap_expr(key_id, '7')}")
+                if op == 1:
+                    lines.append(
+                        f"    val got_{counter} = table.get(ref probe)")
+                    lines.append(f"    pick got_{counter} {{")
+                    lines.append(
+                        "        Some(value) { println(value.len()) }")
+                    lines.append("        None { println(-1) }")
+                    lines.append("    }")
+                    counter += 1
+                    out.append(str(len(model[key_id][1]))
+                               if key_id in model else "-1")
+                elif op == 2:
+                    lines.append(
+                        "    println(table.contains(ref probe))")
+                    out.append(_bool(key_id in model))
+                else:
+                    lines.append(
+                        f"    val gone_{counter} = "
+                        "table.remove(ref probe)")
+                    lines.append(f"    pick gone_{counter} {{")
+                    lines.append(
+                        "        Some(value) { println(value.len()) }")
+                    lines.append("        None { println(-1) }")
+                    lines.append("    }")
+                    counter += 1
+                    out.append(str(len(model.pop(key_id)[1]))
+                               if key_id in model else "-1")
+            else:
+                lines.append("    println(table.len())")
+                out.append(str(len(model)))
+        lines.append("    scan entry over table {")
+        lines.append("        println(entry.0.id)")
+        lines.append("        println(entry.0.value)")
+        lines.append("        println(entry.1.len())")
+        lines.append("    }")
+        for key_id, (payload, value) in model.items():
+            out.extend([str(key_id), str(payload), str(len(value))])
+        # Zero-size payload: distinct ids coexist under the same
+        # constant hash; the payload itself never discriminates.
+        zero_ids = [rng.randint(0, 3) for _ in range(5)]
+        zero_model = []
+        lines.append(
+            "    var zeros: Set[Wrap[Empty]] = Set[Wrap[Empty]].default()")
+        for key_id in zero_ids:
+            lines.append(
+                "    println(zeros.insert("
+                f"{_wrap_expr(key_id, 'Empty {}')}))")
+            out.append(_bool(key_id not in zero_model))
+            if key_id not in zero_model:
+                zero_model.append(key_id)
+        lines.append("    val empty_probe = Empty {}")
+        lines.append("    scan item over zeros {")
+        lines.append("        println(item.id)")
+        lines.append(
+            "        println(item.value.equal(ref empty_probe))")
+        lines.append("    }")
+        for key_id in zero_model:
+            out.extend([str(key_id), "true"])
+        lines.append(
+            "    val zero_probe: Wrap[Empty] = "
+            f"{_wrap_expr(zero_ids[0], 'Empty {}')}")
+        lines.append(
+            "    println(probe_contains(ref zeros, ref zero_probe))")
+        out.append("true")
+        lines.append("    println(zeros.len() + table.len())")
+        out.append(str(len(zero_model) + len(model)))
+        lines.append("    println(probe.id)")
+        out.append(str(probe_id))
+    else:  # nested owned payloads: Wrap[Vec[String]], Wrap[Wrap[String]]
+        header = _generic_key_header(const)
+        vec_model = []
+        lines.append(
+            "    var bags: Set[Wrap[Vec[String]]] = "
+            "Set[Wrap[Vec[String]]].default()")
+        lines.append(
+            f"    var probe: Wrap[Vec[String]] = {_wrap_expr(0, 'vec[' + _str_expr('p') + ']')}")
+        probe_id = 0
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        # Deterministic probe_contains use: the random ops below
+        # may never draw the contains branch, and an unused
+        # private function is a release dead-code error.
+        lines.append(
+            "    println(probe_contains(ref bags, ref probe))")
+        out.append("false")
+        for _ in range(12):
+            op, key_id = rng.randrange(4), rng.randint(0, 4)
+            if op == 0:
+                words = [rng.choice(CONST_HASH_WORDS)
+                         for _ in range(rng.randint(0, 3))]
+                literal = ", ".join(
+                    f'"{word}".to_string()' for word in words)
+                lines.append(
+                    "    println(bags.insert("
+                    f"{_wrap_expr(key_id, 'vec[' + literal + ']')}))")
+                present = key_id in [e[0] for e in vec_model]
+                out.append(_bool(not present))
+                if not present:
+                    vec_model.append(
+                        (key_id, [len(word) for word in words]))
+            elif op == 1:
+                probe_id = key_id
+                lines.append(
+                    f"    probe = {_wrap_expr(key_id, 'vec[' + _str_expr('q') + ']')}")
+                lines.append(
+                    "    println(probe_contains(ref bags, ref probe))")
+                out.append(_bool(key_id in [e[0] for e in vec_model]))
+            elif op == 2:
+                probe_id = key_id
+                lines.append(
+                    f"    probe = {_wrap_expr(key_id, 'vec[' + _str_expr('q') + ']')}")
+                lines.append("    println(bags.remove(ref probe))")
+                present = key_id in [e[0] for e in vec_model]
+                out.append(_bool(present))
+                if present:
+                    vec_model = [e for e in vec_model
+                                 if e[0] != key_id]
+            else:
+                lines.append("    println(bags.len())")
+                out.append(str(len(vec_model)))
+        lines.append("    scan item over bags {")
+        lines.append("        println(item.id)")
+        lines.append("        println(item.value.len())")
+        lines.append("        scan word over item.value {")
+        lines.append("            println(word.len())")
+        lines.append("        }")
+        lines.append("    }")
+        for key_id, word_lens in vec_model:
+            out.append(str(key_id))
+            out.append(str(len(word_lens)))
+            out.extend(str(n) for n in word_lens)
+        # Nested generic key in a Map: outer id discriminates, the
+        # inner Wrap[String] payload is kept from the first insert.
+        nested_model = {}
+        lines.append(
+            "    var nested: Map[Wrap[Wrap[String]], Int32] = "
+            "Map[Wrap[Wrap[String]], Int32].default()")
+        counter = 0
+        for _ in range(10):
+            key_id = rng.randint(0, 4)
+            inner_id = rng.randint(0, 9)
+            tag = rng.choice(CONST_HASH_WORDS)
+            value = rng.randint(10, 99)
+            inner = _wrap_expr(
+                inner_id, f'"{tag}".to_string()')
+            lines.append(
+                f"    val old_{counter} = nested.insert("
+                f"{_wrap_expr(key_id, inner)}, {value})")
+            lines.append(f"    pick old_{counter} {{")
+            lines.append("        Some(old) { println(old) }")
+            lines.append("        None { println(-1) }")
+            lines.append("    }")
+            counter += 1
+            out.append(str(nested_model[key_id][2])
+                       if key_id in nested_model else "-1")
+            if key_id in nested_model:
+                kept = nested_model[key_id]
+                nested_model[key_id] = (kept[0], kept[1], value)
+            else:
+                nested_model[key_id] = (inner_id, tag, value)
+        lines.append("    scan entry over nested {")
+        lines.append("        println(entry.0.id)")
+        lines.append("        println(entry.0.value.id)")
+        lines.append("        println(entry.0.value.value.len())")
+        lines.append("        println(entry.1)")
+        lines.append("    }")
+        for key_id, (inner_id, tag, value) in nested_model.items():
+            out.extend([str(key_id), str(inner_id), str(len(tag)),
+                        str(value)])
+        lines.append("    println(bags.len() + nested.len())")
+        out.append(str(len(vec_model) + len(nested_model)))
+        lines.append("    println(probe.id)")
+        out.append(str(probe_id))
+    src = (header + "fn main() -> Int32 {\n" + "\n".join(lines)
+           + "\n    return 0\n}\n")
+    return Case(f"generic-hash-key-valid-{family}-{i}",
+                "generic-hash-key-valid", src, "\n".join(out) + "\n")
+
+
+def gen_choice_generic_hash_key_trap(rng, i):
+    """Trapping hand-written Hash/Equal on choice/generic keys.
+
+    The defect is inside the user's contract implementation, on
+    the variant/instantiation that carries it: overflow in a
+    choice Hash branch or a generic Hash, division by zero in an
+    Equal that only same-variant/same-id comparisons reach. Both
+    modes must stop at the named fatal trap.
+    """
+    family = i % 6
+    k = rng.randint(1, 9)
+    const = rng.choice(CONST_HASH_VALUES)
+    if family == 0:  # choice Hash overflow on the alpha branch
+        header = """choice Key {
+    alpha(Int32, Int32)
+    beta(Int32)
+    gamma
+}
+
+implements Key with Hash {
+    fn hash(self: ref) -> UInt64 {
+        pick self {
+            alpha(id, _) {
+                return (id as UInt64) + 18446744073709551615
+            }
+            beta(_) { return 0 }
+            gamma { return 0 }
+        }
+    }
+}
+
+implements Key with Equal {
+    fn equal(self: ref, other: ref Key) -> Bool {
+        pick self {
+            alpha(id, _) {
+                pick other {
+                    alpha(other_id, _) { return id == other_id }
+                    beta(_) { return false }
+                    gamma { return false }
+                }
+            }
+            beta(id) {
+                pick other {
+                    alpha(_, _) { return false }
+                    beta(other_id) { return id == other_id }
+                    gamma { return false }
+                }
+            }
+            gamma {
+                pick other {
+                    alpha(_, _) { return false }
+                    beta(_) { return false }
+                    gamma { return true }
+                }
+            }
+        }
+    }
+}
+
+"""
+        body = f"""    var values: Set[Key] = Set[Key].default()
+    println(values.insert(gamma))
+    println(values.insert(beta({k})))
+    println(values.len())
+    println(values.insert(alpha({k}, 1)))"""
+        expect_text = "fatal: integer overflow"
+    elif family == 1:  # choice Equal div-by-zero on duplicate alpha
+        header = _choice_key_header(const).replace(
+            """            alpha(id, _) {
+                pick other {
+                    alpha(other_id, _) { return id == other_id }""",
+            """            alpha(id, _) {
+                pick other {
+                    alpha(other_id, _) {
+                        val diff = id - other_id
+                        val quotient = 100 / diff
+                        if quotient == 999 {
+                            return true
+                        }
+                        return false
+                    }""")
+        # The helper functions are unused in this trap body; drop
+        # them so release dead-code does not mask the trap.
+        header = header.split("fn key_code")[0]
+        body = f"""    var values: Set[Key] = Set[Key].default()
+    println(values.insert(gamma))
+    println(values.insert(alpha({k}, 1)))
+    println(values.insert(beta({k})))
+    println(values.len())
+    println(values.insert(alpha({k}, 2)))"""
+        expect_text = "fatal: integer division or remainder by zero"
+    elif family == 2:  # generic Hash overflow on insert
+        header = _generic_key_header(0).replace(
+            "        return 0\n",
+            "        return (self.id as UInt64) "
+            "+ 18446744073709551615\n")
+        header = header.split("fn probe_contains")[0]
+        body = f"""    var values: Set[Wrap[String]] = Set[Wrap[String]].default()
+    println(values.insert(Wrap {{ id: 0, value: "a".to_string() }}))
+    scan item over values {{
+        println(item.value.len())
+    }}
+    println(values.len())
+    println(values.insert(Wrap {{ id: {k}, value: "bb".to_string() }}))"""
+        expect_text = "fatal: integer overflow"
+    elif family == 3:  # generic Equal div-by-zero on duplicate id
+        header = _generic_key_header(const).replace(
+            "        return self.id == other.id\n",
+            """        val diff = self.id - other.id
+        val quotient = 100 / diff
+        if quotient == 999 {
+            return true
+        }
+        return false
+""")
+        header = header.split("fn probe_contains")[0]
+        other = k + rng.randint(1, 9)
+        body = f"""    var values: Set[Wrap[Int32]] = Set[Wrap[Int32]].default()
+    println(values.insert(Wrap {{ id: {k}, value: 1 }}))
+    println(values.insert(Wrap {{ id: {other}, value: 2 }}))
+    scan item over values {{
+        println(item.value)
+    }}
+    println(values.len())
+    println(values.insert(Wrap {{ id: {k}, value: 3 }}))"""
+        expect_text = "fatal: integer division or remainder by zero"
+    elif family == 4:  # choice Equal div-by-zero on contains probe
+        header = _choice_key_header(const).replace(
+            """            alpha(id, _) {
+                pick other {
+                    alpha(other_id, _) { return id == other_id }""",
+            """            alpha(id, _) {
+                pick other {
+                    alpha(other_id, _) {
+                        val diff = id - other_id
+                        val quotient = 100 / diff
+                        if quotient == 999 {
+                            return true
+                        }
+                        return false
+                    }""")
+        header = header.split("fn key_code")[0]
+        body = f"""    var values: Set[Key] = Set[Key].default()
+    println(values.insert(gamma))
+    println(values.insert(alpha({k}, 1)))
+    println(values.insert(beta({k})))
+    val probe: Key = alpha({k}, 55)
+    println(values.contains(ref probe))"""
+        expect_text = "fatal: integer division or remainder by zero"
+    else:  # generic Hash overflow on a Map get probe
+        header = _generic_key_header(0).replace(
+            "        return 0\n",
+            "        return (self.id as UInt64) "
+            "+ 18446744073709551615\n")
+        header = header.split("fn probe_contains")[0]
+        body = f"""    var table: Map[Wrap[Int32], Int32] = Map[Wrap[Int32], Int32].default()
+    val inserted = table.insert(Wrap {{ id: 0, value: 1 }}, {k})
+    pick inserted {{
+        Some(old) {{ println(old) }}
+        None {{ println(-1) }}
+    }}
+    scan entry over table {{
+        println(entry.0.value)
+    }}
+    val probe: Wrap[Int32] = Wrap {{ id: {k}, value: 2 }}
+    val got = table.get(ref probe)
+    pick got {{
+        Some(value) {{ println(value) }}
+        None {{ println(-1) }}
+    }}"""
+        expect_text = "fatal: integer overflow"
+    src = (header + "fn main() -> Int32 {\n"
+           '    println("before")\n' + body
+           + '\n    println("after")\n    return 0\n}\n')
+    return Case(f"trap-choice-generic-hash-key-{family}-{i}",
+                "trap-choice-generic-hash-key", src,
+                expect_text=expect_text)
+
+
+# ------------------------------------------------------------------
 # Mutation / garbage generation
 # ------------------------------------------------------------------
 
@@ -3736,6 +4736,7 @@ def execute_case(claw, case, check_only):
         work = pathlib.Path(td)
         check_kinds = ("mutate", "mutate-structured",
                        "mutate-extended", "mutate-const-hash-key",
+                       "mutate-choice-generic-hash-key",
                        "garbage",
                        "reject", "module-reject", "arena-pool-reject",
                        "closure-reject", "zero-size-reject",
@@ -4039,6 +5040,49 @@ def build_cases(seed, scale):
             and i % 4 == 0
         if case.build_mutant:
             const_hash_builds += 1
+        cases.append(case)
+
+    # --- Extension families (2026-12-25, choice/generic keys). --
+    # Constant-hash choice keys (hand-written Hash/Equal, variant
+    # then id discriminates) and generic Wrap[T] keys
+    # (unconditional generic Hash/Equal, only the id
+    # discriminates) in Set/Map, modelled op-by-op. Every
+    # valid/trap case also runs as an exact --release twin, as in
+    # the shape-key lane: the property is identical collision
+    # semantics and named traps in both modes.
+    choice_generic_bases = []
+    for gen, stream in ((gen_choice_hash_key_valid, 0xC401CE),
+                        (gen_generic_hash_key_valid, 0x6E9E91C)):
+        rng = random.Random(seed ^ stream)
+        for i in range(12 * scale):
+            case = gen(rng, i)
+            choice_generic_bases.append(case)
+            cases.append(case)
+            cases.append(Case(case.id + "-release",
+                              case.kind + "-release",
+                              case.source, case.stdout))
+    rng = random.Random(seed ^ 0xC401CF)
+    for i in range(6 * scale):
+        case = gen_choice_generic_hash_key_trap(rng, i)
+        cases.append(case)
+        cases.append(Case(case.id + "-release",
+                          case.kind + "-release",
+                          case.source,
+                          expect_text=case.expect_text))
+    # Mutations of the choice/generic valid sources, same check
+    # property and capped accepted-mutant builds as above.
+    rng = random.Random(seed ^ 0xC401D0)
+    choice_generic_builds = 0
+    for i in range(12 * scale):
+        base = choice_generic_bases[
+            rng.randrange(len(choice_generic_bases))]
+        case = Case(f"mutate-choice-generic-hash-key-{i}",
+                    "mutate-choice-generic-hash-key",
+                    mutate(rng, base.source))
+        case.build_mutant = choice_generic_builds < 3 * scale \
+            and i % 4 == 0
+        if case.build_mutant:
+            choice_generic_builds += 1
         cases.append(case)
     return cases
 

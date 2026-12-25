@@ -355,6 +355,7 @@ bool SemanticAnalyzer::analyzeGenericCall(
 
     GenericInstantiationInfo instantiation;
     instantiation.callee = calleeName;
+    instantiation.enclosingBounds = currentBounds;
     for (const auto& param : signature.typeParams) {
         instantiation.typeArgs.push_back(bindings[param]);
     }

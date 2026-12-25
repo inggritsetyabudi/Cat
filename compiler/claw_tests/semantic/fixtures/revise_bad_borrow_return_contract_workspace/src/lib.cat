@@ -1,0 +1,64 @@
+// Share kontrak bound subset eksak: persamaan return
+// generik menyeberang di signature ekspor, termasuk
+// sibling privat yang di-forward dan impl generik share.
+// Importer mempersempit per instansiasi dari persamaan
+// implementasi tunggal; definisi generik tetap konservatif.
+share contract Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+share shape Holder {
+    share values: Vec[Int32]
+    share value: Int32
+}
+
+share shape Selfish {
+    share values: Vec[Int32]
+    share value: Int32
+}
+
+share shape Box[T] {
+    share inner: T
+}
+
+implements Holder with Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(other.span())
+    }
+}
+
+implements Selfish with Viewer {
+    fn maybe_view(self: ref, _: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+}
+
+implements Box[T] with Viewer with T: Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return self.inner.maybe_view(other)
+    }
+}
+
+fn grab_inner[T](h: ref T, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return if flag { h.maybe_view(other) } else { Some(third.span()) }
+}
+
+share fn grab[T](h: ref T, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] with T: Viewer {
+    return grab_inner(ref h, other, third, flag)
+}
+
+share fn forward_holder(h: ref Holder, other: ref Vec[Int32], third: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return grab(ref h, other, third, flag)
+}
+
+share fn make_selfish() -> Selfish {
+    return Selfish { values: vec[2], value: 42 }
+}
+
+share fn make_holder() -> Holder {
+    return Holder { values: vec[1], value: 41 }
+}
+
+share fn make_box() -> Box[Holder] {
+    return Box { inner: make_holder() }
+}

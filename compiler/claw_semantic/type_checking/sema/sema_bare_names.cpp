@@ -430,6 +430,25 @@ Expr* blockTailExpr(BlockStmt* block) {
 
 } // namespace
 
+
+namespace {
+
+// Forward declarations for the candidate-generation helpers
+// defined with the context-determination section below; the
+// deferred sibling/generic resolution above it uses the same
+// structural candidate rules.
+ResolvedType peelRefType(ResolvedType type);
+bool typeHasUnknownLeaf(const ResolvedType& type);
+std::optional<ResolvedType> mergeCandidateTypes(
+    const ResolvedType& left, const ResolvedType& right);
+bool bareArgOptionViable(const ResolvedType& option,
+                         const ResolvedType& pattern);
+std::vector<ResolvedType> substitutedPayloadTemplates(
+    const ChoiceInfo* info, const ResolvedType& choiceType,
+    const std::string& variantName);
+
+} // namespace
+
 std::vector<std::string>
 SemanticAnalyzer::bareCaseNamesInExpectedPosition(Expr* expr) const {
     if (!expr) {
@@ -452,69 +471,208 @@ SemanticAnalyzer::bareCaseNamesInExpectedPosition(Expr* expr) const {
         }
     };
     // Collect the bare cases sitting in positions an expected
-    // type propagates into: the expression itself, a payload
-    // argument, a nested if/pick branch tail, a collection
-    // element, a generic call's argument (bound through its
-    // parameter or the expected result), an Anchor
-    // payload. Everywhere else (a concrete parameter, a shape
-    // field, a comparison operand) the expected type is
-    // already known without the sibling, so nothing defers.
-    const std::function<void(Expr*)> collect = [&](Expr* node) {
+    // type propagates into, or whose own context (a method
+    // receiver, a closure return, an `is`/comparison operand,
+    // a `Show` position) can determine them once a sibling or
+    // generic binding supplies the outer type: the expression
+    // itself, a payload argument, a nested if/pick branch
+    // tail, a collection element, a generic call's argument,
+    // an Anchor payload, a closure result, a method receiver
+    // and its arguments. Names bound inside the construct
+    // (closure parameters, block bindings, pick pattern
+    // bindings, scan items) are variables, never cases, and
+    // are not collected. Deferring a construct whose bare
+    // case a concrete parameter or field already determines
+    // is harmless: resolution falls back to the plain
+    // analysis when no sibling candidate determines it.
+    using BoundNames = std::unordered_set<std::string>;
+    std::function<void(Expr*, BoundNames)> collect;
+    std::function<void(BlockStmt*, BoundNames)> collectBlock;
+    std::function<void(Stmt*, BoundNames&)> collectStmt;
+    const std::function<void(const PickPattern*, BoundNames&)>
+        collectPatternNames =
+            [&](const PickPattern* pattern, BoundNames& bound) {
+                if (!pattern) {
+                    return;
+                }
+                if (pattern->kind == PickPatternKind::Binding &&
+                    pattern->name != "_") {
+                    bound.insert(pattern->name);
+                }
+                for (const auto& element : pattern->elements) {
+                    collectPatternNames(element.get(), bound);
+                }
+            };
+    collectBlock = [&](BlockStmt* block, BoundNames bound) {
+        if (!block) {
+            return;
+        }
+        for (auto& stmt : block->statements) {
+            collectStmt(stmt.get(), bound);
+        }
+    };
+    collectStmt = [&](Stmt* stmt, BoundNames& bound) {
+        if (!stmt) {
+            return;
+        }
+        if (auto* bind = dynamic_cast<BindingStmt*>(stmt)) {
+            collect(bind->value.get(), bound);
+            if (bind->tuplePattern) {
+                collectPatternNames(bind->tuplePattern.get(), bound);
+            } else if (!bind->name.empty()) {
+                bound.insert(bind->name);
+            }
+        } else if (auto* tryStmt = dynamic_cast<TryStmt*>(stmt)) {
+            collect(tryStmt->expr.get(), bound);
+            if (!tryStmt->name.empty()) {
+                bound.insert(tryStmt->name);
+            }
+            BoundNames failBound = bound;
+            if (!tryStmt->failName.empty()) {
+                failBound.insert(tryStmt->failName);
+            }
+            collectBlock(tryStmt->failBlock.get(), failBound);
+        } else if (auto* assign = dynamic_cast<AssignStmt*>(stmt)) {
+            collect(assign->target.get(), bound);
+            collect(assign->value.get(), bound);
+        } else if (auto* exprStmt = dynamic_cast<ExprStmt*>(stmt)) {
+            collect(exprStmt->expr.get(), bound);
+        } else if (auto* returnStmt =
+                       dynamic_cast<ReturnStmt*>(stmt)) {
+            collect(returnStmt->value.get(), bound);
+        } else if (auto* ifStmt = dynamic_cast<IfStmt*>(stmt)) {
+            collect(ifStmt->condition.get(), bound);
+            collectBlock(ifStmt->thenBlock.get(), bound);
+            collectBlock(ifStmt->elseBlock.get(), bound);
+        } else if (auto* loop = dynamic_cast<LoopStmt*>(stmt)) {
+            collect(loop->condition.get(), bound);
+            collectBlock(loop->body.get(), bound);
+        } else if (auto* scan = dynamic_cast<ScanStmt*>(stmt)) {
+            collect(scan->iterable.get(), bound);
+            BoundNames scanBound = bound;
+            scanBound.insert(scan->itemName);
+            if (!scan->indexName.empty()) {
+                scanBound.insert(scan->indexName);
+            }
+            collectBlock(scan->body.get(), scanBound);
+        } else if (auto* pick = dynamic_cast<PickStmt*>(stmt)) {
+            collect(pick->value.get(), bound);
+            for (auto& branch : pick->branches) {
+                BoundNames branchBound = bound;
+                collectPatternNames(branch.pattern.get(),
+                                    branchBound);
+                collectBlock(branch.body.get(), branchBound);
+            }
+        } else if (auto* nested = dynamic_cast<BlockStmt*>(stmt)) {
+            collectBlock(nested, bound);
+        } else if (auto* scope = dynamic_cast<ScopeStmt*>(stmt)) {
+            collectBlock(scope->body.get(), bound);
+        } else if (auto* raw = dynamic_cast<RawStmt*>(stmt)) {
+            collectBlock(raw->body.get(), bound);
+        }
+    };
+    collect = [&](Expr* node, BoundNames bound) {
         if (!node) {
             return;
         }
         if (auto* ident = dynamic_cast<IdentExpr*>(node)) {
-            if (isDeclaredCase(ident->name)) {
+            if (!bound.contains(ident->name) &&
+                isDeclaredCase(ident->name)) {
                 addName(ident->name);
             }
             return;
         }
+        if (auto* closure = dynamic_cast<ClosureExpr*>(node)) {
+            for (const auto& param : closure->params) {
+                bound.insert(param.name);
+            }
+            collect(closure->bodyExpr.get(), bound);
+            collectBlock(closure->bodyBlock.get(), bound);
+            return;
+        }
         if (auto* call = dynamic_cast<CallExpr*>(node)) {
-            if (isAnchorStaticConstructorCall(call->callee.get())) {
-                for (auto& arg : call->args) {
-                    collect(arg.get());
-                }
-                return;
-            }
-            auto* calleeIdent = dynamic_cast<IdentExpr*>(call->callee.get());
-            if (!calleeIdent) {
-                return;
-            }
-            if (isDeclaredCase(calleeIdent->name)) {
+            auto* calleeIdent =
+                dynamic_cast<IdentExpr*>(call->callee.get());
+            if (calleeIdent && !bound.contains(calleeIdent->name) &&
+                isDeclaredCase(calleeIdent->name) &&
+                !lookupFunctionSignature(calleeIdent->name)) {
                 addName(calleeIdent->name);
-                for (auto& arg : call->args) {
-                    collect(arg.get());
-                }
-                return;
+            } else if (!calleeIdent) {
+                collect(call->callee.get(), bound);
             }
-            const FunctionSignature* signature =
-                lookupFunctionSignature(calleeIdent->name);
-            if (signature && signature->isGeneric()) {
-                for (auto& arg : call->args) {
-                    collect(arg.get());
-                }
+            for (auto& arg : call->args) {
+                collect(arg.get(), bound);
+            }
+            return;
+        }
+        if (auto* member = dynamic_cast<MemberExpr*>(node)) {
+            collect(member->object.get(), bound);
+            return;
+        }
+        if (auto* index = dynamic_cast<IndexExpr*>(node)) {
+            collect(index->object.get(), bound);
+            collect(index->index.get(), bound);
+            return;
+        }
+        if (auto* binary = dynamic_cast<BinaryExpr*>(node)) {
+            collect(binary->left.get(), bound);
+            // The right side of `is` is a variant tag, not a
+            // case construction.
+            if (binary->op != "is") {
+                collect(binary->right.get(), bound);
+            }
+            return;
+        }
+        if (auto* unary = dynamic_cast<UnaryExpr*>(node)) {
+            collect(unary->operand.get(), bound);
+            return;
+        }
+        if (auto* borrow = dynamic_cast<BorrowExpr*>(node)) {
+            collect(borrow->target.get(), bound);
+            return;
+        }
+        if (auto* tuple = dynamic_cast<TupleExpr*>(node)) {
+            for (auto& element : tuple->elements) {
+                collect(element.get(), bound);
+            }
+            return;
+        }
+        if (auto* shape = dynamic_cast<ShapeInitExpr*>(node)) {
+            for (auto& field : shape->fields) {
+                collect(field.value.get(), bound);
+            }
+            return;
+        }
+        if (auto* fstring = dynamic_cast<FStringExpr*>(node)) {
+            for (auto& part : fstring->parts) {
+                collect(part.expr.get(), bound);
             }
             return;
         }
         if (auto* ifExpr = dynamic_cast<IfExpr*>(node)) {
-            collect(blockTailExpr(ifExpr->thenBlock.get()));
-            collect(blockTailExpr(ifExpr->elseBlock.get()));
+            collect(ifExpr->condition.get(), bound);
+            collectBlock(ifExpr->thenBlock.get(), bound);
+            collectBlock(ifExpr->elseBlock.get(), bound);
             return;
         }
         if (auto* pickExpr = dynamic_cast<PickExpr*>(node)) {
+            collect(pickExpr->value.get(), bound);
             for (auto& branch : pickExpr->branches) {
-                collect(blockTailExpr(branch.body.get()));
+                BoundNames branchBound = bound;
+                collectPatternNames(branch.pattern.get(),
+                                    branchBound);
+                collectBlock(branch.body.get(), branchBound);
             }
             return;
         }
         if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(node)) {
             for (auto& element : arrayExpr->elements) {
-                collect(element.get());
+                collect(element.get(), bound);
             }
             return;
         }
     };
-    collect(expr);
+    collect(expr, {});
     return caseNames;
 }
 
@@ -544,68 +702,157 @@ bool SemanticAnalyzer::bareCaseCandidateDetermines(
         candidate.name == "Never") {
         return false;
     }
-    if (candidate.viewKind == "ref" || candidate.viewKind == "ref mut") {
-        candidate.viewKind.clear();
-        candidate.viewScope.clear();
-        candidate.scopeName.clear();
-    }
-    const std::function<bool(const ResolvedType&, const std::string&)>
-        typeDeclaresCase =
-            [this, &typeDeclaresCase](const ResolvedType& type,
-                                      const std::string& name) {
-                if (const ChoiceInfo* info = lookupChoiceForType(type);
-                    info && info->variants.contains(name)) {
-                    return true;
-                }
-                return std::any_of(
-                    type.params.begin(), type.params.end(),
-                    [&](const ResolvedType& param) {
-                        return typeDeclaresCase(param, name);
-                    });
-            };
-    const auto treeDeclaresAll = [&]() {
-        return std::all_of(caseNames.begin(), caseNames.end(),
-                           [&](const std::string& name) {
-                               return typeDeclaresCase(candidate, name);
-                           });
+    const std::string candidateView = candidate.viewKind;
+    candidate = peelRefType(candidate);
+    (void)caseNames;
+    // The candidate must match the construct's outer shape
+    // and determine every bare case inside it at the position
+    // that case occupies: a direct case needs the candidate
+    // itself to be its choice (a Vec[Color] sibling does not
+    // construct a bare `green` branch), a collection literal
+    // needs the same collection with an element type that
+    // determines its elements, a closure needs an `fn`
+    // candidate whose return type determines its results, and
+    // a construct with its own determining context (a method
+    // receiver, an `is`/comparison operand, a `Show`
+    // position) needs the candidate to be the one type that
+    // construct can produce. Anything else is a sibling
+    // mismatch, never a determination by a type that merely
+    // mentions the case's choice somewhere inside it.
+    const auto subDetermines = [this](Expr* node,
+                                      const ResolvedType& expected) {
+        const std::vector<std::string> names =
+            bareCaseNamesInExpectedPosition(node);
+        if (names.empty() || bareCaseExprShadowed(node)) {
+            const auto peek = peekBareCaseExprType(node);
+            return !peek.has_value() ||
+                   mergeCandidateTypes(peelRefType(*peek),
+                                       peelRefType(expected))
+                       .has_value() ||
+                   bareArgOptionViable(*peek, expected);
+        }
+        return bareCaseCandidateDetermines(node, names, expected);
     };
-    // The candidate must match the construct's outer shape:
-    // a direct case needs the candidate itself to be its
-    // choice (a Vec[Color] sibling does not construct a bare
-    // `green` branch), a collection literal needs the same
-    // collection, an Anchor payload an Anchor. A nested
-    // if/pick or generic call takes the candidate as its
-    // result/expected type, so every bare case inside must be
-    // declared somewhere in the candidate type. A payload
-    // case call only needs its callee declared by the
-    // candidate choice; payload arguments then take their
-    // expected types from the variant itself.
     if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
         const ChoiceInfo* info = lookupChoiceForType(candidate);
         return info && info->variants.contains(ident->name);
     }
+    if (auto* closure = dynamic_cast<ClosureExpr*>(expr)) {
+        if (candidate.name != "Fn" || candidate.params.empty()) {
+            return false;
+        }
+        if (candidate.params.size() - 1 != closure->params.size()) {
+            // The sibling `fn` type still selects this closure
+            // for the precise arity diagnostic.
+            return true;
+        }
+        std::vector<Expr*> results;
+        collectClosureResultExprs(closure, results);
+        return std::all_of(
+            results.begin(), results.end(), [&](Expr* result) {
+                return subDetermines(result, candidate.params.back());
+            });
+    }
     if (auto* call = dynamic_cast<CallExpr*>(expr)) {
         if (isAnchorStaticConstructorCall(call->callee.get())) {
-            return candidate.name == "Anchor" && treeDeclaresAll();
+            return candidate.name == "Anchor" &&
+                   candidate.params.size() == 1 &&
+                   !call->args.empty() &&
+                   subDetermines(call->args.front().get(),
+                                 candidate.params.front());
         }
         if (auto* calleeIdent =
                 dynamic_cast<IdentExpr*>(call->callee.get());
             calleeIdent &&
-            std::find(caseNames.begin(), caseNames.end(),
-                      calleeIdent->name) != caseNames.end()) {
+            !bareCaseOwners(calleeIdent->name).empty() &&
+            !lookupFunctionSignature(calleeIdent->name)) {
             const ChoiceInfo* info = lookupChoiceForType(candidate);
-            return info && info->variants.contains(calleeIdent->name);
+            if (!info || !info->variants.contains(calleeIdent->name)) {
+                return false;
+            }
+            const auto templates = substitutedPayloadTemplates(
+                info, candidate, calleeIdent->name);
+            for (size_t i = 0; i < call->args.size() &&
+                                i < templates.size();
+                 ++i) {
+                if (!subDetermines(call->args[i].get(),
+                                   templates[i])) {
+                    return false;
+                }
+            }
+            return true;
         }
-        return treeDeclaresAll();
     }
     if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
         const std::string expectedName = arrayExpr->isVec    ? "Vec"
                                          : arrayExpr->isSet  ? "Set"
                                          : arrayExpr->isMap  ? "Map"
                                                              : "Array";
-        return candidate.name == expectedName && treeDeclaresAll();
+        if (candidate.name != expectedName ||
+            candidate.params.empty()) {
+            return false;
+        }
+        for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+            const size_t pool = arrayExpr->isMap ? i % 2 : 0;
+            if (pool >= candidate.params.size() ||
+                !subDetermines(arrayExpr->elements[i].get(),
+                               candidate.params[pool])) {
+                return false;
+            }
+        }
+        return true;
     }
-    return treeDeclaresAll();
+    if (auto* tuple = dynamic_cast<TupleExpr*>(expr)) {
+        if (candidate.name != "Tuple" ||
+            candidate.params.size() != tuple->elements.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < tuple->elements.size(); ++i) {
+            if (!subDetermines(tuple->elements[i].get(),
+                               candidate.params[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        Expr* tails[] = {blockTailExpr(ifExpr->thenBlock.get()),
+                         blockTailExpr(ifExpr->elseBlock.get())};
+        return std::all_of(
+            std::begin(tails), std::end(tails), [&](Expr* tail) {
+                return !tail || subDetermines(tail, candidate);
+            });
+    }
+    if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
+        return std::all_of(
+            pickExpr->branches.begin(), pickExpr->branches.end(),
+            [&](PickBranch& branch) {
+                Expr* tail = blockTailExpr(branch.body.get());
+                return !tail || subDetermines(tail, candidate);
+            });
+    }
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        return (candidateView == "ref" ||
+                candidateView == "ref mut") &&
+               subDetermines(borrow->target.get(), candidate);
+    }
+    // Constructs with their own determining context, and
+    // calls whose return type is already fixed: the candidate
+    // determines the construct when exactly one type it can
+    // produce merges with the candidate. The final analysis
+    // against the candidate then runs the construct's own
+    // context filter (method, tag, `Equal`, `Show`) with the
+    // candidate as its expected result.
+    const std::vector<ResolvedType> options =
+        bareCaseConstructCandidates(expr);
+    size_t merging = 0;
+    for (const ResolvedType& option : options) {
+        if (mergeCandidateTypes(peelRefType(option), candidate)
+                .has_value()) {
+            ++merging;
+        }
+    }
+    return merging == 1;
 }
 
 bool SemanticAnalyzer::deferredBareCaseHasDeterminingCandidate(
@@ -645,6 +892,13 @@ bool SemanticAnalyzer::deferredBareCaseSelfDetermining(Expr* expr) {
     if (!expr) {
         return false;
     }
+    // A construct whose own context or concrete subexpression
+    // already determines its type resolves before its deferred
+    // siblings, so its type can determine them in either
+    // order. A construct whose bare cases only agree with
+    // each other (both branch tails bare, both closure
+    // returns bare) is not self-determining: agreement of
+    // names alone never determines a type.
     if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
         Expr* tails[] = {blockTailExpr(ifExpr->thenBlock.get()),
                          blockTailExpr(ifExpr->elseBlock.get())};
@@ -666,18 +920,181 @@ bool SemanticAnalyzer::deferredBareCaseSelfDetermining(Expr* expr) {
                         deferredBareCaseSelfDetermining(tail));
             });
     }
+    if (auto* closure = dynamic_cast<ClosureExpr*>(expr)) {
+        std::vector<Expr*> results;
+        collectClosureResultExprs(closure, results);
+        const bool concreteResult = std::any_of(
+            results.begin(), results.end(), [this](Expr* result) {
+                return bareCaseNamesInExpectedPosition(result)
+                           .empty() ||
+                       deferredBareCaseSelfDetermining(result);
+            });
+        if (!concreteResult) {
+            return false;
+        }
+        const std::vector<ResolvedType> candidates =
+            bareCaseConstructCandidates(expr);
+        return candidates.size() == 1 &&
+               !typeHasUnknownLeaf(candidates.front());
+    }
     if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (dynamic_cast<MemberExpr*>(call->callee.get())) {
+            // A method receiver selected by its method, or a
+            // `Show` position selected by the contract.
+            const std::vector<ResolvedType> candidates =
+                bareCaseConstructCandidates(expr);
+            return candidates.size() == 1 &&
+                   !typeHasUnknownLeaf(candidates.front());
+        }
+        // A concrete function (or closure variable) parameter
+        // determines a bare argument exactly like an annotated
+        // binding: `choose_pick(left)` needs no annotation on
+        // the binding holding its result.
+        if (auto* calleeIdent =
+                dynamic_cast<IdentExpr*>(call->callee.get())) {
+            std::vector<ResolvedType> paramTypes;
+            bool concreteParams = false;
+            if (const FunctionSignature* signature =
+                    lookupFunctionSignature(calleeIdent->name);
+                signature && !signature->isGeneric()) {
+                paramTypes = signature->paramTypes;
+                concreteParams = true;
+            } else if (const auto symbol =
+                           lookupSymbol(calleeIdent->name);
+                       symbol &&
+                       symbol->kind == SymbolKind::Variable &&
+                       symbol->type.name == "Fn" &&
+                       !symbol->type.params.empty()) {
+                paramTypes.assign(symbol->type.params.begin(),
+                                  symbol->type.params.end() - 1);
+                concreteParams = true;
+            }
+            if (concreteParams) {
+                for (size_t i = 0; i < call->args.size(); ++i) {
+                    Expr* arg = call->args[i].get();
+                    const std::vector<std::string> names =
+                        bareCaseNamesInExpectedPosition(arg);
+                    if (names.empty() || bareCaseExprShadowed(arg) ||
+                        deferredBareCaseSelfDetermining(arg)) {
+                        continue;
+                    }
+                    if (i >= paramTypes.size() ||
+                        !bareCaseCandidateDetermines(
+                            arg, names, peelRefType(paramTypes[i]))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
         return std::any_of(
             call->args.begin(), call->args.end(),
             [this](std::unique_ptr<Expr>& arg) {
-                return deferredBareCaseSelfDetermining(arg.get());
+                return bareCaseNamesInExpectedPosition(arg.get())
+                           .empty() ||
+                       deferredBareCaseSelfDetermining(arg.get());
+            });
+    }
+    if (auto* shape = dynamic_cast<ShapeInitExpr*>(expr)) {
+        // A non-generic shape literal's field types determine
+        // bare field values like annotated bindings.
+        const ShapeInfo* info = lookupShape(shape->name);
+        if (!info || !info->typeParams.empty()) {
+            return false;
+        }
+        return std::all_of(
+            shape->fields.begin(), shape->fields.end(),
+            [this, info](const ShapeInitField& field) {
+                const std::vector<std::string> names =
+                    bareCaseNamesInExpectedPosition(field.value.get());
+                if (names.empty() ||
+                    bareCaseExprShadowed(field.value.get()) ||
+                    deferredBareCaseSelfDetermining(
+                        field.value.get())) {
+                    return true;
+                }
+                const auto it = info->fields.find(field.name);
+                return it != info->fields.end() &&
+                       bareCaseCandidateDetermines(
+                           field.value.get(), names,
+                           peelRefType(it->second));
             });
     }
     if (auto* arrayExpr = dynamic_cast<ArrayExpr*>(expr)) {
-        return std::any_of(
-            arrayExpr->elements.begin(), arrayExpr->elements.end(),
+        // A concrete sibling element determines the pool; a
+        // map's key and value pools determine separately, so
+        // both pools need a concrete or self-determining
+        // element before the literal resolves first.
+        const auto poolDetermined = [this, arrayExpr](size_t pool) {
+            bool any = false;
+            for (size_t i = 0; i < arrayExpr->elements.size();
+                 ++i) {
+                if (arrayExpr->isMap && i % 2 != pool) {
+                    continue;
+                }
+                any = true;
+                Expr* element = arrayExpr->elements[i].get();
+                if (bareCaseNamesInExpectedPosition(element)
+                        .empty() ||
+                    deferredBareCaseSelfDetermining(element)) {
+                    return true;
+                }
+            }
+            return !any;
+        };
+        return poolDetermined(0) &&
+               (!arrayExpr->isMap || poolDetermined(1));
+    }
+    if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+        // `is`, a comparison, and an operator method carry
+        // their own determining context.
+        const std::vector<ResolvedType> candidates =
+            bareCaseConstructCandidates(expr);
+        return candidates.size() == 1 &&
+               !typeHasUnknownLeaf(candidates.front());
+    }
+    if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+        return deferredBareCaseSelfDetermining(member->object.get());
+    }
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        return deferredBareCaseSelfDetermining(index->object.get());
+    }
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        return deferredBareCaseSelfDetermining(borrow->target.get());
+    }
+    if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {
+        return unary->op == "not" ||
+               deferredBareCaseSelfDetermining(unary->operand.get());
+    }
+    if (auto* fstring = dynamic_cast<FStringExpr*>(expr)) {
+        return std::all_of(
+            fstring->parts.begin(), fstring->parts.end(),
+            [this](FStringPart& part) {
+                if (!part.expr ||
+                    bareCaseNamesInExpectedPosition(part.expr.get())
+                        .empty()) {
+                    return true;
+                }
+                const std::vector<ResolvedType> candidates =
+                    bareCaseConstructCandidates(part.expr.get());
+                size_t viable = 0;
+                for (const ResolvedType& candidate : candidates) {
+                    if (!typeHasUnknownLeaf(candidate) &&
+                        satisfiesContract(candidate, "Show", {},
+                                          currentBounds)) {
+                        ++viable;
+                    }
+                }
+                return viable == 1;
+            });
+    }
+    if (auto* tuple = dynamic_cast<TupleExpr*>(expr)) {
+        return std::all_of(
+            tuple->elements.begin(), tuple->elements.end(),
             [this](std::unique_ptr<Expr>& element) {
-                return deferredBareCaseSelfDetermining(element.get());
+                return bareCaseNamesInExpectedPosition(element.get())
+                           .empty() ||
+                       deferredBareCaseSelfDetermining(element.get());
             });
     }
     return false;
@@ -810,6 +1227,138 @@ ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
         return analyzeInRecordContext(&determining.front());
     }
 
+
+    // A closure whose result is a bare case, against one
+    // sibling `fn` type whose return type does not declare
+    // it: the same mismatch, naming the case's choice and
+    // the sibling return type. The closure is then analyzed
+    // against its own case's type so the body surfaces its
+    // own errors without a second bare-case root.
+    if (determining.empty() && distinct.size() == 1) {
+        if (auto* closure = dynamic_cast<ClosureExpr*>(expr);
+            closure && distinct.front().name == "Fn" &&
+            !distinct.front().params.empty()) {
+            std::vector<Expr*> results;
+            collectClosureResultExprs(closure, results);
+            std::set<std::string> paramNames;
+            for (const auto& param : closure->params) {
+                paramNames.insert(param.name);
+            }
+            std::string caseName;
+            for (Expr* result : results) {
+                const IdentExpr* resultHead =
+                    dynamic_cast<const IdentExpr*>(result);
+                if (!resultHead) {
+                    if (const auto* resultCall =
+                            dynamic_cast<const CallExpr*>(result)) {
+                        resultHead = dynamic_cast<const IdentExpr*>(
+                            resultCall->callee.get());
+                    }
+                }
+                if (resultHead &&
+                    !paramNames.contains(resultHead->name) &&
+                    std::find(record.caseNames.begin(),
+                              record.caseNames.end(),
+                              resultHead->name) !=
+                        record.caseNames.end()) {
+                    caseName = resultHead->name;
+                    break;
+                }
+            }
+            if (!caseName.empty()) {
+                std::vector<std::string> owners;
+                for (const auto& [choiceName, info] :
+                     analysisResult.choicesByName) {
+                    if (!choiceName.empty() &&
+                        std::isupper(static_cast<unsigned char>(
+                            choiceName.front())) &&
+                        info.variants.contains(caseName)) {
+                        owners.push_back(choiceName);
+                    }
+                }
+                std::sort(owners.begin(), owners.end());
+                if (!owners.empty()) {
+                    std::string ownerPhrase;
+                    for (size_t i = 0; i < owners.size(); ++i) {
+                        if (i != 0) {
+                            ownerPhrase +=
+                                i + 1 == owners.size() ? " and " : ", ";
+                        }
+                        ownerPhrase += "`" + owners[i] + "`";
+                    }
+                    const ResolvedType& candidate = distinct.front();
+                    const ResolvedType& returnType =
+                        candidate.params.back();
+                    std::string message =
+                        "`" + caseName + "` is a case of " +
+                        (owners.size() == 1 ? "choice " : "choices ") +
+                        ownerPhrase;
+                    if (context == "generic") {
+                        message +=
+                            ", but this argument's type is inferred "
+                            "as `" +
+                            candidate.describe() +
+                            "` from the other arguments or the "
+                            "expected result. Hint: make this closure "
+                            "return `" +
+                            returnType.describe() + "`";
+                    } else if (context == "collection") {
+                        message +=
+                            ", but the other elements produce `" +
+                            candidate.describe() +
+                            "`. Hint: make this closure return `" +
+                            returnType.describe() + "`";
+                    } else if (context == "return") {
+                        message +=
+                            ", but the other returns produce `" +
+                            candidate.describe() +
+                            "`. Hint: make this closure return `" +
+                            returnType.describe() + "`";
+                    } else {
+                        message +=
+                            ", but the other branches produce `" +
+                            candidate.describe() +
+                            "`. Hint: make this closure return `" +
+                            returnType.describe() + "`";
+                    }
+                    if (const ChoiceInfo* returnInfo =
+                            lookupChoiceForType(returnType)) {
+                        message += " (its cases are " +
+                                   joinNames(returnInfo->variantOrder) +
+                                   ")";
+                    }
+                    message += ", or change the other side to return " +
+                               (owners.size() == 1
+                                    ? "`" + owners.front() + "`"
+                                    : std::string("one of those choices")) +
+                               ".";
+                    reportError(expr, message, "CAT0101");
+                    ResolvedType modified = candidate;
+                    ResolvedType ownerType;
+                    ownerType.name = owners.front();
+                    ownerType.category = TypeCategory::Owned;
+                    if (const ChoiceInfo* ownerInfo =
+                            lookupChoice(owners.front())) {
+                        for (const std::string& param :
+                             ownerInfo->typeParams) {
+                            ownerType.params.push_back(
+                                makeUnknownType(param));
+                        }
+                    }
+                    if (modified.params.size() - 1 ==
+                        closure->params.size()) {
+                        modified.params.back() = ownerType;
+                        analyzeInRecordContext(&modified);
+                    } else {
+                        analyzeInRecordContext(nullptr);
+                    }
+                    analysisResult.exprTypes[expr] = makeUnknownType();
+                    return makeUnknownType();
+                }
+            }
+        }
+    }
+
     // One candidate, and it does not declare the case: that is
     // a type mismatch naming both sides, not a missing
     // annotation. Only the direct case form gets the tailored
@@ -866,20 +1415,25 @@ ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
                        "expected.";
         } else {
             const bool collection = context == "collection";
+            const bool returns = context == "return";
             message += collection
                 ? ", but the other elements produce `"
-                : ", but the other branches produce `";
+                : returns ? ", but the other returns produce `"
+                          : ", but the other branches produce `";
             message += candidate.describe() +
                        "`. Hint: make this " +
-                       (collection ? "element" : "branch") +
+                       (collection ? "element"
+                                   : returns ? "return" : "branch") +
                        " produce `" + candidate.describe() + "`";
             if (const ChoiceInfo* candidateInfo =
                     lookupChoiceForType(candidate)) {
                 message += " (its cases are " +
                            joinNames(candidateInfo->variantOrder) + ")";
             }
-            message += collection ? ", or change the other elements to "
-                                  : ", or change the other branches to ";
+            message += collection
+                ? ", or change the other elements to "
+                : returns ? ", or change the other returns to "
+                          : ", or change the other branches to ";
             message += (ownerType.empty()
                             ? std::string("one of those choices")
                             : "`" + ownerType + "`") +
@@ -916,8 +1470,59 @@ ResolvedType SemanticAnalyzer::resolveDeferredBareCase(
     }
 
     // No determining candidate (no sibling binder, or two
-    // sibling choices both declare the case): the ordinary
-    // no-expected-type analysis, CAT0116 tutor included.
+    // sibling choices both declare the case): a construct
+    // with no determining context of its own gets one
+    // CAT0116 root naming its candidate type; a construct
+    // with its own context (method receiver, `is`, comparison,
+    // `Show` position, concrete call) goes through the
+    // ordinary analysis, which determines or rejects it
+    // there.
+    if (deferredBareCaseSelfDetermining(expr)) {
+        // The construct's own inner context already proves its
+        // type (a nested collection with a concrete sibling, a
+        // closure with a concrete sibling return, a receiver
+        // selected by its method): plain analysis constructs
+        // it, no annotation root on top.
+        return analyzeInRecordContext(nullptr);
+    }
+    const bool withoutOwnContext =
+        dynamic_cast<ClosureExpr*>(expr) ||
+        dynamic_cast<ArrayExpr*>(expr) ||
+        dynamic_cast<TupleExpr*>(expr) ||
+        dynamic_cast<IfExpr*>(expr) ||
+        dynamic_cast<PickExpr*>(expr) ||
+        (directCall &&
+         (isAnchorStaticConstructorCall(directCall->callee.get()) ||
+          (head && !bareCaseOwners(head->name).empty()) ||
+          (head && lookupFunctionSignature(head->name) &&
+           !lookupFunctionSignature(head->name)
+                ->typeParams.empty())));
+    if (withoutOwnContext) {
+        Scope* savedScope = scopes.currentScope();
+        const int savedLexicalDepth = lexicalScopeDepth;
+        const int savedConditionalDepth = conditionalDepth;
+        const int savedRawDepth = rawDepth;
+        const bool savedStatementCall = statementCallPending;
+        const FnCategoryState savedCategories = snapshotFnCategories();
+        scopes.restoreScope(record.scope);
+        lexicalScopeDepth = record.lexicalDepth;
+        conditionalDepth = record.conditionalDepth;
+        rawDepth = record.rawDepth;
+        statementCallPending = false;
+        restoreFnCategories(record.fnCategories);
+        ResolvedType withoutType;
+        const bool handled =
+            analyzeBareConstructWithoutContext(expr, withoutType);
+        restoreFnCategories(savedCategories);
+        scopes.restoreScope(savedScope);
+        lexicalScopeDepth = savedLexicalDepth;
+        conditionalDepth = savedConditionalDepth;
+        rawDepth = savedRawDepth;
+        statementCallPending = savedStatementCall;
+        if (handled) {
+            return withoutType;
+        }
+    }
     return analyzeInRecordContext(nullptr);
 }
 
@@ -983,9 +1588,48 @@ void SemanticAnalyzer::resolveDeferredBranchTails(
                    !candidate.isOpaqueExternal() &&
                    candidate.name != "Never";
         });
+    bool reportedUndeterminedRoot = false;
     for (const size_t i : pending) {
+        // Several deferred constructs that nothing determines
+        // have one undetermined root per pool, not one
+        // CAT0116 per construct: the first reports it, the
+        // rest are analyzed
+        // against their own first candidate only so payload
+        // and nested errors still surface without a cascade.
+        if (!hasConcreteCandidate && reportedUndeterminedRoot) {
+            const DeferredBareCaseExpr record =
+                deferredBareCaseExprs.at(tails[i]);
+            eraseDeferredBareCase(tails[i]);
+            const std::vector<ResolvedType> own =
+                bareCaseConstructCandidates(tails[i]);
+            if (!own.empty()) {
+                Scope* savedScope = scopes.currentScope();
+                const int savedLexicalDepth = lexicalScopeDepth;
+                const int savedConditionalDepth = conditionalDepth;
+                const int savedRawDepth = rawDepth;
+                const FnCategoryState savedCategories =
+                    snapshotFnCategories();
+                scopes.restoreScope(record.scope);
+                lexicalScopeDepth = record.lexicalDepth;
+                conditionalDepth = record.conditionalDepth;
+                rawDepth = record.rawDepth;
+                restoreFnCategories(record.fnCategories);
+                analyzeExpr(tails[i], &own.front());
+                restoreFnCategories(savedCategories);
+                scopes.restoreScope(savedScope);
+                lexicalScopeDepth = savedLexicalDepth;
+                conditionalDepth = savedConditionalDepth;
+                rawDepth = savedRawDepth;
+            }
+            analysisResult.exprTypes[tails[i]] = makeUnknownType();
+            branchTypes[i] = makeUnknownType();
+            continue;
+        }
         const ResolvedType resolved =
             resolveDeferredBareCase(tails[i], candidates, context);
+        if (!hasConcreteCandidate && resolved.isUnknown()) {
+            reportedUndeterminedRoot = true;
+        }
         // A collection element stays unknown (its root error
         // is already reported); a branch tail becomes Never
         // for unification against the concrete sibling.
@@ -2209,6 +2853,2080 @@ ResolvedType SemanticAnalyzer::analyzeTryOperand(
     }
     return candidate;
 }
+
+// Bare-case context determination. The rule is the same one
+// the annotation, sibling, generic, collection, scrutinee,
+// and try forms follow: a bare case is constructed where its
+// expected type is already determined. Here the determining
+// context is the construct around the case -- a method
+// receiver is selected by the method (its existence, arity,
+// argument types, bounds, and the expected result), the left
+// operand of `is` by the variant tag, a closure result by
+// the expected `fn` type or a sibling return, a comparison
+// operand by the other operand's `Equal`, and a print or
+// f-string operand by `Show`. Candidate generation below is
+// pure: it enumerates the types the construct could have
+// (the choices declaring its cases, with generic leaves
+// bound from payloads and concrete subexpressions), the
+// context filters that set, and the expression is then
+// analyzed exactly once against the one determined type --
+// the ordinary expected-type construction path, so lowering
+// sees nothing new. The case name's uniqueness alone never
+// determines a candidate: a container literal's element is
+// only determined when the method's arguments, bounds, or
+// expected result constrain that element, never by a
+// `len()` that every element type would satisfy.
+
+namespace {
+
+ResolvedType peelRefType(ResolvedType type) {
+    type.viewKind.clear();
+    type.viewScope.clear();
+    type.scopeName.clear();
+    if (type.category == TypeCategory::View) {
+        type.category = TypeCategory::Owned;
+    }
+    return type;
+}
+
+bool typeHasUnknownLeaf(const ResolvedType& type) {
+    return inferredTypeHasUnknownLeaf(type);
+}
+
+std::vector<std::string> unknownLeafNames(
+    const ResolvedType& type) {
+    std::vector<std::string> names;
+    const std::function<void(const ResolvedType&)> walk =
+        [&](const ResolvedType& node) {
+            if (node.isUnknown()) {
+                const std::string name =
+                    node.name.empty() ? "T" : node.name;
+                if (std::find(names.begin(), names.end(), name) ==
+                    names.end()) {
+                    names.push_back(name);
+                }
+                return;
+            }
+            for (const ResolvedType& param : node.params) {
+                walk(param);
+            }
+        };
+    walk(type);
+    return names;
+}
+
+// Merge two candidate types for the same construct position:
+// unknown leaves fill from the other side, a numeric literal
+// adapts to the concrete numeric type, and any concrete
+// disagreement (name, nominal identity, view kind, generic
+// parameter) makes the pair incompatible.
+std::optional<ResolvedType> mergeCandidateTypes(
+    const ResolvedType& left, const ResolvedType& right) {
+    if (left.isUnknown()) {
+        return right;
+    }
+    if (right.isUnknown()) {
+        return left;
+    }
+    if (numeric_literals::isNumericLiteralType(left) &&
+        numeric_literals::isConcreteNumericType(right)) {
+        return right;
+    }
+    if (numeric_literals::isNumericLiteralType(right) &&
+        numeric_literals::isConcreteNumericType(left)) {
+        return left;
+    }
+    if (left.isGeneric || right.isGeneric) {
+        if (left.isGeneric && right.isGeneric &&
+            left.name == right.name &&
+            left.viewKind == right.viewKind) {
+            return left;
+        }
+        // A generic parameter of the enclosing definition is
+        // a concrete type there; it merges only with itself.
+        return std::nullopt;
+    }
+    if (left.name != right.name ||
+        left.params.size() != right.params.size() ||
+        left.viewKind != right.viewKind ||
+        (!left.nominalIdentity.empty() &&
+         !right.nominalIdentity.empty() &&
+         left.nominalIdentity != right.nominalIdentity)) {
+        return std::nullopt;
+    }
+    ResolvedType merged = left;
+    if (merged.nominalIdentity.empty()) {
+        merged.nominalIdentity = right.nominalIdentity;
+    }
+    if (merged.category == TypeCategory::Unknown) {
+        merged.category = right.category;
+    }
+    for (size_t i = 0; i < left.params.size(); ++i) {
+        const auto param =
+            mergeCandidateTypes(left.params[i], right.params[i]);
+        if (!param.has_value()) {
+            return std::nullopt;
+        }
+        merged.params[i] = *param;
+    }
+    return merged;
+}
+
+std::vector<ResolvedType> distinctCandidateTypes(
+    std::vector<ResolvedType> candidates) {
+    std::vector<ResolvedType> distinct;
+    for (ResolvedType& candidate : candidates) {
+        bool merged = false;
+        for (ResolvedType& seen : distinct) {
+            if (sameType(seen, candidate) &&
+                seen.nominalIdentity == candidate.nominalIdentity &&
+                seen.viewKind == candidate.viewKind) {
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            distinct.push_back(std::move(candidate));
+        }
+    }
+    return distinct;
+}
+
+// Intersection of option sets for one position: every
+// position in a construct (branch tails, collection
+// elements) must agree on one type, unknown leaves filling
+// from the positions that bind them.
+std::vector<ResolvedType> intersectCandidateOptions(
+    const std::vector<std::vector<ResolvedType>>& optionSets) {
+    std::vector<ResolvedType> current;
+    bool first = true;
+    for (const auto& options : optionSets) {
+        if (options.empty()) {
+            continue;
+        }
+        if (first) {
+            current = options;
+            first = false;
+            continue;
+        }
+        std::vector<ResolvedType> next;
+        for (const ResolvedType& have : current) {
+            for (const ResolvedType& option : options) {
+                if (const auto merged =
+                        mergeCandidateTypes(have, option)) {
+                    next.push_back(*merged);
+                }
+            }
+        }
+        current = distinctCandidateTypes(std::move(next));
+        if (current.empty()) {
+            break;
+        }
+    }
+    return distinctCandidateTypes(std::move(current));
+}
+
+void extractUnknownBindings(
+    const ResolvedType& pattern, const ResolvedType& filled,
+    std::unordered_map<std::string, ResolvedType>& bindings) {
+    if (pattern.isUnknown()) {
+        if (!pattern.name.empty() && !filled.isUnknown()) {
+            const auto it = bindings.find(pattern.name);
+            if (it == bindings.end()) {
+                bindings[pattern.name] = peelRefType(filled);
+            } else if (const auto merged =
+                           mergeCandidateTypes(it->second, filled)) {
+                it->second = peelRefType(*merged);
+            }
+        }
+        return;
+    }
+    if (pattern.params.size() != filled.params.size() ||
+        pattern.name != filled.name) {
+        return;
+    }
+    for (size_t i = 0; i < pattern.params.size(); ++i) {
+        extractUnknownBindings(pattern.params[i],
+                               filled.params[i], bindings);
+    }
+}
+
+ResolvedType applyUnknownBindings(
+    ResolvedType type,
+    const std::unordered_map<std::string, ResolvedType>&
+        bindings) {
+    if (type.isUnknown()) {
+        const auto it = bindings.find(type.name);
+        return it == bindings.end() ? type : it->second;
+    }
+    for (ResolvedType& param : type.params) {
+        param = applyUnknownBindings(param, bindings);
+    }
+    return type;
+}
+
+bool typeContainsSubterm(const ResolvedType& type,
+                         const ResolvedType& subterm) {
+    if (sameType(peelRefType(type), peelRefType(subterm)) &&
+        type.nominalIdentity == subterm.nominalIdentity) {
+        return true;
+    }
+    return std::any_of(
+        type.params.begin(), type.params.end(),
+        [&](const ResolvedType& param) {
+            return typeContainsSubterm(param, subterm);
+        });
+}
+
+std::string candidateListPhrase(
+    const std::vector<ResolvedType>& candidates) {
+    std::string phrase;
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        if (i != 0) {
+            phrase += i + 1 == candidates.size() ? " and " : ", ";
+        }
+        phrase += "`" + candidates[i].describe() + "`";
+    }
+    return phrase;
+}
+
+std::string bareConstructSpelling(Expr* expr) {
+    if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        return ident->name;
+    }
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (auto* ident =
+                dynamic_cast<IdentExpr*>(call->callee.get())) {
+            return ident->name + "(...)";
+        }
+    }
+    return "";
+}
+
+} // namespace
+
+void SemanticAnalyzer::collectClosureResultExprs(
+    ClosureExpr* closure, std::vector<Expr*>& out) {
+    if (!closure) {
+        return;
+    }
+    if (closure->bodyExpr) {
+        out.push_back(closure->bodyExpr.get());
+        return;
+    }
+    // Explicit returns anywhere in the body block -- including
+    // inside an `if`/`pick` expression statement or nested in
+    // another expression's branch block -- plus the block
+    // tail. Nested closures keep their own returns and are
+    // never descended into.
+    std::function<void(BlockStmt*)> walkBlock;
+    std::function<void(Expr*)> walkExpr;
+    walkExpr = [&](Expr* expr) {
+        if (!expr || dynamic_cast<ClosureExpr*>(expr)) {
+            return;
+        }
+        if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+            walkExpr(ifExpr->condition.get());
+            walkBlock(ifExpr->thenBlock.get());
+            walkBlock(ifExpr->elseBlock.get());
+        } else if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
+            walkExpr(pickExpr->value.get());
+            for (auto& branch : pickExpr->branches) {
+                walkBlock(branch.body.get());
+            }
+        } else if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+            walkExpr(call->callee.get());
+            for (auto& arg : call->args) {
+                walkExpr(arg.get());
+            }
+        } else if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+            walkExpr(member->object.get());
+        } else if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+            walkExpr(index->object.get());
+            walkExpr(index->index.get());
+        } else if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+            walkExpr(binary->left.get());
+            walkExpr(binary->right.get());
+        } else if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {
+            walkExpr(unary->operand.get());
+        } else if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+            walkExpr(borrow->target.get());
+        } else if (auto* tuple = dynamic_cast<TupleExpr*>(expr)) {
+            for (auto& element : tuple->elements) {
+                walkExpr(element.get());
+            }
+        } else if (auto* array = dynamic_cast<ArrayExpr*>(expr)) {
+            for (auto& element : array->elements) {
+                walkExpr(element.get());
+            }
+        } else if (auto* shape = dynamic_cast<ShapeInitExpr*>(expr)) {
+            for (auto& field : shape->fields) {
+                walkExpr(field.value.get());
+            }
+        } else if (auto* fstring = dynamic_cast<FStringExpr*>(expr)) {
+            for (auto& part : fstring->parts) {
+                walkExpr(part.expr.get());
+            }
+        }
+    };
+    walkBlock = [&](BlockStmt* block) {
+        if (!block) {
+            return;
+        }
+        for (auto& stmt : block->statements) {
+            if (auto* returnStmt =
+                    dynamic_cast<ReturnStmt*>(stmt.get())) {
+                if (returnStmt->value) {
+                    out.push_back(returnStmt->value.get());
+                    walkExpr(returnStmt->value.get());
+                }
+            } else if (auto* ifStmt =
+                           dynamic_cast<IfStmt*>(stmt.get())) {
+                walkExpr(ifStmt->condition.get());
+                walkBlock(ifStmt->thenBlock.get());
+                walkBlock(ifStmt->elseBlock.get());
+            } else if (auto* loop =
+                           dynamic_cast<LoopStmt*>(stmt.get())) {
+                walkExpr(loop->condition.get());
+                walkBlock(loop->body.get());
+            } else if (auto* scan =
+                           dynamic_cast<ScanStmt*>(stmt.get())) {
+                walkExpr(scan->iterable.get());
+                walkBlock(scan->body.get());
+            } else if (auto* pick =
+                           dynamic_cast<PickStmt*>(stmt.get())) {
+                walkExpr(pick->value.get());
+                for (auto& branch : pick->branches) {
+                    walkBlock(branch.body.get());
+                }
+            } else if (auto* nested =
+                           dynamic_cast<BlockStmt*>(stmt.get())) {
+                walkBlock(nested);
+            } else if (auto* scope =
+                           dynamic_cast<ScopeStmt*>(stmt.get())) {
+                walkBlock(scope->body.get());
+            } else if (auto* raw =
+                           dynamic_cast<RawStmt*>(stmt.get())) {
+                walkBlock(raw->body.get());
+            } else if (auto* tryStmt =
+                           dynamic_cast<TryStmt*>(stmt.get())) {
+                walkExpr(tryStmt->expr.get());
+                walkBlock(tryStmt->failBlock.get());
+            } else if (auto* bind =
+                           dynamic_cast<BindingStmt*>(stmt.get())) {
+                walkExpr(bind->value.get());
+            } else if (auto* assign =
+                           dynamic_cast<AssignStmt*>(stmt.get())) {
+                walkExpr(assign->target.get());
+                walkExpr(assign->value.get());
+            } else if (auto* exprStmt =
+                           dynamic_cast<ExprStmt*>(stmt.get())) {
+                walkExpr(exprStmt->expr.get());
+            }
+        }
+    };
+    walkBlock(closure->bodyBlock.get());
+    if (Expr* tail = blockTailExpr(closure->bodyBlock.get())) {
+        if (std::find(out.begin(), out.end(), tail) == out.end()) {
+            out.push_back(tail);
+        }
+    }
+}
+
+bool SemanticAnalyzer::bareCaseExprShadowed(Expr* expr) const {
+    bool shadowed = false;
+    bareCaseHead(expr, shadowed);
+    return shadowed;
+}
+
+std::optional<ResolvedType> SemanticAnalyzer::peekBareCaseExprType(
+    Expr* expr) const {
+    if (!expr) {
+        return std::nullopt;
+    }
+    // A construct whose candidates already collapse to one
+    // fully determined type peeks as that type. Peeking only
+    // filters candidates and binds generic leaves; the final
+    // analysis against the determined type validates the
+    // expression itself, so a peek can never accept a value
+    // the context did not select.
+    if (!bareCaseNamesInExpectedPosition(expr).empty() &&
+        !bareCaseExprShadowed(expr)) {
+        const std::vector<ResolvedType> candidates =
+            bareCaseConstructCandidates(expr);
+        if (candidates.size() == 1 &&
+            !typeHasUnknownLeaf(candidates.front())) {
+            return candidates.front();
+        }
+    }
+    if (dynamic_cast<BoolExpr*>(expr)) {
+        return makePlainType("Bool");
+    }
+    if (dynamic_cast<CharExpr*>(expr)) {
+        return makePlainType("Char");
+    }
+    if (auto* intExpr = dynamic_cast<IntExpr*>(expr)) {
+        const auto literal =
+            numeric_literals::parseIntegerLiteralText(intExpr->value);
+        if (!literal.suffix.empty()) {
+            return numeric_literals::resolveNumericLiteralSuffixType(
+                literal.suffix);
+        }
+        return numeric_literals::makeIntegerLiteralType();
+    }
+    if (auto* floatExpr = dynamic_cast<FloatExpr*>(expr)) {
+        const auto literal =
+            numeric_literals::splitNumericLiteralText(floatExpr->value);
+        if (!literal.suffix.empty()) {
+            return numeric_literals::resolveNumericLiteralSuffixType(
+                literal.suffix);
+        }
+        return numeric_literals::makeFloatLiteralType();
+    }
+    if (dynamic_cast<StringExpr*>(expr)) {
+        return makeStrViewType();
+    }
+    if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        const auto sym = lookupSymbol(ident->name);
+        if (sym && sym->kind == SymbolKind::Variable) {
+            return sym->type;
+        }
+        return std::nullopt;
+    }
+    if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+        if (binary->op == "is" || binary->op == "==" ||
+            binary->op == "!=" || binary->op == "<" ||
+            binary->op == "<=" || binary->op == ">" ||
+            binary->op == ">=" || binary->op == "and" ||
+            binary->op == "or" || binary->op == "in") {
+            return makePlainType("Bool");
+        }
+        if (binary->op == ".." || binary->op == "..=") {
+            const auto left = peekBareCaseExprType(binary->left.get());
+            if (left.has_value()) {
+                ResolvedType range = makePlainType("Range");
+                range.params.push_back(
+                    numeric_literals::normalizeInferredLiteralType(
+                        *left));
+                return range;
+            }
+            return std::nullopt;
+        }
+        const auto left = peekBareCaseExprType(binary->left.get());
+        if (left.has_value() && !left->isGeneric) {
+            const std::string method = binary->op == "+"   ? "add"
+                                       : binary->op == "-" ? "sub"
+                                       : binary->op == "*" ? "mul"
+                                       : binary->op == "/" ? "div"
+                                                           : "";
+            if (!method.empty()) {
+                if (const auto signature = lookupMethodSignature(
+                        peelRefType(*left), method, 1)) {
+                    return signature->function.returnType;
+                }
+            }
+            if (numeric_literals::isConcreteNumericType(*left) ||
+                numeric_literals::isNumericLiteralType(*left)) {
+                return left;
+            }
+        }
+        return std::nullopt;
+    }
+    if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {
+        if (unary->op == "not") {
+            return makePlainType("Bool");
+        }
+        return peekBareCaseExprType(unary->operand.get());
+    }
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        const auto target = peekBareCaseExprType(borrow->target.get());
+        if (!target.has_value()) {
+            return std::nullopt;
+        }
+        return asViewType(peelRefType(*target),
+                          borrow->isMutable ? "ref mut" : "ref");
+    }
+    if (auto* tuple = dynamic_cast<TupleExpr*>(expr)) {
+        if (tuple->elements.empty()) {
+            return makePlainType("Unit");
+        }
+        ResolvedType type;
+        type.name = "Tuple";
+        type.category = TypeCategory::Plain;
+        for (auto& element : tuple->elements) {
+            const auto elementType =
+                peekBareCaseExprType(element.get());
+            if (!elementType.has_value()) {
+                return std::nullopt;
+            }
+            type.params.push_back(
+                numeric_literals::normalizeInferredLiteralType(
+                    *elementType));
+        }
+        return type;
+    }
+    if (auto* shape = dynamic_cast<ShapeInitExpr*>(expr)) {
+        const ShapeInfo* info = lookupShape(shape->name);
+        if (!info) {
+            return std::nullopt;
+        }
+        ResolvedType type = makeOwnedType(shape->name);
+        type.nominalIdentity =
+            typeCatalog.nominalIdentityFor(shape->name);
+        for (const std::string& param : info->typeParams) {
+            type.params.push_back(makeUnknownType(param));
+        }
+        for (auto& field : shape->fields) {
+            const auto fieldIt = info->fields.find(field.name);
+            if (fieldIt == info->fields.end()) {
+                continue;
+            }
+            if (const auto valueType =
+                    peekBareCaseExprType(field.value.get())) {
+                ResolvedType filled = fieldIt->second;
+                mergeInferredType(filled, *valueType);
+                std::unordered_map<std::string, ResolvedType>
+                    bindings;
+                extractUnknownBindings(fieldIt->second, filled,
+                                       bindings);
+                type = applyUnknownBindings(type, bindings);
+            }
+        }
+        return type;
+    }
+    if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+        const auto object = peekBareCaseExprType(member->object.get());
+        if (!object.has_value()) {
+            return std::nullopt;
+        }
+        const ResolvedType base = peelRefType(*object);
+        if (base.name == "Tuple") {
+            const auto index =
+                parseTupleProjectionIndex(member->member);
+            if (index.has_value() && *index < base.params.size()) {
+                return adaptMemberType(*object, base.params[*index]);
+            }
+            return std::nullopt;
+        }
+        if (const ShapeInfo* info = lookupShapeForType(base);
+            info && info->fields.contains(member->member)) {
+            std::unordered_map<std::string, ResolvedType> bindings;
+            for (size_t i = 0; i < info->typeParams.size() &&
+                                i < base.params.size();
+                 ++i) {
+                bindings[info->typeParams[i]] = base.params[i];
+            }
+            ResolvedType fieldType = substituteType(
+                info->fields.at(member->member), bindings);
+            return adaptMemberType(*object, fieldType);
+        }
+        return std::nullopt;
+    }
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        const auto object = peekBareCaseExprType(index->object.get());
+        if (!object.has_value() || object->params.empty()) {
+            return std::nullopt;
+        }
+        if (object->name == "Vec" || object->name == "Array" ||
+            object->name == "Span") {
+            return object->params.front();
+        }
+        return std::nullopt;
+    }
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (auto* member =
+                dynamic_cast<MemberExpr*>(call->callee.get())) {
+            const auto receiver =
+                peekBareCaseExprType(member->object.get());
+            if (receiver.has_value()) {
+                if (const auto signature = lookupMethodSignature(
+                        peelRefType(*receiver), member->member,
+                        call->args.size())) {
+                    return signature->function.returnType;
+                }
+            }
+            const std::vector<ResolvedType> candidates =
+                bareCaseConstructCandidates(expr);
+            if (candidates.size() == 1 &&
+                !typeHasUnknownLeaf(candidates.front())) {
+                return candidates.front();
+            }
+            return std::nullopt;
+        }
+        if (auto* ident =
+                dynamic_cast<IdentExpr*>(call->callee.get())) {
+            const auto sym = lookupSymbol(ident->name);
+            if (sym && sym->kind == SymbolKind::Variable &&
+                sym->type.name == "Fn" && !sym->type.params.empty()) {
+                return sym->type.params.back();
+            }
+            const FunctionSignature* signature =
+                lookupFunctionSignature(ident->name);
+            if (signature && !signature->isGeneric()) {
+                return signature->returnType;
+            }
+            const std::vector<ResolvedType> candidates =
+                bareCaseConstructCandidates(expr);
+            if (candidates.size() == 1 &&
+                !typeHasUnknownLeaf(candidates.front())) {
+                return candidates.front();
+            }
+        }
+        if (dynamic_cast<ClosureExpr*>(call->callee.get())) {
+            const std::vector<ResolvedType> candidates =
+                bareCaseConstructCandidates(expr);
+            if (candidates.size() == 1 &&
+                !typeHasUnknownLeaf(candidates.front())) {
+                return candidates.front();
+            }
+        }
+        return std::nullopt;
+    }
+    if (dynamic_cast<FStringExpr*>(expr)) {
+        return makeOwnedType("String");
+    }
+    return std::nullopt;
+}
+
+std::vector<ResolvedType>
+SemanticAnalyzer::bareCaseConstructCandidates(Expr* expr) const {
+    // Recursion and combination caps: candidate generation is
+    // a filter, never a proof, so bailing out to plain
+    // analysis on a pathological nest is always sound.
+    static thread_local int depth = 0;
+    if (!expr || depth > 64) {
+        return {};
+    }
+    struct DepthGuard {
+        int& depth;
+        ~DepthGuard() { --depth; }
+    };
+    ++depth;
+    DepthGuard guard{depth};
+
+    const auto optionsFor = [this](Expr* node) {
+        std::vector<ResolvedType> options;
+        if (!node) {
+            return options;
+        }
+        if (!bareCaseNamesInExpectedPosition(node).empty() &&
+            !bareCaseExprShadowed(node)) {
+            options = bareCaseConstructCandidates(node);
+            if (!options.empty()) {
+                return options;
+            }
+        }
+        if (const auto peek = peekBareCaseExprType(node)) {
+            options.push_back(*peek);
+        }
+        return options;
+    };
+    const std::function<ResolvedType(const ResolvedType&)>
+        normalizeCandidate =
+            [&normalizeCandidate](const ResolvedType& raw) {
+                ResolvedType type =
+                    numeric_literals::normalizeInferredLiteralType(raw);
+                for (ResolvedType& param : type.params) {
+                    param = normalizeCandidate(param);
+                }
+                return type;
+            };
+    const auto capOptions =
+        [&normalizeCandidate](std::vector<ResolvedType> options) {
+            for (ResolvedType& option : options) {
+                option = normalizeCandidate(option);
+            }
+            options = distinctCandidateTypes(std::move(options));
+            if (options.size() > 64) {
+                options.clear();
+            }
+            return options;
+        };
+
+    if (auto* ident = dynamic_cast<IdentExpr*>(expr)) {
+        if (bareCaseExprShadowed(expr)) {
+            return {};
+        }
+        std::vector<ResolvedType> candidates;
+        for (const auto& [name, info] : bareCaseOwners(ident->name)) {
+            candidates.push_back(bareCaseChoiceType(name, info));
+        }
+        return capOptions(std::move(candidates));
+    }
+
+    if (auto* closure = dynamic_cast<ClosureExpr*>(expr)) {
+        std::vector<ResolvedType> paramTypes;
+        for (const auto& param : closure->params) {
+            if (param.type) {
+                // resolveTypeNode is non-const (it reports);
+                // an annotated parameter type is read through
+                // the type catalog spelling instead: only a
+                // plain named type peeks soundly here, every
+                // other spelling stays an unknown leaf the
+                // expected `fn` type or the final analysis
+                // resolves.
+                ResolvedType type =
+                    makeUnknownType(param.name);
+                if (param.type->params.empty() &&
+                    !param.type->isTuple &&
+                    !param.type->isFnType &&
+                    param.type->viewKind.empty()) {
+                    type = makePlainType(param.type->name);
+                    type.nominalIdentity =
+                        typeCatalog.nominalIdentityFor(
+                            param.type->name);
+                    if (lookupChoice(param.type->name) ||
+                        lookupShape(param.type->name)) {
+                        type.category = TypeCategory::Owned;
+                    }
+                }
+                paramTypes.push_back(type);
+            } else {
+                paramTypes.push_back(makeUnknownType(param.name));
+            }
+        }
+        std::vector<Expr*> results;
+        collectClosureResultExprs(closure, results);
+        std::vector<std::vector<ResolvedType>> resultOptions;
+        for (Expr* result : results) {
+            // A result reading a closure parameter peeks as
+            // that parameter's annotated type.
+            if (auto* resultIdent =
+                    dynamic_cast<IdentExpr*>(result)) {
+                bool isParam = false;
+                for (size_t i = 0; i < closure->params.size();
+                     ++i) {
+                    if (closure->params[i].name ==
+                        resultIdent->name) {
+                        resultOptions.push_back({paramTypes[i]});
+                        isParam = true;
+                        break;
+                    }
+                }
+                if (isParam) {
+                    continue;
+                }
+            }
+            resultOptions.push_back(optionsFor(result));
+        }
+        std::vector<ResolvedType> returns =
+            intersectCandidateOptions(resultOptions);
+        if (returns.empty()) {
+            returns.push_back(makeUnknownType());
+        }
+        std::vector<ResolvedType> candidates;
+        for (const ResolvedType& returnType : returns) {
+            ResolvedType type;
+            type.name = "Fn";
+            type.category = TypeCategory::Plain;
+            type.params = paramTypes;
+            type.params.push_back(returnType);
+            candidates.push_back(type);
+        }
+        return capOptions(std::move(candidates));
+    }
+
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (isAnchorStaticConstructorCall(call->callee.get())) {
+            std::vector<ResolvedType> candidates;
+            if (call->args.size() == 1) {
+                for (const ResolvedType& payload :
+                     optionsFor(call->args.front().get())) {
+                    ResolvedType type = makeOwnedType("Anchor");
+                    type.params.push_back(peelRefType(payload));
+                    candidates.push_back(type);
+                }
+            }
+            return capOptions(std::move(candidates));
+        }
+        if (auto* member =
+                dynamic_cast<MemberExpr*>(call->callee.get())) {
+            // A method call construct: the return types of
+            // the method on each receiver candidate (or the
+            // peeked receiver), with generic leaves bound
+            // from the arguments. Arity and argument
+            // agreement are viability questions for the
+            // context filter, not for generation.
+            std::vector<ResolvedType> receivers =
+                optionsFor(member->object.get());
+            std::vector<ResolvedType> candidates;
+            for (const ResolvedType& receiver : receivers) {
+                const auto signature = lookupMethodSignature(
+                    peelRefType(receiver), member->member,
+                    call->args.size());
+                if (!signature.has_value()) {
+                    continue;
+                }
+                ResolvedType updated = receiver;
+                for (size_t i = 0;
+                     i < call->args.size() &&
+                     i < signature->function.paramTypes.size();
+                     ++i) {
+                    for (const ResolvedType& option :
+                         optionsFor(call->args[i].get())) {
+                        ResolvedType filled =
+                            signature->function.paramTypes[i];
+                        ResolvedType adapted = option;
+                        adapted.viewKind = filled.viewKind;
+                        mergeInferredType(filled, adapted);
+                        std::unordered_map<std::string,
+                                           ResolvedType>
+                            bindings;
+                        extractUnknownBindings(
+                            signature->function.paramTypes[i],
+                            filled, bindings);
+                        updated = applyUnknownBindings(updated,
+                                                       bindings);
+                        break;
+                    }
+                }
+                ResolvedType returnType =
+                    signature->function.returnType;
+                std::unordered_map<std::string, ResolvedType>
+                    bindings;
+                extractUnknownBindings(receiver, updated, bindings);
+                returnType =
+                    applyUnknownBindings(returnType, bindings);
+                candidates.push_back(returnType);
+            }
+            return capOptions(std::move(candidates));
+        }
+        auto* calleeIdent =
+            dynamic_cast<IdentExpr*>(call->callee.get());
+        if (calleeIdent && !bareCaseExprShadowed(expr) &&
+            !bareCaseOwners(calleeIdent->name).empty() &&
+            !lookupFunctionSignature(calleeIdent->name)) {
+            std::vector<ResolvedType> candidates;
+            for (const auto& [name, info] :
+                 bareCaseOwners(calleeIdent->name)) {
+                ResolvedType base = bareCaseChoiceType(name, info);
+                const auto templates = substitutedPayloadTemplates(
+                    info, base, calleeIdent->name);
+                std::vector<ResolvedType> combos{base};
+                for (size_t i = 0; i < call->args.size() &&
+                                    i < templates.size();
+                     ++i) {
+                    const std::vector<ResolvedType> options =
+                        optionsFor(call->args[i].get());
+                    if (options.empty()) {
+                        continue;
+                    }
+                    std::vector<ResolvedType> next;
+                    for (const ResolvedType& combo : combos) {
+                        for (const ResolvedType& option : options) {
+                            ResolvedType filled = templates[i];
+                            mergeInferredType(filled, option);
+                            std::unordered_map<std::string,
+                                               ResolvedType>
+                                bindings;
+                            extractUnknownBindings(
+                                templates[i], filled, bindings);
+                            next.push_back(applyUnknownBindings(
+                                combo, bindings));
+                        }
+                    }
+                    combos = capOptions(std::move(next));
+                    if (combos.empty()) {
+                        break;
+                    }
+                }
+                candidates.insert(candidates.end(), combos.begin(),
+                                  combos.end());
+            }
+            return capOptions(std::move(candidates));
+        }
+        if (calleeIdent) {
+            const FunctionSignature* signature =
+                lookupFunctionSignature(calleeIdent->name);
+            if (signature && signature->isGeneric()) {
+                if (!call->typeArgs.empty()) {
+                    // Explicit type arguments already determine
+                    // the argument positions in plain analysis.
+                    return {};
+                }
+                std::vector<std::unordered_map<std::string,
+                                               ResolvedType>>
+                    combos{{}};
+                for (size_t i = 0; i < call->args.size() &&
+                                    i < signature->paramTypes.size();
+                     ++i) {
+                    const std::vector<ResolvedType> options =
+                        optionsFor(call->args[i].get());
+                    if (options.empty()) {
+                        continue;
+                    }
+                    std::vector<std::unordered_map<
+                        std::string, ResolvedType>>
+                        next;
+                    for (const auto& combo : combos) {
+                        for (const ResolvedType& option : options) {
+                            auto bindings = combo;
+                            const std::function<bool(
+                                const ResolvedType&,
+                                const ResolvedType&)>
+                                bind = [&](const ResolvedType& pattern,
+                                           const ResolvedType& actual) {
+                                    if (pattern.isGeneric) {
+                                        const auto it =
+                                            bindings.find(pattern.name);
+                                        if (it == bindings.end()) {
+                                            bindings[pattern.name] =
+                                                peelRefType(actual);
+                                            return true;
+                                        }
+                                        const auto merged =
+                                            mergeCandidateTypes(
+                                                it->second, actual);
+                                        if (!merged.has_value()) {
+                                            return false;
+                                        }
+                                        it->second = *merged;
+                                        return true;
+                                    }
+                                    if (pattern.params.size() !=
+                                        actual.params.size()) {
+                                        return true;
+                                    }
+                                    for (size_t j = 0;
+                                         j < pattern.params.size();
+                                         ++j) {
+                                        if (!bind(pattern.params[j],
+                                                  actual.params[j])) {
+                                            return false;
+                                        }
+                                    }
+                                    return true;
+                                };
+                            if (bind(signature->paramTypes[i],
+                                     option)) {
+                                next.push_back(bindings);
+                            }
+                        }
+                    }
+                    combos = std::move(next);
+                    if (combos.empty() || combos.size() > 64) {
+                        return {};
+                    }
+                }
+                std::vector<ResolvedType> candidates;
+                for (const auto& bindings : combos) {
+                    candidates.push_back(substituteType(
+                        signature->returnType, bindings));
+                }
+                return capOptions(std::move(candidates));
+            }
+            if (signature) {
+                return {signature->returnType};
+            }
+            const auto sym = lookupSymbol(calleeIdent->name);
+            if (sym && sym->kind == SymbolKind::Variable &&
+                sym->type.name == "Fn" &&
+                !sym->type.params.empty()) {
+                return {sym->type.params.back()};
+            }
+            return {};
+        }
+        if (auto* closure =
+                dynamic_cast<ClosureExpr*>(call->callee.get())) {
+            std::vector<ResolvedType> candidates;
+            for (const ResolvedType& fnType :
+                 bareCaseConstructCandidates(closure)) {
+                if (fnType.name == "Fn" && !fnType.params.empty()) {
+                    ResolvedType returnType = fnType.params.back();
+                    std::unordered_map<std::string, ResolvedType>
+                        bindings;
+                    for (size_t i = 0;
+                         i < call->args.size() &&
+                         i + 1 < fnType.params.size();
+                         ++i) {
+                        if (const auto peek = peekBareCaseExprType(
+                                call->args[i].get())) {
+                            extractUnknownBindings(
+                                fnType.params[i], *peek, bindings);
+                        }
+                    }
+                    candidates.push_back(
+                        applyUnknownBindings(returnType, bindings));
+                }
+            }
+            return capOptions(std::move(candidates));
+        }
+        const auto calleePeek =
+            peekBareCaseExprType(call->callee.get());
+        if (calleePeek.has_value() && calleePeek->name == "Fn" &&
+            !calleePeek->params.empty()) {
+            return {calleePeek->params.back()};
+        }
+        return {};
+    }
+
+    if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
+        std::vector<std::vector<ResolvedType>> tails;
+        if (Expr* tail = blockTailExpr(ifExpr->thenBlock.get())) {
+            tails.push_back(optionsFor(tail));
+        }
+        if (Expr* tail = blockTailExpr(ifExpr->elseBlock.get())) {
+            tails.push_back(optionsFor(tail));
+        }
+        return capOptions(intersectCandidateOptions(tails));
+    }
+    if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
+        std::vector<std::vector<ResolvedType>> tails;
+        for (auto& branch : pickExpr->branches) {
+            if (Expr* tail = blockTailExpr(branch.body.get())) {
+                tails.push_back(optionsFor(tail));
+            }
+        }
+        return capOptions(intersectCandidateOptions(tails));
+    }
+    if (auto* array = dynamic_cast<ArrayExpr*>(expr)) {
+        const std::string collectionName =
+            array->isVec    ? "Vec"
+            : array->isSet  ? "Set"
+            : array->isMap  ? "Map"
+                            : "Array";
+        if (array->isMap) {
+            std::vector<std::vector<ResolvedType>> keys;
+            std::vector<std::vector<ResolvedType>> values;
+            for (size_t i = 0; i < array->elements.size(); ++i) {
+                (i % 2 == 0 ? keys : values)
+                    .push_back(optionsFor(array->elements[i].get()));
+            }
+            const std::vector<ResolvedType> keyTypes =
+                intersectCandidateOptions(keys);
+            const std::vector<ResolvedType> valueTypes =
+                intersectCandidateOptions(values);
+            std::vector<ResolvedType> candidates;
+            for (const ResolvedType& key : keyTypes) {
+                for (const ResolvedType& value : valueTypes) {
+                    ResolvedType type = makeOwnedType("Map");
+                    type.params.push_back(peelRefType(
+                        numeric_literals::
+                            normalizeInferredLiteralType(key)));
+                    type.params.push_back(peelRefType(
+                        numeric_literals::
+                            normalizeInferredLiteralType(value)));
+                    candidates.push_back(type);
+                }
+            }
+            if (candidates.empty() && array->elements.empty()) {
+                ResolvedType type = makeOwnedType("Map");
+                type.params.push_back(makeUnknownType("K"));
+                type.params.push_back(makeUnknownType("V"));
+                candidates.push_back(type);
+            }
+            return capOptions(std::move(candidates));
+        }
+        std::vector<std::vector<ResolvedType>> elements;
+        for (auto& element : array->elements) {
+            elements.push_back(optionsFor(element.get()));
+        }
+        std::vector<ResolvedType> candidates;
+        for (const ResolvedType& element :
+             intersectCandidateOptions(elements)) {
+            ResolvedType type = makeOwnedType(collectionName);
+            type.params.push_back(peelRefType(
+                numeric_literals::normalizeInferredLiteralType(
+                    element)));
+            if (collectionName == "Array") {
+                type.params.push_back(makePlainType(
+                    std::to_string(array->elements.size())));
+            }
+            candidates.push_back(type);
+        }
+        if (candidates.empty() && array->elements.empty()) {
+            ResolvedType type = makeOwnedType(collectionName);
+            type.params.push_back(makeUnknownType("T"));
+            if (collectionName == "Array") {
+                type.params.push_back(makePlainType("0"));
+            }
+            candidates.push_back(type);
+        }
+        return capOptions(std::move(candidates));
+    }
+    if (auto* tuple = dynamic_cast<TupleExpr*>(expr)) {
+        std::vector<ResolvedType> combos;
+        ResolvedType base;
+        base.name = "Tuple";
+        base.category = TypeCategory::Plain;
+        combos.push_back(base);
+        for (auto& element : tuple->elements) {
+            const std::vector<ResolvedType> options =
+                optionsFor(element.get());
+            if (options.empty()) {
+                return {};
+            }
+            std::vector<ResolvedType> next;
+            for (const ResolvedType& combo : combos) {
+                for (const ResolvedType& option : options) {
+                    ResolvedType type = combo;
+                    type.params.push_back(peelRefType(
+                        numeric_literals::
+                            normalizeInferredLiteralType(option)));
+                    next.push_back(type);
+                }
+            }
+            combos = capOptions(std::move(next));
+            if (combos.empty()) {
+                return {};
+            }
+        }
+        return combos;
+    }
+    if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
+        std::vector<ResolvedType> candidates;
+        for (const ResolvedType& object :
+             optionsFor(member->object.get())) {
+            const ResolvedType base = peelRefType(object);
+            if (base.name == "Tuple") {
+                const auto index =
+                    parseTupleProjectionIndex(member->member);
+                if (index.has_value() &&
+                    *index < base.params.size()) {
+                    candidates.push_back(
+                        adaptMemberType(object, base.params[*index]));
+                }
+                continue;
+            }
+            if (const ShapeInfo* info = lookupShapeForType(base);
+                info && info->fields.contains(member->member)) {
+                std::unordered_map<std::string, ResolvedType>
+                    bindings;
+                for (size_t i = 0; i < info->typeParams.size() &&
+                                    i < base.params.size();
+                     ++i) {
+                    bindings[info->typeParams[i]] = base.params[i];
+                }
+                ResolvedType fieldType = substituteType(
+                    info->fields.at(member->member), bindings);
+                candidates.push_back(
+                    adaptMemberType(object, fieldType));
+            }
+        }
+        return capOptions(std::move(candidates));
+    }
+    if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
+        std::vector<ResolvedType> candidates;
+        for (const ResolvedType& object :
+             optionsFor(index->object.get())) {
+            if ((object.name == "Vec" || object.name == "Array" ||
+                 object.name == "Span") &&
+                !object.params.empty()) {
+                candidates.push_back(object.params.front());
+            }
+        }
+        return capOptions(std::move(candidates));
+    }
+    if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
+        std::vector<ResolvedType> candidates;
+        for (const ResolvedType& target :
+             optionsFor(borrow->target.get())) {
+            candidates.push_back(asViewType(
+                peelRefType(target),
+                borrow->isMutable ? "ref mut" : "ref"));
+        }
+        return capOptions(std::move(candidates));
+    }
+    if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+        if (binary->op == "is" || binary->op == "==" ||
+            binary->op == "!=" || binary->op == "<" ||
+            binary->op == "<=" || binary->op == ">" ||
+            binary->op == ">=" || binary->op == "and" ||
+            binary->op == "or" || binary->op == "in") {
+            return {makePlainType("Bool")};
+        }
+        if (const auto peek = peekBareCaseExprType(expr)) {
+            return {*peek};
+        }
+        return {};
+    }
+    if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {
+        if (unary->op == "not") {
+            return {makePlainType("Bool")};
+        }
+        return optionsFor(unary->operand.get());
+    }
+    if (dynamic_cast<FStringExpr*>(expr)) {
+        return {makeOwnedType("String")};
+    }
+    if (const auto peek = peekBareCaseExprType(expr)) {
+        return {*peek};
+    }
+    return {};
+}
+
+void SemanticAnalyzer::reportBareCaseAmbiguous(
+    Expr* expr, const std::vector<ResolvedType>& candidates,
+    const std::string& contextPhrase) {
+    const std::string spelled = bareConstructSpelling(expr);
+    std::string message;
+    if (!spelled.empty()) {
+        message = "`" + spelled + "` could be a case of " +
+                  candidateListPhrase(candidates) + ", and " +
+                  contextPhrase +
+                  ", so its type is not determined. Hint: annotate "
+                  "the value first, for example `val value: " +
+                  candidates.front().describe() + " = " + spelled +
+                  "`, then use `value` here.";
+    } else {
+        message = "This expression could have type " +
+                  candidateListPhrase(candidates) + ", and " +
+                  contextPhrase +
+                  ", so its type is not determined. Hint: annotate "
+                  "the value with the type you mean first, then use "
+                  "that binding here.";
+    }
+    reportError(expr, message, "CAT0116");
+}
+
+namespace {
+
+bool bareArgOptionViable(const ResolvedType& option,
+                         const ResolvedType& pattern) {
+    if (pattern.isUnknown() || option.isUnknown()) {
+        return true;
+    }
+    if (numeric_literals::isNumericLiteralType(option)) {
+        return numeric_literals::isConcreteNumericType(pattern) ||
+               numeric_literals::isNumericLiteralType(pattern);
+    }
+    const ResolvedType actual = peelRefType(
+        numeric_literals::normalizeInferredLiteralType(option));
+    const ResolvedType expected = peelRefType(pattern);
+    if (actual.name == "Fn" && expected.name == "Fn") {
+        if (actual.params.size() != expected.params.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < actual.params.size(); ++i) {
+            if (!mergeCandidateTypes(actual.params[i],
+                                     expected.params[i])
+                     .has_value()) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return canAssignType(actual, expected) ||
+           sameType(actual, expected);
+}
+
+std::string undeterminedExampleType(
+    const SemanticAnalyzer& sema, const ResolvedType& candidate) {
+    if (const ChoiceInfo* info = sema.lookupChoiceForType(candidate)) {
+        return spelledChoiceType(candidate.name, info);
+    }
+    return candidate.describe();
+}
+
+} // namespace
+
+ResolvedType SemanticAnalyzer::analyzeMethodReceiver(
+    CallExpr* call, MemberExpr* member,
+    const ResolvedType* expectedType, bool& handledError) {
+    handledError = false;
+    Expr* receiver = member->object.get();
+    const std::string& methodName = member->member;
+    const auto plain = [this, receiver]() {
+        return analyzeExpr(receiver);
+    };
+    if (bareCaseNamesInExpectedPosition(receiver).empty() ||
+        bareCaseExprShadowed(receiver)) {
+        return plain();
+    }
+    const std::vector<ResolvedType> candidates =
+        bareCaseConstructCandidates(receiver);
+    if (candidates.empty()) {
+        const ResolvedType type = plain();
+        if (type.isUnknown()) {
+            // The receiver's own root error is reported; a
+            // bare-case argument must not cascade a second
+            // one against a method that was never resolved.
+            for (auto& arg : call->args) {
+                if (!bareCaseNamesInExpectedPosition(arg.get())
+                         .empty()) {
+                    const std::vector<ResolvedType> argCandidates =
+                        bareCaseConstructCandidates(arg.get());
+                    if (!argCandidates.empty()) {
+                        analyzeExpr(arg.get(),
+                                    &argCandidates.front());
+                        continue;
+                    }
+                }
+                analyzeExpr(arg.get());
+            }
+            handledError = true;
+        }
+        return type;
+    }
+
+    struct ReceiverCandidate {
+        ResolvedType type;
+        std::optional<MethodSignature> method;
+        bool viable = false;
+        bool constrained = false;
+    };
+    const auto analyzeSuppressedArgs =
+        [this, call](const std::optional<MethodSignature>& method) {
+            for (size_t i = 0; i < call->args.size(); ++i) {
+                Expr* arg = call->args[i].get();
+                const ResolvedType* param =
+                    method.has_value() &&
+                            i < method->function.paramTypes.size()
+                        ? &method->function.paramTypes[i]
+                        : nullptr;
+                if (!bareCaseNamesInExpectedPosition(arg).empty() &&
+                    !bareCaseExprShadowed(arg)) {
+                    if (param &&
+                        bareCaseCandidateDetermines(
+                            arg,
+                            bareCaseNamesInExpectedPosition(arg),
+                            peelRefType(*param))) {
+                        analyzeExpr(arg, param);
+                        continue;
+                    }
+                    const std::vector<ResolvedType> argCandidates =
+                        bareCaseConstructCandidates(arg);
+                    if (!argCandidates.empty()) {
+                        analyzeExpr(arg, &argCandidates.front());
+                        continue;
+                    }
+                }
+                analyzeExpr(arg, param);
+            }
+        };
+    const auto reportUndetermined =
+        [this, receiver, &methodName](const ResolvedType& candidate) {
+            const std::vector<std::string> leaves =
+                unknownLeafNames(candidate);
+            const std::string spelled =
+                bareConstructSpelling(receiver);
+            const std::string example =
+                undeterminedExampleType(*this, candidate);
+            std::string message =
+                (spelled.empty()
+                     ? "This receiver could be `" +
+                           candidate.describe() + "`"
+                     : "`" + spelled + "` is a case of choice `" +
+                           candidate.name + "`") +
+                ", and method `" + methodName + "(...)` determines `" +
+                candidate.name +
+                "`, but nothing determines its type argument" +
+                (leaves.size() == 1 ? " " : "s ") +
+                joinNames(leaves) +
+                ". Hint: annotate the value first, for example "
+                "`val value: " +
+                example + " = " +
+                (spelled.empty() ? std::string("...") : spelled) +
+                "`, then call `value." + methodName + "(...)`; or "
+                "construct a case whose payload determines " +
+                joinNames(leaves) + ".";
+            reportError(receiver, message, "CAT0116");
+        };
+
+    std::vector<ReceiverCandidate> evaluated;
+    for (const ResolvedType& rawCandidate : candidates) {
+        ReceiverCandidate entry;
+        entry.type = rawCandidate;
+        entry.method = lookupMethodSignature(
+            peelRefType(entry.type), methodName, call->args.size());
+        if (!entry.method.has_value()) {
+            evaluated.push_back(std::move(entry));
+            continue;
+        }
+        // Bind generic leaves of the receiver from the
+        // arguments and the expected result: `off.at(7)`
+        // binds `Flag[Int32]` from the argument, and
+        // `val f: Flag[Color] = off.flip()` from the result.
+        bool argsViable = true;
+        for (size_t i = 0; i < call->args.size() &&
+                            i < entry.method->function.paramTypes.size();
+             ++i) {
+            Expr* arg = call->args[i].get();
+            std::vector<ResolvedType> options;
+            if (!bareCaseNamesInExpectedPosition(arg).empty() &&
+                !bareCaseExprShadowed(arg)) {
+                options = bareCaseConstructCandidates(arg);
+            }
+            if (options.empty()) {
+                if (const auto peek = peekBareCaseExprType(arg)) {
+                    options.push_back(*peek);
+                }
+            }
+            if (options.empty()) {
+                continue;
+            }
+            bool optionViable = false;
+            for (const ResolvedType& option : options) {
+                ResolvedType filled =
+                    entry.method->function.paramTypes[i];
+                ResolvedType adapted = option;
+                adapted.viewKind = filled.viewKind;
+                mergeInferredType(filled, adapted);
+                if (!bareArgOptionViable(option, filled)) {
+                    continue;
+                }
+                std::unordered_map<std::string, ResolvedType>
+                    bindings;
+                extractUnknownBindings(
+                    entry.method->function.paramTypes[i], filled,
+                    bindings);
+                entry.type =
+                    applyUnknownBindings(entry.type, bindings);
+                optionViable = true;
+                break;
+            }
+            if (!optionViable) {
+                argsViable = false;
+            }
+        }
+        bool expectedViable = true;
+        if (expectedType && !expectedType->isUnknown() &&
+            !expectedType->isOpaqueExternal()) {
+            ResolvedType filled = entry.method->function.returnType;
+            ResolvedType adapted = *expectedType;
+            adapted.viewKind = filled.viewKind;
+            mergeInferredType(filled, adapted);
+            std::unordered_map<std::string, ResolvedType> bindings;
+            extractUnknownBindings(
+                entry.method->function.returnType, filled, bindings);
+            entry.type = applyUnknownBindings(entry.type, bindings);
+            expectedViable =
+                bareArgOptionViable(filled, *expectedType) ||
+                canAssignType(peelRefType(filled),
+                              peelRefType(*expectedType));
+        }
+        // Re-resolve the method on the bound receiver so bound
+        // checks and the return type carry the bound leaves.
+        if (const auto rebound = lookupMethodSignature(
+                peelRefType(entry.type), methodName,
+                call->args.size())) {
+            entry.method = rebound;
+        }
+        const bool arityViable =
+            entry.method->function.paramTypes.size() ==
+                call->args.size() ||
+            (entry.method->isBuiltin && methodName == "span" &&
+             call->args.empty());
+        bool boundsViable = true;
+        for (const BoundCheck& check : entry.method->boundChecks) {
+            if (typeHasUnknownLeaf(check.actual) ||
+                !satisfiesContract(check.actual, check.contract,
+                                   check.contractArgs,
+                                   currentBounds)) {
+                boundsViable = false;
+            }
+        }
+        const bool mutabilityViable =
+            entry.method->receiverType.viewKind != "ref mut" ||
+            entry.type.viewKind == "ref mut";
+        // A container literal's element is determined only
+        // when the method constrains that element: through a
+        // `Show`/`Hash`/`Equal` bound, an argument whose
+        // parameter mentions the element type, a bound check
+        // on it, or an expected result mentioning it. A
+        // `len()` every element type satisfies determines
+        // nothing, however unique the element case's owner.
+        const bool containerCandidate =
+            entry.type.name == "Vec" || entry.type.name == "Array" ||
+            entry.type.name == "Set" || entry.type.name == "Map" ||
+            entry.type.name == "Queue" ||
+            entry.type.name == "Anchor" ||
+            entry.type.name == "Span";
+        entry.constrained = !containerCandidate;
+        if (containerCandidate) {
+            if (methodName == "show" || methodName == "hash" ||
+                methodName == "equal") {
+                entry.constrained = true;
+            }
+            std::vector<ResolvedType> leaves;
+            for (size_t i = 0; i < entry.type.params.size(); ++i) {
+                if (entry.type.name == "Array" && i == 1) {
+                    continue;
+                }
+                leaves.push_back(entry.type.params[i]);
+            }
+            for (size_t i = 0;
+                 i < entry.method->function.paramTypes.size() &&
+                 i < call->args.size();
+                 ++i) {
+                for (const ResolvedType& leaf : leaves) {
+                    if (typeContainsSubterm(
+                            entry.method->function.paramTypes[i],
+                            leaf)) {
+                        entry.constrained = true;
+                    }
+                }
+            }
+            if (expectedType && !expectedType->isUnknown()) {
+                for (const ResolvedType& leaf : leaves) {
+                    if (typeContainsSubterm(
+                            entry.method->function.returnType,
+                            leaf)) {
+                        entry.constrained = true;
+                    }
+                }
+            }
+            for (const BoundCheck& check :
+                 entry.method->boundChecks) {
+                for (const ResolvedType& leaf : leaves) {
+                    if (typeContainsSubterm(check.actual, leaf)) {
+                        entry.constrained = true;
+                    }
+                }
+            }
+        }
+        entry.viable = arityViable && argsViable && expectedViable &&
+                       boundsViable && mutabilityViable &&
+                       entry.constrained &&
+                       !typeHasUnknownLeaf(entry.type);
+        evaluated.push_back(std::move(entry));
+    }
+    // Distinct candidate types, first evaluation wins.
+    std::vector<ReceiverCandidate> distinct;
+    for (ReceiverCandidate& entry : evaluated) {
+        const bool seen = std::any_of(
+            distinct.begin(), distinct.end(),
+            [&](const ReceiverCandidate& other) {
+                return sameType(other.type, entry.type) &&
+                       other.type.nominalIdentity ==
+                           entry.type.nominalIdentity &&
+                       other.type.viewKind == entry.type.viewKind;
+            });
+        if (!seen) {
+            distinct.push_back(std::move(entry));
+        }
+    }
+    evaluated = std::move(distinct);
+
+    std::vector<ReceiverCandidate*> viable;
+    std::vector<ReceiverCandidate*> methodCandidates;
+    for (ReceiverCandidate& entry : evaluated) {
+        if (entry.viable) {
+            viable.push_back(&entry);
+        }
+        if (entry.method.has_value() && entry.constrained) {
+            methodCandidates.push_back(&entry);
+        }
+    }
+    if (viable.size() == 1) {
+        return analyzeExpr(receiver, &viable.front()->type);
+    }
+    if (viable.size() > 1) {
+        std::vector<ResolvedType> types;
+        for (const ReceiverCandidate* entry : viable) {
+            types.push_back(entry->type);
+        }
+        reportBareCaseAmbiguous(
+            receiver, types,
+            "method `" + methodName +
+                "(...)` is available on every candidate");
+        analyzeExpr(receiver, &viable.front()->type);
+        analyzeSuppressedArgs(viable.front()->method);
+        handledError = true;
+        return makeUnknownType();
+    }
+    if (methodCandidates.size() == 1) {
+        ReceiverCandidate& entry = *methodCandidates.front();
+        if (typeHasUnknownLeaf(entry.type)) {
+            reportUndetermined(entry.type);
+            analyzeExpr(receiver, &entry.type);
+            analyzeSuppressedArgs(entry.method);
+            handledError = true;
+            return makeUnknownType();
+        }
+        // The method selected the one receiver type; its
+        // arity, argument, bound, or mutability disagreement
+        // is the ordinary precise diagnostic of the call
+        // path, not a missing annotation.
+        return analyzeExpr(receiver, &entry.type);
+    }
+    if (methodCandidates.size() > 1) {
+        std::vector<ResolvedType> types;
+        for (const ReceiverCandidate* entry : methodCandidates) {
+            types.push_back(entry->type);
+        }
+        reportBareCaseAmbiguous(
+            receiver, types,
+            "method `" + methodName +
+                "(...)` does not select one candidate");
+        analyzeExpr(receiver, &methodCandidates.front()->type);
+        analyzeSuppressedArgs(methodCandidates.front()->method);
+        handledError = true;
+        return makeUnknownType();
+    }
+    if (evaluated.size() == 1 &&
+        evaluated.front().type.name != "Vec" &&
+        evaluated.front().type.name != "Array" &&
+        evaluated.front().type.name != "Set" &&
+        evaluated.front().type.name != "Map" &&
+        evaluated.front().type.name != "Queue" &&
+        evaluated.front().type.name != "Anchor" &&
+        evaluated.front().type.name != "Span") {
+        // One receiver type and no such method on it: the
+        // ordinary unknown-method (or missing-`Show`)
+        // diagnostic names that type exactly.
+        return analyzeExpr(receiver, &evaluated.front().type);
+    }
+    if (evaluated.size() > 1) {
+        std::vector<ResolvedType> types;
+        for (const ReceiverCandidate& entry : evaluated) {
+            types.push_back(entry.type);
+        }
+        reportBareCaseAmbiguous(
+            receiver, types,
+            "no candidate provides method `" + methodName +
+                "(...)`");
+        analyzeExpr(receiver, &evaluated.front().type);
+        analyzeSuppressedArgs(std::nullopt);
+        handledError = true;
+        return makeUnknownType();
+    }
+    // A container literal whose element the method does not
+    // constrain: the bare element keeps its CAT0116 root.
+    const ResolvedType type = plain();
+    if (type.isUnknown()) {
+        analyzeSuppressedArgs(std::nullopt);
+        handledError = true;
+    }
+    return type;
+}
+
+ResolvedType SemanticAnalyzer::analyzeIsExpr(BinaryExpr* binary) {
+    Expr* left = binary->left.get();
+    const auto* variantIdent =
+        dynamic_cast<const IdentExpr*>(binary->right.get());
+    const std::string variantName =
+        variantIdent ? variantIdent->name : std::string{};
+    const ResolvedType boolType = makePlainType("Bool");
+    const auto finishPlain = [this, binary, left, &variantName,
+                              &boolType]() {
+        const ResolvedType leftType = analyzeExpr(left);
+        if (!leftType.isUnknown()) {
+            const ChoiceInfo* choice =
+                lookupChoiceForType(leftType);
+            if (choice == nullptr) {
+                reportError(
+                    binary,
+                    "Operator `is` only tests a choice variant, but the "
+                    "left side has type " +
+                        leftType.describe() +
+                        ". Hint: write `value is variant` where `value` is "
+                        "a choice (or Result/Maybe), for example "
+                        "`shape is circle`; use `==` to compare plain values.",
+                    "CAT0101");
+            } else if (!choice->variants.contains(variantName)) {
+                std::string known;
+                for (const std::string& tag : choice->variantOrder) {
+                    if (!known.empty()) {
+                        known += ", ";
+                    }
+                    known += "`" + tag + "`";
+                }
+                reportError(
+                    binary->right.get(),
+                    "Unknown choice variant '" + variantName +
+                        "' for type '" + leftType.name +
+                        "'. Hint: `" + leftType.name +
+                        "` declares " + known + ".",
+                    "CAT0103");
+            }
+        }
+        analysisResult.exprTypes[binary] = boolType;
+        return boolType;
+    };
+    if (bareCaseNamesInExpectedPosition(left).empty() ||
+        bareCaseExprShadowed(left)) {
+        return finishPlain();
+    }
+    const std::vector<ResolvedType> candidates =
+        bareCaseConstructCandidates(left);
+    if (candidates.empty()) {
+        return finishPlain();
+    }
+    std::vector<ResolvedType> tagCandidates;
+    for (const ResolvedType& candidate : candidates) {
+        if (const ChoiceInfo* info =
+                lookupChoiceForType(candidate);
+            info && info->variants.contains(variantName)) {
+            tagCandidates.push_back(candidate);
+        }
+    }
+    std::vector<ResolvedType> viable;
+    for (const ResolvedType& candidate : tagCandidates) {
+        if (!typeHasUnknownLeaf(candidate)) {
+            viable.push_back(candidate);
+        }
+    }
+    if (viable.size() == 1) {
+        analyzeExpr(left, &viable.front());
+        analysisResult.exprTypes[binary] = boolType;
+        return boolType;
+    }
+    if (viable.size() > 1) {
+        reportBareCaseAmbiguous(
+            left, viable,
+            "variant tag `" + variantName +
+                "` belongs to every candidate");
+        analyzeExpr(left, &viable.front());
+        analysisResult.exprTypes[binary] = boolType;
+        return boolType;
+    }
+    if (tagCandidates.size() == 1) {
+        const ResolvedType& candidate = tagCandidates.front();
+        const std::vector<std::string> leaves =
+            unknownLeafNames(candidate);
+        const std::string spelled = bareConstructSpelling(left);
+        reportError(
+            left,
+            (spelled.empty()
+                 ? "This value could be `" + candidate.describe() +
+                       "`"
+                 : "`" + spelled + "` is a case of choice `" +
+                       candidate.name + "`") +
+                ", and the `is " + variantName + "` tag determines `" +
+                candidate.name +
+                "`, but nothing determines its type argument" +
+                (leaves.size() == 1 ? " " : "s ") +
+                joinNames(leaves) +
+                ". Hint: annotate the value first, for example "
+                "`val value: " +
+                undeterminedExampleType(*this, candidate) + " = " +
+                (spelled.empty() ? std::string("...") : spelled) +
+                "`, then write `value is " + variantName +
+                "`; or construct a case whose payload determines " +
+                joinNames(leaves) + ".",
+            "CAT0116");
+        analyzeExpr(left, &candidate);
+        analysisResult.exprTypes[binary] = boolType;
+        return boolType;
+    }
+    if (tagCandidates.size() > 1) {
+        reportBareCaseAmbiguous(
+            left, tagCandidates,
+            "variant tag `" + variantName +
+                "` belongs to every candidate");
+        analyzeExpr(left, &tagCandidates.front());
+        analysisResult.exprTypes[binary] = boolType;
+        return boolType;
+    }
+    // No candidate declares the tag.
+    analyzeExpr(left, &candidates.front());
+    const auto tagOwners = bareCaseOwners(variantName);
+    if (!tagOwners.empty()) {
+        std::vector<ResolvedType> ownerTypes;
+        for (const auto& [name, info] : tagOwners) {
+            ownerTypes.push_back(bareCaseChoiceType(name, info));
+        }
+        const std::string spelled = bareConstructSpelling(left);
+        std::string message;
+        if (!spelled.empty() && candidates.size() == 1) {
+            message = "`" + spelled + "` is a case of `" +
+                      candidates.front().describe() + "`, but `is " +
+                      variantName + "` tests a case of " +
+                      candidateListPhrase(ownerTypes) + ".";
+        } else {
+            message = "The left side could be " +
+                      candidateListPhrase(candidates) + ", but `is " +
+                      variantName + "` tests a case of " +
+                      candidateListPhrase(ownerTypes) + ".";
+        }
+        if (const ChoiceInfo* info =
+                lookupChoiceForType(candidates.front())) {
+            message += " Hint: test one of its cases (" +
+                       joinNames(info->variantOrder) +
+                       ") here, or change the left side to a " +
+                       candidateListPhrase(ownerTypes) + " value.";
+        }
+        reportError(binary, message, "CAT0101");
+        analysisResult.exprTypes[binary] = boolType;
+        return boolType;
+    }
+    // A case-only miss against a candidate's variant is the
+    // spelling tutor, not an unknown variant.
+    for (const ResolvedType& candidate : candidates) {
+        const ChoiceInfo* info = lookupChoiceForType(candidate);
+        if (!info) {
+            continue;
+        }
+        for (const std::string& variant : info->variantOrder) {
+            if (variant != variantName &&
+                foldedCaseName(variant) ==
+                    foldedCaseName(variantName)) {
+                reportError(
+                    binary->right.get(),
+                    "`" + variantName +
+                        "` is not a case spelling here; did you mean `" +
+                        variant + "`, a case of choice `" +
+                        candidate.name +
+                        "`? Cases are case-sensitive. Hint: write "
+                        "`value is " +
+                        variant + "`.",
+                    "CAT0116");
+                analysisResult.exprTypes[binary] = boolType;
+                return boolType;
+            }
+        }
+    }
+    if (candidates.size() == 1) {
+        const ChoiceInfo* info =
+            lookupChoiceForType(candidates.front());
+        std::string known;
+        if (info) {
+            for (const std::string& tag : info->variantOrder) {
+                if (!known.empty()) {
+                    known += ", ";
+                }
+                known += "`" + tag + "`";
+            }
+        }
+        reportError(
+            binary->right.get(),
+            "Unknown choice variant '" + variantName + "' for type '" +
+                candidates.front().name + "'. Hint: `" +
+                candidates.front().name + "` declares " + known + ".",
+            "CAT0103");
+    } else {
+        reportBareCaseAmbiguous(
+            left, candidates,
+            "variant tag `" + variantName +
+                "` belongs to none of the candidates");
+    }
+    analysisResult.exprTypes[binary] = boolType;
+    return boolType;
+}
+
+bool SemanticAnalyzer::analyzeBareCaseShowContext(
+    Expr* expr, ResolvedType& type, bool printContext) {
+    if (bareCaseNamesInExpectedPosition(expr).empty() ||
+        bareCaseExprShadowed(expr)) {
+        return false;
+    }
+    const std::vector<ResolvedType> candidates =
+        bareCaseConstructCandidates(expr);
+    if (candidates.empty()) {
+        return false;
+    }
+    std::vector<ResolvedType> viable;
+    for (const ResolvedType& candidate : candidates) {
+        // `Show` selects the candidate even when `println`
+        // itself cannot print that type directly (a choice
+        // value): the caller's ordinary print diagnostic then
+        // names the selected type, and two `Show` candidates
+        // stay ambiguous here.
+        if (!typeHasUnknownLeaf(candidate) &&
+            satisfiesContract(candidate, "Show", {},
+                              currentBounds)) {
+            viable.push_back(candidate);
+        }
+    }
+    const std::string contextName =
+        printContext ? "`println`" : "f-string interpolation";
+    if (viable.size() == 1) {
+        type = analyzeExpr(expr, &viable.front());
+        return true;
+    }
+    if (viable.size() > 1) {
+        reportBareCaseAmbiguous(
+            expr, viable,
+            "every candidate implements `Show` for " + contextName);
+        analyzeExpr(expr, &viable.front());
+        type = makeUnknownType();
+        return true;
+    }
+    if (candidates.size() == 1) {
+        const ResolvedType& candidate = candidates.front();
+        if (typeHasUnknownLeaf(candidate) &&
+            lookupChoiceForType(candidate) != nullptr) {
+            const std::vector<std::string> leaves =
+                unknownLeafNames(candidate);
+            const std::string spelled =
+                bareConstructSpelling(expr);
+            reportError(
+                expr,
+                (spelled.empty()
+                     ? "This value could be `" +
+                           candidate.describe() + "`"
+                     : "`" + spelled + "` is a case of choice `" +
+                           candidate.name + "`") +
+                    ", and " + contextName +
+                    " requires a `Show` value, but nothing "
+                    "determines its type argument" +
+                    (leaves.size() == 1 ? " " : "s ") +
+                    joinNames(leaves) +
+                    ". Hint: annotate the value first, for example "
+                    "`val value: " +
+                    undeterminedExampleType(*this, candidate) +
+                    " = " +
+                    (spelled.empty() ? std::string("...") : spelled) +
+                    "`, then use `value` here; or construct a case "
+                    "whose payload determines " +
+                    joinNames(leaves) + ".",
+                "CAT0116");
+            analyzeExpr(expr, &candidate);
+            type = makeUnknownType();
+            return true;
+        }
+        // One candidate without `Show`: the caller's ordinary
+        // print/f-string diagnostic names that type exactly.
+        type = analyzeExpr(expr, &candidate);
+        return true;
+    }
+    reportBareCaseAmbiguous(
+        expr, candidates,
+        "no candidate is selected by `Show` for " + contextName);
+    analyzeExpr(expr, &candidates.front());
+    type = makeUnknownType();
+    return true;
+}
+
+ResolvedType SemanticAnalyzer::analyzeConditionExpr(Expr* expr) {
+    if (!bareCaseNamesInExpectedPosition(expr).empty() &&
+        !bareCaseExprShadowed(expr)) {
+        const std::vector<ResolvedType> candidates =
+            bareCaseConstructCandidates(expr);
+        if (candidates.size() == 1) {
+            if (typeHasUnknownLeaf(candidates.front())) {
+                reportBareCaseAmbiguous(
+                    expr, candidates,
+                    "a condition must be `Bool` and nothing "
+                    "determines the candidate's type argument");
+                analyzeExpr(expr, &candidates.front());
+                return makeUnknownType();
+            }
+            return analyzeExpr(expr, &candidates.front());
+        }
+        if (candidates.size() > 1) {
+            reportBareCaseAmbiguous(
+                expr, candidates,
+                "a condition must be `Bool`, which selects none "
+                "of the candidates");
+            analyzeExpr(expr, &candidates.front());
+            return makeUnknownType();
+        }
+    }
+    if (dynamic_cast<CallExpr*>(expr)) {
+        const ResolvedType boolType = makePlainType("Bool");
+        return analyzeExpr(expr, &boolType);
+    }
+    return analyzeExpr(expr);
+}
+
+std::optional<ResolvedType> SemanticAnalyzer::bareCaseSoleCandidate(
+    Expr* expr, bool& ambiguous) const {
+    ambiguous = false;
+    if (bareCaseNamesInExpectedPosition(expr).empty() ||
+        bareCaseExprShadowed(expr)) {
+        return std::nullopt;
+    }
+    const std::vector<ResolvedType> candidates =
+        bareCaseConstructCandidates(expr);
+    if (candidates.size() == 1) {
+        return candidates.front();
+    }
+    ambiguous = candidates.size() > 1;
+    return std::nullopt;
+}
+
+bool SemanticAnalyzer::analyzeBareCaseOperand(
+    Expr* expr, ResolvedType& type,
+    const std::string& contextPhrase) {
+    if (bareCaseNamesInExpectedPosition(expr).empty() ||
+        bareCaseExprShadowed(expr)) {
+        return false;
+    }
+    const std::vector<ResolvedType> candidates =
+        bareCaseConstructCandidates(expr);
+    if (candidates.empty()) {
+        return false;
+    }
+    if (candidates.size() == 1) {
+        if (typeHasUnknownLeaf(candidates.front())) {
+            reportBareCaseAmbiguous(
+                expr, candidates,
+                contextPhrase +
+                    ", and nothing determines the candidate's "
+                    "type argument");
+            analyzeExpr(expr, &candidates.front());
+            type = makeUnknownType();
+            return true;
+        }
+        type = analyzeExpr(expr, &candidates.front());
+        return true;
+    }
+    reportBareCaseAmbiguous(expr, candidates, contextPhrase);
+    analyzeExpr(expr, &candidates.front());
+    type = makeUnknownType();
+    return true;
+}
+
+bool SemanticAnalyzer::analyzeBareConstructWithoutContext(
+    Expr* expr, ResolvedType& type) {
+    if (bareCaseNamesInExpectedPosition(expr).empty() ||
+        bareCaseExprShadowed(expr) ||
+        dynamic_cast<IdentExpr*>(expr)) {
+        return false;
+    }
+    const std::vector<ResolvedType> candidates =
+        bareCaseConstructCandidates(expr);
+    if (candidates.empty()) {
+        return false;
+    }
+    if (candidates.size() > 1) {
+        reportBareCaseAmbiguous(
+            expr, candidates,
+            "no expected type here selects one candidate");
+        analyzeExpr(expr, &candidates.front());
+        type = makeUnknownType();
+        return true;
+    }
+    const ResolvedType& candidate = candidates.front();
+    const std::string spelled = bareConstructSpelling(expr);
+    if (typeHasUnknownLeaf(candidate)) {
+        const std::vector<std::string> leaves =
+            unknownLeafNames(candidate);
+        reportError(
+            expr,
+            (spelled.empty()
+                 ? "This expression could be `" +
+                       candidate.describe() + "`"
+                 : "`" + spelled + "` is a case of choice `" +
+                       candidate.name + "`") +
+                ", but no expected type here determines its type "
+                "argument" +
+                (leaves.size() == 1 ? " " : "s ") +
+                joinNames(leaves) +
+                ". Hint: annotate the binding, for example `val "
+                "value: " +
+                undeterminedExampleType(*this, candidate) + " = " +
+                (spelled.empty() ? std::string("...") : spelled) +
+                "`, or pass it where that type is expected.",
+            "CAT0116");
+        analyzeExpr(expr, &candidate);
+        type = makeUnknownType();
+        return true;
+    }
+    reportError(
+        expr,
+        (spelled.empty()
+             ? "This expression could be constructed as `" +
+                   candidate.describe() + "`"
+             : "`" + spelled +
+                   "` is constructed where the expected type is "
+                   "known") +
+            ", but no expected type determines it here; the case "
+            "name alone does not say the type is `" +
+            candidate.describe() +
+            "`. Hint: annotate the binding, for example `val "
+            "value: " +
+            candidate.describe() + " = " +
+            (spelled.empty() ? std::string("...") : spelled) +
+            "`, or pass it where a `" + candidate.describe() +
+            "` is expected.",
+        "CAT0116");
+    type = analyzeExpr(expr, &candidate);
+    return true;
+}
+
 
 bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
                                              ResolvedType& type) {

@@ -43,9 +43,9 @@ void validateRuntimeTarget(std::string_view expectedTargetTriple) {
     }
 }
 
-namespace {
-
-std::unique_ptr<llvm::Module> buildRuntimeModule(llvm::LLVMContext& context) {
+std::unique_ptr<llvm::Module> buildRuntimeModule(
+    llvm::LLVMContext& context, std::string_view expectedTargetTriple) {
+    validateRuntimeTarget(expectedTargetTriple);
     auto module = std::make_unique<llvm::Module>("claw.runtime.ir", context);
     module->setTargetTriple(llvm::Triple(std::string(kTargetTriple)));
     module->setSourceFileName("claw.runtime.ir");
@@ -59,24 +59,20 @@ std::unique_ptr<llvm::Module> buildRuntimeModule(llvm::LLVMContext& context) {
     return module;
 }
 
-} // namespace
-
 void emitRuntimeObject(const std::filesystem::path& path,
                        std::string_view expectedTargetTriple,
                        bool optimize) {
-    validateRuntimeTarget(expectedTargetTriple);
     llvm::LLVMContext context;
     // finishNativeModule verifies, optionally optimizes, emits the
     // object, and publishes it staged so a failure never truncates a
     // prior object.
     (void)claw::codegen::finishNativeModule(
-        buildRuntimeModule(context), path, optimize);
+        buildRuntimeModule(context, expectedTargetTriple), path, optimize);
 }
 
 std::string emitRuntimeIrText(std::string_view expectedTargetTriple) {
-    validateRuntimeTarget(expectedTargetTriple);
     llvm::LLVMContext context;
-    auto module = buildRuntimeModule(context);
+    auto module = buildRuntimeModule(context, expectedTargetTriple);
     std::string message;
     llvm::raw_string_ostream diagnostics(message);
     if (llvm::verifyModule(*module, &diagnostics)) {

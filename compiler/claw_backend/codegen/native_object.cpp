@@ -3,10 +3,14 @@
 
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Config/llvm-config.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/GlobalValue.h>
+#include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Verifier.h>
+#include <llvm/Linker/Linker.h>
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Passes/OptimizationLevel.h>
@@ -17,12 +21,15 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/TargetParser/Triple.h>
+#include <llvm/Transforms/IPO/GlobalDCE.h>
+#include <llvm/Transforms/IPO/Internalize.h>
 
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 
 #if LLVM_VERSION_MAJOR != 23 || LLVM_VERSION_MINOR != 1 || LLVM_VERSION_PATCH != 3
 #error "Cat native object migration requires LLVM 23.1.3"
@@ -75,18 +82,16 @@ void initializeNativeTarget() {
     });
 }
 
-} // namespace
+struct NativeTarget {
+    std::unique_ptr<llvm::TargetMachine> machine;
+    llvm::DataLayout layout;
+};
 
-std::string finishNativeModule(
-    std::unique_ptr<llvm::Module> module,
-    const std::filesystem::path& output,
-    bool optimize,
-    std::optional<std::string> preserved_ir) {
+NativeTarget createNativeTarget(bool optimize) {
     initializeNativeTarget();
-
     const llvm::Triple expected{std::string(nativeTargetTriple())};
-    if (module->getTargetTriple() != expected || expected.getArch() != llvm::Triple::x86_64 ||
-        !expected.isOSLinux() || !expected.isOSBinFormatELF()) {
+    if (expected.getArch() != llvm::Triple::x86_64 || !expected.isOSLinux() ||
+        !expected.isOSBinFormatELF()) {
         throw std::runtime_error("Cat LLVM object target must match native Linux x86_64 ELF.");
     }
     std::string targetError;
@@ -94,7 +99,7 @@ std::string finishNativeModule(
     if (!target) throw std::runtime_error("Cannot resolve Cat LLVM target: " + targetError);
     llvm::TargetOptions options;
     // Release dead-code elimination at link time: one section per
-    // function/global lets LLD --gc-sections drop runtime helpers the
+    // function/global lets LLD --gc-sections drop what the whole
     // program never reaches. This is LLVM/LLD DCE only; Cat's CAT0301
     // dead-code diagnostic has already run in the frontend and its
     // debug-warning/release-error policy is unchanged. Debug keeps
@@ -105,14 +110,138 @@ std::string finishNativeModule(
         expected, "generic", "", options, llvm::Reloc::PIC_, std::nullopt,
         optimize ? llvm::CodeGenOptLevel::Default : llvm::CodeGenOptLevel::None));
     if (!machine) throw std::runtime_error("Cannot create Cat LLVM TargetMachine.");
-    const auto layout = machine->createDataLayout();
-    const bool hadLayout = !module->getDataLayoutStr().empty();
-    if (!layout.isLittleEndian() || layout.getPointerSizeInBits() != 64 ||
-        (hadLayout && module->getDataLayout() != layout)) {
+    const llvm::DataLayout layout = machine->createDataLayout();
+    return {std::move(machine), layout};
+}
+
+// Triple/DataLayout validation + verifier, shared by every finish
+// path. Returns whether the module already carried a DataLayout.
+bool prepareModule(llvm::Module& module, const NativeTarget& target) {
+    const llvm::Triple expected{std::string(nativeTargetTriple())};
+    if (module.getTargetTriple() != expected) {
+        throw std::runtime_error("Cat LLVM object target must match native Linux x86_64 ELF.");
+    }
+    const bool hadLayout = !module.getDataLayoutStr().empty();
+    if (!target.layout.isLittleEndian() || target.layout.getPointerSizeInBits() != 64 ||
+        (hadLayout && module.getDataLayout() != target.layout)) {
         throw std::runtime_error("Cat LLVM object DataLayout is incompatible with its native target.");
     }
-    module->setDataLayout(layout);
-    verify(*module);
+    module.setDataLayout(target.layout);
+    verify(module);
+    return hadLayout;
+}
+
+std::string printModule(const llvm::Module& module) {
+    std::string ir;
+    llvm::raw_string_ostream stream(ir);
+    module.print(stream, nullptr);
+    stream.flush();
+    return ir;
+}
+
+void runOptimizationPipeline(llvm::Module& module, llvm::TargetMachine& machine,
+                             bool wholeProgram) {
+    llvm::LoopAnalysisManager loops;
+    llvm::FunctionAnalysisManager functions;
+    llvm::CGSCCAnalysisManager callGraph;
+    llvm::ModuleAnalysisManager modules;
+    llvm::PassBuilder builder(&machine);
+    builder.registerModuleAnalyses(modules);
+    builder.registerCGSCCAnalyses(callGraph);
+    builder.registerFunctionAnalyses(functions);
+    builder.registerLoopAnalyses(loops);
+    builder.crossRegisterProxies(loops, functions, callGraph, modules);
+    llvm::ModulePassManager pipeline;
+    if (wholeProgram) {
+        // Internalization already ran; globaldce now drops every
+        // definition the merged program cannot reach (most of the
+        // runtime for a small program) before O2 inlines and
+        // specializes what remains across the old object boundary.
+        pipeline.addPass(llvm::GlobalDCEPass());
+    }
+    pipeline.addPass(builder.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O2));
+    pipeline.run(module, modules);
+    verify(module);
+}
+
+void emitObject(llvm::Module& module, llvm::TargetMachine& machine,
+                const std::filesystem::path& output) {
+    llvm::SmallVector<char, 0> bytes;
+    llvm::raw_svector_ostream stream(bytes);
+    llvm::legacy::PassManager passes;
+    if (machine.addPassesToEmitFile(passes, stream, nullptr, llvm::CodeGenFileType::ObjectFile)) {
+        throw std::runtime_error("Cat LLVM target cannot emit native objects.");
+    }
+    passes.run(module);
+    if (bytes.empty()) throw std::runtime_error("Cat LLVM emitted an empty native object.");
+    publishObject(output, bytes);
+}
+
+// Whole-program preserve list (audited 25 Dec 2026). Internalizing a
+// definition only removes its external visibility; globaldce then
+// drops it solely when nothing in the merged module references it.
+// What must stay externally visible / rooted:
+//
+// - `main`: referenced by the CRT startup (scrt1/__libc_start_main),
+//   which is not part of the merged module.
+// - `claw.runtime.stack_guard.install` and its handler
+//   `claw.runtime.internal.stack_guard_handler`: the handler's
+//   address escapes to the kernel through sigaction and runs on an
+//   alternate signal stack; install is the entry wrapper's root.
+//   (The handler is already private linkage; preserving both keeps
+//   the root explicit if that ever changes.)
+// - Members of `llvm.used` / `llvm.compiler.used`, collected from
+//   the merged module, and any `llvm.*` global: compiler-owned
+//   roots (constructors lists included) are never internalized.
+// - Declarations are not definitions and internalize never touches
+//   them: `foreign c` symbols (admission already rejects `main`,
+//   `claw*` and `llvm*` linkage names and collisions with Cat
+//   symbols), libc calls, `stdout`/`stderr` and
+//   `__libc_stack_end` keep resolving at the LLD link exactly as
+//   before. Runtime definitions are all `claw.runtime.*`, so a
+//   foreign name cannot silently bind to a runtime definition.
+// - `share` (LinkageKind::Shared) is workspace-module visibility,
+//   not an exported ABI: its symbols are `module::name` with
+//   ffiStable=false, every workspace module is already merged into
+//   this one LLVM module at LIR, and the product is an executable
+//   with no dynamic-loading or exported-Cat-symbol surface.
+//   Internalizing shared definitions therefore changes no
+//   observable contract; address-taken functions (closure thunks,
+//   drop/show helpers) stay live through their uses.
+std::unordered_set<std::string> collectUsedNames(const llvm::Module& module) {
+    std::unordered_set<std::string> names;
+    for (const char* listName : {"llvm.used", "llvm.compiler.used"}) {
+        const auto* list = module.getNamedGlobal(listName);
+        if (!list || !list->hasInitializer()) continue;
+        const auto* array = llvm::dyn_cast<llvm::ConstantArray>(list->getInitializer());
+        if (!array) continue;
+        for (const llvm::Value* operand : array->operand_values()) {
+            if (const auto* value =
+                    llvm::dyn_cast<llvm::GlobalValue>(operand->stripPointerCasts())) {
+                names.insert(value->getName().str());
+            }
+        }
+    }
+    return names;
+}
+
+bool preserveWholeProgramSymbol(const llvm::GlobalValue& value,
+                                const std::unordered_set<std::string>& usedNames) {
+    const llvm::StringRef name = value.getName();
+    return name == "main" || name == "claw.runtime.stack_guard.install" ||
+           name == "claw.runtime.internal.stack_guard_handler" ||
+           name.starts_with("llvm.") || usedNames.contains(name.str());
+}
+
+} // namespace
+
+std::string finishNativeModule(
+    std::unique_ptr<llvm::Module> module,
+    const std::filesystem::path& output,
+    bool optimize,
+    std::optional<std::string> preserved_ir) {
+    const NativeTarget target = createNativeTarget(optimize);
+    const bool hadLayout = prepareModule(*module, target);
     std::string verifiedIr;
     if (preserved_ir.has_value()) {
         // Keep Cat's inspectable pre-optimization IR spelling stable. LLVM's
@@ -122,71 +251,51 @@ std::string finishNativeModule(
         // text under this layout.
         verifiedIr = std::move(*preserved_ir);
         if (!hadLayout) {
-            verifiedIr = "target datalayout = \"" + layout.getStringRepresentation() + "\"\n" + verifiedIr;
+            verifiedIr = "target datalayout = \"" + target.layout.getStringRepresentation() + "\"\n" + verifiedIr;
         }
     } else {
         // Direct path artifact contract: verified printer output.
-        llvm::raw_string_ostream stream(verifiedIr);
-        module->print(stream, nullptr);
-        stream.flush();
+        verifiedIr = printModule(*module);
     }
 
     if (optimize) {
-        llvm::LoopAnalysisManager loops;
-        llvm::FunctionAnalysisManager functions;
-        llvm::CGSCCAnalysisManager callGraph;
-        llvm::ModuleAnalysisManager modules;
-        llvm::PassBuilder builder(machine.get());
-        builder.registerModuleAnalyses(modules);
-        builder.registerCGSCCAnalyses(callGraph);
-        builder.registerFunctionAnalyses(functions);
-        builder.registerLoopAnalyses(loops);
-        builder.crossRegisterProxies(loops, functions, callGraph, modules);
-        auto pipeline = builder.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O2);
-        pipeline.run(*module, modules);
-        verify(*module);
+        runOptimizationPipeline(*module, *target.machine, false);
     }
+    emitObject(*module, *target.machine, output);
+    return verifiedIr;
+}
 
-    llvm::SmallVector<char, 0> bytes;
-    llvm::raw_svector_ostream stream(bytes);
-    llvm::legacy::PassManager passes;
-    if (machine->addPassesToEmitFile(passes, stream, nullptr, llvm::CodeGenFileType::ObjectFile)) {
-        throw std::runtime_error("Cat LLVM target cannot emit native objects.");
+std::string finishWholeProgramModule(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime,
+    const std::filesystem::path& output) {
+    const NativeTarget target = createNativeTarget(true);
+    prepareModule(*program, target);
+    // The .ll artifact stays the verified program-only IR, exactly
+    // what the debug two-object path writes; the merge below is a
+    // release code-generation step, not a new artifact spelling.
+    std::string verifiedIr = printModule(*program);
+    prepareModule(*runtime, target);
+    llvm::Linker linker(*program);
+    if (linker.linkInModule(std::move(runtime))) {
+        throw std::runtime_error(
+            "Cat whole-program link of program and runtime LLVM modules failed; "
+            "no fallback to separate objects was attempted.");
     }
-    passes.run(*module);
-    if (bytes.empty()) throw std::runtime_error("Cat LLVM emitted an empty native object.");
-    publishObject(output, bytes);
+    verify(*program);
+    const auto usedNames = collectUsedNames(*program);
+    llvm::internalizeModule(*program, [&usedNames](const llvm::GlobalValue& value) {
+        return preserveWholeProgramSymbol(value, usedNames);
+    });
+    runOptimizationPipeline(*program, *target.machine, true);
+    emitObject(*program, *target.machine, output);
     return verifiedIr;
 }
 
 std::string printVerifiedNativeModule(std::unique_ptr<llvm::Module> module) {
-    initializeNativeTarget();
-    const llvm::Triple expected{std::string(nativeTargetTriple())};
-    if (module->getTargetTriple() != expected || expected.getArch() != llvm::Triple::x86_64 ||
-        !expected.isOSLinux() || !expected.isOSBinFormatELF()) {
-        throw std::runtime_error("Cat LLVM object target must match native Linux x86_64 ELF.");
-    }
-    std::string targetError;
-    const auto* target = llvm::TargetRegistry::lookupTarget(expected, targetError);
-    if (!target) throw std::runtime_error("Cannot resolve Cat LLVM target: " + targetError);
-    llvm::TargetOptions options;
-    std::unique_ptr<llvm::TargetMachine> machine(target->createTargetMachine(
-        expected, "generic", "", options, llvm::Reloc::PIC_, std::nullopt,
-        llvm::CodeGenOptLevel::None));
-    if (!machine) throw std::runtime_error("Cannot create Cat LLVM TargetMachine.");
-    const auto layout = machine->createDataLayout();
-    const bool hadLayout = !module->getDataLayoutStr().empty();
-    if (!layout.isLittleEndian() || layout.getPointerSizeInBits() != 64 ||
-        (hadLayout && module->getDataLayout() != layout)) {
-        throw std::runtime_error("Cat LLVM object DataLayout is incompatible with its native target.");
-    }
-    module->setDataLayout(layout);
-    verify(*module);
-    std::string ir;
-    llvm::raw_string_ostream stream(ir);
-    module->print(stream, nullptr);
-    stream.flush();
-    return ir;
+    const NativeTarget target = createNativeTarget(false);
+    prepareModule(*module, target);
+    return printModule(*module);
 }
 
 } // namespace claw::codegen

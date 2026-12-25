@@ -1,0 +1,10 @@
+// The result points into the move-capture environment of `f`;
+// rebinding `f` drops that environment under the live result.
+fn main() -> Int32 {
+    var text = "owned-env".to_string()
+    var f = move || text.as_str()
+    val part = f()
+    f = || "static text"
+    println(part)
+    return 0
+}

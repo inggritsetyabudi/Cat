@@ -1,0 +1,69 @@
+// Closure-environment provenance, legal shapes: a result that
+// may point into a move-capture environment is used before the
+// closure slot is rebound; a static result survives
+// rebinding the slot because it roots at static text, not
+// the environment. (The borrow-capture pair is check-only:
+// that closure shape is staged in the native backend.) A foreign scalar
+// call under a live borrow binds no owner.
+foreign c {
+    fn abs(value: Int32) -> Int32
+}
+
+shape Holder { f: fn() -> Str, name: String }
+
+fn identity[T](value: T) -> T { return value }
+
+fn main() -> Int32 {
+    var text = "owned-env".to_string()
+    var f = move || text.as_str()
+    val part = f()
+    println(part)
+    f = || "static"
+    println(f())
+
+    var g: fn() -> Str = || "static-text"
+    val sp = g()
+    g = || "other"
+    println(sp)
+
+    var held = "held-env".to_string()
+    var holder = Holder { f: move || held.as_str(), name: "n".to_string() }
+    val hp = holder.f()
+    holder.name = "m".to_string()
+    println(hp)
+    println(holder.name.as_str())
+
+    var imm = "immediate".to_string()
+    println((move || imm.as_str())())
+
+    var a = "left".to_string()
+    var b = "right".to_string()
+    var m = if a.len() == 4 { move || a.as_str() } else { move || b.as_str() }
+    val mp = m()
+    println(mp)
+    m = || "done"
+    println(m())
+
+    var idt = "identity".to_string()
+    var idf = identity(move || idt.as_str())
+    val ip = idf()
+    println(ip)
+    idf = || "done"
+    println(idf())
+
+    var fs: Vec[fn() -> Int32] = vec[move || 41]
+    val popped = fs.pop()
+    fs.push(move || 1)
+    pick popped {
+        Some(pf) { println(pf() + 1) }
+        None { println(0) }
+    }
+
+    var live = "live".to_string()
+    val view = live.as_str()
+    raw {
+        println(abs(0 - 7))
+    }
+    println(view)
+    return 0
+}

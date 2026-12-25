@@ -15,6 +15,18 @@ find_package(Threads REQUIRED)
 # by name: -DCLAW_WITHOUT_LLVM=ON (frontend only; build/run are
 # rejected, check/fmt/doc/inspection commands keep working).
 option(CLAW_WITHOUT_LLVM "Build the explicit no-LLVM frontend-only variant (no native backend)" OFF)
+# Coverage-guided fuzz harness (libFuzzer over the frontend check
+# pipeline, compiler/claw_tests/fuzz/fuzz_check.cpp). Opt-in and
+# meant for a dedicated build directory (build-fuzz): enabling it
+# instruments claw_frontend with SanitizerCoverage + ASan/UBSan in
+# that build, which the product and no-LLVM builds must never
+# carry. Requires Clang (libFuzzer ships with it; no extra
+# dependency). The gate form is the coverage-fuzz-gate ctest:
+# fixed seed, fixed run count, generated seed corpus.
+option(CLAW_BUILD_FUZZ_HARNESS "Build the libFuzzer frontend harness (dedicated build directory; instruments claw_frontend)" OFF)
+if(CLAW_BUILD_FUZZ_HARNESS AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    message(FATAL_ERROR "CLAW_BUILD_FUZZ_HARNESS=ON requires Clang (libFuzzer); configure a dedicated build directory with -DCMAKE_CXX_COMPILER=clang++")
+endif()
 set(CLAW_WITH_LLVM ON)
 if(CLAW_WITHOUT_LLVM)
     set(CLAW_WITH_LLVM OFF)
@@ -38,9 +50,41 @@ endif()
 include(compiler/claw_cmake/FrontendSources.cmake)
 add_library(claw_frontend ${CLAW_FRONTEND_SOURCES})
 target_include_directories(claw_frontend PUBLIC compiler)
+if(CLAW_BUILD_FUZZ_HARNESS)
+    # Instrument the frontend itself: coverage feedback and the
+    # sanitizers must see the code under test, not only the
+    # harness translation unit. -fno-sanitize-recover=all makes a
+    # UBSan report a finding instead of a printed warning the
+    # campaign would walk past. trace-cmp/indirect-calls are off:
+    # their operands include pointer-derived values, so ASLR
+    # alone changed the auto-dictionary and the campaign between
+    # runs (measured cov drift on identical seed/runs); counter
+    # coverage only keeps the pinned-seed gate replayable on the
+    # same binary. A longer exploratory campaign that wants the
+    # comparison dictionary can drop the -fno- flag in its own
+    # build directory and accept non-replayable evolution.
+    target_compile_options(claw_frontend PRIVATE
+        -fsanitize=fuzzer-no-link,address,undefined
+        -fno-sanitize-coverage=trace-cmp,indirect-calls
+        -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_executable(claw-fuzz-check
+        compiler/claw_tests/fuzz/fuzz_check.cpp)
+    target_compile_options(claw-fuzz-check PRIVATE
+        -fsanitize=fuzzer,address,undefined
+        -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    target_link_options(claw-fuzz-check PRIVATE
+        -fsanitize=fuzzer,address,undefined)
+    target_link_libraries(claw-fuzz-check PRIVATE claw_frontend)
+endif()
 
 include(compiler/claw_cmake/DriverSources.cmake)
 add_executable(claw ${CLAW_DRIVER_SOURCES})
+if(CLAW_BUILD_FUZZ_HARNESS)
+    # The instrumented frontend is linked into claw in this build
+    # directory; it needs the sanitizer runtimes at link time even
+    # though the driver sources are not coverage-instrumented.
+    target_link_options(claw PRIVATE -fsanitize=address,undefined)
+endif()
 
 # MIR CFG/validation/drop-dataflow unit tests over hand-built MIR.
 # Frontend-only, so both build variants register it.
@@ -81,6 +125,21 @@ if(BUILD_TESTING)
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/property-fuzz-gate-artifacts"
         ${claw_fuzz_gate_mode})
     set_tests_properties(property-fuzz-gate PROPERTIES TIMEOUT 600)
+    if(CLAW_BUILD_FUZZ_HARNESS)
+        # Coverage-guided complement: libFuzzer over the frontend
+        # check pipeline, fixed seed and run count, seed corpus
+        # generated from the property gate's valid sources. Only
+        # registered in the dedicated harness build; the product
+        # and no-LLVM gates are unchanged.
+        add_test(NAME coverage-fuzz-gate COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/compiler/claw_tests/fuzz/run_coverage_fuzz_gate.py"
+            --harness "$<TARGET_FILE:claw-fuzz-check>"
+            --artifacts "${CMAKE_CURRENT_BINARY_DIR}/coverage-fuzz-gate-artifacts")
+        set_tests_properties(coverage-fuzz-gate PROPERTIES TIMEOUT 360)
+        # Same sanitizer link requirement as claw above.
+        target_link_options(claw-mir-analysis-tests PRIVATE
+            -fsanitize=address,undefined)
+    endif()
     # CI builds the claw target before ctest; keep the registered test
     # executable present for that workflow.
     add_dependencies(claw claw-mir-analysis-tests)

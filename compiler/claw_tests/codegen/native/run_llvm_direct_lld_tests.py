@@ -203,24 +203,67 @@ def main() -> int:
                 runner.results["cases"][f"{mode}/{name}"] = "exact"
         check_elf(runner, runner.artifacts / "lld-debug-single-file.exe")
 
-        # Release LLVM/LLD dead-code elimination (25 Des 2026):
-        # function/data sections + --gc-sections must actually drop
-        # unreachable runtime helpers from a scalar release binary,
-        # while the stack guard root survives. Debug keeps the full
-        # runtime. This is link-time DCE, distinct from Cat's
-        # CAT0301 frontend dead-code diagnostic.
+        # Release whole-program LLVM (25 Des 2026): program+runtime
+        # merge into one module, internalize except the audited
+        # preserve list, globaldce + O2, function/data sections and
+        # LLD --gc-sections. Unreachable runtime helpers must be gone
+        # from a scalar release binary, the stack guard must survive
+        # (its fatal message; install/handler may inline into main,
+        # so the symbol name is not the root proof -- the stack
+        # guard suite proves the behaviour), and debug keeps the
+        # full separate runtime. This is backend DCE, distinct from
+        # Cat's CAT0301 frontend dead-code diagnostic.
         release_bytes = (runner.artifacts / "lld-release-single-file.exe").read_bytes()
         debug_bytes = (runner.artifacts / "lld-debug-single-file.exe").read_bytes()
         for dropped in (b"claw.runtime.arena.new", b"claw.runtime.string.alloc",
                         b"claw.runtime.closure.alloc"):
             if dropped in release_bytes:
-                raise Failure(f"release gc-sections kept unreachable {dropped!r}")
+                raise Failure(f"release whole-program kept unreachable {dropped!r}")
             if dropped not in debug_bytes:
                 raise Failure(f"debug binary unexpectedly dropped {dropped!r}")
-        if b"claw.runtime.stack_guard.install" not in release_bytes:
-            raise Failure("release gc-sections dropped the stack guard root")
-        runner.results["release-gc-sections"] = (
-            "unreachable runtime helpers dropped, stack guard kept")
+        if b"fatal: stack overflow" not in release_bytes:
+            raise Failure("release whole-program dropped the stack guard")
+        if b"claw.runtime.stack_guard.install" not in debug_bytes:
+            raise Failure("debug binary lost the stack guard install root")
+        # Preserve-list proof on the release objects themselves:
+        # the only defined global symbols may be `main` (CRT root)
+        # and the stack guard install root; every other Cat/runtime
+        # definition is internalized (local) or globaldce'd away,
+        # and foreign c declarations stay undefined for LLD/libc.
+        nm = shutil.which("nm")
+        if nm is None:
+            runner.results["release-whole-program"] = (
+                "unreachable runtime dropped, stack guard kept; "
+                "nm unavailable, preserve list unchecked")
+        else:
+            for case in ("single-file", "string-owner", "arena-heap",
+                         "foreign-c-scalar"):
+                obj = runner.artifacts / f"lld-release-{case}.exe.cat.o"
+                out = subprocess.run([nm, str(obj)], text=True,
+                                     capture_output=True, timeout=30)
+                if out.returncode != 0:
+                    raise Failure(f"nm failed for {obj}: {out.stderr}")
+                defined_global = set()
+                undefined = set()
+                for line in out.stdout.splitlines():
+                    parts = line.split()
+                    if len(parts) == 3 and parts[1] in "TDBR":
+                        defined_global.add(parts[2])
+                    elif len(parts) == 2 and parts[0] == "U":
+                        undefined.add(parts[1])
+                allowed = {"main", "claw.runtime.stack_guard.install"}
+                if not defined_global <= allowed or "main" not in defined_global:
+                    raise Failure(
+                        f"release {case} object global symbols "
+                        f"{sorted(defined_global)} exceed preserve list")
+                if case == "foreign-c-scalar" and not (
+                        {"getauxval", "rand", "srand"} <= undefined):
+                    raise Failure(
+                        "release foreign-c-scalar object lost foreign "
+                        f"undefined symbols: {sorted(undefined)}")
+            runner.results["release-whole-program"] = (
+                "unreachable runtime dropped, stack guard kept, "
+                "object globals within preserve list, foreign undefined")
 
         # Product default: no --native-backend flag is llvm-direct-lld.
         # PATH holds only spies, so any external clang/linker use fails.

@@ -604,10 +604,105 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
 
     ResolvedType returnType;
     if (closure->bodyBlock) {
+        // Without an expected `fn` type, the closure's own
+        // returns determine each other exactly like sibling
+        // branches: a bare-case return defers until a concrete
+        // sibling return (or the tail) proves its type, and
+        // returns that disagree are one CAT0101. Agreement of
+        // bare cases alone determines nothing.
+        std::vector<Expr*> resultExprs;
+        if (!expectedFn) {
+            collectClosureResultExprs(closure, resultExprs);
+            for (size_t i = 0; i < resultExprs.size(); ++i) {
+                registerDeferredBareCase(resultExprs[i], i);
+            }
+        }
         returnType = analyzeBlockValue(
             closure->bodyBlock.get(),
             expectedFn ? &expectedReturn : nullptr);
-        if (returnType.name == "Never" && !expectedFn) {
+        if (!expectedFn && !resultExprs.empty()) {
+            std::vector<ResolvedType> resultTypes;
+            for (Expr* result : resultExprs) {
+                const ResolvedType* actual = lookupExprType(result);
+                resultTypes.push_back(actual ? *actual
+                                             : makeUnknownType());
+            }
+            resolveDeferredBranchTails(resultExprs, resultTypes,
+                                       "return");
+            // An implicit fall-through is a Unit result: an
+            // explicit `return 1` in one branch and no tail
+            // value is a mismatch, not an Int32 closure.
+            const bool hasTail = !closure->bodyBlock->statements.empty() &&
+                dynamic_cast<ExprStmt*>(
+                    closure->bodyBlock->statements.back().get()) &&
+                dynamic_cast<ExprStmt*>(
+                    closure->bodyBlock->statements.back().get())->expr;
+            const bool fallsThrough =
+                returnType.name != "Never" && !hasTail;
+            std::optional<ResolvedType> common;
+            const Expr* commonExpr = nullptr;
+            bool mismatchReported = false;
+            const auto consider = [&](const ResolvedType& raw,
+                                      const Expr* at) {
+                if (mismatchReported || raw.isUnknown() ||
+                    raw.isOpaqueExternal() || raw.name == "Never") {
+                    return;
+                }
+                const ResolvedType candidate =
+                    normalizeInferredLiteralType(raw);
+                if (!common.has_value()) {
+                    common = candidate;
+                    commonExpr = at;
+                    return;
+                }
+                if (sameType(*common, candidate) ||
+                    canAssignType(candidate, *common)) {
+                    return;
+                }
+                if (canAssignType(*common, candidate)) {
+                    common = candidate;
+                    commonExpr = at;
+                    return;
+                }
+                reportError(
+                    at ? static_cast<const AstNode*>(at)
+                       : static_cast<const AstNode*>(closure),
+                    "Closure returns " + candidate.describe() +
+                        " here, but another return produces " +
+                        common->describe() +
+                        ". Hint: every return and the tail of a "
+                        "closure must produce one type; make this "
+                        "return `" +
+                        common->describe() +
+                        "`, or change the other returns to `" +
+                        candidate.describe() + "`.",
+                    "CAT0101");
+                mismatchReported = true;
+                (void)commonExpr;
+            };
+            for (size_t i = 0; i < resultExprs.size(); ++i) {
+                // A result that was never reached (after a
+                // terminating statement) carries no type and
+                // determines nothing.
+                if (lookupExprType(resultExprs[i])) {
+                    consider(resultTypes[i], resultExprs[i]);
+                }
+            }
+            if (fallsThrough) {
+                consider(makePlainType("Unit"), nullptr);
+            }
+            if (common.has_value()) {
+                returnType = *common;
+            } else if (returnType.name == "Never") {
+                const bool anyUnknown = std::any_of(
+                    resultTypes.begin(), resultTypes.end(),
+                    [](const ResolvedType& type) {
+                        return type.isUnknown();
+                    });
+                returnType = anyUnknown ? makeUnknownType()
+                                        : makePlainType("Unit");
+            }
+        } else if (returnType.name == "Never" && !expectedFn) {
             std::vector<ResolvedType> returned;
             collectReturnTypes(*this, closure->bodyBlock.get(), returned);
             for (const ResolvedType& candidate : returned) {
@@ -704,14 +799,19 @@ ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
         if (!part.expr) {
             continue;
         }
-        const ResolvedType partType = analyzeExpr(part.expr.get());
+        ResolvedType partType;
+        const bool bareShowHandled =
+            analyzeBareCaseShowContext(part.expr.get(), partType, false);
+        if (!bareShowHandled) {
+            partType = analyzeExpr(part.expr.get());
+        }
         if (partType.isOpaqueExternal()) {
             reportError(
                 part.expr.get(),
                 opaqueExternalValueUseMessage(partType, "f-string interpolation"), "CAT0115");
             continue;
         }
-        if (!typeHasShow(partType)) {
+        if (!partType.isUnknown() && !typeHasShow(partType)) {
             const std::string builtin_hint =
                 noShowDefaultHint(partType, "Show");
             reportError(

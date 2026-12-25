@@ -1,0 +1,10 @@
+// Ambiguous Show position: both choices declaring `none`
+// implement `Show`, so `println` selects neither candidate.
+@derive(Show)
+choice Shape { none other }
+@derive(Show)
+choice Signal { none level(Int32) }
+fn main() -> Int32 {
+    println(none)
+    return 0
+}

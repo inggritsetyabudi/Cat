@@ -124,8 +124,23 @@ ditemukan audit sudah ditutup dan menjadi fixture regresi:
    dan pemanggil mengikat tepat owner-owner itu — mutasi
    input non-sumber selagi carrier hidup sah, mutasi sumber
    mana pun ditolak. Walk ekspor membuktikan may-set yang
-   sama lintas modul. Sumber yang tidak terbukti — metode
-   kontrak tanpa badan, ekspor yang walk-nya gagal, closure,
+   sama lintas modul. Sejak slice subset kontrak 25 Des
+   2026 dispatch bound membawa persamaan sumbernya: di
+   definisi generik ringkasannya tetap konservatif semua
+   input bertipe borrow (harus berlaku untuk semua impl),
+   tetapi di instansiasi konkret atau parsial subset
+   eksaknya dibuktikan dari persamaan badan implementasi
+   tunggal yang dipilih overlap rule — termasuk impl
+   generik, forwarding generik bersarang, rekursi, operator
+   bound, dan persamaan ekspor share lintas modul — jadi
+   mutasi input yang implementasi terpilih tidak pernah
+   kembalikan sah, sedangkan mutasi/move sumber terpilih
+   tetap ditolak. Persempitan hanya dari bukti badan impl:
+   dispatch yang tidak teresolusi ke tepat satu impl, impl
+   yang persamaannya tidak terbukti, dan input tak dikenal
+   yang terpilih persamaan semuanya jatuh ke himpunan
+   konservatif lengkap, bukan subset tebakan. Sumber yang
+   tidak terbukti — ekspor yang walk-nya gagal, closure,
    foreign — tetap konservatif: semua kandidat owner
    (receiver + argumen bertipe borrow) terikat sampai
    pemakaian terakhir view, himpunan yang sama yang
@@ -648,13 +663,40 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    kembaran `--release`, ditambah trap bernama dari `Hash`/
    `Equal` manual yang menjebak (overflow `UInt64` saat
    insert/probe, bagi-nol saat insert duplikat) di kedua mode,
-   serta mutasi atas sumber sah baru itu. Mutan yang diterima
-   tetap hanya di-build, tidak dieksekusi.
-   Ini bukan kampanye fuzzing coverage-guided/berkelanjutan: seed
-   dan jumlah kasus tetap agar selesai di CI dan kegagalan dapat
-   direproduksi persis; cakupan di luar keluarga generator dan
-   mutasi moderat itu tidak diklaim. Fixture regresi seed lama juga
-   tetap ada di suite frontend (mis. input hang seed 20261217).
+   serta mutasi atas sumber sah baru itu. Lane ketiga 25 Des 2026
+   (850 → 922 kasus, 850 pertama byte-identik) menutup residual
+   kunci choice/generik hash-konstan: kunci `choice` manual
+   (`Equal` membedakan varian lalu id, tag owned di luar `Equal`,
+   `alpha(k)`/`beta(k)` hidup berdampingan, duplikat alpha
+   mempertahankan tag tersimpan) dan kunci generik `Wrap[T]`
+   ber-impl `Hash`/`Equal` tak bersyarat atas `T` (hanya id yang
+   membedakan; `Wrap[String]`/`Wrap[Int32]`/zero-size
+   `Wrap[Empty]`/bersarang `Wrap[Vec[String]]` dan
+   `Wrap[Wrap[String]]`) melawan model Python, tiap kasus exact
+   debug + kembaran `--release`, trap bernama `Hash`/`Equal`
+   manual choice/generik di kedua mode, serta mutasi atas sumber
+   sah baru itu. Mutan yang diterima tetap hanya di-build, tidak
+   dieksekusi.
+   Pasangan coverage-guided-nya sejak lane yang sama:
+   `compiler/claw_tests/fuzz/fuzz_check.cpp` (harness libFuzzer
+   atas lex/parse/sema/ownership/MIR/LIR, ASan/UBSan no-recover,
+   hanya penolakan berkode `DiagnosticError` yang diharapkan;
+   crash/laporan sanitizer/hang adalah temuan berartefak) dengan
+   driver `run_coverage_fuzz_gate.py` (ctest `coverage-fuzz-gate`
+   di build khusus `build-fuzz` ber-`-DCLAW_BUILD_FUZZ_HARNESS=ON`
+   yang menginstrumentasi `claw_frontend`; juga di
+   `run_all_tests.sh` bila `CLAW_FUZZ_EXE` diisi, skip bersuara
+   bila tidak): seed kampanye dan jumlah input tetap tercatat,
+   korpus seed digenerate deterministik dari sumber sah gate
+   properti, direktori korpus tumbuh di temp bukan repo, dan
+   reproduksi kanonis temuan adalah artefaknya standalone.
+   Ini tetap bukan kampanye fuzzing berkelanjutan: seed dan
+   jumlah kasus/input tetap agar selesai di CI dan kegagalan
+   dapat direproduksi persis; codegen native di luar harness
+   (keadaan proses LLVM/LLD), dan cakupan di luar keluarga
+   generator, mutasi moderat, dan kampanye terpaku itu tidak
+   diklaim. Fixture regresi seed lama juga tetap ada di suite
+   frontend (mis. input hang seed 20261217).
 7. **Test case biasa** — fixture frontend terhitung (suite
    `compiler/claw_tests/semantic/run_frontend_tests.sh`), fixture
    native exact debug+release, matriks penerimaan
@@ -894,10 +936,12 @@ counterexample-nya menjadi fixture regresi bernama.
    multi-sumber (ringkasan may-set terbukti per parameter
    termasuk forwarding subset, rebind var, rekursi/forward
    reference lewat least fixpoint, dan ekspor share lewat
-   walk may-set; metode kontrak tanpa badan tetap
-   konservatif semua input bertipe borrow karena subset
-   eksaknya tidak dapat diketahui dari signature, dan
-   hasil closure/foreign tetap tak terbukti). False-reject lain di luar daftar itu mungkin
+   walk may-set; dispatch kontrak bound konservatif semua
+   input bertipe borrow di definisi generik, subset
+   eksaknya dibuktikan per instansiasi dari persamaan
+   badan implementasi tunggal, dispatch tak teresolusi
+   atau impl tak terbukti tetap konservatif, dan hasil
+   closure/foreign tetap tak terbukti). False-reject lain di luar daftar itu mungkin
    masih ada; false-reject tidak melanggar teorema, tetapi
    menekan pemakai ke workaround dan menandakan presisi analisis
    belum final — presisi yang sama yang, bila salah arah, menjadi

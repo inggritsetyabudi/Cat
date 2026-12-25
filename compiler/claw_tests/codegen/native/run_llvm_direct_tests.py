@@ -149,6 +149,18 @@ ADMITTED = {
     "bare-case-scrutinee-workspace": (
         FIXTURES / "revise_bare_case_scrutinee_workspace" / "main.cat",
         "1\n30\n3\n1\n1\n2\n1\n1\n1\n7\n0\n2\n1\n1\n5\n3\n7\n1\n9\n"),
+    # Bare-case receiver/closure/is inference: method arity/
+    # argument/payload, `is` tag, generic/sibling/return
+    # closure binders, comparison/operator operands, Show
+    # positions, generic choice bound by payload/method
+    # argument, shadow variable wins, shared choice across
+    # modules under an import alias. Exact debug and release.
+    "bare-case-receiver-closure-is-workspace": (
+        FIXTURES / "revise_bare_case_receiver_closure_is_workspace" / "main.cat",
+        "green\n2\n10\n5\nsignal\nnone\nsignal\non(7)\nSome(green)\n"
+        "blue\nfalse\nfalse\nfalse\nfalse\nfalse\ntrue\n2\n3\n"
+        "2\n2\nfalse\nfalse\nblue\ngreen\nblue\non(green)\n"
+        "green\ncrimson\nazure\nfalse\nfalse\ntrue\n3\ntrue\n"),
     "string-owner": (
         FIXTURES / "revise_string_owner.cat",
         "static literal\nstatic literal\nstatic literal\nstatic literal\n"
@@ -1162,6 +1174,18 @@ ADMITTED = {
     "borrow-return-merge-workspace": (
         FRONTEND / "revise_borrow_return_merge_workspace" / "main.cat",
         "32\n33\n33\n35\n40\n"),
+    # Contract-bound subset per instantiation (25 Des
+    # 2026): Holder/Selfish/Staticish/Box/nested/recursive/
+    # operator/Str/temporary/by-value/scrutinee/merge/alias
+    # non-source mutation exact in both modes.
+    "borrow-return-contract-subset": (
+        FRONTEND / "revise_borrow_return_contract_subset.cat",
+        "30\n23\n42\n32\n28\n43\n34\n35\n71\n10\n11\n36\n"
+        "60\n37\n30\n20\n30\n38\n39\n20\n55\n40\n41\n42\n53\n"),
+    "borrow-return-contract-subset-workspace": (
+        FRONTEND / "revise_borrow_return_contract_subset_workspace"
+        / "main.cat",
+        "30\n23\n31\n32\n33\n"),
     # Stamped provenance sources (25 Des 2026): operator
     # Str/Maybe[Span]/static/scan results, a merged operator
     # carrier, a by-value operator temporary, scoped field
@@ -1176,6 +1200,16 @@ ADMITTED = {
     "borrow-carrier-merge-audit-legal": (
         FRONTEND / "revise_borrow_carrier_merge_audit_legal.cat",
         "1\n11\n28\n9\n9\n1\n10\n20\n39\n7\n"),
+    # Closure-environment provenance (25 Des 2026): move-env
+    # result before rebind, static result across slot
+    # rebind, holder field disjoint mutation, immediate
+    # transient, merge/identity closure, pop-then-push, and a
+    # foreign scalar under a live borrow, exact in both modes.
+    "borrow-closure-env-provenance": (
+        FRONTEND / "revise_borrow_closure_env_provenance.cat",
+        "owned-env\nstatic\nstatic-text\n"
+        "held-env\nm\nimmediate\nleft\ndone\nidentity\ndone\n"
+        "42\n7\nlive\n"),
 }
 # Bounds defects are named traps in every mode, like integer
 # overflow: the runtime defect function prints the exact fatal

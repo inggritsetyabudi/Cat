@@ -92,13 +92,65 @@ tidak bisa lahir darinya, builtin borrow-return ber-stamp
 receiver eksak/statis/`Default`), dan root yang diketahui
 dari provenance parsial tetap dicek konflik; rebind carrier
 dari nilai tak dikenal ber-root slot temporary tidak
-membersihkan root sebelumnya (union konservatif). Residual
-lapisan MIR yang dijaga frontend pada probe: capture owned
-+ carrier campuran pada closure `move` (hasil call yang
-meminjam environment owned hanya terwakili root carrier),
-dan closure ber-capture carrier di dalam kontainer
-(`Vec[fn]` pop — frontend menolak pasangan berbahayanya,
-untracked 0, provenance kontainer-of-fn tidak ditambah). Sweep
+membersihkan root sebelumnya (union konservatif).
+Environment closure dilacak sejak 25 Des 2026 (slice
+provenance closure/foreign): capture `move` atas storage
+owned (String/Vec/shape/closure bersarang) adalah root
+environment anonim yang berpindah ke place pengadopsi
+(binding Fn/Maybe[Fn]/Vec[Fn]/field/payload), hasil call
+closure ber-root place receiver di samping root capture dan
+argumen borrow, dan root place itu ditekan hanya bila
+creation receiver terbukti tanpa environment owned (capture
+borrow/statis/plain/carrier saja — rebind slotnya tetap sah
+di bawah hasil yang hidup). Receiver tak dikenal (parameter,
+copy parameter, field/index, payload choice, hasil
+Arena/Pool `get`) ber-root slotnya konservatif dengan
+presisi path field. Memindahkan nilai Fn/kontainer Fn ke
+binding baru (`var owned = fs` dari parameter `Vec[fn(..)]`,
+`var g = f`, assign ke binding lama, slot hasil cabang)
+adalah transfer kepemilikan, bukan borrow slot sumber:
+root provenance sumber diwarisi target, root environment
+di slot sumber berpindah ke slot target (parameter tak
+dikenal ber-root slot target), root capture carrier tetap
+mengikat owner-nya sampai target di-rebind, dan root
+borrow temporary anonim tetap di belakang parent link
+sumber agar escape scoped carrier tidak hilang. Event
+`Move` hanya konflik dengan borrow yang ber-root di place
+yang dipindah itu sendiri, bukan owner yang hanya
+di-capture/di-borrow place tersebut; rebind/drop/mutasi
+slot target selagi hasil carrier hidup tetap konflik,
+sedangkan pop lalu push kontainer tetap sah karena
+environment elemen berpindah keluar bersama hasil pop.
+Literal `move` immediate yang hasilnya diikat binding
+adalah `temporary-borrow-escape`; pemakaian
+transient menunda drop environment temporary sampai
+konsumen hasil selesai. Capture campuran owned+carrier
+mencatat kedua root. Move-out elemen builtin (`Vec.pop`/
+`try_push`/`replace`, `Array.replace`, `Queue.pop`/
+`try_push`, `Map.insert`/`remove`) men-stamp environment
+hasil yang berpindah keluar kontainer — bukan root
+kontainer, jadi push sesudah pop tetap sah — dan
+`Default` pembawa Fn (`Maybe[fn(..)].default()` adalah
+`None`, kontainer Fn kosong) tercatat statis, jadi rebind
+dari keduanya melepas owner sebelumnya. Frontend cerminnya:
+pengetahuan environment per binding (terbukti tanpa
+environment / mungkin owned / tak dikenal) menambah token
+slot receiver pada hasil call closure, dan capture `move`
+atas carrier/view/Fn memindahkan token borrow-nya ke
+carrier closure (rebind melepas owner capture; closure
+yang di-return dengan capture carrier ditolak escape).
+Foreign tetap batas eksplisit: deklarasi hanya menerima
+skalar/Unit (`Maybe`/`fn`/`Str`/`String`/`raw CStr`/
+callback ditolak `CAT0115`), jadi hasil foreign tidak bisa
+melahirkan carrier borrow dan tidak di-stamp provenance
+carrier; call skalar foreign di bawah borrow hidup sah.
+Residual jujur: root capture elemen builtin tidak dinamai
+lapisan MIR (token frontend yang menjaga owner capture
+elemen pop/remove/replace), closure statis di
+field/parameter/kontainer tetap ber-root slot konservatif
+karena call site tidak tahu environment-nya, dan capture
+`move` atas borrowed storage masih staged di backend
+native (soundness check/MIR bukan lowering selesai). Sweep
 ulang slice closure-call: 1.223 file korpus, 465 mencapai MIR,
 untracked 0, terlacak 830, definite hanya fixture konflik
 yang disengaja + escape closure yang diketahui.
@@ -134,10 +186,11 @@ tidak pernah di-drop). Pemakaian transient di dalam
 statement/pick/scan pembuatnya tetap sah; closure yang
 menangkap payload pick temporary lalu hasilnya di-assign ke
 binding luar juga tertangkap sebagai rebind carrier tak
-terlacak. Residual jujur: `claw check` belum menjalankan
-gerbang MIR (konflik hasil call closure dan escape ini baru
-ditolak saat build/lir), dan presisi provenance closure
-per-literal masih may-set konservatif.
+terlacak. `claw check` menjalankan gerbang MIR yang sama
+sejak 24 Des 2026, jadi konflik/escape definite ini adalah
+error pengguna `CAT0202` di `check`; presisi provenance
+closure per-literal untuk receiver tak dikenal tetap
+may-set konservatif (root slot).
 
 Provenance kini flow-sensitive per titik program (24 Des 2026,
 menutup residual merge carrier `Some(view)`/`None`): dataflow

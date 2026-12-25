@@ -1,0 +1,8 @@
+// Binding the result of an immediate move-capture literal: the
+// environment temporary dies at the end of the statement.
+fn main() -> Int32 {
+    var text = "owned-env".to_string()
+    val part = (move || text.as_str())()
+    println(part)
+    return 0
+}

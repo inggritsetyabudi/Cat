@@ -187,14 +187,9 @@ bool OwnershipChecker::isStaticBorrowExpr(Expr* expr) const {
         // owner, like a proven static call.
         const FunctionSignature* signature =
             resolveOperatorSignature(binary);
-        const std::optional<size_t> sourceParam =
-            signature && signature->viewReturnSourceParam.has_value()
-                ? signature->viewReturnSourceParam
-                : signature ? signature->scopeReturnSourceParam
-                            : std::nullopt;
-        return signature && sourceParam.has_value() &&
-            *sourceParam == std::numeric_limits<size_t>::max() &&
-            signature->viewReturnSourceProven;
+        return signature && signature->viewReturnSourceProven &&
+            signature->hasViewReturnSourceSummary() &&
+            signature->viewReturnSources().empty();
     }
     if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
         const auto tail = [](const BlockStmt* block) -> Expr* {
@@ -303,6 +298,133 @@ std::optional<std::vector<Expr*>> callSourceInputExprs(
 
 } // namespace
 
+OwnershipChecker::ClosureEnvKnowledge
+OwnershipChecker::closureEnvKnowledgeOf(const Expr* expr) const {
+    if (!expr) {
+        return ClosureEnvKnowledge::Unknown;
+    }
+    const auto combine = [](ClosureEnvKnowledge left,
+                            ClosureEnvKnowledge right) {
+        if (left == ClosureEnvKnowledge::Unknown ||
+            right == ClosureEnvKnowledge::Unknown) {
+            return ClosureEnvKnowledge::Unknown;
+        }
+        if (left == ClosureEnvKnowledge::ProvenEnvMay ||
+            right == ClosureEnvKnowledge::ProvenEnvMay) {
+            return ClosureEnvKnowledge::ProvenEnvMay;
+        }
+        return ClosureEnvKnowledge::ProvenNoEnv;
+    };
+    if (const auto* closure =
+            dynamic_cast<const ClosureExpr*>(expr)) {
+        if (!closure->isMove) {
+            // Borrow captures root at their owners (tagged
+            // capture tokens), never at the closure slot.
+            return ClosureEnvKnowledge::ProvenNoEnv;
+        }
+        for (const ClosureCapture& capture : closure->captures) {
+            const auto found = varStates.find(capture.name);
+            if (found == varStates.end()) {
+                return ClosureEnvKnowledge::Unknown;
+            }
+            const ResolvedType& type = found->second.type;
+            if (type.isOwned() && !type.isPlain() &&
+                !type.isView() && !isBorrowCarrierType(type)) {
+                return ClosureEnvKnowledge::ProvenEnvMay;
+            }
+        }
+        return ClosureEnvKnowledge::ProvenNoEnv;
+    }
+    if (const auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
+        const auto found =
+            closureEnvKnowledgeByKey.find(ident->backendBindingKey);
+        return found == closureEnvKnowledgeByKey.end()
+            ? ClosureEnvKnowledge::Unknown
+            : found->second;
+    }
+    const auto branchTail = [](const BlockStmt* block) -> const Expr* {
+        if (!block || block->statements.empty()) return nullptr;
+        const auto* stmt =
+            dynamic_cast<const ExprStmt*>(block->statements.back().get());
+        return stmt ? stmt->expr.get() : nullptr;
+    };
+    if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+        return combine(
+            closureEnvKnowledgeOf(branchTail(ifExpr->thenBlock.get())),
+            closureEnvKnowledgeOf(branchTail(ifExpr->elseBlock.get())));
+    }
+    if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
+        ClosureEnvKnowledge result =
+            ClosureEnvKnowledge::ProvenNoEnv;
+        for (const PickBranch& branch : pick->branches) {
+            result = combine(
+                result,
+                closureEnvKnowledgeOf(branchTail(branch.body.get())));
+        }
+        return pick->branches.empty()
+            ? ClosureEnvKnowledge::Unknown
+            : result;
+    }
+    if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        // A returned closure's environment is owned by the
+        // returned value (a move capture inside the callee)
+        // or travels with an Fn argument it hands back; the
+        // adopting slot is the root either way. Only an
+        // argument proven no-env keeps the result proven.
+        ClosureEnvKnowledge result =
+            ClosureEnvKnowledge::ProvenEnvMay;
+        bool sawFnArg = false;
+        for (const auto& arg : call->args) {
+            if (typeContainsFnDeep(typeOfExpr(arg.get()))) {
+                const ClosureEnvKnowledge argKnowledge =
+                    closureEnvKnowledgeOf(arg.get());
+                result = sawFnArg ? combine(result, argKnowledge)
+                                  : argKnowledge;
+                sawFnArg = true;
+            }
+        }
+        return result;
+    }
+    if (const auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
+        ClosureEnvKnowledge result =
+            ClosureEnvKnowledge::ProvenNoEnv;
+        for (const auto& element : tuple->elements) {
+            if (typeContainsFnDeep(typeOfExpr(element.get()))) {
+                result = combine(
+                    result, closureEnvKnowledgeOf(element.get()));
+            }
+        }
+        return result;
+    }
+    if (const auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
+        ClosureEnvKnowledge result =
+            ClosureEnvKnowledge::ProvenNoEnv;
+        for (const auto& element : array->elements) {
+            if (typeContainsFnDeep(typeOfExpr(element.get()))) {
+                result = combine(
+                    result, closureEnvKnowledgeOf(element.get()));
+            }
+        }
+        return result;
+    }
+    if (const auto* shape =
+            dynamic_cast<const ShapeInitExpr*>(expr)) {
+        ClosureEnvKnowledge result =
+            ClosureEnvKnowledge::ProvenNoEnv;
+        for (const auto& field : shape->fields) {
+            if (typeContainsFnDeep(typeOfExpr(field.value.get()))) {
+                result = combine(
+                    result, closureEnvKnowledgeOf(field.value.get()));
+            }
+        }
+        return result;
+    }
+    if (const auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
+        return closureEnvKnowledgeOf(borrow->target.get());
+    }
+    return ClosureEnvKnowledge::Unknown;
+}
+
 std::optional<std::vector<BorrowToken>>
 OwnershipChecker::borrowCandidateSet(Expr* expr) const {
     if (!expr) return std::nullopt;
@@ -350,15 +472,39 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
             }
         }
         if (typeContainsFnDeep(it->second.type)) {
-            // A closure value's candidates are its captures;
-            // with no tagged capture token (a fn parameter, a
-            // non-capturing closure) the set is not proven
-            // here and merges stay conservative.
-            if (candidates.empty() ||
-                !borrowCandidatesUsable(candidates)) {
-                return std::nullopt;
+            // A closure value's candidates are its captures
+            // plus, when it may hold an owned environment,
+            // the closure slot itself: a call result may
+            // point into that environment, so dropping or
+            // rebinding the slot under the result conflicts.
+            // A proven no-environment literal (borrow, static,
+            // plain, or carrier-only captures) adds no slot
+            // root, so rebinding it under a live result stays
+            // legal. An unknown environment (parameter,
+            // payload) with no tagged captures stays unproven
+            // here and merges stay conservative; acquire adds
+            // the slot root conservatively.
+            const ClosureEnvKnowledge knowledge =
+                closureEnvKnowledgeOf(ident);
+            if (knowledge == ClosureEnvKnowledge::ProvenNoEnv) {
+                if (!borrowCandidatesUsable(candidates)) {
+                    return std::nullopt;
+                }
+                return candidates;
             }
-            return candidates;
+            if (knowledge == ClosureEnvKnowledge::ProvenEnvMay ||
+                !candidates.empty()) {
+                BorrowToken slot;
+                slot.rootName = ident->name;
+                slot.viewKind = "ref";
+                slot.rootBindingIdentity = it->second.bindingIdentity;
+                addBorrowCandidate(candidates, slot);
+                if (!borrowCandidatesUsable(candidates)) {
+                    return std::nullopt;
+                }
+                return candidates;
+            }
+            return std::nullopt;
         }
         if (it->second.lexicalBorrow.has_value()) {
             addBorrowCandidate(
@@ -453,22 +599,35 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
         if (!signature) {
             return std::nullopt;
         }
-        const std::optional<size_t> sourceParam =
-            signature->viewReturnSourceParam.has_value()
-                ? signature->viewReturnSourceParam
-                : signature->scopeReturnSourceParam;
-        if (sourceParam.has_value() &&
-            signature->viewReturnSourceProven) {
-            if (*sourceParam ==
-                std::numeric_limits<size_t>::max()) {
-                return std::vector<BorrowToken>{};
+        if (signature->viewReturnSourceProven &&
+            signature->hasViewReturnSourceSummary()) {
+            // The proven may-set names exactly the source
+            // operands (both, one, or none for a static
+            // return): bind those owners and no other, so
+            // mutating a non-source operand stays legal even
+            // when the other operand's provenance is unknown
+            // (an owned temporary receiver the resolved
+            // implementation never returns).
+            std::vector<BorrowToken> candidates;
+            for (const size_t source :
+                 signature->viewReturnSources()) {
+                if (source >= 2) {
+                    return std::nullopt;
+                }
+                const auto inputSet = borrowCandidateSet(
+                    source == 0 ? binary->left.get()
+                                : binary->right.get());
+                if (!inputSet.has_value()) {
+                    return std::nullopt;
+                }
+                for (const BorrowToken& token : *inputSet) {
+                    addBorrowCandidate(candidates, token);
+                }
             }
-            if (*sourceParam < 2) {
-                return borrowCandidateSet(
-                    *sourceParam == 0 ? binary->left.get()
-                                      : binary->right.get());
+            if (!borrowCandidatesUsable(candidates)) {
+                return std::nullopt;
             }
-            return std::nullopt;
+            return candidates;
         }
         std::vector<BorrowToken> candidates;
         bool known = true;
@@ -772,6 +931,15 @@ const FunctionSignature* OwnershipChecker::resolveOperatorSignature(
     if (!binary || !semantic) {
         return nullptr;
     }
+    // The signature semantic analysis recorded for this
+    // expression, specialized at its instantiation: a bound
+    // operator on a type parameter has no `Type.method`
+    // registry entry to find afterwards, and a generic
+    // implementation's exact subset lives only there.
+    if (const FunctionSignature* recorded =
+            semantic->lookupOperatorSignature(binary)) {
+        return recorded;
+    }
     std::string opMethod;
     if (binary->op == "+") opMethod = "add";
     else if (binary->op == "-") opMethod = "sub";
@@ -811,12 +979,8 @@ bool OwnershipChecker::operatorResultSourceUnproven(Expr* source) const {
     if (!signature) {
         return true;
     }
-    const std::optional<size_t> sourceParam =
-        signature->viewReturnSourceParam.has_value()
-            ? signature->viewReturnSourceParam
-            : signature->scopeReturnSourceParam;
-    return !(sourceParam.has_value() &&
-             signature->viewReturnSourceProven);
+    return !(signature->viewReturnSourceProven &&
+             signature->hasViewReturnSourceSummary());
 }
 
 const FunctionSignature* OwnershipChecker::resolveCallSignature(const Expr* callee) const {
@@ -1434,6 +1598,21 @@ void OwnershipChecker::duplicateClosureCaptureTokens(
 void OwnershipChecker::adoptClosureValue(const Expr* source,
                                          const std::string& carrierKey,
                                          size_t frameDepth) {
+    if (!carrierKey.empty()) {
+        const ClosureEnvKnowledge incoming =
+            closureEnvKnowledgeOf(source);
+        const auto existing =
+            closureEnvKnowledgeByKey.find(carrierKey);
+        if (existing == closureEnvKnowledgeByKey.end()) {
+            closureEnvKnowledgeByKey[carrierKey] = incoming;
+        } else if (existing->second ==
+                       ClosureEnvKnowledge::ProvenNoEnv &&
+                   incoming != ClosureEnvKnowledge::ProvenNoEnv) {
+            existing->second = incoming;
+        }
+        // ProvenEnvMay/Unknown never downgrade: another path
+        // may still hold the owned environment.
+    }
     // Clone first, remembering which token ids are the clones,
     // then kill every older token tagged with this carrier.
     std::unordered_set<size_t> before;
@@ -1600,8 +1779,8 @@ void OwnershipChecker::checkClosureCarrierScope(
                 "` is gone. Hint: keep the closure inside the "
                 "block where `" +
                 active.rootName +
-                "` lives, or write `move |...| ...` to take "
-                "ownership of the captures.");
+                "` lives, or capture the owning value with "
+                "`move` instead of a view of it.");
     };
     for (const auto& [ownerName, ownerState] : varStates) {
         (void)ownerName;
@@ -1815,6 +1994,127 @@ OwnershipChecker::acquireCarrierCandidateTokens(
             }
         }
     };
+    const std::function<void(Expr*)> collectCallee =
+        [&](Expr* callee) {
+        if (!callee) {
+            return;
+        }
+        if (auto* ident = dynamic_cast<IdentExpr*>(callee)) {
+            addCarrierTokens(ident->backendBindingKey);
+            // The receiver slot itself roots a result that may
+            // point into the closure environment, unless the
+            // binding proves no owned environment.
+            if (closureEnvKnowledgeOf(ident) !=
+                ClosureEnvKnowledge::ProvenNoEnv) {
+                const auto found = varStates.find(ident->name);
+                if (found != varStates.end()) {
+                    BorrowToken slot;
+                    slot.rootName = ident->name;
+                    slot.viewKind = "ref";
+                    slot.rootBindingIdentity =
+                        found->second.bindingIdentity;
+                    addCandidate(slot);
+                }
+            }
+            return;
+        }
+        if (dynamic_cast<MemberExpr*>(callee) ||
+            dynamic_cast<IndexExpr*>(callee)) {
+            // `holder.f()` / `fs[i]()`: the projection place
+            // is the environment root (field-path precision
+            // keeps disjoint field mutation legal), plus any
+            // capture tokens tagged on the root binding.
+            if (const auto path = resolveBorrowPath(callee)) {
+                addCandidate(*path);
+            }
+            const Expr* root = callee;
+            while (root) {
+                if (const auto* member =
+                        dynamic_cast<const MemberExpr*>(root)) {
+                    root = member->object.get();
+                } else if (const auto* index =
+                               dynamic_cast<const IndexExpr*>(root)) {
+                    root = index->object.get();
+                } else if (const auto* borrow =
+                               dynamic_cast<const BorrowExpr*>(root)) {
+                    root = borrow->target.get();
+                } else {
+                    break;
+                }
+            }
+            if (const auto* rootIdent =
+                    dynamic_cast<const IdentExpr*>(root)) {
+                addCarrierTokens(rootIdent->backendBindingKey);
+            }
+            return;
+        }
+        if (auto* ifExpr = dynamic_cast<IfExpr*>(callee)) {
+            for (BlockStmt* block :
+                 {ifExpr->thenBlock.get(), ifExpr->elseBlock.get()}) {
+                if (!block || block->statements.empty()) continue;
+                if (auto* tail = dynamic_cast<ExprStmt*>(
+                        block->statements.back().get())) {
+                    collectCallee(tail->expr.get());
+                }
+            }
+            return;
+        }
+        if (auto* pick = dynamic_cast<PickExpr*>(callee)) {
+            for (auto& branch : pick->branches) {
+                if (!branch.body || branch.body->statements.empty()) {
+                    continue;
+                }
+                if (auto* tail = dynamic_cast<ExprStmt*>(
+                        branch.body->statements.back().get())) {
+                    collectCallee(tail->expr.get());
+                }
+            }
+            return;
+        }
+        if (dynamic_cast<ClosureExpr*>(callee)) {
+            // Immediate literal: its capture tokens are the
+            // pending frame just created. An owned-environment
+            // literal has no named slot; binding its result
+            // is the MIR temporary-escape check's rejection.
+            if (!pendingClosureCaptureFrames.empty()) {
+                const std::unordered_set<size_t> pending(
+                    pendingClosureCaptureFrames.back().begin(),
+                    pendingClosureCaptureFrames.back().end());
+                for (const auto& [ownerName, ownerState] : varStates) {
+                    (void)ownerName;
+                    for (const BorrowToken& active :
+                         ownerState.activeBorrows) {
+                        if (pending.count(active.borrowId)) {
+                            addCandidate(active);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if (auto* call = dynamic_cast<CallExpr*>(callee)) {
+            // `identity(f)()`, `arena.get(id)()`: collect the
+            // closure-producing call's inputs (the handed-back
+            // closure, the arena/pool receiver place).
+            if (auto* member =
+                    dynamic_cast<MemberExpr*>(call->callee.get())) {
+                if (const auto path =
+                        resolveBorrowPath(member->object.get())) {
+                    addCandidate(*path);
+                }
+                if (auto* rootIdent = dynamic_cast<IdentExpr*>(
+                        member->object.get())) {
+                    addCarrierTokens(rootIdent->backendBindingKey);
+                }
+            }
+            for (auto& arg : call->args) {
+                if (typeContainsFnDeep(typeOfExpr(arg.get()))) {
+                    collectCallee(arg.get());
+                }
+            }
+            return;
+        }
+    };
     const std::function<void(Expr*)> collect = [&](Expr* current) {
         if (!current) {
             return;
@@ -1848,7 +2148,11 @@ OwnershipChecker::acquireCarrierCandidateTokens(
             if (const auto path = resolveBorrowPath(current)) {
                 addCandidate(*path);
             }
-            if (auto* calleeIdent =
+            if (!signature && !methodSignature.has_value()) {
+                // Closure call: captures plus the receiver
+                // environment place.
+                collectCallee(call->callee.get());
+            } else if (auto* calleeIdent =
                     dynamic_cast<IdentExpr*>(call->callee.get())) {
                 addCarrierTokens(calleeIdent->backendBindingKey);
             }
@@ -1873,6 +2177,42 @@ OwnershipChecker::acquireCarrierCandidateTokens(
                 if (isBorrowCarrierType(argType) ||
                     typeContainsFnDeep(argType)) {
                     collect(arg.get());
+                }
+            }
+            return;
+        }
+        if (auto* binary = dynamic_cast<BinaryExpr*>(current)) {
+            // An operator carrier whose candidate set stayed
+            // unknown (an operand provenance the set could
+            // not name): collect the proven source operands,
+            // or every borrow-typed operand when the set is
+            // the conservative bound-dispatch one. Collecting
+            // nothing left the binding unguarded, so mutating
+            // the source owner under a bound-operator result
+            // passed the frontend.
+            const FunctionSignature* signature =
+                resolveOperatorSignature(binary);
+            if (signature &&
+                isBorrowCarrierType(typeOfExpr(binary))) {
+                Expr* operands[2] = {binary->left.get(),
+                                     binary->right.get()};
+                if (signature->viewReturnSourceProven &&
+                    signature->hasViewReturnSourceSummary()) {
+                    for (const size_t source :
+                         signature->viewReturnSources()) {
+                        if (source < 2) {
+                            collect(operands[source]);
+                        }
+                    }
+                } else {
+                    for (Expr* operand : operands) {
+                        const ResolvedType operandType =
+                            typeOfExpr(operand);
+                        if (isBorrowCarrierType(operandType) ||
+                            typeContainsFnDeep(operandType)) {
+                            collect(operand);
+                        }
+                    }
                 }
             }
             return;

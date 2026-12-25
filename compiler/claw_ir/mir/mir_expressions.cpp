@@ -585,15 +585,26 @@ MirValue lowerExpr(
         const ResolvedType* leftResolvedType = sema.lookupExprType(binary->left.get());
         std::string leftTypeName = leftResolvedType ? leftResolvedType->name : std::string{};
         std::string fullMethodName = leftTypeName + "." + opMethod;
+        // The signature semantic analysis recorded for this
+        // expression wins: it is specialized at the
+        // instantiation, and a bound operator on a type
+        // parameter (`x + other` with `T: Adder`) has no
+        // `Type.method` registry entry at all -- without it
+        // the operator fell through to a plain binary
+        // instruction with no dispatch and no provenance.
         const FunctionSignature* opSignature =
-            opMethod.empty() ? nullptr : sema.lookupFunctionSignature(fullMethodName);
-        if (opSignature && leftResolvedType &&
-            !leftResolvedType->nominalIdentity.empty() &&
-            opSignature->receiverType.has_value() &&
-            !opSignature->receiverType->nominalIdentity.empty() &&
-            leftResolvedType->nominalIdentity !=
-                opSignature->receiverType->nominalIdentity) {
-            opSignature = nullptr;
+            opMethod.empty() ? nullptr
+                             : sema.lookupOperatorSignature(binary);
+        if (!opSignature && !opMethod.empty()) {
+            opSignature = sema.lookupFunctionSignature(fullMethodName);
+            if (opSignature && leftResolvedType &&
+                !leftResolvedType->nominalIdentity.empty() &&
+                opSignature->receiverType.has_value() &&
+                !opSignature->receiverType->nominalIdentity.empty() &&
+                leftResolvedType->nominalIdentity !=
+                    opSignature->receiverType->nominalIdentity) {
+                opSignature = nullptr;
+            }
         }
 
         if (binary->op == "is") {
@@ -673,22 +684,58 @@ MirValue lowerExpr(
             }
             std::string result = context.tempName();
             const std::string type = exprType(sema, expr);
-            std::vector<MirValue> args{left, right};
             const bool negate = binary->op == "!=";
             const bool ordering = opMethod == "compare";
             const std::string callType = ordering ? "Int32" : type;
+            // A bound dispatch or a generic implementation
+            // lowers exactly like the explicit generic method
+            // call: receiver in builtinReceiver, the explicit
+            // operand as the one argument, contract stamps
+            // for monomorphization to resolve the one
+            // admitted implementation after substitution. A
+            // concrete implementation is a direct call with
+            // both operands as arguments.
+            const bool genericDispatch =
+                opSignature &&
+                ((opSignature->identity.empty() &&
+                  !opSignature->contractName.empty()) ||
+                 !opSignature->typeParams.empty());
+            std::vector<MirValue> args =
+                genericDispatch ? std::vector<MirValue>{right}
+                                : std::vector<MirValue>{left, right};
             MirCallInst opCall{
                 result, fullMethodName, std::move(args), callType,
-                std::nullopt, std::nullopt, std::nullopt,
+                genericDispatch
+                    ? std::optional<std::string>("Generic.method")
+                    : std::nullopt,
+                std::nullopt,
+                genericDispatch
+                    ? std::optional<MirValue>(left)
+                    : std::nullopt,
                 opSignature ? opSignature->identity : std::string{}};
             if (opSignature) {
-                opCall.argParamKinds.push_back(
-                    opSignature->receiverType.has_value()
-                        ? mirPlaceKind(&*opSignature->receiverType)
-                        : MirPlaceKind::Unknown);
-                if (!opSignature->paramTypes.empty()) {
+                if (genericDispatch) {
+                    opCall.contractName = opSignature->contractName;
+                    opCall.contractIdentity =
+                        opSignature->contractIdentity;
+                    opCall.receiverParamKind =
+                        opSignature->receiverType.has_value()
+                            ? mirPlaceKind(
+                                  &*opSignature->receiverType)
+                            : MirPlaceKind::Unknown;
+                    if (!opSignature->paramTypes.empty()) {
+                        opCall.argParamKinds.push_back(mirPlaceKind(
+                            &opSignature->paramTypes.front()));
+                    }
+                } else {
                     opCall.argParamKinds.push_back(
-                        mirPlaceKind(&opSignature->paramTypes.front()));
+                        opSignature->receiverType.has_value()
+                            ? mirPlaceKind(&*opSignature->receiverType)
+                            : MirPlaceKind::Unknown);
+                    if (!opSignature->paramTypes.empty()) {
+                        opCall.argParamKinds.push_back(
+                            mirPlaceKind(&opSignature->paramTypes.front()));
+                    }
                 }
             }
             // An operator is an implicit method call, so a
@@ -712,26 +759,47 @@ MirValue lowerExpr(
                 !negate && !ordering;
             std::optional<size_t> operatorSource;
             if (operatorCarriesBorrow && opSignature) {
-                const std::optional<size_t> sourceParam =
-                    opSignature->viewReturnSourceParam.has_value()
-                        ? opSignature->viewReturnSourceParam
-                        : opSignature->scopeReturnSourceParam;
                 const bool sourceProven =
-                    opSignature->viewReturnSourceProven;
-                if (sourceParam.has_value() &&
-                    *sourceParam ==
-                        std::numeric_limits<size_t>::max() &&
-                    sourceProven) {
+                    opSignature->viewReturnSourceProven &&
+                    opSignature->hasViewReturnSourceSummary();
+                if (sourceProven &&
+                    opSignature->viewReturnSources().empty()) {
                     opCall.borrowStaticResult = true;
-                } else {
-                    if (sourceParam.has_value() &&
-                        *sourceParam < 2) {
-                        opCall.borrowSourceArg = *sourceParam;
-                        operatorSource = *sourceParam;
+                } else if (sourceProven) {
+                    // The whole proven may-set: both operands,
+                    // one, or (above) none. A generic dispatch
+                    // names the receiver through
+                    // borrowFromReceiver and the explicit
+                    // operand as argument 0, like the explicit
+                    // generic method call; a direct call names
+                    // operand indices into its two arguments.
+                    for (const size_t source :
+                         opSignature->viewReturnSources()) {
+                        if (source >= 2) {
+                            continue;
+                        }
+                        if (genericDispatch && source == 0) {
+                            opCall.borrowFromReceiver = true;
+                        } else {
+                            opCall.borrowSourceArgs.push_back(
+                                genericDispatch ? source - 1
+                                                : source);
+                        }
                     }
-                    opCall.borrowFromCandidateInputs =
-                        !sourceProven ||
-                        !opCall.borrowSourceArg.has_value();
+                    if (!opCall.borrowSourceArgs.empty()) {
+                        opCall.borrowSourceArg =
+                            opCall.borrowSourceArgs.front();
+                    }
+                    if (opSignature->viewReturnSources().size() ==
+                        1) {
+                        operatorSource =
+                            *opSignature->viewReturnSources().begin();
+                    }
+                } else {
+                    // Unproven (bound dispatch inside the
+                    // generic definition): the candidate
+                    // may-set of both borrow-typed operands.
+                    opCall.borrowFromCandidateInputs = true;
                 }
             }
             appendInst(context, blockIndex, std::move(opCall));
@@ -1081,7 +1149,19 @@ MirValue lowerExpr(
             args.push_back(std::move(loweredArg));
         }
         for (const auto& drop : closureReceiverDrops) {
-            appendUniqueTemporaryDrop(receiverPostCallDrops, drop);
+            // A closure result carrying a borrow may point into
+            // the receiver environment, so an owned receiver
+            // temporary (move literal, projection owner) drops
+            // with the result's consumer, not right after the
+            // call: `println((move || text.as_str())())` reads
+            // the environment through the result. Binding the
+            // result past the statement is still rejected by
+            // the MIR temporary-escape check.
+            if (closureCall && callResultCarriesBorrowedStorage) {
+                appendUniqueTemporaryDrop(returnedBorrowOwners, drop);
+            } else {
+                appendUniqueTemporaryDrop(receiverPostCallDrops, drop);
+            }
         }
         postCallDrops.insert(postCallDrops.begin(), receiverPostCallDrops.begin(), receiverPostCallDrops.end());
         const auto appendPostCallDrops = [&]() {
@@ -1253,6 +1333,23 @@ MirValue lowerExpr(
         // whose returns are all static borrows no owner.
         inst.borrowFromClosureInputs =
             closureCall && callResultCarriesBorrowedStorage;
+        // Builtin element move-out (pop/remove/replace and the
+        // try-push hand-back) transfers the element's closure
+        // environment out of the container with the result;
+        // stamp it so provenance roots at the adopting place,
+        // never at the container (pushing the container after
+        // a pop stays legal).
+        inst.borrowEnvResult = callBuiltinTag.has_value() &&
+            (*callBuiltinTag == "Vec.pop" ||
+             *callBuiltinTag == "Vec.try_push" ||
+             *callBuiltinTag == "Vec.replace" ||
+             *callBuiltinTag == "Array.replace" ||
+             *callBuiltinTag == "Queue.pop" ||
+             *callBuiltinTag == "Queue.try_push" ||
+             *callBuiltinTag == "Map.insert" ||
+             *callBuiltinTag == "Map.remove") &&
+            (type.find("fn(") != std::string::npos ||
+             callResultCarriesBorrowedStorage);
         const bool borrowSourceProven =
             (callableSignature &&
              callableSignature->viewReturnSourceProven) ||

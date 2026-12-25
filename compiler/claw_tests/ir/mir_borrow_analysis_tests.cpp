@@ -2183,6 +2183,289 @@ void testStampedProvenanceSources() {
            "rebind operator result to static releases operands");
     expect(untrackedOf(operatorRebind) == 0,
            "operator static rebind is tracked, not untracked");
+
+    // Closure-environment provenance: a move capture of owned
+    // storage lives in the environment, so the call result
+    // roots at the closure slot and dropping/rebinding the
+    // slot under the live result conflicts. A zero-capture
+    // (proven no-environment) closure result does not root at
+    // the slot, so the same rebind is clean. An unknown
+    // receiver (parameter/payload shape, no creation) roots
+    // at the slot conservatively.
+    const auto envClosureCall = [&](const std::string& result,
+                                    const std::string& calleeName,
+                                    const std::string& calleeKey) {
+        MirCallInst call;
+        call.result = result;
+        call.callee = calleeName;
+        call.builtinTag = "Closure.call";
+        MirValue receiver = value(calleeName, calleeKey);
+        receiver.type = "fn() -> Str";
+        receiver.placeKind = MirPlaceKind::Owned;
+        call.builtinReceiver = receiver;
+        call.borrowFromClosureInputs = true;
+        call.type = "Str";
+        call.span = IrSpan{26, 1};
+        return call;
+    };
+    MirCallInst createEnv;
+    createEnv.result = "%t1";
+    createEnv.callee = "closure";
+    createEnv.builtinTag = "Closure.create_move";
+    MirValue ownedCapture = owned("text", sourceKey);
+    ownedCapture.type = "String";
+    createEnv.args = {ownedCapture};
+    createEnv.type = "fn() -> Str";
+    createEnv.span = IrSpan{27, 1};
+    MirBindingInst envClosure = carrierBind("f", outKey, "%t1",
+                                            "fn() -> Str");
+    envClosure.placeKind = MirPlaceKind::Owned;
+    const MirFunction envBad = fn({block("entry", {
+        bindOwned("text", sourceKey), createEnv, envClosure,
+        envClosureCall("%t2", "f", outKey),
+        carrierBind("part", carrierKey, "%t2", "Str"),
+        drop("f", outKey), redefine("f", outKey),
+        useCarrier("part", carrierKey), ret(),
+    })});
+    expect(hasCode(allFindings(envBad), "drop-while-borrowed",
+                   MirFindingSeverity::Definite) ||
+               hasCode(allFindings(envBad), "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+           "rebind move-env closure slot under live result conflicts");
+    expect(untrackedOf(envBad) == 0,
+           "move-env closure result is tracked, not untracked");
+    const MirFunction envClean = fn({block("entry", {
+        bindOwned("text", sourceKey), createEnv, envClosure,
+        envClosureCall("%t2", "f", outKey),
+        carrierBind("part", carrierKey, "%t2", "Str"),
+        useCarrier("part", carrierKey),
+        drop("f", outKey), redefine("f", outKey),
+        useCarrier("f", outKey), ret(),
+    })});
+    expect(definite(allFindings(envClean)) == 0,
+           "move-env result used before slot rebind passes");
+
+    MirCallInst createStatic;
+    createStatic.result = "%t1";
+    createStatic.callee = "closure";
+    createStatic.builtinTag = "Closure.create_move";
+    createStatic.type = "fn() -> Str";
+    createStatic.span = IrSpan{28, 1};
+    const MirFunction staticClean = fn({block("entry", {
+        createStatic, envClosure,
+        envClosureCall("%t2", "f", outKey),
+        carrierBind("part", carrierKey, "%t2", "Str"),
+        drop("f", outKey), redefine("f", outKey),
+        useCarrier("part", carrierKey), ret(),
+    })});
+    expect(definite(allFindings(staticClean)) == 0,
+           "static closure result survives slot rebind");
+    expect(untrackedOf(staticClean) == 0,
+           "static closure result is tracked, not untracked");
+
+    MirBindingInst unknownClosure = carrierBind(
+        "f", outKey, "%t0", "fn() -> Str");
+    unknownClosure.placeKind = MirPlaceKind::Owned;
+    const MirFunction unknownBad = fn({block("entry", {
+        unknownClosure, envClosureCall("%t2", "f", outKey),
+        carrierBind("part", carrierKey, "%t2", "Str"),
+        drop("f", outKey), redefine("f", outKey),
+        useCarrier("part", carrierKey), ret(),
+    })});
+    expect(hasCode(allFindings(unknownBad), "drop-while-borrowed",
+                   MirFindingSeverity::Definite) ||
+               hasCode(allFindings(unknownBad),
+                       "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+           "rebind unknown closure slot under live result conflicts");
+
+    // Immediate move-env literal: binding the result escapes
+    // the temporary environment.
+    const MirFunction immediateBad = fn({block("entry", {
+        bindOwned("text", sourceKey), createEnv,
+        envClosureCall("%t2", "%t1", ""),
+        carrierBind("part", carrierKey, "%t2", "Str"),
+        useCarrier("part", carrierKey), ret(),
+    })});
+    expect(hasCode(allFindings(immediateBad),
+                   "temporary-borrow-escape",
+                   MirFindingSeverity::Definite),
+           "binding immediate move-env result escapes environment");
+
+    // Builtin element move-out and Fn-carrier Default: the
+    // environment transfers to the adopting binding (pop) or
+    // is payload-less static (Default), so rebinding releases
+    // the previous owner instead of keeping it bound.
+    MirCallInst pop;
+    pop.result = "%t1";
+    pop.callee = "fs.pop";
+    pop.builtinTag = "Vec.pop";
+    pop.builtinReceiver = owned("fs", otherKey);
+    pop.borrowEnvResult = true;
+    pop.type = "Maybe[fn() -> Int32]";
+    pop.span = IrSpan{29, 1};
+    const MirFunction popRelease = fn({block("entry", {
+        bindOwned("source", sourceKey), bindOwned("fs", otherKey),
+        borrowCall("%t0", "source", sourceKey,
+                   "Maybe[fn() -> Int32]"),
+        carrierBind("part", carrierKey, "%t0",
+                    "Maybe[fn() -> Int32]"),
+        pop,
+        carrierStore("part", carrierKey, "%t1",
+                     "Maybe[fn() -> Int32]"),
+        redefine("source", sourceKey),
+        useCarrier("part", carrierKey), ret(),
+    })});
+    expect(definite(allFindings(popRelease)) == 0,
+           "rebind Fn carrier from pop releases previous owner");
+    expect(untrackedOf(popRelease) == 0,
+           "pop Fn carrier is tracked, not untracked");
+
+    MirCallInst fnDefault;
+    fnDefault.result = "%t1";
+    fnDefault.callee = "Maybe.default";
+    fnDefault.builtinTag = "Default.default";
+    fnDefault.type = "Maybe[fn() -> Int32]";
+    fnDefault.span = IrSpan{30, 1};
+    const MirFunction defaultRelease = fn({block("entry", {
+        bindOwned("source", sourceKey),
+        borrowCall("%t0", "source", sourceKey,
+                   "Maybe[fn() -> Int32]"),
+        carrierBind("part", carrierKey, "%t0",
+                    "Maybe[fn() -> Int32]"),
+        fnDefault,
+        carrierStore("part", carrierKey, "%t1",
+                     "Maybe[fn() -> Int32]"),
+        redefine("source", sourceKey),
+        useCarrier("part", carrierKey), ret(),
+    })});
+    expect(definite(allFindings(defaultRelease)) == 0,
+           "rebind Fn carrier from Default releases previous owner");
+    expect(untrackedOf(defaultRelease) == 0,
+           "Default Fn carrier is tracked, not untracked");
+
+    // Fn ownership transfer (`var owned = fs` for a parameter
+    // Vec[fn(..)], `var g = f` for a parameter closure): the
+    // move transfers the environment provenance to the new
+    // binding instead of borrowing the source slot, so the
+    // transfer itself is clean, pop-then-push on the new
+    // container stays legal while the popped element is live,
+    // and rebinding/moving the new slot under a live call
+    // result still conflicts at the new slot.
+    const std::string transferKey = "$local.binding.5";
+    MirBindingInst containerTransfer =
+        moveBind("owned", outKey, "fs", otherKey);
+    containerTransfer.type = "Vec[fn() -> Int32]";
+    containerTransfer.init->type = "Vec[fn() -> Int32]";
+    MirCallInst popOwned;
+    popOwned.result = "%t3";
+    popOwned.callee = "owned.pop";
+    popOwned.builtinTag = "Vec.pop";
+    popOwned.builtinReceiver = owned("owned", outKey);
+    popOwned.borrowEnvResult = true;
+    popOwned.type = "Maybe[fn() -> Int32]";
+    popOwned.span = IrSpan{31, 1};
+    MirCallInst pushOwned;
+    pushOwned.callee = "owned.push";
+    pushOwned.builtinTag = "Vec.push";
+    pushOwned.builtinReceiver = owned("owned", outKey);
+    pushOwned.type = "Unit";
+    pushOwned.span = IrSpan{32, 1};
+    const MirFunction transferPopPush = fn({block("entry", {
+        bindOwned("fs", otherKey), containerTransfer, popOwned,
+        carrierBind("popped", carrierKey, "%t3",
+                    "Maybe[fn() -> Int32]"),
+        pushOwned, useCarrier("popped", carrierKey),
+        useCarrier("owned", outKey), ret(),
+    })});
+    expect(definite(allFindings(transferPopPush)) == 0,
+           "parameter Fn container transfer, pop, then push passes");
+    expect(untrackedOf(transferPopPush) == 0,
+           "transferred Fn container is tracked, not untracked");
+
+    MirBindingInst bareTransfer =
+        moveBind("g", outKey, "f", otherKey);
+    bareTransfer.type = "fn() -> Str";
+    bareTransfer.init->type = "fn() -> Str";
+    const MirFunction transferRebindBad = fn({block("entry", {
+        bindOwned("f", otherKey), bareTransfer,
+        envClosureCall("%t2", "g", outKey),
+        carrierBind("part", carrierKey, "%t2", "Str"),
+        drop("g", outKey), redefine("g", outKey),
+        useCarrier("part", carrierKey), ret(),
+    })});
+    expect(hasCode(allFindings(transferRebindBad),
+                   "drop-while-borrowed",
+                   MirFindingSeverity::Definite) ||
+               hasCode(allFindings(transferRebindBad),
+                       "mutate-while-borrowed",
+                       MirFindingSeverity::Definite),
+           "rebind transferred closure slot under live result conflicts");
+    expect(!hasCode(allFindings(transferRebindBad),
+                    "move-while-borrowed",
+                    MirFindingSeverity::Definite),
+           "Fn transfer itself is not a move while borrowed");
+    const MirFunction transferRebindClean = fn({block("entry", {
+        bindOwned("f", otherKey), bareTransfer,
+        envClosureCall("%t2", "g", outKey),
+        carrierBind("part", carrierKey, "%t2", "Str"),
+        useCarrier("part", carrierKey),
+        drop("g", outKey), redefine("g", outKey),
+        useCarrier("g", outKey), ret(),
+    })});
+    expect(definite(allFindings(transferRebindClean)) == 0,
+           "transferred closure result used before slot rebind passes");
+
+    MirBindingInst slotMove =
+        moveBind("h", transferKey, "g", outKey);
+    slotMove.type = "fn() -> Str";
+    slotMove.init->type = "fn() -> Str";
+    const MirFunction transferMoveBad = fn({block("entry", {
+        bindOwned("f", otherKey), bareTransfer,
+        envClosureCall("%t2", "g", outKey),
+        carrierBind("part", carrierKey, "%t2", "Str"),
+        slotMove, useCarrier("part", carrierKey),
+        useCarrier("h", transferKey), ret(),
+    })});
+    expect(hasCode(allFindings(transferMoveBad),
+                   "move-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "move transferred closure slot under live result conflicts");
+
+    // Carrier-capture roots transfer with the closure: the
+    // transfer move does not destroy the captured owner, but
+    // mutating that owner while the transferred closure is
+    // live still conflicts, and mutating it after the
+    // transferred closure's last use passes.
+    MirBindingInst captureTransfer =
+        moveBind("g", transferKey, "f", outKey);
+    captureTransfer.type = "fn() -> Int32";
+    captureTransfer.init->type = "fn() -> Int32";
+    const MirFunction captureTransferBad = fn({block("entry", {
+        bindOwned("values", sourceKey),
+        borrowCall("%t0", "values", sourceKey, "Span[Int32]"),
+        carrierBind("view", carrierKey, "%t0", "Span[Int32]"),
+        createMove, closure, captureTransfer,
+        redefine("values", sourceKey),
+        useCarrier("g", transferKey), ret(),
+    })});
+    expect(hasCode(allFindings(captureTransferBad),
+                   "mutate-while-borrowed",
+                   MirFindingSeverity::Definite),
+           "mutate captured owner while transferred closure live conflicts");
+    const MirFunction captureTransferClean = fn({block("entry", {
+        bindOwned("values", sourceKey),
+        borrowCall("%t0", "values", sourceKey, "Span[Int32]"),
+        carrierBind("view", carrierKey, "%t0", "Span[Int32]"),
+        createMove, closure, captureTransfer,
+        useCarrier("g", transferKey),
+        redefine("values", sourceKey),
+        use("values", sourceKey), ret(),
+    })});
+    expect(definite(allFindings(captureTransferClean)) == 0,
+           "carrier-capture Fn transfer passes, owner free after last use");
+    expect(untrackedOf(captureTransferClean) == 0,
+           "carrier-capture transferred closure is tracked, not untracked");
 }
 
 } // namespace claw::frontend::mir_analysis_tests
