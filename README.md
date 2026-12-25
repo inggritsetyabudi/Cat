@@ -57,6 +57,8 @@ fn main() -> Int32 {
 
 The product build (CMake default, GNU/Linux x86_64) links the exact LLVM 23.1.3 SDK, and `claw build` defaults to `llvm-direct-lld`: LIR goes directly through the LLVM Module API and LLD links in-process, with **no external `clang`** and no silent fallback. `llvm-direct-lld` is the only backend. `-DCLAW_WITHOUT_LLVM=ON` is the explicit frontend-only variant (check/fmt/doc/mir-check and IR inspection work; native build/run are rejected honestly — rebuild with the exact LLVM SDK 23.1.3 for native builds). See [Building Claw](docs/getting_started/BUILDING.md) for dependencies and troubleshooting.
 
+Build the compiler from the repository root:
+
 ```bash
 cmake -S . -B build-product -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
@@ -64,6 +66,11 @@ cmake -S . -B build-product -G Ninja \
 cmake --build build-product --target claw --parallel 4
 
 export CLAW_EXE="$PWD/build-product/claw"
+```
+
+Then, from the directory containing `hello.cat` (outside the compiler repository, as above):
+
+```bash
 "$CLAW_EXE" check hello.cat
 "$CLAW_EXE" build hello.cat
 ./build/hello
@@ -76,7 +83,7 @@ Hello, Cat!
 42
 ```
 
-Run those commands from the directory containing `hello.cat`. Without an output argument, Claw writes `build/<name>` under the package root, with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
+Without an output argument, Claw writes `build/<name>` under the package root, with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
 
 ## Language at a glance
 
@@ -119,8 +126,11 @@ See [workspace and module rules](spec/SPEC.md#modules-and-workspaces) and the [C
 | --- | --- |
 | `claw build [--release] <input> [output]` | Lower and link a native executable |
 | `claw check <input>` | Check parsing, types, ownership, and borrows |
+| `claw validate <input>` | The same checks, requiring a valid entry point; prints the workspace graph summary |
+| `claw llvm <input>` | Lower through LIR and emit LLVM IR; does not link an executable |
+| `claw init` | Create a minimal `claw.toml` + `main.cat` in a folder |
 | `claw run <input>` | Build, then run the produced binary |
-| `claw clean` | Remove build outputs under `target/` |
+| `claw clean [--cache \| --all] [path]` | Remove build artifacts: by default `target/debug/`, `target/release/`, and legacy `build/`; `--cache` only `target/build/cache/`; `--all` all of `target/` plus legacy `build/` |
 | `claw fmt <input>` | Format Cat source |
 | `claw doc <source.cat>` | Emit Markdown for documented shared declarations |
 | `claw hir` / `claw mir` / `claw lir <input>` | Inspect HIR, ownership-aware MIR, backend-facing LIR |

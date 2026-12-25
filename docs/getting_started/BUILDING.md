@@ -115,7 +115,7 @@ With `CLAW_EXE` still set to the absolute compiler path:
 /path/to/hello
 ```
 
-Replace the illustrative paths with your actual paths; quote any path containing spaces. An explicit output path is used exactly as given. Without one, Claw creates `build/<name>` under the loaded package root (manifest project name if present, else the entry source stem), with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. A sibling `.ll` file is retained for inspection. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
+Replace the illustrative paths with your actual paths; quote any path containing spaces. An explicit output path is used exactly as given. Without one, a standalone file creates `build/<name>` under the loaded package root (manifest project name if present, else the entry source stem), while a structured workspace project writes `target/debug/<name>` (`target/release/<name>` with `--release`), in both cases with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. Sibling `.ll` (verified IR) and `.cat.o` object files are retained for inspection. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
 
 For a structured workspace, put `main.cat` at its root and run `check`, `validate`, or `build` on the directory or `claw.toml`. A minimal manifest is:
 
