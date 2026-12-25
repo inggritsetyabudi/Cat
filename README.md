@@ -19,8 +19,8 @@
 
 C@ (Cat) is an in-development systems programming language with explicit ownership, borrowing, and native code generation. **Claw** is its compiler, implemented in C++20. Source files use the `.cat` extension.
 
-- **Fast** — compiles straight to native machine code, as fast as lightning; explicit costs, no hidden garbage collector.
-- **Safe** — memory safety through ownership; the compiler handles what other languages make you annotate, and diagnostics teach the correct way instead of discussing lifetimes.
+- **Fast** — the design goal is native machine code with explicit costs and no hidden garbage collector; no benchmark claim is made yet, and speed is judged by measurement as the native subset grows.
+- **Safe** — memory safety through ownership in the safe language; the compiler handles what other languages make you annotate, and diagnostics teach the correct way instead of discussing lifetimes. The proven scope and its boundaries are stated in [Project status](#project-status) below — `raw` and `foreign c` sit outside the safe-language guarantee.
 - **Simple** — exactly one best-practice way to do each thing; a feature that adds a second way is merged or rejected.
 
 Cat is **not a completed v1.0 language and not a production-readiness claim**. The current focus is frontend completeness first: every syntax form tracked and validated through sema, HIR, MIR, and LIR before production lowering is declared ready. The compiler already checks real programs and produces native executables for a tested subset of the language.
@@ -64,9 +64,9 @@ cmake -S . -B build-product -G Ninja \
 cmake --build build-product --target claw --parallel 4
 
 export CLAW_EXE="$PWD/build-product/claw"
-"$CLAW_EXE" check /path/to/hello.cat
-"$CLAW_EXE" build /path/to/hello.cat ./hello.exe
-./hello.exe
+"$CLAW_EXE" check hello.cat
+"$CLAW_EXE" build hello.cat
+./build/hello
 ```
 
 Expected program output:
@@ -76,9 +76,11 @@ Hello, Cat!
 42
 ```
 
-The `.exe` suffix is Claw's default naming convention even on Linux; the actual binary targets the host toolchain. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
+Run those commands from the directory containing `hello.cat`. Without an output argument, Claw writes `build/<name>` under the package root, with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
 
 ## Language at a glance
+
+Read this table as a map of the current surface, not as a proof level for every row: some forms are accepted and validated by the frontend, some lower natively and are proven by execution, some are rejected by name, and some are recorded gaps. The per-form evidence lives in the [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) and [implementation status](docs/compiler/STATUS.md).
 
 | Area | Current surface |
 | --- | --- |
@@ -124,7 +126,7 @@ See [workspace and module rules](spec/SPEC.md#modules-and-workspaces) and the [C
 | `claw hir` / `claw mir` / `claw lir <input>` | Inspect HIR, ownership-aware MIR, backend-facing LIR |
 | `claw mir-check <input>` | Validate MIR invariants |
 
-Output lives under `target/`: `target/build/` for cache and intermediates, `target/debug/` and `target/release/` for executables. Native builds default to debug/unoptimized; `--release` is optimized and stricter. See the [CLI reference](docs/getting_started/CLI.md) for the full surface.
+Workspace output lives under `target/`: `target/build/` for cache and intermediates, `target/debug/` and `target/release/` for executables. A standalone file built without an output argument instead defaults to `build/<name>` under the package root (`.exe` suffix on Windows only); an explicit output path is used exactly as given. Native builds default to debug/unoptimized; `--release` is optimized and stricter. See the [CLI reference](docs/getting_started/CLI.md) for the full surface.
 
 ## Project status
 
